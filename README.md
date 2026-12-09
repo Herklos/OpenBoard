@@ -12,7 +12,7 @@ It is early. `npm test` covers the engine with Node alone. The spikes under `spi
 
 ## Install
 
-The one-liner needs a GitHub release of OpenBoard that ships `SHA256SUMS` and `openboard-<version>.tar.gz` (what `scripts/release.sh` produces), so it works once v0.1.0 is published. It installs the latest release. It needs Node >= 22.18 and installs to `~/.local` without sudo:
+The one-liner installs the latest release from GitHub (the first is v0.1.0). It downloads `openboard-<version>.tar.gz` and checks it against the release's `SHA256SUMS`, both made by `scripts/release.sh`. It needs Node >= 22.18 and installs to `~/.local` without sudo:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Herklos/OpenBoard/main/install.sh | bash
@@ -41,6 +41,8 @@ Uninstall removes `$prefix/bin/openboard` when that link points at this install,
 If `~/.local/bin` is not on `PATH`, the installer prints `Add ~/.local/bin to PATH.` It does not edit a shell profile.
 
 ### From a checkout
+
+Use this instead of the one-liner to run from source or to run the spikes.
 
 Node must be 22.18 or newer (`node -v`) before this block. The block does not need root.
 
@@ -79,7 +81,7 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 
 ## Your first board in 10 minutes
 
-1. Before v0.1.0 is published, start from **From a checkout** above (`git clone`, `npm ci`, `npm run build`, `npm install -g --prefix "$HOME/.local" .`, opencode 2.5.0). The curl installer works only once that release exists. Then `openboard init` in an empty project directory (`src/install.ts` creates it).
+1. Install with the curl one-liner above. It does not install opencode: install opencode 2.5.0 yourself (Prerequisites). **From a checkout** above is the alternative (`git clone`, `npm ci`, `npm run build`, `npm install -g --prefix "$HOME/.local" .`, opencode 2.5.0 under `spikes/oc`). Then `openboard init` in an empty project directory (`src/install.ts` creates it).
 2. `openboard doctor`. A `FAIL` line must be fixed before agents work. `warn` is worth reading.
 3. In `.opencode/agents`, set `builder` and `reviewer` to models from different families. `owner` is the person.
 4. Start the TUI with `opencode --standalone` in that directory. The spikes start `opencode serve` (`spikes/lib/h.mjs`). A plain `opencode` also starts a background service (`docs/OPERATING.md`, `docs/DESIGN.md`).
