@@ -5,13 +5,22 @@ import { execFile, execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { ROOT, built, tmp } from "./helpers.ts"
+import { ROOT, tmp } from "./helpers.ts"
 
 const INSTALL = join(ROOT, "install.sh")
 let server: Server
 let base = ""
 const served = new Map<string, string>()
 const made: string[] = []
+let ownDist = ""
+const dist = () => {
+  if (!ownDist) {
+    ownDist = tmp()
+    made.push(ownDist)
+    execFileSync("node", [join(ROOT, "scripts/build.mjs"), ownDist], { cwd: ROOT, stdio: "pipe" })
+  }
+  return ownDist
+}
 
 before(async () => {
   server = createServer((req, res) => {
@@ -38,8 +47,8 @@ function release(version: string, mutate?: (stage: string) => void, opts: { late
   made.push(out, stage)
   const top = join(stage, `openboard-${version}`)
   mkdirSync(top)
-  built()
-  for (const p of ["bin", "dist", "templates", "docs", "LICENSE", "README.md", "CHANGELOG.md"]) cpSync(join(ROOT, p), join(top, p), { recursive: true })
+  cpSync(dist(), join(top, "dist"), { recursive: true })
+  for (const p of ["bin", "templates", "docs", "LICENSE", "README.md", "CHANGELOG.md"]) cpSync(join(ROOT, p), join(top, p), { recursive: true })
   writeFileSync(join(top, "package.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")), version }))
   mutate?.(stage)
   const name = `openboard-${version}.tar.gz`
