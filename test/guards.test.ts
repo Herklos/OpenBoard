@@ -171,6 +171,10 @@ test("release_content_done: a release with no content is refused; a done task ma
   const empty = submitCheck(t, rel, REL)
   assert.equal(empty.code, "release_content_empty")
   assert.equal(empty.next, "Link the tasks or epics this release ships, then submit again.")
+  const epic = t.board.file({ kind: "epic", title: "epic" }, "roadmapper").id
+  t.board.link(epic, { type: "targets", target: rel }, "roadmapper")
+  assert.equal(submitCheck(t, rel, REL).code, "release_content_not_done") // an epic alone is content
+  t.board.unlink(epic, { type: "targets", target: rel }, "roadmapper")
   t.board.link(open, { type: "ships_in", target: rel }, "builder")
   assert.equal(submitCheck(t, rel, REL).code, "release_content_not_done")
   t.board.unlink(open, { type: "ships_in", target: rel }, "builder")
