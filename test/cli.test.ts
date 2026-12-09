@@ -120,6 +120,7 @@ test("doctor: a missing or altered install is reported, a broken journal fails",
   const r = p.cli(["doctor"], e)
   assert.equal(r.code, 1)
   assert.match(r.out, /FAIL.*owner\.md/)
+  assert.match(r.out, /ok\s+protected: .* created at first start/)
   assert.equal(p.cli(["init", p.dir]).code, 0)
   writeFileSync(join(p.dir, ".opencode/agents/builder.md"), "mine\n")
   writeFileSync(join(p.dir, ".board/config.yaml"), readFileSync(join(p.dir, ".board/config.yaml"), "utf8") + "\n")
@@ -136,7 +137,9 @@ test("doctor: a missing or altered install is reported, a broken journal fails",
   const lines = readFileSync(p.log, "utf8").split("\n")
   lines[0] = lines[0]!.replace("Retries are bounded", "x")
   writeFileSync(p.log, lines.join("\n"))
-  assert.match(p.cli(["doctor"], e).out, /FAIL.*journal/i)
+  const broken = p.cli(["doctor"], e)
+  assert.equal(broken.code, 1)
+  assert.match(broken.out, /FAIL {2}journal: hash chain broken at line 1\. See docs\/OPERATING\.md \(journal corrompu\)\./)
 })
 
 test("list rejects an unknown status and an unknown flag; show names the step, the last verdict and history", () => {

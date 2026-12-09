@@ -232,6 +232,7 @@ test("openboard domain list, show, install and remove through the CLI, without t
   const bytes = readFileSync(p.log)
   const list = p.cli(["domain", "list"])
   assert.equal(list.code, 0, list.out)
+  assert.match(list.out, /^name {2}content {2}status {2}title$/m)
   assert.match(list.out, /code\s+full\s+installed/)
   assert.match(list.out, /ops\s+skeleton\s+available/)
   const show = p.cli(["domain", "show", "ops"])
