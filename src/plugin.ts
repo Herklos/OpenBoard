@@ -1,0 +1,151 @@
+// OpenBoard server plugin for opencode V2. Thin glue around the engine, which holds every rule and is tested with
+// Node alone. Facts this file relies on were checked against a live opencode 2.5.0 and 2.4.6 (spikes/REPORT.md).
+// It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
+import { join } from "node:path"
+import { Board } from "./store.ts"
+import { loadConfig } from "./config.ts"
+import { modelOfMessage } from "./agents.ts"
+import { BoardRpc } from "./rpc.ts"
+import { bwrapUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
+
+const strict = (v: unknown) => JSON.parse(JSON.stringify(v ?? null))
+const refusal = (error: string, message: string, next: string) => new Error(JSON.stringify({ error, message, next }, null, 2))
+
+export default {
+  id: "openboard",
+  async setup(ctx: any) {
+    const root: string = ctx.location.directory
+    const boardDir = join(root, ".board")
+    // One server process = one writer. The log is the truth; opening it replays it and drops a torn last line.
+    const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+    const guarded = protectedPaths(root, process.env)
+
+    // Tier 3 is mandatory: without a usable bwrap no work agent starts, unless the owner opts out, and that is logged every start.
+    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : bwrapUsable() ? "on" : "unavailable"
+    if (sandbox === "off") board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
+    const noSandbox = () => refusal("sandbox_unavailable", "bubblewrap (bwrap) is not usable on this host, so agent shell commands and claims are refused.", "Install bubblewrap, or start the server with OPENBOARD_UNSAFE_NO_SANDBOX=1 (recorded in the board log).")
+
+    // ---- changed events and approval forms -------------------------------------------------------------------------
+    let reg: any
+    const sig = (r: ReturnType<Board["get"]>) => `${r.run.phase}|${r.status}|${r.run.pos}`
+    const known = new Map<string, string>(board.list().map((r) => [r.id, sig(r)])) // changed means changed since start
+    const forms = new Map<string, { sessionID: string; formID: string }>() // record id -> its pending form
+    let approvals: string | undefined
+    const approvalsSession = async () => {
+      approvals ??= await ctx.storage.get("approvalsSession").catch(() => undefined)
+      if (approvals && (await ctx.session.get({ sessionID: approvals }).catch(() => undefined))) return approvals
+      approvals = (await ctx.session.create({ title: "OpenBoard approvals" })).id as string
+      await ctx.storage.set("approvalsSession", approvals).catch(() => {})
+      return approvals
+    }
+    // Forms are only a notification and do not survive a restart: the log decides what still waits, so every
+    // record in awaiting_approval gets a form here, at startup too.
+    const sync = async () => {
+      for (const r of board.list()) {
+        if (known.get(r.id) !== sig(r)) {
+          known.set(r.id, sig(r))
+          await reg?.events.emit("changed", { id: r.id, phase: r.run.phase, status: r.status }).catch(() => {})
+        }
+        const open = forms.get(r.id)
+        if (r.run.phase === "awaiting_approval" && !open) {
+          const sessionID = await approvalsSession()
+          const f = await ctx.session.form.create({ sessionID, title: `Approve ${r.id}: ${r.title}`, description: r.run.pending?.summary, fields: [{ key: "approve", type: "boolean", required: true }] })
+          forms.set(r.id, { sessionID, formID: f.id })
+        } else if (r.run.phase !== "awaiting_approval" && open) {
+          forms.delete(r.id)
+          await ctx.session.form.cancel({ sessionID: open.sessionID, formID: open.formID, message: "decided elsewhere" }).catch(() => {})
+        }
+      }
+    }
+    let chain: Promise<unknown> = Promise.resolve()
+    const flush = () => (chain = chain.then(sync).catch(() => {}))
+
+    // ---- tools -------------------------------------------------------------------------------------------------------
+    await ctx.tool.transform((editor: any) => {
+      for (const def of [...TOOLS, ...OWNER_TOOLS])
+        editor.add({
+          name: def.name,
+          description: def.description,
+          input: def.input,
+          options: { codemode: false },
+          async execute(input: unknown, c: any) {
+            if (def.name === "board_decide" && c.agent !== "owner") throw refusal("owner_only", "board_decide is for the owner agent only.", "Use board_request_approval and wait for the owner.")
+            let model = ""
+            if (def.name === "board_claim") {
+              if (sandbox === "unavailable") throw noSandbox()
+              model = modelOfMessage(await ctx.session.context({ sessionID: c.sessionID }).catch(() => []), c.messageID) ?? ""
+              if (!model) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
+            }
+            const r = runTool(def, board, { session: String(c.sessionID), agent: String(c.agent), model }, input)
+            if (r.ok && def.name === "board_decide") board.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
+            await flush()
+            if (!r.ok) throw new Error(r.text)
+            return { content: r.text }
+          },
+        })
+    })
+
+    // ---- read-only RPC for other clients; nothing here decides ----------------------------------------------------
+    reg = await ctx.rpc.register(BoardRpc, {
+      list: async (i: any) => strict({ records: board.list({ needsYou: i?.needs_you, status: i?.status }).map(view) }),
+      get: async (i: any) => {
+        try {
+          return strict({ record: view(board.get(i.id)) })
+        } catch {
+          return strict({ record: null })
+        }
+      },
+    })
+
+    // ---- approval forms: a reply decides ---------------------------------------------------------------------------
+    const stop = new AbortController()
+    void (async () => {
+      for await (const ev of ctx.event.subscribe({ types: ["form.replied"], signal: stop.signal })) {
+        const d: any = ev.data
+        const hit = [...forms].find(([, f]) => f.formID === (d.formID ?? d.id ?? d.form?.id))
+        if (!hit) continue
+        try {
+          board.decide(hit[0], d.answer?.approve === true ? "approve" : "reject", "form reply")
+          board.note("decided", { id: hit[0], via: "form" })
+        } catch {}
+        await flush()
+      }
+    })().catch(() => {})
+
+    // ---- enforcement -------------------------------------------------------------------------------------------------
+    const original = new Map<string, string>() // wrapped command -> the command the agent wrote
+    await ctx.tool.hook("execute.before", (e: any) => {
+      if (writesProtected(root, guarded, e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
+    })
+    await ctx.shell.hook("create.before", (e: any) => {
+      if (sandbox === "unavailable") throw noSandbox()
+      if (sandbox === "off") return
+      for (const k of Object.keys(e.env)) if (k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
+      const command = e.command
+      e.command = wrapShell(command, e.shell || "/bin/bash", guarded)
+      original.set(e.command, command)
+      if (original.size > 200) original.delete(original.keys().next().value!)
+    })
+    await ctx.permission.hook("evaluate", async (e: any) => {
+      if (e.action !== "shell") return
+      const own = (e.resources as string[]).map((r) => original.get(r.trim()))
+      if (own.some((o) => o === undefined)) return
+      const rules: Rule[] = (await ctx.agent.get({ agentID: e.agent }).catch(() => undefined))?.data.permissions ?? []
+      const effects = own.map((o) => shellEffect(rules, o!))
+      if (effects.includes(undefined)) return
+      e.effect = effects.includes("deny") ? "deny" : effects.includes("ask") ? "ask" : "allow"
+      if (e.effect === "deny") e.message = "denied by the agent's shell rules"
+    })
+
+    // ---- startup and timer ------------------------------------------------------------------------------------------
+    await flush() // sweeps leases that ran out while the server was down, and re-issues approval forms
+    const timer = setInterval(() => void flush(), Number(process.env.OPENBOARD_SWEEP_MS) || 30_000)
+    timer.unref?.()
+    return () => {
+      clearInterval(timer)
+      stop.abort()
+      board.close()
+    }
+  },
+}

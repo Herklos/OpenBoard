@@ -51,8 +51,8 @@ test("the builder and reviewer agent files declare models of different families"
   const { familyOf, loadConfig } = await import("../src/config.ts")
   const { parse } = await import("yaml")
   const root = new URL("..", import.meta.url).pathname
-  const cfg = loadConfig(root + ".board")
-  const fam = (a: string) => familyOf(parse(/^---\n([\s\S]*?)\n---/.exec(readFileSync(`${root}.opencode/agents/${a}.md`, "utf8"))![1]!).model, cfg.families)
+  const cfg = loadConfig(root + "templates/board")
+  const fam = (a: string) => familyOf(parse(/^---\n([\s\S]*?)\n---/.exec(readFileSync(`${root}templates/opencode/agents/${a}.md`, "utf8"))![1]!).model, cfg.families)
   assert.notEqual(fam("builder"), fam("reviewer"))
   assert.notEqual(fam("planner"), fam("reviewer")) // the reviewer also critiques the planner's drafts
 })

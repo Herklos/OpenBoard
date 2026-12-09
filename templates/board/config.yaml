@@ -1,0 +1,31 @@
+# OpenBoard config. Roles and families follow HBoard's roles.yaml so definitions can be shared.
+lease_minutes: 40
+roles:
+  planner:
+    class: manager
+    description: "Drafts specifications and plans for implementation."
+    skill: plan
+    writes: [spec_row, decision]
+  builder:
+    class: executor
+    description: "Implements approved work and reports test evidence."
+    skill: build
+    writes: [task]
+    check: "npm test"
+  reviewer:
+    class: validator
+    description: "Independently checks the work and reproduces its evidence."
+    skill: verify
+    writes: []
+    independent_of: builder
+    check: "npm test"
+# model reference (provider/model) -> family; the independence rule compares families, never model names
+families:
+  - { contains: claude, family: anthropic }
+  - { contains: gpt, family: openai }
+  - { contains: codex, family: openai }
+  - { contains: gemini, family: google }
+  - { contains: grok, family: xai }
+  - { contains: qwen, family: qwen }
+  - { contains: llama, family: llama }
+  - { contains: mistral, family: mistral }

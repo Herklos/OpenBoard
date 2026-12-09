@@ -1,3 +1,11 @@
 node_modules/
 .board/state/
 .board/log/*.tmp
+dist/
+.board/log/
+.board/install.json
+.board/config.yaml
+.board/workflows/
+.opencode/agents/
+.opencode/skills/
+.opencode/commands/
