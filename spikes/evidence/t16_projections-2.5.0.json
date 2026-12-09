@@ -1,0 +1,17 @@
+{
+  "test": "t16_projections-2.5.0",
+  "verdict": "PASS",
+  "why": "the plugin wrote BOARD.md (Needs you first), the record file with its history and the snapshot after each commit, hostile title and body stayed data; rebuild after deleting them gave the same bytes; verify reported an edited projection without fixing it or touching the journal; the restart from the snapshot kept working and the next commit wrote the new record",
+  "data": {
+    "shown": true,
+    "snapped": true,
+    "rebuilt": "rebuilt 1 records, BOARD.md and the snapshot (seq 6)",
+    "same": true,
+    "okVerify": "writer: pid 2458714 holds the journal (live)\njournal ok: 6 events, hash chain intact\nprojections ok",
+    "badVerify": "writer: pid 2458714 holds the journal (live)\njournal ok: 6 events, hash chain intact\nprojection records/S-1.md: differs (run openboard rebuild)",
+    "untouched": true,
+    "again": 1,
+    "afterRestart": true
+  },
+  "at": "2026-12-09T11:33:50.789Z"
+}

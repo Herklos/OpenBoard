@@ -1,7 +1,10 @@
 // The board: validated operations on top of the event log. Single writer by construction:
 // every public method is synchronous, so in one process operations cannot interleave.
 // Events carry the resulting transition, so replaying the log never depends on today's config files.
-import { EventLog, type BoardEvent } from "./events.ts"
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { createHash } from "node:crypto"
+import { canonical, EventLog, type BoardEvent } from "./events.ts"
 import { LockHeld } from "./lock.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
@@ -55,7 +58,23 @@ export type BoardRecord = {
   seq: number
 }
 
-type State = { records: Map<string, BoardRecord>; sessions: Map<string, string> } // sessions: session -> record id holding its lease
+export type HistoryEntry = {
+  seq: number; ts: string; event: string; step?: string
+  by?: { role: string; model: string; family: string }
+  reason?: string; summary?: string; commit?: string; evidence?: unknown
+}
+type History = { created: string; updated: string; entries: HistoryEntry[] }
+export type SnapshotState = { records: BoardRecord[]; history: Record<string, History>; logged: Record<string, Lease> }
+type State = {
+  records: Map<string, BoardRecord>
+  sessions: Map<string, string>
+  history: Map<string, History>
+  logged: Map<string, Lease>
+}
+const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map() })
+export const snapshotSum = (state: SnapshotState) => createHash("sha256").update(canonical(state)).digest("hex")
+export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entry.step : "gate" in entry ? entry.gate : undefined)
+
 const PREFIX: Record<typeof KINDS[number], string> = { task: "T", spec_row: "S", decision: "D", roadmap_phase: "P", epic: "E", release: "R", milestone: "M", risk: "K", idea: "I" }
 const sameLink = (a: Link, b: Link) => a.type === b.type && a.target === b.target
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
@@ -92,15 +111,33 @@ function duplicateLink(id: string, link: Link): BoardError {
 const roleOfEntry = (e: FlowEntry): string | undefined => ("step" in e ? e.step.split(".")[0] : undefined)
 
 export class Board {
-  private state: State = { records: new Map(), sessions: new Map() }
+  private state = emptyState()
+  private applied = 0
+  private restored = 0
+  onCommit?: (e: BoardEvent) => void
   private log: EventLog
   readonly config: Config
   private now: () => Date
-  private constructor(log: EventLog, config: Config, now: () => Date) {
+  private constructor(log: EventLog, config: Config, now: () => Date, snapshot = true, end = log.events.length) {
     this.log = log
     this.config = config
     this.now = now
-    for (const e of log.events) this.apply(e)
+    if (snapshot) {
+      try {
+        const { seq, state } = this.readSnapshot(join(dirname(dirname(log.path)), "state", "snapshot.json"))
+        if (seq > 0) {
+          this.state = state
+          this.applied = seq
+          for (const e of log.events.slice(seq)) this.apply(e)
+          this.restored = seq
+          return
+        }
+      } catch {
+        this.state = emptyState()
+        this.applied = 0
+      }
+    }
+    for (const e of log.events.slice(0, end)) this.apply(e)
   }
 
   static open(logPath: string, config: Config, now: () => Date = () => new Date()): Board {
@@ -113,10 +150,106 @@ export class Board {
     try { return new Board(log, config, now) }
     catch (e) { log.close(); throw e }
   }
-  static openReadOnly(logPath: string, config: Config, now: () => Date = () => new Date()): Board {
-    return new Board(EventLog.openReadOnly(logPath), config, now)
+  static openReadOnly(logPath: string, config: Config, now: () => Date = () => new Date(), snapshot = true): Board {
+    return new Board(EventLog.openReadOnly(logPath), config, now, snapshot)
   }
   get events(): readonly BoardEvent[] { return this.log.events }
+
+  get fromSnapshot(): number { return this.restored }
+
+  history(id: string): History {
+    this.rec(id)
+    return this.state.history.get(id)!
+  }
+
+  snapshotState(): { seq: number; hash: string; state: SnapshotState } {
+    const { records, history, logged } = this.state
+    return {
+      seq: this.applied,
+      hash: this.events[this.applied - 1]?.hash ?? "0".repeat(64),
+      state: {
+        records: [...records.values()].map((record) => {
+          const { leaseExpired, ...run } = record.run
+          return { ...record, run: { ...run, phase: leaseExpired ? "leased" : run.phase, lease: logged.get(record.id) } }
+        }),
+        history: Object.fromEntries(history),
+        logged: Object.fromEntries(logged),
+      },
+    }
+  }
+
+  private readSnapshot(path: string) {
+    const { format, seq, hash, sum, state: saved } = JSON.parse(readFileSync(path, "utf8"))
+    if (format !== 1 || !Number.isInteger(seq) || seq < 0 || seq > this.events.length
+      || (this.events[seq - 1]?.hash ?? "0".repeat(64)) !== hash || snapshotSum(saved) !== sum
+      || !Array.isArray(saved.records) || !isObject(saved.history) || !isObject(saved.logged)) throw new Error("Invalid snapshot")
+    const state = emptyState()
+    for (const record of saved.records as BoardRecord[]) {
+      const { id, run } = record
+      const history = Object.hasOwn(saved.history, id) ? saved.history[id] : undefined
+      const lease = Object.hasOwn(saved.logged, id) ? saved.logged[id] as Lease : undefined
+      if (typeof id !== "string" || state.records.has(id) || !isObject(run) || !Array.isArray(record.flow)
+        || !isObject(history) || typeof history.created !== "string" || typeof history.updated !== "string" || !Array.isArray(history.entries)
+        || (lease !== undefined && (!isObject(lease) || typeof lease.session !== "string" || typeof lease.expiresAt !== "string"
+          || typeof lease.role !== "string" || typeof lease.model !== "string" || typeof lease.family !== "string" || state.sessions.has(lease.session)))
+        || (run.phase === "leased") !== !!lease) throw new Error("Invalid snapshot record")
+      state.records.set(id, { ...record, run: { ...run, lease } })
+      state.history.set(id, history as History)
+      if (lease) {
+        state.logged.set(id, lease)
+        state.sessions.set(lease.session, id)
+      }
+    }
+    return { seq, state, saved }
+  }
+
+  matchesSnapshot(path: string): boolean {
+    try {
+      const { seq, saved } = this.readSnapshot(path)
+      if (seq === 0 && this.events.length > 0) return false
+      const full = this.restored === 0 && seq === this.applied ? this : new Board(this.log, this.config, this.now, false, seq)
+      return canonical(saved) === canonical(full.snapshotState().state)
+    } catch { return false }
+  }
+
+  private recordHistory(e: BoardEvent) {
+    const d = e.data as any
+    const { records, history, logged } = this.state
+    if (e.type === "filed") history.set(d.id, { created: e.ts, updated: e.ts, entries: [] })
+    const record = history.get(d.id)
+    if (!record) return
+    record.updated = e.ts
+    const r = records.get(d.id)
+    const entry: HistoryEntry = { seq: e.seq, ts: e.ts, event: e.type, step: r && stepLabel(this.entry(r)) }
+    const lease = logged.get(d.id)
+    let actor = lease
+    switch (e.type) {
+      case "filed": break
+      case "claimed": actor = d.lease; break
+      case "released": case "lease_expired": break
+      case "advanced":
+        if (d.last) {
+          const { summary, commit, evidence } = d.last
+          Object.assign(entry, { event: "submitted", summary, commit, evidence })
+          actor = d.last
+        } else {
+          entry.event = lease ? d.reason ? "rejected" : "accepted" : "approved"
+          entry.reason = d.reason
+        }
+        break
+      case "held":
+        entry.event = d.phase === "awaiting_approval" ? "approval_requested" : d.phase === "failed" ? "failed" : "held"
+        entry.reason = d.reason
+        entry.summary = d.pending?.summary
+        break
+      default: return
+    }
+    if (actor) {
+      const { role, model, family } = actor
+      entry.by = { role, model, family }
+    }
+    record.entries.push(entry)
+  }
 
   close() {
     this.log.close()
@@ -126,6 +259,12 @@ export class Board {
   private apply(e: BoardEvent) {
     const d = e.data as any
     const s = this.state
+    if (e.seq !== undefined && e.ts !== undefined) {
+      this.recordHistory(e)
+      this.applied = e.seq
+      if (e.type === "claimed") s.logged.set(d.id, d.lease)
+      else if (["released", "lease_expired", "advanced", "held"].includes(e.type)) s.logged.delete(d.id)
+    }
     switch (e.type) {
       case "filed":
         s.records.set(d.id, {
@@ -178,6 +317,7 @@ export class Board {
     if (!this.log.writable) throw new BoardError("read_only", "This board was opened read-only.", "Run the command from the server, or use openboard list/show/verify/doctor.")
     const e = this.log.append(type, data, this.now().toISOString())
     this.apply(e)
+    try { this.onCommit?.(e) } catch {}
     return e
   }
 

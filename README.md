@@ -25,7 +25,7 @@ cd ~/my-project && openboard doctor
 
 `init` copies the built plugin to `.opencode/plugins/openboard.js`, the templates to `.opencode/` and `.board/`, and records a SHA-256 per file in `.board/install.json`. Running it again changes nothing. It never overwrites a file you changed or one it did not install; `--force` only replaces untouched originals with a newer template. It refuses `node_modules` and a journal written by another log format. Then set the model of each agent in `.opencode/agents/*.md` (builder and reviewer from different families) and start opencode in the project.
 
-Read-only commands, safe next to a running server (they never write the journal): `openboard list [--needs-you] [--status s]`, `openboard show <id>`, `openboard verify` (hash chain), `openboard doctor` (Node, bubblewrap, opencode version, install hashes, journal, protected directories; exit 1 on a blocking failure).
+Read-only commands, safe next to a running server (they never write the journal): `openboard list [--needs-you] [--status s]`, `openboard show <id>`, `openboard verify` (hash chain and projections), `openboard doctor` (Node, bubblewrap, opencode version, install hashes, journal, protected directories; exit 1 on a blocking failure).
 
 ## Domains
 
@@ -39,6 +39,12 @@ openboard domain remove ops
 ```
 
 Install validates first (YAML, workflows load, roles and skills exist), then writes atomically, the manifest `.board/domains/installed.json` last (name, version, SHA-256 per file). Reinstalling never replaces a file you changed; `remove` deletes only untouched originals, keeps files another domain still lists, and is refused while an unfinished record uses one of the domain's workflows. The CLI never writes the journal: the plugin records `domain_installed` / `domain_removed` lines at its next start. `board_file` accepts an optional `domain`; the record carries it and gets that domain's workflow for its kind.
+
+## Readable projections
+
+The server generates `.board/BOARD.md`, one Markdown file per record in `.board/records/`, and a snapshot cache in `.board/state/`. These files are git-ignored. The journal is the source of truth. Displayed leases show the expiry granted by the claim event because renewals are not journaled.
+
+Use `openboard rebuild` to regenerate the files and remove stale record pages, `openboard export <dir>` to copy the readable views, and `openboard verify` to check the journal and existing projections. These commands leave the journal untouched.
 
 ## Develop
 

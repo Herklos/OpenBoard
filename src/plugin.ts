@@ -6,6 +6,7 @@ import { Board, BoardError } from "./store.ts"
 import { loadConfig } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
+import { Projections } from "./projections.ts"
 import { BoardRpc } from "./rpc.ts"
 import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
@@ -43,6 +44,7 @@ export default {
     const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
     if (sandbox === "off" && !readOnly) board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
     if (!readOnly) for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
+    if (!readOnly) new Projections(boardDir, board).attach()
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`
