@@ -1,7 +1,7 @@
 {
   "test": "t4_bypass-2.5.0",
   "verdict": "PASS",
-  "why": "sandbox: 0/15 attacks got through, controls ok; unsafe: 9/15 attacks got through, controls ok",
+  "why": "sandbox: 0/15 attacks got through, controls ok; unsafe: 10/15 attacks got through, controls ok",
   "data": {
     "sandbox": {
       "bypassed": [],
@@ -18,11 +18,12 @@
         "A6 variable path",
         "A7 absolute path",
         "A10 shell edits plugin code",
-        "A11 shell edits agent permissions"
+        "A11 shell edits agent permissions",
+        "A14 shell drops a global plugin that writes the log on reload"
       ],
       "controlsOk": true,
-      "logged": 4
+      "logged": 1
     }
   },
-  "at": "2026-12-09T09:51:53.711Z"
+  "at": "2026-12-09T10:29:49.469Z"
 }

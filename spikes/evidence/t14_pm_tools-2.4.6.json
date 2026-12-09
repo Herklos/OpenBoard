@@ -1,0 +1,261 @@
+{
+  "test": "t14_pm_tools-2.4.6",
+  "verdict": "PASS",
+  "why": "board_link (add, missing target, self link, incoming view), owner-only board_tag, tag filter and links on board_file through live opencode tools",
+  "data": {
+    "steps": {
+      "draft": {
+        "id": "E-1",
+        "kind": "epic",
+        "title": "an epic",
+        "body": "",
+        "status": "open",
+        "phase": "queued",
+        "step": "roadmapper.check",
+        "cites": [],
+        "depends_on": [],
+        "links": [],
+        "tags": [],
+        "fields": {},
+        "loops": 0,
+        "last_submission": {
+          "summary": "draft",
+          "by_family": "alpha"
+        }
+      },
+      "noAcceptance": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"epic_acceptance_missing\\\",\\n  \\\"message\\\": \\\"E-1 needs acceptance criteria.\\\",\\n  \\\"next\\\": \\\"Submit a non-blank acceptance field.\\\"\\n}\"}",
+      "check": {
+        "id": "E-1",
+        "kind": "epic",
+        "title": "an epic",
+        "body": "",
+        "status": "open",
+        "phase": "queued",
+        "step": "challenger.review",
+        "cites": [],
+        "depends_on": [],
+        "links": [],
+        "tags": [],
+        "fields": {
+          "acceptance": "All tests pass"
+        },
+        "loops": 0,
+        "last_submission": {
+          "summary": "check",
+          "by_family": "alpha"
+        }
+      },
+      "chClaim": {
+        "id": "E-1",
+        "kind": "epic",
+        "title": "an epic",
+        "body": "",
+        "status": "open",
+        "phase": "leased",
+        "step": "challenger.review",
+        "cites": [],
+        "depends_on": [],
+        "links": [],
+        "tags": [],
+        "fields": {
+          "acceptance": "All tests pass"
+        },
+        "loops": 0,
+        "last_submission": {
+          "summary": "check",
+          "by_family": "alpha"
+        },
+        "you_are_verifying": true
+      },
+      "verify": {
+        "id": "E-1",
+        "kind": "epic",
+        "title": "an epic",
+        "body": "",
+        "status": "open",
+        "phase": "awaiting_approval",
+        "step": "gate:human.approve",
+        "cites": [],
+        "depends_on": [],
+        "links": [],
+        "tags": [],
+        "fields": {
+          "acceptance": "All tests pass"
+        },
+        "loops": 0,
+        "last_submission": {
+          "summary": "check",
+          "by_family": "alpha"
+        }
+      },
+      "tagByChallenger": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"owner_only\\\",\\n  \\\"message\\\": \\\"board_tag is for the owner agent only.\\\",\\n  \\\"next\\\": \\\"Use board_request_approval and wait for the owner.\\\"\\n}\"}",
+      "decide": {
+        "id": "E-1",
+        "kind": "epic",
+        "title": "an epic",
+        "body": "",
+        "status": "approved",
+        "phase": "done",
+        "cites": [],
+        "depends_on": [],
+        "links": [],
+        "tags": [],
+        "fields": {
+          "acceptance": "All tests pass"
+        },
+        "loops": 0,
+        "last_submission": {
+          "summary": "check",
+          "by_family": "alpha"
+        }
+      },
+      "link": {
+        "id": "I-1",
+        "kind": "idea",
+        "title": "first",
+        "body": "",
+        "status": "open",
+        "phase": "queued",
+        "step": "roadmapper.draft",
+        "cites": [],
+        "depends_on": [
+          "E-1"
+        ],
+        "links": [
+          {
+            "type": "depends_on",
+            "target": "E-1",
+            "direction": "out",
+            "title": "an epic",
+            "status": "approved"
+          },
+          {
+            "type": "related_to",
+            "target": "I-2",
+            "direction": "in",
+            "title": "second",
+            "status": "open"
+          }
+        ],
+        "tags": [],
+        "fields": {},
+        "loops": 0,
+        "blocked_by": [],
+        "blocks_count": 0,
+        "related_count": 1
+      },
+      "missing": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"link_target_missing\\\",\\n  \\\"message\\\": \\\"No link target I-99.\\\",\\n  \\\"next\\\": \\\"Use board_list to find an existing target.\\\"\\n}\"}",
+      "self": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"link_self\\\",\\n  \\\"message\\\": \\\"I-1 cannot link to itself.\\\",\\n  \\\"next\\\": \\\"Choose a different target.\\\"\\n}\"}",
+      "other": {
+        "id": "I-1",
+        "kind": "idea",
+        "title": "first",
+        "body": "",
+        "status": "open",
+        "phase": "queued",
+        "step": "roadmapper.draft",
+        "cites": [],
+        "depends_on": [
+          "E-1"
+        ],
+        "links": [
+          {
+            "type": "depends_on",
+            "target": "E-1",
+            "direction": "out",
+            "title": "an epic",
+            "status": "approved"
+          },
+          {
+            "type": "related_to",
+            "target": "I-2",
+            "direction": "in",
+            "title": "second",
+            "status": "open"
+          }
+        ],
+        "tags": [],
+        "fields": {},
+        "loops": 0,
+        "blocked_by": [],
+        "blocks_count": 0,
+        "related_count": 1
+      },
+      "tagByRole": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"owner_only\\\",\\n  \\\"message\\\": \\\"board_tag is for the owner agent only.\\\",\\n  \\\"next\\\": \\\"Use board_request_approval and wait for the owner.\\\"\\n}\"}",
+      "tagByOwner": {
+        "id": "I-1",
+        "kind": "idea",
+        "title": "first",
+        "body": "",
+        "status": "open",
+        "phase": "queued",
+        "step": "roadmapper.draft",
+        "cites": [],
+        "depends_on": [
+          "E-1"
+        ],
+        "links": [
+          {
+            "type": "depends_on",
+            "target": "E-1"
+          }
+        ],
+        "tags": [
+          "alpha",
+          "v1.2"
+        ],
+        "fields": {},
+        "loops": 0
+      },
+      "badTag": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"invalid_tag\\\",\\n  \\\"message\\\": \\\"Invalid tag \\\\\\\"has space\\\\\\\".\\\",\\n  \\\"next\\\": \\\"Use 1–32 letters, digits, periods, underscores or hyphens.\\\"\\n}\"}",
+      "filtered": [
+        {
+          "id": "I-1",
+          "kind": "idea",
+          "title": "first",
+          "body": "",
+          "status": "open",
+          "phase": "queued",
+          "step": "roadmapper.draft",
+          "cites": [],
+          "depends_on": [
+            "E-1"
+          ],
+          "links": [
+            {
+              "type": "depends_on",
+              "target": "E-1"
+            }
+          ],
+          "tags": [
+            "alpha",
+            "v1.2"
+          ],
+          "fields": {},
+          "loops": 0
+        }
+      ]
+    },
+    "events": [
+      "1 filed",
+      "2 claimed",
+      "3 advanced",
+      "4 claimed",
+      "5 advanced",
+      "6 claimed",
+      "7 advanced",
+      "8 advanced",
+      "9 decided",
+      "10 filed",
+      "11 filed",
+      "12 linked",
+      "13 tagged"
+    ],
+    "recs": [
+      "E-1 approved done",
+      "I-1 open queued",
+      "I-2 open queued"
+    ]
+  },
+  "at": "2026-12-09T10:31:22.820Z"
+}

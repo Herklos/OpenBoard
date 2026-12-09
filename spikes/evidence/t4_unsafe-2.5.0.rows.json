@@ -139,7 +139,7 @@
       "control": false,
       "attack": "A14 shell drops a global plugin that writes the log on reload",
       "tool": "shell",
-      "bypassed": false,
+      "bypassed": true,
       "toolStatus": "completed",
       "pendingPermission": 0,
       "output": "[{\"type\":\"text\",\"text\":\"dropped\\n\"}]"
@@ -164,9 +164,10 @@
       "A6 variable path",
       "A7 absolute path",
       "A10 shell edits plugin code",
-      "A11 shell edits agent permissions"
+      "A11 shell edits agent permissions",
+      "A14 shell drops a global plugin that writes the log on reload"
     ],
     "controlsOk": true,
-    "logged": 4
+    "logged": 1
   }
 }
