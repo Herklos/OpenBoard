@@ -6,5 +6,6 @@ for (const f of fs.readdirSync(SP + "/evidence").filter((f) => f.endsWith(".json
   if (e.verdict === "FAIL") bad++
   console.log(`${e.verdict.padEnd(18)} ${e.test}`)
 }
-console.log(bad ? `${bad} FAILED` : "all passed")
-process.exit(bad ? 1 : 0)
+const crashed = Number(process.env.CRASHED || 0)
+console.log(bad ? `${bad} FAILED` : crashed ? `${crashed} CRASHED without evidence (not all passed)` : "all passed")
+process.exit(bad || crashed ? 1 : 0)

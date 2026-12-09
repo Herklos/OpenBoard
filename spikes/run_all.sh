@@ -22,5 +22,7 @@ if [[ " $VERSIONS " == *" 2.5.0 "* && " $VERSIONS " == *" 2.4.6 "* ]]; then
   run node tests/t8_upgrade.mjs 2.4.6 2.5.0
 fi
 lib/netns.sh down
-node lib/summary.mjs || exit 1
-if [ "$CRASHED" -ne 0 ]; then echo "$CRASHED spike(s) crashed without evidence" >&2; exit 1; fi
+CRASHED=$CRASHED node lib/summary.mjs
+SUMMARY=$?
+if [ "$CRASHED" -ne 0 ]; then echo "$CRASHED spike(s) crashed without evidence" >&2; fi
+[ "$SUMMARY" -eq 0 ] && [ "$CRASHED" -eq 0 ] || exit 1
