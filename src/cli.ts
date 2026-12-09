@@ -1,7 +1,7 @@
 // The `openboard` command: init, and read-only views of the board (list, show, verify, doctor). It never writes the journal.
 import { execFileSync } from "node:child_process"
-import { accessSync, constants, existsSync } from "node:fs"
-import { delimiter, join, resolve } from "node:path"
+import { accessSync, constants, existsSync, readFileSync, realpathSync } from "node:fs"
+import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
 import { domainCommand } from "./domain.ts"
@@ -9,6 +9,7 @@ import { EventLog } from "./events.ts"
 import { readLock } from "./lock.ts"
 import { InitError, checkInstall, init, PLUGIN_PATH } from "./install.ts"
 import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
+import { compareProjections, writeProjections } from "./projections.ts"
 import { Board, type BoardRecord } from "./store.ts"
 
 declare const OPENBOARD_VERSION: string
@@ -25,10 +26,12 @@ const HELP = `openboard ${version}
   openboard domain remove <name>            remove an installed domain
   openboard list [--needs-you] [--status s] records, one per line
   openboard show <id>                       one record in full
-  openboard verify                          check the journal's hash chain
+  openboard rebuild                         regenerate projections and the snapshot
+  openboard export <dir>                    export readable projections
+  openboard verify                          check the journal's hash chain and projections
   openboard doctor                          check the install, the sandbox and the journal
 
-list, show, verify and doctor only read: they never write the journal.
+list, show, rebuild, export, verify and doctor never write .board/log/.
 `
 
 const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} (lease expired)` : r.run.phase)
@@ -39,7 +42,9 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
   const flag = (n: string) => rest.includes(n)
   const value = (n: string) => (rest.includes(n) ? rest[rest.indexOf(n) + 1] : undefined)
   const root = cwd
-  const logDir = join(root, ".board", "log")
+  const boardDir = join(root, ".board")
+  const configPath = join(boardDir, "config.yaml")
+  const logDir = join(boardDir, "log")
   const logPath = join(logDir, "events.ndjson")
   try {
     switch (cmd) {
@@ -61,8 +66,8 @@ Next:
         return 0
       }
       case "list": case "show": {
-        if (!existsSync(join(root, ".board", "config.yaml"))) throw new InitError("no_project", projectError)
-        const board = Board.openReadOnly(logPath, loadConfig(join(root, ".board")))
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const board = Board.openReadOnly(logPath, loadConfig(boardDir))
         try {
           board.sweep()
           if (cmd === "list") {
@@ -89,6 +94,22 @@ Next:
           board.close()
         }
       }
+      case "rebuild": case "export": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const rebuild = cmd === "rebuild"
+        if (!rebuild && !rest[0]) throw new InitError("usage", "Usage: openboard export <dir>")
+        const dir = rebuild ? boardDir : resolve(root, rest[0]!)
+        const journal = realDestination(resolve(logDir))
+        for (const path of [dir, join(dir, "records"), ...(rebuild ? [join(dir, "state")] : [])]) {
+          const destination = realDestination(resolve(path))
+          if (destination === journal || destination.startsWith(journal + sep))
+            throw new InitError("usage", "Projection destinations must be outside .board/log.")
+        }
+        const board = Board.openReadOnly(logPath, loadConfig(boardDir), undefined, false)
+        const count = writeProjections(dir, board, { prune: rebuild, snapshot: rebuild })
+        out(rebuild ? `rebuilt ${count} records, BOARD.md and the snapshot (seq ${board.events.length})` : `exported ${count} records and BOARD.md`)
+        return 0
+      }
       case "verify": {
         const writer = readLock(logDir)
         if (writer) out(`writer: pid ${writer.pid} holds the journal (live)`)
@@ -96,6 +117,15 @@ Next:
         if (!v.ok) { err(`journal BROKEN at line ${v.line}: ${v.reason}`); return 1 }
         out(`journal ok: ${v.events} events, hash chain intact`)
         if (v.tornBytes) out(`warning: the last line is torn (${v.tornBytes} bytes, a crash during a write). The server drops it at its next start; nothing was changed here.`)
+        if (existsSync(configPath)) {
+          const board = Board.openReadOnly(logPath, loadConfig(boardDir), undefined, false)
+          const problems = compareProjections(boardDir, board)
+          if (problems.length) {
+            for (const { path, problem } of problems) out(`projection ${path}: ${problem} (run openboard rebuild)`)
+            return 1
+          }
+          out("projections ok")
+        }
         return 0
       }
       case "doctor":
@@ -109,6 +139,11 @@ Next:
     err(`${x.message}${x.next ? ` ${x.next}` : ""}`)
     return 1
   }
+}
+
+function realDestination(path: string): string {
+  if (existsSync(path)) return realpathSync(path)
+  return join(realDestination(dirname(path)), basename(path))
 }
 
 function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
@@ -160,6 +195,14 @@ function doctor(root: string, out: (s: string) => void): number {
   const v = EventLog.verify(join(logDir, "events.ndjson"))
   if (!v.ok) line("FAIL", "journal", `hash chain broken at line ${v.line}: ${v.reason}`)
   else line(v.tornBytes ? "warn" : "ok", "journal", `${v.events} events${v.tornBytes ? `, last line torn (${v.tornBytes} bytes); dropped at the next server start` : ", hash chain intact"}`)
+
+  try {
+    const { failures, healthy, last } = JSON.parse(readFileSync(join(root, ".board", "state", "status.json"), "utf8"))
+    if (failures > 0) {
+      if (healthy) line("ok", "projections", `${failures} past write failure(s), now healthy`)
+      else line("warn", "projections", `${failures} write failure(s), last: ${last?.error}; the next commit regenerates them, or run openboard rebuild`)
+    }
+  } catch {}
 
   for (const d of [".board", ".opencode"]) existsSync(join(root, d)) ? line("ok", "protected", `${d} exists`) : line("FAIL", "protected", `${d} is missing`)
   for (const d of opencodeDirs(process.env)) if (!existsSync(d)) line("warn", "protected", `${d} does not exist yet; opencode creates it on first start and the plugin then protects it`)
