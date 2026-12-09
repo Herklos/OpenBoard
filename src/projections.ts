@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { dirname, join } from "node:path"
 import { canonical } from "./events.ts"
 import { writeAtomic, type Write } from "./install.ts"
+import { projectionFacts, statusData, statusText } from "./status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
 
 const SNAPSHOT = "state/snapshot.json"
@@ -40,7 +41,7 @@ function recordFile(r: BoardRecord, history: ReturnType<Board["history"]>, lease
   return lines.join("\n") + "\n"
 }
 
-function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>, suspended: ReturnType<Board["suspendedRoles"]>): string {
+function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>, suspended: ReturnType<Board["suspendedRoles"]>, runnerSection: string): string {
   const lines = ["# Board", "", seq ? `Journal position: seq ${seq}, hash ${hash.slice(0, 12)}` : "empty journal", "", "## Needs you", ""]
   const waiting = records.filter(({ run }) => run.phase === "awaiting_approval" || run.phase === "held")
   if (!waiting.length && !suspended.length) lines.push("Nothing waits for you.")
@@ -60,7 +61,7 @@ function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Re
       lines.push(`| ${recordLink(id)} | ${[role, model, expiresAt].map(cell).join(" | ")} |`)
     }
   }
-  lines.push("", "## Records")
+  lines.push("", "## Runner: what runs, what failed and why", "", runnerSection, "", "## Records")
   for (const status of ["open", "approved", "held", "failed", "done"]) {
     const group = records.filter((r) => r.status === status)
     if (!group.length) continue
@@ -77,14 +78,14 @@ export function projectionFiles(board: Board): Record<string, string> {
   const { seq, hash, state } = board.snapshotState()
   const records = state.records.sort((a, b) => a.seq - b.seq)
   return {
-    "BOARD.md": boardFile(seq, hash, records, state.logged, board.suspendedRoles()),
+    "BOARD.md": boardFile(seq, hash, records, state.logged, board.suspendedRoles(), statusText(statusData(board, projectionFacts(board)))),
     ...Object.fromEntries(records.map((r) => [recordPath(r.id), recordFile(r, state.history[r.id]!, state.logged[r.id])])),
   }
 }
 
 function snapshotText({ seq, hash, state }: ReturnType<Board["snapshotState"]>): string {
   // Bump `format` with any change to `apply` or to the state shape in store.ts (see docs/DESIGN.md).
-  return canonical({ format: 2, seq, hash, sum: snapshotSum(state), state }) + "\n"
+  return canonical({ format: 3, seq, hash, sum: snapshotSum(state), state }) + "\n"
 }
 
 export function snapshotOf(board: Board): string {
@@ -119,7 +120,7 @@ export class Projections {
         const id = e.data.id
         const record = typeof id === "string" ? state.records.find((r) => r.id === id) : undefined
         if (record) this.queue.set(recordPath(record.id), recordFile(record, state.history[record.id]!, state.logged[record.id]))
-        this.queue.set("BOARD.md", boardFile(seq, hash, state.records.sort((a, b) => a.seq - b.seq), state.logged, this.board.suspendedRoles()))
+        this.queue.set("BOARD.md", boardFile(seq, hash, state.records.sort((a, b) => a.seq - b.seq), state.logged, this.board.suspendedRoles(), statusText(statusData(this.board, projectionFacts(this.board)))))
         this.queue.set(SNAPSHOT, snapshotText({ seq, hash, state }))
       } catch (e) { this.failed(e) }
       this.flush()

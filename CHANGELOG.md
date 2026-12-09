@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The runner starts when `runner.enabled` is true. `OPENBOARD_RUNNER=1` is ignored. `OPENBOARD_RUNNER=0` stops it.
+- A failed session records `cause` (kind, message, status, code). The message is untrusted data, cut and redacted.
+- Retries wait 30 seconds, then 2 minutes. A third failure suspends the role for 10 minutes, then 30 minutes, 1 hour, 3 hours, and at most 6 hours. The sweep resumes it. A config or model change resumes it early. Approval stays manual.
+- `board_status`, `openboard status`, `openboard tail` and a BOARD.md section say what is running and what failed. A read-only server names the lock holder and does not take the lock.
+- Snapshot format is 3. Format 2 snapshots still open; the runner state is rebuilt from the journal.
+
 ## 0.1.0 - 2026-12-09
 
 First published tree of OpenBoard: an HBoard-style board on opencode V2, with state in `.board/`.

@@ -1,17 +1,20 @@
 // OpenBoard server plugin for opencode V2. Thin glue around the engine, which holds every rule and is tested with
 // Node alone. Facts this file relies on were checked against a live opencode 2.5.0 and 2.4.6 (spikes/REPORT.md).
 // It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
+import { createHash } from "node:crypto"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Board, BoardError } from "./store.ts"
 import { familyOf, loadConfig, type Config } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
 import { Projections } from "./projections.ts"
-import { attachRunner, Runner } from "./runner.ts"
+import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
 import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
-import { OWNER_ONLY, OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
+import { readLock } from "./lock.ts"
+import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, runTool, view } from "./tools.ts"
 
 /** Family of an agent model `{providerID, id}`, or undefined when the model cannot be read. */
 export async function familyOfAgent(
@@ -24,6 +27,18 @@ export async function familyOfAgent(
     if (typeof model?.providerID === "string" && typeof model.id === "string")
       return familyOf(`${model.providerID}/${model.id}`, families)
   } catch {}
+}
+
+/** Provider errors on 2.5.0 sit on the assistant message (`error.status`, `error.response.body`), not on session.get. */
+async function sessionFacts(ctx: any, sessionID: string): Promise<Record<string, unknown>> {
+  const bag: Record<string, unknown> = {}
+  for (const name of ["get", "context"]) {
+    const fn = ctx.session?.[name]
+    if (typeof fn !== "function") continue
+    try { bag[name] = await fn.call(ctx.session, { sessionID }) }
+    catch (e) { bag[name] = e instanceof Error ? { message: e.message } : { message: String(e) } }
+  }
+  return bag
 }
 
 const strict = (v: unknown) => JSON.parse(JSON.stringify(v ?? null))
@@ -67,13 +82,47 @@ export default {
         client: {
           create: async (agent, title) => (await ctx.session.create({ agent, title })).id,
           prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
-          wait: (sessionID) => ctx.session.wait({ sessionID }),
+          wait: async (sessionID) => {
+            const bag: Record<string, unknown> = {}
+            try { bag.waited = await ctx.session.wait({ sessionID }) }
+            catch (e) { bag.failed = e instanceof Error ? { message: e.message, name: e.name } : { message: String(e) } }
+            Object.assign(bag, await sessionFacts(ctx, sessionID))
+            return bag
+          },
+          read: (sessionID) => sessionFacts(ctx, sessionID),
           interrupt: (sessionID) => ctx.session.interrupt({ sessionID }),
         },
         familyOfAgent: (agentID) => familyOfAgent(agentID, config.families, async (id) => (await ctx.agent.get({ agentID: id }))?.data?.model),
+        fingerprint: async (role) => {
+          let configHash = "unreadable"
+          try { configHash = createHash("sha256").update(readFileSync(join(boardDir, "config.yaml"))).digest("hex") } catch {}
+          let model = "unread"
+          try {
+            const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+            if (typeof got?.providerID === "string" && typeof got?.id === "string")
+              model = createHash("sha256").update(`${got.providerID}/${got.id}`).digest("hex")
+          } catch {}
+          return { config: configHash, model }
+        },
       })
       attachRunner(runner)
+      const gate = runner.gate()
+      board.note("server_started", { pid: process.pid, runner: gate.runner, why: gate.why })
     } catch { runner = undefined }
+    const startedAt = new Date().toISOString()
+    bindStatus(board, () => {
+      const gate = runner ? runner.gate() : runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
+      const holder = readLock(join(boardDir, "log"))
+      return {
+        now: new Date(),
+        server: readOnly
+          ? { mode: "reader" as const, holder: holder ? { pid: holder.pid, since: holder.start } : undefined }
+          : { mode: "writer" as const, pid: process.pid, since: startedAt },
+        runner: gate.refused ? { state: "refused" as const, why: gate.why } : { state: gate.runner, why: gate.why },
+        live: runner?.live(),
+        stopFile: existsSync(join(boardDir, "runner.stop")),
+      }
+    })
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`
@@ -131,8 +180,8 @@ export default {
           input: def.input,
           options: { codemode: false },
           async execute(input: unknown, c: any) {
-            if (readOnly && def.name !== "board_list" && def.name !== "board_get")
-              throw refusal("board_locked", `${readOnly.message} This server is read-only: only board_list and board_get are available.`, readOnly.next!)
+            if (readOnly && def.name !== "board_list" && def.name !== "board_get" && def.name !== "board_status")
+              throw refusal("board_locked", `${readOnly.message} This server is read-only: only board_list, board_get and board_status are available.`, readOnly.next!)
             if (OWNER_ONLY.has(def.name) && c.agent !== "owner") throw refusal("owner_only", `${def.name} is for the owner agent only.`, "Use board_request_approval and wait for the owner.")
             let model = ""
             if (def.name === "board_claim") {

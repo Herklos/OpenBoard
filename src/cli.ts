@@ -1,9 +1,12 @@
 // The `openboard` command: init, and read-only views of the board (list, show, verify, doctor). It never writes the journal.
 import { execFileSync } from "node:child_process"
-import { accessSync, constants, existsSync, readFileSync, realpathSync } from "node:fs"
+import { accessSync, constants, existsSync, readFileSync, realpathSync, watch } from "node:fs"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
+import { runnerAvailability } from "./runner.ts"
+import { projectionFacts, statusData, statusText } from "./status.ts"
+import { formatEvent } from "./tail.ts"
 import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { readLock } from "./lock.ts"
@@ -29,6 +32,8 @@ const HELP = `openboard ${version}
   openboard domain remove <name>            remove an installed domain
   openboard list [--needs-you] [--status s] records, one per line
   openboard show <id>                       one record in full
+  openboard status                          runner and server status, read-only
+  openboard tail [-n N] [--once]            follow the journal; --once prints and exits
   openboard rebuild                         regenerate projections and the snapshot
   openboard export <dir>                    export readable projections
   openboard verify                          check the journal's hash chain and projections
@@ -83,6 +88,53 @@ Next:
   - Start opencode in this directory.${r.skipped.some((s) => s.path === PLUGIN_PATH) ? "" : ` The plugin is ${PLUGIN_PATH}.`} .opencode/ and .board/ are read-only for agent shells.
   - Tier 3 needs bubblewrap (bwrap) on Linux or sandbox-exec on macOS. Without a usable sandbox, claims and agent shell commands are refused. Check with \`openboard doctor\`.`)
         return 0
+      }
+      case "status": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+        try {
+          const holder = readLock(logDir)
+          const cfg = board.config.runner
+          const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+          const gate = runnerAvailability(cfg, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
+          const facts = projectionFacts(board)
+          facts.now = new Date()
+          facts.stopFile = existsSync(join(boardDir, "runner.stop"))
+          facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
+          facts.server = holder
+            ? { mode: "reader", holder: { pid: holder.pid, since: holder.start } }
+            : { mode: "none" }
+          out(statusText(statusData(board, facts)))
+          return 0
+        } finally { board.close() }
+      }
+      case "tail": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const known = new Set(["-n", "--once"])
+        for (const a of rest) if (a.startsWith("-") && !known.has(a)) throw new InitError("usage", `Unknown flag ${a}.\n\n${HELP}`)
+        const nRaw = value("-n")
+        if (rest.includes("-n") && (!nRaw || !/^\d+$/.test(nRaw))) throw new InitError("usage", `Usage: openboard tail [-n N] [--once]\n\n${HELP}`)
+        const limit = nRaw === undefined ? undefined : Number(nRaw)
+        const once = flag("--once")
+        const paint = (line: string) => process.stdout.isTTY ? `\x1b[2m${line.slice(0, 8)}\x1b[0m${line.slice(8)}` : line
+        const read = () => EventLog.openReadOnly(logPath).events
+        const emit = (events: ReturnType<typeof read>) => {
+          const slice = limit === undefined ? events : events.slice(-limit)
+          for (const event of slice) out(paint(formatEvent(event)))
+          return events.length
+        }
+        let seen = emit(read())
+        if (once) return 0
+        return await new Promise((resolve) => {
+          let closed = false
+          const watcher = watch(logPath, () => {
+            const events = read()
+            for (const event of events.slice(seen)) out(paint(formatEvent(event)))
+            seen = events.length
+          })
+          const stop = () => { if (closed) return; closed = true; watcher.close(); resolve(0) }
+          process.once("SIGINT", stop)
+        })
       }
       case "list": case "show": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
@@ -221,10 +273,9 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   try {
     const runner = loadConfig(join(root, ".board")).runner
     if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
+    else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
     else if (!runner.enabled) line("ok", "runner", "disabled (default)")
-    else if (process.env.OPENBOARD_RUNNER !== "1")
-      line("warn", "runner", "enabled in config but OPENBOARD_RUNNER=1 is not set, so nothing runs")
-    else line("ok", "runner", `enabled (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day, ${runner.max_steps_per_session} steps per session, ${runner.idle_stop_seconds}s idle)`)
+    else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day, ${runner.max_steps_per_session} steps per session, ${runner.idle_stop_seconds}s idle). OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
   } catch (e) { line("warn", "runner", `invalid: ${e instanceof Error ? e.message : String(e)}`) }
 
   const ocDirs = opencodeDirs(process.env)

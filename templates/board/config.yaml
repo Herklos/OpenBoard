@@ -46,7 +46,8 @@ families:
   - { contains: llama, family: llama }
   - { contains: mistral, family: mistral }
 
-# The runner also requires OPENBOARD_RUNNER=1.
+# runner.enabled: true is enough. OPENBOARD_RUNNER=0 stops the runner. OPENBOARD_RUNNER=1 is ignored.
+# A failed start counts toward max_sessions_per_day.
 # runner:
 #   enabled: false
 #   max_concurrent: 1

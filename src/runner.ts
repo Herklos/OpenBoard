@@ -1,13 +1,16 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
+import { extractCause, makeCause, unknownCause, type Cause } from "./cause.ts"
 import { loadRunnerConfig, type RunnerConfig } from "./config.ts"
 import type { Board } from "./store.ts"
 
 export type SessionClient = {
   create(agent: string, title: string): Promise<string>
   prompt(session: string, text: string): Promise<void>
-  wait(session: string): Promise<void>
+  wait(session: string): Promise<unknown>
   interrupt(session: string): Promise<void>
+  /** Session state after a stop, when wait has not returned. opencode 2.5 puts the provider error on context. */
+  read?(session: string): Promise<unknown>
 }
 
 export type RunnerDeps = {
@@ -19,6 +22,21 @@ export type RunnerDeps = {
   env: Record<string, string | undefined>
   familyOfAgent: (agent: string) => Promise<string | undefined>
   config?: () => RunnerConfig
+  fingerprint?: (role: string) => Promise<{ config: string; model: string }>
+}
+
+const SUSPEND_MS = [600_000, 1_800_000, 3_600_000, 10_800_000, 21_600_000]
+
+export type RunnerGate = { runner: "on" | "off"; why: string; stop?: "disabled" | "stop_file"; refused?: string }
+
+/** `runner.enabled: true` is enough. `OPENBOARD_RUNNER=1` is ignored. `OPENBOARD_RUNNER=0` is the stop switch. */
+export function runnerAvailability(cfg: RunnerConfig, env: Record<string, string | undefined>, sandbox: "on" | "off" | "unavailable", stopFile: boolean): RunnerGate {
+  if (cfg.error) return { runner: "off", why: `config error: ${cfg.error}`, refused: cfg.error }
+  if (stopFile) return { runner: "off", why: "stop file", stop: "stop_file" }
+  if (env.OPENBOARD_RUNNER === "0") return { runner: "off", why: "disabled by OPENBOARD_RUNNER=0", stop: "disabled" }
+  if (!cfg.enabled) return { runner: "off", why: "disabled in config", stop: "disabled" }
+  if (sandbox !== "on") return { runner: "off", why: "sandbox unavailable", refused: sandbox === "off" ? "sandbox not enforced" : "sandbox unavailable" }
+  return { runner: "on", why: "on" }
 }
 
 type ActiveSession = {
@@ -51,33 +69,33 @@ export class Runner {
     return this.chain
   }
 
+  live(): { role: string; session: string; steps: number }[] {
+    return [...this.active.entries()].filter(([, session]) => !session.stopping).map(([session, active]) => ({ role: active.role, session, steps: active.steps }))
+  }
+
   trigger(): Promise<void> {
     return this.enqueue(() => this.run(this.config()))
   }
 
   private refuse(reason: string) {
     if (this.refused.has(reason)) return
-    this.deps.board.note("runner_refused", { reason })
+    const kind = /sandbox/.test(reason) ? "sandbox" : /read-only|read_only/.test(reason) ? "read_only" : "unknown"
+    this.deps.board.note("runner_refused", { reason, cause: makeCause(kind, reason) })
     this.refused.add(reason)
   }
 
+  gate(cfg: RunnerConfig = this.config()): RunnerGate {
+    return runnerAvailability(cfg, this.deps.env, this.deps.sandbox, existsSync(join(this.deps.boardDir, "runner.stop")))
+  }
+
   private async allowed(cfg: RunnerConfig): Promise<boolean> {
-    const { board, boardDir, env, sandbox } = this.deps
+    const { board } = this.deps
     this.maxSteps = cfg.max_steps_per_session
     if (!board.writable) return false
-    if (cfg.error) {
-      this.refuse(cfg.error)
-      return false
-    }
-    const reason = existsSync(join(boardDir, "runner.stop")) ? "stop_file"
-      : !cfg.enabled || env.OPENBOARD_RUNNER !== "1" ? "disabled" : undefined
-    if (reason) {
-      for (const [id, session] of this.active) await this.stop(id, session, reason)
-      return false
-    }
-    // Unattended sessions run only under an enforced sandbox: `off` (the unsafe override) is refused too.
-    if (sandbox !== "on") {
-      this.refuse(sandbox === "off" ? "sandbox not enforced" : "sandbox unavailable")
+    const gate = this.gate(cfg)
+    if (gate.refused) this.refuse(gate.refused)
+    if (gate.runner !== "on") {
+      if (gate.stop) for (const [id, session] of this.active) await this.stop(id, session, gate.stop, undefined, gate.why)
       return false
     }
     return true
@@ -85,6 +103,7 @@ export class Runner {
 
   private async run(cfg: RunnerConfig) {
     if (!await this.allowed(cfg)) return
+    await this.resumeDue()
     const { board, now, familyOfAgent } = this.deps
     const families = new Map<string, string | undefined>()
     while (board.writable && this.active.size < cfg.max_concurrent
@@ -92,6 +111,8 @@ export class Runner {
       let next: { role: string; skill?: string; seq: number } | undefined
       for (const [role, def] of Object.entries(board.config.roles)) {
         if (role === "owner" || Object.hasOwn(board.runner.suspended, role)) continue
+        const retryAt = board.runner.retryUntil[role]
+        if (retryAt && Date.parse(retryAt) > now().getTime()) continue
         const active = [...this.active.values()].filter((session) => session.role === role).length
         if (active >= cfg.max_per_role) continue
         let eligible = board.eligible(role)
@@ -124,23 +145,31 @@ export class Runner {
       await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction} Call board_claim, work the record it returns, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again. Stop when board_claim returns none twice in a row.`)
       const sessionID = id
       void Promise.resolve().then(() => client.wait(sessionID)).then(
-        () => this.ended(sessionID, session),
-        () => this.ended(sessionID, session),
+        (value) => this.ended(sessionID, session, value, false),
+        (error) => this.ended(sessionID, session, error, true),
       )
       return true
-    } catch {
-      if (id === undefined) this.finish(null, session, "start_failed")
-      else await this.stop(id, session, "start_failed")
+    } catch (error) {
+      const cause = makeCause("start_failed", error instanceof Error ? error.message : "the session did not start")
+      if (id === undefined) await this.finish(null, session, "start_failed", cause)
+      else await this.stop(id, session, "start_failed", cause)
       return false
     }
   }
 
-  private ended(id: string, session: ActiveSession) {
+  private ended(id: string, session: ActiveSession, value: unknown, rejected: boolean) {
     if (this.active.get(id) === session && !session.stopping) {
       void this.enqueue(async () => {
-        if (this.active.get(id) === session && !session.stopping) this.finish(id, session, "ended")
+        if (this.active.get(id) === session && !session.stopping) await this.finish(id, session, "ended", this.causeOf(value, rejected))
       })
     }
+  }
+
+  private causeOf(value: unknown, rejected: boolean): Cause | undefined {
+    const found = extractCause(value)
+    if (found) return found
+    const failed = !!value && typeof value === "object" && "failed" in value && (value as { failed?: unknown }).failed
+    return rejected || failed ? unknownCause() : undefined
   }
 
   toolCalled(id: string, tool: string, ok: boolean, none?: boolean): void {
@@ -175,29 +204,67 @@ export class Runner {
     })
   }
 
-  private async stop(id: string, session: ActiveSession, reason: string) {
+  private async stop(id: string, session: ActiveSession, reason: string, cause?: Cause, why?: string) {
     if (this.active.get(id) !== session) return
     session.stopping = true
     try { await this.deps.client.interrupt(id) } catch {}
-    this.finish(id, session, reason)
+    let found = cause
+    if (!found && this.deps.client.read) {
+      try { found = this.causeOf(await this.deps.client.read(id), false) } catch { /* the journal keeps no_progress */ }
+    }
+    await this.finish(id, session, reason, found, why)
   }
 
-  private finish(id: string | null, session: ActiveSession, reason: string) {
+  private async resumeDue() {
+    const { board, now, fingerprint } = this.deps
+    for (const [role, suspended] of Object.entries(board.runner.suspended)) {
+      let via: string | undefined
+      if (fingerprint && suspended.fingerprint) {
+        try {
+          const next = await fingerprint(role)
+          if (next.config !== suspended.fingerprint.config) via = "config_changed"
+          else if (next.model !== suspended.fingerprint.model) via = "model_changed"
+        } catch { /* keep the suspension; the next sweep tries again */ }
+      }
+      if (!via && Date.parse(suspended.until) <= now().getTime()) via = "backoff"
+      if (via) board.note("runner_resumed", { role, via })
+    }
+  }
+
+  private async suspend(role: string, cause: Cause | undefined) {
+    const { board, now, fingerprint } = this.deps
+    const level = Math.min((board.runner.level[role] ?? -1) + 1, SUSPEND_MS.length - 1)
+    const until = new Date(now().getTime() + SUSPEND_MS[level]!).toISOString()
+    let fp = { config: "", model: "" }
+    try { if (fingerprint) fp = await fingerprint(role) } catch { fp = { config: "unreadable", model: "unread" } }
+    const failures = board.runner.failures[role] ?? 0
+    board.note("runner_suspended", {
+      role, failures, until, level, cause: cause ?? unknownCause(), fingerprint: fp,
+    })
+  }
+
+  private async finish(id: string | null, session: ActiveSession, reason: string, fromSession?: Cause, why?: string) {
     const { board } = this.deps
     const { role, steps, progress, claimedAny } = session
+    const probe = typeof board.runner.probe[role] === "string"
+    const record = id !== null ? board.heldBy(id) : undefined
     if (id !== null) {
       this.active.delete(id)
-      const held = board.heldBy(id)
-      if (held) {
-        try { board.release(id, held) } catch {}
+      if (record) {
+        try { board.release(id, record) } catch {}
       }
     }
     // Nothing to claim from the start is a race with another session, not a failed one.
     const outcome = reason === "disabled" || reason === "stop_file" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
       : reason === "start_failed" || !progress ? "failed" : "advanced"
-    board.note("runner_stopped", { role, session: id, reason, steps, outcome })
-    if (outcome === "failed" && board.runner.failures[role]! >= 3 && !Object.hasOwn(board.runner.suspended, role))
-      board.note("runner_suspended", { role, failures: 3, reason: "3 consecutive failures" })
+    const cause = outcome !== "failed" ? undefined
+      : reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))
+      : (fromSession ?? makeCause("no_progress", "the session ended without advancing a record"))
+    board.note("runner_stopped", { role, session: id, reason, steps, outcome, ...(why ? { why } : {}), ...(cause ? { cause } : {}), ...(record ? { record } : {}) })
+    if (outcome === "failed" && !Object.hasOwn(board.runner.suspended, role)) {
+      const failures = board.runner.failures[role] ?? 0
+      if (probe || failures >= 3) await this.suspend(role, cause)
+    }
     void this.trigger()
   }
 }

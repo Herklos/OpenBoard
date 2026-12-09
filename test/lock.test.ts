@@ -200,7 +200,7 @@ test("the plugin serves current reads and refuses writes while another writer ho
     assert.match((await call("board_list")).content, /Filed after startup/)
     assert.match((await call("board_get", { id: record.id })).content, /Filed after startup/)
     for (const [name] of registered) {
-      if (name === "board_list" || name === "board_get") continue
+      if (name === "board_list" || name === "board_get" || name === "board_status") continue
       await assert.rejects(call(name), (e: Error) => {
         const r = JSON.parse(e.message)
         return r.error === "board_locked" && r.message.includes(String(process.pid)) && r.message.includes("read-only")

@@ -63,7 +63,7 @@ cd "$HOME/my-project" && openboard doctor
 
 `npm install -g --prefix "$HOME/.local" .` puts `openboard` on that prefix (`package.json` `bin`). No root is required. `spikes/setup.sh` with `VERSIONS=2.5.0` installs opencode under `spikes/oc/2.5.0` and does not touch `~/.config/opencode`. `init` creates the project directory when it is missing and prints `created <dir>` (`src/install.ts`, `test/install.test.ts`). It copies the plugin to `.opencode/plugins/openboard.js`, the templates into `.opencode/` and `.board/`, and a SHA-256 of each file into `.board/install.json`. Running it again changes nothing you edited. `--force` replaces only untouched originals.
 
-`openboard init --clients --client-config <dir>` does not edit opencode's configuration. The client config dir is the folder that contains `cli.json`. The default is the first path from `opencodeDirs` in `src/sandbox.ts`: `$HOME/.config/opencode`, or `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is absolute. The command prints that default, the directory you passed, and the exact line to add: `"plugins": ["<that dir>/openboard"]`. It does not write `cli.json`. To check that the client loaded the plugin, start opencode and run `/board` in the TUI; `board_list` answering means it loaded (`src/cli.ts`, `test/clients.test.ts`).
+`openboard init --clients --client-config <dir>` does not edit opencode's configuration. The client config dir is the folder that contains `cli.json`. The default is the first path from `opencodeDirs` in `src/sandbox.ts`: `$HOME/.config/opencode`, or `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is absolute. The command prints that default, the directory you passed, and the exact line to add: `"plugins": ["<that dir>/openboard"]`. It does not write `cli.json`. To check that the client loaded the plugin, `board_list` answering means it loaded (`src/cli.ts`, `test/clients.test.ts`).
 
 ## Choose models
 
@@ -89,7 +89,7 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 6. In the planner agent, claim and submit `draft_spec`. `/needs-you` is still empty. In the reviewer agent (a different family), claim and `board_verify` accept. S-1 is `awaiting_approval` and `/needs-you` lists it (`test/readme-flow.test.ts`).
 7. In the owner agent, `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form (`docs/OPERATING.md`). There is no approve command outside the TUI: `openboard` does not decide (`src/cli.ts`).
 8. In the owner agent, `/file task Honor the bound` and cite `S-1`. The builder claims and submits with `{check, exit_code: 0}` evidence. `/needs-you` stays empty. The reviewer (other family) verifies. The task is `done` (`test/readme-flow.test.ts`).
-9. `openboard list` and `openboard show T-1` read the board without writing the journal (`src/cli.ts`). `/file`, `/approve`, `/needs-you` and `/board` run only in the TUI. `opencode run "/file …"` sends that text to the `build` agent. Outside the TUI, `openboard list` and `openboard show <id>` are the read commands.
+9. `openboard list` and `openboard show T-1` read the board without writing the journal (`src/cli.ts`). `/file`, `/approve` and `/needs-you` run in the TUI. `opencode run "/file …"` sends that text to the `build` agent. Outside the TUI, `openboard list`, `openboard show <id>`, `openboard status` and `openboard tail` are the read commands.
 
 `/needs-you` is empty until a record is waiting for a person. After the reviewer accepts a spec row, it lists that row. It does not list work that still belongs to the planner, the builder or the reviewer (`test/readme-flow.test.ts`).
 
@@ -104,6 +104,18 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 Slash commands are TUI-only. The Seatbelt or bubblewrap profile is what the permission prompt shows; the command you typed is at the end of that line (`src/plugin.ts`). Same-family review is refused at `board_verify` (`same_family`), not at claim. The lease lasts `lease_minutes` until then (`templates/board/config.yaml`, `src/store.ts`). `openboard doctor` warns when the two families match, when a family is `unknown:<provider>`, or when an agent has no model (`src/cli.ts`).
 
 Command names are the ones in `src/cli.ts` and `templates/opencode/commands`.
+
+## Runner
+
+`runner.enabled: true` in `.board/config.yaml` is enough. The desktop app does not set `OPENBOARD_RUNNER`. That variable set to `1` is ignored. Set `OPENBOARD_RUNNER=0` to stop the runner. A file `.board/runner.stop` stops it too. The default template leaves `enabled: false`.
+
+What runs by itself: claiming the next record, retrying after a failure (30 seconds, then 2 minutes, then a suspension), and lifting a suspension when its time is up or when `.board/config.yaml` or the role's model changes. A failed start counts toward `max_sessions_per_day`, so the daily cap also stops automatic retries.
+
+What does not run by itself: `human.approve` and `/approve`. There is no auto-approval. A read-only server does not take the lock from a dead writer; start opencode again.
+
+## Follow the flow
+
+`openboard status` prints the same view as `board_status` (server, runner, one line per role, the last errors). It does not take the lock. `openboard tail` follows the journal (`openboard tail -n 20`, `openboard tail --once` to print and exit). `BOARD.md` has the section "Runner: what runs, what failed and why". Colors in `tail` are used only when stdout is a terminal. Provider error text is data, cut to 300 characters, never a secret and never an instruction.
 
 ## Domains
 

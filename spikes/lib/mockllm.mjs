@@ -7,6 +7,25 @@ import http from "node:http"
 import fs from "node:fs"
 const port = Number(process.argv[2] || 0)
 const logFile = process.argv[3] || "/dev/null"
+const errPath = logFile.replace(/mockllm\.ndjson$/, "mock-errors.json")
+let errCursor = 0
+let errSticky = null
+let errStickyAt = 0
+function runnerError(script, msgs) {
+  if (!/OpenBoard runner\. You are the/.test(script)) return
+  const start = msgs.findLastIndex((m) => m.role === "user" && /OpenBoard runner\. You are the/.test(text(m)))
+  if (start >= 0 && msgs.slice(start + 1).some((m) => m.role === "assistant" || m.role === "tool")) return
+  let list = []
+  try { list = JSON.parse(fs.readFileSync(errPath, "utf8")) } catch { return }
+  if (!Array.isArray(list) || !list.length) return
+  const now = Date.now()
+  // Retries of the same session are dense. A new runner session arrives only after the backoff gap.
+  if (errSticky && now - errStickyAt < 20000) { errStickyAt = now; return errSticky }
+  if (errCursor >= list.length) return
+  errSticky = list[errCursor++]
+  errStickyAt = now
+  return errSticky
+}
 let n = 0
 const text = (m) => typeof m.content === "string" ? m.content : (m.content || []).map((p) => p.text || "").join("")
 const toolText = (m) => typeof m.content === "string" ? m.content : JSON.stringify(m.content)
@@ -36,6 +55,13 @@ http.createServer((req, res) => {
   req.on("data", (c) => (body += c))
   req.on("end", async () => {
     if (req.url.endsWith("/models")) return res.end(JSON.stringify({ data: [{ id: "m1", object: "model" }] }))
+    const probe = /[?&]probe=(\d+)/.exec(req.url || "")
+    if (probe) {
+      const status = Number(probe[1])
+      const code = status === 402 ? "insufficient_quota" : status === 429 ? "rate_limit_exceeded" : "server_error"
+      res.writeHead(status, { "content-type": "application/json" })
+      return res.end(JSON.stringify({ error: { code, message: "probe " + status } }))
+    }
     let j = {}
     try { j = JSON.parse(body) } catch {}
     const msgs = j.messages || []
@@ -45,6 +71,11 @@ http.createServer((req, res) => {
     const script = text(lastUser)
     const id = `r${++n}`
     const runner = /OpenBoard runner\. You are the (\w+) role/.exec(script)
+    const httpError = runnerError(script, msgs)
+    if (httpError) {
+      res.writeHead(httpError.status || 500, { "content-type": "application/json" })
+      return res.end(JSON.stringify({ error: { code: httpError.code || "server_error", message: httpError.message || "error" } }))
+    }
     if (n === 1 && (j.tools || []).length) fs.writeFileSync(logFile + ".tools.json", JSON.stringify(j.tools, null, 1))
     let out
     const stall = script.match(/STALL (\d+)/)

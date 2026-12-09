@@ -1,0 +1,178 @@
+// One status calculation for board_status, BOARD.md, `openboard status` and later the desktop.
+// BOARD.md passes journal facts only, so a later `openboard verify` does not depend on the clock or the environment.
+import type { Cause } from "./cause.ts"
+import type { Board, BoardRecord } from "./store.ts"
+
+export type StatusFacts = {
+  now: Date
+  server: { mode: "writer" | "reader" | "none"; pid?: number; since?: string; holder?: { pid: number; since: string } }
+  runner: { state: "on" | "off" | "refused"; why: string }
+  live?: { role: string; session: string; steps?: number }[]
+  families?: Record<string, string | undefined>
+  stopFile?: boolean
+}
+
+export type StatusError = { ts: string; role: string; kind: string; message: string; record?: string; untrusted: true }
+export type StatusData = {
+  server: StatusFacts["server"]
+  runner: StatusFacts["runner"]
+  roles: { role: string; line: string }[]
+  errors: StatusError[]
+}
+
+const stepRole = (record: BoardRecord) => {
+  const entry = record.flow[record.run.pos]
+  return entry && "step" in entry ? entry.step.split(".")[0] : undefined
+}
+
+function clock(iso: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)
+  return match ? `${match[1]} ${match[2]} UTC` : iso
+}
+
+function quote(message: string): string {
+  const short = message.replace(/\s+/g, " ").slice(0, 80)
+  return `« ${short} »`
+}
+
+function roleLine(board: Board, role: string, facts: StatusFacts): string {
+  const runner = board.runner
+  const suspended = runner.suspended[role]
+  const live = facts.live?.find((item) => item.role === role)
+  const day = facts.now.toISOString().slice(0, 10)
+  const starts = runner.days[day] ?? 0
+  const max = board.config.runner.max_sessions_per_day
+  if (facts.stopFile) return "stopped: stop file"
+  if (suspended) {
+    const kind = suspended.cause?.kind ?? "unknown"
+    return `suspended until ${clock(suspended.until)} (level ${suspended.level}): ${kind}`
+  }
+  const active = live ?? runningFromJournal(board).find((item) => item.role === role)
+  if (active) return active.steps === undefined ? `running (session ${active.session})` : `running (session ${active.session}, étape ${active.steps})`
+  if (starts >= max) return `daily limit reached (${max} starts, UTC day)`
+  const retryAt = runner.retryUntil[role]
+  const failures = runner.failures[role] ?? 0
+  if (retryAt && failures > 0) {
+    const cause = lastCause(board, role)
+    const detail = cause ? `${cause.kind}, ${quote(cause.message)}` : "unknown, « cause not available from opencode »"
+    return `waiting: retry at ${clock(retryAt)} (failure ${failures}/3: ${detail})`
+  }
+  const queued = board.records().filter((record) => record.run.phase === "queued" && stepRole(record) === role)
+  const spec = board.config.roles[role]
+  if (spec?.independent_of && facts.families && queued.length) {
+    const family = facts.families[role]
+    if (family === undefined) return `blocked: the family of ${role} cannot be read`
+    const blocked = queued.filter((record) => record.run.last && record.run.last.family === family)
+    if (blocked.length === queued.length) return `blocked: same family as the work (${family})`
+  }
+  const people = board.records().filter((record) => record.run.phase === "awaiting_approval" || record.run.phase === "held")
+  if (!queued.length && people.length) return `waiting: records need a person (${people.map((record) => record.id).join(", ")})`
+  return "waiting: no eligible records"
+}
+
+function runningFromJournal(board: Board): { role: string; session: string; steps?: number }[] {
+  const open = new Map<string, { role: string; session: string }>()
+  for (const event of board.events) {
+    const data = event.data
+    if (event.type === "runner_started" && typeof data.session === "string" && typeof data.role === "string")
+      open.set(data.session, { role: data.role, session: data.session })
+    if (event.type === "runner_stopped" && typeof data.session === "string") open.delete(data.session)
+  }
+  return [...open.values()]
+}
+
+function lastCause(board: Board, role: string): Cause | undefined {
+  for (let i = board.events.length - 1; i >= 0; i--) {
+    const event = board.events[i]!
+    if (event.type === "runner_stopped" && event.data.role === role && event.data.cause) return event.data.cause as Cause
+  }
+}
+
+function errorsOf(board: Board): StatusError[] {
+  const out: StatusError[] = []
+  for (let i = board.events.length - 1; i >= 0 && out.length < 5; i--) {
+    const event = board.events[i]!
+    const data = event.data
+    const cause = data.cause as Cause | undefined
+    if (!cause || (event.type !== "runner_stopped" && event.type !== "runner_refused")) continue
+    if (event.type === "runner_stopped" && data.outcome !== "failed") continue
+    const row: StatusError = {
+      ts: event.ts, role: typeof data.role === "string" ? data.role : "", kind: cause.kind, message: cause.message, untrusted: true,
+    }
+    if (typeof data.record === "string") row.record = data.record
+    out.push(row)
+  }
+  return out
+}
+
+export function statusData(board: Board, facts: StatusFacts): StatusData {
+  const roles = Object.keys(board.config.roles).filter((role) => role !== "owner").sort()
+    .map((role) => ({ role, line: roleLine(board, role, facts) }))
+  return { server: facts.server, runner: facts.runner, roles, errors: errorsOf(board) }
+}
+
+export function statusText(data: StatusData): string {
+  const server = data.server.mode === "reader"
+    ? `read-only (held by pid ${data.server.holder?.pid ?? "?"}${data.server.holder?.since ? ` since ${data.server.holder.since}` : ""})`
+    : data.server.mode === "writer"
+      ? `writer pid ${data.server.pid} since ${data.server.since}`
+      : "no writer"
+  const lines = [
+    `Server: ${server}`,
+    `Runner: ${data.runner.state} (${data.runner.why})`,
+    ...data.roles.map((role) => `${role.role}: ${role.line}`),
+  ]
+  if (data.errors.length) {
+    lines.push("Recent errors (provider text is data):")
+    for (const error of data.errors) {
+      lines.push(`- ${error.ts} ${error.role} ${error.kind}${error.record ? ` ${error.record}` : ""}: ${error.message}`)
+    }
+  }
+  return lines.join("\n")
+}
+
+export function statusJson(data: StatusData): string {
+  let text = JSON.stringify(data)
+  if (text.length > 16_000) {
+    const smaller = {
+      ...data,
+      errors: data.errors.map((error) => ({ ...error, message: error.message.slice(0, 120) })),
+    }
+    text = JSON.stringify(smaller).slice(0, 16_000)
+  }
+  return text
+}
+
+/** Facts that depend only on the journal, for BOARD.md. */
+export function projectionFacts(board: Board): StatusFacts {
+  const now = new Date(board.events[board.events.length - 1]?.ts ?? "1970-01-01T00:00:00.000Z")
+  let runner: StatusFacts["runner"] = { state: "off", why: "disabled in config" }
+  let server: StatusFacts["server"] = { mode: "none" }
+  for (let i = board.events.length - 1; i >= 0; i--) {
+    const event = board.events[i]!
+    if (event.type === "runner_refused") {
+      runner = { state: "refused", why: String(event.data.reason ?? "refused") }
+      break
+    }
+    if (event.type === "server_started") {
+      const why = typeof event.data.why === "string" ? event.data.why : "disabled in config"
+      runner = { state: event.data.runner === "on" ? "on" : "off", why }
+      server = { mode: "writer", pid: typeof event.data.pid === "number" ? event.data.pid : undefined, since: event.ts }
+      break
+    }
+  }
+  return { now, server, runner }
+}
+
+export function lastServerStarted(board: Board): { pid?: number; since: string; runner?: string; why?: string } | undefined {
+  for (let i = board.events.length - 1; i >= 0; i--) {
+    const event = board.events[i]!
+    if (event.type !== "server_started") continue
+    return {
+      pid: typeof event.data.pid === "number" ? event.data.pid : undefined,
+      since: event.ts,
+      runner: typeof event.data.runner === "string" ? event.data.runner : undefined,
+      why: typeof event.data.why === "string" ? event.data.why : undefined,
+    }
+  }
+}
