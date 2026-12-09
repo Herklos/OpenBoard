@@ -6,17 +6,21 @@
 cd "$(dirname "$0")"
 VERSIONS=${VERSIONS:-"2.5.0 2.4.6"}
 rm -f evidence/*.json
+# A spike that crashes writes no evidence, so its exit code is the only trace: count it.
+CRASHED=0
+run() { "$@" || { echo "CRASHED (exit $?): $*" >&2; CRASHED=$((CRASHED + 1)); }; }
 for v in $VERSIONS; do
-  for t in t0_e2e t1_claim_race t23_guards t4_bypass t4b_global_plugin t4c_proc_password t5_crash t6_phone_form t10_shell_rules t11_no_bwrap t12_seatbelt t13_two_servers t14_pm_tools t15_domains t16_projections; do node tests/$t.mjs $v; done
-  node tests/t6_phone_form.mjs $v graceful
-  node tests/t4b_global_plugin.mjs $v unsafe
-  node tests/t4c_proc_password.mjs $v unsafe
-  node tests/t7_second_machine.mjs $v
+  for t in t0_e2e t1_claim_race t23_guards t4_bypass t4b_global_plugin t4c_proc_password t5_crash t6_phone_form t10_shell_rules t11_no_bwrap t12_seatbelt t13_two_servers t14_pm_tools t15_domains t16_projections; do run node tests/$t.mjs $v; done
+  run node tests/t6_phone_form.mjs $v graceful
+  run node tests/t4b_global_plugin.mjs $v unsafe
+  run node tests/t4c_proc_password.mjs $v unsafe
+  run node tests/t7_second_machine.mjs $v
 done
 if [[ " $VERSIONS " == *" 2.5.0 "* && " $VERSIONS " == *" 2.4.6 "* ]]; then
-  node tests/t7_second_machine.mjs 2.5.0 2.4.6
-  node tests/t7_second_machine.mjs 2.4.6 2.5.0
-  node tests/t8_upgrade.mjs 2.4.6 2.5.0
+  run node tests/t7_second_machine.mjs 2.5.0 2.4.6
+  run node tests/t7_second_machine.mjs 2.4.6 2.5.0
+  run node tests/t8_upgrade.mjs 2.4.6 2.5.0
 fi
 lib/netns.sh down
-node lib/summary.mjs
+node lib/summary.mjs || exit 1
+if [ "$CRASHED" -ne 0 ]; then echo "$CRASHED spike(s) crashed without evidence" >&2; exit 1; fi
