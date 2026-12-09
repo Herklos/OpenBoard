@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
-import { LockHeld } from "./lock.ts"
+import { formatProcessStart, LockHeld, processCommand } from "./lock.ts"
 import type { Cause } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
@@ -108,7 +108,8 @@ function validRunnerV2(value: unknown): boolean {
 }
 function validCause(value: unknown): boolean {
   return value === undefined || (isObject(value) && typeof value.kind === "string" && typeof value.message === "string"
-    && (value.status === undefined || typeof value.status === "number") && (value.code === undefined || typeof value.code === "string"))
+    && (value.status === undefined || typeof value.status === "number") && (value.code === undefined || typeof value.code === "string")
+    && (value.configured === undefined || typeof value.configured === "string") && (value.actual === undefined || typeof value.actual === "string"))
 }
 function validRunnerV3(value: unknown): value is RunnerState {
   return validRunnerV2(value) && isObject(value.level) && isObject(value.retryUntil) && isObject(value.probe)
@@ -242,8 +243,11 @@ export class Board {
     try { log = EventLog.open(logPath) }
     catch (e) {
       if (!(e instanceof LockHeld)) throw e
-      const who = e.owner ? `held by pid ${e.owner.pid} (since ${e.owner.start}). ` : ""
-      throw new BoardError("board_locked", `${e.message} (another opencode server on this project). ${who}the runner can only run in the server that holds the lock.`, "Stop the other server, or use openboard list/show/verify (read-only). This process stays read-only; start opencode again after the writer is gone.")
+      const owner = e.owner
+      const command = owner ? processCommand(owner.pid) : undefined
+      const started = owner ? formatProcessStart(owner.start) : undefined
+      const who = owner ? `pid ${owner.pid} (${command ? `${command}, ` : ""}started ${started})` : "another process"
+      throw new BoardError("board_locked", `read-only: the journal is held by ${who}; the runner can only run there. Stop that process, then start opencode again. This process does not take the lock.`, "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.")
     }
     try { return new Board(log, config, now) }
     catch (e) { log.close(); throw e }

@@ -126,7 +126,7 @@ test("read-only board and CLI can read while the journal is locked", (t) => {
   const env = { HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), PATH: "/nonexistent" }
   try {
     const record = b.file({ kind: "spec_row", title: "Live writer" }, "planner")
-    assert.throws(() => Board.open(p.log, b.config), { code: "board_locked", message: new RegExp(String(process.pid)) })
+    assert.throws(() => Board.open(p.log, b.config), { code: "board_locked", message: new RegExp(`read-only: the journal is held by pid ${process.pid} \\(.*started .+\\); the runner can only run there\\. Stop that process, then start opencode again`) })
     const ro = Board.openReadOnly(p.log, b.config)
     assert.equal(ro.list()[0]?.id, record.id)
     ro.close()

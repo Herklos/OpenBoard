@@ -42,11 +42,14 @@ export function runnerAvailability(cfg: RunnerConfig, env: Record<string, string
 type ActiveSession = {
   role: string
   lastActivity: number
+  startedAt: number
   steps: number
   noneInARow: number
   progress: boolean
   claimedAny?: boolean
   stopping?: boolean
+  modelChecked?: boolean
+  claimMs?: number
 }
 
 export class Runner {
@@ -69,8 +72,10 @@ export class Runner {
     return this.chain
   }
 
-  live(): { role: string; session: string; steps: number }[] {
-    return [...this.active.entries()].filter(([, session]) => !session.stopping).map(([session, active]) => ({ role: active.role, session, steps: active.steps }))
+  live(): { role: string; session: string; steps: number; claimMs?: number }[] {
+    return [...this.active.entries()].filter(([, session]) => !session.stopping).map(([session, active]) => ({
+      role: active.role, session, steps: active.steps, ...(active.claimMs === undefined ? {} : { claimMs: active.claimMs }),
+    }))
   }
 
   trigger(): Promise<void> {
@@ -135,7 +140,7 @@ export class Runner {
   private async start(role: string, skill?: string): Promise<boolean> {
     const { board, client, now } = this.deps
     const startedAt = now().getTime()
-    const session: ActiveSession = { role, lastActivity: startedAt, steps: 0, noneInARow: 0, progress: false }
+    const session: ActiveSession = { role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false }
     let id: string | undefined
     try {
       id = await client.create(role, `OpenBoard runner: ${role}`)
@@ -172,6 +177,48 @@ export class Runner {
     return rejected || failed ? unknownCause() : undefined
   }
 
+  /** True while the first board tool of a runner session still has to compare models. */
+  needsModelCheck(id: string): boolean {
+    const session = this.active.get(id)
+    return !!session && !session.stopping && !session.modelChecked && this.config().require_configured_model !== false
+  }
+
+  owns(id: string): boolean {
+    const session = this.active.get(id)
+    return !!session && !session.stopping
+  }
+
+  /** Milliseconds from runner_started to the first claim. Later claims do not move it. */
+  noteClaim(id: string): void {
+    const session = this.active.get(id)
+    if (!session || session.claimMs !== undefined) return
+    session.claimMs = this.deps.now().getTime() - session.startedAt
+  }
+
+  /**
+   * First board tool of a runner session only. Interactive sessions are not in `active`.
+   * A missing live model is recorded and does not stop the session.
+   */
+  checkModel(id: string, actual: string | undefined, configured: string | undefined): "skip" | "off" | "ok" | "unknown" | "mismatch" {
+    const session = this.active.get(id)
+    if (!session || session.stopping) return "skip"
+    if (session.modelChecked) return "skip"
+    session.modelChecked = true
+    if (this.config().require_configured_model === false) return "off"
+    if (!actual || !configured) {
+      this.deps.board.note("runner_model", {
+        role: session.role, session: id, kind: "unknown",
+        message: "the model in use could not be read",
+      })
+      return "unknown"
+    }
+    if (actual === configured) return "ok"
+    session.stopping = true
+    const cause = makeCause("model_mismatch", `configured ${configured}, in use ${actual}`, undefined, undefined, { configured, actual })
+    void this.enqueue(() => this.stop(id, session, "model_mismatch", cause))
+    return "mismatch"
+  }
+
   toolCalled(id: string, tool: string, ok: boolean, none?: boolean): void {
     try {
       const session = this.active.get(id)
@@ -181,7 +228,10 @@ export class Runner {
       if (ok && ["board_submit", "board_verify", "board_request_approval"].includes(tool)) session.progress = true
       if (ok && tool === "board_claim") {
         session.noneInARow = none ? session.noneInARow + 1 : 0
-        if (!none) session.claimedAny = true
+        if (!none) {
+          session.claimedAny = true
+          this.noteClaim(id)
+        }
       }
       const reason = session.noneInARow >= 2 ? "claim_none"
         : session.steps >= this.maxSteps ? "max_steps" : undefined
@@ -260,7 +310,12 @@ export class Runner {
     const cause = outcome !== "failed" ? undefined
       : reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))
       : (fromSession ?? makeCause("no_progress", "the session ended without advancing a record"))
-    board.note("runner_stopped", { role, session: id, reason, steps, outcome, ...(why ? { why } : {}), ...(cause ? { cause } : {}), ...(record ? { record } : {}) })
+    const claimMs = session.claimMs
+    board.note("runner_stopped", {
+      role, session: id, reason, steps, outcome,
+      ...(claimMs === undefined ? {} : { claimMs }),
+      ...(why ? { why } : {}), ...(cause ? { cause } : {}), ...(record ? { record } : {}),
+    })
     if (outcome === "failed" && !Object.hasOwn(board.runner.suspended, role)) {
       const failures = board.runner.failures[role] ?? 0
       if (probe || failures >= 3) await this.suspend(role, cause)

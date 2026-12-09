@@ -6,6 +6,8 @@ Day-to-day use of one project. The journal `.board/log/events.ndjson` is the tru
 
 Start opencode in the project directory. The plugin `.opencode/plugins/openboard.js` loads with the server. Scripts should use `opencode serve`, or `opencode` with `--standalone` or `--server`, because a plain `opencode` also starts a background service (`docs/DESIGN.md`).
 
+`opencode serve` generates a password. A client or a probe that does not have it receives HTTP 401 and no other explanation. `openboard status` and `openboard tail` read the journal files, not that API, so they do not need the password.
+
 Stop by stopping that opencode process. The journal is append-only and fsynced per line (`src/events.ts`), so a crash loses at most a torn last line.
 
 `openboard` itself is not a server. `openboard list`, `show`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
@@ -24,7 +26,7 @@ Three ways, all of which end as a `decided` line:
 
 After a restart, start opencode again in the same directory. The plugin replays the journal, drops a torn last line, re-issues approval forms, and sweeps expired leases. A lease that was only renewed in memory is gone, because renewals are not journaled. The record can be claimed again.
 
-If another live server holds the lock, this one opens read-only. Writes return `board_locked`, including who holds the lock. Reads (`board_list`, `board_get`, `board_status`) still work (`test/lock.test.ts`). The runner runs only in the process that holds the lock. This lot does not make a reader become the writer when the writer disappears. Start opencode again.
+If another live server holds the lock, this one opens read-only. Writes return `board_locked`. The message names the pid, its command line (cut at 200 characters) and its start time, and says to stop that process and start opencode again. This process does not take the lock. Reads (`board_list`, `board_get`, `board_status`) still work (`test/lock.test.ts`). The runner runs only in the process that holds the lock. The writer records its own command line on `server_started`, so `openboard status` can name it without taking the lock. This lot does not make a reader become the writer when the writer disappears.
 
 ## Runner
 
@@ -40,7 +42,11 @@ After a failed session the role waits 30 seconds, then 2 minutes. A third consec
 
 `runner_stopped` and `runner_refused` carry `cause` (`kind`, `message`, and sometimes `status` and `code`). `kind` is `quota` or `auth` only from the HTTP status or a known code, not from a free sentence. The message is cut to 300 characters. Keys and tokens are replaced with `[redacted]`. It is data.
 
-The writer notes `server_started` once per process (`pid`, `runner`, `why`).
+A runner session (not an interactive one) compares the agent model with the model on the first `board_*` tool. A difference is `cause.kind` `model_mismatch` with `configured` and `actual`. The session stops, the record is released if that session held it, and the failure counts like any other. If the live model cannot be read, the journal gets `runner_model` with `kind: "unknown"` and the session continues. `runner.require_configured_model: false` turns the check off. That is written on `server_started` and shown by `board_status`.
+
+`runner_stopped` carries `claimMs` when the session claimed a record: milliseconds from `runner_started` to that first claim. There is no alert. `board_status` shows the same number.
+
+The writer notes `server_started` once per process (`pid`, `runner`, `why`, `command`, `require_configured_model`).
 
 ## The runner is not moving
 

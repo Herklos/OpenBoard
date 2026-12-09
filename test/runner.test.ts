@@ -12,7 +12,7 @@ import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
 import { Projections, projectionFiles, snapshotOf } from "../src/projections.ts"
 
 type TB = ReturnType<typeof tmpBoard>
-const limits: RunnerConfig = { enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120 }
+const limits: RunnerConfig = { enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120, require_configured_model: true }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)) }
 const types = (b: Board) => b.events.map((e) => e.type)
 const events = (b: Board, type: string) => b.events.filter((e) => e.type === type).map((e) => e.data as any)
@@ -45,9 +45,10 @@ function build(t: TB, clock: () => Date, setNow: (d: Date) => void, over: Partia
 }
 
 test("the runner block of config.yaml is disabled by default and validated without breaking the board", () => {
-  assert.deepEqual(parseRunner(undefined), { enabled: false, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120 })
+  assert.deepEqual(parseRunner(undefined), { enabled: false, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120, require_configured_model: true })
   assert.equal(parseRunner({ enabled: true, max_concurrent: 3 }).max_concurrent, 3)
-  for (const bad of [{ enabled: "yes" }, { max_concurrent: 0 }, { max_per_role: 1.5 }, { max_sessions_per_day: -1 }, { max_steps_per_session: "30" }, { idle_stop_seconds: 0 }, { max_concurent: 2 }, "on", []])
+  assert.equal(parseRunner({ require_configured_model: false }).require_configured_model, false)
+  for (const bad of [{ enabled: "yes" }, { require_configured_model: "yes" }, { max_concurrent: 0 }, { max_per_role: 1.5 }, { max_sessions_per_day: -1 }, { max_steps_per_session: "30" }, { idle_stop_seconds: 0 }, { max_concurent: 2 }, "on", []])
     assert.match(parseRunner(bad).error ?? "", /runner/, JSON.stringify(bad))
   const t = tmpBoard()
   writeFileSync(join(t.dir, "b/config.yaml"), readFileSync(join(t.dir, "b/config.yaml"), "utf8") + "runner:\n  enabled: true\n  max_concurrent: 0\n")
@@ -603,4 +604,84 @@ test("board_status and the BOARD.md section name the role state without writing"
   const md = projectionFiles(r.t.board)["BOARD.md"]!
   assert.match(md, /## Runner: what runs, what failed and why/)
   assert.match(md, /running \(session ses-1\)/)
+})
+
+test("runner model check: same model does nothing, a different model is model_mismatch and releases the card", async () => {
+  const same = rig()
+  const id = readyTask(same.t)
+  await same.runner.trigger()
+  assert.equal(same.runner.checkModel("ses-1", "xai/grok-4.5", "xai/grok-4.5"), "ok")
+  assert.equal(events(same.t.board, "runner_model").length, 0)
+  assert.equal(events(same.t.board, "runner_stopped").length, 0)
+  assert.deepEqual(same.interrupted, [])
+
+  const bad = rig()
+  const task = readyTask(bad.t)
+  await bad.runner.trigger()
+  const claimed = bad.t.board.claim("builder", { session: "ses-1", model: "opencode/flint-v1.1-free", agent: "builder" })
+  assert.equal("none" in claimed, false)
+  bad.runner.noteClaim("ses-1")
+  assert.equal(bad.runner.checkModel("ses-1", "opencode/flint-v1.1-free", "xai/grok-4.5"), "mismatch")
+  await settle()
+  const stopped = events(bad.t.board, "runner_stopped")[0]
+  assert.equal(stopped.reason, "model_mismatch")
+  assert.equal(stopped.outcome, "failed")
+  assert.equal(stopped.cause.kind, "model_mismatch")
+  assert.equal(stopped.cause.configured, "xai/grok-4.5")
+  assert.equal(stopped.cause.actual, "opencode/flint-v1.1-free")
+  assert.equal(typeof stopped.claimMs, "number")
+  assert.equal(bad.t.board.get(task).run.phase, "queued")
+  assert.ok(events(bad.t.board, "released").some((d) => d.id === task))
+  assert.equal(bad.t.board.runner.failures.builder, 1)
+  const text = statusText(statusData(bad.t.board, { ...projectionFacts(bad.t.board), now: bad.clock() }))
+  assert.match(text, /model_mismatch/)
+  assert.match(text, /xai\/grok-4\.5/)
+  assert.match(text, /opencode\/flint-v1\.1-free/)
+  assert.equal(id, id)
+})
+
+test("an unreadable runner model is unknown and does not stop; an interactive session is not checked", async () => {
+  const r = rig()
+  readyTask(r.t)
+  await r.runner.trigger()
+  assert.equal(r.runner.checkModel("ses-1", undefined, "xai/grok-4.5"), "unknown")
+  assert.equal(events(r.t.board, "runner_model")[0].kind, "unknown")
+  assert.deepEqual(r.interrupted, [])
+  assert.equal(r.runner.checkModel("person-session", "opencode/other", "xai/grok-4.5"), "skip")
+  assert.equal(events(r.t.board, "runner_stopped").length, 0)
+  const text = statusText(statusData(r.t.board, { ...projectionFacts(r.t.board), now: r.clock(), live: r.runner.live() }))
+  assert.match(text, /model: unknown/)
+})
+
+test("require_configured_model false skips the check and board_status says so", async () => {
+  const r = rig({ require_configured_model: false })
+  readyTask(r.t)
+  await r.runner.trigger()
+  assert.equal(r.runner.needsModelCheck("ses-1"), false)
+  assert.equal(r.runner.checkModel("ses-1", "opencode/flint-v1.1-free", "xai/grok-4.5"), "off")
+  assert.deepEqual(r.interrupted, [])
+  r.t.board.note("server_started", { pid: 1, runner: "on", why: "on", require_configured_model: false })
+  const text = statusText(statusData(r.t.board, { ...projectionFacts(r.t.board), now: r.clock() }))
+  assert.match(text, /Model check: off/)
+})
+
+test("claimMs is the delay until the first claim and is absent when nothing was claimed", async () => {
+  const r = rig()
+  readyTask(r.t)
+  await r.runner.trigger()
+  r.setNow(new Date("2026-12-09T10:02:00Z"))
+  r.runner.toolCalled("ses-1", "board_claim", true, false)
+  r.runner.toolCalled("ses-1", "board_submit", true)
+  r.end("ses-1")
+  await settle()
+  assert.equal(events(r.t.board, "runner_stopped")[0].claimMs, 120_000)
+  const shown = statusData(r.t.board, { ...projectionFacts(r.t.board), now: r.clock() })
+  assert.equal(shown.roles.find((role) => role.role === "builder")!.claimMs, 120_000)
+
+  const none = rig()
+  readyTask(none.t)
+  await none.runner.trigger()
+  none.end("ses-1")
+  await settle()
+  assert.equal(events(none.t.board, "runner_stopped")[0].claimMs, undefined)
 })

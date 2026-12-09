@@ -219,6 +219,40 @@ test("doctor families: different, same, unknown and missing model", () => {
   assert.match(p.cli(["doctor"], e).out, /warn\s+families:.*no model/)
 })
 
+test("doctor providers reports presence only and never prints auth values", () => {
+  const p = project()
+  const home = tmp()
+  const data = join(home, "data")
+  mkdirSync(join(data, "opencode"), { recursive: true })
+  const xai = "SENTINEL-SECRET-xai-do-not-print"
+  const openai = "SENTINEL-SECRET-openai-do-not-print"
+  const envKey = "SENTINEL-SECRET-env-do-not-print"
+  writeFileSync(join(data, "opencode", "auth.json"), JSON.stringify({
+    xai: { type: "api", key: xai },
+    openai: { type: "api", key: openai },
+  }))
+  const agents = join(p.dir, ".opencode/agents")
+  const read = (n: string) => readFileSync(join(agents, n), "utf8")
+  const writeModel = (n: string, model: string) => writeFileSync(join(agents, n), read(n).replace(/^model:.*$/m, `model: ${model}`))
+  writeModel("builder.md", "xai/grok-4.5")
+  writeModel("reviewer.md", "openai/gpt-6.2-sol")
+  writeModel("planner.md", "anthropic/claude-opus-5-5")
+  const e = { ...env(home), XDG_DATA_HOME: data, PATH: "/usr/bin:/bin" }
+  const present = p.cli(["doctor"], e)
+  assert.match(present.out, /warn\s+providers:.*planner anthropic absent/)
+  assert.match(present.out, /builder xai present/)
+  assert.match(present.out, /reviewer openai present/)
+  assert.match(present.out, /presence only, validity and quota are not checked/)
+  assert.equal(present.out.includes(xai), false)
+  assert.equal(present.out.includes(openai), false)
+  assert.doesNotMatch(present.out, /FAIL\s+providers/)
+  const fromEnv = p.cli(["doctor"], { ...e, ANTHROPIC_API_KEY: envKey })
+  assert.match(fromEnv.out, /planner anthropic present/)
+  assert.equal(fromEnv.out.includes(envKey), false)
+  assert.equal(fromEnv.out.includes(xai), false)
+  assert.equal(fromEnv.out.includes(openai), false)
+})
+
 test("bin/openboard runs the bundle", () => {
   const p = project()
   const r = spawnSync(join(ROOT, "bin/openboard"), ["list"], { cwd: p.dir, encoding: "utf8" })

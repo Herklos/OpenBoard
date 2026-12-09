@@ -37,6 +37,8 @@ export type RunnerConfig = {
   max_sessions_per_day: number
   max_steps_per_session: number
   idle_stop_seconds: number
+  /** When true, a runner session whose live model is not the agent model fails. Default true. */
+  require_configured_model: boolean
   error?: string
 }
 
@@ -44,13 +46,14 @@ export function parseRunner(raw: unknown): RunnerConfig {
   const defaults = {
     enabled: false, max_concurrent: 1, max_per_role: 1,
     max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120,
+    require_configured_model: true,
   }
   if (raw === undefined) return defaults
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...defaults, error: "runner must be an object" }
   for (const [key, value] of Object.entries(raw)) {
     if (!Object.hasOwn(defaults, key)) return { ...defaults, error: `runner.${key} must be a recognized key` }
-    if (key === "enabled") {
-      if (typeof value !== "boolean") return { ...defaults, error: "runner.enabled must be a boolean" }
+    if (key === "enabled" || key === "require_configured_model") {
+      if (typeof value !== "boolean") return { ...defaults, error: `runner.${key} must be a boolean` }
     } else {
       const idle = key === "idle_stop_seconds"
       if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || (!idle && !Number.isInteger(value)))

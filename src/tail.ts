@@ -29,6 +29,8 @@ export function formatEvent(event: BoardEvent): string {
       return `${t} runner ${d.role} suspended until ${d.until ?? "?"} (level ${d.level ?? 0})`
     case "runner_resumed":
       return `${t} runner ${d.role} resumed (${d.via ?? "owner"})`
+    case "runner_model":
+      return `${t} runner ${d.role} model ${d.kind ?? "unknown"}: ${d.message ?? ""}`.trim()
     case "runner_refused":
       return `${t} runner refused: ${d.cause?.kind ?? "unknown"} ${d.reason ?? ""}`.trim()
     case "server_started":

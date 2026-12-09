@@ -1,6 +1,6 @@
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
-export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "sandbox" | "read_only" | "start_failed" | "no_progress" | "unknown"
-export type Cause = { kind: CauseKind; message: string; status?: number; code?: string }
+export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "no_progress" | "unknown"
+export type Cause = { kind: CauseKind; message: string; status?: number; code?: string; configured?: string; actual?: string }
 
 const QUOTA_CODES = new Set([
   "insufficient_quota", "rate_limit_exceeded", "billing_hard_limit_reached",
@@ -29,10 +29,12 @@ export function sanitizeProviderText(raw: string): string {
   return redacted.length > 300 ? redacted.slice(0, 300) : redacted
 }
 
-export function makeCause(kind: CauseKind, message: string, status?: number, code?: string): Cause {
+export function makeCause(kind: CauseKind, message: string, status?: number, code?: string, models?: { configured?: string; actual?: string }): Cause {
   const cause: Cause = { kind, message: sanitizeProviderText(message) }
   if (status !== undefined) cause.status = status
   if (code) cause.code = code
+  if (models?.configured) cause.configured = models.configured
+  if (models?.actual) cause.actual = models.actual
   return cause
 }
 

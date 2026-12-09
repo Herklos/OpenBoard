@@ -13,7 +13,7 @@ import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
 import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
-import { readLock } from "./lock.ts"
+import { processCommand, readLock } from "./lock.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, runTool, view } from "./tools.ts"
 
 /** Family of an agent model `{providerID, id}`, or undefined when the model cannot be read. */
@@ -107,7 +107,12 @@ export default {
       })
       attachRunner(runner)
       const gate = runner.gate()
-      board.note("server_started", { pid: process.pid, runner: gate.runner, why: gate.why })
+      const command = processCommand(process.pid)
+      board.note("server_started", {
+        pid: process.pid, runner: gate.runner, why: gate.why,
+        require_configured_model: config.runner.require_configured_model,
+        ...(command ? { command } : {}),
+      })
     } catch { runner = undefined }
     const startedAt = new Date().toISOString()
     bindStatus(board, () => {
@@ -116,9 +121,10 @@ export default {
       return {
         now: new Date(),
         server: readOnly
-          ? { mode: "reader" as const, holder: holder ? { pid: holder.pid, since: holder.start } : undefined }
-          : { mode: "writer" as const, pid: process.pid, since: startedAt },
+          ? { mode: "reader" as const, holder: holder ? { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) } : undefined }
+          : { mode: "writer" as const, pid: process.pid, since: startedAt, command: processCommand(process.pid) },
         runner: gate.refused ? { state: "refused" as const, why: gate.why } : { state: gate.runner, why: gate.why },
+        requireConfiguredModel: config.runner.require_configured_model,
         live: runner?.live(),
         stopFile: existsSync(join(boardDir, "runner.stop")),
       }
@@ -183,16 +189,40 @@ export default {
             if (readOnly && def.name !== "board_list" && def.name !== "board_get" && def.name !== "board_status")
               throw refusal("board_locked", `${readOnly.message} This server is read-only: only board_list, board_get and board_status are available.`, readOnly.next!)
             if (OWNER_ONLY.has(def.name) && c.agent !== "owner") throw refusal("owner_only", `${def.name} is for the owner agent only.`, "Use board_request_approval and wait for the owner.")
+            const sessionID = String(c.sessionID)
+            const watch = runner?.needsModelCheck(sessionID) === true
             let model = ""
+            let actual: string | undefined
+            let configured: string | undefined
+            if (watch || def.name === "board_claim") {
+              const read = modelOfMessage(await ctx.session.context({ sessionID: c.sessionID }).catch(() => []), c.messageID)
+              if (watch) actual = read
+              if (def.name === "board_claim") model = read ?? ""
+            }
+            if (watch) {
+              try {
+                const got = (await ctx.agent.get({ agentID: c.agent }))?.data?.model
+                if (typeof got?.providerID === "string" && typeof got?.id === "string") configured = `${got.providerID}/${got.id}`
+              } catch { /* an unreadable configured model is reported as unknown */ }
+            }
             if (def.name === "board_claim") {
               if (sandbox === "unavailable") throw noSandbox()
-              model = modelOfMessage(await ctx.session.context({ sessionID: c.sessionID }).catch(() => []), c.messageID) ?? ""
-              if (!model) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
+              if (!model && !watch) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
             }
-            const r = runTool(def, currentBoard(), { session: String(c.sessionID), agent: String(c.agent), model }, input)
+            const r = runTool(def, currentBoard(), { session: sessionID, agent: String(c.agent), model }, input)
+            if (runner && watch) {
+              if (r.ok && def.name === "board_claim") {
+                try { if (JSON.parse(r.text).none !== true) runner.noteClaim(sessionID) } catch {}
+              }
+              const verdict = runner.checkModel(sessionID, actual, configured)
+              if (verdict === "mismatch") {
+                await flush()
+                throw refusal("model_mismatch", `The model in use is ${actual}, the configured model is ${configured}.`, "The runner stopped this session and released the record if this session held it.")
+              }
+            }
             if (runner) try {
               const none = r.ok && def.name === "board_claim" && JSON.parse(r.text).none === true
-              runner.toolCalled(String(c.sessionID), def.name, r.ok, none)
+              runner.toolCalled(sessionID, def.name, r.ok, none)
             } catch {}
             if (r.ok && def.name === "board_decide") board.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
             await flush()

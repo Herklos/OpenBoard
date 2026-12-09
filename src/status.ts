@@ -1,23 +1,26 @@
 // One status calculation for board_status, BOARD.md, `openboard status` and later the desktop.
 // BOARD.md passes journal facts only, so a later `openboard verify` does not depend on the clock or the environment.
 import type { Cause } from "./cause.ts"
+import { formatProcessStart, processCommand } from "./lock.ts"
 import type { Board, BoardRecord } from "./store.ts"
 
 export type StatusFacts = {
   now: Date
-  server: { mode: "writer" | "reader" | "none"; pid?: number; since?: string; holder?: { pid: number; since: string } }
+  server: { mode: "writer" | "reader" | "none"; pid?: number; since?: string; command?: string; holder?: { pid: number; since: string; command?: string } }
   runner: { state: "on" | "off" | "refused"; why: string }
-  live?: { role: string; session: string; steps?: number }[]
+  live?: { role: string; session: string; steps?: number; claimMs?: number }[]
   families?: Record<string, string | undefined>
   stopFile?: boolean
+  requireConfiguredModel?: boolean
 }
 
 export type StatusError = { ts: string; role: string; kind: string; message: string; record?: string; untrusted: true }
 export type StatusData = {
   server: StatusFacts["server"]
   runner: StatusFacts["runner"]
-  roles: { role: string; line: string }[]
+  roles: { role: string; line: string; claimMs?: number }[]
   errors: StatusError[]
+  requireConfiguredModel?: boolean
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -70,6 +73,26 @@ function roleLine(board: Board, role: string, facts: StatusFacts): string {
   return "waiting: no eligible records"
 }
 
+function withModel(board: Board, role: string, line: string): string {
+  for (let i = board.events.length - 1; i >= 0; i--) {
+    const event = board.events[i]!
+    if (event.type === "runner_started" && event.data.role === role) break
+    if (event.type === "runner_model" && event.data.role === role && event.data.kind === "unknown")
+      return `${line}; model: unknown (the model in use could not be read)`
+  }
+  return line
+}
+
+function claimMsOf(board: Board, role: string, facts: StatusFacts): number | undefined {
+  const live = facts.live?.find((item) => item.role === role && typeof item.claimMs === "number")
+  if (live) return live.claimMs
+  for (let i = board.events.length - 1; i >= 0; i--) {
+    const event = board.events[i]!
+    if (event.type === "runner_stopped" && event.data.role === role && typeof event.data.claimMs === "number")
+      return event.data.claimMs
+  }
+}
+
 function runningFromJournal(board: Board): { role: string; session: string; steps?: number }[] {
   const open = new Map<string, { role: string; session: string }>()
   for (const event of board.events) {
@@ -107,19 +130,35 @@ function errorsOf(board: Board): StatusError[] {
 
 export function statusData(board: Board, facts: StatusFacts): StatusData {
   const roles = Object.keys(board.config.roles).filter((role) => role !== "owner").sort()
-    .map((role) => ({ role, line: roleLine(board, role, facts) }))
-  return { server: facts.server, runner: facts.runner, roles, errors: errorsOf(board) }
+    .map((role) => {
+      const claimMs = claimMsOf(board, role, facts)
+      const line = withModel(board, role, roleLine(board, role, facts))
+      return { role, line: claimMs === undefined ? line : `${line} (claimMs ${claimMs})`, ...(claimMs === undefined ? {} : { claimMs }) }
+    })
+  return {
+    server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
+    ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
+  }
+}
+
+function holderLine(server: StatusData["server"]): string {
+  const pid = server.holder?.pid
+  const command = server.holder?.command ?? (pid === undefined ? undefined : processCommand(pid))
+  const started = formatProcessStart(server.holder?.since ?? "")
+  const detail = command ? `${command}, started ${started}` : `started ${started}`
+  return `read-only: the journal is held by pid ${pid ?? "?"} (${detail}); the runner can only run there. Stop that process, then start opencode again. This process does not take the lock.`
 }
 
 export function statusText(data: StatusData): string {
   const server = data.server.mode === "reader"
-    ? `read-only (held by pid ${data.server.holder?.pid ?? "?"}${data.server.holder?.since ? ` since ${data.server.holder.since}` : ""})`
+    ? holderLine(data.server)
     : data.server.mode === "writer"
-      ? `writer pid ${data.server.pid} since ${data.server.since}`
+      ? `writer pid ${data.server.pid} since ${data.server.since}${data.server.command ? ` (${data.server.command})` : ""}`
       : "no writer"
   const lines = [
     `Server: ${server}`,
     `Runner: ${data.runner.state} (${data.runner.why})`,
+    ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
   ]
   if (data.errors.length) {
@@ -157,11 +196,23 @@ export function projectionFacts(board: Board): StatusFacts {
     if (event.type === "server_started") {
       const why = typeof event.data.why === "string" ? event.data.why : "disabled in config"
       runner = { state: event.data.runner === "on" ? "on" : "off", why }
-      server = { mode: "writer", pid: typeof event.data.pid === "number" ? event.data.pid : undefined, since: event.ts }
+      server = {
+        mode: "writer",
+        pid: typeof event.data.pid === "number" ? event.data.pid : undefined,
+        since: event.ts,
+        ...(typeof event.data.command === "string" ? { command: event.data.command } : {}),
+      }
       break
     }
   }
-  return { now, server, runner }
+  let requireConfiguredModel: boolean | undefined
+  for (let i = board.events.length - 1; i >= 0; i--) {
+    const event = board.events[i]!
+    if (event.type !== "server_started") continue
+    if (event.data.require_configured_model === false) requireConfiguredModel = false
+    break
+  }
+  return { now, server, runner, ...(requireConfiguredModel === false ? { requireConfiguredModel: false } : {}) }
 }
 
 export function lastServerStarted(board: Board): { pid?: number; since: string; runner?: string; why?: string } | undefined {

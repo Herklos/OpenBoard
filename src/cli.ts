@@ -1,6 +1,6 @@
 // The `openboard` command: init, and read-only views of the board (list, show, verify, doctor). It never writes the journal.
 import { execFileSync } from "node:child_process"
-import { accessSync, constants, existsSync, readFileSync, realpathSync, watch } from "node:fs"
+import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, watch } from "node:fs"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
@@ -9,7 +9,7 @@ import { projectionFacts, statusData, statusText } from "./status.ts"
 import { formatEvent } from "./tail.ts"
 import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
-import { readLock } from "./lock.ts"
+import { processCommand, readLock } from "./lock.ts"
 import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
 import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
@@ -101,8 +101,10 @@ Next:
           facts.now = new Date()
           facts.stopFile = existsSync(join(boardDir, "runner.stop"))
           facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
+          const journalCommand = facts.server.command
+          facts.requireConfiguredModel = cfg.require_configured_model
           facts.server = holder
-            ? { mode: "reader", holder: { pid: holder.pid, since: holder.start } }
+            ? { mode: "reader", holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand } }
             : { mode: "none" }
           out(statusText(statusData(board, facts)))
           return 0
@@ -323,8 +325,10 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
 
   const logDir = join(root, ".board", "log")
   const writer = readLock(logDir)
-  if (writer) line("warn", "lock", `held by live pid ${writer.pid}`)
-  else line("ok", "lock", "free")
+  if (writer) {
+    const command = processCommand(writer.pid)
+    line("warn", "lock", `held by live pid ${writer.pid}${command ? ` (${command})` : ""}`)
+  } else line("ok", "lock", "free")
   const v = EventLog.verify(join(logDir, "events.ndjson"))
   if (!v.ok) line("FAIL", "journal", `hash chain broken at line ${v.line}. See docs/OPERATING.md (journal corrompu).`)
   else line(v.tornBytes ? "warn" : "ok", "journal", `${v.events} events${v.tornBytes ? `, last line torn (${v.tornBytes} bytes); dropped at the next server start` : ", hash chain intact"}`)
@@ -363,5 +367,69 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       else line("ok", "families", `${role}=${a} ${other}=${b}`)
     }
   } catch (e) { line("warn", "families", e instanceof Error ? e.message : String(e)) }
+  const providers = providerLine(root, process.env)
+  line(providers.level, "providers", providers.detail)
   return failed ? 1 : 0
+}
+
+const PROVIDER_ENV: Record<string, readonly string[]> = {
+  anthropic: ["ANTHROPIC_API_KEY"],
+  openai: ["OPENAI_API_KEY"],
+  google: ["GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
+  xai: ["XAI_API_KEY"],
+  groq: ["GROQ_API_KEY"],
+  mistral: ["MISTRAL_API_KEY"],
+  openrouter: ["OPENROUTER_API_KEY"],
+  cohere: ["COHERE_API_KEY"],
+  deepseek: ["DEEPSEEK_API_KEY"],
+  perplexity: ["PERPLEXITY_API_KEY"],
+}
+
+/** Provider names present in opencode's auth file. Values are never copied out. */
+function authProviderNames(env: NodeJS.ProcessEnv): Set<string> {
+  const file = join(opencodeDirs(env)[1]!, "auth.json")
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"))
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Set()
+    const names = new Set<string>()
+    for (const [name, value] of Object.entries(parsed)) {
+      if (value === null || value === undefined || value === "") continue
+      names.add(name)
+    }
+    return names
+  } catch { return new Set() }
+}
+
+function providerPresent(provider: string, names: Set<string>, env: NodeJS.ProcessEnv): boolean {
+  if (names.has(provider)) return true
+  const keys = PROVIDER_ENV[provider]
+  if (!keys) return false
+  return keys.some((key) => {
+    const value = env[key]
+    return typeof value === "string" && value.length > 0
+  })
+}
+
+export function providerLine(root: string, env: NodeJS.ProcessEnv): { level: "ok" | "warn"; detail: string } {
+  const note = "presence only, validity and quota are not checked"
+  const agents = join(root, ".opencode", "agents")
+  const rows: { agent: string; provider: string; present: boolean }[] = []
+  if (existsSync(agents)) {
+    const names = authProviderNames(env)
+    for (const file of readdirNames(agents)) {
+      if (!file.endsWith(".md")) continue
+      const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(join(agents, file), "utf8"))
+      const model = front ? parse(front[1]).model : undefined
+      if (typeof model !== "string" || !model.includes("/")) continue
+      const provider = model.split("/")[0]!
+      rows.push({ agent: file.slice(0, -3), provider, present: providerPresent(provider, names, env) })
+    }
+  }
+  if (rows.length === 0) return { level: "ok", detail: `no agent model to check (${note})` }
+  const parts = rows.map((row) => `${row.agent} ${row.provider} ${row.present ? "present" : "absent"}`)
+  return { level: rows.some((row) => !row.present) ? "warn" : "ok", detail: `${parts.join(", ")} (${note})` }
+}
+
+function readdirNames(dir: string): string[] {
+  try { return readdirSync(dir).sort() } catch { return [] }
 }

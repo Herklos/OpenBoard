@@ -55,3 +55,4 @@ families:
 #   max_sessions_per_day: 20
 #   max_steps_per_session: 30
 #   idle_stop_seconds: 120
+#   require_configured_model: true
