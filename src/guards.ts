@@ -117,14 +117,18 @@ export const EVALUATORS: Record<GuardName, { at: "claim" | "submit"; evaluate(ct
       const records = [...all()]
       const tasks = records.filter((r) => r.kind === "task")
       const linksTo = (r: BoardRecord, type: string, id: string) => r.links.some((l) => l.type === type && l.target === id)
-      const offending = new Set(tasks.filter((r) => linksTo(r, "ships_in", record.id) && !published(r)).map((r) => r.id))
+      const shipping = tasks.filter((r) => linksTo(r, "ships_in", record.id))
+      let hasContent = shipping.length > 0
+      const offending = new Set(shipping.filter((r) => !published(r)).map((r) => r.id))
       for (const epic of records) {
         if (epic.kind !== "epic" || !linksTo(epic, "targets", record.id)) continue
+        hasContent = true
         const parts = tasks.filter((task) => linksTo(task, "part_of", epic.id))
         const unfinished = parts.filter((task) => !published(task))
         if (!published(epic) || !parts.length || unfinished.length) offending.add(epic.id)
         for (const task of unfinished) offending.add(task.id)
       }
+      if (!hasContent) return { code: "release_content_empty", message: `${record.id} has no content.`, next: "Link the tasks or epics this release ships, then submit again." }
       if (!offending.size) return null
       return { code: "release_content_not_done", message: `${record.id} has unfinished content: ${[...offending].join(", ")}.`, next: "Accept the release content and its tasks, or remove their release links." }
     },

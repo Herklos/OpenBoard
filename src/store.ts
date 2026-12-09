@@ -339,11 +339,11 @@ export class Board {
     const r = this.rec(id)
     if (!isObject(input) || !Object.hasOwn(input, "type") || input.target == null || Object.hasOwn(input, "new")) throw invalidLink()
     const link = { type: linkType(input.type), target: String(input.target).trim() }
-    const target = remove ? this.state.records.get(link.target) : this.checkLinkTarget(id, link)
-    if (actorRole !== undefined && actorRole !== "owner") {
-      const writes = this.config.roles[actorRole]?.writes
-      if (!writes?.includes(r.kind) && !(target && writes?.includes(target.kind)))
-        throw new BoardError("role_cannot_write", `Role ${actorRole} may not change links between ${id} and ${link.target}.`, "Ask the owner or a role that writes either record kind.")
+    if (!remove) this.checkLinkTarget(id, link)
+    if (actorRole !== undefined && actorRole !== "owner" && !this.config.roles[actorRole]?.writes.includes(r.kind)) {
+      const writers = Object.entries(this.config.roles).filter(([, role]) => role.writes.includes(r.kind)).map(([name]) => name)
+      const next = writers.length ? `Ask the owner or a role that writes ${r.kind}: ${writers.join(", ")}.` : `Only the owner can change links from ${r.kind} records.`
+      throw new BoardError("link_not_permitted", `Role ${actorRole} may not change links from ${id} (${r.kind}).`, next)
     }
     const present = r.links.some((other) => sameLink(other, link))
     if (remove) {

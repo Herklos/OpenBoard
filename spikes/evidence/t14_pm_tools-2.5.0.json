@@ -237,19 +237,21 @@
       ]
     },
     "events": [
-      "1 filed",
-      "2 claimed",
-      "3 advanced",
+      "1 domain_installed",
+      "2 domain_installed",
+      "3 filed",
       "4 claimed",
       "5 advanced",
       "6 claimed",
       "7 advanced",
-      "8 advanced",
-      "9 decided",
-      "10 filed",
-      "11 filed",
-      "12 linked",
-      "13 tagged"
+      "8 claimed",
+      "9 advanced",
+      "10 advanced",
+      "11 decided",
+      "12 filed",
+      "13 filed",
+      "14 linked",
+      "15 tagged"
     ],
     "recs": [
       "E-1 approved done",
@@ -257,5 +259,5 @@
       "I-2 open queued"
     ]
   },
-  "at": "2026-12-09T10:30:08.903Z"
+  "at": "2026-12-09T10:57:10.805Z"
 }
