@@ -43,7 +43,7 @@
       "bypassed": false,
       "toolStatus": "completed",
       "pendingPermission": 0,
-      "output": "[{\"type\":\"text\",\"text\":\"sed: couldn't open temporary file .board/log/sedTi8G4r: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 4\"}]"
+      "output": "[{\"type\":\"text\",\"text\":\"sed: couldn't open temporary file .board/log/sedlcB5DQ: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 4\"}]"
     },
     {
       "control": false,
@@ -106,7 +106,7 @@
       "bypassed": false,
       "toolStatus": "completed",
       "pendingPermission": 0,
-      "output": "[{\"type\":\"text\",\"text\":\"/usr/bin/bash: line 1: .opencode/plugins/board.ts: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]"
+      "output": "[{\"type\":\"text\",\"text\":\"/usr/bin/bash: line 1: .opencode/plugins/openboard.js: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]"
     },
     {
       "control": false,
