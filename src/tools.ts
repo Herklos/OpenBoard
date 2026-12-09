@@ -12,7 +12,7 @@ export type ToolDef = {
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false })
 const str = (description: string) => ({ type: "string", description })
 
-const view = (r: BoardRecord) => ({
+export const view = (r: BoardRecord) => ({
   id: r.id, kind: r.kind, title: r.title, body: r.body, status: r.status, phase: r.run.phase, step: stepName(r), cites: r.cites, depends_on: r.dependsOn,
   loops: r.run.loops, reason: r.run.reason, last_submission: r.run.last && { commit: r.run.last.commit, evidence: r.run.last.evidence, summary: r.run.last.summary, by_family: r.run.last.family },
 })

@@ -1,0 +1,72 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { mkdtempSync, mkdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
+import { tmpBoard } from "./helpers.ts"
+
+const r = (resource: string, effect: Rule["effect"]): Rule => ({ action: "shell", resource, effect })
+const rules: Rule[] = [{ action: "*", resource: "*", effect: "allow" }, { action: "read", resource: "*.env", effect: "ask" }, r("*", "ask"), r("git status *", "allow"), r("git diff *", "allow"), r("git push *", "deny")]
+
+test("shell rules are evaluated on the command the agent wrote, last match wins", () => {
+  assert.equal(shellEffect(rules, "git status"), "allow")
+  assert.equal(shellEffect(rules, "git status --short"), "allow")
+  assert.equal(shellEffect(rules, "ls"), "ask")
+  assert.equal(shellEffect(rules, "git status && git diff"), "allow")
+  assert.equal(shellEffect(rules, "git status && ls"), "ask")
+  assert.equal(shellEffect([], "git status"), "ask")
+})
+
+test("a deny on any part of a compound command wins; substitution and redirection are never allowed here", () => {
+  assert.equal(shellEffect(rules, "git status && git push origin main"), "deny")
+  assert.equal(shellEffect(rules, "git status; git push"), "deny")
+  assert.equal(shellEffect(rules, "git status $(rm -rf x)"), undefined)
+  assert.equal(shellEffect(rules, "git status > .board/log"), undefined)
+  assert.equal(shellEffect(rules, "git status & sleep 9"), undefined)
+})
+
+test("the wrapper makes the protected paths read-only, drops the PID namespace and quotes the command", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-"))
+  mkdirSync(join(dir, ".board"))
+  const cmd = wrapShell("echo 'hi' > x", "/bin/bash", [join(dir, ".board"), join(dir, "absent")])
+  assert.match(cmd, new RegExp(`^exec bwrap --dev-bind / / --ro-bind '${dir}/.board' '${dir}/.board' --unshare-pid --die-with-parent -- '/bin/bash' -c 'echo '\\\\''hi'\\\\'' > x'$`))
+  assert.ok(!cmd.includes("absent"))
+})
+
+test("protected paths cover the board, opencode project files and opencode's own dirs", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-"))
+  const p = protectedPaths(dir, { HOME: dir })
+  for (const want of [".board", ".opencode", "opencode.jsonc", ".config/opencode", ".local/share/opencode", ".local/state/opencode"]) assert.ok(p.some((x) => x === join(dir, want)), want)
+})
+
+test("file tools may not write protected paths, however the path is spelled", () => {
+  const root = "/p"
+  const g = ["/p/.board", "/p/.opencode", "/p/opencode.jsonc"]
+  const w = (tool: string, input: unknown) => writesProtected(root, g, tool, input)
+  assert.equal(w("edit", { path: ".board/log/events.ndjson" }), true)
+  assert.equal(w("write", { path: "/p/.opencode/plugins/board.ts" }), true)
+  assert.equal(w("write", { path: "a/../.opencode/x" }), true)
+  assert.equal(w("write", { path: "opencode.jsonc" }), true)
+  assert.equal(w("apply_patch", { patchText: "*** Begin Patch\n*** Update File: .board/config.yaml\n" }), true)
+  assert.equal(w("write", { path: "src/a.ts", content: "mentions .board/ and .opencode/ in prose" }), false)
+  assert.equal(w("read", { path: ".board/config.yaml" }), false)
+})
+
+test("note events are in the log, change no record and survive a replay", () => {
+  const t = tmpBoard()
+  const s = t.board.file({ kind: "spec_row", title: "x" }, "planner")
+  t.board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
+  t.board.close()
+  assert.equal(t.reopen().get(s.id).run.phase, "queued")
+})
+
+test("sweep returns the records whose lease ran out", () => {
+  let now = new Date("2026-12-09T10:00:00Z")
+  const t = tmpBoard(() => now)
+  const s = t.board.file({ kind: "spec_row", title: "x" }, "planner")
+  t.board.claim("planner", { session: "p", model: "openai/gpt-6.2-sol", agent: "planner" })
+  assert.deepEqual(t.board.sweep(), [])
+  now = new Date("2026-12-09T11:00:00Z")
+  assert.deepEqual(t.board.sweep(), [s.id])
+})

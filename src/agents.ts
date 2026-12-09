@@ -1,13 +1,8 @@
-// The model an agent runs with, read from its .opencode/agents/<name>.md frontmatter.
-// First-spike shortcut: the claim records the model the agent file declares. Spike test: read the live session's model instead.
-import { existsSync, readFileSync } from "node:fs"
-import { join } from "node:path"
-import { parse } from "yaml"
+// The model an agent really runs with, read from the session's messages. The agent file only declares a default:
+// session.model is null when that default is used, so the family would be wrong or missing if read from there.
+export type SessionMessage = { id?: string; type?: string; model?: { providerID?: string; id?: string } }
 
-export function declaredModel(projectDir: string, agent: string): string | undefined {
-  const p = join(projectDir, ".opencode", "agents", `${agent}.md`)
-  if (!existsSync(p)) return undefined
-  const m = /^---\n([\s\S]*?)\n---/.exec(readFileSync(p, "utf8"))
-  const fm = m ? (parse(m[1]!) as { model?: string } | null) : null
-  return fm?.model
+export function modelOfMessage(messages: SessionMessage[], messageID?: string): string | undefined {
+  const m = messages.find((x) => x.id === messageID) ?? [...messages].reverse().find((x) => x.type === "assistant")
+  return m?.model?.providerID && m.model.id ? `${m.model.providerID}/${m.model.id}` : undefined
 }

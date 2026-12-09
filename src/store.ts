@@ -154,12 +154,21 @@ export class Board {
   }
 
   // ---- sweep: leases that ran out go back to the queue ------------------------------------------------------
-  sweep() {
+  sweep(): string[] {
     const t = this.now().getTime()
+    const expired: string[] = []
     for (const r of this.state.records.values()) {
       const l = r.run.lease
-      if (r.run.phase === "leased" && l && Date.parse(l.expiresAt) <= t) this.commit("lease_expired", { id: r.id, session: l.session })
+      if (r.run.phase === "leased" && l && Date.parse(l.expiresAt) <= t) {
+        this.commit("lease_expired", { id: r.id, session: l.session })
+        expired.push(r.id)
+      }
     }
+    return expired
+  }
+  /** An audit line that changes no record (sandbox mode at startup, who decided). Replay ignores it. */
+  note(type: string, data: Record<string, unknown>) {
+    this.commit(type, data)
   }
   /** Any board call by the lease holder renews its lease (HBoard: "touch the board"). */
   private touch(session: string) {

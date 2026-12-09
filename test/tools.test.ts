@@ -1,4 +1,5 @@
 import { test } from "node:test"
+import { readFileSync } from "node:fs"
 import assert from "node:assert/strict"
 import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
 import { PASS, tmpBoard } from "./helpers.ts"
@@ -37,13 +38,21 @@ test("refusals come back as {error, message, next}, not as exceptions", () => {
   assert.ok(r.body.next)
 })
 
-import { declaredModel } from "../src/agents.ts"
-test("each work agent declares a model, and builder and reviewer are different families", async () => {
-  const root = new URL("..", import.meta.url).pathname
+import { modelOfMessage } from "../src/agents.ts"
+test("the model comes from the message, never from the agent file", () => {
+  const msgs = [{ id: "m1", type: "user" }, { id: "m2", type: "assistant", model: { providerID: "openai", id: "gpt-6.2-sol" } }, { id: "m3", type: "assistant", model: { providerID: "anthropic", id: "claude-opus-5-5" } }]
+  assert.equal(modelOfMessage(msgs, "m2"), "openai/gpt-6.2-sol")
+  assert.equal(modelOfMessage(msgs, "gone"), "anthropic/claude-opus-5-5") // falls back to the latest assistant message
+  assert.equal(modelOfMessage([{ id: "m1", type: "user" }], "m1"), undefined)
+  assert.equal(modelOfMessage([{ id: "m1", type: "assistant", model: null as any }]), undefined)
+})
+
+test("the builder and reviewer agent files declare models of different families", async () => {
   const { familyOf, loadConfig } = await import("../src/config.ts")
+  const { parse } = await import("yaml")
+  const root = new URL("..", import.meta.url).pathname
   const cfg = loadConfig(root + ".board")
-  const fam = (a: string) => familyOf(declaredModel(root, a)!, cfg.families)
-  assert.ok(declaredModel(root, "builder") && declaredModel(root, "reviewer") && declaredModel(root, "planner"))
+  const fam = (a: string) => familyOf(parse(/^---\n([\s\S]*?)\n---/.exec(readFileSync(`${root}.opencode/agents/${a}.md`, "utf8"))![1]!).model, cfg.families)
   assert.notEqual(fam("builder"), fam("reviewer"))
   assert.notEqual(fam("planner"), fam("reviewer")) // the reviewer also critiques the planner's drafts
 })
