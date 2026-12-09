@@ -42,7 +42,7 @@ In this repository `.opencode/plugins/board.ts` is a thin entry that loads `src/
 - Submitting needs `{check, exit_code: 0}` evidence naming the role's check.
 - Verification is a separate stage: the verifier's model family must differ from the author's, and a session cannot verify its own work.
 - Three rejected rounds hand the record to a person. Only the owner agent can call `board_decide`.
-- Agents cannot write `.board/` or opencode's own files: file tools are refused by a hook, and every shell command runs in bubblewrap with those paths read-only. Without bubblewrap the work agents do not start (`OPENBOARD_UNSAFE_NO_SANDBOX=1` opts out and is logged). See the enforcement tiers in `docs/DESIGN.md`.
+- Agents cannot write `.board/` or opencode's own files: file tools are refused by a hook, and every shell command runs in bubblewrap on Linux or Seatbelt on macOS with those paths read-only. Without a usable sandbox the work agents do not start (`OPENBOARD_UNSAFE_NO_SANDBOX=1` opts out and is logged). See the enforcement tiers in `docs/DESIGN.md`.
 - Owner decisions never go over RPC (it has no caller identity): they go through the owner agent's `board_decide` or the approval forms, which are re-issued after every restart.
 
 MIT licensed.

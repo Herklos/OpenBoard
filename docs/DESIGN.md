@@ -14,7 +14,7 @@ A separate spike (scripted mock LLM with two "families" driving the real runtime
 | S1 agents and files only | blocked by free-model limits; agent rule-break rate not measured |
 
 Findings that change the design:
-1. The sandbox tier is mandatory, not optional. Its read-only set must include `.board/`, `.opencode/`, `opencode.jsonc` and opencode's own config, data and state directories; it must strip `OPENCODE_*` env (the server password) and use a separate PID namespace (the password is readable in `/proc/<pid>/environ`). The first profile, which protected only `.board/` and `.opencode/`, was escaped by dropping a plugin into opencode's global config directory. Completeness cannot be proven by a spike, and it covers the shell tool only: edit and write rely on rules and hooks, and every plugin and MCP server runs unsandboxed in the server.
+1. The sandbox tier is mandatory, not optional. Its read-only set must include `.board/`, `.opencode/`, `opencode.json(c)` and opencode's own config, data and state directories; it must strip `OPENCODE_*` env (the server password) and on Linux it must use a separate PID namespace (the password is readable in `/proc/<pid>/environ`). The first profile, which protected only `.board/` and `.opencode/`, was escaped by dropping a plugin into opencode's global config directory. Completeness cannot be proven by a spike, and it covers the shell tool only: edit and write rely on rules and hooks, and every plugin and MCP server runs unsandboxed in the server.
 2. Plugin files are watched and hot-reloaded (project and global). Write access to them is code execution in the server.
 3. The shell-hook rewrite is honoured and runs before permission evaluation, so allowlists such as `git status *` see the wrapped command and stop matching. The plugin must evaluate shell rules itself, or the rules must target the wrapper.
 4. RPC is plain HTTP behind the server password (`POST /api/rpc/{id}/{method}`, events on `/api/event`). The handler receives no caller identity, so an owner-only action cannot be enforced over RPC. Decisions go through the owner agent's `board_decide` tool and forms, never through an RPC method that decides. RPC is for reads and a `changed` event. It answers only once the location is loaded (warm it with a session or `location.get`); outputs must be strict JSON (no `undefined`).
@@ -25,7 +25,7 @@ Findings that change the design:
 
 Verdict: one host, many clients works, provided the sandbox tier is mandatory, forms are re-issued, and owner decisions never go over RPC. HBoard stays the better base for agents on several machines, non-opencode harnesses, and enforcement by construction.
 
-Not verified: a real phone (apps, push, how forms render), a real second machine over a real network, GUI parts in OpenCode Desktop, macOS Seatbelt, real agent behaviour (all attacks were scripted), several servers on one board, throughput, completeness of the tier 3 profile.
+Not verified: a real phone (apps, push, how forms render), a real second machine over a real network, GUI parts in OpenCode Desktop, real agent behaviour (all attacks were scripted), throughput, completeness of the tier 3 profile.
 
 ## Layout
 
@@ -35,19 +35,19 @@ Not verified: a real phone (apps, push, how forms render), a real second machine
 .board/state/, records/*.md                             projections, rebuildable (not built yet)
 .opencode/agents, skills, commands, plugins/openboard.js   installed by `openboard init` from templates/ and dist/; .board/install.json records a SHA-256 per file
 src/events.ts store.ts config.ts tools.ts install.ts cli.ts   engine, init and read-only CLI, no opencode import (src/plugin.ts is the only glue)
-src/agents.ts sandbox.ts rpc.ts                         message model, bubblewrap wrapper and shell rules, RPC contract (no opencode import either)
+src/agents.ts sandbox.ts rpc.ts                         message model, sandbox wrappers and shell rules, RPC contract (no opencode import either)
 spikes/                                                 live-opencode tests and the spike report
 ```
 
 ## Concurrency and crash model
 
-One opencode server process is the single writer; every store operation is synchronous, so operations do not interleave. Events carry the resulting transition and a pinned copy of the workflow, so replay never depends on today's config. A torn last line is dropped on open and the file truncated to the last good line; any earlier fault (edited line, broken chain) refuses to open. Lease renewals are not logged: after a restart, leases expire and the record is claimed again. Several opencode processes on one machine need a cross-process lock or a single-writer process; this is not built.
+The event log holds an exclusive per-host lock before a writer opens the journal for recovery or append and releases it after closing. The lock records the PID, process start time and a random identifier. Another opencode server opens the board read-only and refuses mutations. Store operations remain synchronous within each writer. Events carry the resulting transition and a pinned copy of the workflow, so replay never depends on today's config. A torn last line is dropped on open and the file truncated to the last good line; any earlier fault (edited line, broken chain) refuses to open. Lease renewals are not logged: after a restart, leases expire and the record is claimed again.
 
 ## Enforcement tiers
 
 1. Cooperative: agent permissions (`edit` denied on `.board/**`) and store guards. Stops honest mistakes. `board_decide` is refused in code for every agent but `owner`.
 2. Hooked: `execute.before` rejects edit, write and patch calls on `.board/`, `.opencode/`, `opencode.json(c)` and opencode's own directories, by resolved path.
-3. Sandboxed (mandatory): every shell command runs in bubblewrap through `shell.hook("create.before")`: the same paths read-only, `OPENCODE_*` removed from the environment, own PID namespace. Without a usable `bwrap` the plugin refuses claims and shell commands, unless `OPENBOARD_UNSAFE_NO_SANDBOX=1`, which runs unsandboxed and writes a `sandbox_disabled` line to the board log at every start. Linux only. The installed plugin is a single bundle under `.opencode/`, inside the read-only set; the engine source is not in the project.
+3. Sandboxed (mandatory): every shell command runs in bubblewrap on Linux or Seatbelt on macOS through `shell.hook("create.before")`. The same paths are read-only and `OPENCODE_*` is removed from the environment. Bubblewrap also uses a separate PID namespace. Without a usable sandbox, the plugin refuses claims and shell commands unless `OPENBOARD_UNSAFE_NO_SANDBOX=1`. A writable server records that opt-out with a `sandbox_disabled` line at startup. The installed plugin is a single bundle under `.opencode/`, inside the read-only set; the engine source is not in the project.
 
 The tiers are not equal to HBoard's, where the daemon holds the authority by construction.
 
@@ -81,12 +81,14 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 
 ## Not built yet
 
-Links and tags, product-management guards, domain templates, `board_link`, projections (`state/`, `records/*.md`), UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work), cross-process lock, a macOS sandbox.
+Links and tags, product-management guards, domain templates, `board_link`, projections (`state/`, `records/*.md`), UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work).
 
 ## Known limits after OB1 (review notes)
 
 - **Packaging (OB2).** `openboard init` installs a bundled plugin (`.opencode/plugins/openboard.js`, no import from the project) and the templates, so the engine is no longer in the project tree and the plugin sits under the read-only `.opencode/`. The bundle is deterministic but not signed: `.board/install.json` hashes are checked by `openboard doctor`, not by the plugin at start, and anyone who can write `.opencode/` outside the sandbox can replace both. The bundle copies the engine at install time, so a project keeps running the version it was installed with until `init --force` after an upgrade. Only a Linux checkout was exercised; not on npm.
 - **Owner trust boundary = whoever holds the server password.** A form reply and an RPC call carry no caller identity; `board_decide` trusts the agent name `owner`. Tier 3 keeps the password away from agent shells, but plugins, MCP servers and anyone with the password are outside it. Do not expose the server beyond trusted clients.
 - **Shell allow rules.** The plugin applies the agent's shell rules to the command as written, allows only simple commands (no substitution, redirection or background parts) and leaves anything else to opencode's decision. `git diff *` can still run an external diff driver configured in `.git/config`; that runs inside the sandbox but with the project writable.
-- **Sandbox scope.** Shell tool only. `edit`/`write` rely on rules and the `execute.before` hook; plugins and MCP servers run unsandboxed in the server. Linux bubblewrap only; macOS Seatbelt not built.
-- **Not verified:** real model behaviour (all attacks scripted), real phone, real network, Desktop GUI parts, several servers on one board, setup on a clean machine other than the Linux box test of OB2 (clone, `npm ci`, `npm run build`, `init`, `doctor`). `spikes/run_all.sh` needs about 1.4 GB per opencode version.
+- **Sandbox scope.** Shell tool only. `edit`/`write` rely on rules and the `execute.before` hook; plugins and MCP servers run unsandboxed in the server.
+- **Seatbelt.** Apple marks `sandbox-exec` deprecated. It still ships with macOS and has no replacement API for CLI tools. Profile completeness has not been proven. macOS has no separate PID namespace here, and tools such as `ps` may expose another process's environment. Runtime verification requires the macOS spike `t12_seatbelt`.
+- **Journal lock.** PID and process start time identify a writer on one host. Writers need a local filesystem with hard links and atomic rename, and share the host PID namespace. The lock does not coordinate machines on shared or network filesystems. A crash during acquisition can leave candidate or abandoned take files in the log directory.
+- **Not verified:** real model behaviour (all attacks scripted), real phone, real network, Desktop GUI parts, concurrent live opencode servers (the journal is tested with Node child processes), setup on a clean machine other than the Linux box test of OB2 (clone, `npm ci`, `npm run build`, `init`, `doctor`). `spikes/run_all.sh` needs about 1.4 GB per opencode version.
