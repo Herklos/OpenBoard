@@ -28,16 +28,6 @@ test("a deny on any part of a compound command wins; substitution and redirectio
 })
 
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
-const scriptOf = (wrapped: string) => {
-  assert.match(wrapped, /^exec \/bin\/sh -c '/)
-  const inner = wrapped.slice("exec /bin/sh -c ".length)
-  assert.equal(inner[0], "'")
-  assert.equal(inner.at(-1), "'")
-  const text = inner.slice(1, -1)
-  const encoded = /^eval "\$\(printf %s ([A-Za-z0-9+/=]+) \| base64 -d\)"$/.exec(text)
-  assert.ok(encoded, text)
-  return Buffer.from(encoded[1]!, "base64").toString("utf8")
-}
 
 const locate = (name: string) => {
   const found = spawnSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" })
@@ -61,36 +51,39 @@ test("the wrapped command drops OPENCODE and OPENCODE_* before the user command"
   for (const { name, path } of shells) {
     const run = (command: string) => {
       const wrapped = wrapShell(command, path, [join(dir, ".board")])
-      const body = scriptOf(wrapped)
-      assert.ok(body.startsWith("eval $(env | sed"), `${name} (${tested})`)
-      assert.ok(body.endsWith(`-c ${quote(command)}`), `${name} -c is not exactly the agent command (${tested}): ${body}`)
+      const script = wrapped.slice(wrapped.indexOf("'") + 1, wrapped.indexOf("' sh "))
+      assert.ok(script.startsWith("eval $(env | sed"), `tested ${tested}`)
+      assert.equal(script.includes('"$3"') || script.includes('"$@"'), true, `tested ${tested}`)
+      assert.ok(wrapped.endsWith(quote(command)), `tested ${tested}; command is not last`)
       return spawnSync(path, ["-c", wrapped], {
         cwd: dir, encoding: "utf8",
         env: { ...process.env, OPENCODE: "bare", OPENCODE_SERVER_PASSWORD: "hunter2-secret", OPENCODE_SESSION_ID: "sess", HOME: dir },
       })
     }
     const env = run("env")
-    assert.equal(env.status, 0, `tested ${tested}; ${name} failed\n${env.stderr}`)
+    assert.equal(env.status, 0, `tested ${tested}; ${name} env failed\n${env.stderr}`)
     assert.doesNotMatch(env.stdout, /OPENCODE/, `tested ${tested}`)
     assert.doesNotMatch(env.stdout, /hunter2-secret/, `tested ${tested}`)
-    if (name === "fish") {
-      const quoted = run("echo 'a b'")
-      assert.equal(quoted.status, 0, `tested ${tested}; fish quote\n${quoted.stderr}`)
-      assert.match(quoted.stdout, /^a b\n$/, `tested ${tested}`)
-      assert.doesNotMatch(quoted.stdout, /OPENCODE|hunter2/, `tested ${tested}`)
-    }
+    const quoted = run("echo 'a b'")
+    assert.equal(quoted.status, 0, `tested ${tested}; ${name} quote\n${quoted.stderr}`)
+    assert.match(quoted.stdout, /^a b\n$/, `tested ${tested}`)
+    const code = run("exit 7")
+    assert.equal(code.status, 7, `tested ${tested}; ${name} exit`)
+    const cwd = run("pwd")
+    assert.equal(realpathSync(cwd.stdout.trim()), realpathSync(dir), `tested ${tested}; ${name} cwd`)
   }
 })
 
 test("the wrapper makes the protected paths read-only, drops the PID namespace and quotes the command", () => {
   const dir = mkdtempSync(join(tmpdir(), "ob-"))
   mkdirSync(join(dir, ".board"))
-  const cmd = wrapShell("echo 'hi' > x", "/bin/bash", [join(dir, ".board"), join(dir, "absent")], "linux")
-  assert.match(cmd, /^exec \/bin\/sh -c /)
-  const body = scriptOf(cmd)
-  assert.match(body, new RegExp(`^eval \\$\\(env \\| sed.*exec bwrap --dev-bind / / --ro-bind '${dir}/.board' '${dir}/.board' --unshare-pid --die-with-parent -- `))
-  assert.ok(body.endsWith(`'/bin/bash' -c ${quote("echo 'hi' > x")}`))
-  assert.ok(!body.includes("absent"))
+  const command = "echo 'hi' > x"
+  const cmd = wrapShell(command, "/bin/bash", [join(dir, ".board"), join(dir, "absent")], "linux")
+  assert.match(cmd, /^exec \/bin\/sh -c '/)
+  assert.match(cmd, new RegExp(`--ro-bind '${dir}/.board' '${dir}/.board'`))
+  assert.ok(cmd.endsWith(`-c ${quote(command)}`))
+  assert.ok(!cmd.includes("absent"))
+  assert.ok(!cmd.includes("base64"))
 })
 
 test("opencode dirs ignore empty and relative XDG paths and use absolute overrides", () => {
@@ -165,8 +158,13 @@ test("Seatbelt protects a missing file and its alias through a symlinked parent"
   const path = join(root, "opencode.json")
   const profile = `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${path}")\n)\n`
   assert.equal(seatbeltProfile([path, path]), profile)
-  const body = scriptOf(wrapShell("echo 'ok'", "/bin/sh", [path], "darwin"))
-  assert.equal(body, `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); exec /usr/bin/sandbox-exec -p '${profile}' '/bin/sh' -c 'echo '\\''ok'\\'''`)
+  const command = "echo 'ok'"
+  const wrapped = wrapShell(command, "/bin/sh", [path], "darwin")
+  assert.match(wrapped, /^exec \/bin\/sh -c '/)
+  assert.ok(wrapped.includes(profile))
+  assert.ok(wrapped.endsWith(quote(command)))
+  assert.ok(wrapped.includes(`-c "$3"`))
+  assert.equal(wrapped, `exec /bin/sh -c 'eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); exec /usr/bin/sandbox-exec -p "$1" "$2" -c "$3"' sh ${quote(profile)} '/bin/sh' ${quote(command)}`)
   symlinkSync(root, join(root, "alias"))
   const alias = join(root, "alias", "missing", "opencode.json")
   const canonical = join(root, "missing", "opencode.json")

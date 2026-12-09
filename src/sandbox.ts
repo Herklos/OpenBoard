@@ -53,18 +53,15 @@ export function seatbeltProfile(protectedPaths: string[]): string {
   return `(version 1)\n(allow default)\n(deny file-write*\n${[...paths].map((p) => `  (subpath ${p})\n`).join("")})\n`
 }
 
-/** POSIX unset of OPENCODE and OPENCODE_*, run by a fixed /bin/sh before the sandbox. The agent shell never sees this text. */
+/** POSIX unset of OPENCODE and OPENCODE_*. No apostrophe: one single-quoted script for bash, dash, zsh and fish. */
 const stripOpencode = `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); `
 
-/** The command to run instead: same shell and cwd, protected paths read-only. */
+/** The command to run instead: same shell and cwd, protected paths read-only. Varying parts are positional arguments, each quoted once. */
 export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform): string {
-  const agent = `${q(shell)} -c ${q(command)}`
-  const sandbox = platform === "darwin"
-    ? `/usr/bin/sandbox-exec -p ${q(seatbeltProfile(protectedDirs))} ${agent}`
-    : `bwrap --dev-bind / / ${protectedDirs.filter((p) => existsSync(p)).map((p) => `--ro-bind ${q(p)} ${q(p)}`).join(" ")} --unshare-pid --die-with-parent -- ${agent}`
-  // One single-quoted base64 blob: bash, dash, zsh and fish all pass it through. A second q() around a command that already contains '\'' is not valid fish.
-  const script = Buffer.from(`${stripOpencode}exec ${sandbox}`, "utf8").toString("base64")
-  return `exec /bin/sh -c 'eval "$(printf %s ${script} | base64 -d)"'`
+  if (platform === "darwin")
+    return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -p "$1" "$2" -c "$3"' sh ${q(seatbeltProfile(protectedDirs))} ${q(shell)} ${q(command)}`
+  const binds = protectedDirs.filter((p) => existsSync(p)).flatMap((p) => ["--ro-bind", q(p), q(p)]).join(" ")
+  return `exec /bin/sh -c '${stripOpencode}exec bwrap --dev-bind / / "$@"' sh ${binds}${binds ? " " : ""}--unshare-pid --die-with-parent -- ${q(shell)} -c ${q(command)}`
 }
 
 const wild = (p: string) => {
