@@ -31,6 +31,7 @@ export type Domain = {
   roles?: Record<string, Role>
 }
 export type Config = {
+  push: { enabled: boolean }
   domains: Record<string, Domain>
   leaseMinutes: number
   roles: Record<string, Role>
@@ -75,6 +76,8 @@ export function parseDomain(name: string, text: string): Domain {
 export function loadConfig(boardDir: string): Config {
   const cfgPath = join(boardDir, "config.yaml")
   const raw = existsSync(cfgPath) ? (parse(readFileSync(cfgPath, "utf8")) ?? {}) : {}
+  const enabled = raw.push?.enabled === undefined ? true : raw.push.enabled
+  if (typeof enabled !== "boolean") throw new Error("push.enabled must be a boolean.")
   const domains: Record<string, Domain> = Object.create(null)
   const domainsDir = join(boardDir, "domains")
   if (existsSync(domainsDir)) {
@@ -95,7 +98,7 @@ export function loadConfig(boardDir: string): Config {
       workflows[w.name] = { name: w.name, applies_to: w.applies_to, flow: w.flow, trigger: w.trigger }
     }
   }
-  return { leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains }
+  return { push: { enabled }, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

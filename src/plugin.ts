@@ -8,6 +8,7 @@ import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
 import { Projections } from "./projections.ts"
 import { BoardRpc } from "./rpc.ts"
+import { createPush } from "./push.ts"
 import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
 
@@ -63,6 +64,12 @@ export default {
       await ctx.storage.set("approvalsSession", approvals).catch(() => {})
       return approvals
     }
+    const push = createPush({
+      send: ctx.experimental?.push?.send?.bind(ctx.experimental.push),
+      enabled: config.push.enabled,
+      session: approvalsSession,
+    })
+    if (!readOnly) push.seed(board.list({ needsYou: true }))
     // Forms are only a notification and do not survive a restart: the log decides what still waits, so every
     // record in awaiting_approval gets a form here, at startup too.
     const sync = async () => {
@@ -82,6 +89,7 @@ export default {
           await ctx.session.form.cancel({ sessionID: open.sessionID, formID: open.formID, message: "decided elsewhere" }).catch(() => {})
         }
       }
+      await push.notify(board.list({ needsYou: true }))
     }
     let chain: Promise<unknown> = Promise.resolve()
     const flush = () => (chain = chain.then(sync).catch(() => {}))
