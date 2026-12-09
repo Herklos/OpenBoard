@@ -76,10 +76,10 @@ test("release-prepare end to end through the tools: releaser, check, another fam
   assert.equal(call(t, "board_decide", owner, { id: rel.id, decision: "approve" }).body.status, "approved")
 })
 
-test("board_link is open to a role that may write either end, and board_get shows blocks and counts", () => {
+test("board_link is open to a role that writes the source kind, and board_get shows blocks and counts", () => {
   const t = tmpBoard()
   const [a, b] = ["a", "b"].map((x) => t.board.file({ kind: "idea", title: x }, "roadmapper").id)
-  assert.equal(call(t, "board_link", { session: "x", model: "", agent: "planner" }, { id: a, type: "related_to", target: b }).body.error, "role_cannot_write")
+  assert.equal(call(t, "board_link", { session: "x", model: "", agent: "planner" }, { id: a, type: "related_to", target: b }).body.error, "link_not_permitted")
   call(t, "board_link", { session: "x", model: "", agent: "roadmapper" }, { id: a, type: "depends_on", target: b })
   call(t, "board_link", { session: "x", model: "", agent: "roadmapper" }, { id: b, type: "related_to", target: a })
   const ga = call(t, "board_get", owner, { id: a }).body

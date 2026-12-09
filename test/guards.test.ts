@@ -96,8 +96,10 @@ test("no_dependency_cycle walks a long chain without recursion", () => {
 
 test("dates_ordered: a dependent may not be dated before what it depends on", () => {
   const t = tmpBoard()
+  const shipped = doneTask(t, "shipped")
   const m = t.board.file({ kind: "milestone", title: "m", fields: { date: "2026-07-01" } }, "roadmapper").id
   const r = t.board.file({ kind: "release", title: "r", workflow: "release-prepare", fields: { date: "2026-06-01" } }, "releaser").id
+  t.board.link(shipped, { type: "ships_in", target: r }, "builder")
   t.board.link(r, { type: "depends_on", target: m }, "releaser")
   atCheck(t, r, REL)
   const red = submitCheck(t, r, REL)
@@ -108,10 +110,12 @@ test("dates_ordered: a dependent may not be dated before what it depends on", ()
 
 test("dates_ordered ignores a record with no date", () => {
   const t = tmpBoard()
+  const shipped = doneTask(t, "shipped")
   const m = t.board.file({ kind: "milestone", title: "m", fields: { date: "2026-07-01" } }, "roadmapper").id
   const r = t.board.file({ kind: "release", title: "r", workflow: "release-prepare", fields: { date: "2026-06-01" } }, "releaser").id
   const i = t.board.file({ kind: "idea", title: "i" }, "roadmapper").id
   t.board.link(i, { type: "depends_on", target: m }, "roadmapper")
+  t.board.link(shipped, { type: "ships_in", target: r }, "builder")
   t.board.link(r, { type: "related_to", target: m }, "releaser")
   atCheck(t, r, REL)
   assert.equal(submitCheck(t, r, REL).code, "no_error")
@@ -155,6 +159,22 @@ test("release_content_done: tasks that ship in it and epics that target it must 
   assert.equal(submitCheck(t, rel, REL).code, "release_content_not_done") // its task is not accepted
   t.board.unlink(part, { type: "part_of", target: epic }, "builder")
   t.board.link(part2, { type: "part_of", target: epic }, "builder")
+  assert.equal(submitCheck(t, rel, REL).code, "no_error")
+})
+
+test("release_content_done: a release with no content is refused; a done task makes it pass, an unfinished one keeps the old refusal", () => {
+  const t = tmpBoard()
+  const done = doneTask(t, "finished")
+  const open = openTask(t, "unfinished")
+  const rel = t.board.file({ kind: "release", title: "rel", workflow: "release-prepare", fields: { date: "2026-12-31" } }, "releaser").id
+  atCheck(t, rel, REL)
+  const empty = submitCheck(t, rel, REL)
+  assert.equal(empty.code, "release_content_empty")
+  assert.equal(empty.next, "Link the tasks or epics this release ships, then submit again.")
+  t.board.link(open, { type: "ships_in", target: rel }, "builder")
+  assert.equal(submitCheck(t, rel, REL).code, "release_content_not_done")
+  t.board.unlink(open, { type: "ships_in", target: rel }, "builder")
+  t.board.link(done, { type: "ships_in", target: rel }, "builder")
   assert.equal(submitCheck(t, rel, REL).code, "no_error")
 })
 

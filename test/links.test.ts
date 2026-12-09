@@ -26,7 +26,26 @@ test("a link is normalised, and a bad type, a missing target, a self link and a 
   assert.equal(codeOf(() => t.board.link(a!, { type: "depends_on", target: a! }, "roadmapper")), "link_self")
   assert.equal(codeOf(() => t.board.link(a!, { type: "depends_on", target: b! }, "roadmapper")), "duplicate_link")
   assert.equal(t.board.get(a!).links.length, 1)
-  assert.equal(codeOf(() => t.board.link(a!, { type: "related_to", target: b! }, "planner")), "role_cannot_write")
+  assert.equal(codeOf(() => t.board.link(a!, { type: "related_to", target: b! }, "planner")), "link_not_permitted")
+})
+
+test("a link is changed by the owner or a role that writes the source record's kind, not the target's", () => {
+  const t = tmpBoard()
+  const task = openTask(t)
+  const epic = t.board.file({ kind: "epic", title: "e" }, "roadmapper").id
+  const refusedLink = (f: () => unknown) => { try { f() } catch (e) { return e as { code: string; next: string } } assert.fail("no refusal") }
+  const r = refusedLink(() => t.board.link(task, { type: "part_of", target: epic }, "roadmapper"))
+  assert.equal(r.code, "link_not_permitted")
+  assert.ok(r.next.includes("task") && r.next.includes("builder"))
+  t.board.link(task, { type: "part_of", target: epic }, "builder")
+  assert.equal(codeOf(() => t.board.unlink(task, { type: "part_of", target: epic }, "roadmapper")), "link_not_permitted")
+  assert.equal(t.board.get(task).links.length, 1)
+  t.board.link(epic, { type: "related_to", target: task }, "roadmapper")
+  t.board.unlink(epic, { type: "related_to", target: task }, "roadmapper")
+  t.board.unlink(task, { type: "part_of", target: epic }, "owner")
+  t.board.link(task, { type: "part_of", target: epic })
+  t.board.unlink(task, { type: "part_of", target: epic })
+  assert.deepEqual([t.board.get(task).links, t.board.get(epic).links], [[], []])
 })
 
 test("every refusal carries a next hint", () => {
