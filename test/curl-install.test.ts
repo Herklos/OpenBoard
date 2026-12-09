@@ -292,11 +292,11 @@ test("uninstall leaves a bin/openboard it did not install", async () => {
   writeFileSync(join(s.prefix, "bin/openboard"), "mine")
   const r = await run(s, ["install"])
   assert.notEqual(r.code, 0)
-  assert.match(r.err, /not installed by this script|exists/)
+  assert.match(r.err, /not installed by this script/)
   assert.equal(readFileSync(join(s.prefix, "bin/openboard"), "utf8"), "mine")
   const u = await run(s, ["uninstall"])
   assert.equal(readFileSync(join(s.prefix, "bin/openboard"), "utf8"), "mine")
-  assert.match(u.out + u.err, /not installed|left/)
+  assert.match(u.out + u.err, /not installed under/)
 })
 
 test("install again after uninstall works", async () => {
@@ -307,4 +307,41 @@ test("install again after uninstall works", async () => {
   const r = await run(s, ["install"])
   assert.equal(r.code, 0, r.err)
   assert.equal(versionOf(s), "0.1.0")
+})
+
+test("a prefix with ., .. or empty components is refused before anything is read or removed", async () => {
+  release("0.1.0")
+  const s = sandbox()
+  for (const bad of ["/.", "//", "/usr/..", "/usr/local/../..", join(s.prefix, "a/../b"), `${s.prefix}//x`])
+    for (const cmd of ["install", "update", "uninstall"]) {
+      const r = await run({ ...s, prefix: bad }, [cmd, "--dry-run"])
+      assert.notEqual(r.code, 0, `${cmd} ${bad}`)
+      assert.match(r.err, /unsafe prefix/, `${cmd} ${bad}`)
+    }
+  assert.equal(installed(s), false)
+})
+
+test("a prefix with spaces installs, updates and uninstalls", async () => {
+  release("0.1.0")
+  const s = sandbox()
+  s.prefix = join(tmp(), "my prefix", "x y")
+  assert.equal((await run(s, ["install"])).code, 0)
+  assert.equal(versionOf(s), "0.1.0")
+  release("0.2.0")
+  assert.equal((await run(s, ["update"])).code, 0)
+  assert.equal(versionOf(s), "0.2.0")
+  assert.equal((await run(s, ["uninstall"])).code, 0)
+  assert.equal(installed(s), false)
+})
+
+test("a forced reinstall of the same version that fails halfway leaves the installed version working", async () => {
+  const dir = release("0.1.0")
+  const s = sandbox()
+  await run(s, ["install"])
+  writeFileSync(join(dir, "openboard-0.1.0.tar.gz"), "broken")
+  const r = await run(s, ["install", "--force"])
+  assert.notEqual(r.code, 0)
+  assert.equal(versionOf(s), "0.1.0")
+  assert.ok(existsSync(join(s.prefix, "share/openboard/0.1.0/dist/cli.js")))
+  assert.deepEqual(readdirSync(join(s.prefix, "share/openboard")).sort(), ["0.1.0", "current"])
 })
