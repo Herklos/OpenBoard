@@ -11,6 +11,7 @@ First published tree of OpenBoard: an HBoard-style board on opencode V2, with st
 - Readable projections and a format 2 snapshot.
 - A runner that is off unless enabled, with cost limits.
 - A TUI client and push for records that need a person. The desktop GUI is not verified.
+- `install.sh` installs, updates and removes OpenBoard from a release archive.
 
 ### Known limitations
 

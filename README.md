@@ -12,6 +12,36 @@ It is early. `npm test` covers the engine with Node alone. The spikes under `spi
 
 ## Install
 
+Once a release exists, this installs the latest GitHub release. It needs Node >= 22.18 and installs to `~/.local` without sudo:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Herklos/OpenBoard/main/install.sh | bash
+```
+
+Update and uninstall:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Herklos/OpenBoard/main/install.sh | bash -s -- update
+curl -fsSL https://raw.githubusercontent.com/Herklos/OpenBoard/main/install.sh | bash -s -- uninstall
+```
+
+| Command or option | Effect |
+| --- | --- |
+| `install` (default) | Install the latest release |
+| `update` | Install a newer release, or the one given with `--version` |
+| `uninstall` | Remove the command and the files this script installed |
+| `--version` | Use that release instead of the latest release |
+| `--prefix` | Install under this directory (default `~/.local`) |
+| `--dry-run` | Print the version and the paths, and change nothing |
+| `--force` | Reinstall the same version, or allow a downgrade on update |
+| `--help` | List the commands and options |
+
+Uninstall removes `$prefix/bin/openboard` when that link points at this install, and `$prefix/share/openboard`. Projects keep `.board/` and `.opencode/`. No shell profile is edited. There is no global data directory, so there is nothing else to remove.
+
+If `~/.local/bin` is not on `PATH`, the installer prints `Add ~/.local/bin to PATH.` It does not edit a shell profile.
+
+### From a checkout
+
 ```sh
 npm ci
 npm run build
