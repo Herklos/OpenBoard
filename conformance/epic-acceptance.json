@@ -1,0 +1,78 @@
+{
+  "name": "epic acceptance missing",
+  "description": "The roadmapper.check step refuses an epic that has no acceptance field. The draft step does not. See test/guards.test.ts and templates/domains/growth/workflows/roadmap-change.yaml.",
+  "tags": [
+    "pm_guards"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "epic",
+        "title": "e"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_claim",
+      "input": {},
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_submit",
+      "input": {
+        "id": "E-1",
+        "summary": "draft"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_claim",
+      "input": {},
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_submit",
+      "input": {
+        "id": "E-1",
+        "summary": "check"
+      },
+      "expect": {
+        "error": "epic_acceptance_missing"
+      }
+    }
+  ]
+}

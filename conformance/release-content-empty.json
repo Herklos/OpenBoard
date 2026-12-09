@@ -1,0 +1,82 @@
+{
+  "name": "release content empty",
+  "description": "releaser.check refuses a release that ships nothing. The draft step does not. See test/guards.test.ts and templates/domains/ops/workflows/release-prepare.yaml.",
+  "tags": [
+    "pm_guards"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "releaser",
+        "session": "s-rel",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "release",
+        "title": "r",
+        "workflow": "release-prepare",
+        "fields": {
+          "date": "2026-12-31"
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "releaser",
+        "session": "s-rel",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_claim",
+      "input": {},
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "releaser",
+        "session": "s-rel",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_submit",
+      "input": {
+        "id": "R-1",
+        "summary": "draft"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "releaser",
+        "session": "s-rel",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_claim",
+      "input": {},
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "releaser",
+        "session": "s-rel",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_submit",
+      "input": {
+        "id": "R-1",
+        "summary": "check"
+      },
+      "expect": {
+        "error": "release_content_empty"
+      }
+    }
+  ]
+}

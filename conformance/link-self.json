@@ -1,0 +1,40 @@
+{
+  "name": "link self",
+  "description": "A record cannot link to itself. See test/links.test.ts.",
+  "tags": [
+    "links"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "idea",
+        "title": "idea 1"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_link",
+      "input": {
+        "id": "I-1",
+        "type": "related_to",
+        "target": "I-1"
+      },
+      "expect": {
+        "error": "link_self"
+      }
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "name": "workflow kind mismatch",
+  "description": "release-prepare does not apply to an epic. See test/pm.test.ts.",
+  "tags": [
+    "pm_guards"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "epic",
+        "title": "e",
+        "workflow": "release-prepare"
+      },
+      "expect": {
+        "error": "workflow_kind_mismatch"
+      }
+    }
+  ]
+}

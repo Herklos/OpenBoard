@@ -1,0 +1,29 @@
+{
+  "name": "tags on file refused",
+  "description": "A role cannot set tags through fields when filing. See test/tags.test.ts.",
+  "tags": [
+    "tags_owner_only"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "idea",
+        "title": "x",
+        "fields": {
+          "tags": [
+            "a"
+          ]
+        }
+      },
+      "expect": {
+        "error": "tags_owner_only"
+      }
+    }
+  ]
+}

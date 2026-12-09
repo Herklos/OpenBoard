@@ -1,0 +1,24 @@
+{
+  "name": "unknown kind",
+  "description": "Filing an unknown kind is refused. See test/links.test.ts.",
+  "tags": [
+    "pm_guards"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "nonsense",
+        "title": "x"
+      },
+      "expect": {
+        "error": "unknown_kind"
+      }
+    }
+  ]
+}

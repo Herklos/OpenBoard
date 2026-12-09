@@ -1,0 +1,72 @@
+{
+  "name": "dependency cycle",
+  "description": "A depends_on link that closes a cycle is refused. See test/links.test.ts.",
+  "tags": [
+    "dependencies",
+    "links"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "idea",
+        "title": "idea 1"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "idea",
+        "title": "idea 2"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_link",
+      "input": {
+        "id": "I-1",
+        "type": "depends_on",
+        "target": "I-2"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_link",
+      "input": {
+        "id": "I-2",
+        "type": "depends_on",
+        "target": "I-1"
+      },
+      "expect": {
+        "error": "dependency_cycle"
+      }
+    }
+  ]
+}

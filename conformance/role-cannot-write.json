@@ -1,0 +1,24 @@
+{
+  "name": "role cannot write",
+  "description": "A planner cannot file a task. See test/board.test.ts.",
+  "tags": [
+    "pm_guards"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "planner",
+        "session": "s-plan",
+        "model": "anthropic/claude-opus-5-5"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "task",
+        "title": "x"
+      },
+      "expect": {
+        "error": "role_cannot_write"
+      }
+    }
+  ]
+}

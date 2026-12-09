@@ -1,0 +1,72 @@
+{
+  "name": "duplicate link",
+  "description": "The same depends_on link cannot be added twice. See test/links.test.ts.",
+  "tags": [
+    "links",
+    "dependencies"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "idea",
+        "title": "idea 1"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "idea",
+        "title": "idea 2"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_link",
+      "input": {
+        "id": "I-1",
+        "type": "depends_on",
+        "target": "I-2"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_link",
+      "input": {
+        "id": "I-1",
+        "type": "depends_on",
+        "target": "I-2"
+      },
+      "expect": {
+        "error": "duplicate_link"
+      }
+    }
+  ]
+}

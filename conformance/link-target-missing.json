@@ -1,0 +1,40 @@
+{
+  "name": "link target missing",
+  "description": "A link to a record that does not exist is refused. See test/links.test.ts.",
+  "tags": [
+    "links"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "idea",
+        "title": "idea 1"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_link",
+      "input": {
+        "id": "I-1",
+        "type": "related_to",
+        "target": "I-99"
+      },
+      "expect": {
+        "error": "link_target_missing"
+      }
+    }
+  ]
+}

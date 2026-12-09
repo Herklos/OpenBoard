@@ -1,0 +1,68 @@
+{
+  "name": "owner sets tags",
+  "description": "board_tag by a work agent is owner_only. The owner adds a tag and the record keeps it. See test/tags.test.ts and src/plugin.ts.",
+  "tags": [
+    "tags_owner_only",
+    "owner_only"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "idea",
+        "title": "i"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_tag",
+      "input": {
+        "id": "I-1",
+        "add": [
+          "alpha"
+        ]
+      },
+      "expect": {
+        "error": "owner_only"
+      }
+    },
+    {
+      "as": {
+        "agent": "owner",
+        "session": "s-owner",
+        "model": ""
+      },
+      "tool": "board_tag",
+      "input": {
+        "id": "I-1",
+        "add": [
+          "alpha"
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    }
+  ],
+  "final": {
+    "records": {
+      "I-1": {
+        "tags": [
+          "alpha"
+        ]
+      }
+    }
+  }
+}

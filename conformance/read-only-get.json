@@ -1,0 +1,35 @@
+{
+  "name": "get missing record",
+  "description": "board_get of an unknown id is not_found and does not write. See src/tools.ts.",
+  "tags": [
+    "read_only_tools"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "planner",
+        "session": "s-plan",
+        "model": "anthropic/claude-opus-5-5"
+      },
+      "tool": "board_get",
+      "input": {
+        "id": "S-1"
+      },
+      "expect": {
+        "error": "not_found"
+      }
+    },
+    {
+      "as": {
+        "agent": "planner",
+        "session": "s-plan",
+        "model": "anthropic/claude-opus-5-5"
+      },
+      "tool": "board_list",
+      "input": {},
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

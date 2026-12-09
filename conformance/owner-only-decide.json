@@ -1,0 +1,25 @@
+{
+  "name": "decide is owner only",
+  "description": "board_decide from a builder is refused before the engine, as the plugin does. See src/plugin.ts.",
+  "tags": [
+    "owner_only",
+    "human_gate"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "builder",
+        "session": "s-builder",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_decide",
+      "input": {
+        "id": "S-1",
+        "decision": "approve"
+      },
+      "expect": {
+        "error": "owner_only"
+      }
+    }
+  ]
+}

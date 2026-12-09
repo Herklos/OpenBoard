@@ -1,0 +1,25 @@
+{
+  "name": "workflow unsupported",
+  "description": "roadmap-planning is a file: flow and is refused. See test/pm.test.ts.",
+  "tags": [
+    "pm_guards"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "roadmapper",
+        "session": "s-rm",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "roadmap_phase",
+        "title": "p",
+        "workflow": "roadmap-planning"
+      },
+      "expect": {
+        "error": "workflow_unsupported"
+      }
+    }
+  ]
+}
