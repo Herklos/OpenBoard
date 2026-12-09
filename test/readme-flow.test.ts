@@ -3,9 +3,7 @@ import assert from "node:assert/strict"
 import { PASS, tmpBoard } from "./helpers.ts"
 
 test("README first board: owner files, planner drafts, reviewer accepts, owner approves, builder and reviewer finish the task", () => {
-  let clock = Date.parse("2026-01-01T00:00:00Z")
-  const t = tmpBoard(() => new Date(clock))
-  const advance = (m: number) => { clock += m * 60_000 }
+  const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
   const needs = () => t.board.list({ needsYou: true }).map((r) => r.id)
 
   const s = t.board.file({ kind: "spec_row", title: "Retry bound" }, "owner")
@@ -36,5 +34,4 @@ test("README first board: owner files, planner drafts, reviewer accepts, owner a
   t.board.verify("s-rev2", task.id, { verdict: "accept" })
   assert.equal(t.board.get(task.id).status, "done")
   assert.deepEqual(needs(), [])
-  advance(0)
 })

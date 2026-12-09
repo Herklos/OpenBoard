@@ -82,7 +82,7 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 1. Before v0.1.0 is published, start from **From a checkout** above (`git clone`, `npm ci`, `npm run build`, `npm install -g --prefix "$HOME/.local" .`, opencode 2.5.0). The curl installer works only once that release exists. Then `openboard init` in an empty project directory (`src/install.ts` creates it).
 2. `openboard doctor`. A `FAIL` line must be fixed before agents work. `warn` is worth reading.
 3. In `.opencode/agents`, set `builder` and `reviewer` to models from different families. `owner` is the person.
-4. Start `opencode --standalone` in that directory (the form the spikes use). A plain `opencode` also starts a background service (`docs/OPERATING.md`, `docs/DESIGN.md`).
+4. Start the TUI with `opencode --standalone` in that directory. The spikes start `opencode serve` (`spikes/lib/h.mjs`). A plain `opencode` also starts a background service (`docs/OPERATING.md`, `docs/DESIGN.md`).
 5. In the owner agent, `/file spec_row Retry bound` (`templates/opencode/commands/file.md`, `test/readme-flow.test.ts`). The owner may file any kind (`src/store.ts`). `/needs-you` is empty: the row is queued for the planner (`test/readme-flow.test.ts`).
 6. In the planner agent, claim and submit `draft_spec`. `/needs-you` is still empty. In the reviewer agent (a different family), claim and `board_verify` accept. S-1 is `awaiting_approval` and `/needs-you` lists it (`test/readme-flow.test.ts`).
 7. In the owner agent, `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form (`docs/OPERATING.md`). There is no approve command outside the TUI: `openboard` does not decide (`src/cli.ts`).
