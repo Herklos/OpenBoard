@@ -30,20 +30,22 @@ export function hashEvent(e: Omit<BoardEvent, "hash">): string {
 
 export class LogCorrupt extends Error {
   readonly line: number
+  readonly reason: string
   constructor(line: number, reason: string) {
     super(`events log corrupt at line ${line}: ${reason}`)
     this.line = line
+    this.reason = reason
   }
 }
 
 export class EventLog {
-  private fd: number
+  private fd: number | undefined
   private lastHash: string
   private nextSeq: number
   readonly path: string
   readonly events: BoardEvent[]
 
-  private constructor(path: string, events: BoardEvent[], fd: number) {
+  private constructor(path: string, events: BoardEvent[], fd: number | undefined) {
     this.path = path
     this.events = events
     this.fd = fd
@@ -51,17 +53,17 @@ export class EventLog {
     this.nextSeq = events.length + 1
   }
 
-  /** Reads and verifies the chain. A torn or invalid LAST line (crash mid-write) is dropped; any earlier fault throws. */
-  static open(path: string): EventLog {
-    mkdirSync(dirname(path), { recursive: true })
+  /** Reads the chain without touching the file. A torn or invalid LAST line (crash mid-write) is skipped; any earlier fault throws. */
+  private static scan(path: string): { events: BoardEvent[]; goodBytes: number; totalBytes: number } {
     const events: BoardEvent[] = []
+    let goodBytes = 0
+    let totalBytes = 0
     if (existsSync(path)) {
       const raw = readFileSync(path, "utf8")
+      totalBytes = Buffer.byteLength(raw)
       const lines = raw.split("\n")
-      const endsClean = raw.endsWith("\n")
-      if (endsClean) lines.pop()
+      if (raw.endsWith("\n")) lines.pop()
       let prev = GENESIS
-      let goodBytes = 0
       for (let i = 0; i < lines.length; i++) {
         const last = i === lines.length - 1
         let e: BoardEvent | undefined
@@ -81,14 +83,41 @@ export class EventLog {
         prev = e.hash
         goodBytes += Buffer.byteLength(lines[i]!) + 1
       }
-      // Drop the torn tail so the next append starts on a clean line.
-      if (goodBytes !== Buffer.byteLength(raw)) truncateSync(path, goodBytes)
     }
+    return { events, goodBytes, totalBytes }
+  }
+
+  /** Opens for writing: replays the log and drops a torn tail so the next append starts on a clean line. */
+  static open(path: string): EventLog {
+    mkdirSync(dirname(path), { recursive: true })
+    const { events, goodBytes, totalBytes } = EventLog.scan(path)
+    if (goodBytes !== totalBytes) truncateSync(path, goodBytes)
     return new EventLog(path, events, openSync(path, "a"))
   }
 
+  /** Opens for reading only: no descriptor, no truncation, append refuses. */
+  static openReadOnly(path: string): EventLog {
+    return new EventLog(path, EventLog.scan(path).events, undefined)
+  }
+
+  /** Chain check for `openboard verify`; never writes. tornBytes is what a crash left after the last good line. */
+  static verify(path: string): { ok: true; events: number; tornBytes: number } | { ok: false; line: number; reason: string } {
+    try {
+      const { events, goodBytes, totalBytes } = EventLog.scan(path)
+      return { ok: true, events: events.length, tornBytes: totalBytes - goodBytes }
+    } catch (e) {
+      if (e instanceof LogCorrupt) return { ok: false, line: e.line, reason: e.reason }
+      throw e
+    }
+  }
+
   /** Durable before returning: the line is written and fsynced. */
+  get writable(): boolean {
+    return this.fd !== undefined
+  }
+
   append(type: string, data: Record<string, unknown>, ts: string): BoardEvent {
+    if (this.fd === undefined) throw new Error("event log opened read-only")
     const base = { seq: this.nextSeq, ts, type, data, prev: this.lastHash }
     const e: BoardEvent = { ...base, hash: hashEvent(base) }
     writeSync(this.fd, `${JSON.stringify(e)}\n`)
@@ -100,6 +129,6 @@ export class EventLog {
   }
 
   close() {
-    closeSync(this.fd)
+    if (this.fd !== undefined) closeSync(this.fd)
   }
 }

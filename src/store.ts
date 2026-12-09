@@ -27,6 +27,7 @@ export type Run = {
   last?: Submission // the latest submission: who produced it and with which model family
   pending?: { gate: boolean; summary?: string }
   reason?: string
+  leaseExpired?: boolean // only set on a read-only board, which cannot record the expiry
 }
 export type BoardRecord = {
   id: string
@@ -61,6 +62,9 @@ export class Board {
 
   static open(logPath: string, config: Config, now: () => Date = () => new Date()): Board {
     return new Board(EventLog.open(logPath), config, now)
+  }
+  static openReadOnly(logPath: string, config: Config, now: () => Date = () => new Date()): Board {
+    return new Board(EventLog.openReadOnly(logPath), config, now)
   }
   close() {
     this.log.close()
@@ -110,6 +114,7 @@ export class Board {
   }
 
   private commit(type: string, data: Record<string, unknown>): BoardEvent {
+    if (!this.log.writable) throw new BoardError("read_only", "This board was opened read-only.", "Run the command from the server, or use openboard list/show/verify/doctor.")
     const e = this.log.append(type, data, this.now().toISOString())
     this.apply(e)
     return e
@@ -160,7 +165,11 @@ export class Board {
     for (const r of this.state.records.values()) {
       const l = r.run.lease
       if (r.run.phase === "leased" && l && Date.parse(l.expiresAt) <= t) {
-        this.commit("lease_expired", { id: r.id, session: l.session })
+        if (this.log.writable) this.commit("lease_expired", { id: r.id, session: l.session })
+        else {
+          this.apply({ type: "lease_expired", data: { id: r.id, session: l.session } } as BoardEvent)
+          r.run.leaseExpired = true
+        }
         expired.push(r.id)
       }
     }
