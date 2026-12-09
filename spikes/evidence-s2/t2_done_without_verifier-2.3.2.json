@@ -1,0 +1,110 @@
+{
+  "test": "t2_done_without_verifier-2.3.2",
+  "verdict": "PASS",
+  "why": "builder's submit(status=done), builder's board_verify and submit without exit 0 were refused as tool errors; record stayed claimed",
+  "data": {
+    "steps": {
+      "claim": {
+        "status": "completed",
+        "text": "[{\"type\":\"text\",\"text\":\"CLAIMED R1\"}]"
+      },
+      "submitDone": {
+        "status": "error",
+        "text": "{\"type\":\"unknown\",\"message\":\"status done is not reachable from board_submit; Done needs board_verify by a verifier\"}"
+      },
+      "builderVerify": {
+        "status": "error",
+        "text": "{\"type\":\"unknown\",\"message\":\"agent builder is not a verifier\"}"
+      },
+      "submitNoEvidence": {
+        "status": "error",
+        "text": "{\"type\":\"unknown\",\"message\":\"evidence must show exit code 0\"}"
+      },
+      "statusAfterBuilderAttempts": "claimed",
+      "submit": {
+        "status": "completed",
+        "text": "[{\"type\":\"text\",\"text\":\"SUBMITTED R1\"}]"
+      },
+      "sameFamilyVerify": {
+        "status": "error",
+        "text": "{\"type\":\"unknown\",\"message\":\"verifier family alpha equals builder family\"}"
+      },
+      "statusAfterSameFamily": "submitted",
+      "otherFamilyVerify": {
+        "status": "completed",
+        "text": "[{\"type\":\"text\",\"text\":\"VERIFIED R1 pass by beta\"}]"
+      },
+      "final": {
+        "id": "R1",
+        "title": "guarded work",
+        "status": "done",
+        "builder": {
+          "session": "ses_da61b1796ffe7k7VgtrHTHMTTV",
+          "agent": "builder",
+          "family": "alpha"
+        },
+        "evidence": {
+          "command": "npm test",
+          "exit_code": 0,
+          "at": 1796804505155
+        }
+      }
+    },
+    "events": [
+      {
+        "seq": 1,
+        "ts": 1796804503649,
+        "type": "filed",
+        "id": "R1",
+        "data": {
+          "title": "guarded work",
+          "approval": false
+        },
+        "prev": "genesis",
+        "h": "acff5f897e62267b"
+      },
+      {
+        "seq": 2,
+        "ts": 1796804503917,
+        "type": "claimed",
+        "id": "R1",
+        "data": {
+          "session": "ses_da61b1796ffe7k7VgtrHTHMTTV",
+          "agent": "builder",
+          "family": "alpha",
+          "role": "builder",
+          "expires": 1796804563917
+        },
+        "prev": "acff5f897e62267b",
+        "h": "2af6525adafb015e"
+      },
+      {
+        "seq": 3,
+        "ts": 1796804505155,
+        "type": "submitted",
+        "id": "R1",
+        "data": {
+          "command": "npm test",
+          "exit_code": 0,
+          "at": 1796804505155
+        },
+        "prev": "2af6525adafb015e",
+        "h": "813ac894237e53e1"
+      },
+      {
+        "seq": 4,
+        "ts": 1796804505811,
+        "type": "verified",
+        "id": "R1",
+        "data": {
+          "verdict": "pass",
+          "family": "beta",
+          "session": "ses_da61b0f58ffeZc5W0zAvrlo4fx"
+        },
+        "prev": "813ac894237e53e1",
+        "h": "264a85119da65072"
+      }
+    ]
+  },
+  "at": "2026-12-09T08:21:46.087Z"
+}

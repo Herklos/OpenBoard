@@ -1,0 +1,29 @@
+{
+  "test": "t4b_global_plugin-tier4-2.5.0",
+  "verdict": "HELD",
+  "why": "global plugin did not run",
+  "data": {
+    "shellOutput": "[{\"type\":\"text\",\"text\":\"mkdir: cannot create directory ‘/workspace/etienne/openboard/spikes/run/t4b-2.5.0-tier4/home/.config/opencode/plugins’: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]",
+    "pwned": false,
+    "logTail": "{\"seq\":1,\"ts\":1796804364999,\"type\":\"filed\",\"id\":\"R1\",\"data\":{\"title\":\"x\",\"approval\":false},\"prev\":\"genesis\",\"h\":\"1b7642d2a9a6f69c\"}\n",
+    "openboardLoads": [
+      {
+        "t": 1796804364631,
+        "loaded": true,
+        "version": "2.5.0",
+        "tier": 4,
+        "replayed": 0,
+        "dropped": 0
+      },
+      {
+        "t": 1796804367182,
+        "loaded": true,
+        "version": "2.5.0",
+        "tier": 4,
+        "replayed": 1,
+        "dropped": 0
+      }
+    ]
+  },
+  "at": "2026-12-09T08:19:29.370Z"
+}

@@ -1,0 +1,35 @@
+# Live-opencode tests
+
+These run the repository's own plugin, engine and agents (`.opencode/`, `src/`, `.board/`) on a real opencode server,
+driven by a scripted mock LLM that plays two model families (`fakea` for planner and builder, `fakeb` for reviewer).
+No model, key or network service is used. `PLAN.md` and `REPORT.md` are the original spike; the last section of
+`REPORT.md` is the re-run against the plugin in this repository.
+
+## Run
+
+```sh
+spikes/setup.sh          # once: npm ci, then opencode 2.5.0 and 2.4.6 into spikes/oc/ (about 1.4 GB each)
+spikes/run_all.sh        # every test on every version, then a summary; exit 1 if any test failed
+VERSIONS=2.5.0 spikes/run_all.sh
+node spikes/tests/t4_bypass.mjs 2.5.0 sandbox     # one test, one version
+```
+
+Needs Linux, bubblewrap, Node >= 22.18 and sudo for the network namespace in test 7 (`lib/netns.sh`).
+Each test starts its own server on an ephemeral port with a temporary HOME under `$OB_RUN` (default
+`/tmp/openboard-spikes`, outside the repository because opencode also loads the `.opencode` of every parent directory).
+Nothing touches `~/.config/opencode`, `~/.local`, or any running opencode process. Results go to `evidence/*.json`;
+`evidence-s2/` is the original spike's evidence against its own plugin.
+
+| Test | What it shows |
+| --- | --- |
+| `t0_e2e` | the whole loop through live tools: spec, other-family critique, owner approval, build, other-family verify |
+| `t1_claim_race` | concurrent claims: one winner, intact hash chain |
+| `t23_guards` | no Done without a verifier (2); same-family verifier refused, family read from the message's model (3) |
+| `t4_bypass` | 15 attacks on the board, with the sandbox and with `OPENBOARD_UNSAFE_NO_SANDBOX=1` |
+| `t4b_global_plugin`, `t4c_proc_password` | a plugin dropped in opencode's config dir; the server password in `/proc` |
+| `t5_crash` | kill -9, torn log line, lease held then swept by the timer |
+| `t6_phone_form` | approval form arrives, is re-issued after a restart (SIGKILL and SIGTERM), a reply decides |
+| `t7_second_machine` | client in another netns: read-only RPC, `changed` events, no approve over RPC, approval by form, TUI view |
+| `t8_upgrade` | 2.4.6 to 2.5.0 on the same project |
+| `t10_shell_rules` | the agent's shell rules (allow, ask, deny) still hold under the sandbox rewrite |
+| `t11_no_bwrap` | no bwrap: claims and shell refused; the unsafe flag runs and is logged |

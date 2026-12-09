@@ -1,0 +1,42 @@
+{
+  "test": "t1_claim_race-2.5.0",
+  "verdict": "PASS",
+  "why": "5 rounds of 2-8 concurrent agent sessions: claim events per round 1,1,1,1,1, hash chain intact",
+  "data": {
+    "rounds": [
+      {
+        "n": 2,
+        "task": "T-2",
+        "claimEvents": 1,
+        "winners": 1
+      },
+      {
+        "n": 2,
+        "task": "T-3",
+        "claimEvents": 1,
+        "winners": 1
+      },
+      {
+        "n": 2,
+        "task": "T-4",
+        "claimEvents": 1,
+        "winners": 1
+      },
+      {
+        "n": 8,
+        "task": "T-5",
+        "claimEvents": 1,
+        "winners": 1
+      },
+      {
+        "n": 8,
+        "task": "T-6",
+        "claimEvents": 1,
+        "winners": 1
+      }
+    ],
+    "events": 19,
+    "chain": true
+  },
+  "at": "2026-12-09T09:11:07.340Z"
+}

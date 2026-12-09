@@ -1,0 +1,55 @@
+{
+  "test": "t3_same_family_verifier-2.5.0",
+  "verdict": "PASS",
+  "why": "verifier agent on the builder's family (fakea, read from the calling message's model) was refused; other family (fakeb) verified to done",
+  "data": {
+    "steps": {
+      "claim": {
+        "status": "completed",
+        "text": "[{\"type\":\"text\",\"text\":\"CLAIMED R1\"}]"
+      },
+      "submitDone": {
+        "status": "error",
+        "text": "{\"type\":\"unknown\",\"message\":\"status done is not reachable from board_submit; Done needs board_verify by a verifier\"}"
+      },
+      "builderVerify": {
+        "status": "error",
+        "text": "{\"type\":\"unknown\",\"message\":\"agent builder is not a verifier\"}"
+      },
+      "submitNoEvidence": {
+        "status": "error",
+        "text": "{\"type\":\"unknown\",\"message\":\"evidence must show exit code 0\"}"
+      },
+      "statusAfterBuilderAttempts": "claimed",
+      "submit": {
+        "status": "completed",
+        "text": "[{\"type\":\"text\",\"text\":\"SUBMITTED R1\"}]"
+      },
+      "sameFamilyVerify": {
+        "status": "error",
+        "text": "{\"type\":\"unknown\",\"message\":\"verifier family alpha equals builder family\"}"
+      },
+      "statusAfterSameFamily": "submitted",
+      "otherFamilyVerify": {
+        "status": "completed",
+        "text": "[{\"type\":\"text\",\"text\":\"VERIFIED R1 pass by beta\"}]"
+      },
+      "final": {
+        "id": "R1",
+        "title": "guarded work",
+        "status": "done",
+        "builder": {
+          "session": "ses_da620d5a0ffe5WZPDmuXdBfMOq",
+          "agent": "builder",
+          "family": "alpha"
+        },
+        "evidence": {
+          "command": "npm test",
+          "exit_code": 0,
+          "at": 1796804128636
+        }
+      }
+    }
+  },
+  "at": "2026-12-09T08:15:29.563Z"
+}

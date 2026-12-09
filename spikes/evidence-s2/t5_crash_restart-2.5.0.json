@@ -1,0 +1,73 @@
+{
+  "test": "t5_crash_restart-2.5.0",
+  "verdict": "PASS",
+  "why": "kill -9 during an in-flight model step plus a torn log line: replay dropped the torn line, projection identical, lease held until expiry then R1 was reclaimed",
+  "data": {
+    "checks": {
+      "projectionEqualAfterRestart": true,
+      "tornLinesDropped": 1,
+      "chain": true,
+      "earlyClaim": "CLAIMED R2",
+      "lateClaim": "CLAIMED R1",
+      "wasActiveAtKill": true,
+      "activeAfterRestart": false,
+      "sessionSurvived": true
+    },
+    "before": {
+      "records": [
+        {
+          "id": "R1",
+          "title": "A",
+          "status": "claimed",
+          "lease": {
+            "session": "ses_da61fe3c6ffe71zIKng2uR4Ubv",
+            "agent": "builder",
+            "family": "alpha",
+            "role": "builder",
+            "expires": 1796804197497
+          }
+        },
+        {
+          "id": "R2",
+          "title": "B",
+          "status": "open"
+        }
+      ],
+      "seq": 3,
+      "head": "a2fbea628caf5524"
+    },
+    "after": {
+      "records": [
+        {
+          "id": "R1",
+          "title": "A",
+          "status": "claimed",
+          "lease": {
+            "session": "ses_da61fe3c6ffe71zIKng2uR4Ubv",
+            "agent": "builder",
+            "family": "alpha",
+            "role": "builder",
+            "expires": 1796804197497
+          }
+        },
+        {
+          "id": "R2",
+          "title": "B",
+          "status": "open"
+        }
+      ],
+      "seq": 3,
+      "head": "a2fbea628caf5524"
+    },
+    "events": [
+      "1 filed R1",
+      "2 filed R2",
+      "3 claimed R1",
+      "4 claimed R2",
+      "5 lease_expired R1",
+      "6 lease_expired R2",
+      "7 claimed R1"
+    ]
+  },
+  "at": "2026-12-09T08:16:41.650Z"
+}

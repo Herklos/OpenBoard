@@ -1,0 +1,28 @@
+{
+  "test": "t5_crash_restart-2.5.0",
+  "verdict": "PASS",
+  "why": "kill -9 during an in-flight model step plus a torn log line: replay dropped the torn line, the projection was identical, the lease held until expiry (another task was handed out first), the timer sweep expired it with no board call, then the first task was reclaimed",
+  "data": {
+    "checks": {
+      "projectionEqual": true,
+      "tornLineGone": true,
+      "chain": true,
+      "early": "T-2",
+      "swept": true,
+      "late": "T-1"
+    },
+    "events": [
+      "1 filed",
+      "2 claimed",
+      "3 advanced",
+      "4 claimed",
+      "5 advanced",
+      "6 advanced",
+      "7 decided",
+      "8 filed",
+      "9 filed",
+      "10 claimed"
+    ]
+  },
+  "at": "2026-12-09T09:12:20.588Z"
+}

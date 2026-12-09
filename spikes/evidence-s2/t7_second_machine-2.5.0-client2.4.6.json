@@ -1,0 +1,357 @@
+{
+  "test": "t7_second_machine-2.5.0-client2.4.6",
+  "verdict": "PASS",
+  "why": "remote client (other netns, no shared loopback, project dir hidden) listed the board and approved via RPC, form reply and a client-only TUI plugin",
+  "data": {
+    "checks": {
+      "isolation": [
+        "0",
+        "000noloopback",
+        "",
+        "401"
+      ],
+      "remoteSawBoard": true,
+      "rpcApproveBy": "remote-client",
+      "formApproveBy": "form",
+      "tuiLoaded": true,
+      "tuiSawBoard": 3,
+      "tuiApproveBy": "tui-remote",
+      "remoteGotChangedEvents": 1
+    },
+    "remoteRpc": {
+      "before": {
+        "records": [
+          {
+            "id": "R1",
+            "title": "needs approval via remote RPC",
+            "status": "awaiting_approval",
+            "formID": "frm_259e2faf50012erU5jVYaYIUzi"
+          },
+          {
+            "id": "R2",
+            "title": "needs approval via remote form reply",
+            "status": "awaiting_approval",
+            "formID": "frm_259e2fafc001rfWMgzDscQkP2E"
+          },
+          {
+            "id": "R3",
+            "title": "needs approval via remote TUI plugin",
+            "status": "awaiting_approval",
+            "formID": "frm_259e2fb01001pI9ivwO1G95zUc"
+          }
+        ],
+        "seq": 4,
+        "head": "b64490d573f607d6"
+      },
+      "approve": {
+        "record": {
+          "id": "R1",
+          "title": "needs approval via remote RPC",
+          "status": "open",
+          "formID": "frm_259e2faf50012erU5jVYaYIUzi",
+          "approvedBy": "remote-client"
+        }
+      },
+      "after": {
+        "records": [
+          {
+            "id": "R1",
+            "title": "needs approval via remote RPC",
+            "status": "open",
+            "formID": "frm_259e2faf50012erU5jVYaYIUzi",
+            "approvedBy": "remote-client"
+          },
+          {
+            "id": "R2",
+            "title": "needs approval via remote form reply",
+            "status": "awaiting_approval",
+            "formID": "frm_259e2fafc001rfWMgzDscQkP2E"
+          },
+          {
+            "id": "R3",
+            "title": "needs approval via remote TUI plugin",
+            "status": "awaiting_approval",
+            "formID": "frm_259e2fb01001pI9ivwO1G95zUc"
+          }
+        ],
+        "seq": 5,
+        "head": "c3b76e552a26dd86"
+      },
+      "events": [
+        {
+          "type": "rpc.openboard.changed",
+          "data": {
+            "id": "R1",
+            "status": "open"
+          }
+        }
+      ]
+    },
+    "remoteForm": {
+      "before": {
+        "records": [
+          {
+            "id": "R1",
+            "title": "needs approval via remote RPC",
+            "status": "open",
+            "formID": "frm_259e2faf50012erU5jVYaYIUzi",
+            "approvedBy": "remote-client"
+          },
+          {
+            "id": "R2",
+            "title": "needs approval via remote form reply",
+            "status": "awaiting_approval",
+            "formID": "frm_259e2fafc001rfWMgzDscQkP2E"
+          },
+          {
+            "id": "R3",
+            "title": "needs approval via remote TUI plugin",
+            "status": "awaiting_approval",
+            "formID": "frm_259e2fb01001pI9ivwO1G95zUc"
+          }
+        ],
+        "seq": 5,
+        "head": "c3b76e552a26dd86"
+      },
+      "forms": {
+        "location": {
+          "directory": "/workspace/etienne/openboard/spikes/run/t7-2.5.0-client2.4.6/proj"
+        },
+        "data": [
+          {
+            "id": "frm_259e2fafc001rfWMgzDscQkP2E",
+            "sessionID": "ses_da61d0512ffeiFpxN04FKtFfR1",
+            "title": "Approve: needs approval via remote form reply",
+            "fields": [
+              {
+                "key": "approve",
+                "required": true,
+                "type": "boolean"
+              }
+            ]
+          },
+          {
+            "id": "frm_259e2fb01001pI9ivwO1G95zUc",
+            "sessionID": "ses_da61d0512ffeiFpxN04FKtFfR1",
+            "title": "Approve: needs approval via remote TUI plugin",
+            "fields": [
+              {
+                "key": "approve",
+                "required": true,
+                "type": "boolean"
+              }
+            ]
+          }
+        ]
+      },
+      "reply": "ok",
+      "after": {
+        "records": [
+          {
+            "id": "R1",
+            "title": "needs approval via remote RPC",
+            "status": "open",
+            "formID": "frm_259e2faf50012erU5jVYaYIUzi",
+            "approvedBy": "remote-client"
+          },
+          {
+            "id": "R2",
+            "title": "needs approval via remote form reply",
+            "status": "open",
+            "formID": "frm_259e2fafc001rfWMgzDscQkP2E",
+            "approvedBy": "form"
+          },
+          {
+            "id": "R3",
+            "title": "needs approval via remote TUI plugin",
+            "status": "awaiting_approval",
+            "formID": "frm_259e2fb01001pI9ivwO1G95zUc"
+          }
+        ],
+        "seq": 6,
+        "head": "cf87d1255d820a22"
+      },
+      "events": [
+        {
+          "type": "rpc.openboard.changed",
+          "data": {
+            "id": "R2",
+            "status": "open"
+          }
+        }
+      ]
+    },
+    "tui": [
+      {
+        "t": 1796804382989,
+        "loaded": true,
+        "version": "2.4.6"
+      },
+      {
+        "t": 1796804382991,
+        "list": {
+          "records": [
+            {
+              "id": "R1",
+              "title": "needs approval via remote RPC",
+              "status": "open",
+              "formID": "frm_259e2faf50012erU5jVYaYIUzi",
+              "approvedBy": "remote-client"
+            },
+            {
+              "id": "R2",
+              "title": "needs approval via remote form reply",
+              "status": "open",
+              "formID": "frm_259e2fafc001rfWMgzDscQkP2E",
+              "approvedBy": "form"
+            },
+            {
+              "id": "R3",
+              "title": "needs approval via remote TUI plugin",
+              "status": "awaiting_approval",
+              "formID": "frm_259e2fb01001pI9ivwO1G95zUc"
+            }
+          ],
+          "seq": 6,
+          "head": "cf87d1255d820a22"
+        }
+      },
+      {
+        "t": 1796804382996,
+        "approve": {
+          "record": {
+            "id": "R3",
+            "title": "needs approval via remote TUI plugin",
+            "status": "open",
+            "formID": "frm_259e2fb01001pI9ivwO1G95zUc",
+            "approvedBy": "tui-remote"
+          }
+        }
+      },
+      {
+        "t": 1796804383035,
+        "event": "rpc.openboard.changed",
+        "data": {
+          "id": "R3",
+          "status": "open"
+        }
+      }
+    ],
+    "tuiErr": "\nSession terminated, killing shell... ...killed.\n",
+    "aErr": "",
+    "bErr": "",
+    "finalBoard": {
+      "records": [
+        {
+          "id": "R1",
+          "title": "needs approval via remote RPC",
+          "status": "open",
+          "formID": "frm_259e2faf50012erU5jVYaYIUzi",
+          "approvedBy": "remote-client"
+        },
+        {
+          "id": "R2",
+          "title": "needs approval via remote form reply",
+          "status": "open",
+          "formID": "frm_259e2fafc001rfWMgzDscQkP2E",
+          "approvedBy": "form"
+        },
+        {
+          "id": "R3",
+          "title": "needs approval via remote TUI plugin",
+          "status": "open",
+          "formID": "frm_259e2fb01001pI9ivwO1G95zUc",
+          "approvedBy": "tui-remote"
+        }
+      ],
+      "seq": 7,
+      "head": "6936b9cfb7c0dd9c"
+    },
+    "log": [
+      {
+        "seq": 1,
+        "ts": 1796804377332,
+        "type": "meta",
+        "id": "-",
+        "data": {
+          "approvalsSession": "ses_da61d0512ffeiFpxN04FKtFfR1"
+        },
+        "prev": "genesis",
+        "h": "2e153e57f22b6673"
+      },
+      {
+        "seq": 2,
+        "ts": 1796804377334,
+        "type": "filed",
+        "id": "R1",
+        "data": {
+          "title": "needs approval via remote RPC",
+          "approval": true,
+          "formID": "frm_259e2faf50012erU5jVYaYIUzi"
+        },
+        "prev": "2e153e57f22b6673",
+        "h": "a10d768598e1c4f6"
+      },
+      {
+        "seq": 3,
+        "ts": 1796804377340,
+        "type": "filed",
+        "id": "R2",
+        "data": {
+          "title": "needs approval via remote form reply",
+          "approval": true,
+          "formID": "frm_259e2fafc001rfWMgzDscQkP2E"
+        },
+        "prev": "a10d768598e1c4f6",
+        "h": "e06a5d043ff64a79"
+      },
+      {
+        "seq": 4,
+        "ts": 1796804377345,
+        "type": "filed",
+        "id": "R3",
+        "data": {
+          "title": "needs approval via remote TUI plugin",
+          "approval": true,
+          "formID": "frm_259e2fb01001pI9ivwO1G95zUc"
+        },
+        "prev": "e06a5d043ff64a79",
+        "h": "b64490d573f607d6"
+      },
+      {
+        "seq": 5,
+        "ts": 1796804378033,
+        "type": "approved",
+        "id": "R1",
+        "data": {
+          "by": "remote-client"
+        },
+        "prev": "b64490d573f607d6",
+        "h": "c3b76e552a26dd86"
+      },
+      {
+        "seq": 6,
+        "ts": 1796804380194,
+        "type": "approved",
+        "id": "R2",
+        "data": {
+          "by": "form"
+        },
+        "prev": "c3b76e552a26dd86",
+        "h": "cf87d1255d820a22"
+      },
+      {
+        "seq": 7,
+        "ts": 1796804382992,
+        "type": "approved",
+        "id": "R3",
+        "data": {
+          "by": "tui-remote"
+        },
+        "prev": "cf87d1255d820a22",
+        "h": "6936b9cfb7c0dd9c"
+      }
+    ]
+  },
+  "at": "2026-12-09T08:20:24.251Z"
+}

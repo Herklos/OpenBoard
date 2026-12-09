@@ -1,0 +1,18 @@
+{
+  "test": "t8_upgrade-2.4.6-to-2.5.0",
+  "verdict": "PASS",
+  "why": "same plugin source loaded on 2.4.6 and 2.5.0; board, session and the in-progress claim carried over; the waiting approval got its form again; the pre-upgrade session submitted and a verifier finished it",
+  "data": {
+    "checks": {
+      "versions": [
+        "2.4.6",
+        "2.5.0"
+      ],
+      "boardCarriedOver": true,
+      "sessionCarriedOver": true,
+      "formReissued": true,
+      "claimHeldByOldSessionCompleted": true
+    }
+  },
+  "at": "2026-12-09T09:20:14.603Z"
+}

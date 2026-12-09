@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "fakea": { "name": "Fake A", "env": ["FAKEA_KEY"], "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "{env:MOCK_URL}" }, "models": { "m1": { "name": "mock a" } } },
+    "fakeb": { "name": "Fake B", "env": ["FAKEB_KEY"], "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "{env:MOCK_URL}" }, "models": { "m1": { "name": "mock b" } } }
+  },
+  "model": "fakea/m1",
+  "share": "disabled",
+  "autoupdate": false
+}

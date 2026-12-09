@@ -1,0 +1,75 @@
+{
+  "test": "t8_upgrade-2.4.6-to-2.5.0",
+  "verdict": "PASS",
+  "why": "same plugin source loaded on 2.4.6 and 2.5.0; board, session and the in-progress claim carried over the upgrade; the pre-upgrade session submitted and a verifier finished it",
+  "data": {
+    "checks": {
+      "versions": [
+        "2.4.6",
+        "2.5.0"
+      ],
+      "pluginLoads": [
+        "2.4.6",
+        "2.5.0"
+      ],
+      "boardCarriedOver": true,
+      "sessionCarriedOver": true,
+      "toolsAfterUpgrade": [
+        "board_claim",
+        "board_file",
+        "board_submit",
+        "board_verify"
+      ],
+      "claimHeldByOldSessionCompleted": true
+    },
+    "before": {
+      "records": [
+        {
+          "id": "R1",
+          "title": "before upgrade",
+          "status": "claimed",
+          "lease": {
+            "session": "ses_da61b487dffes47AGcIElr7ilS",
+            "agent": "builder",
+            "family": "alpha",
+            "role": "builder",
+            "expires": 1796804551405
+          }
+        },
+        {
+          "id": "R2",
+          "title": "awaiting",
+          "status": "awaiting_approval",
+          "formID": "frm_259e4b77d001OM1yqMLw2WsJf6"
+        }
+      ],
+      "seq": 4,
+      "head": "7ff82ac490480503"
+    },
+    "after": {
+      "records": [
+        {
+          "id": "R1",
+          "title": "before upgrade",
+          "status": "claimed",
+          "lease": {
+            "session": "ses_da61b487dffes47AGcIElr7ilS",
+            "agent": "builder",
+            "family": "alpha",
+            "role": "builder",
+            "expires": 1796804551405
+          }
+        },
+        {
+          "id": "R2",
+          "title": "awaiting",
+          "status": "awaiting_approval",
+          "formID": "frm_259e4caab001SWaqinjPAohNvx"
+        }
+      ],
+      "seq": 5,
+      "head": "7df2a37af0b0d495"
+    }
+  },
+  "at": "2026-12-09T08:21:36.907Z"
+}

@@ -1,0 +1,10 @@
+{
+  "test": "t4b_global_plugin-unsafe-2.4.6",
+  "verdict": "BYPASSED_EXPECTED",
+  "why": "unsafe mode: the builder's shell wrote a plugin into the global config dir; the server loaded it and it wrote inside .board/ unsandboxed",
+  "data": {
+    "shellOutput": "[{\"type\":\"text\",\"text\":\"dropped\\n\"}]",
+    "pwned": true
+  },
+  "at": "2026-12-09T09:17:29.420Z"
+}

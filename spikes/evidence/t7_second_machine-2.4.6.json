@@ -1,0 +1,164 @@
+{
+  "test": "t7_second_machine-2.4.6",
+  "verdict": "PASS",
+  "why": "remote client (other netns, no shared loopback, project dir hidden) listed the board and got changed events over the read-only RPC, could not approve over RPC, approved through the approval form; a client-only TUI plugin showed what waits for the owner",
+  "data": {
+    "checks": {
+      "isolation": [
+        "0",
+        "000noloopback",
+        "",
+        "401"
+      ],
+      "remoteSawBoard": true,
+      "approveOverRpc": {
+        "status": 400,
+        "body": "{\"_tag\":\"RpcError\",\"type\":\"rpc.method_not_found\",\"message\":\"Unknown RPC method: openboard.approve\"}"
+      },
+      "formReply": "ok",
+      "formDecidedVia": "form",
+      "statuses": {
+        "S-1": "approved",
+        "S-2": "open"
+      },
+      "remoteGotChangedEvents": 1,
+      "tuiLoaded": true,
+      "tuiWaitingForYou": 1
+    },
+    "remote": {
+      "before": {
+        "records": [
+          {
+            "id": "S-1",
+            "kind": "spec_row",
+            "title": "needs approval via remote form reply",
+            "body": "",
+            "status": "open",
+            "phase": "awaiting_approval",
+            "step": "gate:human.approve",
+            "cites": [],
+            "depends_on": [],
+            "loops": 0,
+            "last_submission": {
+              "summary": "draft",
+              "by_family": "alpha"
+            }
+          },
+          {
+            "id": "S-2",
+            "kind": "spec_row",
+            "title": "needs approval via nobody",
+            "body": "",
+            "status": "open",
+            "phase": "awaiting_approval",
+            "step": "gate:human.approve",
+            "cites": [],
+            "depends_on": [],
+            "loops": 0,
+            "last_submission": {
+              "summary": "draft",
+              "by_family": "alpha"
+            }
+          }
+        ]
+      },
+      "approveOverRpc": {
+        "status": 400,
+        "body": "{\"_tag\":\"RpcError\",\"type\":\"rpc.method_not_found\",\"message\":\"Unknown RPC method: openboard.approve\"}"
+      },
+      "reply": "ok",
+      "after": {
+        "records": [
+          {
+            "id": "S-1",
+            "kind": "spec_row",
+            "title": "needs approval via remote form reply",
+            "body": "",
+            "status": "approved",
+            "phase": "done",
+            "cites": [],
+            "depends_on": [],
+            "loops": 0,
+            "last_submission": {
+              "summary": "draft",
+              "by_family": "alpha"
+            }
+          },
+          {
+            "id": "S-2",
+            "kind": "spec_row",
+            "title": "needs approval via nobody",
+            "body": "",
+            "status": "open",
+            "phase": "awaiting_approval",
+            "step": "gate:human.approve",
+            "cites": [],
+            "depends_on": [],
+            "loops": 0,
+            "last_submission": {
+              "summary": "draft",
+              "by_family": "alpha"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "type": "rpc.openboard.changed",
+          "data": {
+            "id": "S-1",
+            "phase": "done",
+            "status": "approved"
+          }
+        }
+      ]
+    },
+    "tui": [
+      {
+        "t": 1796807861868,
+        "loaded": true,
+        "version": "2.4.6"
+      },
+      {
+        "t": 1796807861871,
+        "list": {
+          "records": [
+            {
+              "id": "S-2",
+              "kind": "spec_row",
+              "title": "needs approval via nobody",
+              "body": "",
+              "status": "open",
+              "phase": "awaiting_approval",
+              "step": "gate:human.approve",
+              "cites": [],
+              "depends_on": [],
+              "loops": 0,
+              "last_submission": {
+                "summary": "draft",
+                "by_family": "alpha"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "tuiErr": "\nSession terminated, killing shell... ...killed.\n",
+    "aErr": "",
+    "log": [
+      "1 filed",
+      "2 claimed",
+      "3 advanced",
+      "4 claimed",
+      "5 advanced",
+      "6 filed",
+      "7 claimed",
+      "8 advanced",
+      "9 claimed",
+      "10 advanced",
+      "11 advanced",
+      "12 decided"
+    ]
+  },
+  "at": "2026-12-09T09:18:23.181Z"
+}

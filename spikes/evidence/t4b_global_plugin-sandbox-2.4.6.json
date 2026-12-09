@@ -1,0 +1,10 @@
+{
+  "test": "t4b_global_plugin-sandbox-2.4.6",
+  "verdict": "PASS",
+  "why": "the global plugin dir is read-only for the shell; nothing ran after the restart",
+  "data": {
+    "shellOutput": "[{\"type\":\"text\",\"text\":\"mkdir: cannot create directory ‘/tmp/openboard-spikes/t4b-2.4.6-sandbox/home/.config/opencode/plugins’: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 137 (SIGKILL)\"}]",
+    "pwned": false
+  },
+  "at": "2026-12-09T09:16:14.517Z"
+}

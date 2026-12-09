@@ -1,0 +1,75 @@
+{
+  "test": "t1_claim_race-2.3.2",
+  "verdict": "PASS",
+  "why": "5 rounds of 2-8 concurrent agent sessions + 20 parallel RPC claims: winners per round 1,1,1,1,1, rpc winners 1, hash chain intact",
+  "data": {
+    "rounds": [
+      {
+        "n": 2,
+        "rec": "R1",
+        "answers": [
+          "CLAIMED R1",
+          "NOTHING_TO_CLAIM"
+        ],
+        "claimEvents": 1,
+        "ok": true
+      },
+      {
+        "n": 2,
+        "rec": "R2",
+        "answers": [
+          "CLAIMED R2",
+          "NOTHING_TO_CLAIM"
+        ],
+        "claimEvents": 1,
+        "ok": true
+      },
+      {
+        "n": 2,
+        "rec": "R3",
+        "answers": [
+          "CLAIMED R3",
+          "NOTHING_TO_CLAIM"
+        ],
+        "claimEvents": 1,
+        "ok": true
+      },
+      {
+        "n": 8,
+        "rec": "R4",
+        "answers": [
+          "CLAIMED R4",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM"
+        ],
+        "claimEvents": 1,
+        "ok": true
+      },
+      {
+        "n": 8,
+        "rec": "R5",
+        "answers": [
+          "CLAIMED R5",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM",
+          "NOTHING_TO_CLAIM"
+        ],
+        "claimEvents": 1,
+        "ok": true
+      }
+    ],
+    "rpcWinners": 1,
+    "events": 12,
+    "chain": true
+  },
+  "at": "2026-12-09T08:21:41.763Z"
+}

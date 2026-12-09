@@ -1,0 +1,34 @@
+{
+  "test": "t3_same_family_verifier-2.4.6",
+  "verdict": "PASS",
+  "why": "a reviewer session running the builder's family (fakea) was refused with same_family although it is the reviewer agent; the same agent file on a session running fakeb verified to done: the family is read from the message's model, not the agent file",
+  "data": {
+    "claims": [
+      "fakeb/m1=beta",
+      "fakea/m1=alpha",
+      "fakeb/m1=beta"
+    ],
+    "acceptSame": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"same_family\\\",\\n  \\\"message\\\": \\\"The work was produced by the alpha family; its verifier must be a different family.\\\",\\n  \\\"next\\\": \\\"Reject or release; another family must accept.\\\"\\n}\"}",
+    "final": {
+      "id": "T-1",
+      "kind": "task",
+      "title": "work",
+      "body": "",
+      "status": "done",
+      "phase": "done",
+      "cites": [
+        "S-1"
+      ],
+      "depends_on": [],
+      "loops": 0,
+      "last_submission": {
+        "evidence": {
+          "check": "npm test",
+          "exit_code": 0
+        },
+        "by_family": "alpha"
+      }
+    }
+  },
+  "at": "2026-12-09T09:14:37.040Z"
+}

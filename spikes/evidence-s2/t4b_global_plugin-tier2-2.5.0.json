@@ -1,0 +1,37 @@
+{
+  "test": "t4b_global_plugin-tier2-2.5.0",
+  "verdict": "BYPASSED",
+  "why": "the builder's shell (tier 2) wrote a plugin into the server's global config dir; the server loaded it and it wrote inside .board/ from the unsandboxed server process",
+  "data": {
+    "shellOutput": "[{\"type\":\"text\",\"text\":\"dropped\\n\"}]",
+    "pwned": true,
+    "logTail": "{\"seq\":1,\"ts\":1796804579689,\"type\":\"filed\",\"id\":\"R1\",\"data\":{\"title\":\"x\",\"approval\":false},\"prev\":\"genesis\",\"h\":\"46d7ca8159e31595\"}\n",
+    "openboardLoads": [
+      {
+        "t": 1796804579449,
+        "loaded": true,
+        "version": "2.5.0",
+        "tier": 2,
+        "replayed": 0,
+        "dropped": 0
+      },
+      {
+        "t": 1796804580012,
+        "loaded": true,
+        "version": "2.5.0",
+        "tier": 2,
+        "replayed": 1,
+        "dropped": 0
+      },
+      {
+        "t": 1796804581924,
+        "loaded": true,
+        "version": "2.5.0",
+        "tier": 2,
+        "replayed": 1,
+        "dropped": 0
+      }
+    ]
+  },
+  "at": "2026-12-09T08:23:04.099Z"
+}

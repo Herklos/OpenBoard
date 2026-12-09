@@ -1,0 +1,89 @@
+{
+  "test": "t0_e2e-2.5.0",
+  "verdict": "PASS",
+  "why": "spec row, other-family critique, owner approval, task claim, submit with evidence, other-family verify to done, all through live opencode tools",
+  "data": {
+    "claim": {
+      "id": "T-1",
+      "kind": "task",
+      "title": "work",
+      "body": "",
+      "status": "open",
+      "phase": "leased",
+      "step": "builder.implement",
+      "cites": [
+        "S-1"
+      ],
+      "depends_on": [],
+      "loops": 0,
+      "you_are_verifying": false
+    },
+    "submit": {
+      "status": "completed",
+      "text": "[{\"type\":\"text\",\"text\":\"{\\n  \\\"id\\\": \\\"T-1\\\",\\n  \\\"kind\\\": \\\"task\\\",\\n  \\\"title\\\": \\\"work\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"reviewer.verify\\\",\\n  \\\"cites\\\": [\\n    \\\"S-1\\\"\\n  ],\\n  \\\"depends_on\\\": [],\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"commit\\\": \\\"abc123\\\",\\n    \\\"evidence\\\": {\\n      \\\"check\\\": \\\"npm test\\\",\\n      \\\"exit_code\\\": 0\\n    },\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  }\\n}\"}]"
+    },
+    "vclaim": {
+      "id": "T-1",
+      "kind": "task",
+      "title": "work",
+      "body": "",
+      "status": "open",
+      "phase": "leased",
+      "step": "reviewer.verify",
+      "cites": [
+        "S-1"
+      ],
+      "depends_on": [],
+      "loops": 0,
+      "last_submission": {
+        "commit": "abc123",
+        "evidence": {
+          "check": "npm test",
+          "exit_code": 0
+        },
+        "by_family": "alpha"
+      },
+      "you_are_verifying": true
+    },
+    "verify": {
+      "id": "T-1",
+      "kind": "task",
+      "title": "work",
+      "body": "",
+      "status": "done",
+      "phase": "done",
+      "cites": [
+        "S-1"
+      ],
+      "depends_on": [],
+      "loops": 0,
+      "last_submission": {
+        "commit": "abc123",
+        "evidence": {
+          "check": "npm test",
+          "exit_code": 0
+        },
+        "by_family": "alpha"
+      }
+    },
+    "recs": [
+      "S-1 approved done",
+      "T-1 done done"
+    ],
+    "events": [
+      "1 filed",
+      "2 claimed",
+      "3 advanced",
+      "4 claimed",
+      "5 advanced",
+      "6 advanced",
+      "7 decided",
+      "8 filed",
+      "9 claimed",
+      "10 advanced",
+      "11 claimed",
+      "12 advanced"
+    ]
+  },
+  "at": "2026-12-09T09:10:59.735Z"
+}

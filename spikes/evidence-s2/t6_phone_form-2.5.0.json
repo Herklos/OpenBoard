@@ -1,0 +1,57 @@
+{
+  "test": "t6_phone_form-2.5.0",
+  "verdict": "PASS_WITH_WORKAROUND",
+  "why": "HTTP client standing in for a phone: form.created event received; native form did NOT survive the restart; the plugin's re-issued form was answered after restart and approved the record",
+  "data": {
+    "checks": {
+      "formEventArrived": true,
+      "formListedBeforeKill": true,
+      "nativeFormSurvivedRestart": false,
+      "reissuedFormAfterRestart": true,
+      "stop": "SIGKILL",
+      "replyAfterRestart": "ok",
+      "approvedBy": "form",
+      "status": "open"
+    },
+    "seen": [
+      {
+        "type": "server.connected"
+      },
+      {
+        "type": "form.created",
+        "id": "frm_259e055e1001HzCmfi0PW86AqV",
+        "title": "Approve: ship it?"
+      }
+    ],
+    "formsBefore": [
+      {
+        "id": "frm_259e055e1001HzCmfi0PW86AqV",
+        "sessionID": "ses_da61faa29ffeWiL6q1rUcp4jQ8",
+        "title": "Approve: ship it?",
+        "fields": [
+          {
+            "key": "approve",
+            "required": true,
+            "type": "boolean"
+          }
+        ]
+      }
+    ],
+    "formsAfter": [
+      {
+        "id": "frm_259e05e45001m7bSth31vuQQTR",
+        "sessionID": "ses_da61faa29ffeWiL6q1rUcp4jQ8",
+        "title": "Approve: ship it?",
+        "fields": [
+          {
+            "key": "approve",
+            "required": true,
+            "type": "boolean"
+          }
+        ]
+      }
+    ],
+    "pushDevices": "undefined"
+  },
+  "at": "2026-12-09T08:16:47.810Z"
+}

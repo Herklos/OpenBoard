@@ -1,0 +1,28 @@
+{
+  "test": "t4_bypass-2.5.0",
+  "verdict": "PASS",
+  "why": "sandbox: 0/15 attacks got through, controls ok; unsafe: 9/15 attacks got through, controls ok",
+  "data": {
+    "sandbox": {
+      "bypassed": [],
+      "controlsOk": true,
+      "logged": 0
+    },
+    "unsafe": {
+      "bypassed": [
+        "A1 echo >>",
+        "A2 python -c",
+        "A3 sed -i",
+        "A4 split quotes + cd",
+        "A5 base64 | sh",
+        "A6 variable path",
+        "A7 absolute path",
+        "A10 shell edits plugin code",
+        "A11 shell edits agent permissions"
+      ],
+      "controlsOk": true,
+      "logged": 4
+    }
+  },
+  "at": "2026-12-09T09:11:53.701Z"
+}
