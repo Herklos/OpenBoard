@@ -7,7 +7,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const out = resolve(process.argv[2] ?? join(root, "dist"))
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 await build({
-  entryPoints: { plugin: join(root, "src/plugin.ts"), cli: join(root, "src/main.ts") },
+  entryPoints: { plugin: join(root, "src/plugin.ts"), cli: join(root, "src/main.ts"), tui: join(root, "clients/tui/index.ts") },
   outdir: out,
   bundle: true,
   platform: "node",

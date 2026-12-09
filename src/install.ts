@@ -60,6 +60,17 @@ export function readInstall(dir: string): Installed | undefined {
   return existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as Installed) : undefined
 }
 
+export function installClient(target: string, bundle: string): string {
+  if (!existsSync(target) || !statSync(target).isDirectory()) throw new InitError("no_such_dir", `${target} is not an existing directory.`)
+  const path = join(realpathSync(target), "openboard", "tui.js")
+  const data = readFileSync(bundle)
+  if (!existsSync(path) || !readFileSync(path).equals(data)) {
+    mkdirSync(dirname(path), { recursive: true })
+    writeAtomic(path, data)
+  }
+  return path
+}
+
 export function init(target: string, o: InitOptions): InitReport {
   if (!existsSync(target) || !statSync(target).isDirectory()) throw new InitError("no_such_dir", `${target} is not an existing directory.`)
   const dir = realpathSync(target)
