@@ -1,6 +1,6 @@
 # OpenBoard design
 
-OpenBoard is an HBoard-style board on opencode V2 with state in plain files. Target: the V2 plugin API (`@opencode/plugin` 2.5.0 when read, 2026-12-09). Status: first spike. The engine in `src/` is implemented and tested with Node. The opencode glue has never run against a live opencode with a model.
+OpenBoard is an HBoard-style board on opencode V2 with state in plain files. Target: the V2 plugin API (`@opencode/plugin` 2.5.0 when read, 2026-12-09). Status: the engine in `src/` is tested with Node (`npm test`); the glue in `.opencode/plugins/board.ts` runs against a live opencode 2.5.0 and 2.4.6 with a scripted mock LLM and two model families (`spikes/run_all.sh`, results in `spikes/REPORT.md`). It has not run with a real model, a real phone or a real second machine.
 
 ## Spike results (2026-12-09, opencode V2 2.5.0, 2.4.6, 2.3.2)
 
@@ -20,7 +20,7 @@ Findings that change the design:
 4. RPC is plain HTTP behind the server password (`POST /api/rpc/{id}/{method}`, events on `/api/event`). The handler receives no caller identity, so an owner-only action cannot be enforced over RPC. Decisions go through the owner agent's `board_decide` tool and forms, never through an RPC method that decides. RPC is for reads and a `changed` event. It answers only once the location is loaded (warm it with a session or `location.get`); outputs must be strict JSON (no `undefined`).
 5. Pending forms are not durable. The log is the source of truth for approvals; forms are only a notification, re-issued at startup for every record still awaiting approval.
 6. Plugin tools default to Code Mode; register with `options: { codemode: false }` for direct calls. A throw in `execute` or `execute.before` reaches the model as a tool error and the step continues.
-7. `session.model` is null when the agent default is used; read the family from the message's model, not from the agent file (the first scaffold reads the declared model, which is wrong in that case).
+7. `session.model` is null when the agent default is used; read the family from the message's model, not from the agent file (`src/agents.ts` reads it from the message; a claim whose message model cannot be read is refused). The model of a session can differ from its agent file (`session.create` accepts a model), so the agent file is only a default.
 8. The plain `opencode` CLI auto-starts a background service; scripts use `serve`, `--standalone` or `--server`.
 
 Verdict: one host, many clients works, provided the sandbox tier is mandatory, forms are re-issued, and owner decisions never go over RPC. HBoard stays the better base for agents on several machines, non-opencode harnesses, and enforcement by construction.
@@ -34,7 +34,9 @@ Not verified: a real phone (apps, push, how forms render), a real second machine
 .board/log/events.ndjson                                truth: append-only, hash-chained, one fsynced line per move
 .board/state/, records/*.md                             projections, rebuildable (not built yet)
 .opencode/agents, skills, commands, plugins/board.ts
-src/events.ts store.ts config.ts tools.ts agents.ts     engine, no opencode import
+src/events.ts store.ts config.ts tools.ts               engine, no opencode import
+src/agents.ts sandbox.ts rpc.ts                         message model, bubblewrap wrapper and shell rules, RPC contract (no opencode import either)
+spikes/                                                 live-opencode tests and the spike report
 ```
 
 ## Concurrency and crash model
@@ -43,15 +45,25 @@ One opencode server process is the single writer; every store operation is synch
 
 ## Enforcement tiers
 
-1. Cooperative: agent permissions (`edit` denied on `.board/**`, `board_decide` denied to work agents) and store guards. Stops honest mistakes.
-2. Hooked: `execute.before` rejects edit, write, patch and shell calls mentioning `.board/`. Stops casual attempts; shell text inspection is heuristic.
-3. Sandboxed: wrap agent shell commands (bubblewrap) through the shell hook. The rewrite is honoured (spike). Mandatory; see the findings above. Not built in this repository yet.
+1. Cooperative: agent permissions (`edit` denied on `.board/**`) and store guards. Stops honest mistakes. `board_decide` is refused in code for every agent but `owner`.
+2. Hooked: `execute.before` rejects edit, write and patch calls on `.board/`, `.opencode/`, `opencode.json(c)` and opencode's own directories, by resolved path.
+3. Sandboxed (mandatory): every shell command runs in bubblewrap through `shell.hook("create.before")`: the same paths read-only, `OPENCODE_*` removed from the environment, own PID namespace. Without a usable `bwrap` the plugin refuses claims and shell commands, unless `OPENBOARD_UNSAFE_NO_SANDBOX=1`, which runs unsandboxed and writes a `sandbox_disabled` line to the board log at every start. Linux only; `src/` is not protected, so an agent that edits it changes the code the next restart loads.
 
 The tiers are not equal to HBoard's, where the daemon holds the authority by construction.
 
 ## Multi-machine
 
-A UI part shows state; it does not create shared state. Option A (recommended first): one opencode host runs the plugin and the checkouts; other machines attach as clients and see and approve the same board through RPC and a TUI or GUI part. Option B: a read-only generated page. Option C: worker servers on other machines calling the host's board over the network. C is a client-server protocol again (auth, retries, idempotency, lease expiry over the network); if needed, HBoard is the better-tested base.
+A UI part shows state; it does not create shared state. Option A (recommended first): one opencode host runs the plugin and the checkouts; other machines attach as clients and see the same board through the read-only RPC and a TUI or GUI part, and approve through the approval forms. Option B: a read-only generated page. Option C: worker servers on other machines calling the host's board over the network. C is a client-server protocol again (auth, retries, idempotency, lease expiry over the network); if needed, HBoard is the better-tested base.
+
+## Plugin facts (OB1)
+
+- The plugin is a plain exported object and imports no opencode package: `Plugin.define` and `Rpc.define` only validate, so the RPC contract (`src/rpc.ts`) is a plain object that clients import too.
+- Tools are registered with `options: { codemode: false }`. A guard refusal is thrown from `execute`, so the model sees a tool error whose text is `{error, message, next}`.
+- RPC `openboard`: `list` and `get` (read-only, strict JSON) and the `changed` event. Clients must touch the location (`client.location.get`) before the first call.
+- Approvals: every record in `awaiting_approval` gets a form in an `OpenBoard approvals` session, created at startup too (forms do not survive a restart, the log does). A form reply decides; the log gets a `decided` line saying `form` or `owner_agent`.
+- Leases are swept at startup and every 30 s (`OPENBOARD_SWEEP_MS` overrides); each sweep that moves a record emits `changed`.
+- opencode loads the `.opencode` directories of every parent of the project, so test projects live outside any other opencode project.
+- Agent files use the V2 `permissions` list (`action`, `resource`, `effect`; the last match wins).
 
 ## Spike plan
 
@@ -69,4 +81,4 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 
 ## Not built yet
 
-Links and tags, product-management guards, domain templates, `board_link`, projections (`state/`, `records/*.md`), RPC and UI parts, push notifications, runner (session creation by the plugin), cross-process lock, sandbox tier.
+Links and tags, product-management guards, domain templates, `board_link`, projections (`state/`, `records/*.md`), UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work), cross-process lock, a macOS sandbox.
