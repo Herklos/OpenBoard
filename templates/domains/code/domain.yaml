@@ -1,0 +1,29 @@
+version: 1
+content: full
+title: Code
+summary: Build and maintain the product.
+icon: code
+workflows: [coding-task, spec-change]
+ready: The spec and acceptance criteria are approved.
+done: Tests pass and the validator can reproduce the evidence.
+skills: {manager: plan, executor: build, validator: verify}
+grants: {tools: [read, write, shell, test], reads: [spec_row, task, decision], writes: [task, spec_row, vision, persona, design, experience, decision]}
+roles:
+  planner:
+    class: manager
+    description: "Drafts specifications and plans for implementation."
+    skill: plan
+    writes: [spec_row, decision]
+  builder:
+    class: executor
+    description: "Implements approved work and reports test evidence."
+    skill: build
+    writes: [task]
+    check: "npm test"
+  reviewer:
+    class: validator
+    description: "Independently checks the work and reproduces its evidence."
+    skill: verify
+    writes: []
+    independent_of: builder
+    check: "npm test"

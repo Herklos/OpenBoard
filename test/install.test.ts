@@ -27,6 +27,7 @@ test("init installs the templates, the plugin bundle and install.json with a SHA
   assert.ok(Object.keys(inst.files).includes(".opencode/plugins/openboard.js"))
   for (const [p, h] of Object.entries(inst.files)) assert.equal(sha(join(dir, p)), h, p)
   assert.equal(r.created.length, Object.keys(inst.files).length)
+  assert.ok(existsSync(join(dir, ".board/domains/installed.json")), "the code domain comes with init")
   const ig = readFileSync(join(dir, ".gitignore"), "utf8")
   assert.match(ig, /^\.board\/state\/$/m)
   assert.match(ig, /^dist$/m)
@@ -111,7 +112,9 @@ test("a failure half way leaves nothing behind", () => {
   const dir = tmp()
   mkdirSync(join(dir, "keep"))
   writeFileSync(join(dir, "keep/a"), "a")
-  for (const n of [1, 5, 11]) {
+  let total = 0
+  init(tmp(), { ...opts(), write: (p, d) => { total++; writeFileSync(p, d) } })
+  for (const n of [1, 5, 11, total - 1, total]) {
     let calls = 0
     const write = (p: string, d: string | Buffer) => { if (++calls === n) throw new Error("disk full"); writeFileSync(p, d) }
     assert.throws(() => init(dir, { ...opts(), write }), /disk full/)

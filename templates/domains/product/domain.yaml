@@ -1,0 +1,20 @@
+version: 1
+content: skeleton
+title: Product
+summary: Define and review the product experience.
+icon: layers
+workflows: [product-change]
+ready: The problem and intended outcome are clear.
+done: The approved document records the decision and evidence.
+skills: {manager: plan, executor: build, validator: verify}
+grants: {tools: [read, write, test], reads: [vision, persona, design, experience, decision, goal, memory], writes: [vision, persona, design, experience, decision, goal, memory]}
+roles:
+  strategist:
+    class: manager
+    skill: plan
+    writes: [product]
+  critic:
+    class: validator
+    skill: verify
+    writes: []
+    independent_of: strategist

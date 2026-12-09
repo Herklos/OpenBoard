@@ -1,0 +1,22 @@
+version: 1
+content: skeleton
+title: Security
+summary: Track risks and verify safeguards.
+icon: shield
+workflows: [coding-task, roadmap-change]
+ready: The risk and the scope of the safeguard are recorded.
+done: The safeguard has reproducible verification evidence.
+skills: {manager: plan, executor: build, validator: verify}
+grants: {tools: [read, write, test], reads: [risk, spec_row, task], writes: [roadmap_phase, epic, milestone, risk, idea, task]}
+roles:
+  roadmapper:
+    class: manager
+    description: "Drafts and revises phases, epics, milestones, risks and ideas."
+    skill: plan
+    writes: [roadmap_phase, epic, milestone, risk, idea]
+  challenger:
+    class: validator
+    description: "Reviews project-management revisions against the frozen bar."
+    skill: verify
+    writes: []
+    independent_of: roadmapper

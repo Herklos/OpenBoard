@@ -10,6 +10,7 @@ export function tmpBoard(now: () => Date = () => new Date()) {
   mkdirSync(join(dir, "log"), { recursive: true })
   cpSync(new URL("../templates/board", import.meta.url).pathname, join(dir, "b"), { recursive: true })
   const boardDir = join(dir, "b")
+  cpSync(new URL("../templates/domains/code/workflows", import.meta.url).pathname, join(boardDir, "workflows"), { recursive: true })
   const logPath = join(dir, "log", "events.ndjson")
   const open = () => Board.open(logPath, loadConfig(boardDir), now)
   return { dir, logPath, board: open(), reopen: open }

@@ -13,7 +13,7 @@ const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
 const str = (description: string) => ({ type: "string", description })
 
 export const view = (r: BoardRecord) => ({
-  id: r.id, kind: r.kind, title: r.title, body: r.body, status: r.status, phase: r.run.phase, step: stepName(r), cites: r.cites, depends_on: r.dependsOn,
+  id: r.id, kind: r.kind, domain: r.domain, title: r.title, body: r.body, status: r.status, phase: r.run.phase, step: stepName(r), cites: r.cites, depends_on: r.dependsOn,
   loops: r.run.loops, reason: r.run.reason, last_submission: r.run.last && { commit: r.run.last.commit, evidence: r.run.last.evidence, summary: r.run.last.summary, by_family: r.run.last.family },
 })
 const stepName = (r: BoardRecord) => {
@@ -25,8 +25,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: "board_file",
     description: "File a new record (task or spec_row). Your role decides which kinds you may file.",
-    input: obj({ kind: str("task | spec_row | decision"), title: str("One line"), body: str("Details and acceptance criteria"), cites: { type: "array", items: { type: "string" } }, depends_on: { type: "array", items: { type: "string" } } }, ["kind", "title"]),
-    run: (b, who, i) => view(b.file({ kind: i.kind, title: i.title, body: i.body, cites: i.cites, dependsOn: i.depends_on }, who.agent)),
+    input: obj({ kind: str("task | spec_row | decision"), domain: str("Optional: an installed domain; its workflow for this kind is used"), title: str("One line"), body: str("Details and acceptance criteria"), cites: { type: "array", items: { type: "string" } }, depends_on: { type: "array", items: { type: "string" } } }, ["kind", "title"]),
+    run: (b, who, i) => view(b.file({ kind: i.kind, domain: i.domain, title: i.title, body: i.body, cites: i.cites, dependsOn: i.depends_on }, who.agent)),
   },
   {
     name: "board_claim",

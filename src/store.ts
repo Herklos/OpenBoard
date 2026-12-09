@@ -37,6 +37,7 @@ export type BoardRecord = {
   body: string
   status: string // open | approved | done | held | failed
   workflow: string
+  domain?: string
   flow: FlowEntry[] // snapshot pinned at filing (HBoard C4)
   cites: string[]
   dependsOn: string[]
@@ -74,6 +75,8 @@ export class Board {
   static openReadOnly(logPath: string, config: Config, now: () => Date = () => new Date()): Board {
     return new Board(EventLog.openReadOnly(logPath), config, now)
   }
+  get events(): readonly BoardEvent[] { return this.log.events }
+
   close() {
     this.log.close()
   }
@@ -85,7 +88,7 @@ export class Board {
     switch (e.type) {
       case "filed":
         s.records.set(d.id, {
-          id: d.id, kind: d.kind, title: d.title, body: d.body ?? "", status: "open", workflow: d.workflow, flow: d.flow,
+          id: d.id, kind: d.kind, title: d.title, body: d.body ?? "", status: "open", workflow: d.workflow, ...(d.domain === undefined ? {} : { domain: d.domain }), flow: d.flow,
           cites: d.cites ?? [], dependsOn: d.dependsOn ?? [], run: { pos: 0, phase: "queued", loops: 0 }, seq: e.seq,
         })
         break
@@ -196,20 +199,27 @@ export class Board {
   }
 
   // ---- operations -------------------------------------------------------------------------------------------
-  file(input: { kind: string; title: string; body?: string; cites?: string[]; dependsOn?: string[]; workflow?: string }, actorRole?: string): BoardRecord {
+  file(input: { kind: string; title: string; body?: string; cites?: string[]; dependsOn?: string[]; workflow?: string; domain?: string }, actorRole?: string): BoardRecord {
     this.sweep()
     if (actorRole && !this.role(actorRole).writes.includes(input.kind))
       throw new BoardError("role_cannot_write", `Role ${actorRole} may not file ${input.kind}.`, "Ask a role that writes this kind, or ask the owner.")
+    const domain = input.domain === undefined ? undefined : this.config.domains[input.domain]
+    if (input.domain !== undefined && !domain)
+      throw new BoardError("unknown_domain", `Domain ${input.domain} is not installed.`)
+    const matchesKind = (kind: string) => kind === input.kind
+    const workflows = this.config.workflows
     const wf = input.workflow
-      ? this.config.workflows[input.workflow]
-      : Object.values(this.config.workflows).find((w) => w.applies_to === input.kind)
+      ? (!domain || domain.workflows.includes(input.workflow) ? workflows[input.workflow] : undefined)
+      : domain
+        ? domain.workflows.map((name) => workflows[name]).find((w) => w && matchesKind(w.applies_to))
+        : Object.values(workflows).find((w) => matchesKind(w.applies_to))
     if (!wf) throw new BoardError("no_workflow", `No workflow for kind ${input.kind}.`, "Add one under .board/workflows/.")
-    if (wf.applies_to !== input.kind) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`)
+    if (!matchesKind(wf.applies_to)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`)
     for (const id of [...(input.cites ?? []), ...(input.dependsOn ?? [])]) this.rec(id)
     const prefix = PREFIX[input.kind] ?? input.kind.slice(0, 1).toUpperCase()
     const n = [...this.state.records.values()].filter((r) => r.kind === input.kind).length + 1
     const id = `${prefix}-${n}`
-    this.commit("filed", { id, kind: input.kind, title: input.title, body: input.body, workflow: wf.name, flow: wf.flow, cites: input.cites ?? [], dependsOn: input.dependsOn ?? [] })
+    this.commit("filed", { id, kind: input.kind, title: input.title, body: input.body, domain: input.domain, workflow: wf.name, flow: wf.flow, cites: input.cites ?? [], dependsOn: input.dependsOn ?? [] })
     return this.rec(id)
   }
 

@@ -6,6 +6,7 @@ dist/
 .board/install.json
 .board/config.yaml
 .board/workflows/
+.board/domains/
 .opencode/agents/
 .opencode/skills/
 .opencode/commands/
