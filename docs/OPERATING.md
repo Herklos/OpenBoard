@@ -1,0 +1,122 @@
+# Operating OpenBoard
+
+Day-to-day use of one project. The journal `.board/log/events.ndjson` is the truth. Projections and the snapshot are rebuilt from it.
+
+## Start and stop
+
+Start opencode in the project directory. The plugin `.opencode/plugins/openboard.js` loads with the server. Scripts should use `opencode serve`, or `opencode` with `--standalone` or `--server`, because a plain `opencode` also starts a background service (`docs/DESIGN.md`).
+
+Stop by stopping that opencode process. The journal is append-only and fsynced per line (`src/events.ts`), so a crash loses at most a torn last line.
+
+`openboard` itself is not a server. `openboard list`, `show`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
+
+## Approve
+
+Three ways, all of which end as a `decided` line:
+
+- Owner agent. In opencode, as the `owner` agent: `/needs-you`, then `/approve <id> approve` or `/approve <id> reject` with a note. The commands are `templates/opencode/commands/needs-you.md` and `templates/opencode/commands/approve.md`. They call `board_decide`. Work agents cannot.
+- Native form. Records in `awaiting_approval` get a form in an OpenBoard approvals session. A reply decides. Forms are not durable. The plugin creates them again at startup from the journal (`docs/DESIGN.md`).
+- TUI. `openboard init --clients --client-config <dir>` installs `clients/tui/`. `/board` and `/needs-you` open a dialog. Approve and Reject are a form reply when the form exists. The dialog does not decide over RPC.
+
+## Restart and recovery
+
+After a restart, start opencode again in the same directory.
+
+Start opencode again in the same directory. The plugin replays the journal, drops a torn last line, re-issues approval forms, and sweeps expired leases. A lease that was only renewed in memory is gone, because renewals are not journaled. The record can be claimed again.
+
+If another live server holds the lock, this one opens read-only. Writes return `board_locked`. Reads (`board_list`, `board_get`) still work (`test/lock.test.ts`).
+
+## Runner
+
+Off unless `.board/config.yaml` has `runner.enabled: true` and the server is started with `OPENBOARD_RUNNER=1`.
+
+Costs and limits (defaults in `docs/DESIGN.md`): one concurrent session, one per role, `max_sessions_per_day` starts per UTC day, a cap on tool calls per session, and an idle stop. The day is UTC, from journal timestamps.
+
+The runner refuses to start when the sandbox is missing and when `OPENBOARD_UNSAFE_NO_SANDBOX` is set. Unattended sessions do not run without an enforced sandbox (`test/runner.test.ts`).
+
+Emergency stop: create `.board/runner.stop`. This is the emergency stop. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures stays suspended until the owner calls `board_runner_resume`.
+
+`roadmap-planning` is refused with `workflow_unsupported`. It is a `file:` flow entry. The runner does not execute those (`test/pm.test.ts`).
+
+Resume after a stop file is removed, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
+
+## Backup
+
+Copy these two files while you can:
+
+- `.board/log/events.ndjson` — the journal.
+- `.board/install.json` — SHA-256 of the files `openboard init` installed.
+
+Also copy `.board/config.yaml`, `.board/workflows/`, `.board/domains/` and `.opencode/` if you care about your edits. Those are not inside the journal.
+
+How: stop the writer, or copy the journal with a tool that reads a consistent file (`cp` of one file is enough for `events.ndjson` because lines are appended and fsynced). Keep the copies off the project tree. They are as sensitive as the board and as the machine: the journal has titles, summaries and evidence. It does not hold provider keys. Provider keys stay in opencode's own config.
+
+Projections (`.board/BOARD.md`, `.board/records/`) and the snapshot (`.board/state/`) are rebuilt. You do not need them in the backup.
+
+## Restore
+
+Put `events.ndjson` back under `.board/log/`. Put `install.json` back if you saved it. Start opencode, or run `openboard rebuild` to regenerate `BOARD.md`, `records/` and the snapshot from the journal. Then `openboard verify`.
+
+Do not hand-edit the restored journal. A changed line breaks the hash chain.
+
+## Update opencode
+
+The plugin is plain JavaScript. A move from 2.4.6 to 2.5.0 kept the board, the session and an in-progress claim (`spikes/tests/t8_upgrade.mjs`). That is one bump, not a promise about every release.
+
+After you change the opencode version, re-run the targeted spikes:
+
+1. `spikes/setup.sh` with `VERSIONS` set to the versions you run (default `2.5.0 2.4.6`). It installs them under `spikes/oc/`. It is large. Reuse an existing `spikes/oc/` tree.
+2. Run the one spike you need, from `spikes/`, for example `node tests/t8_upgrade.mjs 2.4.6 2.5.0`.
+3. For a full pass, `spikes/run_all.sh`. Read the evidence section below before you commit anything it writes.
+
+`spikes/run_all.sh` runs `t0_e2e`, `t1_claim_race`, `t23_guards`, `t4_bypass`, `t4b_global_plugin`, `t4c_proc_password`, `t5_crash`, `t6_phone_form`, `t10_shell_rules`, `t11_no_bwrap`, `t12_seatbelt`, `t13_two_servers`, `t14_pm_tools`, `t15_domains`, `t16_projections`, `t17_runner`, `t18_clients_push`, plus the unsafe and upgrade variants.
+
+## Diagnose
+
+`openboard doctor` prints one line per check. `ok` is fine. `warn` does not by itself make the command fail. `FAIL` makes it exit 1.
+
+| Line | Meaning |
+| --- | --- |
+| `node` | Node >= 22.18. Older is `FAIL`. |
+| `sandbox` | bubblewrap on Linux or Seatbelt on macOS. Missing is `FAIL`. `OPENBOARD_UNSAFE_NO_SANDBOX=1` is `warn`. |
+| `runner` | Disabled (default) is `ok`. Enabled in config without `OPENBOARD_RUNNER=1` is `warn`. Invalid config is `warn`. |
+| `opencode` | `opencode --version`, or `warn` if it is missing. |
+| `install` | Files compared with `.board/install.json`. A match is one `ok` line. `missing`, and a modified plugin, are `FAIL`. Another modified file is `warn` (yours, kept on upgrade). No `install.json` is `FAIL`. |
+| `domains` | Files of installed domains compared with `.board/domains/installed.json` (`test/doctor-domains.test.ts`). A match is `ok` and `N files match installed.json`. `missing` is `FAIL`. `modified` is `warn` and names the file. No manifest prints no `domains` line. A manifest that is not JSON is `warn`. |
+| `lock` | `ok` when free. `warn` with the pid when a live writer holds it. |
+| `journal` | `ok` when the hash chain is intact. A torn last line is `warn` (dropped at the next server start). A broken chain is `FAIL`. |
+| `projections` | Present only when `.board/state/status.json` records write failures. Healthy after past failures is `ok`. Still failing is `warn`. |
+| `protected` | `.board` and `.opencode` must exist (`FAIL` if not). opencode's own directories that do not exist yet are `warn`. |
+
+`openboard verify` checks the hash chain and, when config is present, the projection files. It prints `journal ok` or `journal BROKEN at line N`. A torn tail is a warning and is not truncated by `verify`. Projection mismatches name the file and say to run `openboard rebuild`. Exit 1 on a broken chain or a bad projection.
+
+`openboard rebuild` replays the journal and rewrites `BOARD.md`, `records/` and the snapshot. It does not write the journal.
+
+`openboard export <dir>` copies the Markdown views into `<dir>`. The destination must be outside `.board/log/`.
+
+## What to do with a corrupt journal
+
+A torn last line (the process died during a write) is dropped when the server opens the log, and the file is truncated to the last good line (`src/events.ts`). `openboard verify` reports it and does not change the file. Let the server start, or leave the tail if you are only reading.
+
+A broken hash chain (an edited line, a gap, a bad `prev`) is different. Do not edit the file to repair it. Restore `.board/log/events.ndjson` from backup. Keep the bad file aside so you can see what diverged. `openboard verify` and `openboard doctor` both refuse it. The server will not open it for writes.
+
+## Evidence of a spikes run
+
+`spikes/run_all.sh` starts with `rm -f evidence/*.json`. That deletes every `evidence/*.json` file, including `*.rows.json`.
+
+On Linux, `t12_seatbelt` writes `SKIP` and does not write rows (`spikes/tests/t12_seatbelt.mjs`). The Mac `t12_seatbelt-*.rows.json` files are already gone because of the `rm`. A Linux run therefore replaces the Seatbelt evidence with `SKIP` and removes the Mac rows.
+
+Never commit the evidence of a Linux run as is.
+
+Procedure:
+
+1. Run on Linux what you need (`spikes/run_all.sh` or one `node tests/<name>.mjs`).
+2. Run `t12` on a Mac with a temp `HOME` (`node tests/t12_seatbelt.mjs 2.5.0` and the same for `2.4.6`, from `spikes/`). That rewrites the Seatbelt JSON and the `*.rows.json` files.
+3. `git checkout` the evidence files that are only noise (a Linux `SKIP` for `t12`, or a rows file you did not re-run).
+4. Commit only the evidence you re-verified.
+
+## Known limits
+
+Push: when a record is decided, the notification is not cleared. `push.clear` is not called (`src/push.ts` sends only). The TUI has no rejection note. Delivery to a real phone, how a phone renders the form, TUI dialogs driven by a person, and the desktop GUI are not verified (`docs/DESIGN.md`).
+
+Other limits, with the cause, are in `CHANGELOG.md` and `docs/DESIGN.md`: a file shared by two domains is never updated once both are installed; a relative `XDG_*_HOME` is ignored here and is used as-is by opencode; `board_get` and `board_list` do not renew a lease; the runner counts a UTC day and will not run without a sandbox.

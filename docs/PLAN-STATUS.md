@@ -1,0 +1,31 @@
+# Plan status
+
+Each row is one piece of the plan. The SHA is the merge commit on `main`, or the last commit of the lot when the lot was a fast-forward. Verdicts name a test or a spike in this repository. A real model, a real phone and a real second machine were not used (`docs/DESIGN.md`).
+
+| Item | Lot | Merge SHA | Verdict |
+| --- | --- | --- | --- |
+| Engine, tools, guards, plugin glue, scripted spikes | OB1 | `3f3b62f` | verified by `test/board.test.ts` and `spikes/tests/t0_e2e.mjs`. `3f3b62f` is the last commit of the lot (known limits after the OB1 review). There is no merge commit. |
+| Packaging, `init`, read-only CLI | OB2 | `6c2c17b` | verified by `test/install.test.ts`, `test/build.test.ts` and `test/cli.test.ts`. `6c2c17b` is the last commit of that series. |
+| Live evidence and bypass spikes kept with the tree | OB2b | `0ae6e4c` | verified by `spikes/tests/t4_bypass.mjs` and `spikes/tests/t23_guards.mjs`. |
+| Seatbelt, the journal lock, two servers on one board | OB8 | `6b8a715` | verified by `test/lock.test.ts`, `test/sandbox.test.ts` and `spikes/tests/t12_seatbelt.mjs` (Mac) and `spikes/tests/t13_two_servers.mjs`. OB8 was a fast-forward: `6b8a715` is the last commit of the lot, not a merge commit. |
+| Relative or empty `XDG_*_HOME` falls back to the HOME default | OB8b | `e645f00` | verified by `test/sandbox.test.ts`. |
+| Links, tags, project-management kinds and guards | OB4 | `3aac5f5` | verified by `test/pm.test.ts`, `test/links.test.ts`, `test/tags.test.ts` and `test/guards.test.ts`. |
+| Domains, `board_file` domain argument | OB3 | `328b72f` | verified by `test/domain.test.ts` and `spikes/tests/t15_domains.mjs`. |
+| Link permission uses the source kind; empty release refused | OB4b | `2de7379` | verified by `test/links.test.ts` and `spikes/tests/t14_pm_tools.mjs`. |
+| Readable projections and snapshot format 2 | OB5 | `6e8d534` | verified by `test/projections.test.ts` and `spikes/tests/t16_projections.mjs`. |
+| Bounded runner, off by default, refuses sandbox off | OB6 | `60eae91` | verified by `test/runner.test.ts` and `spikes/tests/t17_runner.mjs`. |
+| TUI client and push | OB7 | `a487336` | verified by `test/clients.test.ts`, `test/push.test.ts` and `spikes/tests/t18_clients_push.mjs` on loopback. A real phone and the desktop GUI are not verified. |
+| Docs, threat model, review checklist, version 0.1.0, local release archive | OB9 | `ob9-docs-release` | verified for these files by `test/release.test.ts`. The SHA stays `ob9-docs-release` until the branch is merged. A public release is not verified: `scripts/release.sh` does not tag or upload. |
+| Harness and test fixes on the base of this branch | — | `97b095a` | verified as the first-parent tip the branch starts from: client path printing and the spike `call()` prompt (`spikes/lib/h.mjs`). |
+
+## Non-goals
+
+These are outside the product. None of them was verified, because they were not built as a goal.
+
+| Item | Lot | Merge SHA | Verdict |
+| --- | --- | --- | --- |
+| Option C (several machines on one board, workers calling a host) | non-goal | — | not verified. `docs/DESIGN.md` (Multi-machine) says HBoard is the better base if this is needed. |
+| S1 (paid models, measuring how often an agent breaks a rule) | non-goal | — | not verified. `spikes/PLAN.md` records it as blocked by free-model limits. |
+| real phone (apps, push delivery, form rendering on a device) | non-goal | — | not verified. `spikes/tests/t6_phone_form.mjs` and `spikes/tests/t18_clients_push.mjs` use a local stand-in. |
+| desktop GUI (OpenCode Desktop) | non-goal | — | not verified. `clients/gui/` typechecks and was not run on a desktop (`docs/DESIGN.md`). |
+| a real model (unscripted agent behaviour) | non-goal | — | not verified. Spikes use the mock in `spikes/lib/mockllm.mjs`. |

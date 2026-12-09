@@ -12,3 +12,4 @@ dist/
 .opencode/agents/
 .opencode/skills/
 .opencode/commands/
+release-out/

@@ -1,0 +1,86 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { existsSync, readFileSync, statSync, readdirSync, mkdtempSync, rmSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { ROOT } from "./helpers.ts"
+import { sandboxUsable } from "../src/sandbox.ts"
+
+const read = (p: string) => readFileSync(join(ROOT, p), "utf8")
+const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.md", "docs/PLAN-STATUS.md", "README.md", "CHANGELOG.md", "conformance/README.md"]
+
+test("version 0.1.0 and a dated changelog with Known limitations", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "0.1.0")
+  const c = read("CHANGELOG.md")
+  assert.match(c, /^## 0\.1\.0 - 2026-\d\d-\d\d$/m)
+  assert.match(c, /^### Known limitations$/m)
+  for (const w of ["XDG", "shared by two domains", "renew", "OPENBOARD_UNSAFE_NO_SANDBOX", "UTC", "roadmap-planning", "push.clear", "t7_second_machine", "t12", "not verified"])
+    assert.ok(c.includes(w), `CHANGELOG does not mention ${w}`)
+})
+
+test("the docs exist, every repository path they cite exists, and no file keeps a to-do line", () => {
+  for (const d of docs) {
+    assert.ok(existsSync(join(ROOT, d)), d)
+    const text = read(d)
+    assert.doesNotMatch(text, /\bTODO\b|\bto-do\b|\|\s*to ?do\s*\||^\s*[-*] \[ \]/im, `${d} has a to-do line`)
+    for (const [, p] of text.matchAll(/`((?:src|test|spikes\/tests|spikes\/lib|docs|conformance|scripts|templates|clients)\/[A-Za-z0-9_./-]+)`/g))
+      assert.ok(existsSync(join(ROOT, p!.replace(/\/$/, ""))), `${d} cites ${p}, which does not exist`)
+  }
+})
+
+test("PLAN-STATUS gives every plan item its lot, merge SHA and verdict", () => {
+  const t = read("docs/PLAN-STATUS.md")
+  for (const sha of ["e645f00", "3aac5f5", "328b72f", "2de7379", "6e8d534", "60eae91", "a487336", "97b095a"]) assert.ok(t.includes(sha), `no ${sha}`)
+  for (const lot of ["OB1", "OB2", "OB3", "OB4", "OB4b", "OB5", "OB6", "OB7", "OB8", "OB8b", "OB9"]) assert.match(t, new RegExp(`\\b${lot}\\b`), lot)
+  for (const w of ["Option C", "S1", "real phone", "desktop GUI"]) assert.ok(t.includes(w), `non-goal ${w} missing`)
+  const rows = t.split("\n").filter((l) => /^\|/.test(l) && !/^\|\s*-/.test(l) && !/^\|\s*(Item|Lot)\b/i.test(l))
+  assert.ok(rows.length >= 11, `${rows.length} rows`)
+  for (const r of rows) assert.match(r, /\b(verified|not verified)\b/i, `no verdict: ${r}`)
+})
+
+test("THREAT_MODEL and REVIEW have the required structure", () => {
+  const t = read("docs/THREAT_MODEL.md")
+  for (const h of ["Assets", "Actors", "Boundaries", "Threats", "Known limits"]) assert.match(t, new RegExp(`^##+ .*${h}`, "m"), h)
+  for (const w of ["journal", "plugin", "provider", "owner", "compromised", "remote client", "another local process", "Tier 3", "unverified"]) assert.ok(t.toLowerCase().includes(w.toLowerCase()), `THREAT_MODEL lacks ${w}`)
+  const review = read("docs/agents/REVIEW.md")
+  for (const w of ["guard", "atomic", "family", "RPC", "protected path", "projection", "runner", "hash chain", "Commits are authored"]) assert.ok(review.includes(w), `REVIEW lacks ${w}`)
+})
+
+test("OPERATING covers the operator tasks and the evidence procedure", () => {
+  const t = read("docs/OPERATING.md")
+  for (const w of ["Start and stop", "approve", "restart", "runner", "emergency", ".board/runner.stop", "Backup", "events.ndjson", "install.json", "Restore", "opencode", "doctor", "verify", "rebuild", "corrupt", "run_all.sh", "t12_seatbelt", "rows.json", "Linux", "evidence", "push.clear", "UTC"])
+    assert.ok(t.includes(w), `OPERATING lacks ${w}`)
+})
+
+test("README: what it is, prerequisites, install and a first board in 10 minutes, what the sandbox imposes", () => {
+  const t = read("README.md")
+  for (const w of ["Prerequisites", "Node", "22.18", "bubblewrap", "Seatbelt", "npm ci", "npm run build", "openboard init", "10 minutes", "npm run conformance", "docs/OPERATING.md", "docs/THREAT_MODEL.md"])
+    assert.ok(t.includes(w), `README lacks ${w}`)
+})
+
+test("scripts/release.sh never publishes: no tag, push, release or upload command in it", () => {
+  const p = join(ROOT, "scripts/release.sh")
+  assert.ok(statSync(p).mode & 0o100, "executable")
+  const code = readFileSync(p, "utf8").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")
+  for (const bad of [/\bgit\s+(tag|push|remote)\b/, /\bgh\s/, /\bnpm\s+publish\b/, /\bcurl\b/, /\bwget\b/, /github\.com/])
+    assert.doesNotMatch(code, bad)
+  assert.match(code, /shasum -a 256/)
+})
+
+test("release.sh builds the archive, checksums it, installs it in a temp dir and runs doctor there; no tag or ref changes", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const out = mkdtempSync(join(tmpdir(), "openboard-release-"))
+  const refs = () => execFileSync("git", ["for-each-ref"], { cwd: ROOT, encoding: "utf8" })
+  const before = refs()
+  const r = spawnSync("bash", [join(ROOT, "scripts/release.sh")], { cwd: ROOT, encoding: "utf8", env: { ...process.env, OB_RELEASE_OUT: out } })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.deepEqual(readdirSync(out).sort(), ["openboard-0.1.0.tar.gz", "openboard-0.1.0.tar.gz.sha256"])
+  assert.match(readFileSync(join(out, "openboard-0.1.0.tar.gz.sha256"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.1\.0\.tar\.gz$/m)
+  assert.match(r.stdout, /sha256: [0-9a-f]{64}/)
+  assert.match(r.stdout, /doctor ok/)
+  const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.1.0.tar.gz")], { encoding: "utf8" })
+  for (const p of ["dist/cli.js", "dist/plugin.js", "templates/board/config.yaml", "bin/openboard", "docs/OPERATING.md", "LICENSE"]) assert.ok(names.includes(p), p)
+  assert.doesNotMatch(names, /node_modules|\.board\/log|spikes\//)
+  assert.equal(refs(), before)
+  rmSync(out, { recursive: true, force: true })
+})

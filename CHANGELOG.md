@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.1.0 - 2026-12-09
+
+First published tree of OpenBoard: an HBoard-style board on opencode V2, with state in `.board/`.
+
+- Engine, tools, guards and the opencode plugin, checked with Node and with a scripted model (`test/board.test.ts`, `spikes/REPORT.md`).
+- Install, a bundled plugin, and the read-only CLI (`openboard init`, `doctor`, `list`, `show`, `verify`).
+- Sandbox on the shell tool (bubblewrap or Seatbelt), one writer lock, and the evidence rule.
+- Domains, links, tags, project-management kinds and guards.
+- Readable projections and a format 2 snapshot.
+- A runner that is off unless enabled, with cost limits.
+- A TUI client and push for records that need a person. The desktop GUI is not verified.
+
+### Known limitations
+
+- A file shared by two domains is never updated once both are installed. Each manifest keeps the hash from its own install, so a later template does not replace that file (`docs/DESIGN.md`, Domains).
+- A relative `XDG_*_HOME` is ignored by OpenBoard. It falls back to the default under `HOME`, as the XDG spec says (commit `e645f00`, `test/sandbox.test.ts`). opencode 2.5.0 and 2.4.6 both use a relative value as is, relative to the process working directory (checked on 2026-12-09 with `opencode debug paths` in a temp `HOME`: data dir `reldata/opencode`, database under the working directory). A relative `XDG_*` setting leaves opencode's own directories unprotected. Do not set them relative.
+- Reads do not renew the lease. `board_get` and `board_list` do not call the in-memory renewal used by claim, submit, verify and request-approval (`src/store.ts`, `test/board.test.ts`).
+- `spikes/run_all.sh` deletes `evidence/*.json` at the start. That glob includes `*.rows.json`. A Linux run replaces the evidence of `t12_seatbelt` with `SKIP` (`spikes/tests/t12_seatbelt.mjs` exits before the Mac rows file) and so deletes the Mac `*.rows.json`. Never commit the evidence of a Linux run as is. Redo `t12` on a Mac, then commit only the files you re-checked.
+- Push: the notification is not cleared when the record is decided (`push.clear` is not called; `src/push.ts` only sends). The TUI has no rejection note (`docs/DESIGN.md`, Clients and push). Delivery to a real phone, the mobile form rendering, the TUI dialogs driven by a person, and the desktop GUI are not verified.
+- Runner: `max_sessions_per_day` counts a UTC day (`src/runner.ts`, `docs/DESIGN.md`). `roadmap-planning` (a `file:` flow entry) is refused with `workflow_unsupported` (`test/pm.test.ts`). Lease renewals are not journaled, so the displayed expiry can be behind the in-memory one (`docs/DESIGN.md`). The runner refuses to run without an enforced sandbox, including when `OPENBOARD_UNSAFE_NO_SANDBOX` is set (`test/runner.test.ts`).
+- `t7_second_machine` still loads the old spike view (`spikes/client-plugin/boardview`, `spikes/tests/t7_second_machine.mjs`). The supported view is verified by `t18_clients_push` (`spikes/tests/t18_clients_push.mjs`).
+- No real model, real phone or second machine was used (`docs/DESIGN.md`, `spikes/REPORT.md`). Options C (several machines) and S1 (paid) are non-goals (`docs/DESIGN.md`, `spikes/PLAN.md`).

@@ -15,7 +15,7 @@ HBoard is the Rust daemon (Herklos/Board). OpenBoard keeps its **model** and rep
 | Events as the audit trail, one transaction per move | one fsynced NDJSON line per move, hash-chained | replaced storage |
 | Skills `plan`, `build`, `verify` | `.opencode/skills/*/SKILL.md`, rewritten for `board_*` tools; the untrusted-text rule is kept | adapted |
 | Domain content for the `code` domain (L8b), `domains.yaml` | next: copy `content-code-domain.md` and `examples/hboard/domains.yaml` | not yet |
-| `docs/THREAT_MODEL.md`, `docs/agents/REVIEW.md` review checklist | next: adapt | not yet |
+| `docs/THREAT_MODEL.md`, `docs/agents/REVIEW.md` review checklist | adapted for this plugin and file journal | written |
 | Test ideas (`TEST_MATRIX.md`, `CRASH_MATRIX.md`, c2 atomicity, h1 crash) | `test/board.test.ts` covers claim exclusivity, evidence, families, loops, lease expiry, replay, torn tail, tamper detection | started |
 
 ## Not reused on purpose
@@ -26,6 +26,6 @@ HTTP API, role tokens, UI secret and cookies, pairing, port editing, idempotency
 
 `hboard-core` has no tokio, axum or rusqlite (HBoard `docs/ARCHITECTURE.md`). Compiled to WASM it could be loaded by the plugin so both products run the same guards. Worth trying only if the TypeScript port drifts from HBoard's behaviour; the shared conformance tests below would show it.
 
-## Shared conformance (idea)
+## Shared conformance
 
-Both implementations could run the same scenario files (a list of calls with expected refusals) so a guard added to one is tested on the other.
+Scenario files are lists of calls with an expected `ok` or `error` code. `npm run conformance` runs them against this engine. The format for an HBoard-side runner is described in the conformance README. Idempotency keys and the HTTP API are not applicable here (`docs/DESIGN.md`, option C).

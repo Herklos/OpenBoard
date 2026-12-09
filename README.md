@@ -1,87 +1,100 @@
 # OpenBoard
 
-An [HBoard](https://github.com/Herklos/Board)-style board that runs inside [opencode](https://opencode.ai) V2: records, workflows, claims with leases, independent verification across model families, human approval, and an audit log. State is plain files in `.board/`; the runtime is an opencode plugin instead of a daemon.
+OpenBoard is a board inside [opencode](https://opencode.ai) V2. It tracks records, workflows, claims with leases, a check by a different model family, and a decision by a person. The truth is an append-only journal under `.board/`. The runtime is an opencode plugin, not a daemon.
 
-**Status: early.** The engine (`src/`) is tested with Node alone. The plugin glue (`src/plugin.ts`, installed as `.opencode/plugins/openboard.js`) runs against opencode 2.5.0 and 2.4.6 in the tests under `spikes/`, with a scripted mock LLM; it has not run with a real model, phone or second machine. See `docs/DESIGN.md` for what is verified and what is not, and `docs/REUSE.md` for what comes from HBoard.
+It is early. `npm test` covers the engine with Node alone. The spikes under `spikes/` run the plugin on opencode 2.5.0 and 2.4.6 with a scripted model. A real model, a real phone and a second machine are not verified. Lot verdicts are in `docs/PLAN-STATUS.md`. The design notes are in `docs/DESIGN.md`.
 
-```
-src/                        engine (event log, store, guards, tools), sandbox helpers, RPC contract, plugin glue, CLI
-templates/board/            .board/config.yaml, copied by `openboard init`
-templates/opencode/         agents (planner, builder, reviewer, owner), commands (/needs-you /approve /file)
-templates/domains/<name>/   domain.yaml, workflows/, skills/: code (full), product, growth, security, ops (skeletons)
-scripts/build.mjs           esbuild: dist/plugin.js (autonomous, imports nothing from the project), dist/cli.js and dist/tui.js
-clients/                    TUI view (supported, installed by `init --clients --client-config <dir>`) and GUI view (UNVERIFIED, no desktop)
-bin/openboard               the CLI
-spikes/                     live-opencode tests and the spike report (spikes/README.md)
-```
+## Prerequisites
 
-## Install in a project
+- Node >= 22.18 (`package.json` `engines`).
+- bubblewrap (`bwrap`) on Linux, or Seatbelt (`sandbox-exec`) on macOS. Without one of these, work agents do not start.
+- opencode V2 2.5.0 or 2.4.6. Those are the versions the spikes run (`spikes/setup.sh`).
 
-```sh
-git clone https://github.com/Herklos/OpenBoard && cd OpenBoard
-npm ci && npm run build
-bin/openboard init ~/my-project      # or: npm link, then `openboard init`
-cd ~/my-project && openboard doctor
-```
-
-`init` copies the built plugin to `.opencode/plugins/openboard.js`, the templates to `.opencode/` and `.board/`, and records a SHA-256 per file in `.board/install.json`. Running it again changes nothing. It never overwrites a file you changed or one it did not install; `--force` only replaces untouched originals with a newer template. It refuses `node_modules` and a journal written by another log format. Then set the model of each agent in `.opencode/agents/*.md` (builder and reviewer from different families) and start opencode in the project.
-
-Read-only commands, safe next to a running server (they never write the journal): `openboard list [--needs-you] [--status s]`, `openboard show <id>`, `openboard verify` (hash chain and projections), `openboard doctor` (Node, bubblewrap, opencode version, install hashes, journal, protected directories; exit 1 on a blocking failure).
-
-## Domains
-
-A domain is a folder of files (manifest, workflows, skills, roles) installed into a project. `openboard init` installs `code`; the others are valid skeletons (`content: skeleton`) that reuse the code skills.
-
-```sh
-openboard domain list                # installed and available
-openboard domain show ops
-openboard domain install ops [--force]
-openboard domain remove ops
-```
-
-Install validates first (YAML, workflows load, roles and skills exist), then writes atomically, the manifest `.board/domains/installed.json` last (name, version, SHA-256 per file). Reinstalling never replaces a file you changed; `remove` deletes only untouched originals, keeps files another domain still lists, and is refused while an unfinished record uses one of the domain's workflows. The CLI never writes the journal: the plugin records `domain_installed` / `domain_removed` lines at its next start. `board_file` accepts an optional `domain`; the record carries it and gets that domain's workflow for its kind.
-
-## Readable projections
-
-The server generates `.board/BOARD.md`, one Markdown file per record in `.board/records/`, and a snapshot cache in `.board/state/`. These files are git-ignored. The journal is the source of truth. Displayed leases show the expiry granted by the claim event because renewals are not journaled.
-
-Use `openboard rebuild` to regenerate the files and remove stale record pages, `openboard export <dir>` to copy the readable views, and `openboard verify` to check the journal and existing projections. These commands leave the journal untouched.
-
-## Develop
+## Install
 
 ```sh
 npm ci
-npm test                  # engine, init, CLI, build: Node alone, no opencode
-npm run build && bin/openboard init .   # this checkout's own dev install (git-ignored)
+npm run build
+openboard init ~/my-project
+cd ~/my-project && openboard doctor
 ```
 
-In this repository `.opencode/plugins/board.ts` is a thin entry that loads `src/plugin.ts` directly, so `init .` does not add the bundle as a second plugin; the agents, skills, commands and `.board/` files it installs are git-ignored.
+From a checkout, `bin/openboard` is the same command before it is on `PATH`. `init` copies the plugin to `.opencode/plugins/openboard.js`, the templates into `.opencode/` and `.board/`, and a SHA-256 of each file into `.board/install.json`. Running it again changes nothing you edited. `--force` replaces only untouched originals.
+
+Then set the model of each agent in `.opencode/agents` (builder and reviewer from different families) and start opencode in the project.
+
+## Your first board in 10 minutes
+
+1. `npm ci`, `npm run build`, and `openboard init` in an empty project directory.
+2. `openboard doctor`. A `FAIL` line must be fixed before agents work. `warn` is worth reading.
+3. In `.opencode/agents`, set `builder` and `reviewer` to models from different families. `owner` is the person.
+4. Start opencode in that directory.
+5. In the owner agent, file a spec row: `/file spec_row Retry bound` (the command is `templates/opencode/commands/file.md`).
+6. Approve it: `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form.
+7. File a task that cites that row: `/file task Honor the bound`, and say it cites `S-1` when the agent asks. The task stays queued until the cited spec rows are approved.
+8. Let the builder claim and submit, then the reviewer verify. `/needs-you` lists records waiting for a person (`templates/opencode/commands/needs-you.md`).
+9. `openboard list` and `openboard show T-1` read the board without writing the journal.
+
+Command names are the ones in `src/cli.ts` and `templates/opencode/commands`.
+
+## Domains
+
+A domain is a folder of workflows, skills and roles. `openboard init` installs `code`. The others are skeletons.
+
+```sh
+openboard domain list
+openboard domain show ops
+openboard domain install ops
+openboard domain remove ops
+```
+
+Install checks the result, then writes files and `.board/domains/installed.json`. It does not replace a file you changed. `remove` keeps a file another domain still lists, and refuses while an unfinished record uses one of the domain's workflows. The CLI does not write the journal; the plugin records the install or removal at its next start.
+
+## Readable projections
+
+The server writes `.board/BOARD.md`, one Markdown file per record in `.board/records/`, and a snapshot in `.board/state/`. These are derived. The journal is the source of truth. Shown leases are the expiry on the claim event, because renewals are not journaled.
+
+`openboard rebuild` regenerates them. `openboard export <dir>` copies the Markdown. `openboard verify` checks the hash chain and the files on disk. None of these write `.board/log/`.
+
+## What the sandbox imposes
+
+Agent shells run in bubblewrap on Linux or Seatbelt on macOS. `.board/`, `.opencode/`, `opencode.json` and `opencode.jsonc`, and opencode's config, data and state directories are read-only. `OPENCODE_*` is removed from the environment. On Linux the wrapper also uses a separate PID namespace.
+
+File tools are refused on those paths by a hook. Plugins and MCP servers run in the server, outside the sandbox. The server password is the owner boundary: RPC has no caller identity and no approve or decide method.
+
+Without a usable sandbox, claims and agent shells are refused. `OPENBOARD_UNSAFE_NO_SANDBOX=1` opts out and is logged. The runner will not start in that mode. See the tiers in `docs/DESIGN.md` and the threats in `docs/THREAT_MODEL.md`.
+
+## Runner
+
+The runner is off by default. Set `runner.enabled: true` in `.board/config.yaml` and start the server with `OPENBOARD_RUNNER=1`.
+
+Defaults: one session at a time, one per role, 20 starts per UTC day, 30 tool calls per session, 120 seconds idle. A session that claims nothing is not a failure. A session that claimed and then stopped without submitting, verifying or asking for approval is one. After three failures a role waits until the owner calls `board_runner_resume`.
+
+Create `.board/runner.stop` to stop active sessions and block new ones. Remove it to allow starts again. `roadmap-planning` stays `workflow_unsupported` because `file:` workflow entries are outside the runner.
 
 ## What it enforces
 
 - A task is claimable only when the spec rows it cites are approved and its dependencies are done.
-- Submitting needs `{check, exit_code: 0}` evidence naming the role's check.
-- Verification is a separate stage: the verifier's model family must differ from the author's, and a session cannot verify its own work.
-- Three rejected rounds hand the record to a person. Only the owner agent can call `board_decide`.
-- Agents cannot write `.board/` or opencode's own files: file tools are refused by a hook, and every shell command runs in bubblewrap on Linux or Seatbelt on macOS with those paths read-only. Without a usable sandbox the work agents do not start (`OPENBOARD_UNSAFE_NO_SANDBOX=1` opts out and is logged). See the enforcement tiers in `docs/DESIGN.md`.
-- Owner decisions never go over RPC (it has no caller identity): they go through the owner agent's `board_decide` or the approval forms, which are re-issued after every restart.
+- A submit needs `{check, exit_code: 0}` evidence for the role's check.
+- The verifier's model family must differ from the author's, and a session cannot verify its own work.
+- Three rejected rounds hand the record to a person. Only the owner agent calls `board_decide`. Decisions do not go over RPC.
 
-MIT licensed.
+## Further reading
 
-## Runner
+- `docs/OPERATING.md` — start, approve, backup, evidence, a bad journal.
+- `docs/THREAT_MODEL.md` — assets, actors, what is checked.
+- `docs/PLAN-STATUS.md` — each lot, its merge SHA, and the verdict.
+- `docs/DESIGN.md` — the design and the spike findings.
+- `CHANGELOG.md` — 0.1.0 and the known limitations.
+- `docs/agents/REVIEW.md` — checklist for a review of a change.
 
-The runner is disabled by default. Set `runner.enabled: true` in `.board/config.yaml`
-and start the server with `OPENBOARD_RUNNER=1` to let it start role sessions for queued work.
-The default limits are one concurrent session total, one per role, 20 starts per UTC day,
-30 tool calls per session, and 120 seconds of inactivity.
+## Develop
 
-The runner starts sessions only under an enforced sandbox: it refuses when the sandbox is
-unavailable and when it is switched off by the unsafe override. A session that finds nothing to
-claim from the start is not a failure (another session took the work); a session that claimed a
-record and ended without submitting, verifying or requesting approval is one.
+```sh
+npm test
+npm run conformance
+```
 
-After three consecutive failures, a role appears under **Needs you** until the owner calls
-`board_runner_resume`. Create `.board/runner.stop` to stop active runner sessions and prevent
-new starts. The journal records runner starts, stops, refusals, suspensions, and resumes.
-`roadmap-planning` still returns `workflow_unsupported` because `file:` workflow entries are
-outside the runner's scope.
+`npm test` is Node only. `npm run conformance` replays the shared scenarios. The live gate is `spikes/run_all.sh` after `spikes/setup.sh`, on 2.5.0 and 2.4.6. Do not commit a Linux evidence directory as is (`docs/OPERATING.md`).
+
+MIT licensed. See `LICENSE`.

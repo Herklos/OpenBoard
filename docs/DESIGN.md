@@ -101,7 +101,7 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 
 ## Not built yet
 
-Workflow `file:` entries (`roadmap-planning` stays `workflow_unsupported`; the runner does not execute them).
+Workflow `file:` entries (`roadmap-planning` stays `workflow_unsupported`; the runner does not execute them). Lot verdicts are in `docs/PLAN-STATUS.md`.
 
 ## Links, tags, project-management kinds and guards (OB4)
 
