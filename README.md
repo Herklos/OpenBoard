@@ -2,26 +2,39 @@
 
 An [HBoard](https://github.com/Herklos/Board)-style board that runs inside [opencode](https://opencode.ai) V2: records, workflows, claims with leases, independent verification across model families, human approval, and an audit log. State is plain files in `.board/`; the runtime is an opencode plugin instead of a daemon.
 
-**Status: early.** The engine (`src/`) is tested with Node alone. The plugin glue (`.opencode/plugins/board.ts`) runs against opencode 2.5.0 and 2.4.6 in the tests under `spikes/`, with a scripted mock LLM; it has not run with a real model, phone or second machine. See `docs/DESIGN.md` for what is verified and what is not, and `docs/REUSE.md` for what comes from HBoard.
+**Status: early.** The engine (`src/`) is tested with Node alone. The plugin glue (`src/plugin.ts`, installed as `.opencode/plugins/openboard.js`) runs against opencode 2.5.0 and 2.4.6 in the tests under `spikes/`, with a scripted mock LLM; it has not run with a real model, phone or second machine. See `docs/DESIGN.md` for what is verified and what is not, and `docs/REUSE.md` for what comes from HBoard.
 
 ```
-.board/config.yaml          roles, model families, lease time
-.board/workflows/*.yaml     HBoard workflow shape
-.board/log/events.ndjson    append-only, hash-chained truth (created at first run)
-.opencode/agents/           planner, builder, reviewer, owner
-.opencode/skills/           plan, build, verify
-.opencode/commands/         /needs-you /approve /file
-.opencode/plugins/board.ts  the board_* tools, read-only RPC, approval forms, sandbox and guards
-src/                        engine (event log, store, guards, tools), sandbox helpers, RPC contract
+src/                        engine (event log, store, guards, tools), sandbox helpers, RPC contract, plugin glue, CLI
+templates/board/            .board/config.yaml and workflows/*.yaml, copied by `openboard init`
+templates/opencode/         agents (planner, builder, reviewer, owner), skills (plan, build, verify), commands (/needs-you /approve /file)
+scripts/build.mjs           esbuild: dist/plugin.js (autonomous, imports nothing from the project) and dist/cli.js
+bin/openboard               the CLI
 spikes/                     live-opencode tests and the spike report (spikes/README.md)
 ```
 
-## Try the engine
+## Install in a project
 
 ```sh
-npm install
-npm test
+git clone https://github.com/Herklos/OpenBoard && cd OpenBoard
+npm ci && npm run build
+bin/openboard init ~/my-project      # or: npm link, then `openboard init`
+cd ~/my-project && openboard doctor
 ```
+
+`init` copies the built plugin to `.opencode/plugins/openboard.js`, the templates to `.opencode/` and `.board/`, and records a SHA-256 per file in `.board/install.json`. Running it again changes nothing. It never overwrites a file you changed or one it did not install; `--force` only replaces untouched originals with a newer template. It refuses `node_modules` and a journal written by another log format. Then set the model of each agent in `.opencode/agents/*.md` (builder and reviewer from different families) and start opencode in the project.
+
+Read-only commands, safe next to a running server (they never write the journal): `openboard list [--needs-you] [--status s]`, `openboard show <id>`, `openboard verify` (hash chain), `openboard doctor` (Node, bubblewrap, opencode version, install hashes, journal, protected directories; exit 1 on a blocking failure).
+
+## Develop
+
+```sh
+npm ci
+npm test                  # engine, init, CLI, build: Node alone, no opencode
+npm run build && bin/openboard init .   # this checkout's own dev install (git-ignored)
+```
+
+In this repository `.opencode/plugins/board.ts` is a thin entry that loads `src/plugin.ts` directly, so `init .` does not add the bundle as a second plugin; the agents, skills, commands and `.board/` files it installs are git-ignored.
 
 ## What it enforces
 

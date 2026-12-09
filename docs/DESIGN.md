@@ -1,6 +1,6 @@
 # OpenBoard design
 
-OpenBoard is an HBoard-style board on opencode V2 with state in plain files. Target: the V2 plugin API (`@opencode/plugin` 2.5.0 when read, 2026-12-09). Status: the engine in `src/` is tested with Node (`npm test`); the glue in `.opencode/plugins/board.ts` runs against a live opencode 2.5.0 and 2.4.6 with a scripted mock LLM and two model families (`spikes/run_all.sh`, results in `spikes/REPORT.md`). It has not run with a real model, a real phone or a real second machine.
+OpenBoard is an HBoard-style board on opencode V2 with state in plain files. Target: the V2 plugin API (`@opencode/plugin` 2.5.0 when read, 2026-12-09). Status: the engine in `src/` is tested with Node (`npm test`); the glue in `src/plugin.ts` (installed as `.opencode/plugins/openboard.js`) runs against a live opencode 2.5.0 and 2.4.6 with a scripted mock LLM and two model families (`spikes/run_all.sh`, results in `spikes/REPORT.md`). It has not run with a real model, a real phone or a real second machine.
 
 ## Spike results (2026-12-09, opencode V2 2.5.0, 2.4.6, 2.3.2)
 
@@ -33,8 +33,8 @@ Not verified: a real phone (apps, push, how forms render), a real second machine
 .board/config.yaml, workflows/*.yaml, domains/*.yaml   definitions (HBoard shapes)
 .board/log/events.ndjson                                truth: append-only, hash-chained, one fsynced line per move
 .board/state/, records/*.md                             projections, rebuildable (not built yet)
-.opencode/agents, skills, commands, plugins/board.ts
-src/events.ts store.ts config.ts tools.ts               engine, no opencode import
+.opencode/agents, skills, commands, plugins/openboard.js   installed by `openboard init` from templates/ and dist/; .board/install.json records a SHA-256 per file
+src/events.ts store.ts config.ts tools.ts install.ts cli.ts   engine, init and read-only CLI, no opencode import (src/plugin.ts is the only glue)
 src/agents.ts sandbox.ts rpc.ts                         message model, bubblewrap wrapper and shell rules, RPC contract (no opencode import either)
 spikes/                                                 live-opencode tests and the spike report
 ```
@@ -47,7 +47,7 @@ One opencode server process is the single writer; every store operation is synch
 
 1. Cooperative: agent permissions (`edit` denied on `.board/**`) and store guards. Stops honest mistakes. `board_decide` is refused in code for every agent but `owner`.
 2. Hooked: `execute.before` rejects edit, write and patch calls on `.board/`, `.opencode/`, `opencode.json(c)` and opencode's own directories, by resolved path.
-3. Sandboxed (mandatory): every shell command runs in bubblewrap through `shell.hook("create.before")`: the same paths read-only, `OPENCODE_*` removed from the environment, own PID namespace. Without a usable `bwrap` the plugin refuses claims and shell commands, unless `OPENBOARD_UNSAFE_NO_SANDBOX=1`, which runs unsandboxed and writes a `sandbox_disabled` line to the board log at every start. Linux only; `src/` is not protected, so an agent that edits it changes the code the next restart loads.
+3. Sandboxed (mandatory): every shell command runs in bubblewrap through `shell.hook("create.before")`: the same paths read-only, `OPENCODE_*` removed from the environment, own PID namespace. Without a usable `bwrap` the plugin refuses claims and shell commands, unless `OPENBOARD_UNSAFE_NO_SANDBOX=1`, which runs unsandboxed and writes a `sandbox_disabled` line to the board log at every start. Linux only. The installed plugin is a single bundle under `.opencode/`, inside the read-only set; the engine source is not in the project.
 
 The tiers are not equal to HBoard's, where the daemon holds the authority by construction.
 
@@ -85,8 +85,8 @@ Links and tags, product-management guards, domain templates, `board_link`, proje
 
 ## Known limits after OB1 (review notes)
 
-- **The engine lives in the project tree.** The plugin imports `../../src`, which exists only in this repository, and `src/` is not read-only in the sandbox: an agent allowed to edit it changes the rules the next restart loads. For a real project the plugin and engine must be installed as a package into a protected directory (read-only like `.opencode/`), with an `openboard init` that copies them and the `.board/` templates. Next lot (OB2).
+- **Packaging (OB2).** `openboard init` installs a bundled plugin (`.opencode/plugins/openboard.js`, no import from the project) and the templates, so the engine is no longer in the project tree and the plugin sits under the read-only `.opencode/`. The bundle is deterministic but not signed: `.board/install.json` hashes are checked by `openboard doctor`, not by the plugin at start, and anyone who can write `.opencode/` outside the sandbox can replace both. The bundle copies the engine at install time, so a project keeps running the version it was installed with until `init --force` after an upgrade. Only a Linux checkout was exercised; not on npm.
 - **Owner trust boundary = whoever holds the server password.** A form reply and an RPC call carry no caller identity; `board_decide` trusts the agent name `owner`. Tier 3 keeps the password away from agent shells, but plugins, MCP servers and anyone with the password are outside it. Do not expose the server beyond trusted clients.
 - **Shell allow rules.** The plugin applies the agent's shell rules to the command as written, allows only simple commands (no substitution, redirection or background parts) and leaves anything else to opencode's decision. `git diff *` can still run an external diff driver configured in `.git/config`; that runs inside the sandbox but with the project writable.
 - **Sandbox scope.** Shell tool only. `edit`/`write` rely on rules and the `execute.before` hook; plugins and MCP servers run unsandboxed in the server. Linux bubblewrap only; macOS Seatbelt not built.
-- **Not verified:** real model behaviour (all attacks scripted), real phone, real network, Desktop GUI parts, several servers on one board, setup on a clean machine. `spikes/run_all.sh` needs about 1.4 GB per opencode version.
+- **Not verified:** real model behaviour (all attacks scripted), real phone, real network, Desktop GUI parts, several servers on one board, setup on a clean machine other than the Linux box test of OB2 (clone, `npm ci`, `npm run build`, `init`, `doctor`). `spikes/run_all.sh` needs about 1.4 GB per opencode version.
