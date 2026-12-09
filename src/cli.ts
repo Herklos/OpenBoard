@@ -1,0 +1,144 @@
+// The `openboard` command: init, and read-only views of the board (list, show, verify, doctor). It never writes the journal.
+import { execFileSync } from "node:child_process"
+import { accessSync, constants, existsSync } from "node:fs"
+import { delimiter, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { loadConfig } from "./config.ts"
+import { EventLog } from "./events.ts"
+import { InitError, checkInstall, init, PLUGIN_PATH } from "./install.ts"
+import { bwrapUsable, opencodeDirs } from "./sandbox.ts"
+import { Board, type BoardRecord } from "./store.ts"
+
+declare const OPENBOARD_VERSION: string
+const version = typeof OPENBOARD_VERSION === "string" ? OPENBOARD_VERSION : "dev"
+const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
+
+const HELP = `openboard ${version}
+
+  openboard init [dir] [--force]            install the plugin, agents, skills and .board/ templates (default: .)
+  openboard list [--needs-you] [--status s] records, one per line
+  openboard show <id>                       one record in full
+  openboard verify                          check the journal's hash chain
+  openboard doctor                          check the install, the sandbox and the journal
+
+list, show, verify and doctor only read: they never write the journal.
+`
+
+const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} (lease expired)` : r.run.phase)
+const projectError = "No OpenBoard project here: .board/config.yaml is missing. Run `openboard init` first."
+
+export async function run(argv: string[], cwd: string, out: (s: string) => void = (s) => process.stdout.write(s + "\n"), err: (s: string) => void = (s) => process.stderr.write(s + "\n")): Promise<number> {
+  const [cmd, ...rest] = argv
+  const flag = (n: string) => rest.includes(n)
+  const value = (n: string) => (rest.includes(n) ? rest[rest.indexOf(n) + 1] : undefined)
+  const root = cwd
+  const logPath = join(root, ".board", "log", "events.ndjson")
+  try {
+    switch (cmd) {
+      case undefined: case "help": case "--help": case "-h":
+        out(HELP)
+        return 0
+      case "init": {
+        const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
+        const r = init(target, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, force: flag("--force") })
+        out(`openboard ${version}: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone (.gitignore ${r.gitignore}).`)
+        for (const s of r.skipped) out(`  left alone  ${s.path}: ${s.reason}`)
+        out(`
+Next:
+  - Set the model of each agent in .opencode/agents/*.md; builder and reviewer must be different model families.
+  - Start opencode in this directory.${r.skipped.some((s) => s.path === PLUGIN_PATH) ? "" : ` The plugin is ${PLUGIN_PATH}.`} .opencode/ and .board/ are read-only for agent shells.
+  - Tier 3 needs bubblewrap (bwrap) on Linux: without it claims and agent shell commands are refused. Check with \`openboard doctor\`.`)
+        return 0
+      }
+      case "list": case "show": {
+        if (!existsSync(join(root, ".board", "config.yaml"))) throw new InitError("no_project", projectError)
+        const board = Board.openReadOnly(logPath, loadConfig(join(root, ".board")))
+        try {
+          board.sweep()
+          if (cmd === "list") {
+            for (const r of board.list({ needsYou: flag("--needs-you"), status: value("--status") }))
+              out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r).padEnd(18)} ${r.title}`)
+            return 0
+          }
+          const id = rest[0]
+          if (!id) throw new InitError("usage", "Usage: openboard show <id>")
+          const r = board.get(id)
+          out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r)}   workflow: ${r.workflow}   step: ${r.run.pos + 1}/${r.flow.length}`)
+          if (r.cites.length) out(`cites: ${r.cites.join(", ")}`)
+          if (r.dependsOn.length) out(`depends on: ${r.dependsOn.join(", ")}`)
+          if (r.run.lease) out(`lease: ${r.run.lease.role} (${r.run.lease.model}) until ${r.run.lease.expiresAt}`)
+          if (r.run.reason) out(`reason: ${r.run.reason}`)
+          if (r.run.pending?.summary) out(`waiting for you: ${r.run.pending.summary}`)
+          if (r.run.last) out(`last submission: ${r.run.last.role} (${r.run.last.model})${r.run.last.commit ? ` commit ${r.run.last.commit}` : ""}${r.run.last.summary ? `\n  ${r.run.last.summary}` : ""}`)
+          if (r.body) out(`\n${r.body}`)
+          return 0
+        } finally {
+          board.close()
+        }
+      }
+      case "verify": {
+        const v = EventLog.verify(logPath)
+        if (!v.ok) { err(`journal BROKEN at line ${v.line}: ${v.reason}`); return 1 }
+        out(`journal ok: ${v.events} events, hash chain intact`)
+        if (v.tornBytes) out(`warning: the last line is torn (${v.tornBytes} bytes, a crash during a write). The server drops it at its next start; nothing was changed here.`)
+        return 0
+      }
+      case "doctor":
+        return doctor(root, out)
+      default:
+        err(`Unknown command ${cmd}.\n\n${HELP}`)
+        return 1
+    }
+  } catch (e) {
+    const x = e as { message: string; code?: string; next?: string }
+    err(`${x.message}${x.next ? ` ${x.next}` : ""}`)
+    return 1
+  }
+}
+
+function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
+  for (const d of (env.PATH ?? "").split(delimiter)) {
+    try { accessSync(join(d, name), constants.X_OK); return join(d, name) } catch {}
+  }
+}
+
+function doctor(root: string, out: (s: string) => void): number {
+  let failed = 0
+  const line = (level: "ok" | "warn" | "FAIL", name: string, detail: string) => {
+    if (level === "FAIL") failed++
+    out(`${level.padEnd(4)}  ${name}: ${detail}`)
+  }
+  const [maj = 0, min = 0] = process.versions.node.split(".").map(Number)
+  maj > 22 || (maj === 22 && min >= 18) ? line("ok", "node", `v${process.versions.node}`) : line("FAIL", "node", `v${process.versions.node}, OpenBoard needs >= 22.18`)
+
+  if (process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1") line("warn", "sandbox", "disabled by OPENBOARD_UNSAFE_NO_SANDBOX=1; agent shells run unconfined")
+  else if (process.platform !== "linux") line("FAIL", "sandbox", `${process.platform}: only the Linux bubblewrap sandbox is built; macOS Seatbelt is not handled yet`)
+  else if (bwrapUsable()) line("ok", "sandbox", "bubblewrap (bwrap) works")
+  else line("FAIL", "sandbox", "bubblewrap (bwrap) is missing or not usable; claims and agent shell commands would be refused")
+
+  const oc = onPath("opencode", process.env)
+  if (!oc) line("warn", "opencode", "not found on PATH")
+  else {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("OPENCODE_")))
+    try { line("ok", "opencode", execFileSync(oc, ["--version"], { timeout: 5000, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n")[0]!) }
+    catch { line("warn", "opencode", "found, but `--version` did not answer") }
+  }
+
+  const files = checkInstall(root)
+  if (!files) line("FAIL", "install", "no .board/install.json here; run `openboard init`")
+  else {
+    for (const f of files.filter((f) => f.state !== "ok")) {
+      const critical = f.state === "missing" || f.path === PLUGIN_PATH
+      line(critical ? "FAIL" : "warn", "install", `${f.path} is ${f.state}${f.state === "modified" && !critical ? " (yours; kept on upgrade)" : ""}`)
+    }
+    if (files.every((f) => f.state === "ok")) line("ok", "install", `${files.length} files match install.json`)
+  }
+
+  const v = EventLog.verify(join(root, ".board", "log", "events.ndjson"))
+  if (!v.ok) line("FAIL", "journal", `hash chain broken at line ${v.line}: ${v.reason}`)
+  else line(v.tornBytes ? "warn" : "ok", "journal", `${v.events} events${v.tornBytes ? `, last line torn (${v.tornBytes} bytes); dropped at the next server start` : ", hash chain intact"}`)
+
+  for (const d of [".board", ".opencode"]) existsSync(join(root, d)) ? line("ok", "protected", `${d} exists`) : line("FAIL", "protected", `${d} is missing`)
+  for (const d of opencodeDirs(process.env)) if (!existsSync(d)) line("warn", "protected", `${d} does not exist yet; opencode creates it on first start and the plugin then protects it`)
+  return failed ? 1 : 0
+}

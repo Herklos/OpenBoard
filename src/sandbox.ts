@@ -11,10 +11,15 @@ export function bwrapUsable(): boolean {
   return spawnSync("bwrap", ["--dev-bind", "/", "/", "--unshare-pid", "--", "true"], { stdio: "ignore" }).status === 0
 }
 
+/** opencode's own config, data and state directories for this environment. */
+export function opencodeDirs(env: NodeJS.ProcessEnv): string[] {
+  const home = env.HOME ?? "/nonexistent"
+  return [env.XDG_CONFIG_HOME ?? join(home, ".config"), env.XDG_DATA_HOME ?? join(home, ".local", "share"), env.XDG_STATE_HOME ?? join(home, ".local", "state")].map((d) => join(d, "opencode"))
+}
+
 /** Directories and files an agent's shell and file tools must not write. */
 export function protectedPaths(root: string, env: NodeJS.ProcessEnv): string[] {
-  const home = env.HOME ?? "/nonexistent"
-  const opencode = [env.XDG_CONFIG_HOME ?? join(home, ".config"), env.XDG_DATA_HOME ?? join(home, ".local", "share"), env.XDG_STATE_HOME ?? join(home, ".local", "state")].map((d) => join(d, "opencode"))
+  const opencode = opencodeDirs(env)
   for (const d of opencode) mkdirSync(d, { recursive: true })
   return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...opencode]
 }
