@@ -4,7 +4,7 @@ import { accessSync, constants, existsSync, readFileSync, realpathSync } from "n
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
-import { domainCommand } from "./domain.ts"
+import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { readLock } from "./lock.ts"
 import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
@@ -207,6 +207,16 @@ function doctor(root: string, out: (s: string) => void): number {
       line(critical ? "FAIL" : "warn", "install", `${f.path} is ${f.state}${f.state === "modified" && !critical ? " (yours; kept on upgrade)" : ""}`)
     }
     if (files.every((f) => f.state === "ok")) line("ok", "install", `${files.length} files match install.json`)
+  }
+
+  const domains = checkDomainFiles(root)
+  if (domains.status === "invalid") line("warn", "domains", "installed.json is unreadable or invalid")
+  else if (domains.status === "checked") {
+    for (const f of domains.files) {
+      if (f.state === "missing") line("FAIL", "domains", `${f.path} is missing`)
+      else if (f.state === "modified") line("warn", "domains", `${f.path} is modified (yours; kept on upgrade)`)
+    }
+    if (domains.files.every((f) => f.state === "ok")) line("ok", "domains", `${domains.files.length} files match installed.json`)
   }
 
   const logDir = join(root, ".board", "log")

@@ -64,6 +64,37 @@ function fileState(root: string, path: string, hash: string) {
   return statSync(full).isFile() && sha(readFileSync(full)) === hash ? "ok" : "modified"
 }
 
+export type DomainFileCheck = { path: string; state: "ok" | "missing" | "modified" }
+
+/** Read-only check of files recorded in `.board/domains/installed.json`. Nothing is written.
+ *  `absent` when the manifest is not there; `invalid` when it cannot be read as one. */
+export function checkDomainFiles(root: string):
+  | { status: "absent" }
+  | { status: "invalid" }
+  | { status: "checked"; files: DomainFileCheck[] } {
+  const path = join(root, MANIFEST)
+  if (!existsSync(path)) return { status: "absent" }
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as unknown
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { status: "invalid" }
+    const domains = (raw as { domains?: unknown }).domains
+    if (!domains || typeof domains !== "object" || Array.isArray(domains)) return { status: "invalid" }
+    const files: DomainFileCheck[] = []
+    for (const installed of Object.values(domains as Record<string, unknown>)) {
+      if (!installed || typeof installed !== "object" || Array.isArray(installed)) return { status: "invalid" }
+      const map = (installed as { files?: unknown }).files
+      if (!map || typeof map !== "object" || Array.isArray(map)) return { status: "invalid" }
+      for (const [file, hash] of Object.entries(map as Record<string, unknown>)) {
+        if (typeof hash !== "string") return { status: "invalid" }
+        files.push({ path: file, state: fileState(root, file, hash) })
+      }
+    }
+    return { status: "checked", files }
+  } catch {
+    return { status: "invalid" }
+  }
+}
+
 export function listDomains(root: string, templates: string) {
   const { domains } = readManifest(root)
   const available = new Set(names(templates))
