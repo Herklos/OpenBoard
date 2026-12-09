@@ -3,7 +3,7 @@
 // Nothing here imports opencode, so it is tested with Node alone.
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, realpathSync } from "node:fs"
-import { basename, dirname, join, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
@@ -17,7 +17,8 @@ export function sandboxUsable(platform = process.platform): boolean {
 /** opencode's own config, data and state directories for this environment. */
 export function opencodeDirs(env: NodeJS.ProcessEnv): string[] {
   const home = env.HOME ?? "/nonexistent"
-  return [env.XDG_CONFIG_HOME ?? join(home, ".config"), env.XDG_DATA_HOME ?? join(home, ".local", "share"), env.XDG_STATE_HOME ?? join(home, ".local", "state")].map((d) => join(d, "opencode"))
+  const dir = (xdg: string | undefined, fallback: string) => join(xdg && isAbsolute(xdg) ? xdg : join(home, fallback), "opencode")
+  return [dir(env.XDG_CONFIG_HOME, ".config"), dir(env.XDG_DATA_HOME, ".local/share"), dir(env.XDG_STATE_HOME, ".local/state")]
 }
 
 /** Directories and files an agent's shell and file tools must not write. */

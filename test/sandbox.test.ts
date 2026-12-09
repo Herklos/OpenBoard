@@ -2,9 +2,9 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { protectedPaths, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
-import { tmpBoard } from "./helpers.ts"
+import { isAbsolute, join } from "node:path"
+import { opencodeDirs, protectedPaths, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
+import { tmp, tmpBoard } from "./helpers.ts"
 
 const r = (resource: string, effect: Rule["effect"]): Rule => ({ action: "shell", resource, effect })
 const rules: Rule[] = [{ action: "*", resource: "*", effect: "allow" }, { action: "read", resource: "*.env", effect: "ask" }, r("*", "ask"), r("git status *", "allow"), r("git diff *", "allow"), r("git push *", "deny")]
@@ -32,6 +32,15 @@ test("the wrapper makes the protected paths read-only, drops the PID namespace a
   const cmd = wrapShell("echo 'hi' > x", "/bin/bash", [join(dir, ".board"), join(dir, "absent")], "linux")
   assert.match(cmd, new RegExp(`^exec bwrap --dev-bind / / --ro-bind '${dir}/.board' '${dir}/.board' --unshare-pid --die-with-parent -- '/bin/bash' -c 'echo '\\\\''hi'\\\\'' > x'$`))
   assert.ok(!cmd.includes("absent"))
+})
+
+test("opencode dirs ignore empty and relative XDG paths and use absolute overrides", () => {
+  const home = tmp()
+  const env = { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "relative/dir" }
+  const dirs = opencodeDirs(env)
+  assert.deepEqual(dirs, [join(home, ".config/opencode"), join(home, ".local/share/opencode"), join(home, ".local/state/opencode")])
+  assert.ok(dirs.every(isAbsolute))
+  assert.equal(opencodeDirs({ ...env, XDG_CONFIG_HOME: join(home, "custom") })[0], join(home, "custom/opencode"))
 })
 
 test("protected paths cover the board, opencode project files and opencode's own dirs", () => {
