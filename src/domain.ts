@@ -169,10 +169,12 @@ export function planDomain(root: string, name: string, o: Options, base: Plan = 
       for (const [path, hash] of Object.entries(installed.files)) shared[path] ??= { name: other, hash }
     }
     for (const skill of [...Object.values(domain.skills), ...Object.values(domain.roles ?? {}).map((role) => role.skill)]) {
-      if (!skill) continue
+      if (!skill || !/^[\w-]+$/.test(skill)) continue
       const path = skillPath(skill)
-      if (!Object.hasOwn(wanted, path) && shared[path] && fileState(root, path, shared[path].hash) === "ok")
-        wanted[path] = readFileSync(join(root, path))
+      const fallback = join(o.templates, "domains", "code", path.replace(".opencode/", ""))
+      if (Object.hasOwn(wanted, path)) continue
+      if (shared[path] && fileState(root, path, shared[path].hash) === "ok") wanted[path] = readFileSync(join(root, path))
+      else if (existsSync(fallback)) wanted[path] = readFileSync(fallback)
     }
     const originals = { ...previous?.files }
     for (const path of Object.keys(wanted)) {
@@ -204,10 +206,7 @@ export function removeDomain(root: string, name: string) {
   const removed: string[] = [], kept: DomainReport["skipped"] = []
   const workflows = new Set<string>()
   const cfg = loadConfig(join(root, ".board"))
-  for (const workflow of cfg.domains[name]?.workflows ?? []) {
-    if (!Object.entries(manifest.domains).some(([other, d]) => cfg.domains[other]?.workflows.includes(workflow)
-      || Object.hasOwn(d.files, `.board/workflows/${workflow}.yaml`))) workflows.add(workflow)
-  }
+  for (const workflow of cfg.domains[name]?.workflows ?? []) workflows.add(workflow)
   for (const [path, hash] of Object.entries(installed.files)) {
     if (!/^(?:\.board\/(?:domains|workflows)\/[^/]+\.yaml|\.opencode\/(?:agents\/[^/]+\.md|skills\/[^/]+\/SKILL\.md))$/.test(path)
       || path.split("/").includes(".."))
@@ -217,7 +216,7 @@ export function removeDomain(root: string, name: string) {
     if (other) kept.push({ path, reason: `used by domain ${other[0]}` })
     else if (state === "modified") kept.push({ path, reason: "modified" })
     else if (state === "ok") removed.push(path)
-    if (!other && path.startsWith(".board/workflows/")) workflows.add(path.slice(".board/workflows/".length, -5))
+    if (path.startsWith(".board/workflows/")) workflows.add(path.slice(".board/workflows/".length, -5))
   }
   const board = Board.openReadOnly(join(root, ".board/log/events.ndjson"), cfg)
   try {

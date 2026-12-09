@@ -157,6 +157,15 @@ test("a domain cannot be removed while an unfinished record uses one of its work
   b2.close()
   assert.equal(code(() => removeDomain(dir, "code")), "domain_in_use")
   assert.equal(code(() => removeDomain(dir, "product")), "not_installed")
+  installDomain(dir, "security", { templates: T })
+  assert.equal(code(() => removeDomain(dir, "code")), "domain_in_use", "a shared workflow does not lift the refusal")
+})
+
+test("a skeleton domain installs on a project without code: its skills come from the code template", () => {
+  const dir = tmp()
+  const r = installDomain(dir, "product", { templates: T })
+  assert.ok(r.created.includes(".opencode/skills/plan/SKILL.md") && r.created.includes(".opencode/skills/verify/SKILL.md"))
+  assert.ok(installed(dir).domains.product.files[".opencode/skills/plan/SKILL.md"])
 })
 
 test("the engine loads installed domains and board_file carries the domain on the record", () => {
