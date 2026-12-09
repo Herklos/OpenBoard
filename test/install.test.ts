@@ -1,0 +1,145 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
+import { init, checkInstall, InitError } from "../src/install.ts"
+
+const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex")
+const opts = () => ({ templates: join(ROOT, "templates"), plugin: join(built(), "plugin.js"), version: "0.0.1" })
+const tree = (d: string): string[] => readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(d.length)).sort()
+const code = (f: () => unknown) => {
+  try { f() } catch (e) { return (e as InitError).code }
+  return "no_error"
+}
+
+test("init installs the templates, the plugin bundle and install.json with a SHA-256 per file", () => {
+  const dir = tmp()
+  const r = init(dir, opts())
+  assert.ok(existsSync(join(dir, ".opencode/plugins/openboard.js")))
+  assert.ok(existsSync(join(dir, ".opencode/agents/builder.md")))
+  assert.ok(existsSync(join(dir, ".board/config.yaml")))
+  assert.ok(existsSync(join(dir, ".board/workflows/coding-task.yaml")))
+  assert.ok(!existsSync(join(dir, ".board/log")))
+  const inst = JSON.parse(readFileSync(join(dir, ".board/install.json"), "utf8"))
+  assert.equal(inst.version, "0.0.1")
+  assert.ok(Object.keys(inst.files).includes(".opencode/plugins/openboard.js"))
+  for (const [p, h] of Object.entries(inst.files)) assert.equal(sha(join(dir, p)), h, p)
+  assert.equal(r.created.length, Object.keys(inst.files).length)
+  const ig = readFileSync(join(dir, ".gitignore"), "utf8")
+  assert.match(ig, /^\.board\/state\/$/m)
+  assert.match(ig, /^dist$/m)
+})
+
+test("init twice changes nothing", () => {
+  const dir = tmp()
+  init(dir, opts())
+  const files = tree(dir), hashes = files.map((f) => sha(dir + f))
+  const r = init(dir, opts())
+  assert.deepEqual(r.created.concat(r.updated), [])
+  assert.deepEqual(tree(dir), files)
+  assert.deepEqual(files.map((f) => sha(dir + f)), hashes)
+})
+
+test("a file the person changed is never overwritten, not even with force; a file that is not ours is left alone", () => {
+  const dir = tmp()
+  init(dir, opts())
+  const mine = join(dir, ".opencode/agents/builder.md")
+  writeFileSync(mine, "my own builder\n")
+  const r = init(dir, { ...opts(), force: true })
+  assert.equal(readFileSync(mine, "utf8"), "my own builder\n")
+  assert.ok(r.skipped.some((s) => s.path === ".opencode/agents/builder.md" && /modified/.test(s.reason)))
+  const dir2 = tmp()
+  mkdirSync(join(dir2, ".board"), { recursive: true })
+  writeFileSync(join(dir2, ".board/config.yaml"), "lease_minutes: 1\n")
+  const r2 = init(dir2, { ...opts(), force: true })
+  assert.equal(readFileSync(join(dir2, ".board/config.yaml"), "utf8"), "lease_minutes: 1\n")
+  assert.ok(r2.skipped.some((s) => s.path === ".board/config.yaml"))
+  assert.ok(!(".board/config.yaml" in JSON.parse(readFileSync(join(dir2, ".board/install.json"), "utf8")).files))
+})
+
+test("a newer template replaces an untouched original only with force", () => {
+  const dir = tmp()
+  init(dir, opts())
+  const t2 = tmp()
+  cpSync(join(ROOT, "templates"), t2, { recursive: true })
+  writeFileSync(join(t2, "opencode/agents/builder.md"), "new builder\n")
+  const r = init(dir, { ...opts(), templates: t2 })
+  assert.ok(r.skipped.some((s) => s.path === ".opencode/agents/builder.md" && /force/.test(s.reason)))
+  assert.notEqual(readFileSync(join(dir, ".opencode/agents/builder.md"), "utf8"), "new builder\n")
+  const r2 = init(dir, { ...opts(), templates: t2, force: true })
+  assert.deepEqual(r2.updated, [".opencode/agents/builder.md"])
+  assert.equal(readFileSync(join(dir, ".opencode/agents/builder.md"), "utf8"), "new builder\n")
+  assert.equal(JSON.parse(readFileSync(join(dir, ".board/install.json"), "utf8")).files[".opencode/agents/builder.md"], sha(join(dir, ".opencode/agents/builder.md")))
+})
+
+test("an existing .gitignore keeps its lines and gets the missing ones", () => {
+  const dir = tmp()
+  writeFileSync(join(dir, ".gitignore"), "node_modules\ndist")
+  init(dir, opts())
+  assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "node_modules\ndist\n.board/state/\n.board/log/*.tmp\n")
+  const slash = tmp()
+  writeFileSync(join(slash, ".gitignore"), "dist/\n.board/state/\n.board/log/*.tmp\n")
+  assert.equal(init(slash, opts()).gitignore, "unchanged")
+})
+
+test("a development checkout with its own plugin entry does not get the bundle as a second plugin", () => {
+  const dir = tmp()
+  mkdirSync(join(dir, ".opencode/plugins"), { recursive: true })
+  writeFileSync(join(dir, ".opencode/plugins/board.ts"), "export {}\n")
+  const r = init(dir, opts())
+  assert.ok(!existsSync(join(dir, ".opencode/plugins/openboard.js")))
+  assert.ok(r.skipped.some((s) => s.path === ".opencode/plugins/openboard.js"))
+})
+
+test("refusals: missing directory, inside node_modules, journal of another format", () => {
+  assert.equal(code(() => init(join(tmp(), "absent"), opts())), "no_such_dir")
+  const nm = join(tmp(), "node_modules", "pkg")
+  mkdirSync(nm, { recursive: true })
+  assert.equal(code(() => init(nm, opts())), "inside_node_modules")
+  const dir = tmp()
+  init(dir, opts())
+  mkdirSync(join(dir, ".board/log"), { recursive: true })
+  writeFileSync(join(dir, ".board/log/events.ndjson"), "")
+  const p = join(dir, ".board/install.json")
+  writeFileSync(p, readFileSync(p, "utf8").replace(/"logFormat": *\d+/, '"logFormat": 99'))
+  assert.equal(code(() => init(dir, opts())), "log_format")
+})
+
+test("a failure half way leaves nothing behind", () => {
+  const dir = tmp()
+  mkdirSync(join(dir, "keep"))
+  writeFileSync(join(dir, "keep/a"), "a")
+  for (const n of [1, 5, 11]) {
+    let calls = 0
+    const write = (p: string, d: string | Buffer) => { if (++calls === n) throw new Error("disk full"); writeFileSync(p, d) }
+    assert.throws(() => init(dir, { ...opts(), write }), /disk full/)
+    assert.deepEqual(tree(dir), ["/keep/a"], `after failing write ${n}`)
+  }
+  const ok = tmp()
+  init(ok, opts())
+  assert.ok(!tree(ok).some((f) => f.includes(".tmp")))
+})
+
+test("checkInstall reports missing and modified files", () => {
+  const dir = tmp()
+  assert.equal(checkInstall(dir), undefined)
+  init(dir, opts())
+  assert.ok(checkInstall(dir)!.every((c) => c.state === "ok"))
+  writeFileSync(join(dir, ".opencode/agents/owner.md"), "x")
+  rmSync(join(dir, ".board/config.yaml"))
+  const s = Object.fromEntries(checkInstall(dir)!.map((c) => [c.path, c.state]))
+  assert.equal(s[".opencode/agents/owner.md"], "modified")
+  assert.equal(s[".board/config.yaml"], "missing")
+})
+
+test("openboard init through the CLI prints a summary and the sandbox reminder", () => {
+  const p = tmpProject()
+  const r = p.cli(["init", p.dir])
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /created/)
+  assert.match(r.out, /bubblewrap|bwrap/)
+  assert.match(r.out, /opencode/)
+  assert.equal(p.cli(["init", join(p.dir, "absent")]).code, 1)
+})

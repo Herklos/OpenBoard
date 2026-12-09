@@ -1,0 +1,130 @@
+// `openboard init`: copies the plugin bundle and the templates into a project. Nothing here imports opencode.
+import { createHash } from "node:crypto"
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
+import { dirname, join, sep } from "node:path"
+
+export const LOG_FORMAT = 1
+export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
+const DEV_ENTRY = ".opencode/plugins/board.ts"
+const INSTALL = ".board/install.json"
+const IGNORE = ["dist", ".board/state/", ".board/log/*.tmp"]
+
+export class InitError extends Error {
+  readonly code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+export type Write = (path: string, data: string | Buffer) => void
+export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write }
+export type InitReport = { created: string[]; updated: string[]; unchanged: string[]; skipped: { path: string; reason: string }[]; gitignore: "created" | "appended" | "unchanged" }
+type Installed = { version: string; logFormat: number; files: Record<string, string> }
+
+const sha = (b: string | Buffer) => createHash("sha256").update(b).digest("hex")
+
+/** Temp file in the same directory, fsync, rename, fsync of the directory: the target is whole or absent. */
+export function writeAtomic(path: string, data: string | Buffer) {
+  const tmp = `${path}.${process.pid}.tmp`
+  const fd = openSync(tmp, "w")
+  try {
+    writeSync(fd, data)
+    fsyncSync(fd)
+  } catch (e) {
+    closeSync(fd)
+    rmSync(tmp, { force: true })
+    throw e
+  }
+  closeSync(fd)
+  renameSync(tmp, path)
+  const d = openSync(dirname(path), "r")
+  try { fsyncSync(d) } finally { closeSync(d) }
+}
+
+function templateFiles(templates: string): Record<string, Buffer> {
+  const out: Record<string, Buffer> = {}
+  for (const [dir, dest] of [["opencode", ".opencode"], ["board", ".board"]] as const) {
+    const base = join(templates, dir)
+    for (const e of readdirSync(base, { recursive: true, withFileTypes: true }))
+      if (e.isFile()) out[`${dest}/${join(e.parentPath, e.name).slice(base.length + 1)}`] = readFileSync(join(e.parentPath, e.name))
+  }
+  return out
+}
+
+export function readInstall(dir: string): Installed | undefined {
+  const p = join(dir, INSTALL)
+  return existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as Installed) : undefined
+}
+
+export function init(target: string, o: InitOptions): InitReport {
+  if (!existsSync(target) || !statSync(target).isDirectory()) throw new InitError("no_such_dir", `${target} is not an existing directory.`)
+  const dir = realpathSync(target)
+  if (dir.split(sep).includes("node_modules")) throw new InitError("inside_node_modules", "Refusing to install inside node_modules.")
+  const prev = readInstall(dir)
+  if (prev && prev.logFormat !== LOG_FORMAT && existsSync(join(dir, ".board/log/events.ndjson")))
+    throw new InitError("log_format", `The journal here is format ${prev.logFormat}, this OpenBoard writes format ${LOG_FORMAT}. Migrate or use a matching OpenBoard.`)
+
+  const wanted = templateFiles(o.templates)
+  const devEntry = existsSync(join(dir, DEV_ENTRY))
+  if (!devEntry) wanted[PLUGIN_PATH] = readFileSync(o.plugin)
+  const files: Record<string, string> = { ...(prev?.files ?? {}) }
+  const r: InitReport = { created: [], updated: [], unchanged: [], skipped: [], gitignore: "unchanged" }
+  if (devEntry) r.skipped.push({ path: PLUGIN_PATH, reason: `${DEV_ENTRY} is this checkout's own plugin entry` })
+
+  const plan: { path: string; data: string | Buffer }[] = []
+  for (const [path, data] of Object.entries(wanted).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const full = join(dir, path)
+    const want = sha(data)
+    if (!existsSync(full)) { plan.push({ path, data }); r.created.push(path); continue }
+    const have = sha(readFileSync(full))
+    if (have === want) { files[path] = want; r.unchanged.push(path); continue }
+    if (files[path] === undefined) r.skipped.push({ path, reason: "exists and was not installed by OpenBoard" })
+    else if (files[path] !== have) r.skipped.push({ path, reason: "modified since install" })
+    else if (!o.force) r.skipped.push({ path, reason: "a newer version is available, use --force to replace" })
+    else { plan.push({ path, data }); r.updated.push(path) }
+  }
+  for (const p of [...r.created, ...r.updated]) files[p] = sha(wanted[p]!)
+  const record = JSON.stringify({ version: o.version, logFormat: LOG_FORMAT, files: Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1))) }, null, 2) + "\n"
+  if (!prev || record !== readFileSync(join(dir, INSTALL), "utf8")) plan.push({ path: INSTALL, data: record })
+
+  const ig = join(dir, ".gitignore")
+  const old = existsSync(ig) ? readFileSync(ig, "utf8") : ""
+  const have = old.split("\n").map((l) => l.trim())
+  const missing = IGNORE.filter((l) => !have.includes(l) && !have.includes(l.replace(/\/$/, "")) && !have.includes(l.replace(/\/?$/, "/")))
+  if (missing.length) {
+    plan.push({ path: ".gitignore", data: old + (old && !old.endsWith("\n") ? "\n" : "") + missing.join("\n") + "\n" })
+    r.gitignore = old ? "appended" : "created"
+  }
+
+  const write = o.write ?? writeAtomic
+  const done: { full: string; was: Buffer | undefined }[] = []
+  const madeDirs: string[] = []
+  try {
+    for (const { path, data } of plan) {
+      const full = join(dir, path)
+      for (let d = dirname(full); !existsSync(d); d = dirname(d)) madeDirs.push(d)
+      mkdirSync(dirname(full), { recursive: true })
+      const was = existsSync(full) ? readFileSync(full) : undefined
+      write(full, data)
+      done.push({ full, was })
+    }
+  } catch (e) {
+    for (const { full, was } of done.reverse()) was ? writeFileSync(full, was) : rmSync(full, { force: true })
+    for (const d of [...new Set(madeDirs)].sort((a, b) => b.length - a.length)) { try { rmdirSync(d) } catch {} }
+    throw e
+  }
+  return r
+}
+
+export type InstallCheck = { path: string; state: "ok" | "missing" | "modified" }
+
+/** Compares every installed file with the hash recorded at install. undefined: not an OpenBoard project. */
+export function checkInstall(dir: string): InstallCheck[] | undefined {
+  const inst = readInstall(dir)
+  if (!inst) return undefined
+  return Object.entries(inst.files).map(([path, h]) => {
+    const full = join(dir, path)
+    return { path, state: !existsSync(full) ? "missing" : sha(readFileSync(full)) === h ? "ok" : "modified" }
+  })
+}
