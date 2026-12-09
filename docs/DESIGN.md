@@ -2,19 +2,30 @@
 
 OpenBoard is an HBoard-style board on opencode V2 with state in plain files. Target: the V2 plugin API (`@opencode/plugin` 2.5.0 when read, 2026-12-09). Status: first spike. The engine in `src/` is implemented and tested with Node. The opencode glue has never run against a live opencode with a model.
 
-## Verified and not verified
+## Spike results (2026-12-09, opencode V2 2.5.0, 2.4.6, 2.3.2)
 
-Read from the opencode docs and the 2.5.0 type definitions: agents are Markdown files with a model and permissions; permissions are rules enforced by the runtime (the docs warn that shell commands run with the user's authority and path inference from shell text is best effort); skills, commands, AGENTS.md and MCP exist; a server plugin is `Plugin.define({ id, setup(ctx) })` and can add tools (`ctx.tool.transform`), hook tool calls (`execute.before` with a declared `Tool.Error`), evaluate permissions, drive sessions, rewrite shell commands (`shell.hook("create.before")`), store JSON, and expose RPC and events; TUI plugins stay active when connected to a remote server; GUI parts exist for OpenCode Desktop.
+A separate spike (scripted mock LLM with two "families" driving the real runtime; a second machine simulated with a network namespace) ran the section "Spike plan" against a plugin of its own. Report: `spikes/REPORT.md` once merged. Summary:
 
-Not verified (each is a spike test):
-- the `input` schema format `editor.add` expects (the glue passes raw JSON Schema);
-- that `c.agent` equals the agent file name, and how to read the live session's model (the glue uses the model the agent file declares);
-- that a rejected `execute.before` reaches the model as a normal tool error;
-- that the shell hook's `command` rewrite is honoured;
-- whether pending forms and prompts survive a server restart, and how mobile clients show them;
-- whether a TUI or GUI part on a client can call RPC of a plugin on a remote server;
-- whether agent files reload when edited; concurrency guarantees of `ctx.storage` (not used: the log is a file);
-- which opencode build ships V2.
+| Test | Result |
+| --- | --- |
+| 1 claim race, 2 Done without verifier, 3 same-family verifier, 5 kill -9 and torn line, 7 second machine, 8 minor upgrade | pass (8 is a weak signal: no plugin API change in that bump; 2.3.2 also ran) |
+| 4 shell bypass | fail in tiers 1 and 2 (10/13 and 7/13 attacks get through); tier 3 (bubblewrap through the shell hook) holds 13/13 after hardening |
+| 6 phone form | pending forms are lost on every restart; passes if the plugin re-issues them from the log |
+| S1 agents and files only | blocked by free-model limits; agent rule-break rate not measured |
+
+Findings that change the design:
+1. The sandbox tier is mandatory, not optional. Its read-only set must include `.board/`, `.opencode/`, `opencode.jsonc` and opencode's own config, data and state directories; it must strip `OPENCODE_*` env (the server password) and use a separate PID namespace (the password is readable in `/proc/<pid>/environ`). The first profile, which protected only `.board/` and `.opencode/`, was escaped by dropping a plugin into opencode's global config directory. Completeness cannot be proven by a spike, and it covers the shell tool only: edit and write rely on rules and hooks, and every plugin and MCP server runs unsandboxed in the server.
+2. Plugin files are watched and hot-reloaded (project and global). Write access to them is code execution in the server.
+3. The shell-hook rewrite is honoured and runs before permission evaluation, so allowlists such as `git status *` see the wrapped command and stop matching. The plugin must evaluate shell rules itself, or the rules must target the wrapper.
+4. RPC is plain HTTP behind the server password (`POST /api/rpc/{id}/{method}`, events on `/api/event`). The handler receives no caller identity, so an owner-only action cannot be enforced over RPC. Decisions go through the owner agent's `board_decide` tool and forms, never through an RPC method that decides. RPC is for reads and a `changed` event. It answers only once the location is loaded (warm it with a session or `location.get`); outputs must be strict JSON (no `undefined`).
+5. Pending forms are not durable. The log is the source of truth for approvals; forms are only a notification, re-issued at startup for every record still awaiting approval.
+6. Plugin tools default to Code Mode; register with `options: { codemode: false }` for direct calls. A throw in `execute` or `execute.before` reaches the model as a tool error and the step continues.
+7. `session.model` is null when the agent default is used; read the family from the message's model, not from the agent file (the first scaffold reads the declared model, which is wrong in that case).
+8. The plain `opencode` CLI auto-starts a background service; scripts use `serve`, `--standalone` or `--server`.
+
+Verdict: one host, many clients works, provided the sandbox tier is mandatory, forms are re-issued, and owner decisions never go over RPC. HBoard stays the better base for agents on several machines, non-opencode harnesses, and enforcement by construction.
+
+Not verified: a real phone (apps, push, how forms render), a real second machine over a real network, GUI parts in OpenCode Desktop, macOS Seatbelt, real agent behaviour (all attacks were scripted), several servers on one board, throughput, completeness of the tier 3 profile.
 
 ## Layout
 
@@ -34,7 +45,7 @@ One opencode server process is the single writer; every store operation is synch
 
 1. Cooperative: agent permissions (`edit` denied on `.board/**`, `board_decide` denied to work agents) and store guards. Stops honest mistakes.
 2. Hooked: `execute.before` rejects edit, write, patch and shell calls mentioning `.board/`. Stops casual attempts; shell text inspection is heuristic.
-3. Sandboxed: wrap agent shell commands with `.board/` read-only through the shell hook. Not built; depends on the rewrite being honoured.
+3. Sandboxed: wrap agent shell commands (bubblewrap) through the shell hook. The rewrite is honoured (spike). Mandatory; see the findings above. Not built in this repository yet.
 
 The tiers are not equal to HBoard's, where the daemon holds the authority by construction.
 
