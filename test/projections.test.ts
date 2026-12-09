@@ -51,6 +51,37 @@ test("deleting every projection and rebuilding gives the same bytes", () => {
   assert.deepEqual(readFileSync(p.log), log)
 })
 
+test("a filed history line names only the role; a claim keeps family and model", () => {
+  const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
+  new Projections(t.dir, t.board).attach()
+  const s = t.board.file({ kind: "spec_row", title: "X" }, "owner")
+  const filed = readFileSync(join(t.dir, `records/${s.id}.md`), "utf8")
+  assert.match(filed, /\*\*filed\*\* by owner\n/)
+  assert.doesNotMatch(filed, /undefined|\(,/ )
+  t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  const claimed = readFileSync(join(t.dir, `records/${s.id}.md`), "utf8")
+  assert.match(claimed, /by planner \(anthropic, anthropic\/claude-opus-5-5\)/)
+  t.board.close()
+  const snap = Board.openReadOnly(t.logPath, t.board.config)
+  const full = Board.openReadOnly(t.logPath, t.board.config, undefined, false)
+  assert.deepEqual(projectionFiles(snap), projectionFiles(full))
+  snap.close(); full.close()
+})
+
+test("a format 2 snapshot of a journal with no by on filed reloads like a full replay", () => {
+  const t = tmpBoard()
+  new Projections(t.dir, t.board).attach()
+  t.board.file({ kind: "spec_row", title: "before by" })
+  t.board.close()
+  const snap = Board.openReadOnly(t.logPath, t.board.config)
+  const full = Board.openReadOnly(t.logPath, t.board.config, undefined, false)
+  assert.ok(snap.fromSnapshot > 0)
+  assert.equal(full.fromSnapshot, 0)
+  assert.deepEqual(projectionFiles(snap), projectionFiles(full))
+  assert.doesNotMatch(Object.values(projectionFiles(full)).join("\n"), /undefined/)
+  snap.close(); full.close()
+})
+
 test("projections are the same after a full replay and after a start from a snapshot", () => {
   const t = tmpBoard()
   const { p } = busy(t)

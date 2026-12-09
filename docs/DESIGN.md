@@ -69,7 +69,7 @@ by UTC day.
 
 1. Cooperative: agent permissions (`edit` denied on `.board/**`) and store guards. Stops honest mistakes. `board_decide` is refused in code for every agent but `owner`.
 2. Hooked: `execute.before` rejects edit, write and patch calls on `.board/`, `.opencode/`, `opencode.json(c)` and opencode's own directories, by resolved path.
-3. Sandboxed (mandatory): every shell command runs in bubblewrap on Linux or Seatbelt on macOS through `shell.hook("create.before")`. The same paths are read-only and `OPENCODE` and every `OPENCODE_*` variable are removed from the environment. Bubblewrap also uses a separate PID namespace. Without a usable sandbox, the plugin refuses claims and shell commands unless `OPENBOARD_UNSAFE_NO_SANDBOX=1`. A writable server records that opt-out with a `sandbox_disabled` line at startup. The installed plugin is a single bundle under `.opencode/`, inside the read-only set; the engine source is not in the project.
+3. Sandboxed (mandatory): every shell command runs in bubblewrap on Linux or Seatbelt on macOS through `shell.hook("create.before")`. The same paths are read-only. A fixed `/bin/sh -c` unsets `OPENCODE` and every `OPENCODE_*` variable, then `exec`s bubblewrap or Seatbelt; the agent shell is started with only the command the agent wrote. Bubblewrap also uses a separate PID namespace. Without a usable sandbox, the plugin refuses claims and shell commands unless `OPENBOARD_UNSAFE_NO_SANDBOX=1`. A writable server records that opt-out with a `sandbox_disabled` line at startup. The installed plugin is a single bundle under `.opencode/`, inside the read-only set; the engine source is not in the project.
 
 The tiers are not equal to HBoard's, where the daemon holds the authority by construction.
 

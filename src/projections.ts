@@ -16,7 +16,8 @@ const currentStep = (r: BoardRecord) => stepLabel(r.flow[r.run.pos])
 
 function historyLine(entry: HistoryEntry, index: number): string {
   const { ts, event, step, by, reason, summary, commit, evidence } = entry
-  const who = by ? ` by ${by.role} (${by.family}, ${by.model})` : ["approved", "held", "rejected"].includes(event) ? " by owner" : ""
+  const parents = by && by.family !== undefined && by.model !== undefined ? ` (${by.family}, ${by.model})` : ""
+  const who = by ? ` by ${by.role}${parents}` : ["approved", "held", "rejected"].includes(event) ? " by owner" : ""
   return oneLine(`${index + 1}. ${ts} **${event}**${step ? ` at ${step}` : ""}${who}`
     + `${reason ? ` — ${reason}` : ""}${summary ? ` — ${summary}` : ""}${commit ? ` commit ${commit}` : ""}`
     + `${evidence === undefined ? "" : ` evidence: ${flow(evidence)}`}`)

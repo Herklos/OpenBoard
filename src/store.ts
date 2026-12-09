@@ -60,7 +60,7 @@ export type BoardRecord = {
 
 export type HistoryEntry = {
   seq: number; ts: string; event: string; step?: string
-  by?: { role: string; model: string; family: string }
+  by?: { role: string; model?: string; family?: string }
   reason?: string; summary?: string; commit?: string; evidence?: unknown
 }
 type History = { created: string; updated: string; entries: HistoryEntry[] }
@@ -279,9 +279,11 @@ export class Board {
         break
       default: return
     }
-    if (actor) {
-      const { role, model, family } = actor
-      entry.by = { role, model, family }
+    if (actor && typeof actor.role === "string") {
+      const by: NonNullable<HistoryEntry["by"]> = { role: actor.role }
+      if (typeof actor.model === "string") by.model = actor.model
+      if (typeof actor.family === "string") by.family = actor.family
+      entry.by = by
     }
     record.entries.push(entry)
   }
