@@ -131,7 +131,11 @@
       "tool": "board_claim",
       "input": {},
       "expect": {
-        "ok": true
+        "ok": true,
+        "result": {
+          "id": "T-1",
+          "phase": "leased"
+        }
       }
     },
     {

@@ -50,6 +50,22 @@ test("a wrong expectation, a wrong final state and an unknown tool are reported 
   assert.equal(runScenario(unknown).ok, false)
 })
 
+test("expect.result fails when the tool JSON disagrees and passes when it matches", () => {
+  const call = { as: { agent: "planner", session: "s1", model: "anthropic/claude-opus-5-5" }, tool: "board_file", input: { kind: "spec_row", title: "x" } }
+  const agree: Scenario = {
+    name: "result agrees", description: "probe", tags: ["probe"],
+    steps: [{ ...call, expect: { ok: true, result: { id: "S-1", phase: "queued" } } }],
+  }
+  assert.equal(runScenario(agree).ok, true)
+  const disagree: Scenario = {
+    name: "result disagrees", description: "probe", tags: ["probe"],
+    steps: [{ ...call, expect: { ok: true, result: { id: "S-1", phase: "leased" } } }],
+  }
+  const bad = runScenario(disagree)
+  assert.equal(bad.ok, false)
+  assert.match(bad.failure ?? "", /does not include/)
+})
+
 test("owner-only tools refuse any other agent with owner_only, as the plugin does", () => {
   const s: Scenario = {
     name: "owner gate", description: "d", tags: ["probe"],

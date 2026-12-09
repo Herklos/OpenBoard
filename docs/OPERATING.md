@@ -28,11 +28,11 @@ If another live server holds the lock, this one opens read-only. Writes return `
 
 Off unless `.board/config.yaml` has `runner.enabled: true` and the server is started with `OPENBOARD_RUNNER=1`.
 
-Costs and limits (defaults in `docs/DESIGN.md`): one concurrent session, one per role, `max_sessions_per_day` starts per UTC day, a cap on tool calls per session, and an idle stop. The day is UTC, from journal timestamps.
+Costs and limits (defaults in `templates/board/config.yaml`, the Runner section of README, and `src/config.ts`): one concurrent session, one per role, 20 starts per UTC day (`max_sessions_per_day`), 30 tool calls per session (`max_steps_per_session`), and an idle stop after 120 seconds. The day is UTC, from journal timestamps.
 
 The runner refuses to start when the sandbox is missing and when `OPENBOARD_UNSAFE_NO_SANDBOX` is set. Unattended sessions do not run without an enforced sandbox (`test/runner.test.ts`).
 
-Emergency stop: create `.board/runner.stop`. This is the emergency stop. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures stays suspended until the owner calls `board_runner_resume`.
+For an emergency stop, create `.board/runner.stop`. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures stays suspended until the owner calls `board_runner_resume`.
 
 `roadmap-planning` is refused with `workflow_unsupported`. It is a `file:` flow entry. The runner does not execute those (`test/pm.test.ts`).
 
