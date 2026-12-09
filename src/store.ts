@@ -64,7 +64,7 @@ function checkedFields(fields: unknown, subject: string): Fields {
   if (Object.hasOwn(fields, "tags")) throw new BoardError("tags_owner_only", "Tags are managed by the owner.", "Ask the owner to use board_tag.")
   const error = checkFieldTypes(fields, subject)
   if (error) throw new BoardError(error.code, error.message, error.next)
-  return fields
+  return { ...fields }
 }
 
 function normalizeTag(label: string): string {
