@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
 import { EventLog } from "./events.ts"
 import { InitError, checkInstall, init, PLUGIN_PATH } from "./install.ts"
-import { bwrapUsable, opencodeDirs } from "./sandbox.ts"
+import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { Board, type BoardRecord } from "./store.ts"
 
 declare const OPENBOARD_VERSION: string
@@ -47,7 +47,7 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
 Next:
   - Set the model of each agent in .opencode/agents/*.md; builder and reviewer must be different model families.
   - Start opencode in this directory.${r.skipped.some((s) => s.path === PLUGIN_PATH) ? "" : ` The plugin is ${PLUGIN_PATH}.`} .opencode/ and .board/ are read-only for agent shells.
-  - Tier 3 needs bubblewrap (bwrap) on Linux: without it claims and agent shell commands are refused. Check with \`openboard doctor\`.`)
+  - Tier 3 needs bubblewrap (bwrap) on Linux or sandbox-exec on macOS. Without a usable sandbox, claims and agent shell commands are refused. Check with \`openboard doctor\`.`)
         return 0
       }
       case "list": case "show": {
@@ -112,9 +112,13 @@ function doctor(root: string, out: (s: string) => void): number {
   maj > 22 || (maj === 22 && min >= 18) ? line("ok", "node", `v${process.versions.node}`) : line("FAIL", "node", `v${process.versions.node}, OpenBoard needs >= 22.18`)
 
   if (process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1") line("warn", "sandbox", "disabled by OPENBOARD_UNSAFE_NO_SANDBOX=1; agent shells run unconfined")
-  else if (process.platform !== "linux") line("FAIL", "sandbox", `${process.platform}: only the Linux bubblewrap sandbox is built; macOS Seatbelt is not handled yet`)
-  else if (bwrapUsable()) line("ok", "sandbox", "bubblewrap (bwrap) works")
-  else line("FAIL", "sandbox", "bubblewrap (bwrap) is missing or not usable; claims and agent shell commands would be refused")
+  else if (process.platform === "linux") {
+    if (sandboxUsable()) line("ok", "sandbox", "bubblewrap (bwrap) works")
+    else line("FAIL", "sandbox", "bubblewrap (bwrap) is missing or not usable; claims and agent shell commands would be refused")
+  } else if (process.platform === "darwin") {
+    if (sandboxUsable()) line("ok", "sandbox", "macOS Seatbelt (sandbox-exec) works")
+    else line("FAIL", "sandbox", "sandbox-exec is not usable")
+  } else line("FAIL", "sandbox", `${process.platform}: no sandbox is built`)
 
   const oc = onPath("opencode", process.env)
   if (!oc) line("warn", "opencode", "not found on PATH")

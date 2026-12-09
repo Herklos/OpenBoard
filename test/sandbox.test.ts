@@ -1,9 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync } from "node:fs"
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
+import { protectedPaths, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
 import { tmpBoard } from "./helpers.ts"
 
 const r = (resource: string, effect: Rule["effect"]): Rule => ({ action: "shell", resource, effect })
@@ -29,7 +29,7 @@ test("a deny on any part of a compound command wins; substitution and redirectio
 test("the wrapper makes the protected paths read-only, drops the PID namespace and quotes the command", () => {
   const dir = mkdtempSync(join(tmpdir(), "ob-"))
   mkdirSync(join(dir, ".board"))
-  const cmd = wrapShell("echo 'hi' > x", "/bin/bash", [join(dir, ".board"), join(dir, "absent")])
+  const cmd = wrapShell("echo 'hi' > x", "/bin/bash", [join(dir, ".board"), join(dir, "absent")], "linux")
   assert.match(cmd, new RegExp(`^exec bwrap --dev-bind / / --ro-bind '${dir}/.board' '${dir}/.board' --unshare-pid --die-with-parent -- '/bin/bash' -c 'echo '\\\\''hi'\\\\'' > x'$`))
   assert.ok(!cmd.includes("absent"))
 })
@@ -83,9 +83,42 @@ test("the installed plugin file is inside the protected paths, for file tools an
   const plugin = ".opencode/plugins/openboard.js"
   assert.equal(writesProtected(dir, guarded, "write", { path: plugin }), true)
   assert.equal(writesProtected(dir, guarded, "edit", { filePath: join(dir, plugin) }), true)
-  if (spawnSync("bwrap", ["--dev-bind", "/", "/", "true"]).status !== 0) return
+  if (process.platform !== "linux" || !sandboxUsable()) return
   const before = readFileSync(join(dir, plugin))
   const r = spawnSync("bash", ["-c", wrapShell(`echo tampered > ${plugin}; rm -f ${plugin}; echo x > .opencode/plugins/evil.js`, "/bin/bash", guarded)], { cwd: dir, encoding: "utf8" })
   assert.match(r.stderr, /Read-only file system/)
   assert.deepEqual(readFileSync(join(dir, plugin)), before)
+})
+
+test("Seatbelt protects a missing file and its alias through a symlinked parent", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-seatbelt-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const root = realpathSync(dir)
+  const path = join(root, "opencode.json")
+  const profile = `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${path}")\n)\n`
+  assert.equal(seatbeltProfile([path, path]), profile)
+  assert.equal(wrapShell("echo 'ok'", "/bin/sh", [path], "darwin"), `exec /usr/bin/sandbox-exec -p '${profile}' '/bin/sh' -c 'echo '\\''ok'\\'''`)
+  symlinkSync(root, join(root, "alias"))
+  const alias = join(root, "alias", "missing", "opencode.json")
+  const canonical = join(root, "missing", "opencode.json")
+  assert.equal(seatbeltProfile([alias, canonical]), `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${alias}")\n  (subpath "${canonical}")\n)\n`)
+  assert.equal(sandboxUsable("win32"), false)
+})
+
+test("Seatbelt keeps hostile paths within string literals and rejects controls", () => {
+  const paths = ['/ob test/a") (allow file-write* (subpath "/', "/ob test/a\\b(c)"]
+  const profile = seatbeltProfile(paths)
+  const tokens = profile.match(/"(?:\\.|[^"\\])*"|[()]|[^\s()"]+/g)!
+  let depth = 0
+  const forms: string[] = []
+  const strings: string[] = []
+  for (const [i, token] of tokens.entries()) {
+    if (token === "(" && depth++ === 0) forms.push(tokens[i + 1]!)
+    if (token === ")") assert.ok(--depth >= 0)
+    if (token.startsWith('"')) strings.push(JSON.parse(token))
+  }
+  assert.equal(depth, 0)
+  assert.deepEqual(forms, ["version", "allow", "deny"])
+  assert.deepEqual(strings, paths)
+  for (const c of ["\0", "\n", "\r", "\t", "\x7f", "\x85"]) assert.throws(() => seatbeltProfile(["/ob" + c]))
 })

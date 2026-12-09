@@ -5,6 +5,7 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSy
 import { join } from "node:path"
 import { ROOT, tmp, tmpProject } from "./helpers.ts"
 import { Board } from "../src/store.ts"
+import { sandboxUsable } from "../src/sandbox.ts"
 import { loadConfig } from "../src/config.ts"
 import { A, PASS } from "./helpers.ts"
 
@@ -83,10 +84,10 @@ test("a command outside an initialised project, an unknown command and --help", 
   for (const c of ["init", "list", "show", "verify", "doctor"]) assert.match(h.out, new RegExp(c))
 })
 
-const withBwrap = spawnSync("bwrap", ["--dev-bind", "/", "/", "true"]).status === 0
+const withSandbox = sandboxUsable()
 const env = (home: string, extra: Record<string, string> = {}) => ({ HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "", OPENCODE_SERVER_PASSWORD: "hunter2-secret", ...extra })
 
-test("doctor: a healthy project passes, exit 0, no secret and no OPENCODE_ variable in the output", { skip: !withBwrap && "bwrap not usable" }, () => {
+test("doctor: a healthy project passes, exit 0, no secret and no OPENCODE_ variable in the output", { skip: !withSandbox && "sandbox not usable" }, () => {
   const p = project()
   const r = p.cli(["doctor"], { ...env(tmp()), PATH: "/usr/bin:/bin" })
   assert.equal(r.code, 0, r.out)
@@ -97,7 +98,7 @@ test("doctor: a healthy project passes, exit 0, no secret and no OPENCODE_ varia
   assert.doesNotMatch(r.out, /FAIL/)
 })
 
-test("doctor: no bwrap is a blocking failure; opencode is only asked for its version when it is on the PATH", () => {
+test("doctor: no bwrap is a blocking failure; opencode is only asked for its version when it is on the PATH", { skip: process.platform !== "linux" }, () => {
   const p = project()
   const bin = tmp()
   const trace = join(bin, "trace")
@@ -112,7 +113,7 @@ test("doctor: no bwrap is a blocking failure; opencode is only asked for its ver
   assert.match(none.out, /warn.*opencode/i)
 })
 
-test("doctor: a missing or altered install is reported, a broken journal fails", { skip: !withBwrap && "bwrap not usable" }, () => {
+test("doctor: a missing or altered install is reported, a broken journal fails", { skip: !withSandbox && "sandbox not usable" }, () => {
   const p = project()
   const e = { ...env(tmp()), PATH: "/usr/bin:/bin" }
   rmSync(join(p.dir, ".opencode/agents/owner.md"))

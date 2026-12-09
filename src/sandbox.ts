@@ -1,13 +1,16 @@
-// Tier 3: agent shell commands run inside bubblewrap with the board, the opencode project files and opencode's own
+// Tier 3: agent shell commands run inside bubblewrap or Seatbelt with the board, the opencode project files and opencode's own
 // config, data and state directories read-only (a plugin dropped there is code run by the unsandboxed server).
 // Nothing here imports opencode, so it is tested with Node alone.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync } from "node:fs"
-import { join, resolve, sep } from "node:path"
+import { existsSync, mkdirSync, realpathSync } from "node:fs"
+import { basename, dirname, join, resolve, sep } from "node:path"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
-export function bwrapUsable(): boolean {
+export function sandboxUsable(platform = process.platform): boolean {
+  if (platform === "darwin")
+    return spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], { stdio: "ignore" }).status === 0
+  if (platform !== "linux") return false
   return spawnSync("bwrap", ["--dev-bind", "/", "/", "--unshare-pid", "--", "true"], { stdio: "ignore" }).status === 0
 }
 
@@ -26,8 +29,32 @@ export function protectedPaths(root: string, env: NodeJS.ProcessEnv): string[] {
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
-/** The command to run instead: same shell and cwd, read-only protected paths, own PID namespace. */
-export function wrapShell(command: string, shell: string, protectedDirs: string[]): string {
+function realPath(path: string): string {
+  try { return realpathSync(path) }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e
+    return join(realPath(dirname(path)), basename(path))
+  }
+}
+
+export function seatbeltProfile(protectedPaths: string[]): string {
+  const literal = (path: string) => {
+    if (/\p{Cc}/u.test(path)) throw new Error("Seatbelt path contains a control character")
+    return JSON.stringify(path)
+  }
+  const paths = new Set<string>()
+  for (const path of protectedPaths) {
+    paths.add(literal(path))
+    const absolute = resolve(path)
+    const real = realPath(absolute)
+    if (real !== absolute || !path.startsWith("/")) paths.add(literal(real))
+  }
+  return `(version 1)\n(allow default)\n(deny file-write*\n${[...paths].map((p) => `  (subpath ${p})\n`).join("")})\n`
+}
+
+/** The command to run instead: same shell and cwd, protected paths read-only. */
+export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform): string {
+  if (platform === "darwin") return `exec /usr/bin/sandbox-exec -p ${q(seatbeltProfile(protectedDirs))} ${q(shell)} -c ${q(command)}`
   const ro = protectedDirs.filter((p) => existsSync(p)).map((p) => `--ro-bind ${q(p)} ${q(p)}`).join(" ")
   return `exec bwrap --dev-bind / / ${ro} --unshare-pid --die-with-parent -- ${q(shell)} -c ${q(command)}`
 }

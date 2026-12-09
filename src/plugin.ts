@@ -6,7 +6,7 @@ import { Board } from "./store.ts"
 import { loadConfig } from "./config.ts"
 import { modelOfMessage } from "./agents.ts"
 import { BoardRpc } from "./rpc.ts"
-import { bwrapUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
 
 const strict = (v: unknown) => JSON.parse(JSON.stringify(v ?? null))
@@ -21,10 +21,13 @@ export default {
     const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
     const guarded = protectedPaths(root, process.env)
 
-    // Tier 3 is mandatory: without a usable bwrap no work agent starts, unless the owner opts out, and that is logged every start.
-    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : bwrapUsable() ? "on" : "unavailable"
+    // Tier 3 is mandatory: without a usable sandbox no work agent starts, unless the owner opts out.
+    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
     if (sandbox === "off") board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
-    const noSandbox = () => refusal("sandbox_unavailable", "bubblewrap (bwrap) is not usable on this host, so agent shell commands and claims are refused.", "Install bubblewrap, or start the server with OPENBOARD_UNSAFE_NO_SANDBOX=1 (recorded in the board log).")
+    const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
+      : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
+      : `no sandbox is built for ${process.platform}`
+    const noSandbox = () => refusal("sandbox_unavailable", `Shell commands and claims are refused because ${sandboxProblem}.`, "Use a host with a working sandbox, or start the server with OPENBOARD_UNSAFE_NO_SANDBOX=1.")
 
     // ---- changed events and approval forms -------------------------------------------------------------------------
     let reg: any
