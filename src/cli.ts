@@ -61,7 +61,7 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
           const target = resolve(root, dir)
           const path = installClient(target, here("../dist/tui.js"))
           out(path)
-          out(`Add to ${join(target, "cli.json")}: "plugins": [${JSON.stringify(dirname(path))}]`)
+          out(`Add to ${join(dirname(dirname(path)), "cli.json")}: "plugins": [${JSON.stringify(dirname(path))}]`)
           return 0
         }
         const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")

@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
 import { approvalHowTo, groupBoard, recordDetail, recordLine } from "../clients/shared/board.ts"
@@ -48,7 +48,11 @@ test("init --clients needs an explicit --client-config, installs only the TUI pa
   const ok = p.cli(["init", "--clients", "--client-config", dest])
   assert.equal(ok.code, 0, ok.out)
   assert.ok(existsSync(join(dest, "openboard/tui.js")))
-  assert.match(ok.out, new RegExp(`"plugins": \\["${join(dest, "openboard").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\]`))
+  // The printed paths are the resolved ones (on macOS /var is /private/var), the same in both parts of the line.
+  const real = realpathSync(dest)
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  assert.match(ok.out, new RegExp(`"plugins": \\["${esc(join(real, "openboard"))}"\\]`))
+  assert.ok(ok.out.includes(`Add to ${join(real, "cli.json")}:`), ok.out)
   assert.equal(readFileSync(join(dest, "cli.json"), "utf8"), '{"plugins":["keep"]}')
   assert.deepEqual(readdirSync(p.dir), [])
   assert.equal(p.cli(["init", "--clients", "--client-config", dest]).code, 0)

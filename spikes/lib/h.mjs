@@ -102,9 +102,16 @@ export async function promptWait(h, sid, text, timeout = 60000) {
   return h.client.session.context({ sessionID: sid })
 }
 /** One scripted tool call; returns the last tool part's status and text. */
+const toolParts = (ctx) => ctx.flatMap((m) => m.content ?? []).filter((c) => c.type === "tool")
 export async function call(h, sid, tool, args, timeout) {
-  const ctx = await promptWait(h, sid, `CALL ${tool} ${JSON.stringify(args)}`, timeout)
-  const t = ctx.flatMap((m) => m.content ?? []).filter((c) => c.type === "tool").pop()
+  // Take the tool part this prompt produced, never the previous one of the same session: wait briefly for a new part.
+  const before = toolParts(await h.client.session.context({ sessionID: sid }).catch(() => [])).length
+  let ctx = await promptWait(h, sid, `CALL ${tool} ${JSON.stringify(args)}`, timeout)
+  for (let n = 0; toolParts(ctx).length <= before && n < 15; n++) {
+    await sleep(200)
+    ctx = await h.client.session.context({ sessionID: sid })
+  }
+  const t = toolParts(ctx).pop()
   return { status: t?.state?.status, text: JSON.stringify(t?.state?.content ?? t?.state?.error ?? t?.state ?? null), json: () => { try { return JSON.parse(JSON.parse(t.state.content[0].text)) } catch { try { return JSON.parse(t.state.content[0].text) } catch { return undefined } } } }
 }
 export const log = (proj) => fs.existsSync(proj + "/.board/log/events.ndjson") ? fs.readFileSync(proj + "/.board/log/events.ndjson", "utf8").trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return { torn: l } } }) : []
