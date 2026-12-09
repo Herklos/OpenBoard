@@ -32,7 +32,7 @@ Not verified: a real phone (apps, push, how forms render), a real second machine
 ```
 .board/config.yaml, workflows/*.yaml, domains/*.yaml   definitions (HBoard shapes); domains/installed.json = manifest of installed domains
 .board/log/events.ndjson                                truth: append-only, hash-chained, one fsynced line per move
-.board/state/, records/*.md                             projections, rebuildable (not built yet)
+.board/BOARD.md, .board/records/*.md, .board/state/      rebuildable readable projections and snapshot cache
 .opencode/agents, skills, commands, plugins/openboard.js   installed by `openboard init` from templates/ and dist/; .board/install.json records a SHA-256 per file
 src/events.ts store.ts config.ts tools.ts install.ts domain.ts cli.ts   engine, init and read-only CLI, no opencode import (src/plugin.ts is the only glue)
 src/agents.ts sandbox.ts rpc.ts                         message model, sandbox wrappers and shell rules, RPC contract (no opencode import either)
@@ -42,6 +42,12 @@ spikes/                                                 live-opencode tests and 
 ## Concurrency and crash model
 
 The event log holds an exclusive per-host lock before a writer opens the journal for recovery or append and releases it after closing. The lock records the PID, process start time and a random identifier. Another opencode server opens the board read-only and refuses mutations. Store operations remain synchronous within each writer. Events carry the resulting transition and a pinned copy of the workflow, so replay never depends on today's config. A torn last line is dropped on open and the file truncated to the last good line; any earlier fault (edited line, broken chain) refuses to open. Lease renewals are not logged: after a restart, leases expire and the record is claimed again.
+
+## Readable projections
+
+The writer refreshes the board index, affected record pages, and the snapshot after each journal commit. Failed writes are retried on later commits and reported through `openboard doctor`. Projection leases reflect the claim event because lease renewals are not journaled.
+
+The journal remains the source of truth. A snapshot caches a verified journal prefix, so opening the board checks the full chain and applies only the events after a usable snapshot. `openboard rebuild` replays from the start to regenerate the projections and snapshot. `openboard export <dir>` writes the Markdown views, and `openboard verify` checks existing files against replayed state. These commands leave the journal untouched.
 
 ## Enforcement tiers
 
@@ -81,7 +87,7 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 
 ## Not built yet
 
-Domain templates, projections (`state/`, `records/*.md`), UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work).
+Domain templates, UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work).
 
 ## Links, tags, project-management kinds and guards (OB4)
 
