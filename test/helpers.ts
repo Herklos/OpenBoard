@@ -48,7 +48,10 @@ export function tmpProject() {
   built()
   const dir = tmp()
   const cli = (args: string[], env: Record<string, string> = {}, cwd = dir) => {
-    const r = spawnSync(process.execPath, [join(ROOT, "src/main.ts"), ...args], { cwd, encoding: "utf8", env: { ...process.env, ...env } })
+    const child = { ...process.env, ...env }
+    delete child.FORCE_COLOR
+    delete child.NO_COLOR
+    const r = spawnSync(process.execPath, [join(ROOT, "src/main.ts"), ...args], { cwd, encoding: "utf8", env: child })
     return { code: r.status, out: r.stdout + r.stderr }
   }
   return { dir, cli, log: join(dir, ".board/log/events.ndjson") }

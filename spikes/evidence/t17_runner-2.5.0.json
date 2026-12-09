@@ -23,7 +23,7 @@
       "runner_started:reviewer",
       "runner_stopped:builder:advanced"
     ],
-    "verify": "writer: pid 2958969 holds the journal (live)\njournal ok: 33 events, hash chain intact\nprojections ok"
+    "verify": "writer: pid 67787 holds the journal (live)\njournal ok: 33 events, hash chain intact\nprojections ok"
   },
-  "at": "2026-12-09T12:40:40.862Z"
+  "at": "2026-12-09T16:44:42.145Z"
 }

@@ -8,7 +8,7 @@ export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
 const DEV_ENTRY = ".opencode/plugins/board.ts"
 const INSTALL = ".board/install.json"
-const IGNORE = ["dist", ".board/state/", ".board/records/", ".board/BOARD.md", ".board/log/*.tmp"]
+const IGNORE = [".board/state/", ".board/records/", ".board/BOARD.md", ".board/log/*.tmp"]
 
 export class InitError extends Error {
   readonly code: string
@@ -72,7 +72,8 @@ export function installClient(target: string, bundle: string): string {
 }
 
 export function init(target: string, o: InitOptions): InitReport {
-  if (!existsSync(target) || !statSync(target).isDirectory()) throw new InitError("no_such_dir", `${target} is not an existing directory.`)
+  if (existsSync(target) && !statSync(target).isDirectory()) throw new InitError("not_a_directory", `${target} exists and is not a directory.`)
+  if (!existsSync(target)) mkdirSync(target, { recursive: true })
   const dir = realpathSync(target)
   if (dir.split(sep).includes("node_modules")) throw new InitError("inside_node_modules", "Refusing to install inside node_modules.")
   const prev = readInstall(dir)

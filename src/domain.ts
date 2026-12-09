@@ -255,6 +255,16 @@ export function removeDomain(root: string, name: string) {
     const busy = board.list().filter((r) => workflows.has(r.workflow) && r.run.phase !== "done" && r.run.phase !== "failed")
     if (busy.length) throw new DomainError("domain_in_use", `Domain ${name} is in use by ${busy.map((r) => r.id).join(", ")}.`)
   } finally { board.close() }
+  const dropped = new Set(removed.filter((path) => path.startsWith(".board/workflows/") && path.endsWith(".yaml")).map((path) => path.slice(".board/workflows/".length, -5)))
+  const lost: string[] = []
+  for (const name of dropped) {
+    const workflow = cfg.workflows[name]
+    if (!workflow) continue
+    for (const kind of workflow.applies_to.split(",").map((k) => k.trim()).filter(Boolean)) {
+      const still = Object.values(cfg.workflows).some((other) => other.name !== name && !dropped.has(other.name) && other.applies_to.split(",").some((k) => k.trim() === kind))
+      if (!still && !lost.includes(kind)) lost.push(kind)
+    }
+  }
   applyPlan(root, [...removed.map((path) => ({ path })), ...manifestPlan(root, manifest)])
   for (const path of removed) {
     for (let dir = dirname(path); dir !== "." && existsSync(join(root, dir)); dir = dirname(dir)) {
@@ -262,7 +272,8 @@ export function removeDomain(root: string, name: string) {
       rmdirSync(join(root, dir))
     }
   }
-  return { removed, kept }
+  const warn = lost.length ? `warn: ${lost.join(", ")} lose their workflow. Reinstall with \`openboard domain install ${name}\`.` : undefined
+  return { removed, kept, warn }
 }
 
 export function reconcileAudit(installed: AuditData[], events: readonly { type: string; data: Record<string, unknown> }[]): Audit[] {
@@ -292,6 +303,7 @@ export function domainCommand(args: string[], root: string, templates: string, o
     for (const { path, reason } of entries) out(`  ${label}  ${path}: ${reason}`)
   }
   if (cmd === "list" && args.length === 1) {
+    out("name  content  status  title")
     for (const d of listDomains(root, templates)) {
       const changes = [d.modified.length && "modified", d.missing.length && "missing"].filter(Boolean)
       out(`${d.name}  ${d.content}  ${d.installed ? "installed" : "available"}  ${d.title}${changes.length ? ` (${changes.join(", ")})` : ""}`)
@@ -313,6 +325,7 @@ export function domainCommand(args: string[], root: string, templates: string, o
   } else if (cmd === "remove" && name && args.length === 2) {
     const r = removeDomain(root, name)
     out(`${name}: ${r.removed.length} removed, ${r.kept.length} kept`)
+    if (r.warn) out(r.warn)
     lines(r.kept, "kept")
   } else {
     throw new DomainError("usage", "Usage: openboard domain list | show <name> | install <name> [--force] | remove <name>")

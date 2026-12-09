@@ -3,7 +3,7 @@
 // It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
 import { join } from "node:path"
 import { Board, BoardError } from "./store.ts"
-import { familyOf, loadConfig } from "./config.ts"
+import { familyOf, loadConfig, type Config } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
 import { Projections } from "./projections.ts"
@@ -12,6 +12,19 @@ import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
 import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
+
+/** Family of an agent model `{providerID, id}`, or undefined when the model cannot be read. */
+export async function familyOfAgent(
+  agentID: string,
+  families: Config["families"],
+  get: (agentID: string) => Promise<{ providerID?: unknown; id?: unknown } | undefined>,
+): Promise<string | undefined> {
+  try {
+    const model = await get(agentID)
+    if (typeof model?.providerID === "string" && typeof model.id === "string")
+      return familyOf(`${model.providerID}/${model.id}`, families)
+  } catch {}
+}
 
 const strict = (v: unknown) => JSON.parse(JSON.stringify(v ?? null))
 const refusal = (error: string, message: string, next: string) => new Error(JSON.stringify({ error, message, next }, null, 2))
@@ -57,13 +70,7 @@ export default {
           wait: (sessionID) => ctx.session.wait({ sessionID }),
           interrupt: (sessionID) => ctx.session.interrupt({ sessionID }),
         },
-        familyOfAgent: async (agentID) => {
-          try {
-            const model = (await ctx.agent.get({ agentID }))?.data?.model
-            if (typeof model?.providerID === "string" && typeof model.id === "string")
-              return familyOf(`${model.providerID}/${model.id}`, config.families)
-          } catch {}
-        },
+        familyOfAgent: (agentID) => familyOfAgent(agentID, config.families, async (id) => (await ctx.agent.get({ agentID: id }))?.data?.model),
       })
       attachRunner(runner)
     } catch { runner = undefined }

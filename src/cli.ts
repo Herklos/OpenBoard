@@ -10,7 +10,9 @@ import { readLock } from "./lock.ts"
 import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
 import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
-import { Board, type BoardRecord } from "./store.ts"
+import { Board, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
+import { familyOfAgent } from "./plugin.ts"
+import { parse } from "yaml"
 
 declare const OPENBOARD_VERSION: string
 const version = typeof OPENBOARD_VERSION === "string" ? OPENBOARD_VERSION : "dev"
@@ -60,13 +62,20 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
           if (!dir || dir.startsWith("--")) throw new InitError("usage", "--clients requires --client-config <dir>.")
           const target = resolve(root, dir)
           const path = installClient(target, here("../dist/tui.js"))
+          const configDir = dirname(dirname(path))
+          const line = `"plugins": [${JSON.stringify(dirname(path))}]`
           out(path)
-          out(`Add to ${join(dirname(dirname(path)), "cli.json")}: "plugins": [${JSON.stringify(dirname(path))}]`)
+          out(`Client config dir is the folder that contains cli.json. Default: ${opencodeDirs(process.env)[0]} (override with an absolute XDG_CONFIG_HOME/opencode). This run used ${configDir}.`)
+          out(`Add to ${join(configDir, "cli.json")}: ${line}`)
+          out("OpenBoard does not edit that file. After you add the line, start opencode and run /board in the TUI; board_list answering means the client loaded the plugin.")
           return 0
         }
         const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
+        const existed = existsSync(target)
         const r = init(target, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, force: flag("--force") })
-        out(`openboard ${version}: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone (.gitignore ${r.gitignore}).`)
+        if (!existed) out(`created ${target}`)
+        const written = r.created.length + r.domains.code.created.length
+        out(`openboard ${version}: ${written} created (${r.created.length} files, ${r.domains.code.created.length} domain files), ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone (.gitignore ${r.gitignore}).`)
         for (const s of r.skipped) out(`  left alone  ${s.path}: ${s.reason}`)
         out(`
 Next:
@@ -81,16 +90,29 @@ Next:
         try {
           board.sweep()
           if (cmd === "list") {
-            for (const r of board.list({ needsYou: flag("--needs-you"), status: value("--status") }))
-              out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r).padEnd(18)} ${r.title}`)
+            const known = new Set(["--needs-you", "--status"])
+            for (const a of rest) if (a.startsWith("-") && !known.has(a)) throw new InitError("usage", `Unknown flag ${a}.\n\n${HELP}`)
+            const status = value("--status")
+            if (rest.includes("--status") && (!status || status.startsWith("-") || !["open", "approved", "done", "held", "failed"].includes(status)))
+              throw new InitError("usage", `Unknown status ${status ?? ""}.\n\n${HELP}`)
+            for (const r of board.list({ needsYou: flag("--needs-you"), status })) {
+              const step = r.run.phase === "done" ? "done" : (stepLabel(r.flow[r.run.pos]) ?? "")
+              out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r).padEnd(18)} ${step.padEnd(22)} ${r.title}`)
+            }
             if (flag("--needs-you")) for (const { role, failures, ts } of board.suspendedRoles())
               out(`runner:${role}  suspended after ${failures} failures (${ts}) — resume with board_runner_resume`)
             return 0
           }
           const id = rest[0]
           if (!id) throw new InitError("usage", "Usage: openboard show <id>")
-          const r = board.get(id)
-          out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r)}   workflow: ${r.workflow}   step: ${r.run.pos + 1}/${r.flow.length}`)
+          let r: BoardRecord
+          try { r = board.get(id) } catch (e) {
+            const x = e as { code?: string; message: string; next?: string }
+            if (x.code === "not_found") throw new InitError("not_found", `${x.message} Use \`openboard list\`.`)
+            throw e
+          }
+          const step = r.run.phase === "done" || r.run.pos >= r.flow.length ? "done" : `${r.run.pos + 1}/${r.flow.length}`
+          out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r)}   workflow: ${r.workflow}   step: ${step}`)
           if (r.cites.length) out(`cites: ${r.cites.join(", ")}`)
           const dependencies = r.links.filter((link) => link.type === "depends_on").map((link) => link.target)
           if (dependencies.length) out(`depends on: ${dependencies.join(", ")}`)
@@ -101,6 +123,14 @@ Next:
           if (r.run.pending?.summary) out(`waiting for you: ${r.run.pending.summary}`)
           if (r.run.last) out(`last submission: ${r.run.last.role} (${r.run.last.model})${r.run.last.commit ? ` commit ${r.run.last.commit}` : ""}${r.run.last.summary ? `\n  ${r.run.last.summary}` : ""}`)
           if (r.body) out(`\n${r.body}`)
+          const hist = board.history(id)
+          const verdicts = hist.entries.filter((e) => e.event === "accepted" || e.event === "rejected")
+          const last = verdicts.at(-1)
+          if (last) out(`last verify: ${last.event === "accepted" ? "accept" : "reject"} by ${last.by?.role ?? "unknown"}${last.reason ? ` — ${last.reason}` : ""}`)
+          if (hist.entries.length) {
+            out("history:")
+            for (const e of hist.entries) out(`  ${historyText(e)}`)
+          }
           return 0
         } finally {
           board.close()
@@ -123,6 +153,7 @@ Next:
         return 0
       }
       case "verify": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         const writer = readLock(logDir)
         if (writer) out(`writer: pid ${writer.pid} holds the journal (live)`)
         const v = EventLog.verify(logPath)
@@ -141,7 +172,7 @@ Next:
         return 0
       }
       case "doctor":
-        return doctor(root, out)
+        return await doctor(root, out)
       default:
         err(`Unknown command ${cmd}.\n\n${HELP}`)
         return 1
@@ -151,6 +182,11 @@ Next:
     err(`${x.message}${x.next ? ` ${x.next}` : ""}`)
     return 1
   }
+}
+
+function historyText(e: HistoryEntry): string {
+  const name = e.event === "filed" ? "filed" : e.event === "claimed" ? "claim" : e.event === "submitted" ? "submit" : e.event === "accepted" || e.event === "rejected" ? "verify" : e.event === "approved" ? "decision" : e.event
+  return `${e.ts} ${name}${e.by?.role ? ` ${e.by.role}` : ""}${e.reason ? ` ${e.reason}` : ""}`
 }
 
 function realDestination(path: string): string {
@@ -164,7 +200,7 @@ function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
   }
 }
 
-function doctor(root: string, out: (s: string) => void): number {
+async function doctor(root: string, out: (s: string) => void): Promise<number> {
   let failed = 0
   const line = (level: "ok" | "warn" | "FAIL", name: string, detail: string) => {
     if (level === "FAIL") failed++
@@ -191,6 +227,11 @@ function doctor(root: string, out: (s: string) => void): number {
     else line("ok", "runner", `enabled (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day, ${runner.max_steps_per_session} steps per session, ${runner.idle_stop_seconds}s idle)`)
   } catch (e) { line("warn", "runner", `invalid: ${e instanceof Error ? e.message : String(e)}`) }
 
+  const ocDirs = opencodeDirs(process.env)
+  const missingOc = ocDirs.filter((d) => !existsSync(d))
+  if (missingOc.length === ocDirs.length) line("ok", "protected", `${missingOc.join(", ")} created at first start`)
+  else for (const d of missingOc) line("warn", "protected", `${d} does not exist yet; opencode creates it on first start and the plugin then protects it`)
+
   const oc = onPath("opencode", process.env)
   if (!oc) line("warn", "opencode", "not found on PATH")
   else {
@@ -202,11 +243,13 @@ function doctor(root: string, out: (s: string) => void): number {
   const files = checkInstall(root)
   if (!files) line("FAIL", "install", "no .board/install.json here; run `openboard init`")
   else {
-    for (const f of files.filter((f) => f.state !== "ok")) {
+    const expectedEdit = (path: string) => path === ".board/config.yaml" || path.startsWith(".opencode/agents/")
+    const issues = files.filter((f) => f.state !== "ok" && !(f.state === "modified" && expectedEdit(f.path)))
+    for (const f of issues) {
       const critical = f.state === "missing" || f.path === PLUGIN_PATH
       line(critical ? "FAIL" : "warn", "install", `${f.path} is ${f.state}${f.state === "modified" && !critical ? " (yours; kept on upgrade)" : ""}`)
     }
-    if (files.every((f) => f.state === "ok")) line("ok", "install", `${files.length} files match install.json`)
+    if (issues.length === 0) line("ok", "install", `${files.length} files match install.json`)
   }
 
   const domains = checkDomainFiles(root)
@@ -232,7 +275,7 @@ function doctor(root: string, out: (s: string) => void): number {
   if (writer) line("warn", "lock", `held by live pid ${writer.pid}`)
   else line("ok", "lock", "free")
   const v = EventLog.verify(join(logDir, "events.ndjson"))
-  if (!v.ok) line("FAIL", "journal", `hash chain broken at line ${v.line}: ${v.reason}`)
+  if (!v.ok) line("FAIL", "journal", `hash chain broken at line ${v.line}. See docs/OPERATING.md (journal corrompu).`)
   else line(v.tornBytes ? "warn" : "ok", "journal", `${v.events} events${v.tornBytes ? `, last line torn (${v.tornBytes} bytes); dropped at the next server start` : ", hash chain intact"}`)
 
   try {
@@ -244,6 +287,30 @@ function doctor(root: string, out: (s: string) => void): number {
   } catch {}
 
   for (const d of [".board", ".opencode"]) existsSync(join(root, d)) ? line("ok", "protected", `${d} exists`) : line("FAIL", "protected", `${d} is missing`)
-  for (const d of opencodeDirs(process.env)) if (!existsSync(d)) line("warn", "protected", `${d} does not exist yet; opencode creates it on first start and the plugin then protects it`)
+  try {
+    const cfg = loadConfig(join(root, ".board"))
+    const pairs = Object.entries(cfg.roles).filter(([, role]) => role.independent_of)
+    if (pairs.length === 0) line("ok", "families", "no independent_of pair")
+    for (const [role, spec] of pairs) {
+      const other = spec.independent_of!
+      const modelOf = async (agent: string) => {
+        const file = join(root, ".opencode/agents", `${agent}.md`)
+        if (!existsSync(file)) return undefined
+        const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, "utf8"))
+        const model = front ? parse(front[1]).model : undefined
+        if (typeof model !== "string" || !model.includes("/")) return undefined
+        const [providerID, ...rest] = model.split("/")
+        return { providerID, id: rest.join("/") }
+      }
+      const [a, b] = await Promise.all([
+        familyOfAgent(role, cfg.families, modelOf),
+        familyOfAgent(other, cfg.families, modelOf),
+      ])
+      if (!a || !b) line("warn", "families", `${role} and ${other}: an agent has no model`)
+      else if (a.startsWith("unknown:") || b.startsWith("unknown:")) line("warn", "families", `${role}=${a} ${other}=${b}`)
+      else if (a === b) line("warn", "families", `${role} and ${other} are both ${a}; same_family is refused at verify, and the lease lasts lease_minutes until then`)
+      else line("ok", "families", `${role}=${a} ${other}=${b}`)
+    }
+  } catch (e) { line("warn", "families", e instanceof Error ? e.message : String(e)) }
   return failed ? 1 : 0
 }

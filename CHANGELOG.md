@@ -12,6 +12,9 @@ First published tree of OpenBoard: an HBoard-style board on opencode V2, with st
 - A runner that is off unless enabled, with cost limits.
 - A TUI client and push for records that need a person. The desktop GUI is not verified.
 - `install.sh` installs, updates and removes OpenBoard from a release archive.
+- The owner agent can file any kind (`/file`). The record still starts at the workflow's first step (`test/board.test.ts`).
+- `openboard init` creates a missing directory. `doctor` reports model families. `list` shows the current step. `show` shows the last verification and a short history.
+- Wrapped shells unset `OPENCODE` and every `OPENCODE_*` variable (`test/sandbox.test.ts`).
 
 ### Known limitations
 
@@ -23,3 +26,6 @@ First published tree of OpenBoard: an HBoard-style board on opencode V2, with st
 - Runner: `max_sessions_per_day` counts a UTC day (`src/runner.ts`, `docs/DESIGN.md`). `roadmap-planning` (a `file:` flow entry) is refused with `workflow_unsupported` (`test/pm.test.ts`). Lease renewals are not journaled, so the displayed expiry can be behind the in-memory one (`docs/DESIGN.md`). The runner refuses to run without an enforced sandbox, including when `OPENBOARD_UNSAFE_NO_SANDBOX` is set (`test/runner.test.ts`).
 - `t7_second_machine` still loads the old spike view (`spikes/client-plugin/boardview`, `spikes/tests/t7_second_machine.mjs`). The supported view is verified by `t18_clients_push` (`spikes/tests/t18_clients_push.mjs`).
 - No real model, real phone or second machine was used (`docs/DESIGN.md`, `spikes/REPORT.md`). Options C (several machines) and S1 (paid) are non-goals (`docs/DESIGN.md`, `spikes/PLAN.md`).
+- The shell permission prompt shows the Seatbelt or bubblewrap profile. The command is at the end of that text. opencode does not give the plugin a separate display string (`README.md`, `docs/OPERATING.md`).
+- A model that matches no `families:` pattern is `unknown:<provider>`. Two such models from the same provider are one family, so verification is refused (`src/config.ts`).
+- A reviewer of the same family can claim. `same_family` is refused only at verify. The lease lasts `lease_minutes` until then. `openboard doctor` warns (`src/cli.ts`).

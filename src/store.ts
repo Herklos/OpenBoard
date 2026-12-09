@@ -259,7 +259,7 @@ export class Board {
     const lease = logged.get(d.id)
     let actor = lease
     switch (e.type) {
-      case "filed": break
+      case "filed": actor = d.by; break
       case "claimed": actor = d.lease; break
       case "released": case "lease_expired": break
       case "advanced":
@@ -445,8 +445,10 @@ export class Board {
   private prepareFile(input: FileInput, actorRole?: string) {
     if (!Object.hasOwn(PREFIX, input.kind))
       throw new BoardError("unknown_kind", `Unknown kind ${input.kind}.`, `Use ${KINDS.join(", ")}.`)
-    if (actorRole && !this.role(actorRole).writes.includes(input.kind))
-      throw new BoardError("role_cannot_write", `Role ${actorRole} may not file ${input.kind}.`, "Ask a role that writes this kind, or ask the owner.")
+    if (actorRole && actorRole !== "owner") {
+      if (!this.role(actorRole).writes.includes(input.kind))
+        throw new BoardError("role_cannot_write", `Role ${actorRole} may not file ${input.kind}.`, "Ask a role that writes this kind, or ask the owner (/file in the owner agent).")
+    }
     const applies = (w: Config["workflows"][string]) => w.applies_to.split(",").some((kind) => kind.trim() === input.kind)
     const domain = input.domain === undefined ? undefined : Object.hasOwn(this.config.domains, input.domain) ? this.config.domains[input.domain] : undefined
     if (input.domain !== undefined && !domain)
@@ -516,8 +518,9 @@ export class Board {
     }
     const links = preparedLinks.map(({ link }) => link)
     this.sweep()
-    for (const child of children) this.commit("filed", child)
-    this.commit("filed", { ...parent, id, links })
+    const by = actorRole ? { role: actorRole } : undefined
+    for (const child of children) this.commit("filed", { ...child, ...(by ? { by } : {}) })
+    this.commit("filed", { ...parent, id, links, ...(by ? { by } : {}) })
     return this.rec(id)
   }
 

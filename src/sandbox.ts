@@ -53,11 +53,15 @@ export function seatbeltProfile(protectedPaths: string[]): string {
   return `(version 1)\n(allow default)\n(deny file-write*\n${[...paths].map((p) => `  (subpath ${p})\n`).join("")})\n`
 }
 
+/** Drop OPENCODE and OPENCODE_* inside the wrapped shell. The outer server may add them after the hook edits e.env. */
+const stripOpencode = `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); `
+
 /** The command to run instead: same shell and cwd, protected paths read-only. */
 export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform): string {
-  if (platform === "darwin") return `exec /usr/bin/sandbox-exec -p ${q(seatbeltProfile(protectedDirs))} ${q(shell)} -c ${q(command)}`
+  const body = q(stripOpencode + command)
+  if (platform === "darwin") return `exec /usr/bin/sandbox-exec -p ${q(seatbeltProfile(protectedDirs))} ${q(shell)} -c ${body}`
   const ro = protectedDirs.filter((p) => existsSync(p)).map((p) => `--ro-bind ${q(p)} ${q(p)}`).join(" ")
-  return `exec bwrap --dev-bind / / ${ro} --unshare-pid --die-with-parent -- ${q(shell)} -c ${q(command)}`
+  return `exec bwrap --dev-bind / / ${ro} --unshare-pid --die-with-parent -- ${q(shell)} -c ${body}`
 }
 
 const wild = (p: string) => {

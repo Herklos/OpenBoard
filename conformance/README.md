@@ -2,7 +2,7 @@
 
 These JSON files are calls against the OpenBoard board tools. An executor on another product can replay the same files. This suite does not change that product.
 
-Run them here with `npm run conformance`. That runs `conformance/run.ts`. Each file is one scenario on a fresh board. The process prints one line per scenario, then `N scenarios, P passed, F failed`. It exits 1 when any scenario fails.
+Run them here with `npm run conformance`. That runs `conformance/run.ts`. Each file is one scenario on a fresh board. There are 33 scenario files. The process prints one line per scenario, then `N scenarios, P passed, F failed`. It exits 1 when any scenario fails.
 
 ## Format
 

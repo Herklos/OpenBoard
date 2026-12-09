@@ -27,6 +27,8 @@ Verdict: one host, many clients works, provided the sandbox tier is mandatory, f
 
 Not verified: a real phone (apps, push, how forms render), a real second machine over a real network, GUI parts in OpenCode Desktop, real agent behaviour (all attacks were scripted), throughput, completeness of the tier 3 profile.
 
+The person who owns the board files any kind through the owner agent (`/file`, `board_file` with actor `owner`). That is not a role in `.board/config.yaml`: the owner does not claim or verify. The filed record still starts at the workflow's first step (`src/store.ts`, `test/board.test.ts`, `conformance/owner-files-any-kind.json`).
+
 ## Layout
 
 ```

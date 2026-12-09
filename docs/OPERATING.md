@@ -14,7 +14,7 @@ Stop by stopping that opencode process. The journal is append-only and fsynced p
 
 Three ways, all of which end as a `decided` line:
 
-- Owner agent. In opencode, as the `owner` agent: `/needs-you`, then `/approve <id> approve` or `/approve <id> reject` with a note. The commands are `templates/opencode/commands/needs-you.md` and `templates/opencode/commands/approve.md`. They call `board_decide`. Work agents cannot.
+- Owner agent. In the opencode TUI, as the `owner` agent: `/needs-you`, then `/approve <id> approve` or `/approve <id> reject` with a note. The commands are `templates/opencode/commands/needs-you.md` and `templates/opencode/commands/approve.md`. They call `board_decide`. Work agents cannot. `opencode run` does not run slash commands; it sends the text to the `build` agent. There is no `openboard approve`. The ways to decide are this TUI command and the approval form.
 - Native form. Records in `awaiting_approval` get a form in an OpenBoard approvals session. A reply decides. Forms are not durable. The plugin creates them again at startup from the journal (`docs/DESIGN.md`).
 - TUI. `openboard init --clients --client-config <dir>` installs `clients/tui/`. `/board` and `/needs-you` open a dialog. Approve and Reject are a form reply when the form exists. The dialog does not decide over RPC.
 
@@ -27,6 +27,8 @@ If another live server holds the lock, this one opens read-only. Writes return `
 ## Runner
 
 Off unless `.board/config.yaml` has `runner.enabled: true` and the server is started with `OPENBOARD_RUNNER=1`.
+
+With `opencode serve`, the plugin loads when a client first touches the project directory. Before that, the first RPC returns `rpc.unavailable` (HTTP 400) and the runner does not start. Open the directory from a client first (`location.get`, or a TUI pointed at the folder), then the RPC answers. `spikes/lib/h.mjs` `warm` does that. Checked against opencode 2.5.0 when this lot ran `t17` (see the lot report if the run was skipped).
 
 Costs and limits (defaults in `templates/board/config.yaml`, the Runner section of README, and `src/config.ts`): one concurrent session, one per role, 20 starts per UTC day (`max_sessions_per_day`), 30 tool calls per session (`max_steps_per_session`), and an idle stop after 120 seconds. The day is UTC, from journal timestamps.
 
@@ -96,7 +98,7 @@ After you change the opencode version, re-run the targeted spikes:
 
 A torn last line (the process died during a write) is dropped when the server opens the log, and the file is truncated to the last good line (`src/events.ts`). `openboard verify` reports it and does not change the file. Let the server start, or leave the tail if you are only reading.
 
-A broken hash chain (an edited line, a gap, a bad `prev`) is different. Do not edit the file to repair it. Restore `.board/log/events.ndjson` from backup. Keep the bad file aside so you can see what diverged. `openboard verify` and `openboard doctor` both refuse it. The server will not open it for writes.
+A broken hash chain (an edited line, a gap, a bad `prev`) is different. This is the journal corrompu case. Do not edit the file to repair it. Restore `.board/log/events.ndjson` from backup. Keep the bad file aside so you can see what diverged. `openboard verify` and `openboard doctor` both refuse it. Doctor prints one line, `hash chain broken at line N`, and points here. The server will not open it for writes.
 
 ## Evidence of a spikes run
 

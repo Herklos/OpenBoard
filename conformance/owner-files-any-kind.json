@@ -1,0 +1,31 @@
+{
+  "name": "owner files any kind",
+  "description": "The owner files a spec row, a task and a risk. A builder cannot file a spec row. See test/board.test.ts.",
+  "tags": ["pm_guards"],
+  "steps": [
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_file",
+      "input": { "kind": "spec_row", "title": "Retry bound" },
+      "expect": { "ok": true, "result": { "id": "S-1", "step": "planner.draft_spec" } }
+    },
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_file",
+      "input": { "kind": "task", "title": "Honor the bound" },
+      "expect": { "ok": true, "result": { "id": "T-1" } }
+    },
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_file",
+      "input": { "kind": "risk", "title": "Lease overrun" },
+      "expect": { "ok": true, "result": { "id": "K-1", "step": "roadmapper.draft" } }
+    },
+    {
+      "as": { "agent": "builder", "session": "s-b", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_file",
+      "input": { "kind": "spec_row", "title": "no" },
+      "expect": { "error": "role_cannot_write" }
+    }
+  ]
+}

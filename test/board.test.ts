@@ -27,6 +27,23 @@ test("spec_row flow: draft, independent critique, human gate; only decide() appr
 test("a role may only file the kinds it writes", () => {
   const t = tmpBoard()
   assert.equal(code(() => t.board.file({ kind: "task", title: "x" }, "planner")), "role_cannot_write")
+  try { t.board.file({ kind: "spec_row", title: "x" }, "builder") } catch (e) {
+    assert.match((e as BoardError).next ?? "", /\/file in the owner agent/)
+  }
+})
+
+test("the owner files any kind and cannot claim; an unknown role stays unknown", () => {
+  const t = tmpBoard()
+  for (const kind of ["spec_row", "task", "risk"] as const) {
+    const r = t.board.file({ kind, title: kind }, "owner")
+    assert.equal(r.run.phase, "queued")
+    const raw = readFileSync(t.logPath, "utf8")
+    assert.match(raw, new RegExp(`"id":"${r.id}"[\\s\\S]*"by":\\{"role":"owner"\\}`))
+  }
+  assert.equal(t.board.get("S-1").flow[0] && "step" in t.board.get("S-1").flow[0] && t.board.get("S-1").flow[0].step, "planner.draft_spec")
+  assert.equal(code(() => t.board.file({ kind: "spec_row", title: "x" }, "builder")), "role_cannot_write")
+  assert.equal(code(() => t.board.file({ kind: "task", title: "x" }, "ghost")), "unknown_role")
+  assert.equal(code(() => t.board.claim("owner", { session: "o", model: "", agent: "owner" })), "unknown_role")
 })
 
 test("1. two sessions claim at once: exactly one gets the record", () => {

@@ -30,7 +30,7 @@ test("init installs the templates, the plugin bundle and install.json with a SHA
   assert.ok(existsSync(join(dir, ".board/domains/installed.json")), "the code domain comes with init")
   const ig = readFileSync(join(dir, ".gitignore"), "utf8")
   assert.match(ig, /^\.board\/state\/$/m)
-  assert.match(ig, /^dist$/m)
+  assert.doesNotMatch(ig, /^dist$/m)
 })
 
 test("init twice changes nothing", () => {
@@ -94,8 +94,17 @@ test("a development checkout with its own plugin entry does not get the bundle a
   assert.ok(r.skipped.some((s) => s.path === ".opencode/plugins/openboard.js"))
 })
 
-test("refusals: missing directory, inside node_modules, journal of another format", () => {
-  assert.equal(code(() => init(join(tmp(), "absent"), opts())), "no_such_dir")
+test("init creates a missing directory and refuses a path that is not a directory", () => {
+  const dir = join(tmp(), "new-board")
+  assert.equal(existsSync(dir), false)
+  init(dir, opts())
+  assert.ok(existsSync(join(dir, ".board/config.yaml")))
+  const file = join(tmp(), "notdir")
+  writeFileSync(file, "x")
+  assert.equal(code(() => init(file, opts())), "not_a_directory")
+})
+
+test("refusals: inside node_modules, journal of another format", () => {
   const nm = join(tmp(), "node_modules", "pkg")
   mkdirSync(nm, { recursive: true })
   assert.equal(code(() => init(nm, opts())), "inside_node_modules")
@@ -144,5 +153,9 @@ test("openboard init through the CLI prints a summary and the sandbox reminder",
   assert.match(r.out, /created/)
   assert.match(r.out, /bubblewrap|bwrap/)
   assert.match(r.out, /opencode/)
-  assert.equal(p.cli(["init", join(p.dir, "absent")]).code, 1)
+  const made = p.cli(["init", join(p.dir, "absent")])
+  assert.equal(made.code, 0, made.out)
+  assert.match(made.out, /created /)
+  writeFileSync(join(p.dir, "notafile"), "x")
+  assert.equal(p.cli(["init", join(p.dir, "notafile")]).code, 1)
 })

@@ -45,7 +45,7 @@ http.createServer((req, res) => {
     const script = text(lastUser)
     const id = `r${++n}`
     const runner = /OpenBoard runner\. You are the (\w+) role/.exec(script)
-    if (n === 1) fs.writeFileSync(logFile + ".tools.json", JSON.stringify(j.tools, null, 1))
+    if (n === 1 && (j.tools || []).length) fs.writeFileSync(logFile + ".tools.json", JSON.stringify(j.tools, null, 1))
     let out
     const stall = script.match(/STALL (\d+)/)
     if (runner) out = runnerStep(msgs)

@@ -70,16 +70,39 @@ export async function startHost({ runDir, proj, version = "2.5.0", hostname = "1
   procs.push(p)
   const url = `http://${hostname}:${port}`
   const headers = { authorization: "Basic " + Buffer.from("opencode:" + password).toString("base64") }
-  for (let i = 0; i < 100; i++) { try { const r = await fetch(url + "/api/info", { headers }); if (r.ok) break } catch {} await sleep(200) }
+  const stop = () => { try { process.kill(-p.pid, "SIGKILL") } catch {} }
+  const bound = 120_000
+  const t0 = Date.now()
+  let ready = false
+  while (Date.now() - t0 < bound) {
+    try { const r = await fetch(url + "/api/info", { headers }); if (r.ok) { ready = true; break } } catch {}
+    await sleep(200)
+  }
+  if (!ready) {
+    stop()
+    if (!env.__openboard_restarted) return startHost({ runDir, proj, version, hostname, port, mockUrl, password, env: { ...env, __openboard_restarted: "1" } })
+    throw new Error(`startHost: opencode serve was not ready within 120s (${url})`)
+  }
   const client = OpenCode.make({ baseUrl: url, headers })
   const h = { url, headers, proj, client }
-  await warm(h)
-  return { ...h, port, password, proc: p, version, stop: () => { try { process.kill(-p.pid, "SIGKILL") } catch {} } }
+  try { await warm(h) } catch (e) {
+    stop()
+    if (!env.__openboard_restarted && String(e && e.message).includes("120s"))
+      return startHost({ runDir, proj, version, hostname, port, mockUrl, password, env: { ...env, __openboard_restarted: "1" } })
+    throw e
+  }
+  return { ...h, port, password, proc: p, version, stop }
 }
 
 /** The RPC answers only once the project location is loaded on the server: touch it, then retry until it does. */
 export async function warm(h) {
-  for (let i = 0; i < 100; i++) { await h.client.location.get({ location: { directory: h.proj } }).catch(() => {}); if ((await rpc(h, "list")).status !== 400) return; await sleep(200) }
+  const t0 = Date.now()
+  for (;;) {
+    if (Date.now() - t0 > 120_000) throw new Error(`warm: project location was not loaded within 120s (${h.proj})`)
+    await h.client.location.get({ location: { directory: h.proj } }).catch(() => {})
+    if ((await rpc(h, "list")).status !== 400) return
+    await sleep(200)
+  }
 }
 
 export async function rpc(h, method, input = {}) {

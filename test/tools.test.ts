@@ -47,6 +47,18 @@ test("the model comes from the message, never from the agent file", () => {
   assert.equal(modelOfMessage([{ id: "m1", type: "assistant", model: null as any }]), undefined)
 })
 
+test("families: two local models differ; two unknown models of one provider do not", async () => {
+  const { familyOf } = await import("../src/config.ts")
+  const families = [
+    { contains: "qwen2.5-coder", family: "local-coder" },
+    { contains: "llama3.1", family: "local-chat" },
+  ]
+  assert.equal(familyOf("ollama/qwen2.5-coder", families), "local-coder")
+  assert.equal(familyOf("ollama/llama3.1", families), "local-chat")
+  assert.equal(familyOf("ollama/phi3", families), "unknown:ollama")
+  assert.equal(familyOf("ollama/phi3", families), familyOf("ollama/mistral-nemo", families))
+})
+
 test("the builder and reviewer agent files declare models of different families", async () => {
   const { familyOf, loadConfig } = await import("../src/config.ts")
   const { parse } = await import("yaml")

@@ -42,14 +42,36 @@ If `~/.local/bin` is not on `PATH`, the installer prints `Add ~/.local/bin to PA
 
 ### From a checkout
 
+Node must be 22.18 or newer (`node -v`) before this block. The block does not need root.
+
 ```sh
+git clone https://github.com/Herklos/OpenBoard.git
+cd OpenBoard
 npm ci
 npm run build
-openboard init ~/my-project
-cd ~/my-project && openboard doctor
+mkdir -p "$HOME/.local"
+npm install -g --prefix "$HOME/.local" .
+export PATH="$HOME/.local/bin:$PATH"
+command -v openboard
+( cd spikes && VERSIONS=2.5.0 ./setup.sh )
+export PATH="$PWD/spikes/oc/2.5.0/node_modules/.bin:$PATH"
+openboard init "$HOME/my-project"
+cd "$HOME/my-project" && openboard doctor
 ```
 
-From a checkout, `bin/openboard` is the same command before it is on `PATH`. `init` copies the plugin to `.opencode/plugins/openboard.js`, the templates into `.opencode/` and `.board/`, and a SHA-256 of each file into `.board/install.json`. Running it again changes nothing you edited. `--force` replaces only untouched originals.
+`npm link --prefix "$HOME/.local"` puts `openboard` on that prefix (`package.json` `bin`). `spikes/setup.sh` with `VERSIONS=2.5.0` installs opencode under `spikes/oc/2.5.0` and does not touch `~/.config/opencode`. `init` creates the project directory when it is missing and prints `created <dir>` (`src/install.ts`, `test/install.test.ts`). It copies the plugin to `.opencode/plugins/openboard.js`, the templates into `.opencode/` and `.board/`, and a SHA-256 of each file into `.board/install.json`. Running it again changes nothing you edited. `--force` replaces only untouched originals.
+
+## Choose models
+
+The models in `.opencode/agents` (`openai/gpt-6.2-sol`, `anthropic/claude-opus-5-5`) are examples (`templates/opencode/agents/builder.md`, `templates/opencode/agents/reviewer.md`). The owner agent has no model (`templates/opencode/agents/owner.md`). `families:` in `.board/config.yaml` maps a substring of `provider/model` to a family name. The independence rule compares those families (`src/config.ts` `familyOf`). A model no pattern matches gets `unknown:<provider>`. Two unrecognised models from the same provider are therefore the same family, and verification is refused.
+
+```yaml
+families:
+  - { contains: "qwen2.5-coder", family: local-coder }
+  - { contains: "llama3.1", family: local-chat }
+```
+
+`ollama/qwen2.5-coder` and `ollama/llama3.1` are different families. `ollama/phi3` and `ollama/mistral-nemo` are both `unknown:ollama` (`test/tools.test.ts`).
 
 Then set the model of each agent in `.opencode/agents` (builder and reviewer from different families) and start opencode in the project.
 
@@ -58,12 +80,24 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 1. `npm ci`, `npm run build`, and `openboard init` in an empty project directory.
 2. `openboard doctor`. A `FAIL` line must be fixed before agents work. `warn` is worth reading.
 3. In `.opencode/agents`, set `builder` and `reviewer` to models from different families. `owner` is the person.
-4. Start opencode in that directory.
-5. In the owner agent, file a spec row: `/file spec_row Retry bound` (the command is `templates/opencode/commands/file.md`).
-6. Approve it: `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form.
-7. File a task that cites that row: `/file task Honor the bound`, and say it cites `S-1` when the agent asks. The task stays queued until the cited spec rows are approved.
-8. Let the builder claim and submit, then the reviewer verify. `/needs-you` lists records waiting for a person (`templates/opencode/commands/needs-you.md`).
-9. `openboard list` and `openboard show T-1` read the board without writing the journal.
+4. Start `opencode --standalone` in that directory (the form the spikes use). A plain `opencode` also starts a background service (`docs/OPERATING.md`, `docs/DESIGN.md`).
+5. In the owner agent, `/file spec_row Retry bound` (`templates/opencode/commands/file.md`, `test/readme-flow.test.ts`). The owner may file any kind (`src/store.ts`). `/needs-you` is empty: the row is queued for the planner (`test/readme-flow.test.ts`).
+6. In the planner agent, claim and submit `draft_spec`. `/needs-you` is still empty. In the reviewer agent (a different family), claim and `board_verify` accept. S-1 is `awaiting_approval` and `/needs-you` lists it (`test/readme-flow.test.ts`).
+7. In the owner agent, `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form (`docs/OPERATING.md`). There is no approve command outside the TUI: `openboard` does not decide (`src/cli.ts`).
+8. In the owner agent, `/file task Honor the bound` and cite `S-1`. The builder claims and submits with `{check, exit_code: 0}` evidence. `/needs-you` stays empty. The reviewer (other family) verifies. The task is `done` (`test/readme-flow.test.ts`).
+9. `openboard list` and `openboard show T-1` read the board without writing the journal (`src/cli.ts`). `/file`, `/approve`, `/needs-you` and `/board` run only in the TUI. `opencode run "/file …"` sends that text to the `build` agent. Outside the TUI, `openboard list` and `openboard show <id>` are the read commands.
+
+`/needs-you` is empty until a record is waiting for a person. After the reviewer accepts a spec row, it lists that row. It does not list work that still belongs to the planner, the builder or the reviewer (`test/readme-flow.test.ts`).
+
+| Record state | Who acts |
+| --- | --- |
+| `queued` on `planner.draft_spec` | planner agent (`templates/domains/code/workflows/spec-change.yaml`) |
+| `queued` on `reviewer.critique` or a verification step | reviewer agent (`test/readme-flow.test.ts`) |
+| `awaiting_approval` | owner, `/approve` or the approval form (`docs/OPERATING.md`) |
+| `queued` on the builder step | builder agent (`templates/domains/code/workflows/coding-task.yaml`) |
+| `done` | nobody (`test/readme-flow.test.ts`) |
+
+Slash commands are TUI-only. The Seatbelt or bubblewrap profile is what the permission prompt shows; the command you typed is at the end of that line (`src/plugin.ts`). Same-family review is refused at `board_verify` (`same_family`), not at claim. The lease lasts `lease_minutes` until then (`templates/board/config.yaml`, `src/store.ts`). `openboard doctor` warns when the two families match, when a family is `unknown:<provider>`, or when an agent has no model (`src/cli.ts`).
 
 Command names are the ones in `src/cli.ts` and `templates/opencode/commands`.
 
@@ -88,7 +122,7 @@ The server writes `.board/BOARD.md`, one Markdown file per record in `.board/rec
 
 ## What the sandbox imposes
 
-Agent shells run in bubblewrap on Linux or Seatbelt on macOS. `.board/`, `.opencode/`, `opencode.json` and `opencode.jsonc`, and opencode's config, data and state directories are read-only. `OPENCODE_*` is removed from the environment. On Linux the wrapper also uses a separate PID namespace.
+Agent shells run in bubblewrap on Linux or Seatbelt on macOS. `.board/`, `.opencode/`, `opencode.json` and `opencode.jsonc`, and opencode's config, data and state directories are read-only. `OPENCODE` and every `OPENCODE_*` variable are removed inside the wrapped command (`src/sandbox.ts`, `test/sandbox.test.ts`). On Linux the wrapper also uses a separate PID namespace. The permission dialog shows the Seatbelt or bubblewrap profile; the command is at the end of that text (`src/plugin.ts`).
 
 File tools are refused on those paths by a hook. Plugins and MCP servers run in the server, outside the sandbox. The server password is the owner boundary: RPC has no caller identity and no approve or decide method.
 
