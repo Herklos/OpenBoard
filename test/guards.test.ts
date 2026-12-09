@@ -161,6 +161,7 @@ test("release_content_done: tasks that ship in it and epics that target it must 
 test("schema_valid: required fields and types per kind, checked at the step that requires it", () => {
   const t = tmpBoard()
   writeFileSync(join(t.dir, "b/workflows/pm-schema.yaml"), "name: pm-schema\napplies_to: release\nflow:\n  - step: releaser.draft\n  - step: releaser.check\n    requires: [schema_valid]\n")
+  t.board.close()
   const b = t.reopen()
   const t2 = { ...t, board: b }
   const r = b.file({ kind: "release", title: "r", workflow: "pm-schema" }, "releaser").id
