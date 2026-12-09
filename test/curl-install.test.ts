@@ -60,9 +60,9 @@ function release(version: string, mutate?: (stage: string) => void, opts: { late
 }
 
 function sandbox() {
-  const home = tmp(), prefix = join(tmp(), "prefix")
-  made.push(home, prefix)
-  return { home, prefix }
+  const home = tmp(), root = tmp()
+  made.push(home, root)
+  return { home, prefix: join(root, "prefix") }
 }
 const run = (s: { home: string; prefix: string }, args: string[], env: Record<string, string> = {}) =>
   new Promise<{ code: number; out: string; err: string }>((ok) => {
@@ -376,4 +376,21 @@ test("a prefix that is a symlink to / is refused", async () => {
     assert.notEqual(r.code, 0, cmd)
     assert.match(r.err, /unsafe prefix/, cmd)
   }
+})
+
+test("when the command link cannot be swapped after the new tree is in place, the previous release copy is kept", { skip: process.getuid?.() === 0 && "root ignores permissions" }, async () => {
+  release("0.1.0")
+  const s = sandbox()
+  await run(s, ["install"])
+  const bin = join(s.prefix, "bin")
+  chmodSync(bin, 0o555)
+  try {
+    const r = await run(s, ["install", "--force"])
+    assert.notEqual(r.code, 0)
+  } finally {
+    chmodSync(bin, 0o755)
+  }
+  const names = readdirSync(join(s.prefix, "share/openboard"))
+  assert.ok(names.some((n) => n.startsWith(".prev.")), names.join(","))
+  assert.ok(existsSync(join(s.prefix, "share/openboard/0.1.0/dist/cli.js")))
 })
