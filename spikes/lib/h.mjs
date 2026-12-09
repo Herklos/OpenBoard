@@ -37,7 +37,7 @@ export function envFor(runDir, extra = {}) {
 }
 
 /**
- * The repository's own board, plugin, engine and agents in a temp git project, with the two fake providers.
+ * A temp git project prepared by `openboard init` (the built plugin bundle, agents, skills, .board/ templates), with the two fake providers.
  * fakea is the builder and planner family, fakeb the reviewer family. Real agent models are swapped, nothing else.
  * shellAll: the builder may run any shell command, so attacks reach the sandbox and the hooks instead of an ask.
  * builderRules: more permission rules appended to the builder (the last match wins).
@@ -46,9 +46,7 @@ export function freshProject(runDir, { leaseMinutes, reviewerModel = "fakeb/m1",
   const proj = runDir + "/proj"
   fs.rmSync(proj, { recursive: true, force: true })
   fs.mkdirSync(proj, { recursive: true })
-  for (const d of [".board", ".opencode", "src", "package.json"]) fs.cpSync(`${REPO}/${d}`, `${proj}/${d}`, { recursive: true })
-  fs.rmSync(proj + "/.board/log", { recursive: true, force: true })
-  fs.symlinkSync(REPO + "/node_modules", proj + "/node_modules")
+  execSync(`npm run build --silent && node ${REPO}/bin/openboard init ${proj}`, { cwd: REPO, stdio: "pipe" })
   fs.copyFileSync(SP + "/opencode.fixture.jsonc", proj + "/opencode.jsonc")
   const agent = (n, f) => { const p = `${proj}/.opencode/agents/${n}.md`; fs.writeFileSync(p, f(fs.readFileSync(p, "utf8"))) }
   const model = (m) => (s) => s.replace(/^model: .*$/m, `model: ${m}`)
@@ -59,7 +57,7 @@ export function freshProject(runDir, { leaseMinutes, reviewerModel = "fakeb/m1",
   let c = fs.readFileSync(cfg, "utf8").replace(/\nfamilies:[\s\S]*$/, "\nfamilies:\n  - { contains: fakea, family: alpha }\n  - { contains: fakeb, family: beta }\n")
   if (leaseMinutes) c = c.replace(/^lease_minutes: .*$/m, `lease_minutes: ${leaseMinutes}`)
   fs.writeFileSync(cfg, c)
-  execSync(`cd ${proj} && printf 'node_modules\\n.board/log/*.tmp\\n' > .gitignore && git init -q && git add -A && git -c user.name=spike -c user.email=spike@example.invalid commit -qm fixture`)
+  execSync(`cd ${proj} && git init -q && git add -A && git -c user.name=spike -c user.email=spike@example.invalid commit -qm fixture`)
   return proj
 }
 

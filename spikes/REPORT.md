@@ -132,3 +132,6 @@ Evidence: `evidence/*.json`. Run: 33 result files, all passed (`BYPASSED_EXPECTE
 
 ## Not covered
 Same list as above (real phone, real network, GUI, macOS, real agents, several servers, throughput, completeness of the tier 3 profile), plus: the spike's 2.3.2 runs, S1, the PM guards and links (out of scope), a real model's tool-call behaviour with the new tool schemas, and `spikes/setup.sh` on a clean machine (the box reused the spike's installs).
+
+## After OB2 (packaging)
+The harness now prepares each test project with `openboard init` from the freshly built bundle (`.opencode/plugins/openboard.js`; no `src/`, no `node_modules` in the project). Re-run on opencode 2.5.0 only: `t0_e2e` PASS and `t11_no_bwrap` PASS. `t4_bypass` was adapted to the new plugin path (A10 and A12 now target `openboard.js`, the snapshot no longer lists `src/`) but not re-run; the other tests share `freshProject` and were not re-run either. The operator's `run_all.sh` is the gate for them.

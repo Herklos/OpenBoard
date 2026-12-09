@@ -1,6 +1,6 @@
 # Live-opencode tests
 
-These run the repository's own plugin, engine and agents (`.opencode/`, `src/`, `.board/`) on a real opencode server,
+These run the repository's own plugin and agents on a real opencode server, in a temp project prepared by `openboard init` from the freshly built bundle (`npm run build`, run by the harness),
 driven by a scripted mock LLM that plays two model families (`fakea` for planner and builder, `fakeb` for reviewer).
 No model, key or network service is used. `PLAN.md` and `REPORT.md` are the original spike; the last section of
 `REPORT.md` is the re-run against the plugin in this repository.

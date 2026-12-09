@@ -1,5 +1,5 @@
 // The repository's own board, plugin and agents end to end on a live opencode: spec, critique by the other family,
-// owner approval, build, independent verify. The guards come from src/, only the glue is under test.
+// owner approval, build, independent verify. The project is prepared by `openboard init`; the plugin is the built bundle.
 import { SP, runDirFor, startMock, freshProject, startHost, approvedTask, session, call, records, log, result } from "../lib/h.mjs"
 const version = process.argv[2] || "2.5.0"
 const runDir = runDirFor("t0-" + version)
