@@ -217,7 +217,9 @@ place_restore() {
     mv "$prev" "$dest" || true
   fi
   [[ -z "${incoming:-}" ]] || rm -rf "$incoming"
-  [[ -z "${prev:-}" ]] || rm -rf "$prev"
+  if [[ -n "${dest:-}" && ( -e "$dest" || -L "$dest" ) ]]; then
+    [[ -z "${prev:-}" ]] || rm -rf "$prev"
+  fi
 }
 
 place_release() {
@@ -350,6 +352,9 @@ main() {
     [[ "$part" == */* ]] || break
     part=${part#*/}
   done
+  if [[ -d "$prefix" ]]; then
+    [[ "$(cd "$prefix" && pwd -P)" != / ]] || die "unsafe prefix"
+  fi
   if [[ "$command" == uninstall ]]; then
     uninstall
     return
