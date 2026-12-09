@@ -39,14 +39,16 @@ function recordFile(r: BoardRecord, history: ReturnType<Board["history"]>, lease
   return lines.join("\n") + "\n"
 }
 
-function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>): string {
+function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>, suspended: ReturnType<Board["suspendedRoles"]>): string {
   const lines = ["# Board", "", seq ? `Journal position: seq ${seq}, hash ${hash.slice(0, 12)}` : "empty journal", "", "## Needs you", ""]
   const waiting = records.filter(({ run }) => run.phase === "awaiting_approval" || run.phase === "held")
-  if (!waiting.length) lines.push("Nothing waits for you.")
+  if (!waiting.length && !suspended.length) lines.push("Nothing waits for you.")
   for (const { id, title, run } of waiting) {
     const detail = run.pending?.summary ?? run.reason
     lines.push(`- ${recordLink(id)} ${run.phase}: ${markdown(title)}${detail ? ` — ${markdown(detail)}` : ""}`)
   }
+  for (const { role, failures, ts } of suspended)
+    lines.push(`- runner suspended: role ${markdown(role)} after ${failures} failures (${ts}) — resume with board_runner_resume`)
   lines.push("", "## Leases", "")
   const leased = records.filter(({ id }) => Object.hasOwn(logged, id))
   if (!leased.length) lines.push("No active leases.")
@@ -74,14 +76,14 @@ export function projectionFiles(board: Board): Record<string, string> {
   const { seq, hash, state } = board.snapshotState()
   const records = state.records.sort((a, b) => a.seq - b.seq)
   return {
-    "BOARD.md": boardFile(seq, hash, records, state.logged),
+    "BOARD.md": boardFile(seq, hash, records, state.logged, board.suspendedRoles()),
     ...Object.fromEntries(records.map((r) => [recordPath(r.id), recordFile(r, state.history[r.id]!, state.logged[r.id])])),
   }
 }
 
 function snapshotText({ seq, hash, state }: ReturnType<Board["snapshotState"]>): string {
   // Bump `format` with any change to `apply` or to the state shape in store.ts (see docs/DESIGN.md).
-  return canonical({ format: 1, seq, hash, sum: snapshotSum(state), state }) + "\n"
+  return canonical({ format: 2, seq, hash, sum: snapshotSum(state), state }) + "\n"
 }
 
 export function snapshotOf(board: Board): string {
@@ -116,7 +118,7 @@ export class Projections {
         const id = e.data.id
         const record = typeof id === "string" ? state.records.find((r) => r.id === id) : undefined
         if (record) this.queue.set(recordPath(record.id), recordFile(record, state.history[record.id]!, state.logged[record.id]))
-        this.queue.set("BOARD.md", boardFile(seq, hash, state.records.sort((a, b) => a.seq - b.seq), state.logged))
+        this.queue.set("BOARD.md", boardFile(seq, hash, state.records.sort((a, b) => a.seq - b.seq), state.logged, this.board.suspendedRoles()))
         this.queue.set(SNAPSHOT, snapshotText({ seq, hash, state }))
       } catch (e) { this.failed(e) }
       this.flush()

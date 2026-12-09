@@ -73,6 +73,8 @@ Next:
           if (cmd === "list") {
             for (const r of board.list({ needsYou: flag("--needs-you"), status: value("--status") }))
               out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r).padEnd(18)} ${r.title}`)
+            if (flag("--needs-you")) for (const { role, failures, ts } of board.suspendedRoles())
+              out(`runner:${role}  suspended after ${failures} failures (${ts}) — resume with board_runner_resume`)
             return 0
           }
           const id = rest[0]
@@ -169,6 +171,15 @@ function doctor(root: string, out: (s: string) => void): number {
     if (sandboxUsable()) line("ok", "sandbox", "macOS Seatbelt (sandbox-exec) works")
     else line("FAIL", "sandbox", "sandbox-exec is not usable")
   } else line("FAIL", "sandbox", `${process.platform}: no sandbox is built`)
+
+  try {
+    const runner = loadConfig(join(root, ".board")).runner
+    if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
+    else if (!runner.enabled) line("ok", "runner", "disabled (default)")
+    else if (process.env.OPENBOARD_RUNNER !== "1")
+      line("warn", "runner", "enabled in config but OPENBOARD_RUNNER=1 is not set, so nothing runs")
+    else line("ok", "runner", `enabled (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day, ${runner.max_steps_per_session} steps per session, ${runner.idle_stop_seconds}s idle)`)
+  } catch (e) { line("warn", "runner", `invalid: ${e instanceof Error ? e.message : String(e)}`) }
 
   const oc = onPath("opencode", process.env)
   if (!oc) line("warn", "opencode", "not found on PATH")

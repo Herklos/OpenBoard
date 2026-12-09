@@ -3,10 +3,11 @@
 // It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
 import { join } from "node:path"
 import { Board, BoardError } from "./store.ts"
-import { loadConfig } from "./config.ts"
+import { familyOf, loadConfig } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
 import { Projections } from "./projections.ts"
+import { attachRunner, Runner } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
@@ -45,6 +46,26 @@ export default {
     if (sandbox === "off" && !readOnly) board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
     if (!readOnly) for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
     if (!readOnly) new Projections(boardDir, board).attach()
+    let runner: Runner | undefined
+    if (!readOnly) try {
+      runner = new Runner({
+        board, boardDir, now: () => new Date(), sandbox, env: process.env,
+        client: {
+          create: async (agent, title) => (await ctx.session.create({ agent, title })).id,
+          prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
+          wait: (sessionID) => ctx.session.wait({ sessionID }),
+          interrupt: (sessionID) => ctx.session.interrupt({ sessionID }),
+        },
+        familyOfAgent: async (agentID) => {
+          try {
+            const model = (await ctx.agent.get({ agentID }))?.data?.model
+            if (typeof model?.providerID === "string" && typeof model.id === "string")
+              return familyOf(`${model.providerID}/${model.id}`, config.families)
+          } catch {}
+        },
+      })
+      attachRunner(runner)
+    } catch { runner = undefined }
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`
@@ -105,6 +126,10 @@ export default {
               if (!model) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
             }
             const r = runTool(def, currentBoard(), { session: String(c.sessionID), agent: String(c.agent), model }, input)
+            if (runner) try {
+              const none = r.ok && def.name === "board_claim" && JSON.parse(r.text).none === true
+              runner.toolCalled(String(c.sessionID), def.name, r.ok, none)
+            } catch {}
             if (r.ok && def.name === "board_decide") board.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
             await flush()
             if (!r.ok) throw new Error(r.text)
@@ -142,6 +167,9 @@ export default {
     // ---- enforcement -------------------------------------------------------------------------------------------------
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     await ctx.tool.hook("execute.before", (e: any) => {
+      if (runner) try {
+        if (typeof e.tool === "string" && !e.tool.startsWith("board_")) runner.toolCalled(String(e.sessionID), e.tool, true)
+      } catch {}
       if (writesProtected(root, guarded, e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
     })
     await ctx.shell.hook("create.before", (e: any) => {
@@ -166,7 +194,11 @@ export default {
 
     // ---- startup and timer ------------------------------------------------------------------------------------------
     await flush() // sweeps leases that ran out while the server was down, and re-issues approval forms
-    const timer = readOnly ? undefined : setInterval(() => void flush(), Number(process.env.OPENBOARD_SWEEP_MS) || 30_000)
+    void runner?.trigger()
+    const timer = readOnly ? undefined : setInterval(() => {
+      void flush()
+      void runner?.sweep()
+    }, Number(process.env.OPENBOARD_SWEEP_MS) || 30_000)
     timer?.unref?.()
     return () => {
       clearInterval(timer)

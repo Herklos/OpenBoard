@@ -30,8 +30,39 @@ export type Domain = {
   grants: Record<"tools" | "reads" | "writes", string[]>
   roles?: Record<string, Role>
 }
+export type RunnerConfig = {
+  enabled: boolean
+  max_concurrent: number
+  max_per_role: number
+  max_sessions_per_day: number
+  max_steps_per_session: number
+  idle_stop_seconds: number
+  error?: string
+}
+
+export function parseRunner(raw: unknown): RunnerConfig {
+  const defaults = {
+    enabled: false, max_concurrent: 1, max_per_role: 1,
+    max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120,
+  }
+  if (raw === undefined) return defaults
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...defaults, error: "runner must be an object" }
+  for (const [key, value] of Object.entries(raw)) {
+    if (!Object.hasOwn(defaults, key)) return { ...defaults, error: `runner.${key} must be a recognized key` }
+    if (key === "enabled") {
+      if (typeof value !== "boolean") return { ...defaults, error: "runner.enabled must be a boolean" }
+    } else {
+      const idle = key === "idle_stop_seconds"
+      if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || (!idle && !Number.isInteger(value)))
+        return { ...defaults, error: `runner.${key} must be a positive ${idle ? "number" : "integer"}` }
+    }
+  }
+  return { ...defaults, ...raw }
+}
+
 export type Config = {
   domains: Record<string, Domain>
+  runner: RunnerConfig
   leaseMinutes: number
   roles: Record<string, Role>
   families: { contains: string; family: string }[]
@@ -72,6 +103,13 @@ export function parseDomain(name: string, text: string): Domain {
   return { ...d, name, version, content }
 }
 
+/** Only the runner block, so a trigger does not reparse every domain and workflow. */
+export function loadRunnerConfig(boardDir: string): RunnerConfig {
+  const cfgPath = join(boardDir, "config.yaml")
+  try { return parseRunner((existsSync(cfgPath) ? parse(readFileSync(cfgPath, "utf8")) : undefined)?.runner) }
+  catch (e) { return { ...parseRunner(undefined), error: `runner: config.yaml cannot be read (${e instanceof Error ? e.message : String(e)})` } }
+}
+
 export function loadConfig(boardDir: string): Config {
   const cfgPath = join(boardDir, "config.yaml")
   const raw = existsSync(cfgPath) ? (parse(readFileSync(cfgPath, "utf8")) ?? {}) : {}
@@ -95,7 +133,7 @@ export function loadConfig(boardDir: string): Config {
       workflows[w.name] = { name: w.name, applies_to: w.applies_to, flow: w.flow, trigger: w.trigger }
     }
   }
-  return { leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains }
+  return { leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner: parseRunner(raw.runner) }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */
