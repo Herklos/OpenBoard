@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { createServer, type Server } from "node:http"
 import { execFile, execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, tmp } from "./helpers.ts"
 
@@ -324,7 +324,9 @@ test("a prefix with ., .. or empty components is refused before anything is read
 test("a prefix with spaces installs, updates and uninstalls", async () => {
   release("0.1.0")
   const s = sandbox()
-  s.prefix = join(tmp(), "my prefix", "x y")
+  const root = tmp()
+  made.push(root)
+  s.prefix = join(root, "my prefix", "x y")
   assert.equal((await run(s, ["install"])).code, 0)
   assert.equal(versionOf(s), "0.1.0")
   release("0.2.0")
@@ -334,7 +336,7 @@ test("a prefix with spaces installs, updates and uninstalls", async () => {
   assert.equal(installed(s), false)
 })
 
-test("a forced reinstall of the same version that fails halfway leaves the installed version working", async () => {
+test("a forced reinstall whose download is corrupt leaves the installed version working", async () => {
   const dir = release("0.1.0")
   const s = sandbox()
   await run(s, ["install"])
@@ -344,4 +346,34 @@ test("a forced reinstall of the same version that fails halfway leaves the insta
   assert.equal(versionOf(s), "0.1.0")
   assert.ok(existsSync(join(s.prefix, "share/openboard/0.1.0/dist/cli.js")))
   assert.deepEqual(readdirSync(join(s.prefix, "share/openboard")).sort(), ["0.1.0", "current"])
+})
+
+test("a forced reinstall that cannot write into the install directory leaves the installed version working", { skip: process.getuid?.() === 0 && "root ignores permissions" }, async () => {
+  release("0.1.0")
+  const s = sandbox()
+  await run(s, ["install"])
+  const share = join(s.prefix, "share/openboard")
+  chmodSync(share, 0o555)
+  try {
+    const r = await run(s, ["install", "--force"])
+    assert.notEqual(r.code, 0)
+  } finally {
+    chmodSync(share, 0o755)
+  }
+  assert.equal(versionOf(s), "0.1.0")
+  assert.ok(existsSync(join(share, "0.1.0/dist/cli.js")))
+  assert.deepEqual(readdirSync(share).sort(), ["0.1.0", "current"])
+})
+
+test("a prefix that is a symlink to / is refused", async () => {
+  release("0.1.0")
+  const s = sandbox()
+  const root = tmp()
+  made.push(root)
+  symlinkSync("/", join(root, "rootlink"))
+  for (const cmd of ["install", "update", "uninstall"]) {
+    const r = await run({ ...s, prefix: join(root, "rootlink") }, [cmd, "--dry-run"])
+    assert.notEqual(r.code, 0, cmd)
+    assert.match(r.err, /unsafe prefix/, cmd)
+  }
 })
