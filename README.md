@@ -12,7 +12,7 @@ It is early. `npm test` covers the engine with Node alone. The spikes under `spi
 
 ## Install
 
-Once a release exists, this installs the latest GitHub release. It needs Node >= 22.18 and installs to `~/.local` without sudo:
+The one-liner needs a GitHub release of OpenBoard that ships `SHA256SUMS` and `openboard-<version>.tar.gz` (what `scripts/release.sh` produces), so it works once v0.1.0 is published. It installs the latest release. It needs Node >= 22.18 and installs to `~/.local` without sudo:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Herklos/OpenBoard/main/install.sh | bash

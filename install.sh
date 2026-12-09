@@ -212,9 +212,19 @@ note_path() {
   esac
 }
 
+place_restore() {
+  if [[ -n "${dest:-}" && ! -e "$dest" && ! -L "$dest" && -n "${prev:-}" && -e "$prev" ]]; then
+    mv "$prev" "$dest" || true
+  fi
+  [[ -z "${incoming:-}" ]] || rm -rf "$incoming"
+  [[ -z "${prev:-}" ]] || rm -rf "$prev"
+}
+
 place_release() {
-  local share="$prefix/share/openboard" dest="$prefix/share/openboard/$version"
-  local src="$temp/openboard-$version" incoming prev=""
+  local share="$prefix/share/openboard" src="$temp/openboard-$version"
+  dest="$share/$version"
+  prev=""
+  incoming=""
   clear_quarantine "$src"
   mkdir -p "$share" "$prefix/bin"
   incoming="$share/.incoming.$$"
@@ -223,10 +233,15 @@ place_release() {
     prev="$share/.prev.$$"
     mv "$dest" "$prev"
   fi
-  mv "$incoming" "$dest"
+  if ! mv "$incoming" "$dest"; then
+    [[ -z "$prev" ]] || mv "$prev" "$dest"
+    die "cannot place the release"
+  fi
   swap_link "$share" current "$version"
   swap_link "$prefix/bin" openboard "../share/openboard/current/bin/openboard"
   if [[ -n "$prev" ]]; then rm -rf "$prev"; fi
+  prev=""
+  incoming=""
   case "$current" in
     ""|"$version"|.|..|*/*) ;;
     *) rm -rf "$share/$current" ;;
@@ -242,7 +257,7 @@ install_or_update() {
     current=$(installed_version || true)
   fi
   if [[ -e "$prefix/bin/openboard" || -L "$prefix/bin/openboard" ]]; then
-    ours_bin || true
+    ours_bin
   fi
   fetch_release
   if [[ -n "$current" && "$force" -eq 0 ]]; then
@@ -297,7 +312,7 @@ uninstall() {
 
 main() {
   local command=install command_set=0 requested_version="" prefix=""
-  local force=0 dry_run=0 version=""
+  local force=0 dry_run=0 version="" dest="" prev="" incoming="" part=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       install|update|uninstall)
@@ -325,16 +340,22 @@ main() {
     '~') prefix=$HOME ;;
     '~/'*) prefix="$HOME/${prefix:2}" ;;
     /*) ;;
-    *) prefix="$PWD/$prefix" ;;
+    *) prefix="$PWD/${prefix#./}" ;;
   esac
   prefix=${prefix%/}
-  [[ -n "$prefix" && "$prefix" != *$'\n'* && "$prefix" != / ]] || die "unsafe prefix"
+  [[ "$prefix" == /* && "$prefix" != / && "$prefix" != *$'\n'* ]] || die "unsafe prefix"
+  part=${prefix#/}
+  while [[ -n "$part" ]]; do
+    [[ -n "${part%%/*}" && "${part%%/*}" != . && "${part%%/*}" != .. ]] || die "unsafe prefix"
+    [[ "$part" == */* ]] || break
+    part=${part#*/}
+  done
   if [[ "$command" == uninstall ]]; then
     uninstall
     return
   fi
   temp=$(mktemp -d "${TMPDIR:-/tmp}/openboard-install.XXXXXX")
-  trap 'rm -rf "${temp:-}"' EXIT
+  trap 'place_restore; rm -rf "${temp:-}"' EXIT
   install_or_update
 }
 
