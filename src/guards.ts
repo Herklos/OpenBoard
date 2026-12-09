@@ -1,0 +1,141 @@
+// Workflow guard evaluation.
+import type { BoardRecord } from "./store.ts"
+
+export const GUARD_NAMES = ["spec_rows_approved", "tests_pass", "links_resolve", "no_dependency_cycle", "dates_ordered", "epic_has_acceptance", "release_content_done", "schema_valid"] as const
+export type GuardName = typeof GUARD_NAMES[number]
+export type Refusal = { code: string; message: string; next: string }
+type Lookup = (id: string) => BoardRecord | undefined
+type Context = {
+  record: BoardRecord
+  get: Lookup
+  all: () => Iterable<BoardRecord>
+  check?: string
+  evidence?: unknown
+  now: Date
+}
+
+export const published = (record?: BoardRecord) => record?.status === "approved" || record?.status === "done"
+export const validDate = (value: unknown): value is string => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.length !== 10) return false
+  const date = new Date(value)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+export function checkFieldTypes(fields: Record<string, unknown>, id: string): Refusal | null {
+  for (const [field, valid, expected] of [
+    ["acceptance", (value: unknown) => typeof value === "string", "a string"],
+    ["date", validDate, "a real YYYY-MM-DD date"],
+  ] as const) {
+    if (Object.hasOwn(fields, field) && !valid(fields[field]))
+      return { code: "schema_invalid", message: `${id}: field ${field} must be ${expected}.`, next: `Provide ${expected} for ${field}.` }
+  }
+  return null
+}
+
+export const dependencies = (record?: BoardRecord) => record?.links.filter((l) => l.type === "depends_on").map((l) => l.target) ?? []
+
+export function reaches(starts: string[], goal: string, get: Lookup): boolean {
+  const pending = [...starts]
+  const seen = new Set<string>()
+  while (pending.length) {
+    const id = pending.pop()!
+    if (id === goal) return true
+    if (seen.has(id)) continue
+    seen.add(id)
+    for (const target of dependencies(get(id))) pending.push(target)
+  }
+  return false
+}
+
+export const EVALUATORS: Record<GuardName, { at: "claim" | "submit"; evaluate(ctx: Context): Refusal | null }> = {
+  spec_rows_approved: {
+    at: "claim",
+    evaluate({ record, get }) {
+      const unapproved = record.cites.filter((id) => get(id)?.status !== "approved")
+      if (record.cites.length && !unapproved.length) return null
+      return { code: "spec_rows_not_approved", message: `${record.id} needs approved spec rows${unapproved.length ? `: ${unapproved.join(", ")}` : ""}.`, next: "Cite approved spec rows before claiming." }
+    },
+  },
+  tests_pass: {
+    at: "submit",
+    evaluate({ evidence, check }) {
+      const ev = evidence as { exit_code?: unknown; check?: unknown } | undefined
+      if (!ev || typeof ev !== "object" || ev.exit_code !== 0)
+        return { code: "tests_not_passing", message: "This step requires evidence {check, exit_code: 0}.", next: "Run the check, then submit its real exit code." }
+      if (check && ev.check !== check)
+        return { code: "wrong_check", message: `Evidence must name the role's check: ${check}.`, next: "Run that exact command." }
+      return null
+    },
+  },
+  links_resolve: {
+    at: "submit",
+    evaluate({ record, get }) {
+      const missing = record.links.filter((l) => !get(l.target)).map((l) => l.target)
+      if (!missing.length) return null
+      return { code: "link_target_missing", message: `${record.id} links to missing records: ${missing.join(", ")}.`, next: "Remove links to missing records with board_link." }
+    },
+  },
+  no_dependency_cycle: {
+    at: "submit",
+    evaluate({ record, get }) {
+      const cyclic = dependencies(record).find((target) => reaches([target], record.id, get))
+      if (!cyclic) return null
+      return { code: "dependency_cycle", message: `${record.id} has a dependency cycle through ${cyclic}.`, next: "Remove a dependency in the cycle with board_link." }
+    },
+  },
+  dates_ordered: {
+    at: "submit",
+    evaluate({ record, get, all }) {
+      const date = record.fields.date
+      if (!validDate(date)) return null
+      const early = (dependent: string, dependency: string): Refusal => ({
+        code: "dates_out_of_order", message: `${dependent} is dated before its dependency ${dependency}.`, next: "Adjust the dates so the dependent is on or after the dependency.",
+      })
+      for (const id of dependencies(record)) {
+        const other = get(id)?.fields.date
+        if (validDate(other) && date < other) return early(record.id, id)
+      }
+      for (const other of all()) {
+        const otherDate = other.fields.date
+        if (validDate(otherDate) && otherDate < date && dependencies(other).includes(record.id)) return early(other.id, record.id)
+      }
+      return null
+    },
+  },
+  epic_has_acceptance: {
+    at: "submit",
+    evaluate({ record }) {
+      const acceptance = record.fields.acceptance
+      if (record.kind !== "epic" || (typeof acceptance === "string" && acceptance.trim())) return null
+      return { code: "epic_acceptance_missing", message: `${record.id} needs acceptance criteria.`, next: "Submit a non-blank acceptance field." }
+    },
+  },
+  release_content_done: {
+    at: "submit",
+    evaluate({ record, all }) {
+      if (record.kind !== "release") return null
+      const records = [...all()]
+      const tasks = records.filter((r) => r.kind === "task")
+      const linksTo = (r: BoardRecord, type: string, id: string) => r.links.some((l) => l.type === type && l.target === id)
+      const offending = new Set(tasks.filter((r) => linksTo(r, "ships_in", record.id) && !published(r)).map((r) => r.id))
+      for (const epic of records) {
+        if (epic.kind !== "epic" || !linksTo(epic, "targets", record.id)) continue
+        const parts = tasks.filter((task) => linksTo(task, "part_of", epic.id))
+        const unfinished = parts.filter((task) => !published(task))
+        if (!published(epic) || !parts.length || unfinished.length) offending.add(epic.id)
+        for (const task of unfinished) offending.add(task.id)
+      }
+      if (!offending.size) return null
+      return { code: "release_content_not_done", message: `${record.id} has unfinished content: ${[...offending].join(", ")}.`, next: "Accept the release content and its tasks, or remove their release links." }
+    },
+  },
+  schema_valid: {
+    at: "submit",
+    evaluate({ record }) {
+      const field = record.kind === "epic" ? "acceptance" : ["release", "milestone", "roadmap_phase"].includes(record.kind) ? "date" : undefined
+      if (field && !Object.hasOwn(record.fields, field))
+        return { code: "schema_invalid", message: `${record.id} requires field ${field}.`, next: `Submit the ${field} field.` }
+      return checkFieldTypes(record.fields, record.id)
+    },
+  },
+}

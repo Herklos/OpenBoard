@@ -14,7 +14,8 @@ export type Role = {
 export type FlowEntry =
   | { step: string; requires?: string[]; on_reject?: string; max_loops?: number; on_exhausted?: "human" | "fail" }
   | { gate: string; then?: { status?: string } }
-export type Workflow = { name: string; applies_to: string; flow: FlowEntry[] }
+  | { file: { kind: string; into: string } }
+export type Workflow = { name: string; applies_to: string; flow: FlowEntry[]; trigger?: string }
 export type Config = {
   leaseMinutes: number
   roles: Record<string, Role>
@@ -45,7 +46,7 @@ export function loadConfig(boardDir: string): Config {
   if (existsSync(wfDir)) {
     for (const f of readdirSync(wfDir).filter((n) => n.endsWith(".yaml")).sort()) {
       const w = parse(readFileSync(join(wfDir, f), "utf8"))
-      workflows[w.name] = { name: w.name, applies_to: w.applies_to, flow: w.flow }
+      workflows[w.name] = { name: w.name, applies_to: w.applies_to, flow: w.flow, trigger: w.trigger }
     }
   }
   return { leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows }

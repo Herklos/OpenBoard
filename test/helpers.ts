@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, cpSync } from "node:fs"
 import { execFileSync, spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
@@ -49,3 +50,52 @@ export function tmpProject() {
   }
   return { dir, cli, log: join(dir, ".board/log/events.ndjson") }
 }
+
+// ---- project-management fixtures (OB4) ------------------------------------------------------------------------
+export const RM = { session: "s-rm", model: "openai/gpt-6.2-sol", agent: "roadmapper" }
+export const REL = { session: "s-rel", model: "openai/gpt-6.2-sol", agent: "releaser" }
+export const CH = { session: "s-ch", model: "anthropic/claude-opus-5-5", agent: "challenger" }
+
+/** Error code of a refusal, or "no_error". */
+export const codeOf = (f: () => unknown): string => {
+  try { f() } catch (e) { return (e as { code?: string }).code ?? String(e) }
+  return "no_error"
+}
+
+type TB = ReturnType<typeof tmpBoard>
+/** A task whose cited spec row is approved, so a builder may claim it. */
+export function readyTask(t: TB, title = "task") {
+  const s = t.board.file({ kind: "spec_row", title: `spec for ${title}` }, "planner")
+  t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  t.board.submit("s-plan", s.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.verify("s-crit", s.id, { verdict: "accept" })
+  t.board.decide(s.id, "approve")
+  return t.board.file({ kind: "task", title, cites: [s.id] }, "builder").id
+}
+/** A task that went through coding-task and is done (accepted by another family). */
+export function doneTask(t: TB, title = "task") {
+  const id = readyTask(t, title)
+  t.board.claim("builder", A)
+  t.board.submit(A.session, id, { evidence: PASS })
+  t.board.claim("reviewer", B)
+  t.board.verify(B.session, id, { verdict: "accept" })
+  assert.equal(t.board.get(id).status, "done")
+  return id
+}
+/** An open task that is not done. */
+export const openTask = (t: TB, title = "open task") => readyTask(t, title)
+/** Drives a roadmap-change or release-prepare record through its steps up to the human gate. */
+export function toGate(t: TB, id: string, who: typeof RM | typeof REL = RM, fields?: Record<string, unknown>) {
+  const role = who.agent
+  for (let i = 0; i < 2; i++) {
+    const c = t.board.claim(role, who)
+    assert.ok("record" in c && c.record.id === id, `${role} claims ${id}`)
+    t.board.submit(who.session, id, i === 1 && fields ? { summary: "checked", fields } : { summary: i ? "checked" : "draft" })
+  }
+  const v = t.board.claim("challenger", CH)
+  assert.ok("record" in v && v.verifies)
+  t.board.verify(CH.session, id, { verdict: "accept" })
+  assert.equal(t.board.get(id).run.phase, "awaiting_approval")
+}
+export const approveAll = (t: TB, id: string, who: typeof RM | typeof REL = RM) => { toGate(t, id, who); t.board.decide(id, "approve") }

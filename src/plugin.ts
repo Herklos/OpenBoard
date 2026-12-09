@@ -7,7 +7,7 @@ import { loadConfig } from "./config.ts"
 import { modelOfMessage } from "./agents.ts"
 import { BoardRpc } from "./rpc.ts"
 import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
-import { OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
+import { OWNER_ONLY, OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
 
 const strict = (v: unknown) => JSON.parse(JSON.stringify(v ?? null))
 const refusal = (error: string, message: string, next: string) => new Error(JSON.stringify({ error, message, next }, null, 2))
@@ -93,7 +93,7 @@ export default {
           async execute(input: unknown, c: any) {
             if (readOnly && def.name !== "board_list" && def.name !== "board_get")
               throw refusal("board_locked", `${readOnly.message} This server is read-only: only board_list and board_get are available.`, readOnly.next!)
-            if (def.name === "board_decide" && c.agent !== "owner") throw refusal("owner_only", "board_decide is for the owner agent only.", "Use board_request_approval and wait for the owner.")
+            if (OWNER_ONLY.has(def.name) && c.agent !== "owner") throw refusal("owner_only", `${def.name} is for the owner agent only.`, "Use board_request_approval and wait for the owner.")
             let model = ""
             if (def.name === "board_claim") {
               if (sandbox === "unavailable") throw noSandbox()
