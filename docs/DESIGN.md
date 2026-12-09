@@ -82,3 +82,11 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 ## Not built yet
 
 Links and tags, product-management guards, domain templates, `board_link`, projections (`state/`, `records/*.md`), UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work), cross-process lock, a macOS sandbox.
+
+## Known limits after OB1 (review notes)
+
+- **The engine lives in the project tree.** The plugin imports `../../src`, which exists only in this repository, and `src/` is not read-only in the sandbox: an agent allowed to edit it changes the rules the next restart loads. For a real project the plugin and engine must be installed as a package into a protected directory (read-only like `.opencode/`), with an `openboard init` that copies them and the `.board/` templates. Next lot (OB2).
+- **Owner trust boundary = whoever holds the server password.** A form reply and an RPC call carry no caller identity; `board_decide` trusts the agent name `owner`. Tier 3 keeps the password away from agent shells, but plugins, MCP servers and anyone with the password are outside it. Do not expose the server beyond trusted clients.
+- **Shell allow rules.** The plugin applies the agent's shell rules to the command as written, allows only simple commands (no substitution, redirection or background parts) and leaves anything else to opencode's decision. `git diff *` can still run an external diff driver configured in `.git/config`; that runs inside the sandbox but with the project writable.
+- **Sandbox scope.** Shell tool only. `edit`/`write` rely on rules and the `execute.before` hook; plugins and MCP servers run unsandboxed in the server. Linux bubblewrap only; macOS Seatbelt not built.
+- **Not verified:** real model behaviour (all attacks scripted), real phone, real network, Desktop GUI parts, several servers on one board, setup on a clean machine. `spikes/run_all.sh` needs about 1.4 GB per opencode version.
