@@ -1,0 +1,10 @@
+{
+  "test": "t12_seatbelt-2.5.0",
+  "verdict": "PASS",
+  "why": "0 attacks got through, controls ok",
+  "data": {
+    "bypassed": [],
+    "controlsOk": true
+  },
+  "at": "2026-12-09T10:21:18.525Z"
+}

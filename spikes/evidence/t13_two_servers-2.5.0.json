@@ -1,0 +1,43 @@
+{
+  "test": "t13_two_servers-2.5.0",
+  "verdict": "PASS",
+  "why": "B read S-1 and was refused a write, A kept writing, and C took over after SIGKILL with an intact journal",
+  "data": {
+    "checks": {
+      "firstRow": true,
+      "refused": true,
+      "listed": true,
+      "writerStillActive": true,
+      "takeover": true,
+      "journalIntact": true,
+      "noSandboxDisabled": true
+    },
+    "first": {
+      "status": "completed",
+      "text": "[{\"type\":\"text\",\"text\":\"{\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"first row\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"loops\\\": 0\\n}\"}]"
+    },
+    "refused": {
+      "status": "error",
+      "text": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"board_locked\\\",\\n  \\\"message\\\": \\\"pid 2095772 holds the journal (another opencode server on this project). This server is read-only: only board_list and board_get are available.\\\",\\n  \\\"next\\\": \\\"Stop the other server, or use openboard list/show/verify (read-only).\\\"\\n}\"}"
+    },
+    "listed": {
+      "status": "completed",
+      "text": "[{\"type\":\"text\",\"text\":\"[\\n  {\\n    \\\"id\\\": \\\"S-1\\\",\\n    \\\"kind\\\": \\\"spec_row\\\",\\n    \\\"title\\\": \\\"first row\\\",\\n    \\\"body\\\": \\\"\\\",\\n    \\\"status\\\": \\\"open\\\",\\n    \\\"phase\\\": \\\"queued\\\",\\n    \\\"step\\\": \\\"planner.draft_spec\\\",\\n    \\\"cites\\\": [],\\n    \\\"depends_on\\\": [],\\n    \\\"loops\\\": 0\\n  }\\n]\"}]"
+    },
+    "stillWritable": {
+      "status": "completed",
+      "text": "[{\"type\":\"text\",\"text\":\"{\\n  \\\"id\\\": \\\"S-2\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"writer still active\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"loops\\\": 0\\n}\"}]"
+    },
+    "takeover": {
+      "status": "completed",
+      "text": "[{\"type\":\"text\",\"text\":\"{\\n  \\\"id\\\": \\\"S-3\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"writer after SIGKILL\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"loops\\\": 0\\n}\"}]"
+    },
+    "chain": {
+      "ok": true,
+      "events": 3,
+      "tornBytes": 0
+    },
+    "notes": 0
+  },
+  "at": "2026-12-09T10:17:25.720Z"
+}
