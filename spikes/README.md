@@ -33,3 +33,5 @@ Nothing touches `~/.config/opencode`, `~/.local`, or any running opencode proces
 | `t8_upgrade` | 2.4.6 to 2.5.0 on the same project |
 | `t10_shell_rules` | the agent's shell rules (allow, ask, deny) still hold under the sandbox rewrite |
 | `t11_no_bwrap` | no bwrap: claims and shell refused; the unsafe flag runs and is logged |
+| `t12_seatbelt` | macOS only (SKIP elsewhere): t4's shell attacks A1-A7, A10, A11, the write tool A12 and creating `opencode.json` under Seatbelt; no `OPENCODE_*` variable but the session id |
+| `t13_two_servers` | a second server on the same board is read-only (`board_locked`); after kill -9 of the writer a new server takes the lock over |
