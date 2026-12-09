@@ -62,7 +62,9 @@ export function wrapShell(command: string, shell: string, protectedDirs: string[
   const sandbox = platform === "darwin"
     ? `/usr/bin/sandbox-exec -p ${q(seatbeltProfile(protectedDirs))} ${agent}`
     : `bwrap --dev-bind / / ${protectedDirs.filter((p) => existsSync(p)).map((p) => `--ro-bind ${q(p)} ${q(p)}`).join(" ")} --unshare-pid --die-with-parent -- ${agent}`
-  return `exec /bin/sh -c ${q(`${stripOpencode}exec ${sandbox}`)}`
+  // One single-quoted base64 blob: bash, dash, zsh and fish all pass it through. A second q() around a command that already contains '\'' is not valid fish.
+  const script = Buffer.from(`${stripOpencode}exec ${sandbox}`, "utf8").toString("base64")
+  return `exec /bin/sh -c 'eval "$(printf %s ${script} | base64 -d)"'`
 }
 
 const wild = (p: string) => {
