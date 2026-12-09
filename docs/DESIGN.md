@@ -87,7 +87,7 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 
 ## Not built yet
 
-Domain templates, UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work).
+Runner (session creation for work).
 
 ## Links, tags, project-management kinds and guards (OB4)
 
@@ -109,6 +109,15 @@ A domain is `templates/domains/<name>/` (`domain.yaml`, `workflows/`, `skills/<s
 - Remove reads the journal read-only. The CLI never writes it, so `domain_installed` / `domain_removed` lines are written by the plugin at start from the manifest (`reconcileAudit`), not at the moment of the change.
 - `board_file` takes an optional `domain`; without it nothing changes. No guard changed.
 - Not done: the `{{check}}` activation value (the role `check` stays in `.board/config.yaml`, and the `code` domain repeats the three roles `config.yaml` also defines); `release-run` cannot be filed (`board_file` has no workflow argument and `release-prepare` comes first for kind `release`); a file two domains ship identically is never upgraded once both are installed (each manifest keeps the old hash); `domain remove` parses every installed descriptor, so one hand-broken descriptor blocks all removals; `roadmap-change` has a comma list in `applies_to` that the engine does not match yet, and its guards (`links_resolve`, `schema_valid`, ...) are unknown to the engine, which ignores them; `r` kinds `release` and `risk` would both get `R-n` ids.
+
+## Clients and push (OB7)
+
+- **TUI (supported)** in `clients/tui/`: a client-only plugin (no JSX, one plain object) that reads the host board through the read-only RPC (`list`, `get`, the `changed` event, after warming the location) and decides nothing. `/board` and `/needs-you` open a dialog with "Needs you" first, then one group per status; a record shows its detail. Approval is the server's form: when the record's approval form exists the dialog offers Approve and Reject (a form reply); otherwise it shows how to approve from the `owner` agent (`/approve <id> approve`). A `changed` event to `awaiting_approval` or `held` raises a toast.
+- **Install:** `openboard init --clients --client-config <dir>` does only this: it copies the bundle to `<dir>/openboard/tui.js` and prints the line to add (`"plugins": ["<dir>/openboard"]`; opencode loads a plugin directory, not a bare file). The flag is required, there is no default, and no other file there is read or changed (not `cli.json`).
+- **GUI** in `clients/gui/`: the same content written against `@opencode/plugin/gui` (a `/needs-you` command and a title bar count). **UNVERIFIED (no desktop):** it compiles and passes `npm run typecheck`, and was never run in OpenCode Desktop. No promise that it works.
+- **Push** (`src/push.ts`): each record that starts to wait for a person (the `needsYou` list: approval requested, held; the runner's suspension joins it with OB6) is sent once through `ctx.experimental.push.send` as `<id> <title> (approval requested | held)`, never the body, summary, reason or evidence. At most one per record, phase and step; records already waiting at server start are not announced again; a failed send is retried at the next change. Silent with no API or no device. `push: {enabled: false}` in `config.yaml` turns it off (default true; a non-boolean is refused). The notification opens the OpenBoard approvals session.
+- **Verified** by `t18_clients_push` (2.5.0 and 2.4.6, loopback): a device registered on the host with a local HTTPS sink got the plugin's push, decrypted with the phone-side key, and the TUI plugin saw the record and its change. **Not verified:** delivery to a real phone, any phone app's rendering of the form, a real second machine over a real network (t7 was not rerun), the TUI dialogs driven by a person (the spike loads the plugin and checks its RPC reads; the dialogs are only type-checked).
+- **Not done:** the push is not cleared when the record is decided; the TUI offers no reject note; the GUI has no panel.
 
 ## Known limits after OB1 (review notes)
 

@@ -10,7 +10,7 @@ rm -f evidence/*.json
 CRASHED=0
 run() { "$@" || { echo "CRASHED (exit $?): $*" >&2; CRASHED=$((CRASHED + 1)); }; }
 for v in $VERSIONS; do
-  for t in t0_e2e t1_claim_race t23_guards t4_bypass t4b_global_plugin t4c_proc_password t5_crash t6_phone_form t10_shell_rules t11_no_bwrap t12_seatbelt t13_two_servers t14_pm_tools t15_domains t16_projections; do run node tests/$t.mjs $v; done
+  for t in t0_e2e t1_claim_race t23_guards t4_bypass t4b_global_plugin t4c_proc_password t5_crash t6_phone_form t10_shell_rules t11_no_bwrap t12_seatbelt t13_two_servers t14_pm_tools t15_domains t16_projections t18_clients_push; do run node tests/$t.mjs $v; done
   run node tests/t6_phone_form.mjs $v graceful
   run node tests/t4b_global_plugin.mjs $v unsafe
   run node tests/t4c_proc_password.mjs $v unsafe
