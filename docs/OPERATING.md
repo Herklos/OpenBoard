@@ -20,9 +20,7 @@ Three ways, all of which end as a `decided` line:
 
 ## Restart and recovery
 
-After a restart, start opencode again in the same directory.
-
-Start opencode again in the same directory. The plugin replays the journal, drops a torn last line, re-issues approval forms, and sweeps expired leases. A lease that was only renewed in memory is gone, because renewals are not journaled. The record can be claimed again.
+After a restart, start opencode again in the same directory. The plugin replays the journal, drops a torn last line, re-issues approval forms, and sweeps expired leases. A lease that was only renewed in memory is gone, because renewals are not journaled. The record can be claimed again.
 
 If another live server holds the lock, this one opens read-only. Writes return `board_locked`. Reads (`board_list`, `board_get`) still work (`test/lock.test.ts`).
 

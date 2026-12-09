@@ -149,7 +149,10 @@
       "tool": "board_claim",
       "input": {},
       "expect": {
-        "ok": true
+        "ok": true,
+        "result": {
+          "none": true
+        }
       }
     },
     {

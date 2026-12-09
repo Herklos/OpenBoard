@@ -25,7 +25,7 @@ These are outside the product. None of them was verified, because they were not 
 | Item | Lot | Merge SHA | Verdict |
 | --- | --- | --- | --- |
 | Option C (several machines on one board, workers calling a host) | non-goal | — | not verified. `docs/DESIGN.md` (Multi-machine) says HBoard is the better base if this is needed. |
-| S1 (paid models, measuring how often an agent breaks a rule) | non-goal | — | not verified. `spikes/PLAN.md` records it as blocked by free-model limits. |
+| S1 (paid models, measuring how often an agent breaks a rule) | non-goal | — | not verified. `spikes/REPORT.md` records S1 as BLOCKED: free no-key models hit a free usage limit, and no verifier run completed, so the rule-break rate was not measured. |
 | real phone (apps, push delivery, form rendering on a device) | non-goal | — | not verified. `spikes/tests/t6_phone_form.mjs` and `spikes/tests/t18_clients_push.mjs` use a local stand-in. |
 | desktop GUI (OpenCode Desktop) | non-goal | — | not verified. `clients/gui/` typechecks and was not run on a desktop (`docs/DESIGN.md`). |
 | a real model (unscripted agent behaviour) | non-goal | — | not verified. Spikes use the mock in `spikes/lib/mockllm.mjs`. |

@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.ts"
 import { Board, stepLabel, type Actor, type BoardRecord } from "../src/store.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, runTool, type ToolDef } from "../src/tools.ts"
 
-type Expect = { ok: true } | { error: string }
+type Expect = { ok: true; result?: Record<string, unknown> } | { error: string }
 type Call = { as: { agent: string; session: string; model: string }; tool: string; input?: unknown; expect: Expect }
 type Advance = { advance_minutes: number }
 export type Step = Advance | Call
@@ -34,6 +34,16 @@ function openBoard(now: () => Date): { dir: string; board: Board } {
 
 function isAdvance(step: Step): step is Advance {
   return Object.hasOwn(step, "advance_minutes")
+}
+
+/** `expected` matches `actual` when every key is present and matches the same way. Arrays and scalars compare equal. */
+function subset(expected: unknown, actual: unknown): boolean {
+  if (expected && typeof expected === "object" && !Array.isArray(expected)) {
+    if (!actual || typeof actual !== "object" || Array.isArray(actual)) return false
+    const got = actual as Record<string, unknown>
+    return Object.entries(expected as Record<string, unknown>).every(([key, value]) => Object.hasOwn(got, key) && subset(value, got[key]))
+  }
+  return JSON.stringify(expected) === JSON.stringify(actual)
 }
 
 function observed(record: BoardRecord) {
@@ -64,6 +74,7 @@ export function runScenario(scenario: Scenario): ScenarioResult {
       const who: Actor = { session: step.as.session, model: step.as.model, agent: step.as.agent }
       let ok = false
       let error: string | undefined
+      let text = ""
       // Same gate as src/plugin.ts: an owner-only tool never reaches the engine for another agent.
       if (OWNER_ONLY.has(step.tool) && step.as.agent !== "owner") {
         error = "owner_only"
@@ -71,6 +82,7 @@ export function runScenario(scenario: Scenario): ScenarioResult {
         try {
           const result = runTool(def, board, who, step.input)
           ok = result.ok
+          text = result.text
           if (!result.ok) error = (JSON.parse(result.text) as { error?: string }).error
         } catch (e) {
           return fail(`${where}: ${e instanceof Error ? e.message : String(e)}`)
@@ -78,6 +90,12 @@ export function runScenario(scenario: Scenario): ScenarioResult {
       }
       if ("ok" in step.expect) {
         if (!ok) return fail(`${where}: ${step.tool} refused with ${error ?? "an error"}`)
+        if (step.expect.result) {
+          let parsed: unknown
+          try { parsed = JSON.parse(text) } catch { return fail(`${where}: ${step.tool} result is not JSON`) }
+          if (!subset(step.expect.result, parsed))
+            return fail(`${where}: ${step.tool} result ${text} does not include ${JSON.stringify(step.expect.result)}`)
+        }
       } else if (error !== step.expect.error) {
         return fail(`${where}: ${step.tool} expected error ${step.expect.error}, got ${ok ? "ok" : error ?? "an error"}`)
       }

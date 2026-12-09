@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync, rmSync, writeFileSync, appendFileSync } from "node:fs"
+import { readFileSync, rmSync, writeFileSync, appendFileSync, symlinkSync } from "node:fs"
 import { join } from "node:path"
 import { tmpProject } from "./helpers.ts"
 
@@ -33,6 +33,43 @@ test("doctor: a missing domain file is a blocking failure, a modified one a warn
   const fail = p.cli(["doctor"])
   assert.equal(fail.code, 1, fail.out)
   assert.match(lines(fail.out).join("\n"), new RegExp(`FAIL\\s+domains: ${gone.replaceAll(".", "\\.")} is missing`))
+})
+
+test("doctor: a path shared by two domains is one file, and one missing line", () => {
+  const p = project()
+  assert.equal(p.cli(["domain", "install", "security"]).code, 0)
+  const manifest = JSON.parse(readFileSync(join(p.dir, ".board/domains/installed.json"), "utf8"))
+  const paths = new Set<string>()
+  let listed = 0
+  for (const domain of Object.values(manifest.domains) as { files: Record<string, string> }[]) {
+    for (const file of Object.keys(domain.files)) { paths.add(file); listed++ }
+  }
+  const shared = ".board/workflows/coding-task.yaml"
+  assert.ok(listed > paths.size, "code and security both list a file")
+  assert.ok(Object.hasOwn(manifest.domains.code.files, shared) && Object.hasOwn(manifest.domains.security.files, shared))
+  const ok = lines(p.cli(["doctor"]).out)
+  assert.equal(ok.length, 1, ok.join("\n"))
+  assert.match(ok[0]!, new RegExp(`^ok\\s+domains: ${paths.size} files match installed\\.json`))
+  rmSync(join(p.dir, shared))
+  const fail = p.cli(["doctor"])
+  assert.equal(fail.code, 1, fail.out)
+  const missing = lines(fail.out).filter((l) => l.includes(shared))
+  assert.equal(missing.length, 1, lines(fail.out).join("\n"))
+  assert.match(missing[0]!, /FAIL\s+domains: .* is missing/)
+})
+
+test("doctor: a domain file that is a symlink to the same content is ok", () => {
+  const p = project()
+  const manifest = JSON.parse(readFileSync(join(p.dir, ".board/domains/installed.json"), "utf8"))
+  const file = Object.keys(manifest.domains.code.files).find((f: string) => f.endsWith(".yaml"))!
+  const full = join(p.dir, file)
+  const aside = join(p.dir, "same-content.yaml")
+  writeFileSync(aside, readFileSync(full))
+  rmSync(full)
+  symlinkSync(aside, full)
+  const l = lines(p.cli(["doctor"]).out)
+  assert.equal(l.length, 1, l.join("\n"))
+  assert.match(l[0]!, /^ok\s+domains: \d+ files match installed\.json/)
 })
 
 test("doctor: no installed.json is not a failure and prints no domains line", () => {

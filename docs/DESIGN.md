@@ -99,9 +99,11 @@ Pass or fail, with a real opencode and two model families:
 
 If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or tier 3 holds), OpenBoard covers one-host, many-client use.
 
-## Not built yet
+## Intentionally unsupported and not verified
 
-Workflow `file:` entries (`roadmap-planning` stays `workflow_unsupported`; the runner does not execute them). Lot verdicts are in `docs/PLAN-STATUS.md`.
+A workflow `file:` entry is refused with `workflow_unsupported` by choice. `roadmap-planning` (`templates/domains/growth/workflows/roadmap-planning.yaml`) is that case. The runner does not execute those entries (`test/pm.test.ts`).
+
+A UI beyond the read-only TUI view is not verified. Push delivery to a real phone is not verified. Lot verdicts are in `docs/PLAN-STATUS.md`.
 
 ## Links, tags, project-management kinds and guards (OB4)
 
@@ -110,7 +112,7 @@ Workflow `file:` entries (`roadmap-planning` stays `workflow_unsupported`; the r
 - **Symmetric `related_to`** is stored once. The reverse of an existing one is accepted while the record is unpublished (a proposal) and refused with `duplicate_link` when the record is published (a direct write), and again at the transition that would publish it (approved or done) if the other end is already published and links back. The invariant is enforced where a link becomes published, not where it is filed.
 - **Journal:** `linked`, `unlinked` and `tagged` events carry the resulting arrays, so replay never re-checks a rule and any rule change leaves old journals readable. A `filed` event carries `links` and `fields`; old `dependsOn` events still replay.
 - **Tags:** `board_tag` is an owner-only tool. The store refuses any other agent (`owner_only`); labels are trimmed, lowercased, `[a-z0-9._-]`, 1 to 32 characters, at most 12 per record (`invalid_tag`, `too_many_tags`). A role that puts `tags` in `fields` gets `tags_owner_only`. `board_list` filters on `tag`.
-- **Guards** live in `src/guards.ts`: a table of name to evaluator, tested so that a name without an evaluator fails the suite. A guard in a step's `requires` runs at the `submit` of that step (`spec_rows_approved` is a claim-time filter). `links_resolve`, `no_dependency_cycle`, `dates_ordered`, `epic_has_acceptance`, `release_content_done`, `schema_valid` refuse with a code and a `next`. `release_content_done` refuses a release with no content (no task `ships_in` it, no epic `targets` it) with `release_content_empty`, and unfinished content with `release_content_not_done`. `board_submit` may carry `fields`, merged and checked before the guards run. Unknown guard names are ignored at run time (product guards come with the domain templates).
+- **Guards** live in `src/guards.ts`: a table of name to evaluator, tested so that a name without an evaluator fails the suite. A guard in a step's `requires` runs at the `submit` of that step (`spec_rows_approved` is a claim-time filter). `links_resolve`, `no_dependency_cycle`, `dates_ordered`, `epic_has_acceptance`, `release_content_done`, `schema_valid` refuse with a code and a `next`. `release_content_done` refuses a release with no content (no task `ships_in` it, no epic `targets` it) with `release_content_empty`, and unfinished content with `release_content_not_done`. `board_submit` may carry `fields`, merged and checked before the guards run. A guard name that is not in that table is ignored at run time (`src/store.ts`).
 - **Workflows:** the six project-management workflows and the `roadmapper`, `releaser`, `challenger` roles are templates. A kind with several workflows (`roadmap_phase`, `release`) needs `workflow` named at filing (`workflow_required`). A workflow with a `file:` entry (`roadmap-planning`) is refused with `workflow_unsupported` because the runner does not execute workflow file entries; `trigger:` is read and inert.
 - **Not covered:** no date check at link time (only the guard), a crash between the children's `filed` events and the parent's leaves orphan records.
 
@@ -122,7 +124,7 @@ A domain is `templates/domains/<name>/` (`domain.yaml`, `workflows/`, `skills/<s
 - Files are tracked in `.board/domains/installed.json`, not `.board/install.json`. A file two domains ship identically (`coding-task.yaml`) is listed by both and deleted only with the last one.
 - Remove reads the journal read-only. The CLI never writes it, so `domain_installed` / `domain_removed` lines are written by the plugin at start from the manifest (`reconcileAudit`), not at the moment of the change.
 - `board_file` takes an optional `domain`; without it nothing changes. No guard changed.
-- Not done: the `{{check}}` activation value (the role `check` stays in `.board/config.yaml`, and the `code` domain repeats the three roles `config.yaml` also defines); `release-run` cannot be filed (`board_file` has no workflow argument and `release-prepare` comes first for kind `release`); a file two domains ship identically is never upgraded once both are installed (each manifest keeps the old hash); `domain remove` parses every installed descriptor, so one hand-broken descriptor blocks all removals; `roadmap-change` has a comma list in `applies_to` that the engine does not match yet, and its guards (`links_resolve`, `schema_valid`, ...) are unknown to the engine, which ignores them; `r` kinds `release` and `risk` would both get `R-n` ids.
+- Not done: the `{{check}}` activation value (the role `check` stays in `.board/config.yaml`, and the `code` domain repeats the three roles `config.yaml` also defines); a file two domains ship identically is never upgraded once both are installed (each manifest keeps the old hash); `domain remove` parses every installed descriptor, so one hand-broken descriptor blocks all removals. `board_file` takes `workflow`, so `release-run` can be named (`templates/domains/ops/workflows/release-run.yaml`). A comma list in `applies_to` is matched (`src/store.ts`). `roadmap-change` guards such as `links_resolve` and `schema_valid` are evaluators in `src/guards.ts`. Ids are `R-n` for `release` and `K-n` for `risk` (`src/store.ts`).
 
 ## Clients and push (OB7)
 

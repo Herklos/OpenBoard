@@ -8,7 +8,7 @@ import { ROOT } from "./helpers.ts"
 import { sandboxUsable } from "../src/sandbox.ts"
 
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8")
-const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.md", "docs/PLAN-STATUS.md", "README.md", "CHANGELOG.md", "conformance/README.md"]
+const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.md", "docs/PLAN-STATUS.md", "docs/DESIGN.md", "docs/REUSE.md", "README.md", "CHANGELOG.md", "conformance/README.md"]
 
 test("version 0.1.0 and a dated changelog with Known limitations", () => {
   assert.equal(JSON.parse(read("package.json")).version, "0.1.0")

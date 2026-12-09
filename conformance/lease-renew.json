@@ -1,6 +1,6 @@
 {
   "name": "holder call renews the lease",
-  "description": "A second claim by the holder is already_leased and renews the 40 minute lease before it refuses. A later claim by someone else still finds the task leased. board_get does not renew. See test/board.test.ts and src/store.ts.",
+  "description": "A second claim by the holder is already_leased and renews the 40 minute lease from templates/board/config.yaml. Thirty minutes after the first claim, that second claim refuses. Twenty minutes later (50 minutes after the first claim, 20 after the renewal) another session's claim returns none, so the task is still leased. board_get by the holder then returns phase leased and does not renew: 25 minutes after that read the other session claims T-1. A renewal from the read would still have been inside 40 minutes. See test/board.test.ts and src/store.ts.",
   "tags": [
     "lease_expiry"
   ],
@@ -146,8 +146,32 @@
       "tool": "board_claim",
       "input": {},
       "expect": {
-        "ok": true
+        "ok": true,
+        "result": {
+          "none": true
+        }
       }
+    },
+    {
+      "as": {
+        "agent": "builder",
+        "session": "s-builder",
+        "model": "openai/gpt-6.2-sol"
+      },
+      "tool": "board_get",
+      "input": {
+        "id": "T-1"
+      },
+      "expect": {
+        "ok": true,
+        "result": {
+          "id": "T-1",
+          "phase": "leased"
+        }
+      }
+    },
+    {
+      "advance_minutes": 25
     },
     {
       "as": {
@@ -155,16 +179,14 @@
         "session": "s2",
         "model": "openai/gpt-6.2-sol"
       },
-      "tool": "board_submit",
-      "input": {
-        "id": "T-1",
-        "evidence": {
-          "check": "npm test",
-          "exit_code": 0
-        }
-      },
+      "tool": "board_claim",
+      "input": {},
       "expect": {
-        "error": "not_lease_holder"
+        "ok": true,
+        "result": {
+          "id": "T-1",
+          "phase": "leased"
+        }
       }
     }
   ],

@@ -212,11 +212,19 @@ function doctor(root: string, out: (s: string) => void): number {
   const domains = checkDomainFiles(root)
   if (domains.status === "invalid") line("warn", "domains", "installed.json is unreadable or invalid")
   else if (domains.status === "checked") {
+    // One path listed by two domains is one file. A worse state wins.
+    const rank = { ok: 0, modified: 1, missing: 2 } as const
+    const unique = new Map<string, (typeof domains.files)[number]>()
     for (const f of domains.files) {
+      const prev = unique.get(f.path)
+      if (!prev || rank[f.state] > rank[prev.state]) unique.set(f.path, f)
+    }
+    const files = [...unique.values()]
+    for (const f of files) {
       if (f.state === "missing") line("FAIL", "domains", `${f.path} is missing`)
       else if (f.state === "modified") line("warn", "domains", `${f.path} is modified (yours; kept on upgrade)`)
     }
-    if (domains.files.every((f) => f.state === "ok")) line("ok", "domains", `${domains.files.length} files match installed.json`)
+    if (files.every((f) => f.state === "ok")) line("ok", "domains", `${files.length} files match installed.json`)
   }
 
   const logDir = join(root, ".board", "log")
