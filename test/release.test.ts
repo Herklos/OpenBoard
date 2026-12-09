@@ -74,8 +74,8 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   const before = refs()
   const r = spawnSync("bash", [join(ROOT, "scripts/release.sh")], { cwd: ROOT, encoding: "utf8", env: { ...process.env, OB_RELEASE_OUT: out } })
   assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.deepEqual(readdirSync(out).sort(), ["openboard-0.1.0.tar.gz", "openboard-0.1.0.tar.gz.sha256"])
-  assert.match(readFileSync(join(out, "openboard-0.1.0.tar.gz.sha256"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.1\.0\.tar\.gz$/m)
+  assert.deepEqual(readdirSync(out).sort(), ["SHA256SUMS", "openboard-0.1.0.tar.gz"])
+  assert.match(readFileSync(join(out, "SHA256SUMS"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.1\.0\.tar\.gz$/m)
   assert.match(r.stdout, /sha256: [0-9a-f]{64}/)
   assert.match(r.stdout, /doctor ok/)
   const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.1.0.tar.gz")], { encoding: "utf8" })
@@ -83,4 +83,11 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   assert.doesNotMatch(names, /node_modules|\.board\/log|spikes\//)
   assert.equal(refs(), before)
   rmSync(out, { recursive: true, force: true })
+})
+
+test("README documents the curl install, update and uninstall, and CHANGELOG lists the installer", () => {
+  const t = read("README.md")
+  for (const w of ["curl -fsSL https://raw.githubusercontent.com/Herklos/OpenBoard/main/install.sh | bash", "bash -s -- update", "bash -s -- uninstall", "--prefix", "--version", "--dry-run", "--force", "latest release", "PATH", ".board/"])
+    assert.ok(t.includes(w), `README lacks ${w}`)
+  assert.match(read("CHANGELOG.md"), /install\.sh/)
 })
