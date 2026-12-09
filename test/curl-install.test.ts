@@ -312,7 +312,7 @@ test("install again after uninstall works", async () => {
 test("a prefix with ., .. or empty components is refused before anything is read or removed", async () => {
   release("0.1.0")
   const s = sandbox()
-  for (const bad of ["/.", "//", "/usr/..", "/usr/local/../..", join(s.prefix, "a/../b"), `${s.prefix}//x`])
+  for (const bad of ["/.", "//", "/usr/..", "/usr/local/../..", `${s.prefix}/a/../b`, `${s.prefix}//x`])
     for (const cmd of ["install", "update", "uninstall"]) {
       const r = await run({ ...s, prefix: bad }, [cmd, "--dry-run"])
       assert.notEqual(r.code, 0, `${cmd} ${bad}`)
