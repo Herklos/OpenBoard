@@ -175,6 +175,43 @@ test("list rejects an unknown status and an unknown flag; show names the step, t
   assert.doesNotMatch(missing.out, /board_list/)
 })
 
+test("openboard status names a family that cannot be read and a family that matches the work, and does not write", () => {
+  const unread = project()
+  const b = Board.open(unread.log, loadConfig(join(unread.dir, ".board")))
+  b.decide(unread.spec, "approve")
+  const task = b.file({ kind: "task", title: "Bound retries", cites: [unread.spec] }, "builder")
+  b.claim("builder", A)
+  b.submit(A.session, task.id, { evidence: PASS })
+  b.close()
+  writeFileSync(join(unread.dir, ".opencode/agents/reviewer.md"), "---\ndescription: reviewer\nmode: primary\n---\n")
+  const log = readFileSync(unread.log)
+  const missing = unread.cli(["status"])
+  assert.equal(missing.code, 0, missing.out)
+  assert.match(missing.out, /blocked: the family of reviewer cannot be read/)
+  assert.deepEqual(readFileSync(unread.log), log)
+
+  const same = project()
+  const board = Board.open(same.log, loadConfig(join(same.dir, ".board")))
+  board.decide(same.spec, "approve")
+  const work = board.file({ kind: "task", title: "Bound retries", cites: [same.spec] }, "builder")
+  board.claim("builder", A)
+  board.submit(A.session, work.id, { evidence: PASS })
+  board.close()
+  writeFileSync(join(same.dir, ".opencode/agents/reviewer.md"), "---\ndescription: reviewer\nmode: primary\nmodel: openai/gpt-6.2-sol\n---\n")
+  const blocked = same.cli(["status"])
+  assert.equal(blocked.code, 0, blocked.out)
+  assert.match(blocked.out, /blocked: same family as the work \(openai\)/)
+})
+
+test("openboard tail --once prints a journal line and does not write", () => {
+  const p = project()
+  const before = readFileSync(p.log)
+  const tail = p.cli(["tail", "--once"])
+  assert.equal(tail.code, 0, tail.out)
+  assert.match(tail.out, /planner filed S-1/)
+  assert.deepEqual(readFileSync(p.log), before)
+})
+
 test("verify outside a project refuses like list", () => {
   const p = tmpProject()
   const v = p.cli(["verify"])

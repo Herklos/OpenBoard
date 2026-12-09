@@ -14,7 +14,7 @@ import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./ins
 import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { Board, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
-import { familyOfAgent } from "./plugin.ts"
+import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
 
 declare const OPENBOARD_VERSION: string
@@ -72,7 +72,7 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
           out(path)
           out(`Client config dir is the folder that contains cli.json. Default: ${opencodeDirs(process.env)[0]} (override with an absolute XDG_CONFIG_HOME/opencode). This run used ${configDir}.`)
           out(`Add to ${join(configDir, "cli.json")}: ${line}`)
-          out("OpenBoard does not edit that file. After you add the line, start opencode and run /board in the TUI; board_list answering means the client loaded the plugin.")
+          out("OpenBoard does not edit that file. After you add the line, start opencode. board_list answering means the client loaded the plugin.")
           return 0
         }
         const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
@@ -103,6 +103,15 @@ Next:
           facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
           const journalCommand = facts.server.command
           facts.requireConfiguredModel = cfg.require_configured_model
+          facts.families = await independentFamilies(board.config.roles, board.config.families, async (agent) => {
+            const file = join(root, ".opencode/agents", `${agent}.md`)
+            if (!existsSync(file)) return undefined
+            const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, "utf8"))
+            const model = front ? parse(front[1]).model : undefined
+            if (typeof model !== "string" || !model.includes("/")) return undefined
+            const [providerID, ...rest] = model.split("/")
+            return { providerID, id: rest.join("/") }
+          })
           facts.server = holder
             ? { mode: "reader", holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand } }
             : { mode: "none" }

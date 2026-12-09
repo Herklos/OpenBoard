@@ -109,6 +109,8 @@ Command names are the ones in `src/cli.ts` and `templates/opencode/commands`.
 
 `runner.enabled: true` in `.board/config.yaml` is enough. The desktop app does not set `OPENBOARD_RUNNER`. That variable set to `1` is ignored. Set `OPENBOARD_RUNNER=0` to stop the runner. A file `.board/runner.stop` stops it too. The default template leaves `enabled: false`.
 
+Defaults: one session at a time, one per role, 20 starts per UTC day, 30 tool calls per session, 120 seconds idle. A session that claims nothing is not a failure. A session that claimed and then stopped without submitting, verifying or asking for approval is one. `roadmap-planning` stays `workflow_unsupported` because `file:` workflow entries are outside the runner.
+
 What runs by itself: claiming the next record, retrying after a failure (30 seconds, then 2 minutes, then a suspension), and lifting a suspension when its time is up or when `.board/config.yaml` or the role's model changes. A failed start counts toward `max_sessions_per_day`, so the daily cap also stops automatic retries.
 
 What does not run by itself: `human.approve` and `/approve`. There is no auto-approval. A read-only server does not take the lock from a dead writer; start opencode again.
@@ -143,14 +145,6 @@ Agent shells run in bubblewrap on Linux or Seatbelt on macOS. `.board/`, `.openc
 File tools are refused on those paths by a hook. Plugins and MCP servers run in the server, outside the sandbox. The server password is the owner boundary: RPC has no caller identity and no approve or decide method.
 
 Without a usable sandbox, claims and agent shells are refused. `OPENBOARD_UNSAFE_NO_SANDBOX=1` opts out and is logged. The runner will not start in that mode. See the tiers in `docs/DESIGN.md` and the threats in `docs/THREAT_MODEL.md`.
-
-## Runner
-
-The runner is off by default. Set `runner.enabled: true` in `.board/config.yaml` and start the server with `OPENBOARD_RUNNER=1`.
-
-Defaults: one session at a time, one per role, 20 starts per UTC day, 30 tool calls per session, 120 seconds idle. A session that claims nothing is not a failure. A session that claimed and then stopped without submitting, verifying or asking for approval is one. After three failures a role waits until the owner calls `board_runner_resume`.
-
-Create `.board/runner.stop` to stop active sessions and block new ones. Remove it to allow starts again. `roadmap-planning` stays `workflow_unsupported` because `file:` workflow entries are outside the runner.
 
 ## What it enforces
 

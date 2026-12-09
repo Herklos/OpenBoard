@@ -637,7 +637,7 @@ test("runner model check: same model does nothing, a different model is model_mi
   assert.match(text, /model_mismatch/)
   assert.match(text, /xai\/grok-4\.5/)
   assert.match(text, /opencode\/flint-v1\.1-free/)
-  assert.equal(id, id)
+  assert.equal(same.t.board.get(id).run.phase, "queued")
 })
 
 test("an unreadable runner model is unknown and does not stop; an interactive session is not checked", async () => {

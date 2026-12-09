@@ -16,6 +16,19 @@ import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected,
 import { processCommand, readLock } from "./lock.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, runTool, view } from "./tools.ts"
 
+export async function independentFamilies(
+  roles: Config["roles"],
+  families: Config["families"],
+  get: (agentID: string) => Promise<{ providerID?: unknown; id?: unknown } | undefined>,
+): Promise<Record<string, string | undefined>> {
+  const out: Record<string, string | undefined> = {}
+  for (const [role, spec] of Object.entries(roles)) {
+    if (!spec.independent_of) continue
+    out[role] = await familyOfAgent(role, families, get)
+  }
+  return out
+}
+
 /** Family of an agent model `{providerID, id}`, or undefined when the model cannot be read. */
 export async function familyOfAgent(
   agentID: string,
@@ -75,6 +88,13 @@ export default {
     if (sandbox === "off" && !readOnly) board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
     if (!readOnly) for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
     if (!readOnly) new Projections(boardDir, board).attach()
+    const readModel = async (id: string) => (await ctx.agent.get({ agentID: id }))?.data?.model
+    const families = await independentFamilies(config.roles, config.families, readModel)
+    const familyOfRole = async (agentID: string) => {
+      const family = await familyOfAgent(agentID, config.families, readModel)
+      if (Object.hasOwn(families, agentID)) families[agentID] = family
+      return family
+    }
     let runner: Runner | undefined
     if (!readOnly) try {
       runner = new Runner({
@@ -92,7 +112,7 @@ export default {
           read: (sessionID) => sessionFacts(ctx, sessionID),
           interrupt: (sessionID) => ctx.session.interrupt({ sessionID }),
         },
-        familyOfAgent: (agentID) => familyOfAgent(agentID, config.families, async (id) => (await ctx.agent.get({ agentID: id }))?.data?.model),
+        familyOfAgent: familyOfRole,
         fingerprint: async (role) => {
           let configHash = "unreadable"
           try { configHash = createHash("sha256").update(readFileSync(join(boardDir, "config.yaml"))).digest("hex") } catch {}
@@ -127,6 +147,7 @@ export default {
         requireConfiguredModel: config.runner.require_configured_model,
         live: runner?.live(),
         stopFile: existsSync(join(boardDir, "runner.stop")),
+        families,
       }
     })
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
