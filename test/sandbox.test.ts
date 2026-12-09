@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { opencodeDirs, protectedPaths, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
@@ -72,6 +72,20 @@ test("the wrapped command drops OPENCODE and OPENCODE_* before the user command"
     const cwd = run("pwd")
     assert.equal(realpathSync(cwd.stdout.trim()), realpathSync(dir), `tested ${tested}; ${name} cwd`)
   }
+})
+
+test("the agent shell receives only its own command, apostrophes and newline included", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-agent-"))
+  mkdirSync(join(dir, ".board"))
+  const out = join(dir, "args")
+  const agent = join(dir, "agent.sh")
+  writeFileSync(agent, "#!/bin/sh\nprintf '%s\\n' \"$1\" > \"$FAKE_OUT\"\nprintf '%s' \"$2\" >> \"$FAKE_OUT\"\n")
+  chmodSync(agent, 0o755)
+  const command = "echo 'a b'\nsecond"
+  const wrapped = wrapShell(command, agent, [join(dir, ".board")])
+  const r = spawnSync("/bin/sh", ["-c", wrapped], { cwd: dir, encoding: "utf8", env: { ...process.env, FAKE_OUT: out, HOME: dir } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(readFileSync(out, "utf8"), `-c\n${command}`)
 })
 
 test("the wrapper makes the protected paths read-only, drops the PID namespace and quotes the command", () => {

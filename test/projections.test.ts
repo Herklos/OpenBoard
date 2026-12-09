@@ -1,9 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
-import { A, B, PASS, approvedSpecAndTask, doneTask, tmp, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, B, PASS, ROOT, approvedSpecAndTask, doneTask, tmp, tmpBoard, tmpProject } from "./helpers.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { writeAtomic } from "../src/install.ts"
@@ -66,6 +66,31 @@ test("a filed history line names only the role; a claim keeps family and model",
   const full = Board.openReadOnly(t.logPath, t.board.config, undefined, false)
   assert.deepEqual(projectionFiles(snap), projectionFiles(full))
   snap.close(); full.close()
+})
+
+test("a format 2 snapshot written by f266330 matches a full replay, including events filed afterwards", () => {
+  // Fixtures written by f266330: three journal events and their format 2 snapshot; filed has no by.
+  const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
+  t.board.close()
+  cpSync(join(ROOT, "test/fixtures/f266330/events.ndjson"), t.logPath)
+  mkdirSync(join(t.dir, "state"), { recursive: true })
+  cpSync(join(ROOT, "test/fixtures/f266330/snapshot.json"), join(t.dir, "state/snapshot.json"))
+  const snap = t.reopen()
+  assert.ok(snap.fromSnapshot > 0)
+  const full = Board.openReadOnly(t.logPath, snap.config, () => new Date("2026-01-01T00:00:00Z"), false)
+  assert.equal(full.fromSnapshot, 0)
+  assert.deepEqual(projectionFiles(snap), projectionFiles(full))
+  full.close()
+  snap.file({ kind: "spec_row", title: "Retry bound" }, "owner")
+  snap.claim("planner", { session: "s-new", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  snap.close()
+  const again = t.reopen()
+  const replay = Board.openReadOnly(t.logPath, again.config, () => new Date("2026-01-01T00:00:00Z"), false)
+  assert.ok(again.fromSnapshot > 0)
+  assert.deepEqual(projectionFiles(again), projectionFiles(replay))
+  assert.doesNotMatch(Object.values(projectionFiles(again)).join("\n"), /undefined/)
+  again.close()
+  replay.close()
 })
 
 test("a format 2 snapshot of a journal with no by on filed reloads like a full replay", () => {
