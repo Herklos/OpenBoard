@@ -66,3 +66,21 @@ In this repository `.opencode/plugins/board.ts` is a thin entry that loads `src/
 - Owner decisions never go over RPC (it has no caller identity): they go through the owner agent's `board_decide` or the approval forms, which are re-issued after every restart.
 
 MIT licensed.
+
+## Runner
+
+The runner is disabled by default. Set `runner.enabled: true` in `.board/config.yaml`
+and start the server with `OPENBOARD_RUNNER=1` to let it start role sessions for queued work.
+The default limits are one concurrent session total, one per role, 20 starts per UTC day,
+30 tool calls per session, and 120 seconds of inactivity.
+
+The runner starts sessions only under an enforced sandbox: it refuses when the sandbox is
+unavailable and when it is switched off by the unsafe override. A session that finds nothing to
+claim from the start is not a failure (another session took the work); a session that claimed a
+record and ended without submitting, verifying or requesting approval is one.
+
+After three consecutive failures, a role appears under **Needs you** until the owner calls
+`board_runner_resume`. Create `.board/runner.stop` to stop active runner sessions and prevent
+new starts. The journal records runner starts, stops, refusals, suspensions, and resumes.
+`roadmap-planning` still returns `workflow_unsupported` because `file:` workflow entries are
+outside the runner's scope.

@@ -96,7 +96,13 @@ export const TOOLS: ToolDef[] = [
     name: "board_list",
     description: "List records. needs_you=true lists those waiting for a person.",
     input: obj({ needs_you: { type: "boolean" }, status: str("open | approved | done | held | failed"), tag: str("Tag label") }),
-    run: (b, _who, i) => b.list({ needsYou: i.needs_you, status: i.status, tag: i.tag }).map(view),
+    run: (b, _who, i) => [
+      ...b.list({ needsYou: i.needs_you, status: i.status, tag: i.tag }).map(view),
+      ...(i.needs_you === true ? b.suspendedRoles().map(({ role, failures, reason }) => ({
+        id: `runner:${role}`, kind: "runner", title: `Runner suspended for role ${role} after ${failures} failures`,
+        phase: "suspended", status: "held", reason, resume: "board_runner_resume",
+      })) : []),
+    ],
   },
   {
     name: "board_get",
@@ -108,6 +114,12 @@ export const TOOLS: ToolDef[] = [
 
 /** Owner-only tool: registered for the owner agent and denied to every work agent in .opencode/agents. */
 export const OWNER_TOOLS: ToolDef[] = [
+  {
+    name: "board_runner_resume",
+    description: "Resume a suspended runner role. Owner only.",
+    input: obj({ role: str("Role name") }, ["role"]),
+    run: (b, _who, i) => (b.runnerResume(i.role), { resumed: i.role }),
+  },
   {
     name: "board_tag",
     description: "Add or remove tags on a record. Owner only.",

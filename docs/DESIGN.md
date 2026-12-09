@@ -35,7 +35,7 @@ Not verified: a real phone (apps, push, how forms render), a real second machine
 .board/BOARD.md, .board/records/*.md, .board/state/      rebuildable readable projections and snapshot cache
 .opencode/agents, skills, commands, plugins/openboard.js   installed by `openboard init` from templates/ and dist/; .board/install.json records a SHA-256 per file
 src/events.ts store.ts config.ts tools.ts install.ts domain.ts cli.ts   engine, init and read-only CLI, no opencode import (src/plugin.ts is the only glue)
-src/agents.ts sandbox.ts rpc.ts                         message model, sandbox wrappers and shell rules, RPC contract (no opencode import either)
+src/agents.ts sandbox.ts rpc.ts runner.ts                       message model, sandbox wrappers and shell rules, RPC contract (no opencode import either)
 spikes/                                                 live-opencode tests and the spike report
 ```
 
@@ -47,7 +47,21 @@ The event log holds an exclusive per-host lock before a writer opens the journal
 
 The writer refreshes the board index, affected record pages, and the snapshot after each journal commit. Failed writes are retried on later commits and reported through `openboard doctor`. Projection leases reflect the claim event because lease renewals are not journaled.
 
-The journal remains the source of truth. A snapshot caches a verified journal prefix, so opening the board checks the full chain and applies only the events after a usable snapshot. `openboard rebuild` replays from the start to regenerate the projections and snapshot. `openboard export <dir>` writes the Markdown views, and `openboard verify` checks existing files against replayed state. These commands leave the journal untouched.
+The journal remains the source of truth. A format 2 snapshot caches a verified journal prefix, so opening the board checks the full chain and applies only the events after a usable snapshot. `openboard rebuild` replays from the start to regenerate the projections and snapshot. `openboard export <dir>` writes the Markdown views, and `openboard verify` checks existing files against replayed state. These commands leave the journal untouched.
+
+## Runner
+
+The writable plugin can start opencode sessions for roles with eligible queued work.
+Limits cover total and per-role concurrency, starts per UTC day, tool calls per session,
+and idle time. The runner tracks tool activity separately from `touch()` because lease
+renewal covers leased board work, while a session can use other tools or have no lease.
+It releases any remaining lease on finish.
+
+The runner refuses to start when the sandbox is unavailable or switched off (`OPENBOARD_UNSAFE_NO_SANDBOX`): unattended sessions never run without an enforced sandbox. A session whose first two claims return nothing counts as neutral, not failed, because the work may have gone to another session between the trigger and the claim; one that claimed and made no progress is a failure. The day for `max_sessions_per_day` is UTC. `board_runner_resume` is an owner-only tool that writes `runner_resumed`.
+
+Runner audit events persist daily starts, consecutive failures, and role suspensions.
+Snapshot format 2 carries this replayed state. Daily limits use journal timestamps grouped
+by UTC day.
 
 ## Enforcement tiers
 
@@ -87,7 +101,7 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 
 ## Not built yet
 
-Domain templates, UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work).
+UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, and workflow `file:` entries (`roadmap-planning` stays `workflow_unsupported`; the runner does not execute them).
 
 ## Links, tags, project-management kinds and guards (OB4)
 
@@ -97,7 +111,7 @@ Domain templates, UI parts beyond the read-only TUI view in `spikes/client-plugi
 - **Journal:** `linked`, `unlinked` and `tagged` events carry the resulting arrays, so replay never re-checks a rule and any rule change leaves old journals readable. A `filed` event carries `links` and `fields`; old `dependsOn` events still replay.
 - **Tags:** `board_tag` is an owner-only tool. The store refuses any other agent (`owner_only`); labels are trimmed, lowercased, `[a-z0-9._-]`, 1 to 32 characters, at most 12 per record (`invalid_tag`, `too_many_tags`). A role that puts `tags` in `fields` gets `tags_owner_only`. `board_list` filters on `tag`.
 - **Guards** live in `src/guards.ts`: a table of name to evaluator, tested so that a name without an evaluator fails the suite. A guard in a step's `requires` runs at the `submit` of that step (`spec_rows_approved` is a claim-time filter). `links_resolve`, `no_dependency_cycle`, `dates_ordered`, `epic_has_acceptance`, `release_content_done`, `schema_valid` refuse with a code and a `next`. `release_content_done` refuses a release with no content (no task `ships_in` it, no epic `targets` it) with `release_content_empty`, and unfinished content with `release_content_not_done`. `board_submit` may carry `fields`, merged and checked before the guards run. Unknown guard names are ignored at run time (product guards come with the domain templates).
-- **Workflows:** the six project-management workflows and the `roadmapper`, `releaser`, `challenger` roles are templates. A kind with several workflows (`roadmap_phase`, `release`) needs `workflow` named at filing (`workflow_required`). A workflow with a `file:` entry (`roadmap-planning`) is refused with `workflow_unsupported` until the runner exists; `trigger:` is read and inert.
+- **Workflows:** the six project-management workflows and the `roadmapper`, `releaser`, `challenger` roles are templates. A kind with several workflows (`roadmap_phase`, `release`) needs `workflow` named at filing (`workflow_required`). A workflow with a `file:` entry (`roadmap-planning`) is refused with `workflow_unsupported` because the runner does not execute workflow file entries; `trigger:` is read and inert.
 - **Not covered:** no date check at link time (only the guard), a crash between the children's `filed` events and the parent's leaves orphan records.
 
 ## Domains (OB3)
@@ -121,5 +135,5 @@ A domain is `templates/domains/<name>/` (`domain.yaml`, `workflows/`, `skills/<s
 - **Reverse `related_to` at approval.** The check made when a record is published (approved or done) only looks at published records. OpenBoard has no queue of pending proposals like HBoard's, so a reverse link held by a record that is not yet published is not seen at that point.
 - **Lease expiry in projections.** The lease shown in `BOARD.md`, in a record's header and in the snapshot is the one of the `claimed` event. `touch()` renews `expiresAt` in memory without an event, so the real expiry can be later than the one shown. Renewals are not journaled: that would add a journal line per tool call, and replay and projection must agree.
 - **Projection cost and races.** `BOARD.md`, the touched record and the snapshot are rewritten at every commit (O(state)), fine for a board of a few hundred records. An `openboard rebuild` run while a server writes can be overtaken by a commit; the plugin regenerates everything at start, not between two commits. A read-only server (`board_locked`) writes no projection. When `.board/state/` cannot be written, the failure counter is not persisted for `doctor`, but `openboard verify` reports the difference.
-- **Snapshot format.** `format` is 1. Any change to the replay logic (`apply`) or to the state shape must bump it, or an old snapshot would be trusted with a state the new code would not have built. The step history does not show link or tag changes and gives no `by` for a decision of the person, which the replayed state does not carry.
+- **Snapshot format.** `format` is 2. Format 1 snapshots fall back to full replay. Any change to the replay logic (`apply`) or to the state shape must bump it, or an old snapshot would be trusted with a state the new code would not have built. The step history does not show link or tag changes and gives no `by` for a decision of the person, which the replayed state does not carry.
 - **Not verified:** real model behaviour (all attacks scripted), real phone, real network, Desktop GUI parts, concurrent live opencode servers (the journal is tested with Node child processes), setup on a clean machine other than the Linux box test of OB2 (clone, `npm ci`, `npm run build`, `init`, `doctor`). `spikes/run_all.sh` needs about 1.4 GB per opencode version.

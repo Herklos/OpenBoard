@@ -64,20 +64,38 @@ export type HistoryEntry = {
   reason?: string; summary?: string; commit?: string; evidence?: unknown
 }
 type History = { created: string; updated: string; entries: HistoryEntry[] }
-export type SnapshotState = { records: BoardRecord[]; history: Record<string, History>; logged: Record<string, Lease> }
+type RunnerState = {
+  suspended: Record<string, { ts: string; failures: number; reason?: string }>
+  failures: Record<string, number>
+  days: Record<string, number>
+}
+export type SnapshotState = { records: BoardRecord[]; history: Record<string, History>; logged: Record<string, Lease>; runner: RunnerState }
 type State = {
   records: Map<string, BoardRecord>
   sessions: Map<string, string>
   history: Map<string, History>
   logged: Map<string, Lease>
+  runner: RunnerState
 }
-const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map() })
+const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map(), runner: { suspended: {}, failures: {}, days: {} } })
 export const snapshotSum = (state: SnapshotState) => createHash("sha256").update(canonical(state)).digest("hex")
 export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entry.step : "gate" in entry ? entry.gate : undefined)
 
 const PREFIX: Record<typeof KINDS[number], string> = { task: "T", spec_row: "S", decision: "D", roadmap_phase: "P", epic: "E", release: "R", milestone: "M", risk: "K", idea: "I" }
 const sameLink = (a: Link, b: Link) => a.type === b.type && a.target === b.target
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
+
+const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
+function validRunnerState(value: unknown): value is RunnerState {
+  return isObject(value) && isObject(value.suspended) && isObject(value.failures) && isObject(value.days)
+    && Object.values(value.failures).every(isCount) && Object.values(value.days).every(isCount)
+    && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.ts === "string"
+      && isCount(entry.failures) && (entry.reason === undefined || typeof entry.reason === "string"))
+}
+
+const countFor = (counts: Record<string, number>, key: string) => Object.hasOwn(counts, key) ? counts[key]! : 0
+const setRunnerValue = <T>(map: Record<string, T>, key: string, value: T) =>
+  Object.defineProperty(map, key, { value, writable: true, enumerable: true, configurable: true })
 
 function checkedFields(fields: unknown, subject: string): Fields {
   if (!isObject(fields)) throw new BoardError("schema_invalid", `${subject}: fields must be an object.`, "Provide a fields object.")
@@ -155,6 +173,21 @@ export class Board {
   }
   get events(): readonly BoardEvent[] { return this.log.events }
 
+  get writable(): boolean { return this.log.writable }
+  get runner(): Readonly<RunnerState> { return this.state.runner }
+
+  heldBy(session: string): string | undefined { return this.state.sessions.get(session) }
+
+  runnerResume(role: string): void {
+    if (!Object.hasOwn(this.runner.suspended, role))
+      throw new BoardError("not_suspended", `Runner role ${role} is not suspended.`, "Use board_list with needs_you to see suspended roles.")
+    this.commit("runner_resumed", { role })
+  }
+
+  suspendedRoles() {
+    return Object.keys(this.runner.suspended).sort().map((role) => ({ role, ...this.runner.suspended[role]! }))
+  }
+
   get fromSnapshot(): number { return this.restored }
 
   history(id: string): History {
@@ -163,7 +196,7 @@ export class Board {
   }
 
   snapshotState(): { seq: number; hash: string; state: SnapshotState } {
-    const { records, history, logged } = this.state
+    const { records, history, logged, runner } = this.state
     return {
       seq: this.applied,
       hash: this.events[this.applied - 1]?.hash ?? "0".repeat(64),
@@ -174,15 +207,16 @@ export class Board {
         }),
         history: Object.fromEntries(history),
         logged: Object.fromEntries(logged),
+        runner,
       },
     }
   }
 
   private readSnapshot(path: string) {
     const { format, seq, hash, sum, state: saved } = JSON.parse(readFileSync(path, "utf8"))
-    if (format !== 1 || !Number.isInteger(seq) || seq < 0 || seq > this.events.length
+    if (format !== 2 || !Number.isInteger(seq) || seq < 0 || seq > this.events.length
       || (this.events[seq - 1]?.hash ?? "0".repeat(64)) !== hash || snapshotSum(saved) !== sum
-      || !Array.isArray(saved.records) || !isObject(saved.history) || !isObject(saved.logged)) throw new Error("Invalid snapshot")
+      || !Array.isArray(saved.records) || !isObject(saved.history) || !isObject(saved.logged) || !validRunnerState(saved.runner)) throw new Error("Invalid snapshot")
     const state = emptyState()
     for (const record of saved.records as BoardRecord[]) {
       const { id, run } = record
@@ -200,6 +234,7 @@ export class Board {
         state.sessions.set(lease.session, id)
       }
     }
+    state.runner = saved.runner
     return { seq, state, saved }
   }
 
@@ -266,6 +301,24 @@ export class Board {
       else if (["released", "lease_expired", "advanced", "held"].includes(e.type)) s.logged.delete(d.id)
     }
     switch (e.type) {
+      case "runner_started":
+        if (e.ts) {
+          const day = e.ts.slice(0, 10)
+          setRunnerValue(s.runner.days, day, countFor(s.runner.days, day) + 1)
+        }
+        break
+      case "runner_stopped":
+        if (d.outcome === "failed") setRunnerValue(s.runner.failures, d.role, countFor(s.runner.failures, d.role) + 1)
+        if (d.outcome === "advanced") setRunnerValue(s.runner.failures, d.role, 0)
+        break
+      case "runner_suspended":
+        setRunnerValue(s.runner.suspended, d.role, { ts: e.ts, failures: d.failures, reason: d.reason })
+        setRunnerValue(s.runner.failures, d.role, 0)
+        break
+      case "runner_resumed":
+        delete s.runner.suspended[d.role]
+        setRunnerValue(s.runner.failures, d.role, 0)
+        break
       case "filed":
         s.records.set(d.id, {
           id: d.id, kind: d.kind, title: d.title, body: d.body ?? "", status: "open", workflow: d.workflow, ...(d.domain === undefined ? {} : { domain: d.domain }), flow: d.flow,
@@ -376,7 +429,7 @@ export class Board {
     }
     return expired
   }
-  /** An audit line that changes no record (sandbox mode at startup, who decided). Replay ignores it. */
+  /** An audit line that changes no record. */
   note(type: string, data: Record<string, unknown>) {
     this.commit(type, data)
   }
@@ -406,7 +459,7 @@ export class Board {
     if (!wf) throw new BoardError("no_workflow", `No workflow ${input.workflow ?? `for kind ${input.kind}`}.`, "Choose an existing workflow or add one under .board/workflows/.")
     if (!applies(wf)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`, "Choose a workflow for this kind.")
     if (wf.flow.some((entry) => "file" in entry))
-      throw new BoardError("workflow_unsupported", `Workflow ${wf.name} contains a file entry.`, "file entries need the runner")
+      throw new BoardError("workflow_unsupported", `Workflow ${wf.name} contains a file entry.`, "File workflow entries are not supported yet; use another workflow.")
     const fields = input.fields === undefined ? {} : checkedFields(input.fields, input.title)
     const cites = input.cites ?? []
     for (const id of cites) this.rec(id)
@@ -562,6 +615,20 @@ export class Board {
     return null
   }
 
+  private *claimable(roleName: string): IterableIterator<BoardRecord> {
+    for (const r of [...this.state.records.values()].sort((a, b) => a.seq - b.seq)) {
+      const e = this.entry(r)
+      if (r.run.phase !== "queued" || !e || roleOfEntry(e) !== roleName) continue
+      if ((r.kind === "task" && this.blockedBy(r.id).length) || this.guardRefusal(r, e, "claim")) continue
+      yield r
+    }
+  }
+
+  eligible(roleName: string): BoardRecord[] {
+    this.sweep()
+    return [...this.claimable(roleName)]
+  }
+
   /** The next eligible record for a role, in filing order. */
   claim(roleName: string, who: Actor): { record: BoardRecord; verifies: boolean } | { none: true } {
     this.sweep()
@@ -569,18 +636,14 @@ export class Board {
     this.role(roleName)
     if (this.state.sessions.has(who.session))
       throw new BoardError("already_leased", `Session already holds ${this.state.sessions.get(who.session)}.`, "Submit, verify or release it first.")
-    for (const r of [...this.state.records.values()].sort((a, b) => a.seq - b.seq)) {
-      const e = this.entry(r)
-      if (r.run.phase !== "queued" || !e || roleOfEntry(e) !== roleName) continue
-      if ((r.kind === "task" && this.blockedBy(r.id).length) || this.guardRefusal(r, e, "claim")) continue
-      const lease: Lease = {
-        session: who.session, role: roleName, agent: who.agent, model: who.model, family: familyOf(who.model, this.config.families),
-        expiresAt: new Date(this.now().getTime() + this.config.leaseMinutes * 60_000).toISOString(),
-      }
-      this.commit("claimed", { id: r.id, lease })
-      return { record: this.rec(r.id), verifies: this.isVerifyStage(r) }
+    const r = this.claimable(roleName).next().value
+    if (!r) return { none: true }
+    const lease: Lease = {
+      session: who.session, role: roleName, agent: who.agent, model: who.model, family: familyOf(who.model, this.config.families),
+      expiresAt: new Date(this.now().getTime() + this.config.leaseMinutes * 60_000).toISOString(),
     }
-    return { none: true }
+    this.commit("claimed", { id: r.id, lease })
+    return { record: this.rec(r.id), verifies: this.isVerifyStage(r) }
   }
 
   submit(session: string, id: string, input: { commit?: string; evidence?: unknown; summary?: string; fields?: Fields }): BoardRecord {

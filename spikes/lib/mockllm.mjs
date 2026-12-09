@@ -1,12 +1,36 @@
 // Scripted OpenAI-compatible chat endpoint. The last user message holds the script:
 //   CALL <tool> <json-args>     emit one tool call, then echo the tool result as text
 //   STALL <ms>                  wait before answering (crash tests)
+//   "OpenBoard runner. You are the <role> role."  a worker loop for the OB6 runner: board_claim, then board_submit (with
+//                               passing evidence) or board_verify accept, then board_claim again; stops after two "none"
 import http from "node:http"
 import fs from "node:fs"
 const port = Number(process.argv[2] || 0)
 const logFile = process.argv[3] || "/dev/null"
 let n = 0
 const text = (m) => typeof m.content === "string" ? m.content : (m.content || []).map((p) => p.text || "").join("")
+const toolText = (m) => typeof m.content === "string" ? m.content : JSON.stringify(m.content)
+/** Stateless: everything is read back from the message history after the prompt. */
+function runnerStep(msgs) {
+  const start = msgs.findLastIndex((m) => m.role === "user")
+  const calls = msgs.slice(start + 1).filter((m) => m.role === "assistant" && m.tool_calls)
+  const results = msgs.slice(start + 1).filter((m) => m.role === "tool")
+  const name = (m) => calls.flatMap((c) => c.tool_calls).find((t) => t.id === m.tool_call_id)?.function?.name
+  const last = results[results.length - 1]
+  const tool = (n, a) => ({ tool: { name: n, args: JSON.stringify(a) } })
+  if (!last || calls.length > 16) return last ? { text: "stopping" } : tool("board_claim", {})
+  const claims = results.filter((m) => name(m) === "board_claim")
+  if (name(last) !== "board_claim") return tool("board_claim", {})
+  const body = toolText(last)
+  if (/"none"\s*:\s*true/.test(body)) {
+    const tail = claims.slice(-2)
+    return tail.length === 2 && tail.every((m) => /"none"\s*:\s*true/.test(toolText(m))) ? { text: "nothing left" } : tool("board_claim", {})
+  }
+  const id = /"id"\s*:\s*"([^"]+)"/.exec(body)?.[1]
+  if (!id) return tool("board_claim", {})
+  if (/"you_are_verifying"\s*:\s*true/.test(body)) return tool("board_verify", { id, verdict: "accept" })
+  return tool("board_submit", { id, summary: "done by the runner", evidence: { check: "npm test", exit_code: 0 } })
+}
 http.createServer((req, res) => {
   let body = ""
   req.on("data", (c) => (body += c))
@@ -20,10 +44,12 @@ http.createServer((req, res) => {
     const lastUser = [...msgs].reverse().find((m) => m.role === "user") || {}
     const script = text(lastUser)
     const id = `r${++n}`
+    const runner = /OpenBoard runner\. You are the (\w+) role/.exec(script)
     if (n === 1) fs.writeFileSync(logFile + ".tools.json", JSON.stringify(j.tools, null, 1))
     let out
     const stall = script.match(/STALL (\d+)/)
-    if (last.role === "tool") out = { text: "RESULT: " + text(last) }
+    if (runner) out = runnerStep(msgs)
+    else if (last.role === "tool") out = { text: "RESULT: " + text(last) }
     else {
       const m = script.match(/CALL (\S+) (\{.*\})/)
       if (m && tools.length) {

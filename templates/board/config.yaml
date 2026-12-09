@@ -45,3 +45,12 @@ families:
   - { contains: qwen, family: qwen }
   - { contains: llama, family: llama }
   - { contains: mistral, family: mistral }
+
+# The runner also requires OPENBOARD_RUNNER=1.
+# runner:
+#   enabled: false
+#   max_concurrent: 1
+#   max_per_role: 1
+#   max_sessions_per_day: 20
+#   max_steps_per_session: 30
+#   idle_stop_seconds: 120

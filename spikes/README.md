@@ -38,3 +38,4 @@ Nothing touches `~/.config/opencode`, `~/.local`, or any running opencode proces
 | `t14_pm_tools` | OB4: `board_link`, owner-only `board_tag`, tag filter, a guard refusal with its `next`, a roadmap-change flow with a challenger of the other family |
 | `t15_domains` | init installs `code` and the plugin logs it; `board_file` carries and checks `domain`; a CLI domain install leaves the journal untouched and is logged at the next start |
 | `t16_projections` | OB5: the plugin writes `BOARD.md`, `records/*.md` and the snapshot after each commit; rebuild gives the same bytes; verify reports an edited projection without fixing it; restart from the snapshot |
+| `t17_runner` | OB6: the runner is off without `OPENBOARD_RUNNER=1`; with it a builder (family A) then a reviewer (family B) bring a filed task to done by themselves; `max_sessions_per_day` is read hot and blocks the next record |
