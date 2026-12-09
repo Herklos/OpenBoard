@@ -79,9 +79,9 @@ test("an existing .gitignore keeps its lines and gets the missing ones", () => {
   const dir = tmp()
   writeFileSync(join(dir, ".gitignore"), "node_modules\ndist")
   init(dir, opts())
-  assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "node_modules\ndist\n.board/state/\n.board/log/*.tmp\n")
+  assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "node_modules\ndist\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/*.tmp\n")
   const slash = tmp()
-  writeFileSync(join(slash, ".gitignore"), "dist/\n.board/state/\n.board/log/*.tmp\n")
+  writeFileSync(join(slash, ".gitignore"), "dist/\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/*.tmp\n")
   assert.equal(init(slash, opts()).gitignore, "unchanged")
 })
 

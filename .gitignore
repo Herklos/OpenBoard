@@ -1,5 +1,7 @@
 node_modules/
 .board/state/
+.board/records/
+.board/BOARD.md
 .board/log/*.tmp
 dist/
 .board/log/
