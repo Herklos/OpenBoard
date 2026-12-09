@@ -25,11 +25,11 @@ mkdir -p "$OUT"
 tar -czf "$OUT/$NAME.tar.gz" -C "$STAGE" "$NAME"
 
 if command -v shasum >/dev/null 2>&1; then
-  (cd "$OUT" && shasum -a 256 "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
+  (cd "$OUT" && shasum -a 256 "$NAME.tar.gz" > SHA256SUMS)
 else
-  (cd "$OUT" && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
+  (cd "$OUT" && sha256sum "$NAME.tar.gz" > SHA256SUMS)
 fi
-HEX=$(awk '{print $1}' "$OUT/$NAME.tar.gz.sha256")
+HEX=$(awk '{print $1}' "$OUT/SHA256SUMS")
 echo "sha256: $HEX"
 
 tar -xzf "$OUT/$NAME.tar.gz" -C "$EXTRACT"
