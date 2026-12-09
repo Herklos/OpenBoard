@@ -1,0 +1,14 @@
+{
+  "name": "openboard",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "An HBoard-style board (records, workflows, claims, independent verification, approvals) on opencode V2 and plain files in .board/.",
+  "license": "MIT",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --test --test-reporter=spec test/*.test.ts",
+    "check": "node --test test/*.test.ts"
+  },
+  "dependencies": { "yaml": "^2.6.0" }
+}

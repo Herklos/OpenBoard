@@ -1,0 +1,96 @@
+// The board tools as plain data plus handlers. The opencode glue (.opencode/plugins/board.ts) only adapts these,
+// so the behaviour is tested here without opencode. Errors carry a `next` hint, like HBoard's refusals.
+import { Board, BoardError, type Actor, type BoardRecord } from "./store.ts"
+
+export type ToolDef = {
+  name: string
+  description: string
+  input: Record<string, unknown> // JSON Schema
+  run: (board: Board, who: Actor, input: any) => unknown
+}
+
+const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false })
+const str = (description: string) => ({ type: "string", description })
+
+const view = (r: BoardRecord) => ({
+  id: r.id, kind: r.kind, title: r.title, body: r.body, status: r.status, phase: r.run.phase, step: stepName(r), cites: r.cites, depends_on: r.dependsOn,
+  loops: r.run.loops, reason: r.run.reason, last_submission: r.run.last && { commit: r.run.last.commit, evidence: r.run.last.evidence, summary: r.run.last.summary, by_family: r.run.last.family },
+})
+const stepName = (r: BoardRecord) => {
+  const e = r.flow[r.run.pos]
+  return e ? ("step" in e ? e.step : `gate:${e.gate}`) : undefined
+}
+
+export const TOOLS: ToolDef[] = [
+  {
+    name: "board_file",
+    description: "File a new record (task or spec_row). Your role decides which kinds you may file.",
+    input: obj({ kind: str("task | spec_row | decision"), title: str("One line"), body: str("Details and acceptance criteria"), cites: { type: "array", items: { type: "string" } }, depends_on: { type: "array", items: { type: "string" } } }, ["kind", "title"]),
+    run: (b, who, i) => view(b.file({ kind: i.kind, title: i.title, body: i.body, cites: i.cites, dependsOn: i.depends_on }, who.agent)),
+  },
+  {
+    name: "board_claim",
+    description: "Claim the next eligible record for your role. Returns the record, or none.",
+    input: obj({}),
+    run: (b, who) => {
+      const r = b.claim(who.agent ?? "", who)
+      return "none" in r ? { none: true } : { ...view(r.record), you_are_verifying: r.verifies }
+    },
+  },
+  {
+    name: "board_submit",
+    description: "Submit your work on the claimed record. Evidence is a JSON object {check, exit_code} when the step requires passing tests.",
+    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done") }, ["id"]),
+    run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary })),
+  },
+  {
+    name: "board_verify",
+    description: "Verify a submitted record you claimed as a verifier: accept, reject (with the failing clause quoted) or blocked.",
+    input: obj({ id: str("Record id"), verdict: { type: "string", enum: ["accept", "reject", "blocked"] }, reason: str("Required for reject") }, ["id", "verdict"]),
+    run: (b, who, i) => view(b.verify(who.session, i.id, { verdict: i.verdict, reason: i.reason })),
+  },
+  {
+    name: "board_request_approval",
+    description: "Ask the person to decide something, then stop work on this record. Quote the text to be approved.",
+    input: obj({ id: str("Record id"), summary: str("What needs a decision") }, ["id", "summary"]),
+    run: (b, who, i) => view(b.requestApproval(who.session, i.id, i.summary)),
+  },
+  {
+    name: "board_release",
+    description: "Give back the record you claimed without finishing it.",
+    input: obj({ id: str("Record id") }, ["id"]),
+    run: (b, who, i) => (b.release(who.session, i.id), { released: i.id }),
+  },
+  {
+    name: "board_list",
+    description: "List records. needs_you=true lists those waiting for a person.",
+    input: obj({ needs_you: { type: "boolean" }, status: str("open | approved | done | held | failed") }),
+    run: (b, _who, i) => b.list({ needsYou: i.needs_you, status: i.status }).map(view),
+  },
+  {
+    name: "board_get",
+    description: "Read one record.",
+    input: obj({ id: str("Record id") }, ["id"]),
+    run: (b, _who, i) => view(b.get(i.id)),
+  },
+]
+
+/** Owner-only tool: registered for the owner agent and denied to every work agent in .opencode/agents. */
+export const OWNER_TOOLS: ToolDef[] = [
+  {
+    name: "board_decide",
+    description: "Owner only: approve or reject a record that waits for a decision.",
+    input: obj({ id: str("Record id"), decision: { type: "string", enum: ["approve", "reject"] }, note: str("Why") }, ["id", "decision"]),
+    run: (b, _who, i) => view(b.decide(i.id, i.decision, i.note)),
+  },
+]
+
+/** Result for a model: JSON text on success, `{error, message, next}` on a board refusal. Other errors propagate. */
+export function runTool(def: ToolDef, board: Board, who: Actor, input: unknown): { ok: boolean; text: string } {
+  try {
+    return { ok: true, text: JSON.stringify(def.run(board, who, input ?? {}), null, 2) }
+  } catch (e) {
+    if (e instanceof BoardError) return { ok: false, text: JSON.stringify({ error: e.code, message: e.message, next: e.next }, null, 2) }
+    throw e
+  }
+}
