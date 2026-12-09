@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
+import { opencodeDirs } from "../src/sandbox.ts"
 import { approvalHowTo, groupBoard, recordDetail, recordLine } from "../clients/shared/board.ts"
 
 const r = (id: string, status: string, phase: string, title = "Title " + id) => ({ id, kind: "task", title, status, phase, body: "details of " + id })
@@ -45,12 +46,17 @@ test("init --clients needs an explicit --client-config, installs only the TUI pa
   const dest = join(tmp(), "client-config")
   mkdirSync(dest)
   writeFileSync(join(dest, "cli.json"), '{"plugins":["keep"]}')
-  const ok = p.cli(["init", "--clients", "--client-config", dest])
+  const home = tmp()
+  const ok = p.cli(["init", "--clients", "--client-config", dest], { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "" })
   assert.equal(ok.code, 0, ok.out)
   assert.ok(existsSync(join(dest, "openboard/tui.js")))
   // The printed paths are the resolved ones (on macOS /var is /private/var), the same in both parts of the line.
   const real = realpathSync(dest)
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const def = opencodeDirs({ HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "" })[0]!
+  assert.match(ok.out, /Client config dir/)
+  assert.ok(ok.out.includes(`Default: ${def}`), ok.out)
+  assert.ok(ok.out.includes(real), ok.out)
   assert.match(ok.out, new RegExp(`"plugins": \\["${esc(join(real, "openboard"))}"\\]`))
   assert.ok(ok.out.includes(`Add to ${join(real, "cli.json")}:`), ok.out)
   assert.equal(readFileSync(join(dest, "cli.json"), "utf8"), '{"plugins":["keep"]}')

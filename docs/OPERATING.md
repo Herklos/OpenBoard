@@ -10,13 +10,15 @@ Stop by stopping that opencode process. The journal is append-only and fsynced p
 
 `openboard` itself is not a server. `openboard list`, `show`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
 
+The shell permission prompt shows the Seatbelt or bubblewrap profile. The command the agent typed is at the end of that text. opencode does not give the plugin a separate display string (`src/plugin.ts`, `README.md`). The rules are still evaluated on the agent's command, not on the wrapper.
+
 ## Approve
 
 Three ways, all of which end as a `decided` line:
 
 - Owner agent. In the opencode TUI, as the `owner` agent: `/needs-you`, then `/approve <id> approve` or `/approve <id> reject` with a note. The commands are `templates/opencode/commands/needs-you.md` and `templates/opencode/commands/approve.md`. They call `board_decide`. Work agents cannot. `opencode run` does not run slash commands; it sends the text to the `build` agent. There is no `openboard approve`. The ways to decide are this TUI command and the approval form.
 - Native form. Records in `awaiting_approval` get a form in an OpenBoard approvals session. A reply decides. Forms are not durable. The plugin creates them again at startup from the journal (`docs/DESIGN.md`).
-- TUI. `openboard init --clients --client-config <dir>` installs `clients/tui/`. `/board` and `/needs-you` open a dialog. Approve and Reject are a form reply when the form exists. The dialog does not decide over RPC.
+- TUI. `openboard init --clients --client-config <dir>` copies the bundle to `<dir>/openboard/tui.js` and does not edit opencode's files. The client config dir is the folder that contains `cli.json`. The default is `$HOME/.config/opencode`, or `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is absolute (`opencodeDirs` in `src/sandbox.ts`). The command prints that default, the resolved directory, and the line to add: `"plugins": ["<dir>/openboard"]`. It does not write `cli.json`. After you add the line, start opencode and run `/board`; `board_list` answering means the client loaded the plugin (`src/cli.ts`, `test/clients.test.ts`). `/board` and `/needs-you` open a dialog. Approve and Reject are a form reply when the form exists. The dialog does not decide over RPC.
 
 ## Restart and recovery
 
@@ -28,7 +30,7 @@ If another live server holds the lock, this one opens read-only. Writes return `
 
 Off unless `.board/config.yaml` has `runner.enabled: true` and the server is started with `OPENBOARD_RUNNER=1`.
 
-With `opencode serve`, the plugin loads when a client first touches the project directory. Before that, the first RPC returns `rpc.unavailable` (HTTP 400) and the runner does not start. Open the directory from a client first (`location.get`, or a TUI pointed at the folder), then the RPC answers. `spikes/lib/h.mjs` `warm` does that. Checked against opencode 2.5.0 when this lot ran `t17` (see the lot report if the run was skipped).
+With `opencode serve`, the plugin loads when a client first touches the project directory. Before that, the first RPC returns `rpc.unavailable` (HTTP 400) and the runner does not start. Open the directory from a client first (`location.get`, or a TUI pointed at the folder), then the RPC answers. `spikes/lib/h.mjs` `warm` does that. Checked on opencode 2.5.0: `spikes/tests/t17_runner.mjs` passed (`spikes/evidence/t17_runner-2.5.0.json`), and a serve started before any client touch returned HTTP 400 `rpc.unavailable`.
 
 Costs and limits (defaults in `templates/board/config.yaml`, the Runner section of README, and `src/config.ts`): one concurrent session, one per role, 20 starts per UTC day (`max_sessions_per_day`), 30 tool calls per session (`max_steps_per_session`), and an idle stop after 120 seconds. The day is UTC, from journal timestamps.
 

@@ -61,7 +61,7 @@ export function freshProject(runDir, { leaseMinutes, reviewerModel = "fakeb/m1",
   return proj
 }
 
-export async function startHost({ runDir, proj, version = "2.5.0", hostname = "127.0.0.1", port, mockUrl, password, env = {} }) {
+export async function startHost({ runDir, proj, version = "2.5.0", hostname = "127.0.0.1", port, mockUrl, password, env = {} }, restarted = false) {
   port ??= await freeport()
   password ??= crypto.randomBytes(12).toString("hex")
   const bin = `${SP}/oc/${version}/node_modules/.bin/opencode`
@@ -80,15 +80,15 @@ export async function startHost({ runDir, proj, version = "2.5.0", hostname = "1
   }
   if (!ready) {
     stop()
-    if (!env.__openboard_restarted) return startHost({ runDir, proj, version, hostname, port, mockUrl, password, env: { ...env, __openboard_restarted: "1" } })
+    if (!restarted) return startHost({ runDir, proj, version, hostname, port, mockUrl, password, env }, true)
     throw new Error(`startHost: opencode serve was not ready within 120s (${url})`)
   }
   const client = OpenCode.make({ baseUrl: url, headers })
   const h = { url, headers, proj, client }
   try { await warm(h) } catch (e) {
     stop()
-    if (!env.__openboard_restarted && String(e && e.message).includes("120s"))
-      return startHost({ runDir, proj, version, hostname, port, mockUrl, password, env: { ...env, __openboard_restarted: "1" } })
+    if (!restarted && String(e && e.message).includes("120s"))
+      return startHost({ runDir, proj, version, hostname, port, mockUrl, password, env }, true)
     throw e
   }
   return { ...h, port, password, proc: p, version, stop }

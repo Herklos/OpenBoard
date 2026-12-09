@@ -190,7 +190,7 @@ export default {
     await ctx.shell.hook("create.before", (e: any) => {
       if (sandbox === "unavailable") throw noSandbox()
       if (sandbox === "off") return
-      for (const k of Object.keys(e.env)) if (k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
+      for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
       e.command = wrapShell(command, e.shell || "/bin/bash", guarded)
       original.set(e.command, command)

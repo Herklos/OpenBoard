@@ -59,7 +59,9 @@ openboard init "$HOME/my-project"
 cd "$HOME/my-project" && openboard doctor
 ```
 
-`npm link --prefix "$HOME/.local"` puts `openboard` on that prefix (`package.json` `bin`). `spikes/setup.sh` with `VERSIONS=2.5.0` installs opencode under `spikes/oc/2.5.0` and does not touch `~/.config/opencode`. `init` creates the project directory when it is missing and prints `created <dir>` (`src/install.ts`, `test/install.test.ts`). It copies the plugin to `.opencode/plugins/openboard.js`, the templates into `.opencode/` and `.board/`, and a SHA-256 of each file into `.board/install.json`. Running it again changes nothing you edited. `--force` replaces only untouched originals.
+`npm install -g --prefix "$HOME/.local" .` puts `openboard` on that prefix (`package.json` `bin`). No root is required. `spikes/setup.sh` with `VERSIONS=2.5.0` installs opencode under `spikes/oc/2.5.0` and does not touch `~/.config/opencode`. `init` creates the project directory when it is missing and prints `created <dir>` (`src/install.ts`, `test/install.test.ts`). It copies the plugin to `.opencode/plugins/openboard.js`, the templates into `.opencode/` and `.board/`, and a SHA-256 of each file into `.board/install.json`. Running it again changes nothing you edited. `--force` replaces only untouched originals.
+
+`openboard init --clients --client-config <dir>` does not edit opencode's configuration. The client config dir is the folder that contains `cli.json`. The default is the first path from `opencodeDirs` in `src/sandbox.ts`: `$HOME/.config/opencode`, or `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is absolute. The command prints that default, the directory you passed, and the exact line to add: `"plugins": ["<that dir>/openboard"]`. It does not write `cli.json`. To check that the client loaded the plugin, start opencode and run `/board` in the TUI; `board_list` answering means it loaded (`src/cli.ts`, `test/clients.test.ts`).
 
 ## Choose models
 
