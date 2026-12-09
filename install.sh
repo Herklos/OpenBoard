@@ -217,9 +217,6 @@ place_restore() {
     mv "$prev" "$dest" || true
   fi
   [[ -z "${incoming:-}" ]] || rm -rf "$incoming"
-  if [[ -n "${dest:-}" && ( -e "$dest" || -L "$dest" ) ]]; then
-    [[ -z "${prev:-}" ]] || rm -rf "$prev"
-  fi
 }
 
 place_release() {
