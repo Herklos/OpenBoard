@@ -108,7 +108,7 @@ export class Runner {
 
   private async run(cfg: RunnerConfig) {
     if (!await this.allowed(cfg)) return
-    await this.resumeDue()
+    const due = await this.resumeDue()
     const { board, now, familyOfAgent } = this.deps
     const families = new Map<string, string | undefined>()
     while (board.writable && this.active.size < cfg.max_concurrent
@@ -133,11 +133,13 @@ export class Runner {
           next = { role, skill: def.skill, seq: oldest.seq }
       }
       if (!next || !board.writable) return
-      if (!await this.start(next.role, next.skill)) return
+      const probe = due.get(next.role)
+      if (probe) due.delete(next.role)
+      if (!await this.start(next.role, next.skill, probe)) return
     }
   }
 
-  private async start(role: string, skill?: string): Promise<boolean> {
+  private async start(role: string, skill?: string, probe?: string): Promise<boolean> {
     const { board, client, now } = this.deps
     const startedAt = now().getTime()
     const session: ActiveSession = { role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false }
@@ -145,7 +147,7 @@ export class Runner {
     try {
       id = await client.create(role, `OpenBoard runner: ${role}`)
       this.active.set(id, session)
-      board.note("runner_started", { role, session: id, agent: role })
+      board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}) })
       const instruction = skill ? ` Follow the ${skill} skill.` : ""
       await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction} Call board_claim, work the record it returns, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again. Stop when board_claim returns none twice in a row.`)
       const sessionID = id
@@ -265,8 +267,9 @@ export class Runner {
     await this.finish(id, session, reason, found, why)
   }
 
-  private async resumeDue() {
+  private async resumeDue(): Promise<Map<string, string>> {
     const { board, now, fingerprint } = this.deps
+    const due = new Map<string, string>()
     for (const [role, suspended] of Object.entries(board.runner.suspended)) {
       let via: string | undefined
       if (fingerprint && suspended.fingerprint) {
@@ -277,8 +280,12 @@ export class Runner {
         } catch { /* keep the suspension; the next sweep tries again */ }
       }
       if (!via && Date.parse(suspended.until) <= now().getTime()) via = "backoff"
-      if (via) board.note("runner_resumed", { role, via })
+      if (via) {
+        board.note("runner_resumed", { role, via })
+        due.set(role, via)
+      }
     }
+    return due
   }
 
   private async suspend(role: string, cause: Cause | undefined) {

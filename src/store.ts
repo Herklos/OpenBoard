@@ -131,6 +131,7 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
         const day = e.ts.slice(0, 10)
         setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
       }
+      if (typeof d.probe === "string") setRunnerValue(runner.probe, d.role, d.probe)
       break
     case "runner_stopped": {
       if (d.outcome === "failed") {
@@ -169,8 +170,7 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
       delete runner.suspended[d.role]
       setRunnerValue(runner.failures, d.role, 0)
       delete runner.retryUntil[d.role]
-      if (typeof d.via === "string" && d.via !== "owner") setRunnerValue(runner.probe, d.role, d.via)
-      else delete runner.probe[d.role]
+      delete runner.probe[d.role]
       break
   }
 }

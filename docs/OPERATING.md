@@ -56,11 +56,11 @@ The writer notes `server_started` once per process (`pid`, `runner`, `why`, `com
 4. `stopped: stop file` means `.board/runner.stop` is present. `disabled by OPENBOARD_RUNNER=0` means that variable is set.
 5. `openboard tail --once` shows the last journal lines, including the cause.
 
-For an emergency stop, create `.board/runner.stop`. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures stays suspended until the owner calls `board_runner_resume`.
+For an emergency stop, create `.board/runner.stop`. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures resumes when `until` is reached, when the config or model fingerprint changes, or when the owner calls `board_runner_resume`.
 
 `roadmap-planning` is refused with `workflow_unsupported`. It is a `file:` flow entry. The runner does not execute those (`test/pm.test.ts`).
 
-Resume after a stop file is removed, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
+Resume after a stop file is removed, after `until` (backoff), after the config or model fingerprint changes, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
 
 ## Backup
 

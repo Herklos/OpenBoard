@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { A, PASS, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, B, PASS, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { extractCause, sanitizeProviderText } from "../src/cause.ts"
 import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, snapshotSum } from "../src/store.ts"
@@ -202,7 +202,7 @@ test("sessions per day are counted in the journal and survive a restart; a new U
   assert.equal(r.created.length, 2, "the next day starts again")
 })
 
-test("three consecutive failures suspend the role with a Needs you line; no automatic restart; an owner resumes it", async () => {
+test("three consecutive failures suspend the role with a Needs you line; while suspended a sweep starts nothing; an owner resume does", async () => {
   const r = rig()
   const id = readyTask(r.t)
   for (let n = 1; n <= 3; n++) {
@@ -317,7 +317,7 @@ test("an independent role waits until a submission of another family exists", as
   assert.equal(unknown.created.length, 0, "an unknown family of the agent is not guessed")
 })
 
-test("runner state lives in the snapshot (format 2); runner events keep snapshot + tail equal to a full replay", () => {
+test("runner state lives in the snapshot (format 3); runner events keep snapshot + tail equal to a full replay", () => {
   const t = tmpBoard(() => new Date("2026-12-09T10:00:00Z"))
   new Projections(t.dir, t.board).attach()
   readyTask(t)
@@ -494,6 +494,35 @@ test("failures wait 30s then 2min, the third suspends, and a later sweep resumes
   assert.equal(again.level, 1)
   assert.equal(again.until, "2026-12-09T10:42:30.000Z")
   assert.equal(r.created.length, 4, "a failed probe does not start another session")
+})
+
+test("a resume that starts no session does not arm a probe; a later failure does not raise the level", async () => {
+  const r = rig()
+  const id = readyTask(r.t)
+  for (const [n, at] of [[1, "2026-12-09T10:00:00Z"], [2, "2026-12-09T10:00:31Z"], [3, "2026-12-09T10:02:32Z"]] as const) {
+    r.setNow(new Date(at))
+    await r.runner.trigger()
+    r.end(`ses-${n}`)
+    await settle()
+  }
+  assert.equal(r.t.board.runner.suspended.builder?.level, 0)
+  r.t.board.claim("builder", A)
+  r.t.board.submit(A.session, id, { evidence: PASS })
+  r.t.board.claim("reviewer", B)
+  r.t.board.verify(B.session, id, { verdict: "accept" })
+  r.setNow(new Date("2026-12-09T10:12:32Z"))
+  await r.runner.sweep()
+  assert.equal(events(r.t.board, "runner_resumed")[0].via, "backoff")
+  assert.equal(r.created.length, 3, "nothing eligible, so no probe session")
+  assert.equal(r.t.board.runner.probe.builder, undefined)
+  readyTask(r.t, "later")
+  r.setNow(new Date("2026-12-09T18:00:00Z"))
+  await r.runner.trigger()
+  r.end("ses-4")
+  await settle()
+  assert.equal(r.t.board.runner.failures.builder, 1)
+  assert.equal(r.t.board.runner.suspended.builder, undefined)
+  assert.equal(r.t.board.runner.level.builder, 0)
 })
 
 test("a provider cause is stored, classified from status and code, and hostile text is only data", async () => {

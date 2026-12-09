@@ -212,6 +212,16 @@ test("openboard tail --once prints a journal line and does not write", () => {
   assert.deepEqual(readFileSync(p.log), before)
 })
 
+test("status and tail outside a project refuse like list", () => {
+  const p = tmpProject()
+  const l = p.cli(["list"])
+  for (const cmd of [["status"], ["tail", "--once"]] as const) {
+    const r = p.cli([...cmd])
+    assert.equal(r.code, l.code)
+    assert.equal(r.out, l.out)
+  }
+})
+
 test("verify outside a project refuses like list", () => {
   const p = tmpProject()
   const v = p.cli(["verify"])

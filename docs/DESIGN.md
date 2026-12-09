@@ -53,7 +53,7 @@ The journal remains the source of truth. A format 3 snapshot caches a verified j
 
 ## Runner
 
-The writable plugin can start opencode sessions for roles with eligible queued work.
+The writable plugin starts opencode sessions when `.board/config.yaml` has `runner.enabled: true`. No environment variable is required for that. `OPENBOARD_RUNNER=0` and `.board/runner.stop` keep it off. It starts a session for a role with eligible queued work.
 Limits cover total and per-role concurrency, starts per UTC day, tool calls per session,
 and idle time. The runner tracks tool activity separately from `touch()` because lease
 renewal covers leased board work, while a session can use other tools or have no lease.
