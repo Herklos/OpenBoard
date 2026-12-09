@@ -2,7 +2,7 @@
 // Node alone. Facts this file relies on were checked against a live opencode 2.5.0 and 2.4.6 (spikes/REPORT.md).
 // It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
 import { join } from "node:path"
-import { Board } from "./store.ts"
+import { Board, BoardError } from "./store.ts"
 import { loadConfig } from "./config.ts"
 import { modelOfMessage } from "./agents.ts"
 import { BoardRpc } from "./rpc.ts"
@@ -18,12 +18,29 @@ export default {
     const root: string = ctx.location.directory
     const boardDir = join(root, ".board")
     // One server process = one writer. The log is the truth; opening it replays it and drops a torn last line.
-    const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+    const logPath = join(boardDir, "log", "events.ndjson")
+    const config = loadConfig(boardDir)
+    let board: Board
+    let readOnly: BoardError | undefined
+    try { board = Board.open(logPath, config) }
+    catch (e) {
+      if (!(e instanceof BoardError) || e.code !== "board_locked") throw e
+      readOnly = e
+      board = Board.openReadOnly(logPath, config)
+    }
+    const stop = new AbortController()
+    try {
+    const currentBoard = () => {
+      if (!readOnly) return board
+      const snapshot = Board.openReadOnly(logPath, board.config)
+      snapshot.sweep()
+      return snapshot
+    }
     const guarded = protectedPaths(root, process.env)
 
     // Tier 3 is mandatory: without a usable sandbox no work agent starts, unless the owner opts out.
     const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
-    if (sandbox === "off") board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
+    if (sandbox === "off" && !readOnly) board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`
@@ -45,6 +62,7 @@ export default {
     // Forms are only a notification and do not survive a restart: the log decides what still waits, so every
     // record in awaiting_approval gets a form here, at startup too.
     const sync = async () => {
+      if (readOnly) return
       for (const r of board.list()) {
         if (known.get(r.id) !== sig(r)) {
           known.set(r.id, sig(r))
@@ -73,6 +91,8 @@ export default {
           input: def.input,
           options: { codemode: false },
           async execute(input: unknown, c: any) {
+            if (readOnly && def.name !== "board_list" && def.name !== "board_get")
+              throw refusal("board_locked", `${readOnly.message} This server is read-only: only board_list and board_get are available.`, readOnly.next!)
             if (def.name === "board_decide" && c.agent !== "owner") throw refusal("owner_only", "board_decide is for the owner agent only.", "Use board_request_approval and wait for the owner.")
             let model = ""
             if (def.name === "board_claim") {
@@ -80,7 +100,7 @@ export default {
               model = modelOfMessage(await ctx.session.context({ sessionID: c.sessionID }).catch(() => []), c.messageID) ?? ""
               if (!model) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
             }
-            const r = runTool(def, board, { session: String(c.sessionID), agent: String(c.agent), model }, input)
+            const r = runTool(def, currentBoard(), { session: String(c.sessionID), agent: String(c.agent), model }, input)
             if (r.ok && def.name === "board_decide") board.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
             await flush()
             if (!r.ok) throw new Error(r.text)
@@ -91,10 +111,10 @@ export default {
 
     // ---- read-only RPC for other clients; nothing here decides ----------------------------------------------------
     reg = await ctx.rpc.register(BoardRpc, {
-      list: async (i: any) => strict({ records: board.list({ needsYou: i?.needs_you, status: i?.status }).map(view) }),
+      list: async (i: any) => strict({ records: currentBoard().list({ needsYou: i?.needs_you, status: i?.status }).map(view) }),
       get: async (i: any) => {
         try {
-          return strict({ record: view(board.get(i.id)) })
+          return strict({ record: view(currentBoard().get(i.id)) })
         } catch {
           return strict({ record: null })
         }
@@ -102,8 +122,7 @@ export default {
     })
 
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------
-    const stop = new AbortController()
-    void (async () => {
+    if (!readOnly) void (async () => {
       for await (const ev of ctx.event.subscribe({ types: ["form.replied"], signal: stop.signal })) {
         const d: any = ev.data
         const hit = [...forms].find(([, f]) => f.formID === (d.formID ?? d.id ?? d.form?.id))
@@ -143,12 +162,17 @@ export default {
 
     // ---- startup and timer ------------------------------------------------------------------------------------------
     await flush() // sweeps leases that ran out while the server was down, and re-issues approval forms
-    const timer = setInterval(() => void flush(), Number(process.env.OPENBOARD_SWEEP_MS) || 30_000)
-    timer.unref?.()
+    const timer = readOnly ? undefined : setInterval(() => void flush(), Number(process.env.OPENBOARD_SWEEP_MS) || 30_000)
+    timer?.unref?.()
     return () => {
       clearInterval(timer)
       stop.abort()
       board.close()
+    }
+    } catch (e) {
+      stop.abort()
+      board.close()
+      throw e
     }
   },
 }

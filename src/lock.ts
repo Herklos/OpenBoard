@@ -1,0 +1,119 @@
+import { spawnSync } from "node:child_process"
+import { createHash, randomBytes } from "node:crypto"
+import { closeSync, fstatSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { performance } from "node:perf_hooks"
+
+type Owner = { pid: number; start: string; id: string }
+export type Lock = { owner: Owner; release(): void }
+
+export class LockHeld extends Error {
+  readonly code = "board_locked"
+  readonly owner?: Owner
+  constructor(owner?: Owner) {
+    super(owner ? `pid ${owner.pid} holds the journal` : "The journal lock is busy")
+    this.owner = owner
+  }
+}
+
+const isError = (e: unknown, code: string) => (e as NodeJS.ErrnoException).code === code
+const read = (file: string): string | undefined => {
+  try { return readFileSync(file, "utf8") }
+  catch (e) { if (!isError(e, "ENOENT")) throw e }
+}
+
+export function processStart(pid: number): string | undefined {
+  if (process.platform === "linux") {
+    const stat = read(`/proc/${pid}/stat`)
+    return stat?.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[19]
+  }
+  if (process.platform === "darwin") {
+    const ps = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 1000, env: { LC_ALL: "C", TZ: "UTC" } })
+    if (ps.error) throw ps.error
+    return ps.status === 0 ? ps.stdout.trim() || undefined : undefined
+  }
+}
+
+function live(content: string | undefined): Owner | undefined {
+  if (!content) return
+  let owner: Owner
+  try { owner = JSON.parse(content) } catch { return }
+  if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 || !owner.start || typeof owner.start !== "string" || typeof owner.id !== "string") return
+  try { process.kill(owner.pid, 0) }
+  catch (e) { if (!isError(e, "EPERM")) return }
+  if (processStart(owner.pid) === owner.start) return owner
+}
+
+export function readLock(dir: string): Owner | undefined {
+  return live(read(join(dir, ".lock")))
+}
+
+const digest = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16)
+const sleeper = new Int32Array(new SharedArrayBuffer(4))
+
+export function acquireLock(dir: string): Lock {
+  const file = join(dir, ".lock")
+  const start = processStart(process.pid)
+  if (!start) throw new LockHeld()
+  const owner = { pid: process.pid, start, id: randomBytes(16).toString("hex") }
+  const candidate = `${file}.${owner.id}`
+  const content = JSON.stringify(owner)
+  let released = false
+  const lock = {
+    owner,
+    release() {
+      if (released) return
+      if (read(file) === content) {
+        writeFileSync(candidate, "", { flag: "wx" })
+        renameSync(candidate, file)
+      }
+      released = true
+    },
+  }
+
+  // Publish fully written owner records. A wx-opened empty file would be indistinguishable from a free lock.
+  const link = (target: string) => {
+    try { linkSync(candidate, target); return true }
+    catch (e) { if (!isError(e, "EEXIST")) throw e; return false }
+  }
+  const deadline = performance.now() + 2000
+  let last: Owner | undefined
+  writeFileSync(candidate, content, { flag: "wx" })
+  let published = false
+  try {
+    retry: while (performance.now() < deadline) {
+      if (link(file)) return lock
+      const fd = openSync(file, "r")
+      try {
+        const previous = readFileSync(fd, "utf8")
+        const held = live(previous)
+        if (held) throw new LockHeld(held)
+        // Keep this inode open and scope the take file to it: a later free lock has the same bytes but a new inode.
+        const { dev, ino } = fstatSync(fd, { bigint: true })
+        const take = `${file}.take-${digest(previous)}-${dev}-${ino}`
+        let slot = take
+        while (performance.now() < deadline) {
+          if (link(slot)) {
+            try {
+              const current = statSync(file, { bigint: true })
+              if (current.dev !== dev || current.ino !== ino || read(file) !== previous) continue retry
+              renameSync(candidate, file)
+              published = true
+              return lock
+            } finally { unlinkSync(slot) }
+          }
+          const attempt = read(slot)
+          if (attempt === undefined) continue retry
+          last = live(attempt)
+          if (last) {
+            Atomics.wait(sleeper, 0, 0, 8)
+            continue retry
+          }
+          // Keep the abandoned slot so a delayed reaper cannot move a successor's live claim.
+          slot = `${take}-${digest(slot + "\0" + attempt)}`
+        }
+      } finally { closeSync(fd) }
+    }
+    throw new LockHeld(last)
+  } finally { if (!published) unlinkSync(candidate) }
+}

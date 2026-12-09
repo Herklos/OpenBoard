@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto"
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, truncateSync, writeSync } from "node:fs"
 import { dirname } from "node:path"
+import { acquireLock, type Lock } from "./lock.ts"
 
 export type BoardEvent = {
   seq: number
@@ -40,15 +41,17 @@ export class LogCorrupt extends Error {
 
 export class EventLog {
   private fd: number | undefined
+  private lock: Lock | undefined
   private lastHash: string
   private nextSeq: number
   readonly path: string
   readonly events: BoardEvent[]
 
-  private constructor(path: string, events: BoardEvent[], fd: number | undefined) {
+  private constructor(path: string, events: BoardEvent[], fd: number | undefined, lock?: Lock) {
     this.path = path
     this.events = events
     this.fd = fd
+    this.lock = lock
     this.lastHash = events.length ? events[events.length - 1]!.hash : GENESIS
     this.nextSeq = events.length + 1
   }
@@ -89,10 +92,17 @@ export class EventLog {
 
   /** Opens for writing: replays the log and drops a torn tail so the next append starts on a clean line. */
   static open(path: string): EventLog {
-    mkdirSync(dirname(path), { recursive: true })
-    const { events, goodBytes, totalBytes } = EventLog.scan(path)
-    if (goodBytes !== totalBytes) truncateSync(path, goodBytes)
-    return new EventLog(path, events, openSync(path, "a"))
+    const dir = dirname(path)
+    mkdirSync(dir, { recursive: true })
+    const lock = acquireLock(dir)
+    try {
+      const { events, goodBytes, totalBytes } = EventLog.scan(path)
+      if (goodBytes !== totalBytes) truncateSync(path, goodBytes)
+      return new EventLog(path, events, openSync(path, "a"), lock)
+    } catch (e) {
+      lock.release()
+      throw e
+    }
   }
 
   /** Opens for reading only: no descriptor, no truncation, append refuses. */
@@ -129,6 +139,11 @@ export class EventLog {
   }
 
   close() {
-    if (this.fd !== undefined) closeSync(this.fd)
+    if (this.fd !== undefined) {
+      closeSync(this.fd)
+      this.fd = undefined
+    }
+    this.lock?.release()
+    this.lock = undefined
   }
 }

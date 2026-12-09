@@ -1,0 +1,216 @@
+import { test, type TestContext } from "node:test"
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { createHash } from "node:crypto"
+import { once } from "node:events"
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { createInterface } from "node:readline"
+import { acquireLock, processStart, readLock, LockHeld } from "../src/lock.ts"
+import { EventLog } from "../src/events.ts"
+import { Board } from "../src/store.ts"
+import { loadConfig } from "../src/config.ts"
+import { tmp, tmpProject } from "./helpers.ts"
+
+const modulePath = (name: string) => JSON.stringify(new URL(`../src/${name}.ts`, import.meta.url).href)
+const pause = `
+  import { createInterface } from "node:readline";
+  const commands = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+`
+const contender = `
+  import { acquireLock, LockHeld } from ${modulePath("lock")};
+  ${pause}
+  console.log("ready");
+  const at = Number(String((await commands.next()).value).trim());
+  while (Date.now() < at) {}
+  try {
+    const lock = acquireLock(process.argv[1]);
+    console.log("won");
+    await commands.next();
+    lock.release();
+  } catch (e) {
+    if (!(e instanceof LockHeld)) throw e;
+    console.log("refused");
+  }
+  process.stdin.destroy();
+`
+
+function child(t: TestContext, script: string, arg: string) {
+  const p = spawn(process.execPath, ["--input-type=module", "-e", script, arg], { stdio: ["pipe", "pipe", "inherit"] })
+  const lines = createInterface({ input: p.stdout })[Symbol.asyncIterator]()
+  const exit = once(p, "exit")
+  t.after(async () => { p.kill("SIGKILL"); await exit })
+  return { p, exit, send: (s: string) => p.stdin.write(s + "\n"), line: async () => (await lines.next()).value }
+}
+
+test("take and release preserve the free file, and a live owner cannot be displaced", (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const held = acquireLock(dir)
+  assert.deepEqual(readLock(dir), held.owner)
+  assert.throws(() => acquireLock(dir), LockHeld)
+  held.release()
+  assert.equal(readFileSync(join(dir, ".lock"), "utf8"), "")
+  assert.equal(readLock(dir), undefined)
+  const next = acquireLock(dir)
+  assert.notEqual(next.owner.id, held.owner.id)
+  held.release()
+  assert.deepEqual(readLock(dir), next.owner)
+  next.release()
+})
+
+test("a reused pid with a different process start does not keep the lock", (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const start = processStart(process.pid)
+  assert.ok(start)
+  writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: process.pid, start: start + "-old", id: "abcdef" }))
+  assert.equal(readLock(dir), undefined)
+  const held = acquireLock(dir)
+  assert.equal(held.owner.start, start)
+  held.release()
+})
+
+for (const state of ["stale", "free with an abandoned take", "free", "missing"]) for (const n of [2, 8]) {
+  test(`${n} processes race for a ${state} lock`, { timeout: 15000 }, async (t) => {
+    const dir = tmp()
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    if (state === "stale") {
+      const dead = child(t, contender, dir)
+      assert.equal(await dead.line(), "ready")
+      dead.send("0")
+      assert.equal(await dead.line(), "won")
+      dead.p.kill("SIGKILL")
+      assert.deepEqual(await dead.exit, [null, "SIGKILL"])
+      assert.equal(readLock(dir), undefined)
+    } else if (state === "free" || state === "free with an abandoned take") {
+      acquireLock(dir).release()
+      if (state === "free with an abandoned take") {
+        const { dev, ino } = statSync(join(dir, ".lock"), { bigint: true })
+        const hash = createHash("sha256").update("").digest("hex").slice(0, 16)
+        writeFileSync(join(dir, `.lock.take-${hash}-${dev}-${ino}`), "")
+      }
+    }
+    const children = Array.from({ length: n }, () => child(t, contender, dir))
+    assert.deepEqual(await Promise.all(children.map((p) => p.line())), Array(n).fill("ready"))
+    const at = String(Date.now() + 200)
+    for (const p of children) p.send(at)
+    const results = await Promise.all(children.map((p) => p.line()))
+    assert.equal(results.filter((r) => r === "won").length, 1, results.join(", "))
+    assert.equal(results.filter((r) => r === "refused").length, n - 1)
+    children[results.indexOf("won")]!.send("release")
+    for (const p of children) assert.deepEqual(await p.exit, [0, null])
+    assert.equal(readFileSync(join(dir, ".lock"), "utf8"), "")
+  })
+}
+
+test("opening a second log in the same process refuses and closing twice is safe", (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, "events.ndjson")
+  const first = EventLog.open(path)
+  assert.throws(() => EventLog.open(path), LockHeld)
+  first.close()
+  const second = EventLog.open(path)
+  first.close()
+  second.append("test", {}, "now")
+  second.close()
+  assert.deepEqual(EventLog.verify(path), { ok: true, events: 1, tornBytes: 0 })
+})
+
+test("read-only board and CLI can read while the journal is locked", (t) => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const b = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  const env = { HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), PATH: "/nonexistent" }
+  try {
+    const record = b.file({ kind: "spec_row", title: "Live writer" }, "planner")
+    assert.throws(() => Board.open(p.log, b.config), { code: "board_locked", message: new RegExp(String(process.pid)) })
+    const ro = Board.openReadOnly(p.log, b.config)
+    assert.equal(ro.list()[0]?.id, record.id)
+    ro.close()
+    assert.match(p.cli(["list"]).out, /Live writer/)
+    assert.match(p.cli(["show", record.id]).out, /Live writer/)
+    const verify = p.cli(["verify"])
+    assert.equal(verify.code, 0)
+    assert.match(verify.out, new RegExp(`writer: pid ${process.pid} holds the journal \\(live\\)`))
+    assert.match(p.cli(["doctor"], env).out, new RegExp(`warn +lock: .*pid ${process.pid}`))
+  } finally { b.close() }
+  assert.match(p.cli(["doctor"], env).out, /ok +lock: free/)
+})
+
+test("a second writer is refused during a two-process append workload", { timeout: 15000 }, async (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, "events.ndjson")
+  const writer = child(t, `
+    import { EventLog } from ${modulePath("events")};
+    ${pause}
+    const log = EventLog.open(process.argv[1]);
+    const append = (i) => log.append("test", { i }, "now");
+    append(0);
+    console.log("writing");
+    await commands.next();
+    for (let i = 1; i < 199; i++) {
+      append(i);
+      await new Promise(setImmediate);
+    }
+    await commands.next();
+    append(199);
+    log.close();
+    process.stdin.destroy();
+  `, path)
+  assert.equal(await writer.line(), "writing")
+  writer.send("continue")
+  const other = child(t, `
+    import { EventLog } from ${modulePath("events")};
+    import { LockHeld } from ${modulePath("lock")};
+    try { EventLog.open(process.argv[1]); console.log("won"); }
+    catch (e) { if (!(e instanceof LockHeld)) throw e; console.log("refused"); }
+  `, path)
+  assert.equal(await other.line(), "refused")
+  const count = EventLog.openReadOnly(path).events.length
+  assert.ok(count >= 1 && count < 200)
+  writer.send("finish")
+  assert.deepEqual(await writer.exit, [0, null])
+  assert.deepEqual(EventLog.verify(path), { ok: true, events: 200, tornBytes: 0 })
+  assert.equal(readFileSync(path, "utf8").trimEnd().split("\n").length, 200)
+})
+
+test("the plugin serves current reads and refuses writes while another writer holds the lock", async (t) => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const b = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1" }
+  const registered = new Map<string, (input: unknown, ctx: unknown) => Promise<{ content: string }>>()
+  let close: (() => void) | undefined
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform: (f: Function) => f({ add: (def: any) => registered.set(def.name, def.execute) }), hook() {} },
+    rpc: { register() {} }, shell: { hook() {} }, permission: { hook() {} },
+  }
+  try {
+    close = await plugin.setup(ctx)
+    const record = b.file({ kind: "spec_row", title: "Filed after startup" }, "planner")
+    const call = (name: string, input = {}) => registered.get(name)!(input, { sessionID: "reader", agent: "builder" })
+    assert.match((await call("board_list")).content, /Filed after startup/)
+    assert.match((await call("board_get", { id: record.id })).content, /Filed after startup/)
+    for (const [name] of registered) {
+      if (name === "board_list" || name === "board_get") continue
+      await assert.rejects(call(name), (e: Error) => {
+        const r = JSON.parse(e.message)
+        return r.error === "board_locked" && r.message.includes(String(process.pid)) && r.message.includes("read-only")
+      })
+    }
+    assert.deepEqual(EventLog.verify(p.log), { ok: true, events: 1, tornBytes: 0 })
+    close()
+    close = undefined
+    b.close()
+    await assert.rejects(plugin.setup({ ...ctx, tool: { transform() { throw new Error("setup failed") } } }), /setup failed/)
+    assert.equal(readLock(join(p.dir, ".board/log")), undefined)
+  } finally { close?.(); b.close(); process.env = original }
+})

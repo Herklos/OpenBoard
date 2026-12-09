@@ -5,6 +5,7 @@ import { delimiter, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
 import { EventLog } from "./events.ts"
+import { readLock } from "./lock.ts"
 import { InitError, checkInstall, init, PLUGIN_PATH } from "./install.ts"
 import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { Board, type BoardRecord } from "./store.ts"
@@ -32,7 +33,8 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
   const flag = (n: string) => rest.includes(n)
   const value = (n: string) => (rest.includes(n) ? rest[rest.indexOf(n) + 1] : undefined)
   const root = cwd
-  const logPath = join(root, ".board", "log", "events.ndjson")
+  const logDir = join(root, ".board", "log")
+  const logPath = join(logDir, "events.ndjson")
   try {
     switch (cmd) {
       case undefined: case "help": case "--help": case "-h":
@@ -77,6 +79,8 @@ Next:
         }
       }
       case "verify": {
+        const writer = readLock(logDir)
+        if (writer) out(`writer: pid ${writer.pid} holds the journal (live)`)
         const v = EventLog.verify(logPath)
         if (!v.ok) { err(`journal BROKEN at line ${v.line}: ${v.reason}`); return 1 }
         out(`journal ok: ${v.events} events, hash chain intact`)
@@ -138,7 +142,11 @@ function doctor(root: string, out: (s: string) => void): number {
     if (files.every((f) => f.state === "ok")) line("ok", "install", `${files.length} files match install.json`)
   }
 
-  const v = EventLog.verify(join(root, ".board", "log", "events.ndjson"))
+  const logDir = join(root, ".board", "log")
+  const writer = readLock(logDir)
+  if (writer) line("warn", "lock", `held by live pid ${writer.pid}`)
+  else line("ok", "lock", "free")
+  const v = EventLog.verify(join(logDir, "events.ndjson"))
   if (!v.ok) line("FAIL", "journal", `hash chain broken at line ${v.line}: ${v.reason}`)
   else line(v.tornBytes ? "warn" : "ok", "journal", `${v.events} events${v.tornBytes ? `, last line torn (${v.tornBytes} bytes); dropped at the next server start` : ", hash chain intact"}`)
 

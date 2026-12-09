@@ -2,6 +2,7 @@
 // every public method is synchronous, so in one process operations cannot interleave.
 // Events carry the resulting transition, so replaying the log never depends on today's config files.
 import { EventLog, type BoardEvent } from "./events.ts"
+import { LockHeld } from "./lock.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
 export class BoardError extends Error {
@@ -61,7 +62,14 @@ export class Board {
   }
 
   static open(logPath: string, config: Config, now: () => Date = () => new Date()): Board {
-    return new Board(EventLog.open(logPath), config, now)
+    let log: EventLog
+    try { log = EventLog.open(logPath) }
+    catch (e) {
+      if (!(e instanceof LockHeld)) throw e
+      throw new BoardError("board_locked", `${e.message} (another opencode server on this project).`, "Stop the other server, or use openboard list/show/verify (read-only).")
+    }
+    try { return new Board(log, config, now) }
+    catch (e) { log.close(); throw e }
   }
   static openReadOnly(logPath: string, config: Config, now: () => Date = () => new Date()): Board {
     return new Board(EventLog.openReadOnly(logPath), config, now)
