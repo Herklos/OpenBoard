@@ -3,10 +3,10 @@
   "verdict": "PASS",
   "why": "without bwrap: claim and shell refused (sandbox_unavailable), owner reads still work; with OPENBOARD_UNSAFE_NO_SANDBOX=1: claim and shell work and sandbox_disabled was logged 2 times over 2 starts",
   "data": {
-    "refusedClaim": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"sandbox_unavailable\\\",\\n  \\\"message\\\": \\\"bubblewrap (bwrap) is not usable on this host, so agent shell commands and claims are refused.\\\",\\n  \\\"next\\\": \\",
-    "refusedShell": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"sandbox_unavailable\\\",\\n  \\\"message\\\": \\\"bubblewrap (bwrap) is not usable on this host, so agent shell commands and claims are refused.\\\",\\n  \\\"next\\\": \\",
+    "refusedClaim": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"sandbox_unavailable\\\",\\n  \\\"message\\\": \\\"Shell commands and claims are refused because bubblewrap (bwrap) is not usable.\\\",\\n  \\\"next\\\": \\\"Use a host wit",
+    "refusedShell": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"sandbox_unavailable\\\",\\n  \\\"message\\\": \\\"Shell commands and claims are refused because bubblewrap (bwrap) is not usable.\\\",\\n  \\\"next\\\": \\\"Use a host wit",
     "okShell": "[{\"type\":\"text\",\"text\":\"hi\\n\"}]",
     "notes": 2
   },
-  "at": "2026-12-09T09:56:16.584Z"
+  "at": "2026-12-09T10:31:07.338Z"
 }

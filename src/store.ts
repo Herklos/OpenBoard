@@ -5,6 +5,8 @@ import { EventLog, type BoardEvent } from "./events.ts"
 import { LockHeld } from "./lock.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
+import { checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
+
 export class BoardError extends Error {
   readonly code: string
   readonly next?: string
@@ -30,6 +32,12 @@ export type Run = {
   reason?: string
   leaseExpired?: boolean // only set on a read-only board, which cannot record the expiry
 }
+export const KINDS = ["task", "spec_row", "decision", "roadmap_phase", "epic", "release", "milestone", "risk", "idea"] as const
+export const LINK_TYPES = ["depends_on", "related_to", "part_of", "ships_in", "targets", "supersedes"] as const
+export type Link = { type: typeof LINK_TYPES[number]; target: string }
+export type LinkInput = { type: string; target: string } | { type: string; new: { title: string; kind?: string; criterion?: string } }
+type Fields = Record<string, unknown>
+type FileInput = { kind: string; title: string; body?: string; cites?: string[]; dependsOn?: string[]; links?: LinkInput[]; fields?: Fields; workflow?: string }
 export type BoardRecord = {
   id: string
   kind: string
@@ -39,13 +47,46 @@ export type BoardRecord = {
   workflow: string
   flow: FlowEntry[] // snapshot pinned at filing (HBoard C4)
   cites: string[]
-  dependsOn: string[]
+  links: Link[]
+  tags: string[]
+  fields: Fields
   run: Run
   seq: number
 }
 
 type State = { records: Map<string, BoardRecord>; sessions: Map<string, string> } // sessions: session -> record id holding its lease
-const PREFIX: Record<string, string> = { task: "T", spec_row: "S", decision: "D" }
+const PREFIX: Record<typeof KINDS[number], string> = { task: "T", spec_row: "S", decision: "D", roadmap_phase: "P", epic: "E", release: "R", milestone: "M", risk: "K", idea: "I" }
+const sameLink = (a: Link, b: Link) => a.type === b.type && a.target === b.target
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
+
+function checkedFields(fields: unknown, subject: string): Fields {
+  if (!isObject(fields)) throw new BoardError("schema_invalid", `${subject}: fields must be an object.`, "Provide a fields object.")
+  if (Object.hasOwn(fields, "tags")) throw new BoardError("tags_owner_only", "Tags are managed by the owner.", "Ask the owner to use board_tag.")
+  const error = checkFieldTypes(fields, subject)
+  if (error) throw new BoardError(error.code, error.message, error.next)
+  return { ...fields }
+}
+
+function normalizeTag(label: string): string {
+  const tag = typeof label === "string" ? label.trim().toLowerCase() : ""
+  if (!/^[a-z0-9._-]{1,32}$/.test(tag))
+    throw new BoardError("invalid_tag", `Invalid tag ${JSON.stringify(label)}.`, "Use 1–32 letters, digits, periods, underscores or hyphens.")
+  return tag
+}
+
+function invalidLink(): BoardError {
+  return new BoardError("invalid_link", "Malformed link.", "Provide a type and target, or a depends_on or related_to link with a new record title.")
+}
+
+function linkType(value: unknown): Link["type"] {
+  const type = String(value).trim().toLowerCase() as Link["type"]
+  if (!LINK_TYPES.includes(type)) throw new BoardError("invalid_link_type", `Unknown link type ${type}.`, `Use ${LINK_TYPES.join(", ")}.`)
+  return type
+}
+
+function duplicateLink(id: string, link: Link): BoardError {
+  return new BoardError("duplicate_link", `${id} already has a ${link.type} relationship with ${link.target}.`, "For a reverse related_to link, unlink the reverse or reject the proposal.")
+}
 
 const roleOfEntry = (e: FlowEntry): string | undefined => ("step" in e ? e.step.split(".")[0] : undefined)
 
@@ -86,8 +127,16 @@ export class Board {
       case "filed":
         s.records.set(d.id, {
           id: d.id, kind: d.kind, title: d.title, body: d.body ?? "", status: "open", workflow: d.workflow, flow: d.flow,
-          cites: d.cites ?? [], dependsOn: d.dependsOn ?? [], run: { pos: 0, phase: "queued", loops: 0 }, seq: e.seq,
+          cites: d.cites ?? [], links: d.links ?? (d.dependsOn ?? []).map((target: string) => ({ type: "depends_on", target })),
+          tags: [], fields: d.fields ?? {}, run: { pos: 0, phase: "queued", loops: 0 }, seq: e.seq,
         })
+        break
+      case "linked":
+      case "unlinked":
+        s.records.get(d.id)!.links = d.links
+        break
+      case "tagged":
+        s.records.get(d.id)!.tags = d.tags
         break
       case "claimed": {
         const r = s.records.get(d.id)!
@@ -116,6 +165,7 @@ export class Board {
         r.run.pending = d.pending
         if (d.last) r.run.last = d.last
         if (d.status) r.status = d.status
+        if (d.fields) r.fields = d.fields
         break
       }
     }
@@ -196,21 +246,173 @@ export class Board {
   }
 
   // ---- operations -------------------------------------------------------------------------------------------
-  file(input: { kind: string; title: string; body?: string; cites?: string[]; dependsOn?: string[]; workflow?: string }, actorRole?: string): BoardRecord {
-    this.sweep()
+  private prepareFile(input: FileInput, actorRole?: string) {
+    if (!Object.hasOwn(PREFIX, input.kind))
+      throw new BoardError("unknown_kind", `Unknown kind ${input.kind}.`, `Use ${KINDS.join(", ")}.`)
     if (actorRole && !this.role(actorRole).writes.includes(input.kind))
       throw new BoardError("role_cannot_write", `Role ${actorRole} may not file ${input.kind}.`, "Ask a role that writes this kind, or ask the owner.")
-    const wf = input.workflow
-      ? this.config.workflows[input.workflow]
-      : Object.values(this.config.workflows).find((w) => w.applies_to === input.kind)
-    if (!wf) throw new BoardError("no_workflow", `No workflow for kind ${input.kind}.`, "Add one under .board/workflows/.")
-    if (wf.applies_to !== input.kind) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`)
-    for (const id of [...(input.cites ?? []), ...(input.dependsOn ?? [])]) this.rec(id)
-    const prefix = PREFIX[input.kind] ?? input.kind.slice(0, 1).toUpperCase()
-    const n = [...this.state.records.values()].filter((r) => r.kind === input.kind).length + 1
-    const id = `${prefix}-${n}`
-    this.commit("filed", { id, kind: input.kind, title: input.title, body: input.body, workflow: wf.name, flow: wf.flow, cites: input.cites ?? [], dependsOn: input.dependsOn ?? [] })
+    const applies = (w: Config["workflows"][string]) => w.applies_to.split(",").some((kind) => kind.trim() === input.kind)
+    const candidates = Object.values(this.config.workflows).filter(applies)
+    if (input.workflow === undefined && candidates.length > 1)
+      throw new BoardError("workflow_required", `Several workflows apply to ${input.kind}.`, `Choose a workflow: ${candidates.map((w) => w.name).join(", ")}.`)
+    const wf = input.workflow === undefined ? candidates[0] : Object.hasOwn(this.config.workflows, input.workflow) ? this.config.workflows[input.workflow] : undefined
+    if (!wf) throw new BoardError("no_workflow", `No workflow ${input.workflow ?? `for kind ${input.kind}`}.`, "Choose an existing workflow or add one under .board/workflows/.")
+    if (!applies(wf)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`, "Choose a workflow for this kind.")
+    if (wf.flow.some((entry) => "file" in entry))
+      throw new BoardError("workflow_unsupported", `Workflow ${wf.name} contains a file entry.`, "file entries need the runner")
+    const fields = input.fields === undefined ? {} : checkedFields(input.fields, input.title)
+    const cites = input.cites ?? []
+    for (const id of cites) this.rec(id)
+    return { kind: input.kind, title: input.title, body: input.body, workflow: wf.name, flow: wf.flow, cites, fields, links: [] as Link[] }
+  }
+
+  file(input: FileInput, actorRole?: string): BoardRecord {
+    const parent = this.prepareFile(input, actorRole)
+    if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
+    const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
+    if (inputs.length > 30 || inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length > 10)
+      throw new BoardError("too_large", "A record can be filed with up to 30 links and 10 new linked records.", "File linked records separately.")
+    const counts = new Map<string, number>()
+    for (const r of this.state.records.values()) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1)
+    const nextId = (kind: string) => {
+      const n = (counts.get(kind) ?? 0) + 1
+      counts.set(kind, n)
+      return `${PREFIX[kind as typeof KINDS[number]]}-${n}`
+    }
+    const children: (ReturnType<Board["prepareFile"]> & { id: string })[] = []
+    const indexed = <T>(index: number, validate: () => T): T => {
+      try {
+        return validate()
+      } catch (e) {
+        if (e instanceof BoardError) throw new BoardError(e.code, `links[${index}]: ${e.message}`, e.next)
+        throw e
+      }
+    }
+    const preparedLinks = inputs.map((item, index) => indexed(index, () => {
+      if (!isObject(item) || !Object.hasOwn(item, "type") || Object.hasOwn(item, "target") === Object.hasOwn(item, "new")) throw invalidLink()
+      const type = linkType(item.type)
+      if (!("new" in item)) {
+        if (item.target == null) throw invalidLink()
+        return { link: { type, target: String(item.target).trim() }, created: false }
+      }
+      const child = item.new
+      if ((type !== "depends_on" && type !== "related_to") || !isObject(child) || typeof child.title !== "string" || !child.title.trim()
+        || (child.kind !== undefined && typeof child.kind !== "string")
+        || (child.criterion != null && typeof child.criterion !== "string")) throw invalidLink()
+      const prepared = this.prepareFile({ kind: child.kind ?? parent.kind, title: child.title, body: child.criterion ?? child.title }, actorRole)
+      const target = nextId(prepared.kind)
+      children.push({ ...prepared, id: target })
+      return { link: { type, target }, created: true }
+    }))
+    const id = nextId(parent.kind)
+    for (const [index, { link, created }] of preparedLinks.entries()) {
+      if (created) continue
+      indexed(index, () => {
+        this.checkLinkTarget(id, link)
+        if (parent.links.some((other) => sameLink(other, link))) throw duplicateLink(id, link)
+        this.checkDependencyCycle(id, link)
+        parent.links.push(link)
+      })
+    }
+    const links = preparedLinks.map(({ link }) => link)
+    this.sweep()
+    for (const child of children) this.commit("filed", child)
+    this.commit("filed", { ...parent, id, links })
     return this.rec(id)
+  }
+
+  private checkLinkTarget(id: string, link: Link): BoardRecord {
+    if (link.target === id) throw new BoardError("link_self", `${id} cannot link to itself.`, "Choose a different target.")
+    const target = this.state.records.get(link.target)
+    if (!target) throw new BoardError("link_target_missing", `No link target ${link.target}.`, "Use board_list to find an existing target.")
+    return target
+  }
+
+  private changeLink(id: string, input: { type: string; target: string }, actorRole: string | undefined, remove: boolean): BoardRecord {
+    const r = this.rec(id)
+    if (!isObject(input) || !Object.hasOwn(input, "type") || input.target == null || Object.hasOwn(input, "new")) throw invalidLink()
+    const link = { type: linkType(input.type), target: String(input.target).trim() }
+    const target = remove ? this.state.records.get(link.target) : this.checkLinkTarget(id, link)
+    if (actorRole !== undefined && actorRole !== "owner") {
+      const writes = this.config.roles[actorRole]?.writes
+      if (!writes?.includes(r.kind) && !(target && writes?.includes(target.kind)))
+        throw new BoardError("role_cannot_write", `Role ${actorRole} may not change links between ${id} and ${link.target}.`, "Ask the owner or a role that writes either record kind.")
+    }
+    const present = r.links.some((other) => sameLink(other, link))
+    if (remove) {
+      if (!present) throw new BoardError("link_not_found", `${id} has no ${link.type} link to ${link.target}.`, "Use board_get to find the stored outgoing link.")
+      this.commit("unlinked", { id, link, links: r.links.filter((other) => !sameLink(other, link)) })
+    } else {
+      if (present || (link.type === "related_to" && published(r) && this.hasReverse(id, link)))
+        throw duplicateLink(id, link)
+      this.checkDependencyCycle(id, link)
+      this.commit("linked", { id, link, links: [...r.links, link] })
+    }
+    return r
+  }
+
+  link(id: string, link: { type: string; target: string }, actorRole?: string): BoardRecord {
+    return this.changeLink(id, link, actorRole, false)
+  }
+
+  unlink(id: string, link: { type: string; target: string }, actorRole?: string): BoardRecord {
+    return this.changeLink(id, link, actorRole, true)
+  }
+
+  private checkDependencyCycle(id: string, link: Link) {
+    if (link.type === "depends_on" && reaches([link.target], id, (targetId) => this.state.records.get(targetId)))
+      throw new BoardError("dependency_cycle", `${link.target} already depends on ${id}.`, "Choose a different dependency or remove a link in the cycle.")
+  }
+
+  private hasReverse(id: string, link: Link): boolean {
+    return this.state.records.get(link.target)?.links.some((other) => other.type === "related_to" && other.target === id) ?? false
+  }
+
+  private checkPublication(r: BoardRecord, status?: string) {
+    if (status !== "approved" && status !== "done") return
+    for (const link of r.links) {
+      if (link.type === "related_to" && published(this.state.records.get(link.target)) && this.hasReverse(r.id, link))
+        throw duplicateLink(r.id, link)
+    }
+  }
+
+  linksOf(id: string) {
+    const result = this.rec(id).links.map(({ type, target }) => {
+      const other = this.state.records.get(target)
+      return { type: type as Link["type"] | "blocks", target, direction: "out" as "out" | "in", title: other?.title, status: other?.status }
+    })
+    for (const other of this.state.records.values()) {
+      for (const link of other.links) {
+        if (link.target === id) result.push({ type: link.type === "depends_on" ? "blocks" : link.type, target: other.id, direction: "in", title: other.title, status: other.status })
+      }
+    }
+    return result
+  }
+
+  blockedBy(id: string): string[] {
+    return dependencies(this.rec(id)).filter((target) => !published(this.state.records.get(target)))
+  }
+
+  tag(id: string, change: { add?: string[]; remove?: string[] }, by?: string): BoardRecord {
+    if (by !== "owner") throw new BoardError("owner_only", "Only the owner can change tags.", "Use board_request_approval or ask the owner.")
+    const r = this.rec(id)
+    const tags = new Set(r.tags)
+    for (const label of change.remove ?? []) tags.delete(normalizeTag(label))
+    for (const label of change.add ?? []) tags.add(normalizeTag(label))
+    if (tags.size > 12) throw new BoardError("too_many_tags", `${id} can have at most 12 tags.`, "Remove tags or add fewer labels.")
+    this.commit("tagged", { id, tags: [...tags].sort() })
+    return r
+  }
+
+  private guardRefusal(record: BoardRecord, entry: FlowEntry, at: "claim" | "submit", check?: string, evidence?: unknown): Refusal | null {
+    for (const name of this.requiresOf(entry)) {
+      if (!Object.hasOwn(EVALUATORS, name)) continue
+      const guard = EVALUATORS[name as GuardName]
+      if (guard.at !== at) continue
+      const error = guard.evaluate({ record, get: (id) => this.state.records.get(id), all: () => this.state.records.values(), check, evidence, now: this.now() })
+      if (error) return error
+    }
+    return null
   }
 
   /** The next eligible record for a role, in filing order. */
@@ -223,8 +425,7 @@ export class Board {
     for (const r of [...this.state.records.values()].sort((a, b) => a.seq - b.seq)) {
       const e = this.entry(r)
       if (r.run.phase !== "queued" || !e || roleOfEntry(e) !== roleName) continue
-      if (r.dependsOn.some((id) => !["done", "approved"].includes(this.rec(id).status))) continue
-      if (this.requiresOf(e).includes("spec_rows_approved") && !(r.cites.length > 0 && r.cites.every((id) => this.rec(id).status === "approved"))) continue
+      if ((r.kind === "task" && this.blockedBy(r.id).length) || this.guardRefusal(r, e, "claim")) continue
       const lease: Lease = {
         session: who.session, role: roleName, agent: who.agent, model: who.model, family: familyOf(who.model, this.config.families),
         expiresAt: new Date(this.now().getTime() + this.config.leaseMinutes * 60_000).toISOString(),
@@ -235,22 +436,20 @@ export class Board {
     return { none: true }
   }
 
-  submit(session: string, id: string, input: { commit?: string; evidence?: unknown; summary?: string }): BoardRecord {
+  submit(session: string, id: string, input: { commit?: string; evidence?: unknown; summary?: string; fields?: Fields }): BoardRecord {
     this.sweep()
     this.touch(session)
     const r = this.rec(id)
     const l = this.holder(r, session)
     if (this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is at a verification stage.`, "Use board_verify with accept, reject or blocked.")
     const e = this.entry(r)!
-    if (this.requiresOf(e).includes("tests_pass")) {
-      const ev = input.evidence as { exit_code?: unknown; check?: unknown } | undefined
-      const want = this.config.roles[l.role]?.check
-      if (!ev || typeof ev !== "object" || ev.exit_code !== 0)
-        throw new BoardError("tests_not_passing", "This step requires evidence {check, exit_code: 0}.", "Run the check, then submit its real exit code.")
-      if (want && ev.check !== want) throw new BoardError("wrong_check", `Evidence must name the role's check: ${want}.`, "Run that exact command.")
-    }
+    const fields = input.fields === undefined ? undefined : { ...r.fields, ...checkedFields(input.fields, id) }
+    const error = this.guardRefusal(fields ? { ...r, fields } : r, e, "submit", this.config.roles[l.role]?.check, input.evidence)
+    if (error) throw new BoardError(error.code, error.message, error.next)
     const last: Submission = { commit: input.commit, evidence: input.evidence, summary: input.summary, session, role: l.role, model: l.model, family: l.family }
-    this.commit("advanced", { id, ...this.advanceFrom(r, r.run.pos, last) })
+    const transition = this.advanceFrom(r, r.run.pos, last)
+    this.checkPublication(r, transition.status)
+    this.commit("advanced", { id, ...transition, ...(fields && { fields }) })
     return this.rec(id)
   }
 
@@ -269,7 +468,9 @@ export class Board {
       if (r.run.last && r.run.last.family === l.family)
         throw new BoardError("same_family", `The work was produced by the ${l.family} family; its verifier must be a different family.`, "Reject or release; another family must accept.")
       if (r.run.last && r.run.last.session === session) throw new BoardError("self_verify", "A session cannot verify its own work.", "Release the record.")
-      this.commit("advanced", { id, ...this.advanceFrom(r, r.run.pos) })
+      const transition = this.advanceFrom(r, r.run.pos)
+      this.checkPublication(r, transition.status)
+      this.commit("advanced", { id, ...transition })
       return this.rec(id)
     }
     // reject
@@ -320,7 +521,9 @@ export class Board {
     }
     const g = this.entry(r) as Extract<FlowEntry, { gate: string }>
     const t = this.advanceFrom(r, r.run.pos)
-    this.commit("advanced", { id, ...t, status: g.then?.status ?? t.status })
+    const status = g.then?.status ?? t.status
+    this.checkPublication(r, status)
+    this.commit("advanced", { id, ...t, status })
     return this.rec(id)
   }
 
@@ -328,9 +531,11 @@ export class Board {
   get(id: string): BoardRecord {
     return this.rec(id)
   }
-  list(filter: { needsYou?: boolean; status?: string } = {}): BoardRecord[] {
+  list(filter: { needsYou?: boolean; status?: string; tag?: string } = {}): BoardRecord[] {
+    const tag = filter.tag === undefined ? undefined : normalizeTag(filter.tag)
     this.sweep()
     return [...this.state.records.values()]
+      .filter((r) => tag === undefined || r.tags.includes(tag))
       .filter((r) => (filter.status ? r.status === filter.status : true))
       .filter((r) => (filter.needsYou ? ["awaiting_approval", "held"].includes(r.run.phase) : true))
       .sort((a, b) => a.seq - b.seq)

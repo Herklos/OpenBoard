@@ -19,6 +19,22 @@ roles:
     writes: []
     independent_of: builder
     check: "npm test"
+  roadmapper:
+    class: manager
+    description: "Drafts and revises phases, epics, milestones, risks and ideas."
+    skill: plan
+    writes: [roadmap_phase, epic, milestone, risk, idea]
+  releaser:
+    class: manager
+    description: "Assembles a release from finished work and runs the checklist."
+    skill: plan
+    writes: [release]
+  challenger:
+    class: validator
+    description: "Reviews project-management revisions against the frozen bar."
+    skill: verify
+    writes: []
+    independent_of: roadmapper
 # model reference (provider/model) -> family; the independence rule compares families, never model names
 families:
   - { contains: claude, family: anthropic }

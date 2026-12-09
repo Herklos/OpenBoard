@@ -1,0 +1,90 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
+import { parse } from "yaml"
+import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
+import { A, CH, REL, ROOT, codeOf, doneTask, openTask, tmpBoard } from "./helpers.ts"
+import { familyOf, loadConfig } from "../src/config.ts"
+
+const tool = (n: string) => [...TOOLS, ...OWNER_TOOLS].find((t) => t.name === n)!
+const call = (t: ReturnType<typeof tmpBoard>, name: string, who: any, input: any = {}) => {
+  const r = runTool(tool(name), t.board, who, input)
+  return { ok: r.ok, body: JSON.parse(r.text) }
+}
+const owner = { session: "o", model: "", agent: "owner" }
+
+test("the three project-management roles are configured, with an independent challenger on another family", () => {
+  const cfg = loadConfig(ROOT + "templates/board")
+  assert.deepEqual(cfg.roles.roadmapper!.writes.sort(), ["epic", "idea", "milestone", "risk", "roadmap_phase"])
+  assert.deepEqual(cfg.roles.releaser!.writes, ["release"])
+  assert.equal(cfg.roles.challenger!.class, "validator")
+  assert.equal(cfg.roles.challenger!.independent_of, "roadmapper")
+  assert.deepEqual(cfg.roles.challenger!.writes, [])
+  for (const r of ["roadmapper", "releaser"]) assert.equal(cfg.roles[r]!.skill, "plan")
+  assert.equal(cfg.roles.challenger!.skill, "verify")
+  const fam = (a: string) => familyOf(parse(/^---\n([\s\S]*?)\n---/.exec(readFileSync(`${ROOT}templates/opencode/agents/${a}.md`, "utf8"))![1]!).model, cfg.families)
+  for (const a of ["roadmapper", "releaser", "challenger"]) assert.ok(existsSync(`${ROOT}templates/opencode/agents/${a}.md`), a)
+  assert.notEqual(fam("challenger"), fam("roadmapper"))
+  assert.notEqual(fam("challenger"), fam("releaser"))
+})
+
+test("the six project-management workflows ship and load", () => {
+  const cfg = loadConfig(ROOT + "templates/board")
+  for (const n of ["roadmap-change", "roadmap-planning", "roadmap-review", "release-prepare", "release-run", "release-initial"]) assert.ok(cfg.workflows[n], n)
+  assert.equal(cfg.workflows["roadmap-change"]!.applies_to, "roadmap_phase,epic,milestone,risk,idea")
+})
+
+test("a kind with several workflows needs one to be named, one with a single workflow gets it, and an unsupported one is refused", () => {
+  const t = tmpBoard()
+  assert.equal(codeOf(() => t.board.file({ kind: "release", title: "r" }, "releaser")), "workflow_required")
+  assert.equal(codeOf(() => t.board.file({ kind: "roadmap_phase", title: "p" }, "roadmapper")), "workflow_required")
+  assert.equal(t.board.file({ kind: "epic", title: "e" }, "roadmapper").workflow, "roadmap-change")
+  assert.equal(t.board.file({ kind: "roadmap_phase", title: "p", workflow: "roadmap-change" }, "roadmapper").workflow, "roadmap-change")
+  assert.equal(t.board.file({ kind: "roadmap_phase", title: "p", workflow: "roadmap-review" }, "roadmapper").workflow, "roadmap-review")
+  assert.equal(codeOf(() => t.board.file({ kind: "roadmap_phase", title: "p", workflow: "roadmap-planning" }, "roadmapper")), "workflow_unsupported")
+  assert.equal(codeOf(() => t.board.file({ kind: "epic", title: "e", workflow: "release-prepare" }, "roadmapper")), "workflow_kind_mismatch")
+})
+
+test("release-prepare end to end through the tools: releaser, check, another family verifies, human gate", () => {
+  const t = tmpBoard()
+  const finished = doneTask(t, "finished work")
+  const unfinished = openTask(t, "unfinished work")
+  const rel = call(t, "board_file", REL, { kind: "release", title: "v1.0", workflow: "release-prepare", fields: { date: "2026-12-31" } }).body
+  assert.equal(rel.id, "R-1")
+  for (const id of [finished, unfinished]) assert.equal(call(t, "board_link", A, { id, type: "ships_in", target: rel.id }).ok, true)
+  const detail = call(t, "board_get", REL, { id: rel.id }).body
+  assert.deepEqual(detail.links.map((l: any) => [l.type, l.direction, l.target]).sort(), [["ships_in", "in", finished], ["ships_in", "in", unfinished]].sort())
+  assert.deepEqual([detail.blocked_by, detail.blocks_count, detail.related_count], [[], 0, 0])
+
+  assert.equal(call(t, "board_claim", REL).body.id, rel.id)
+  assert.equal(call(t, "board_submit", REL, { id: rel.id, summary: "draft" }).body.step, "releaser.check")
+  assert.equal(call(t, "board_claim", REL).body.id, rel.id)
+  const refused = call(t, "board_submit", REL, { id: rel.id, summary: "check" })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.body.error, "release_content_not_done")
+  assert.ok(refused.body.next)
+  assert.equal(call(t, "board_link", A, { id: unfinished, type: "ships_in", target: rel.id, remove: true }).ok, true)
+  assert.equal(call(t, "board_submit", REL, { id: rel.id, summary: "check" }).body.step, "challenger.review")
+
+  const sameFamily = { session: "s-ch2", model: "openai/gpt-6.2-sol", agent: "challenger" }
+  assert.equal(call(t, "board_claim", sameFamily).body.you_are_verifying, true)
+  assert.equal(call(t, "board_verify", sameFamily, { id: rel.id, verdict: "accept" }).body.error, "same_family")
+  call(t, "board_release", sameFamily, { id: rel.id })
+  assert.equal(call(t, "board_claim", CH).body.you_are_verifying, true)
+  assert.equal(call(t, "board_verify", CH, { id: rel.id, verdict: "accept" }).body.phase, "awaiting_approval")
+  assert.equal(call(t, "board_list", owner, { needs_you: true }).body.map((r: any) => r.id).includes(rel.id), true)
+  assert.equal(call(t, "board_decide", owner, { id: rel.id, decision: "approve" }).body.status, "approved")
+})
+
+test("board_link is open to a role that may write either end, and board_get shows blocks and counts", () => {
+  const t = tmpBoard()
+  const [a, b] = ["a", "b"].map((x) => t.board.file({ kind: "idea", title: x }, "roadmapper").id)
+  assert.equal(call(t, "board_link", { session: "x", model: "", agent: "planner" }, { id: a, type: "related_to", target: b }).body.error, "role_cannot_write")
+  call(t, "board_link", { session: "x", model: "", agent: "roadmapper" }, { id: a, type: "depends_on", target: b })
+  call(t, "board_link", { session: "x", model: "", agent: "roadmapper" }, { id: b, type: "related_to", target: a })
+  const ga = call(t, "board_get", owner, { id: a }).body
+  assert.deepEqual([ga.blocked_by, ga.blocks_count, ga.related_count], [[b], 0, 1])
+  const gb = call(t, "board_get", owner, { id: b }).body
+  assert.deepEqual([gb.blocked_by, gb.blocks_count, gb.related_count], [[], 1, 1])
+  assert.ok(gb.links.some((l: any) => l.type === "blocks" && l.direction === "in" && l.target === a))
+})

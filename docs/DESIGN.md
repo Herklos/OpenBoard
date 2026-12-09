@@ -81,7 +81,18 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 
 ## Not built yet
 
-Links and tags, product-management guards, domain templates, `board_link`, projections (`state/`, `records/*.md`), UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work).
+Domain templates, projections (`state/`, `records/*.md`), UI parts beyond the read-only TUI view in `spikes/client-plugin`, push notifications, runner (session creation for work).
+
+## Links, tags, project-management kinds and guards (OB4)
+
+- **Kinds:** `task`, `spec_row`, `decision`, `roadmap_phase`, `epic`, `release`, `milestone`, `risk`, `idea` (id prefixes T S D P E R M K I). `fields` is an object on a record: `acceptance` (string, epics) and `date` (`YYYY-MM-DD`, releases, milestones, phases) are typed; `tags` is reserved.
+- **Links** (`depends_on`, `related_to`, `part_of`, `ships_in`, `targets`, `supersedes`) are stored on the record that files them, as `{type, target}`; `board_link` adds or removes one (`remove: true`). A role may change a link when it writes the kind of either end. Refusals: `invalid_link_type`, `link_target_missing`, `link_self`, `duplicate_link`, `dependency_cycle` (iterative search, previous links stay), `link_not_found`, `invalid_link`, `too_large`. `board_file` takes `links` (also `{type, new: {title, kind?, criterion?}}` for `depends_on` and `related_to`, at most 10 new records and 30 links, all checked before the first write; errors name `links[i]`). `board_get` shows `links` with a direction (an incoming `depends_on` reads as `blocks`), `blocked_by`, `blocks_count` and `related_count`. Only a task is held back from a claim by an unsettled `depends_on`.
+- **Symmetric `related_to`** is stored once. The reverse of an existing one is accepted while the record is unpublished (a proposal) and refused with `duplicate_link` when the record is published (a direct write), and again at the transition that would publish it (approved or done) if the other end is already published and links back. The invariant is enforced where a link becomes published, not where it is filed.
+- **Journal:** `linked`, `unlinked` and `tagged` events carry the resulting arrays, so replay never re-checks a rule and any rule change leaves old journals readable. A `filed` event carries `links` and `fields`; old `dependsOn` events still replay.
+- **Tags:** `board_tag` is an owner-only tool. The store refuses any other agent (`owner_only`); labels are trimmed, lowercased, `[a-z0-9._-]`, 1 to 32 characters, at most 12 per record (`invalid_tag`, `too_many_tags`). A role that puts `tags` in `fields` gets `tags_owner_only`. `board_list` filters on `tag`.
+- **Guards** live in `src/guards.ts`: a table of name to evaluator, tested so that a name without an evaluator fails the suite. A guard in a step's `requires` runs at the `submit` of that step (`spec_rows_approved` is a claim-time filter). `links_resolve`, `no_dependency_cycle`, `dates_ordered`, `epic_has_acceptance`, `release_content_done`, `schema_valid` refuse with a code and a `next`. `board_submit` may carry `fields`, merged and checked before the guards run. Unknown guard names are ignored at run time (product guards come with the domain templates).
+- **Workflows:** the six project-management workflows and the `roadmapper`, `releaser`, `challenger` roles are templates. A kind with several workflows (`roadmap_phase`, `release`) needs `workflow` named at filing (`workflow_required`). A workflow with a `file:` entry (`roadmap-planning`) is refused with `workflow_unsupported` until the runner exists; `trigger:` is read and inert.
+- **Not covered:** no date check at link time (only the guard), a release with no content passes `release_content_done`, a crash between the children's `filed` events and the parent's leaves orphan records.
 
 ## Known limits after OB1 (review notes)
 

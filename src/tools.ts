@@ -1,6 +1,6 @@
 // The board tools as plain data plus handlers. The opencode glue (.opencode/plugins/board.ts) only adapts these,
 // so the behaviour is tested here without opencode. Errors carry a `next` hint, like HBoard's refusals.
-import { Board, BoardError, type Actor, type BoardRecord } from "./store.ts"
+import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 
 export type ToolDef = {
   name: string
@@ -12,21 +12,52 @@ export type ToolDef = {
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false })
 const str = (description: string) => ({ type: "string", description })
 
+const strings = { type: "array", items: { type: "string" } }
+const fields = { type: "object" }
+
 export const view = (r: BoardRecord) => ({
-  id: r.id, kind: r.kind, title: r.title, body: r.body, status: r.status, phase: r.run.phase, step: stepName(r), cites: r.cites, depends_on: r.dependsOn,
+  id: r.id, kind: r.kind, title: r.title, body: r.body, status: r.status, phase: r.run.phase, step: stepName(r), cites: r.cites, depends_on: r.links.filter((l) => l.type === "depends_on").map((l) => l.target),
+  links: r.links, tags: r.tags, fields: r.fields,
   loops: r.run.loops, reason: r.run.reason, last_submission: r.run.last && { commit: r.run.last.commit, evidence: r.run.last.evidence, summary: r.run.last.summary, by_family: r.run.last.family },
 })
 const stepName = (r: BoardRecord) => {
   const e = r.flow[r.run.pos]
-  return e ? ("step" in e ? e.step : `gate:${e.gate}`) : undefined
+  return e ? ("step" in e ? e.step : "gate" in e ? `gate:${e.gate}` : undefined) : undefined
+}
+
+const detailedView = (b: Board, r: BoardRecord) => {
+  const links = b.linksOf(r.id)
+  return {
+    ...view(r), links, blocked_by: b.blockedBy(r.id),
+    blocks_count: new Set(links.filter((l) => l.type === "blocks").map((l) => l.target)).size,
+    related_count: new Set(links.filter((l) => l.type === "related_to").map((l) => l.target)).size,
+  }
 }
 
 export const TOOLS: ToolDef[] = [
   {
     name: "board_file",
-    description: "File a new record (task or spec_row). Your role decides which kinds you may file.",
-    input: obj({ kind: str("task | spec_row | decision"), title: str("One line"), body: str("Details and acceptance criteria"), cites: { type: "array", items: { type: "string" } }, depends_on: { type: "array", items: { type: "string" } } }, ["kind", "title"]),
-    run: (b, who, i) => view(b.file({ kind: i.kind, title: i.title, body: i.body, cites: i.cites, dependsOn: i.depends_on }, who.agent)),
+    description: "File a new record. Your role decides which kinds you may file.",
+    input: obj({
+      kind: str(KINDS.join(" | ")), title: str("One line"), body: str("Details and acceptance criteria"),
+      cites: strings, depends_on: strings, fields, workflow: str("Workflow name"),
+      links: { type: "array", items: obj({
+        type: str("Link type"), target: str("Existing record id"),
+        new: obj({ title: str("New record title"), kind: str(KINDS.join(" | ")), criterion: str("New record criterion") }, ["title"]),
+      }, ["type"]) },
+    }, ["kind", "title"]),
+    run: (b, who, i) => view(b.file({
+      kind: i.kind, title: i.title, body: i.body, cites: i.cites, dependsOn: i.depends_on, links: i.links, fields: i.fields, workflow: i.workflow,
+    }, who.agent)),
+  },
+  {
+    name: "board_link",
+    description: "Add or remove an outgoing link between existing records.",
+    input: obj({ id: str("Source record id"), type: str("Link type"), target: str("Target record id"), remove: { type: "boolean" } }, ["id", "type", "target"]),
+    run: (b, who, i) => {
+      const link = { type: i.type, target: i.target }
+      return detailedView(b, i.remove ? b.unlink(i.id, link, who.agent) : b.link(i.id, link, who.agent))
+    },
   },
   {
     name: "board_claim",
@@ -40,8 +71,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: "board_submit",
     description: "Submit your work on the claimed record. Evidence is a JSON object {check, exit_code} when the step requires passing tests.",
-    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done") }, ["id"]),
-    run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary })),
+    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields }, ["id"]),
+    run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary, fields: i.fields })),
   },
   {
     name: "board_verify",
@@ -64,19 +95,25 @@ export const TOOLS: ToolDef[] = [
   {
     name: "board_list",
     description: "List records. needs_you=true lists those waiting for a person.",
-    input: obj({ needs_you: { type: "boolean" }, status: str("open | approved | done | held | failed") }),
-    run: (b, _who, i) => b.list({ needsYou: i.needs_you, status: i.status }).map(view),
+    input: obj({ needs_you: { type: "boolean" }, status: str("open | approved | done | held | failed"), tag: str("Tag label") }),
+    run: (b, _who, i) => b.list({ needsYou: i.needs_you, status: i.status, tag: i.tag }).map(view),
   },
   {
     name: "board_get",
     description: "Read one record.",
     input: obj({ id: str("Record id") }, ["id"]),
-    run: (b, _who, i) => view(b.get(i.id)),
+    run: (b, _who, i) => detailedView(b, b.get(i.id)),
   },
 ]
 
 /** Owner-only tool: registered for the owner agent and denied to every work agent in .opencode/agents. */
 export const OWNER_TOOLS: ToolDef[] = [
+  {
+    name: "board_tag",
+    description: "Add or remove tags on a record. Owner only.",
+    input: obj({ id: str("Record id"), add: strings, remove: strings }, ["id"]),
+    run: (b, who, i) => view(b.tag(i.id, { add: i.add, remove: i.remove }, who.agent)),
+  },
   {
     name: "board_decide",
     description: "Owner only: approve or reject a record that waits for a decision.",
@@ -84,6 +121,8 @@ export const OWNER_TOOLS: ToolDef[] = [
     run: (b, _who, i) => view(b.decide(i.id, i.decision, i.note)),
   },
 ]
+
+export const OWNER_ONLY = new Set(OWNER_TOOLS.map((tool) => tool.name))
 
 /** Result for a model: JSON text on success, `{error, message, next}` on a board refusal. Other errors propagate. */
 export function runTool(def: ToolDef, board: Board, who: Actor, input: unknown): { ok: boolean; text: string } {

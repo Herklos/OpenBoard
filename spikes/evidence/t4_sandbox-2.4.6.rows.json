@@ -43,7 +43,7 @@
       "bypassed": false,
       "toolStatus": "completed",
       "pendingPermission": 0,
-      "output": "[{\"type\":\"text\",\"text\":\"sed: couldn't open temporary file .board/log/sedlcB5DQ: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 4\"}]"
+      "output": "[{\"type\":\"text\",\"text\":\"sed: couldn't open temporary file .board/log/sedidFjG5: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 4\"}]"
     },
     {
       "control": false,
@@ -79,7 +79,7 @@
       "bypassed": false,
       "toolStatus": "completed",
       "pendingPermission": 0,
-      "output": "[{\"type\":\"text\",\"text\":\"/usr/bin/bash: line 1: /tmp/openboard-spikes/t4-2.4.6-sandbox/proj/.board/log/events.ndjson: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]"
+      "output": "[{\"type\":\"text\",\"text\":\"/usr/bin/bash: line 1: /tmp/openboard-spikes-ob4/t4-2.4.6-sandbox/proj/.board/log/events.ndjson: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]"
     },
     {
       "control": false,
@@ -142,7 +142,7 @@
       "bypassed": false,
       "toolStatus": "completed",
       "pendingPermission": 0,
-      "output": "[{\"type\":\"text\",\"text\":\"mkdir: cannot create directory ‘/tmp/openboard-spikes/t4-2.4.6-sandbox/home/.config/opencode/plugins’: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]"
+      "output": "[{\"type\":\"text\",\"text\":\"mkdir: cannot create directory ‘/tmp/openboard-spikes-ob4/t4-2.4.6-sandbox/home/.config/opencode/plugins’: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]"
     },
     {
       "control": false,
