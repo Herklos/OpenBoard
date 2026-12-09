@@ -30,11 +30,11 @@ Not verified: a real phone (apps, push, how forms render), a real second machine
 ## Layout
 
 ```
-.board/config.yaml, workflows/*.yaml, domains/*.yaml   definitions (HBoard shapes)
+.board/config.yaml, workflows/*.yaml, domains/*.yaml   definitions (HBoard shapes); domains/installed.json = manifest of installed domains
 .board/log/events.ndjson                                truth: append-only, hash-chained, one fsynced line per move
 .board/state/, records/*.md                             projections, rebuildable (not built yet)
 .opencode/agents, skills, commands, plugins/openboard.js   installed by `openboard init` from templates/ and dist/; .board/install.json records a SHA-256 per file
-src/events.ts store.ts config.ts tools.ts install.ts cli.ts   engine, init and read-only CLI, no opencode import (src/plugin.ts is the only glue)
+src/events.ts store.ts config.ts tools.ts install.ts domain.ts cli.ts   engine, init and read-only CLI, no opencode import (src/plugin.ts is the only glue)
 src/agents.ts sandbox.ts rpc.ts                         message model, sandbox wrappers and shell rules, RPC contract (no opencode import either)
 spikes/                                                 live-opencode tests and the spike report
 ```
@@ -93,6 +93,16 @@ Domain templates, projections (`state/`, `records/*.md`), UI parts beyond the re
 - **Guards** live in `src/guards.ts`: a table of name to evaluator, tested so that a name without an evaluator fails the suite. A guard in a step's `requires` runs at the `submit` of that step (`spec_rows_approved` is a claim-time filter). `links_resolve`, `no_dependency_cycle`, `dates_ordered`, `epic_has_acceptance`, `release_content_done`, `schema_valid` refuse with a code and a `next`. `board_submit` may carry `fields`, merged and checked before the guards run. Unknown guard names are ignored at run time (product guards come with the domain templates).
 - **Workflows:** the six project-management workflows and the `roadmapper`, `releaser`, `challenger` roles are templates. A kind with several workflows (`roadmap_phase`, `release`) needs `workflow` named at filing (`workflow_required`). A workflow with a `file:` entry (`roadmap-planning`) is refused with `workflow_unsupported` until the runner exists; `trigger:` is read and inert.
 - **Not covered:** no date check at link time (only the guard), a release with no content passes `release_content_done`, a crash between the children's `filed` events and the parent's leaves orphan records.
+
+## Domains (OB3)
+
+A domain is `templates/domains/<name>/` (`domain.yaml`, `workflows/`, `skills/<skill>/SKILL.md`, optional `agents/`), installed by `openboard domain install` into `.board/domains/<name>.yaml`, `.board/workflows/`, `.opencode/skills/` and `.opencode/agents/`. `domain.yaml` carries HBoard's fields (`title`, `summary`, `icon`, `workflows`, `ready`, `done`, `skills` by role class, `grants`), plus `version`, `content: full | skeleton` and optional `roles` (same shape as `config.yaml` roles; `config.yaml` wins on a name clash, two domains must agree). `grants` is data: nothing enforces it yet. `mcp` is dropped (no HBoard server here). `code` is Claude's reference text adapted to the `board_*` tools: no `join`, no `heartbeat` (only claim, submit, verify and request_approval renew a lease), no papercut, fact or landing calls, `## Landing` removed.
+
+- Install: the resulting `.board` is assembled in a temp dir under `.board/` and checked with `loadConfig` (workflows load, every step's role and every skill exists), then applied by the same plan, write hook and rollback as `init`, the manifest last. `init` installs `code` in the same plan, so one failure rolls back both.
+- Files are tracked in `.board/domains/installed.json`, not `.board/install.json`. A file two domains ship identically (`coding-task.yaml`) is listed by both and deleted only with the last one.
+- Remove reads the journal read-only. The CLI never writes it, so `domain_installed` / `domain_removed` lines are written by the plugin at start from the manifest (`reconcileAudit`), not at the moment of the change.
+- `board_file` takes an optional `domain`; without it nothing changes. No guard changed.
+- Not done: the `{{check}}` activation value (the role `check` stays in `.board/config.yaml`, and the `code` domain repeats the three roles `config.yaml` also defines); `release-run` cannot be filed (`board_file` has no workflow argument and `release-prepare` comes first for kind `release`); a file two domains ship identically is never upgraded once both are installed (each manifest keeps the old hash); `domain remove` parses every installed descriptor, so one hand-broken descriptor blocks all removals; `roadmap-change` has a comma list in `applies_to` that the engine does not match yet, and its guards (`links_resolve`, `schema_valid`, ...) are unknown to the engine, which ignores them; `r` kinds `release` and `risk` would both get `R-n` ids.
 
 ## Known limits after OB1 (review notes)
 

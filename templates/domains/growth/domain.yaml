@@ -1,0 +1,22 @@
+version: 1
+content: skeleton
+title: Growth
+summary: Plan experiments and track their outcomes.
+icon: chart
+workflows: [roadmap-change, roadmap-planning, roadmap-review]
+ready: The experiment has a hypothesis and a success criterion.
+done: The results and follow-up are recorded.
+skills: {manager: plan, executor: build, validator: verify}
+grants: {tools: [read, write, test], reads: [idea, epic, task], writes: [roadmap_phase, epic, milestone, risk, idea, task]}
+roles:
+  roadmapper:
+    class: manager
+    description: "Drafts and revises phases, epics, milestones, risks and ideas."
+    skill: plan
+    writes: [roadmap_phase, epic, milestone, risk, idea]
+  challenger:
+    class: validator
+    description: "Reviews project-management revisions against the frozen bar."
+    skill: verify
+    writes: []
+    independent_of: roadmapper

@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 VERSIONS=${VERSIONS:-"2.5.0 2.4.6"}
 rm -f evidence/*.json
 for v in $VERSIONS; do
-  for t in t0_e2e t1_claim_race t23_guards t4_bypass t4b_global_plugin t4c_proc_password t5_crash t6_phone_form t10_shell_rules t11_no_bwrap t12_seatbelt t13_two_servers t14_pm_tools; do node tests/$t.mjs $v; done
+  for t in t0_e2e t1_claim_race t23_guards t4_bypass t4b_global_plugin t4c_proc_password t5_crash t6_phone_form t10_shell_rules t11_no_bwrap t12_seatbelt t13_two_servers t14_pm_tools t15_domains; do node tests/$t.mjs $v; done
   node tests/t6_phone_form.mjs $v graceful
   node tests/t4b_global_plugin.mjs $v unsafe
   node tests/t4c_proc_password.mjs $v unsafe

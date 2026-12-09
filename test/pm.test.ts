@@ -29,7 +29,7 @@ test("the three project-management roles are configured, with an independent cha
 })
 
 test("the six project-management workflows ship and load", () => {
-  const cfg = loadConfig(ROOT + "templates/board")
+  const cfg = tmpBoard().board.config // code, growth and ops workflows, as the domains install them
   for (const n of ["roadmap-change", "roadmap-planning", "roadmap-review", "release-prepare", "release-run", "release-initial"]) assert.ok(cfg.workflows[n], n)
   assert.equal(cfg.workflows["roadmap-change"]!.applies_to, "roadmap_phase,epic,milestone,risk,idea")
 })

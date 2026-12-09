@@ -37,7 +37,7 @@ export const LINK_TYPES = ["depends_on", "related_to", "part_of", "ships_in", "t
 export type Link = { type: typeof LINK_TYPES[number]; target: string }
 export type LinkInput = { type: string; target: string } | { type: string; new: { title: string; kind?: string; criterion?: string } }
 type Fields = Record<string, unknown>
-type FileInput = { kind: string; title: string; body?: string; cites?: string[]; dependsOn?: string[]; links?: LinkInput[]; fields?: Fields; workflow?: string }
+type FileInput = { kind: string; title: string; body?: string; cites?: string[]; dependsOn?: string[]; links?: LinkInput[]; fields?: Fields; workflow?: string; domain?: string }
 export type BoardRecord = {
   id: string
   kind: string
@@ -45,6 +45,7 @@ export type BoardRecord = {
   body: string
   status: string // open | approved | done | held | failed
   workflow: string
+  domain?: string
   flow: FlowEntry[] // snapshot pinned at filing (HBoard C4)
   cites: string[]
   links: Link[]
@@ -115,6 +116,8 @@ export class Board {
   static openReadOnly(logPath: string, config: Config, now: () => Date = () => new Date()): Board {
     return new Board(EventLog.openReadOnly(logPath), config, now)
   }
+  get events(): readonly BoardEvent[] { return this.log.events }
+
   close() {
     this.log.close()
   }
@@ -126,7 +129,7 @@ export class Board {
     switch (e.type) {
       case "filed":
         s.records.set(d.id, {
-          id: d.id, kind: d.kind, title: d.title, body: d.body ?? "", status: "open", workflow: d.workflow, flow: d.flow,
+          id: d.id, kind: d.kind, title: d.title, body: d.body ?? "", status: "open", workflow: d.workflow, ...(d.domain === undefined ? {} : { domain: d.domain }), flow: d.flow,
           cites: d.cites ?? [], links: d.links ?? (d.dependsOn ?? []).map((target: string) => ({ type: "depends_on", target })),
           tags: [], fields: d.fields ?? {}, run: { pos: 0, phase: "queued", loops: 0 }, seq: e.seq,
         })
@@ -252,10 +255,14 @@ export class Board {
     if (actorRole && !this.role(actorRole).writes.includes(input.kind))
       throw new BoardError("role_cannot_write", `Role ${actorRole} may not file ${input.kind}.`, "Ask a role that writes this kind, or ask the owner.")
     const applies = (w: Config["workflows"][string]) => w.applies_to.split(",").some((kind) => kind.trim() === input.kind)
-    const candidates = Object.values(this.config.workflows).filter(applies)
+    const domain = input.domain === undefined ? undefined : Object.hasOwn(this.config.domains, input.domain) ? this.config.domains[input.domain] : undefined
+    if (input.domain !== undefined && !domain)
+      throw new BoardError("unknown_domain", `Domain ${input.domain} is not installed.`, "Install it with openboard domain install.")
+    const inDomain = (w: Config["workflows"][string]) => !domain || domain.workflows.includes(w.name)
+    const candidates = Object.values(this.config.workflows).filter((w) => applies(w) && inDomain(w))
     if (input.workflow === undefined && candidates.length > 1)
       throw new BoardError("workflow_required", `Several workflows apply to ${input.kind}.`, `Choose a workflow: ${candidates.map((w) => w.name).join(", ")}.`)
-    const wf = input.workflow === undefined ? candidates[0] : Object.hasOwn(this.config.workflows, input.workflow) ? this.config.workflows[input.workflow] : undefined
+    const wf = input.workflow === undefined ? candidates[0] : Object.hasOwn(this.config.workflows, input.workflow) && inDomain(this.config.workflows[input.workflow]!) ? this.config.workflows[input.workflow] : undefined
     if (!wf) throw new BoardError("no_workflow", `No workflow ${input.workflow ?? `for kind ${input.kind}`}.`, "Choose an existing workflow or add one under .board/workflows/.")
     if (!applies(wf)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`, "Choose a workflow for this kind.")
     if (wf.flow.some((entry) => "file" in entry))
@@ -263,7 +270,7 @@ export class Board {
     const fields = input.fields === undefined ? {} : checkedFields(input.fields, input.title)
     const cites = input.cites ?? []
     for (const id of cites) this.rec(id)
-    return { kind: input.kind, title: input.title, body: input.body, workflow: wf.name, flow: wf.flow, cites, fields, links: [] as Link[] }
+    return { kind: input.kind, title: input.title, body: input.body, workflow: wf.name, ...(input.domain === undefined ? {} : { domain: input.domain }), flow: wf.flow, cites, fields, links: [] as Link[] }
   }
 
   file(input: FileInput, actorRole?: string): BoardRecord {

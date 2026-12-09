@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto"
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { dirname, join, sep } from "node:path"
+import { planDomain } from "./domain.ts"
 
 export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
@@ -19,10 +20,12 @@ export class InitError extends Error {
 
 export type Write = (path: string, data: string | Buffer) => void
 export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write }
-export type InitReport = { created: string[]; updated: string[]; unchanged: string[]; skipped: { path: string; reason: string }[]; gitignore: "created" | "appended" | "unchanged" }
+export type DomainReport = { created: string[]; updated: string[]; unchanged: string[]; skipped: { path: string; reason: string }[] }
+export type InitReport = DomainReport & { gitignore: "created" | "appended" | "unchanged"; domains: { code: DomainReport } }
+export type Plan = { path: string; data?: string | Buffer }[]
 type Installed = { version: string; logFormat: number; files: Record<string, string> }
 
-const sha = (b: string | Buffer) => createHash("sha256").update(b).digest("hex")
+export const sha = (b: string | Buffer) => createHash("sha256").update(b).digest("hex")
 
 /** Temp file in the same directory, fsync, rename, fsync of the directory: the target is whole or absent. */
 export function writeAtomic(path: string, data: string | Buffer) {
@@ -37,7 +40,7 @@ export function writeAtomic(path: string, data: string | Buffer) {
     throw e
   }
   closeSync(fd)
-  renameSync(tmp, path)
+  try { renameSync(tmp, path) } catch (e) { rmSync(tmp, { force: true }); throw e }
   const d = openSync(dirname(path), "r")
   try { fsyncSync(d) } finally { closeSync(d) }
 }
@@ -68,23 +71,11 @@ export function init(target: string, o: InitOptions): InitReport {
   const wanted = templateFiles(o.templates)
   const devEntry = existsSync(join(dir, DEV_ENTRY))
   if (!devEntry) wanted[PLUGIN_PATH] = readFileSync(o.plugin)
-  const files: Record<string, string> = { ...(prev?.files ?? {}) }
-  const r: InitReport = { created: [], updated: [], unchanged: [], skipped: [], gitignore: "unchanged" }
-  if (devEntry) r.skipped.push({ path: PLUGIN_PATH, reason: `${DEV_ENTRY} is this checkout's own plugin entry` })
-
-  const plan: { path: string; data: string | Buffer }[] = []
-  for (const [path, data] of Object.entries(wanted).sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const full = join(dir, path)
-    const want = sha(data)
-    if (!existsSync(full)) { plan.push({ path, data }); r.created.push(path); continue }
-    const have = sha(readFileSync(full))
-    if (have === want) { files[path] = want; r.unchanged.push(path); continue }
-    if (files[path] === undefined) r.skipped.push({ path, reason: "exists and was not installed by OpenBoard" })
-    else if (files[path] !== have) r.skipped.push({ path, reason: "modified since install" })
-    else if (!o.force) r.skipped.push({ path, reason: "a newer version is available, use --force to replace" })
-    else { plan.push({ path, data }); r.updated.push(path) }
-  }
-  for (const p of [...r.created, ...r.updated]) files[p] = sha(wanted[p]!)
+  const { plan, files, report } = planFiles(dir, wanted, prev?.files, o.force)
+  if (devEntry) report.skipped.unshift({ path: PLUGIN_PATH, reason: `${DEV_ENTRY} is this checkout's own plugin entry` })
+  const domain = planDomain(dir, "code", o, plan, files)
+  const r: InitReport = { ...report, gitignore: "unchanged", domains: { code: domain.report } }
+  r.skipped.push(...domain.report.skipped)
   const record = JSON.stringify({ version: o.version, logFormat: LOG_FORMAT, files: Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1))) }, null, 2) + "\n"
   if (!prev || record !== readFileSync(join(dir, INSTALL), "utf8")) plan.push({ path: INSTALL, data: record })
 
@@ -97,7 +88,38 @@ export function init(target: string, o: InitOptions): InitReport {
     r.gitignore = old ? "appended" : "created"
   }
 
-  const write = o.write ?? writeAtomic
+  applyPlan(dir, [...plan, ...domain.plan], o.write)
+  return r
+}
+
+export function planFiles(dir: string, wanted: Record<string, Buffer>, previous: Record<string, string> = {}, force = false,
+  shared: Record<string, { name: string; hash: string }> = {}, preserveModified = false) {
+  const files = { ...previous }
+  const r: DomainReport = { created: [], updated: [], unchanged: [], skipped: [] }
+  const plan: Plan = []
+  for (const [path, data] of Object.entries(wanted).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const full = join(dir, path)
+    const want = sha(data)
+    const other = shared[path]
+    if (other && other.hash !== want) { r.skipped.push({ path, reason: `used by domain ${other.name}` }); continue }
+    if (!existsSync(full)) { plan.push({ path, data }); r.created.push(path); continue }
+    const have = sha(readFileSync(full))
+    if (preserveModified && files[path] !== undefined && files[path] !== have) {
+      r.skipped.push({ path, reason: "modified since install" })
+      continue
+    }
+    if (have === want) { files[path] = want; r.unchanged.push(path); continue }
+    if (other) { r.skipped.push({ path, reason: "modified since install" }); continue }
+    if (files[path] === undefined) r.skipped.push({ path, reason: "exists and was not installed by OpenBoard" })
+    else if (files[path] !== have) r.skipped.push({ path, reason: "modified since install" })
+    else if (!force) r.skipped.push({ path, reason: "a newer version is available, use --force to replace" })
+    else { plan.push({ path, data }); r.updated.push(path) }
+  }
+  for (const p of [...r.created, ...r.updated]) files[p] = sha(wanted[p]!)
+  return { plan, files, report: r }
+}
+
+export function applyPlan(dir: string, plan: Plan, write: Write = writeAtomic) {
   const done: { full: string; was: Buffer | undefined }[] = []
   const madeDirs: string[] = []
   try {
@@ -106,15 +128,15 @@ export function init(target: string, o: InitOptions): InitReport {
       for (let d = dirname(full); !existsSync(d); d = dirname(d)) madeDirs.push(d)
       mkdirSync(dirname(full), { recursive: true })
       const was = existsSync(full) ? readFileSync(full) : undefined
-      write(full, data)
       done.push({ full, was })
+      if (data === undefined) rmSync(full)
+      else write(full, data)
     }
   } catch (e) {
     for (const { full, was } of done.reverse()) was ? writeFileSync(full, was) : rmSync(full, { force: true })
     for (const d of [...new Set(madeDirs)].sort((a, b) => b.length - a.length)) { try { rmdirSync(d) } catch {} }
     throw e
   }
-  return r
 }
 
 export type InstallCheck = { path: string; state: "ok" | "missing" | "modified" }

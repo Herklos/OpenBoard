@@ -11,6 +11,9 @@ export function tmpBoard(now: () => Date = () => new Date()) {
   mkdirSync(join(dir, "log"), { recursive: true })
   cpSync(new URL("../templates/board", import.meta.url).pathname, join(dir, "b"), { recursive: true })
   const boardDir = join(dir, "b")
+  // The workflows the tests file against: the code domain, plus the PM workflows that live in growth and ops.
+  for (const domain of ["code", "growth", "ops"])
+    cpSync(new URL(`../templates/domains/${domain}/workflows`, import.meta.url).pathname, join(boardDir, "workflows"), { recursive: true })
   const logPath = join(dir, "log", "events.ndjson")
   const open = () => Board.open(logPath, loadConfig(boardDir), now)
   return { dir, logPath, board: open(), reopen: open }

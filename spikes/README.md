@@ -36,3 +36,4 @@ Nothing touches `~/.config/opencode`, `~/.local`, or any running opencode proces
 | `t12_seatbelt` | macOS only (SKIP elsewhere): t4's shell attacks A1-A7, A10, A11, the write tool A12 and creating `opencode.json` under Seatbelt; no `OPENCODE_*` variable but the session id |
 | `t13_two_servers` | a second server on the same board is read-only (`board_locked`); after kill -9 of the writer a new server takes the lock over |
 | `t14_pm_tools` | OB4: `board_link`, owner-only `board_tag`, tag filter, a guard refusal with its `next`, a roadmap-change flow with a challenger of the other family |
+| `t15_domains` | init installs `code` and the plugin logs it; `board_file` carries and checks `domain`; a CLI domain install leaves the journal untouched and is logged at the next start |

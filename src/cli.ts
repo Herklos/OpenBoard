@@ -4,6 +4,7 @@ import { accessSync, constants, existsSync } from "node:fs"
 import { delimiter, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
+import { domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { readLock } from "./lock.ts"
 import { InitError, checkInstall, init, PLUGIN_PATH } from "./install.ts"
@@ -17,6 +18,11 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 const HELP = `openboard ${version}
 
   openboard init [dir] [--force]            install the plugin, agents, skills and .board/ templates (default: .)
+  openboard domain                          manage domain templates
+  openboard domain list                     list domains and installation status
+  openboard domain show <name>              show a domain and its files
+  openboard domain install <name> [--force]  install a domain
+  openboard domain remove <name>            remove an installed domain
   openboard list [--needs-you] [--status s] records, one per line
   openboard show <id>                       one record in full
   openboard verify                          check the journal's hash chain
@@ -40,6 +46,8 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
       case undefined: case "help": case "--help": case "-h":
         out(HELP)
         return 0
+      case "domain":
+        return domainCommand(rest, root, here("../templates"), out)
       case "init": {
         const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
         const r = init(target, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, force: flag("--force") })
