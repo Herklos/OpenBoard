@@ -79,7 +79,7 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 
 ## Your first board in 10 minutes
 
-1. `npm ci`, `npm run build`, and `openboard init` in an empty project directory.
+1. Before v0.1.0 is published, start from **From a checkout** above (`git clone`, `npm ci`, `npm run build`, `npm install -g --prefix "$HOME/.local" .`, opencode 2.5.0). The curl installer works only once that release exists. Then `openboard init` in an empty project directory (`src/install.ts` creates it).
 2. `openboard doctor`. A `FAIL` line must be fixed before agents work. `warn` is worth reading.
 3. In `.opencode/agents`, set `builder` and `reviewer` to models from different families. `owner` is the person.
 4. Start `opencode --standalone` in that directory (the form the spikes use). A plain `opencode` also starts a background service (`docs/OPERATING.md`, `docs/DESIGN.md`).
