@@ -9,7 +9,8 @@ src/                        engine (event log, store, guards, tools), sandbox he
 templates/board/            .board/config.yaml, copied by `openboard init`
 templates/opencode/         agents (planner, builder, reviewer, owner), commands (/needs-you /approve /file)
 templates/domains/<name>/   domain.yaml, workflows/, skills/: code (full), product, growth, security, ops (skeletons)
-scripts/build.mjs           esbuild: dist/plugin.js (autonomous, imports nothing from the project) and dist/cli.js
+scripts/build.mjs           esbuild: dist/plugin.js (autonomous, imports nothing from the project), dist/cli.js and dist/tui.js
+clients/                    TUI view (supported, installed by `init --clients --client-config <dir>`) and GUI view (UNVERIFIED, no desktop)
 bin/openboard               the CLI
 spikes/                     live-opencode tests and the spike report (spikes/README.md)
 ```

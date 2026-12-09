@@ -61,6 +61,7 @@ export function parseRunner(raw: unknown): RunnerConfig {
 }
 
 export type Config = {
+  push: { enabled: boolean }
   domains: Record<string, Domain>
   runner: RunnerConfig
   leaseMinutes: number
@@ -113,6 +114,8 @@ export function loadRunnerConfig(boardDir: string): RunnerConfig {
 export function loadConfig(boardDir: string): Config {
   const cfgPath = join(boardDir, "config.yaml")
   const raw = existsSync(cfgPath) ? (parse(readFileSync(cfgPath, "utf8")) ?? {}) : {}
+  const enabled = raw.push?.enabled === undefined ? true : raw.push.enabled
+  if (typeof enabled !== "boolean") throw new Error("push.enabled must be a boolean.")
   const domains: Record<string, Domain> = Object.create(null)
   const domainsDir = join(boardDir, "domains")
   if (existsSync(domainsDir)) {
@@ -133,7 +136,7 @@ export function loadConfig(boardDir: string): Config {
       workflows[w.name] = { name: w.name, applies_to: w.applies_to, flow: w.flow, trigger: w.trigger }
     }
   }
-  return { leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner: parseRunner(raw.runner) }
+  return { push: { enabled }, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner: parseRunner(raw.runner) }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

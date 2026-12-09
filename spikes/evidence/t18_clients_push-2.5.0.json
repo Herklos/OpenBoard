@@ -1,0 +1,97 @@
+{
+  "test": "t18_clients_push-2.5.0",
+  "verdict": "PASS",
+  "why": "the TUI plugin installed by init --clients listed the waiting record and followed its change over the read-only RPC; the RPC refused to approve and the form approved; a registered device (local sink standing in for the phone) got a decrypted push naming the record and not its content",
+  "data": {
+    "checks": {
+      "registered": true,
+      "pushHits": 9,
+      "payloads": [
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da559576cffeDD1ihDZ3H3DFR6\",\"time\":1796817201650,\"sessionID\":\"ses_da559576cffeDD1ihDZ3H3DFR6\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.5.0/proj\",\"title\":\"planner\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6a9c9001rvNhm948mPjEb6\",\"idleMessageID\":\"msg_25aa6a9f2001jKvU2NGjjdDKvz\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0\\n}\"}}",
+        "{\"v\":1,\"type\":\"clear\",\"ids\":[\"ses_da559576cffeDD1ihDZ3H3DFR6\"],\"time\":1796817201799}",
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da559576cffeDD1ihDZ3H3DFR6\",\"time\":1796817201899,\"sessionID\":\"ses_da559576cffeDD1ihDZ3H3DFR6\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.5.0/proj\",\"title\":\"planner\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6aad0001V3SFVSes073BEK\",\"idleMessageID\":\"msg_25aa6aaeb001epURPcwblpVeJV\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"leased\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"you_are_verifying\\\": false\\n}\"}}",
+        "{\"v\":1,\"type\":\"clear\",\"ids\":[\"ses_da559576cffeDD1ihDZ3H3DFR6\"],\"time\":1796817202115}",
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da559576cffeDD1ihDZ3H3DFR6\",\"time\":1796817202211,\"sessionID\":\"ses_da559576cffeDD1ihDZ3H3DFR6\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.5.0/proj\",\"title\":\"planner\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6ac09001GhznmVvt12zElz\",\"idleMessageID\":\"msg_25aa6ac23001ByIN66zzVPE2GV\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"reviewer.critique\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"summary\\\": \\\"draft\\\",\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  }\\n}\"}}",
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da5595303ffebRre1TIB4P0U60\",\"time\":1796817202528,\"sessionID\":\"ses_da5595303ffebRre1TIB4P0U60\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.5.0/proj\",\"title\":\"reviewer\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6ad48001rIDxzSlYzNTWhn\",\"idleMessageID\":\"msg_25aa6ad600017UIwE3SoTO7Rp7\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"leased\\\",\\n  \\\"step\\\": \\\"reviewer.critique\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"summary\\\": \\\"draft\\\",\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  },\\n  \\\"you_are_verifying\\\": true\\n}\"}}",
+        "{\"v\":1,\"type\":\"clear\",\"ids\":[\"ses_da5595303ffebRre1TIB4P0U60\"],\"time\":1796817202763}",
+        "{\"v\":1,\"type\":\"plugin\",\"id\":\"openboard:S-1|awaiting_approval|2\",\"time\":1796817202808,\"sessionID\":\"ses_da559518cffejgKFKxJcYU8feN\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.5.0/proj\",\"attention\":true,\"title\":\"OpenBoard: needs you\",\"body\":\"S-1 needs approval via push and form (approval requested)\",\"data\":{}}",
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da5595303ffebRre1TIB4P0U60\",\"time\":1796817202858,\"sessionID\":\"ses_da5595303ffebRre1TIB4P0U60\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.5.0/proj\",\"title\":\"reviewer\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6ae92001V7uoUKvQKFDsL6\",\"idleMessageID\":\"msg_25aa6aeaa001Er8n24X5qvaYwp\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"awaiting_approval\\\",\\n  \\\"step\\\": \\\"gate:human.approve\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"summary\\\": \\\"draft\\\",\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  }\\n}\"}}"
+      ],
+      "pluginPushes": 1,
+      "pushMentionsRecord": true,
+      "pushHasNoBody": true,
+      "installExit": 0,
+      "installLine": "\"plugins\": [\"/tmp/openboard-spikes-ob7/t18-2.5.0/client/home/.config/opencode/openboard\"]",
+      "tuiLoaded": true,
+      "tuiWaiting": [
+        "S-1"
+      ],
+      "tuiSawChange": [
+        {
+          "id": "S-1",
+          "phase": "done",
+          "status": "approved"
+        }
+      ],
+      "approveOverRpc": 400,
+      "formReply": "ok",
+      "formDecidedVia": "form",
+      "status": "approved",
+      "serveLogErrors": []
+    },
+    "tui": [
+      {
+        "t": 1796817206858,
+        "loaded": true,
+        "version": "2.5.0"
+      },
+      {
+        "t": 1796817206862,
+        "list": {
+          "records": [
+            {
+              "id": "S-1",
+              "kind": "spec_row",
+              "title": "needs approval via push and form",
+              "body": "",
+              "status": "open",
+              "phase": "awaiting_approval",
+              "step": "gate:human.approve",
+              "cites": [],
+              "depends_on": [],
+              "links": [],
+              "tags": [],
+              "fields": {},
+              "loops": 0,
+              "last_submission": {
+                "summary": "draft",
+                "by_family": "alpha"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "t": 1796817207771,
+        "event": "rpc.openboard.changed",
+        "data": {
+          "id": "S-1",
+          "phase": "done",
+          "status": "approved"
+        }
+      }
+    ],
+    "stderr": "",
+    "log": [
+      "1 domain_installed",
+      "2 filed",
+      "3 claimed",
+      "4 advanced",
+      "5 claimed",
+      "6 advanced",
+      "7 advanced",
+      "8 decided"
+    ]
+  },
+  "at": "2026-12-09T11:53:31.790Z"
+}

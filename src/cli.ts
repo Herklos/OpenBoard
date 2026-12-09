@@ -7,7 +7,7 @@ import { loadConfig } from "./config.ts"
 import { domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { readLock } from "./lock.ts"
-import { InitError, checkInstall, init, PLUGIN_PATH } from "./install.ts"
+import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
 import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { Board, type BoardRecord } from "./store.ts"
@@ -19,6 +19,7 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 const HELP = `openboard ${version}
 
   openboard init [dir] [--force]            install the plugin, agents, skills and .board/ templates (default: .)
+  openboard init --clients --client-config <dir>  install the TUI plugin in an existing client config directory
   openboard domain                          manage domain templates
   openboard domain list                     list domains and installation status
   openboard domain show <name>              show a domain and its files
@@ -54,6 +55,15 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
       case "domain":
         return domainCommand(rest, root, here("../templates"), out)
       case "init": {
+        if (flag("--clients")) {
+          const dir = value("--client-config")
+          if (!dir || dir.startsWith("--")) throw new InitError("usage", "--clients requires --client-config <dir>.")
+          const target = resolve(root, dir)
+          const path = installClient(target, here("../dist/tui.js"))
+          out(path)
+          out(`Add to ${join(target, "cli.json")}: "plugins": [${JSON.stringify(dirname(path))}]`)
+          return 0
+        }
         const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
         const r = init(target, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, force: flag("--force") })
         out(`openboard ${version}: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone (.gitignore ${r.gitignore}).`)
