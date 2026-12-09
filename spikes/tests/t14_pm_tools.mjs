@@ -1,10 +1,12 @@
 // OB4 on a live opencode: board_link, board_tag (owner only), tag filter, a guard refusal with its next field and a
 // project-management flow (roadmapper, other-family challenger, owner gate) through the real tools and schemas.
-import { runDirFor, startMock, freshProject, startHost, session, call, records, log, result } from "../lib/h.mjs"
+import { REPO, runDirFor, startMock, freshProject, startHost, session, call, records, log, result } from "../lib/h.mjs"
+import { execSync } from "node:child_process"
 const version = process.argv[2] || "2.5.0"
 const runDir = runDirFor("t14-" + version)
 const mock = await startMock(runDir)
 const proj = freshProject(runDir)
+execSync(`node ${REPO}/bin/openboard domain install growth`, { cwd: proj })
 const h = await startHost({ runDir, proj, version, mockUrl: mock.url })
 const fakea = { providerID: "fakea", id: "m1" }, fakeb = { providerID: "fakeb", id: "m1" }
 const refused = (r, code) => r.status === "error" && r.text.includes(code)
