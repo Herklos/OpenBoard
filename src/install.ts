@@ -63,13 +63,13 @@ export function readInstall(dir: string): Installed | undefined {
 
 export type TuiPluginDetail = "installed" | "not installed" | "bundle version/hash differs from the package"
 
-/** Read-only. Compares the client copy with the package bundle by SHA-256. */
 /** Read-only. Names an installed desktop bundle by its SHA-256 prefix. Never claims the app ran. */
 export function desktopPluginStatus(installedBundle: string): string {
   if (!existsSync(installedBundle)) return "not installed"
   return `installed, bundle ${sha(readFileSync(installedBundle)).slice(0, 12)}`
 }
 
+/** Read-only. Compares the client copy with the package bundle by SHA-256. */
 export function tuiPluginStatus(packageBundle: string, installedBundle: string): TuiPluginDetail {
   if (!existsSync(installedBundle)) return "not installed"
   if (!existsSync(packageBundle) || sha(readFileSync(packageBundle)) !== sha(readFileSync(installedBundle)))

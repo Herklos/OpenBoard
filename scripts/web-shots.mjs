@@ -102,6 +102,19 @@ if (!match) {
   process.exit(1)
 }
 const page = `${match[0]}&debug=layout`
+function withoutToken(url) {
+  const hashAt = url.indexOf("#")
+  const base = hashAt === -1 ? url : url.slice(0, hashAt)
+  const params = new URLSearchParams(hashAt === -1 ? "" : url.slice(hashAt + 1))
+  params.delete("token")
+  const rest = params.toString()
+  return rest ? `${base}#${rest}` : base
+}
+function redactHref(href) {
+  return href.replace(/([?#&])token=[^&#]*/g, "$1token=<redacted>")
+}
+const layoutUrl = withoutToken(page)
+let tokenStillInBar = false
 const browser = findChrome()
 if (!browser) {
   console.log("no Chrome or Chromium found; screenshots skipped")
@@ -154,7 +167,7 @@ const read = async (expression) => {
 const results = []
 for (const [width, height] of sizes) {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
-  await send("Page.navigate", { url: page })
+    await send("Page.navigate", { url: layoutUrl })
   const sized = Date.now() + 8000
   let inner = 0
   while (Date.now() < sized) {
@@ -181,7 +194,11 @@ for (const [width, height] of sizes) {
         if (!href.includes("#token=") && !href.includes("token=")) break
         await new Promise((resolve) => setTimeout(resolve, 100))
       }
-      console.log(`browser href ${href}`)
+      console.log(`browser href ${redactHref(href)}`)
+      if (/(?:^|[?#&])token=/.test(href)) {
+        console.log("token still in address bar")
+        tokenStillInBar = true
+      }
       console.log(`browser h1 ${heading}`)
     }
     const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
@@ -200,3 +217,4 @@ ws.close()
 chrome.kill("SIGTERM")
 web.kill("SIGTERM")
 try { rmSync(profile, { recursive: true, force: true }) } catch { /* chrome may still be flushing the profile */ }
+if (tokenStillInBar) process.exit(1)
