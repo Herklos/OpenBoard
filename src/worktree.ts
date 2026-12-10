@@ -69,35 +69,63 @@ export function ensureWorktree(opts: {
   const dir = worktreesDir(project, opts.configuredDir)
   if (!dir) return { ok: false, message: "worktrees_dir is inside the checkout", remedy: "Set runner.worktrees_dir to a path outside the repository." }
   const path = opts.existing?.path ?? join(dir, opts.id)
+  let present = false
+  try { lstatSync(path); present = true } catch { /* missing */ }
+  if (present) {
+    const held = pathHeld(project, dir, opts.id, path)
+    if (held) return held
+    if (opts.existing)
+      return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
+    return { ok: false, message: `path ${path} already exists`, remedy: "Remove that directory, or set runner.worktrees_dir to a free location." }
+  }
   if (opts.existing) {
-    if (existsSync(path)) {
-      return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
+    mkdirSync(dir, { recursive: true })
+    const again = git(project, ["worktree", "add", path, branch])
+    if (again.status !== 0) {
+      const detail = (again.stderr || again.stdout).trim().slice(0, 200) || "git worktree add failed"
+      return { ok: false, message: detail, remedy: "Remove the leftover branch or free the path, then retry." }
     }
-    if (!existsSync(path)) {
-      mkdirSync(dir, { recursive: true })
-      const again = git(project, ["worktree", "add", path, branch])
-      if (again.status !== 0) {
-        const detail = (again.stderr || again.stdout).trim().slice(0, 200) || "git worktree add failed"
-        return { ok: false, message: detail, remedy: "Remove the leftover branch or free the path, then retry." }
-      }
-      linkOpencode(project, path)
-      return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
-    }
+    const bad = pathHeld(project, dir, opts.id, path)
+    if (bad) return bad
+    linkOpencode(project, path)
+    return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
   }
   const taken = git(project, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])
   if (taken.status === 0 && !opts.existing)
     return { ok: false, message: `branch ${branch} already exists`, remedy: "Choose another card, or remove the branch that belongs to a different card." }
-  if (existsSync(path))
-    return { ok: false, message: `path ${path} already exists`, remedy: "Remove that directory, or set runner.worktrees_dir to a free location." }
   mkdirSync(dir, { recursive: true })
   const add = git(project, ["worktree", "add", "-b", branch, path, base])
   if (add.status !== 0) {
     const detail = (add.stderr || add.stdout).trim().slice(0, 200) || "git worktree add failed"
     return { ok: false, message: detail, remedy: "Install git, free the path, and check that the base branch exists." }
   }
+  const bad = pathHeld(project, dir, opts.id, path)
+  if (bad) return bad
   linkOpencode(project, path)
   const head = headOf(path) ?? ""
   return { ok: true, created: true, tree: { path, branch, base, head } }
+}
+
+function pathHeld(project: string, dir: string, id: string, path: string): Ensured | undefined {
+  let st: ReturnType<typeof lstatSync>
+  try { st = lstatSync(path) } catch { return }
+  const remedy = "Remove that path. A worktree must be a real directory under the worktrees directory, outside the main checkout."
+  if (resolve(path) !== resolve(join(dir, id)))
+    return { ok: false, message: "worktree path is outside the worktrees directory", remedy }
+  if (st.isSymbolicLink())
+    return { ok: false, message: "worktree path is a symbolic link", remedy }
+  if (!st.isDirectory())
+    return { ok: false, message: "worktree path is not a directory", remedy }
+  let real: string
+  try { real = realpathSync(path) } catch {
+    return { ok: false, message: "worktree path could not be resolved", remedy }
+  }
+  let root: string
+  try { root = realpathSync(dir) } catch { root = resolve(dir) }
+  if (real !== join(root, id))
+    return { ok: false, message: "worktree path resolves outside the worktrees directory", remedy }
+  if (insideCheckout(project, real))
+    return { ok: false, message: "worktree path resolves inside the main checkout", remedy }
 }
 
 /** The worktree reads agents and the plugin from the main checkout. */
@@ -149,6 +177,9 @@ export function cardIdFromBranch(dir: string): string | undefined {
 }
 
 export function gitWriteRoots(worktree: string): string[] {
+  try {
+    if (lstatSync(worktree).isSymbolicLink()) return []
+  } catch { /* a missing path is not a link */ }
   const common = gitCommonDir(worktree)
   if (!common) return [worktree]
   const name = basename(worktree)

@@ -2,7 +2,7 @@
 // config, data and state directories read-only (a plugin dropped there is code run by the unsandboxed server).
 // Nothing here imports opencode, so it is tested with Node alone.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
@@ -77,15 +77,20 @@ function realPath(path: string): string {
   }
 }
 
-function seatbeltPaths(paths: string[]): string[] {
+function isLink(path: string): boolean {
+  try { return lstatSync(path).isSymbolicLink() } catch { return false }
+}
+
+function seatbeltPaths(paths: string[], followLinks = true): string[] {
   const literal = (path: string) => {
     if (/\p{Cc}/u.test(path)) throw new Error("Seatbelt path contains a control character")
     return JSON.stringify(path)
   }
   const out = new Set<string>()
   for (const path of paths) {
-    out.add(literal(path))
     const absolute = resolve(path)
+    if (!followLinks && isLink(absolute)) continue
+    out.add(literal(path))
     const real = realPath(absolute)
     if (real !== absolute || !path.startsWith("/")) out.add(literal(real))
   }
@@ -142,17 +147,19 @@ function underAny(path: string, roots: string[]): boolean {
   return roots.some((root) => abs === resolve(root) || abs.startsWith(resolve(root) + sep))
 }
 
-export function worktreeSandboxEnv(principal: string, allowWrite: string[], protectedDirs: string[], platform = process.platform, denyRead: string[] = []): Record<string, string> {
-  const locked = protectedDirs.filter((path) => underAny(path, allowWrite))
+export function worktreeSandboxEnv(principal: string, allowWrite: string[], protectedDirs: string[], platform = process.platform, denyRead: string[] = [], worktreesDir?: string): Record<string, string> {
+  const writable = allowWrite.filter((path) => !isLink(path))
+  const locked = protectedDirs.filter((path) => underAny(path, writable))
   if (platform === "darwin") {
-    const deny = seatbeltPaths([principal]).map((p) => `  (subpath ${p})\n`).join("")
-    const allow = seatbeltPaths(allowWrite).map((p) => `  (subpath ${p})\n`).join("")
+    const deny = seatbeltPaths([principal, ...(worktreesDir ? [worktreesDir] : [])]).map((p) => `  (subpath ${p})\n`).join("")
+    const allow = seatbeltPaths(writable, false).map((p) => `  (subpath ${p})\n`).join("")
     const again = seatbeltPaths(locked).map((p) => `  (subpath ${p})\n`).join("")
     const profile = seatbeltProfile(protectedDirs, denyRead) + `(deny file-write*\n${deny})\n(allow file-write*\n${allow})\n` + (again ? `(deny file-write*\n${again})\n` : "")
     return { [SB_PROFILE]: profile }
   }
   const args = ["--dev-bind", "/", "/", "--ro-bind", principal, principal]
-  for (const path of allowWrite) if (existsSync(path)) args.push("--bind", path, path)
+  if (worktreesDir && existsSync(worktreesDir) && !isLink(worktreesDir)) args.push("--ro-bind", worktreesDir, worktreesDir)
+  for (const path of writable) if (existsSync(path) && !isLink(path)) args.push("--bind", path, path)
   const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
   for (const path of protectedDirs) {
     if (!existsSync(path) || hidden.has(path)) continue

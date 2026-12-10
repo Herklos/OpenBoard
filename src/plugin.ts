@@ -3,7 +3,7 @@
 // It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { statusData } from "./status.ts"
 import { Board, BoardError, type Actor } from "./store.ts"
 import { viewsFromBoard } from "./views.ts"
@@ -466,7 +466,7 @@ export default {
       const sid = String(e.sessionID ?? "")
       const tree = runner?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
       const boxed = tree
-        ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active)
+        ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree))
         : sandboxEnv(guarded, process.platform, reads.active)
       for (const [k, v] of Object.entries(boxed)) e.env[k] = v
       e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active)

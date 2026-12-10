@@ -13,7 +13,7 @@ import { canonical } from "../src/events.ts"
 import { sandboxUsable, worktreeSandboxEnv } from "../src/sandbox.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
 import { projectionFiles } from "../src/projections.ts"
-import { branchName, cardSlug, gitWriteRoots, worktreesDir } from "../src/worktree.ts"
+import { branchName, cardSlug, ensureWorktree, gitWriteRoots, worktreesDir } from "../src/worktree.ts"
 import { readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { run } from "../src/cli.ts"
 import { init } from "../src/install.ts"
@@ -163,9 +163,12 @@ exit 0
   const prev = process.env.OPENBOARD_GIT
   process.env.OPENBOARD_GIT = spy
   const shown: string[] = []
+  const listed: string[] = []
   try {
     const again = await run(["worktree", "show", "T-1"], project.dir, (s) => shown.push(s))
     assert.equal(again, 0)
+    const listCode = await run(["worktree", "list"], project.dir, (s) => listed.push(s))
+    assert.equal(listCode, 0, listed.join("\n"))
   } finally {
     if (prev === undefined) delete process.env.OPENBOARD_GIT
     else process.env.OPENBOARD_GIT = prev
@@ -174,6 +177,7 @@ exit 0
   assert.match(text, /board\/T-1-card/)
   assert.match(text, /git merge --no-ff board\/T-1-card/)
   assert.match(text, /branch modifies \.board\//)
+  assert.match(listed.join("\n"), /board\/T-1-card/)
   const spyLog = readFileSync(log, "utf8")
   for (const line of spyLog.split("\n").filter(Boolean)) {
     const cmd = line.split(/\s+/)[0]
@@ -274,6 +278,12 @@ test("list and show report a recorded worktree that is gone from disk", async ()
   const listed: string[] = []
   await run(["worktree", "list"], project.dir, (s) => listed.push(s))
   assert.match(listed.join("\n"), /on disk: no/)
+  const doctor: string[] = []
+  await run(["doctor"], project.dir, (s) => doctor.push(s))
+  const doctorText = doctor.join("\n")
+  assert.match(doctorText, /T-1 missing/)
+  assert.match(doctorText, /T-1 is recorded but not on disk/)
+  assert.doesNotMatch(listed.join("\n"), /on disk: yes/)
   const after = Board.openReadOnly(project.log, loadConfig(join(project.dir, ".board")))
   assert.equal(after.events.filter((e) => e.type === "worktree_removed").length, 0)
   assert.ok(after.events.length >= before)
@@ -329,16 +339,86 @@ test("a worktree shell cannot write the main checkout, .board, .opencode, or rea
   rmSync(principal, { recursive: true, force: true })
 })
 
+test("a worktree shell cannot write another card's worktree", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const principal = mkdtempSync(join(tmpdir(), "ob19-sib-"))
+  gitInit(principal)
+  const trees = mkdtempSync(join(tmpdir(), "ob19-sibtrees-"))
+  const own = join(trees, "T-1")
+  const other = join(trees, "T-2")
+  spawnSync("git", ["worktree", "add", "-b", "board/T-1-card", own, "HEAD"], { cwd: principal, env: gitEnv() })
+  spawnSync("git", ["worktree", "add", "-b", "board/T-2-card", other, "HEAD"], { cwd: principal, env: gitEnv() })
+  writeFileSync(join(other, "keep"), "safe\n")
+  const env = worktreeSandboxEnv(principal, gitWriteRoots(own), [join(own, ".board")], process.platform, [], trees)
+  const runBoxed = (script: string) => {
+    if (process.platform === "darwin" && env.OB_SB_PROFILE)
+      return spawnSync("/usr/bin/sandbox-exec", ["-p", env.OB_SB_PROFILE, "/bin/sh", "-c", script], { encoding: "utf8" })
+    if (process.platform === "linux" && env.OB_SB_ARGS)
+      return spawnSync("bwrap", [...env.OB_SB_ARGS.split("\n"), "--", "/bin/sh", "-c", script], { encoding: "utf8" })
+    return spawnSync("/bin/sh", ["-c", "exit 1"], { encoding: "utf8" })
+  }
+  const deny = runBoxed(`echo z > ${JSON.stringify(join(other, "keep"))}`)
+  assert.notEqual(deny.status, 0, deny.stderr)
+  assert.equal(readFileSync(join(other, "keep"), "utf8"), "safe\n")
+  const allow = runBoxed(`echo z > ${JSON.stringify(join(own, "mine"))}`)
+  assert.equal(allow.status, 0, allow.stderr)
+  spawnSync("git", ["worktree", "remove", "--force", own], { cwd: principal, env: gitEnv() })
+  spawnSync("git", ["worktree", "remove", "--force", other], { cwd: principal, env: gitEnv() })
+  rmSync(principal, { recursive: true, force: true })
+  rmSync(trees, { recursive: true, force: true })
+})
+
+test("a reused worktree replaced by a symlink to the checkout is refused", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const principal = mkdtempSync(join(tmpdir(), "ob19-link-"))
+  gitInit(principal)
+  const trees = mkdtempSync(join(tmpdir(), "ob19-linktrees-"))
+  writeFileSync(join(principal, "secret.txt"), "hidden\n")
+  const made = ensureWorktree({ id: "T-1", title: "Card", project: principal, configuredDir: trees })
+  assert.equal(made.ok, true)
+  if (!made.ok) return
+  rmSync(made.tree.path, { recursive: true, force: true })
+  symlinkSync(principal, made.tree.path)
+  const again = ensureWorktree({ id: "T-1", title: "Card", project: principal, configuredDir: trees, existing: made.tree })
+  assert.equal(again.ok, false)
+  if (!again.ok) assert.match(again.message, /symbolic link/)
+  const twice = ensureWorktree({ id: "T-1", title: "Card", project: principal, configuredDir: trees, existing: made.tree })
+  assert.equal(twice.ok, false)
+  const env = worktreeSandboxEnv(principal, gitWriteRoots(made.tree.path), [], process.platform, [], trees)
+  const runBoxed = (script: string) => {
+    if (process.platform === "darwin" && env.OB_SB_PROFILE)
+      return spawnSync("/usr/bin/sandbox-exec", ["-p", env.OB_SB_PROFILE, "/bin/sh", "-c", script], { encoding: "utf8" })
+    if (process.platform === "linux" && env.OB_SB_ARGS)
+      return spawnSync("bwrap", [...env.OB_SB_ARGS.split("\n"), "--", "/bin/sh", "-c", script], { encoding: "utf8" })
+    return spawnSync("/bin/sh", ["-c", "exit 1"], { encoding: "utf8" })
+  }
+  const pwn = runBoxed(`echo PWN > ${JSON.stringify(join(principal, "secret.txt"))}`)
+  assert.notEqual(pwn.status, 0, pwn.stderr)
+  assert.equal(readFileSync(join(principal, "secret.txt"), "utf8"), "hidden\n")
+  const profile = env.OB_SB_PROFILE ?? ""
+  if (profile) {
+    const allow = profile.split("(allow file-write*").slice(1).join("\n")
+    assert.equal(allow.includes(principal), false)
+  }
+  spawnSync("git", ["worktree", "remove", "--force", made.tree.path], { cwd: principal, env: gitEnv() })
+  rmSync(made.tree.path, { force: true })
+  rmSync(principal, { recursive: true, force: true })
+  rmSync(trees, { recursive: true, force: true })
+})
+
 test("bubblewrap worktree profile", () => {
   const principal = mkdtempSync(join(tmpdir(), "ob19-bwrap-"))
   gitInit(principal)
-  const wt = join(tmpdir(), `ob19-bwrap-wt-${Date.now()}`)
+  const trees = mkdtempSync(join(tmpdir(), "ob19-bwrap-trees-"))
+  const wt = join(trees, "T-1")
   spawnSync("git", ["worktree", "add", "-b", "board/T-1-card", wt, "HEAD"], { cwd: principal, env: gitEnv() })
-  const env = worktreeSandboxEnv(principal, [wt], [join(wt, ".board")], "linux", [])
+  const env = worktreeSandboxEnv(principal, [wt], [join(wt, ".board")], "linux", [], trees)
   const args = (env.OB_SB_ARGS ?? "").split("\n")
   const pair = (flag: string, path: string) => args.some((arg, i) => arg === flag && args[i + 1] === path && args[i + 2] === path)
   assert.equal(pair("--ro-bind", principal), true)
+  assert.equal(pair("--ro-bind", trees), true)
   assert.equal(pair("--bind", wt), true)
+  const ro = args.indexOf(trees)
+  const bind = args.findIndex((arg, i) => arg === "--bind" && args[i + 1] === wt)
+  assert.ok(ro >= 0 && bind > ro)
   if (process.platform === "linux" && sandboxUsable()) {
     const deny = spawnSync("bwrap", [...args, "--", "/bin/sh", "-c", `echo z > ${JSON.stringify(join(principal, "no"))}`], { encoding: "utf8" })
     assert.notEqual(deny.status, 0)
@@ -347,6 +427,7 @@ test("bubblewrap worktree profile", () => {
   }
   spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: principal, env: gitEnv() })
   rmSync(principal, { recursive: true, force: true })
+  rmSync(trees, { recursive: true, force: true })
 })
 
 test("Seatbelt cannot limit a write to one board ref", { skip: "Seatbelt subpath is a directory, so refs/heads/board is shared by every card" }, () => {})
