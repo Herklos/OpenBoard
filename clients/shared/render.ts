@@ -47,7 +47,7 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
     for (const item of needs.items ?? []) push(`  ${item.id}  ${item.kind}  ${item.ageSeconds}s  ${item.title}`)
   }
   if (result.board && typeof result.board === "object") {
-    const board = result.board as { kind?: string; columns?: { id: string; cards?: { id: string; step: string; role: string | null; title: string; tags: string[]; blocked: string | null; lease: { role: string; session: string; expiresAt: string } | null ; work?: { branch: string | null; worktree: string | null; commit: string | null } | null }[]; truncated?: boolean }[]; truncated?: boolean }
+    const board = result.board as { kind?: string; columns?: { id: string; cards?: { id: string; step: string; role: string | null; title: string; tags: string[]; blocked: string | null; lease: { role: string; session: string; expiresAt: string } | null; work?: { branch: string | null; worktree: string | null; commit: string | null } | null }[]; truncated?: boolean }[]; truncated?: boolean }
     push(`board ${board.kind ?? "task"}${board.truncated ? " (truncated)" : ""}`)
     for (const column of board.columns ?? []) {
       push(`  ${COLUMN_LABELS[column.id] ?? column.id}${column.truncated ? " (truncated)" : ""}`)

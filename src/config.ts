@@ -171,7 +171,7 @@ export function parseRunner(raw: unknown): RunnerConfig {
     out.worktrees_dir = body.worktrees_dir
   }
   if (body.base_branch !== undefined) {
-    if (typeof body.base_branch !== "string" || !/^[\w./-]+$/.test(body.base_branch)) return { ...defaults, error: "runner.base_branch must be a branch name" }
+    if (typeof body.base_branch !== "string" || !/^(?!-)[\w./-]+$/.test(body.base_branch)) return { ...defaults, error: "runner.base_branch must be a branch name" }
     out.base_branch = body.base_branch
   }
   out.global_steps = Object.hasOwn(body, "max_steps_per_session")

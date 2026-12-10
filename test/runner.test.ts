@@ -1073,6 +1073,8 @@ test("triggers choose which eligible steps start, and a gate still waits for a p
   assert.match(parseRunner({ triggers: [{ kind: "nope" }] }).error ?? "", /unknown/)
   assert.match(parseRunner({ triggers: [{ step: "owner.decide" }] }).error ?? "", /owner/)
   assert.match(parseRunner({ triggers: [{ kind: "task", extra: "no" }] }).error ?? "", /recognized key/)
+  assert.match(parseRunner({ base_branch: "-rf" }).error ?? "", /branch name/)
+  assert.equal(parseRunner({ base_branch: "main" }).base_branch, "main")
   const t = tmpBoard()
   const path = join(t.dir, "b/config.yaml")
   writeFileSync(path, readFileSync(path, "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n"))

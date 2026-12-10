@@ -564,14 +564,42 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     const principalLog = join(root, ".board/log/events.ndjson")
     let principalMtime = 0
     try { principalMtime = statSync(principalLog).mtimeMs } catch { /* empty journal */ }
-    for (const tree of trees) {
-      const copy = join(tree.path, ".board/log/events.ndjson")
-      if (!existsSync(copy)) continue
-      let newer = false
-      try { newer = statSync(copy).mtimeMs > principalMtime } catch { newer = true }
-      line("warn", "worktrees", newer ? `${tree.id} has a .board/log newer than the main journal` : `${tree.id} has a .board/log that is not the main journal`)
-      if (!opencodeLinkOk(root, tree.path)) line("warn", "worktrees", `${tree.id} .opencode is not a link to the main checkout`)
+    const seen = new Set(trees.map((tree) => { try { return realpathSync(tree.path) } catch { return resolve(tree.path) } }))
+    const extras: { id: string; path: string }[] = []
+    const listed = gitRead(root, ["worktree", "list", "--porcelain"])
+    if (listed.status === 0) {
+      let path = ""
+      let branch = ""
+      const flush = () => {
+        if (!path) return
+        let real = path
+        try { real = realpathSync(path) } catch { /* keep */ }
+        const principal = (() => { try { return realpathSync(root) } catch { return resolve(root) } })()
+        if (real !== principal && !seen.has(real)) extras.push({ id: branch.replace(/^refs\/heads\//, "") || basename(path), path })
+        path = ""
+        branch = ""
+      }
+      for (const row of listed.stdout.split("\n")) {
+        if (row.startsWith("worktree ")) { flush(); path = row.slice("worktree ".length) }
+        else if (row.startsWith("branch ")) branch = row.slice("branch ".length)
+      }
+      flush()
     }
+    const warnCopy = (id: string, treePath: string, link: boolean) => {
+      if (!existsSync(treePath)) return
+      const boardDir = join(treePath, ".board")
+      if (existsSync(boardDir)) {
+        const copy = join(boardDir, "log", "events.ndjson")
+        if (existsSync(copy)) {
+          let newer = false
+          try { newer = statSync(copy).mtimeMs > principalMtime } catch { newer = true }
+          line("warn", "worktrees", newer ? `${id} has a .board/log newer than the main journal` : `${id} has a .board/log that is not the main journal`)
+        } else line("warn", "worktrees", `${id} has a .board that is not the main journal`)
+      }
+      if (link && !opencodeLinkOk(root, treePath)) line("warn", "worktrees", `${id} .opencode is not a link to the main checkout`)
+    }
+    for (const tree of trees) warnCopy(tree.id, tree.path, true)
+    for (const tree of extras) warnCopy(tree.id, tree.path, false)
   } catch { line("ok", "worktrees", "none") }
   try {
     const tracked = gitRead(root, ["ls-files", "--", ".board/log/events.ndjson"]).stdout.trim()

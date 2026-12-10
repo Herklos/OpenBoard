@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { boardRoot, gitEnv } from "../src/root.ts"
@@ -11,6 +11,8 @@ import { Runner } from "../src/runner.ts"
 import { Board, snapshotSum } from "../src/store.ts"
 import { canonical } from "../src/events.ts"
 import { sandboxUsable, worktreeSandboxEnv } from "../src/sandbox.ts"
+import { projectionFacts, statusData, statusText } from "../src/status.ts"
+import { projectionFiles } from "../src/projections.ts"
 import { branchName, cardSlug, gitWriteRoots, worktreesDir } from "../src/worktree.ts"
 import { readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { run } from "../src/cli.ts"
@@ -46,6 +48,11 @@ test("boardRoot follows the common git dir and refuses a gitdir outside it", () 
   writeFileSync(join(outside, ".git"), "gitdir: /tmp/not-this-repo\n")
   assert.equal(boardRoot(outside), outside)
   assert.equal(boardRoot(join(root, "missing")), resolve(join(root, "missing")))
+  const link = join(tmpdir(), `ob19-link-${Date.now()}`)
+  symlinkSync(root, link)
+  assert.equal(realpathSync(boardRoot(link)), realpathSync(root))
+  assert.equal(realpathSync(boardRoot(join(link, "sub"))), realpathSync(root))
+  rmSync(link)
   spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: root })
   rmSync(root, { recursive: true, force: true })
   rmSync(outside, { recursive: true, force: true })
@@ -322,11 +329,40 @@ test("a worktree shell cannot write the main checkout, .board, .opencode, or rea
   rmSync(principal, { recursive: true, force: true })
 })
 
-test("bubblewrap worktree profile", { skip: process.platform !== "linux" && "bwrap is not this platform" }, () => {
-  assert.equal(process.platform, "linux")
+test("bubblewrap worktree profile", () => {
+  const principal = mkdtempSync(join(tmpdir(), "ob19-bwrap-"))
+  gitInit(principal)
+  const wt = join(tmpdir(), `ob19-bwrap-wt-${Date.now()}`)
+  spawnSync("git", ["worktree", "add", "-b", "board/T-1-card", wt, "HEAD"], { cwd: principal, env: gitEnv() })
+  const env = worktreeSandboxEnv(principal, [wt], [join(wt, ".board")], "linux", [])
+  const args = (env.OB_SB_ARGS ?? "").split("\n")
+  const pair = (flag: string, path: string) => args.some((arg, i) => arg === flag && args[i + 1] === path && args[i + 2] === path)
+  assert.equal(pair("--ro-bind", principal), true)
+  assert.equal(pair("--bind", wt), true)
+  if (process.platform === "linux" && sandboxUsable()) {
+    const deny = spawnSync("bwrap", [...args, "--", "/bin/sh", "-c", `echo z > ${JSON.stringify(join(principal, "no"))}`], { encoding: "utf8" })
+    assert.notEqual(deny.status, 0)
+    const allow = spawnSync("bwrap", [...args, "--", "/bin/sh", "-c", `echo z > ${JSON.stringify(join(wt, "yes"))}`], { encoding: "utf8" })
+    assert.equal(allow.status, 0, allow.stderr)
+  }
+  spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: principal, env: gitEnv() })
+  rmSync(principal, { recursive: true, force: true })
 })
 
 test("Seatbelt cannot limit a write to one board ref", { skip: "Seatbelt subpath is a directory, so refs/heads/board is shared by every card" }, () => {})
+
+test("status and BOARD.md name worktree isolation and its cap", () => {
+  const t = tmpBoard()
+  const path = join(t.dir, "b/config.yaml")
+  writeFileSync(path, readFileSync(path, "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n") + "runner:\n  enabled: true\n  max_per_role: 2\n")
+  t.board.close()
+  const board = Board.open(join(t.dir, "b/log/events.ndjson"), loadConfig(join(t.dir, "b")))
+  const text = statusText(statusData(board, projectionFacts(board)))
+  assert.match(text, /builder:.*isolation worktree, cap 2/)
+  assert.doesNotMatch(text, /builder:.*limited to 1/)
+  assert.match(projectionFiles(board)["BOARD.md"]!, /builder:.*isolation worktree, cap 2/)
+  board.close()
+})
 
 test("doctor names the board root, worktrees and git tracking", async () => {
   const project = tmpProject()
@@ -336,4 +372,32 @@ test("doctor names the board root, worktrees and git tracking", async () => {
   assert.match(text, /board root:/)
   assert.match(text, /worktrees:/)
   assert.match(text, /journal tracked by git:/)
+})
+
+test("doctor warns about a worktree .opencode and an empty .board without a stray journal", async () => {
+  const project = mkdtempSync(join(tmpdir(), "ob19-doc-"))
+  gitInit(project)
+  const plugin = join(project, "plugin.js")
+  writeFileSync(plugin, "export {}\n")
+  init(project, { templates: new URL("../templates", import.meta.url).pathname, plugin, version: "0.0.0" })
+  const wt = join(tmpdir(), `ob19-doc-wt-${Date.now()}`)
+  const stray = join(tmpdir(), `ob19-doc-stray-${Date.now()}`)
+  spawnSync("git", ["worktree", "add", "-b", "board/T-9-card", wt, "HEAD"], { cwd: project, env: gitEnv() })
+  spawnSync("git", ["worktree", "add", "-b", "board/other", stray, "HEAD"], { cwd: project, env: gitEnv() })
+  mkdirSync(join(wt, ".opencode"))
+  writeFileSync(join(wt, ".opencode", "plugin.js"), "export {}\n")
+  mkdirSync(join(wt, ".board"))
+  mkdirSync(join(stray, ".board"))
+  const board = Board.open(join(project, ".board/log/events.ndjson"), loadConfig(join(project, ".board")))
+  board.note("worktree_created", { id: "T-9", path: wt, branch: "board/T-9-card", base: "main", head: "abc" })
+  board.close()
+  const lines: string[] = []
+  await run(["doctor"], project, (s) => lines.push(s))
+  const text = lines.join("\n")
+  assert.match(text, /T-9 \.opencode is not a link to the main checkout/)
+  assert.match(text, /T-9 has a \.board that is not the main journal/)
+  assert.match(text, /board\/other has a \.board that is not the main journal/)
+  spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: project, env: gitEnv() })
+  spawnSync("git", ["worktree", "remove", "--force", stray], { cwd: project, env: gitEnv() })
+  rmSync(project, { recursive: true, force: true })
 })
