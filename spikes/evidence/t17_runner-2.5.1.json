@@ -1,0 +1,34 @@
+{
+  "test": "t17_runner-2.5.1",
+  "verdict": "PASS",
+  "why": "with OPENBOARD_RUNNER=0 nothing started although the config enables the runner; with the variable unset, the runner started a builder (family alpha) and then a reviewer (family beta) and the filed task reached done with nobody driving; max_sessions_per_day read hot from config.yaml blocked the next record until it was raised, and verify reports no projection difference",
+  "data": {
+    "offAudit": [],
+    "stillQueued": true,
+    "done": true,
+    "first": [
+      "runner_started:planner",
+      "runner_started:builder",
+      "runner_stopped:builder:advanced",
+      "runner_started:reviewer",
+      "runner_stopped:reviewer:advanced",
+      "runner_stopped:planner:failed"
+    ],
+    "blocked": true,
+    "lifted": true,
+    "last": [
+      "runner_started:planner",
+      "runner_started:builder",
+      "runner_stopped:builder:advanced",
+      "runner_started:reviewer",
+      "runner_stopped:reviewer:advanced",
+      "runner_stopped:planner:failed",
+      "runner_started:builder",
+      "runner_started:reviewer",
+      "runner_stopped:builder:advanced",
+      "runner_stopped:reviewer:advanced"
+    ],
+    "verify": "writer: pid 15584 holds the journal (live)\njournal ok: 40 events, hash chain intact\nprojections ok"
+  },
+  "at": "2026-12-10T10:46:55.451Z"
+}

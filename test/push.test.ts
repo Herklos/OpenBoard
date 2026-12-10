@@ -104,7 +104,7 @@ test("the plugin announces a record that starts waiting for the owner, once, and
       tool: { transform: (f: Function) => f({ add: (def: any) => registered.set(def.name, def.execute) }), hook() {} },
       rpc: { register: async () => ({ events: { emit: async () => {} } }) }, shell: { hook() {} }, permission: { hook() {} },
       storage: { get: async () => undefined, set: async () => {} },
-      session: { create: async () => ({ id: "s-approvals" }), get: async () => ({}), context: async () => [{ id: "m1", type: "assistant", model: { providerID: "anthropic", id: "claude-opus-5-5" } }], form: { create: async () => ({ id: "f1" }), cancel: async () => {} } },
+      session: { list: async () => [], update: async () => {}, create: async () => ({ id: "s-approvals" }), get: async () => ({}), context: async () => [{ id: "m1", type: "assistant", model: { providerID: "anthropic", id: "claude-opus-5-5" } }], form: { create: async () => ({ id: "f1" }), cancel: async () => {} } },
       event: { subscribe: async function* () {} },
       experimental: { push: { send: async (n: Sent) => { sent.push(n) }, clear: async () => {} } },
     }

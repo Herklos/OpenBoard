@@ -1,8 +1,8 @@
 # OpenBoard design
 
-OpenBoard is an HBoard-style board on opencode V2 with state in plain files. Target: the V2 plugin API (`@opencode/plugin` 2.5.0 when read, 2026-12-09). Status: the engine in `src/` is tested with Node (`npm test`); the glue in `src/plugin.ts` (installed as `.opencode/plugins/openboard.js`) runs against a live opencode 2.5.0 and 2.4.6 with a scripted mock LLM and two model families (`spikes/run_all.sh`, results in `spikes/REPORT.md`). It has not run with a real model, a real phone or a real second machine.
+OpenBoard is an HBoard-style board on opencode V2 with state in plain files. Target: the V2 plugin API (`@opencode/plugin` 2.5.0 when read, 2026-12-09; 2.5.1 is in `src/versions.ts`). Status: the engine in `src/` is tested with Node (`npm test`); the glue in `src/plugin.ts` (installed as `.opencode/plugins/openboard.js`) runs against a live opencode 2.5.0 and 2.4.6 with a scripted mock LLM and two model families (`spikes/run_all.sh`, results in `spikes/REPORT.md`). On 2.5.1 the evidence files are `spikes/evidence/t1_claim_race-2.5.1.json` (PASS), `spikes/evidence/t5_crash_restart-2.5.1.json` (PASS), `spikes/evidence/t10_shell_rules-2.5.1.json` (PASS), `spikes/evidence/t17_runner-2.5.1.json` (PASS, `blocked: true`), `spikes/evidence/t18_clients_push-2.5.1.json` (FAIL) and `spikes/evidence/t20_visible-2.5.1.json`. `t18` on 2.5.1 approved by form (`formReply` ok, status `approved`) and delivered the push (`pluginPushes` 1). The TUI half is empty in this environment, which has no TTY: `tuiLoaded` is false, `tui` is `[]`, and `tuiSawChange` is `[]`. The committed `spikes/evidence/t18_clients_push-2.5.0.json` is PASS with `tuiLoaded: true`. Its session paths are under `/tmp/openboard-spikes-ob7`, a different environment from this run. The table under Spike results is the 2026-12-09 run on 2.5.0, 2.4.6 and 2.3.2. It has not run with a real model, a real phone or a real second machine.
 
-## Spike results (2026-12-09, opencode V2 2.5.0, 2.4.6, 2.3.2)
+## Spike results (opencode V2 2.5.1, 2.5.0, 2.4.6, 2.3.2)
 
 A separate spike (scripted mock LLM with two "families" driving the real runtime; a second machine simulated with a network namespace) ran the section "Spike plan" against a plugin of its own. Report: `spikes/REPORT.md` once merged. Summary:
 
@@ -150,6 +150,33 @@ A domain is `templates/domains/<name>/` (`domain.yaml`, `workflows/`, `skills/<s
 - **Push** (`src/push.ts`): each record that starts to wait for a person (the `needsYou` list: approval requested, held; the runner's suspension joins it with OB6) is sent once through `ctx.experimental.push.send` as `<id> <title> (approval requested | held)`, never the body, summary, reason or evidence. At most one per record, phase and step; records already waiting at server start are not announced again; a failed send is retried at the next change. Silent with no API or no device. `push: {enabled: false}` in `config.yaml` turns it off (default true; a non-boolean is refused). The notification opens the OpenBoard approvals session.
 - **Verified** by `t18_clients_push` (2.5.0 and 2.4.6, loopback): a device registered on the host with a local HTTPS sink got the plugin's push, decrypted with the phone-side key, and the TUI plugin saw the record and its change. **Not verified:** delivery to a real phone, any phone app's rendering of the form, a real second machine over a real network (t7 was not rerun), the TUI dialogs driven by a person (the spike loads the plugin and checks its RPC reads; the dialogs are only type-checked).
 - **Not done:** the push is not cleared when the record is decided; the TUI offers no reject note; the GUI has no panel.
+
+## What the server can show (OB12)
+
+Checked with `spikes/tests/t20_visible.mjs` on opencode 2.5.0 and 2.5.1 (mock model, temporary HOME). The server plugin context has `session` and no `ui` or `toast`. A file dropped in `.opencode/plugins/` runs there. A `plugin` entry in the project `opencode.jsonc` pointing at a file outside that directory did not run. `session.list` on these versions returns `{ data: [...] }`. After startup that list contained one session titled `OpenBoard: runner off: disabled in config` on both 2.5.0 and 2.5.1 (`spikes/evidence/t20_visible-2.5.0.json`, `spikes/evidence/t20_visible-2.5.1.json`).
+
+| Surface | 2.5.0 | 2.5.1 | TUI | desktop | Calls a model |
+| --- | --- | --- | --- | --- | --- |
+| session title (`session.create({ title })`, `session.update`) | listed after create, title changed, still listed after restart, mock stayed at 0 | same | non vérifié | non vérifié | no |
+| `session.prompt`, including a `noReply` field the SDK does not send | the call returned, then the mock logged one request | same | non vérifié | non vérifié | yes |
+| `session.synthetic` | the call returned a message of type `synthetic`, then the mock logged one request | same | non vérifié | non vérifié | yes |
+| toast from the server plugin | no `ui` on the server context | same | non vérifié | non vérifié | no |
+| approval form (`form.replied`) | already used for a person's decision (Clients and push) | same | non vérifié | non vérifié | no |
+| HTTP project status | the paths tried without `/api` returned the desktop HTML shell, not a status field | same | non vérifié | non vérifié | not a status API |
+
+The TUI and the desktop were not opened, so "visible there" is not verified. Preference order for a model-free view: a message in a session, then a toast, then the approval form. A message (`session.synthetic`, `session.prompt`) reached the mock model on 2.5.0 and 2.5.1. There is no toast on the server context. The approval form is a person's decision, not a status line.
+
+What did not call the model: `session.create({ title })` and `session.update` (`PATCH /api/session/:id`). The created session is in `session.list()`, the title can be changed, the mock stays at 0 calls, and the session with no message is still listed after the server restarts (`spikes/tests/t20_visible.mjs`, 2.5.0 and 2.5.1). That is the surface `src/notify.ts` uses. On each start, with no session id kept in memory, a writer updates the first session whose title starts with `OpenBoard:` and leaves every other one alone, including `OpenBoard (read-only):`. It adopts a `OpenBoard (read-only):` session only when no `OpenBoard:` session is in the list. A reader adopts only a title that starts with `OpenBoard (read-only):` and creates one when none exists. It does not retitle a writer's session. The title is written again at plugin start, on each runner cause, and on resume. It is not refreshed on a timer. A record waiting for a person is announced by the existing push (`src/push.ts`), not by this session title. The approvals session, `OpenBoard approvals`, is left alone. The title is `status()` plus the record counts. `runner off` and `runner refused` keep `status()`'s `why` (control characters removed, at most 120 characters). A suspended role is read from that role's line in `status()` (suspended, until when, and the cause or reason), including a suspension that is not in `errors`. An idle or limit suspension with no failure row is `OpenBoard: builder suspended: idle ×3, resumes HH:MM UTC` (control characters removed, at most 120 characters). `runner_suspended` uses the same update path as a failure, at most once per role every 10 minutes, and `runner_resumed` updates the title again. It is rewritten only when the text changes. Session API errors are logged and do not stop the plugin. This code does not write `.board/`, so a read-only server can still set its own title.
+
+### Not verified
+
+The TUI and the desktop were not opened. Check both by hand:
+
+1. After `openboard init` and a server start, the session list shows one OpenBoard session whose title matches the board (record counts and runner on, or `runner off` / `runner refused` with the cause).
+2. Restart the server. There is still a single `OpenBoard:` session, not a second one.
+3. Stop the runner (`.board/runner.stop`, or suspend a role). The same session's title changes to say the runner is off or the role is suspended, and the cause is in the title.
+
+The `/board` dialog in the TUI client plugin (OB15) is separate from the `/board` command in `templates/opencode/commands/`, which runs as the owner agent and calls a model. `/runner` is the same kind of owner command. `openboard status` does not call a model. The client plugin and `init --clients` are unchanged (OB15). Whether the title is actually drawn in the TUI session list and in the desktop session list is not verified.
 
 ## Known limits after OB1 (review notes)
 
