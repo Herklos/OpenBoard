@@ -1,5 +1,37 @@
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
-export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "unknown"
+export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"
+
+const HINTS: Record<CauseKind, string> = {
+  permission_denied: "ajoute la commande aux règles shell de l'agent dans .opencode/agents ou à `sandbox.allow_read` si c'est une lecture",
+  permission_pending: "réponds à la demande, ou ajoute une règle allow pour cette commande",
+  quota: "attendre ou changer de modèle",
+  auth: "vérifie l'identifiant du fournisseur avec openboard doctor",
+  model_unavailable: "choisis un modèle que le fournisseur propose",
+  model_mismatch: "aligne le modèle de l'agent sur celui qui est configuré, ou mets runner.require_configured_model à false",
+  sandbox: "openboard doctor",
+  read_only: "un autre processus tient le journal: arrête-le, puis relance opencode",
+  start_failed: "relis la cause, puis relance avec board_runner_resume",
+  no_progress: "la session n'a pas avancé de record: corrige la tâche ou le skill",
+  idle: "la session n'a rien produit: augmente idle_stop_seconds ou réduis le travail d'une étape",
+  limit: "la session a atteint max_steps_per_session: augmente la limite ou découpe le travail",
+  provider_error: "le texte du fournisseur est une donnée: corrige le compte ou change de modèle",
+  unknown: "la cause n'est pas disponible: relis openboard tail",
+}
+
+export function causeHint(kind: CauseKind): string {
+  return HINTS[kind]
+}
+
+/** One sentence for Needs you, status, board_status and tail. */
+export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
+  const kind = cause?.kind ?? "unknown"
+  const clock = /T(\d{2}:\d{2})/.exec(until)
+  const when = clock ? `${clock[1]} UTC` : until
+  const resource = cause?.resource ? sanitizeProviderText(cause.resource, 80) : cause?.message ? sanitizeProviderText(cause.message, 80) : ""
+  const action = cause?.action ? sanitizeProviderText(cause.action, 40) : ""
+  const detail = action ? `${kind}: ${action}${resource ? ` «${resource}»` : ""}` : kind
+  return `runner suspended: role ${role} after ${failures} failures (${detail}), resume at ${when} or with board_runner_resume. Fix: ${causeHint(kind)}`
+}
 export type Cause = {
   kind: CauseKind; message: string; status?: number; code?: string; configured?: string; actual?: string
   tool?: string; action?: string; resource?: string

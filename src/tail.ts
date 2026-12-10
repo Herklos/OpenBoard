@@ -1,4 +1,5 @@
 // One readable line per journal event. Colors are applied by the CLI only when stdout is a terminal.
+import { suspensionLine } from "./cause.ts"
 import type { BoardEvent } from "./events.ts"
 
 const timeOf = (ts: string) => /^(\d{4}-\d{2}-\d{2}T)?(\d{2}:\d{2}:\d{2})/.exec(ts)?.[2] ?? ts
@@ -26,7 +27,7 @@ export function formatEvent(event: BoardEvent): string {
       return `${t} runner ${d.role} stopped: ${d.reason} (${d.outcome})`
     }
     case "runner_suspended":
-      return `${t} runner ${d.role} suspended until ${d.until ?? "?"} (level ${d.level ?? 0})`
+      return `${t} ${suspensionLine(String(d.role ?? ""), Number(d.failures ?? 0), String(d.until ?? ""), d.cause)}`
     case "runner_resumed":
       return `${t} runner ${d.role} resumed (${d.via ?? "owner"})`
     case "runner_model":

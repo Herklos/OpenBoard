@@ -78,6 +78,14 @@ A runner session (not an interactive one) compares the agent model with the mode
 
 The writer notes `server_started` once per process (`pid`, `runner`, `why`, `command`, `require_configured_model`).
 
+## When a session is refused
+
+A runner session that stops on a refusal records `permission_denied` with the action and the resource. Three refusals of the same action and resource in one session stop it at once. Three such stops suspend the role. `BOARD.md` (Needs you), `openboard status`, `board_status` and `openboard tail` name the cause and a fix.
+
+The fix for `permission_denied` is to add the command to the shell rules of that agent in `.opencode/agents`, or to `sandbox.allow_read` when the refusal is a credential path the sandbox hides. Other causes use the same table (`causeHint` in `src/cause.ts`): quota means wait or change model, sandbox means `openboard doctor`. Resume with `board_runner_resume`, or wait until the time the line gives. The suspension steps are unchanged.
+
+`npm install` that reads a token from `~/.npmrc` fails inside the sandbox. Put the file back with `sandbox.allow_read` in `.board/config.yaml` (an absolute path, or `~/...`). That removal is logged on `server_started`. `git` in the project and `npm test` do not need those paths.
+
 ## The runner is not moving
 
 1. `openboard status`

@@ -9,9 +9,10 @@ import { projectionFacts, statusData, statusText } from "./status.ts"
 import { formatEvent } from "./tail.ts"
 import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
-import { processCommand, readLock } from "./lock.ts"
+import { processCommand, processStart, readLock } from "./lock.ts"
 import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
-import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
+import { readDenies, sandboxUsable, seatbeltProfile, opencodeDirs } from "./sandbox.ts"
+import { suspensionLine } from "./cause.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { Board, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
@@ -162,8 +163,8 @@ Next:
               const step = r.run.phase === "done" ? "done" : (stepLabel(r.flow[r.run.pos]) ?? "")
               out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r).padEnd(18)} ${step.padEnd(22)} ${r.title}`)
             }
-            if (flag("--needs-you")) for (const { role, failures, ts } of board.suspendedRoles())
-              out(`runner:${role}  suspended after ${failures} failures (${ts}) — resume with board_runner_resume`)
+            if (flag("--needs-you")) for (const { role, failures, until, cause } of board.suspendedRoles())
+              out(suspensionLine(role, failures, until, cause))
             return 0
           }
           const id = rest[0]
@@ -283,10 +284,23 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
 
   try {
     const cfg = loadConfig(join(root, ".board"))
+    const plan = readDenies(process.env, cfg.sandbox?.deny_read ?? [], cfg.sandbox?.allow_read ?? [])
+    const profile = process.platform === "darwin" ? seatbeltProfile([], plan.active) : plan.active.join("\n")
+    const applied = plan.active.every((p) => profile.includes(p) || process.platform !== "darwin")
+    if (plan.removed.length) line("warn", "sandbox reads", `allow_read removes ${plan.removed.join(", ")}`)
+    else if (applied && plan.active.length) line("ok", "sandbox reads", `${plan.active.length} credential paths hidden`)
+    else line("warn", "sandbox reads", "credential read list is empty")
+  } catch { line("warn", "sandbox reads", "config could not be read") }
+  line("warn", "shell prompt", "an always reply matches the sandbox wrapper, so it can allow every shell; the dialog does not show the original command")
+  if (process.platform === "darwin" && processStart(process.pid) === undefined)
+    line("warn", "lock", "process start time unavailable (ps denied); lock identity is pid only, which is weaker if a pid is reused")
+
+  try {
+    const cfg = loadConfig(join(root, ".board"))
     const runner = cfg.runner
     if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
     else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
-    else if (!runner.enabled) line("ok", "runner", "disabled (default)")
+    else if (!runner.enabled) line("ok", "runner", "disabled (default). OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it")
     else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
     if (!runner.error && runner.enabled) {
       for (const [name, role] of Object.entries(cfg.roles)) {

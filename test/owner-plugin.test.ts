@@ -122,11 +122,16 @@ test("an ask permission other than shell stops the runner session", { skip: !san
   try {
     close = await plugin.setup(ctx)
     await settle()
-    await perms[0]!({ action: "edit", effect: "ask", resources: ["src/app.ts"], sessionID: "ses-runner", agent: "builder" })
+    for (let n = 0; n < 3; n++) {
+      const ev: any = { action: "edit", effect: "ask", resources: ["src/app.ts"], sessionID: "ses-runner", agent: "builder" }
+      await perms[0]!(ev)
+      assert.equal(ev.effect, "deny")
+      assert.equal(ev.message, "not available to unattended sessions: edit")
+    }
     await settle()
     const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
     const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
-    assert.equal(stopped?.data.reason, "permission_pending")
+    assert.equal(stopped?.data.reason, "permission_denied")
     assert.equal(stopped?.data.cause.action, "edit")
     board.close()
   } finally {
@@ -136,7 +141,7 @@ test("an ask permission other than shell stops the runner session", { skip: !san
   }
 })
 
-test("a shell ask journals the agent command, not the sandbox wrapper", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+test("a shell denial journals the agent command, not the sandbox wrapper", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
   const { default: plugin } = await import("../src/plugin.ts")
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
@@ -173,7 +178,7 @@ test("a shell ask journals the agent command, not the sandbox wrapper", { skip: 
       form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
     },
     event: { subscribe: async function* () {} },
-    agent: { get: async () => ({ data: { permissions: [] } }) },
+    agent: { get: async () => ({ data: { permissions: [{ action: "shell", resource: "ls *", effect: "deny" }] } }) },
   }
   let close: (() => void) | undefined
   try {
@@ -183,10 +188,11 @@ test("a shell ask journals the agent command, not the sandbox wrapper", { skip: 
     const ev = { command, shell: "/bin/bash", env: {} as Record<string, string> }
     shells[0]!(ev)
     assert.notEqual(ev.command, command)
-    await perms[0]!({ action: "shell", resources: [ev.command], sessionID: "ses-runner", agent: "builder" })
+    for (let n = 0; n < 3; n++) await perms[0]!({ action: "shell", resources: [ev.command], sessionID: "ses-runner", agent: "builder" })
     await settle()
     const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
     const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
+    assert.equal(stopped?.data.reason, "permission_denied")
     assert.equal(stopped?.data.cause.resource, command.slice(0, 300))
     assert.ok(!String(stopped?.data.cause.resource).includes("sandbox-exec"))
     assert.ok(!String(stopped?.data.cause.resource).includes("bwrap"))
@@ -244,17 +250,19 @@ test("a shell ask stops a runner session when the command is not classifiable or
     const command = "echo $HOME && cat `echo x` > out"
     const ev = { command, shell: "/bin/bash", env: {} as Record<string, string> }
     shells[0]!(ev)
-    await perms[0]!({ action: "shell", effect: "ask", resources: [ev.command], sessionID: "person", agent: "builder" })
+    const person: any = { action: "shell", effect: "ask", resources: [ev.command], sessionID: "person", agent: "builder" }
+    await perms[0]!(person)
     await settle()
+    assert.equal(person.effect, "ask")
     const quiet = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
     assert.equal(quiet.events.filter((e) => e.type === "runner_stopped").length, 0)
     quiet.close()
-    await perms[0]!({ action: "shell", effect: "ask", resources: [ev.command], sessionID: "ses-runner", agent: "builder" })
+    const runnerEv: any = { action: "shell", effect: "ask", resources: [ev.command], sessionID: "ses-runner", agent: "builder" }
+    await perms[0]!(runnerEv)
     await settle()
+    assert.equal(runnerEv.effect, "allow")
     const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
-    const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
-    assert.equal(stopped?.data.reason, "permission_pending")
-    assert.equal(stopped?.data.cause.resource, command)
+    assert.equal(board.events.filter((e) => e.type === "runner_stopped").length, 0)
     board.close()
 
     close?.()
@@ -264,12 +272,12 @@ test("a shell ask stops a runner session when the command is not classifiable or
     again.close()
     close = await plugin.setup(ctx)
     await settle()
-    await perms[1]!({ action: "shell", effect: "ask", resources: ["rm -rf /tmp/not-in-map"], sessionID: "ses-runner", agent: "builder" })
+    const missingEv: any = { action: "shell", effect: "ask", resources: ["rm -rf /tmp/not-in-map"], sessionID: "ses-runner", agent: "builder" }
+    await perms[1]!(missingEv)
     await settle()
+    assert.equal(missingEv.effect, "allow")
     const board2 = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
-    const missing = board2.events.filter((e) => e.type === "runner_stopped").at(-1)
-    assert.equal(missing?.data.reason, "permission_pending")
-    assert.equal(missing?.data.cause.resource, "rm -rf /tmp/not-in-map")
+    assert.equal(board2.events.filter((e) => e.type === "runner_stopped").length, 0)
     board2.close()
   } finally {
     close?.()

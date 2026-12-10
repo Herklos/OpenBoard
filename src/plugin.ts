@@ -12,8 +12,8 @@ import { Projections } from "./projections.ts"
 import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
-import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
-import { processCommand, readLock } from "./lock.ts"
+import { outsideProject, readDenies, sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { processCommand, processStart, readLock } from "./lock.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, runTool, view } from "./tools.ts"
 
 export async function independentFamilies(
@@ -82,6 +82,7 @@ export default {
       return snapshot
     }
     const guarded = protectedPaths(root, process.env)
+    const reads = readDenies(process.env, config.sandbox?.deny_read ?? [], config.sandbox?.allow_read ?? [])
 
     // Tier 3 is mandatory: without a usable sandbox no work agent starts, unless the owner opts out.
     const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
@@ -132,6 +133,8 @@ export default {
         pid: process.pid, runner: gate.runner, why: gate.why,
         require_configured_model: config.runner.require_configured_model,
         ...(command ? { command } : {}),
+        ...(reads.removed.length ? { allow_read: reads.removed } : {}),
+        lock_start: processStart(process.pid) ?? "unknown",
       })
     } catch { runner = undefined }
     const startedAt = new Date().toISOString()
@@ -293,6 +296,8 @@ export default {
       if (runner) try {
         if (typeof e.tool === "string" && !e.tool.startsWith("board_")) runner.toolCalled(String(e.sessionID), e.tool, true)
       } catch {}
+      if (runner?.owns(String(e.sessionID ?? "")) && outsideProject(root, e.tool, e.input))
+        throw refusal("outside_project", "A runner session can write only inside the project.", "Write inside the project.")
       if (writesProtected(root, guarded, e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
     })
     await ctx.shell.hook("create.before", (e: any) => {
@@ -300,13 +305,26 @@ export default {
       if (sandbox === "off") return
       for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
-      e.command = wrapShell(command, e.shell || "/bin/bash", guarded)
+      e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active)
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)
     })
+    const FILE = new Set(["edit", "write", "patch", "apply_patch", "multiedit"])
     await ctx.permission.hook("evaluate", async (e: any) => {
-      if (e.action === "shell") {
-        const own = (Array.isArray(e.resources) ? e.resources as string[] : []).map((r) => original.get(String(r).trim()))
+      const sid = String(e.sessionID ?? "")
+      const owned = !!runner?.owns(sid)
+      const resources = Array.isArray(e.resources) ? e.resources as string[] : []
+      if (e.action === "shell" && owned && sandbox === "on") {
+        const commands = resources.map((r) => original.get(String(r).trim()) ?? String(r))
+        const rules: Rule[] = (await ctx.agent.get({ agentID: e.agent }).catch(() => undefined))?.data.permissions ?? []
+        const effects = commands.map((c) => shellEffect(rules, c))
+        if (effects.includes("deny")) {
+          e.effect = "deny"
+          e.message = "denied by the agent's shell rules"
+          runner!.noteDenial(sid, { action: "shell", resource: commands[0] ?? "" })
+        } else e.effect = "allow"
+      } else if (e.action === "shell") {
+        const own = resources.map((r) => original.get(String(r).trim()))
         if (own.every((o) => o !== undefined)) {
           const rules: Rule[] = (await ctx.agent.get({ agentID: e.agent }).catch(() => undefined))?.data.permissions ?? []
           const effects = own.map((o) => shellEffect(rules, o!))
@@ -315,11 +333,19 @@ export default {
             if (e.effect === "deny") e.message = "denied by the agent's shell rules"
           }
         }
+      } else if (owned && FILE.has(String(e.action)) && resources.some((r) => outsideProject(root, e.action, { path: String(r) }))) {
+        e.effect = "deny"
+        e.message = "outside_project"
+        runner!.noteDenial(sid, { action: String(e.action), resource: String(resources[0] ?? "") })
+      } else if (owned && e.effect === "ask") {
+        e.effect = "deny"
+        e.message = `not available to unattended sessions: ${e.action}`
+        runner!.noteDenial(sid, { action: String(e.action ?? ""), resource: String(resources[0] ?? "") })
       }
-      if (e.effect === "ask" && runner?.owns(String(e.sessionID ?? ""))) {
-        const wrapped = Array.isArray(e.resources) ? String(e.resources[0] ?? "").trim() : ""
+      if (e.effect === "ask" && owned) {
+        const wrapped = String(resources[0] ?? "").trim()
         const resource = original.get(wrapped) ?? wrapped
-        runner.permissionPending(String(e.sessionID), { tool: e.action === "shell" ? "shell" : String(e.action ?? ""), action: String(e.action ?? ""), resource })
+        runner!.permissionPending(sid, { tool: e.action === "shell" ? "shell" : String(e.action ?? ""), action: String(e.action ?? ""), resource })
       }
     })
 

@@ -37,7 +37,24 @@ export function processCommand(pid: number): string | undefined {
 }
 
 /** A short start time for a lock message. `processStart` stays the identity value. */
-export function formatProcessStart(start: string): string {
+/**
+ * A short start time for a lock message. Linux stores clock ticks in the lock; the display converts them
+ * with btime from `/proc/stat` and `CLK_TCK`. The value compared for identity stays the raw field.
+ * `procStat` and `clk` are for tests that inject a fake `/proc`.
+ */
+export function formatProcessStart(start: string, procStat?: string, clk = 100): string {
+  if (/^\d+$/.test(start)) {
+    const stat = procStat ?? (process.platform === "linux" ? read("/proc/stat") : undefined)
+    const btime = stat ? Number(/^btime (\d+)/m.exec(stat)?.[1]) : NaN
+    if (Number.isFinite(btime) && btime > 0 && clk > 0) {
+      const d = new Date((btime + Number(start) / clk) * 1000)
+      if (!Number.isNaN(d.getTime())) {
+        const hh = String(d.getUTCHours()).padStart(2, "0")
+        const mm = String(d.getUTCMinutes()).padStart(2, "0")
+        return `${hh}:${mm} UTC`
+      }
+    }
+  }
   const clock = /\b(\d{2}:\d{2}):\d{2}\b/.exec(start)
   return clock ? `${clock[1]} UTC` : start.slice(0, 40)
 }
@@ -48,8 +65,12 @@ export function processStart(pid: number): string | undefined {
     return stat?.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[19]
   }
   if (process.platform === "darwin") {
+    // `/bin/ps` is setuid. Seatbelt's default profile denies it (EPERM). `sysctl kern.proc.pid.<pid>` is not a valid OID on Darwin 27.
     const ps = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 1000, env: { LC_ALL: "C", TZ: "UTC" } })
-    if (ps.error) throw ps.error
+    if (ps.error) {
+      if ((ps.error as NodeJS.ErrnoException).code === "EPERM") return undefined
+      throw ps.error
+    }
     return ps.status === 0 ? ps.stdout.trim() || undefined : undefined
   }
 }
@@ -61,7 +82,10 @@ function live(content: string | undefined): Owner | undefined {
   if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 || !owner.start || typeof owner.start !== "string" || typeof owner.id !== "string") return
   try { process.kill(owner.pid, 0) }
   catch (e) { if (!isError(e, "EPERM")) return }
-  if (processStart(owner.pid) === owner.start) return owner
+  const start = processStart(owner.pid)
+  // No start time (ps denied): pid only. Weaker if the pid is reused. Documented in doctor.
+  if (start === undefined || owner.start === "unknown") return owner
+  if (start === owner.start) return owner
 }
 
 export function readLock(dir: string): Owner | undefined {
@@ -73,8 +97,7 @@ const sleeper = new Int32Array(new SharedArrayBuffer(4))
 
 export function acquireLock(dir: string): Lock {
   const file = join(dir, ".lock")
-  const start = processStart(process.pid)
-  if (!start) throw new LockHeld()
+  const start = processStart(process.pid) ?? "unknown"
   const owner = { pid: process.pid, start, id: randomBytes(16).toString("hex") }
   const candidate = `${file}.${owner.id}`
   const content = JSON.stringify(owner)

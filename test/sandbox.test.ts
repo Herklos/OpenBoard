@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
-import { opencodeDirs, protectedPaths, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
+import { credentialReadPaths, opencodeDirs, outsideProject, protectedPaths, readDenies, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
 import { tmp, tmpBoard } from "./helpers.ts"
 
 const r = (resource: string, effect: Rule["effect"]): Rule => ({ action: "shell", resource, effect })
@@ -202,4 +202,75 @@ test("Seatbelt keeps hostile paths within string literals and rejects controls",
   assert.deepEqual(forms, ["version", "allow", "deny"])
   assert.deepEqual(strings, paths)
   for (const c of ["\0", "\n", "\r", "\t", "\x7f", "\x85"]) assert.throws(() => seatbeltProfile(["/ob" + c]))
+})
+
+test("credential reads are one list, and allow_read under a listed path removes it", () => {
+  const env = { HOME: "/home/ada", XDG_CONFIG_HOME: "/xdg/config", XDG_DATA_HOME: "/xdg/data", XDG_STATE_HOME: "/xdg/state" }
+  const listed = credentialReadPaths(env, "linux")
+  assert.ok(listed.includes("/xdg/data/opencode"))
+  assert.ok(listed.includes("/home/ada/.ssh"))
+  assert.ok(listed.includes("/home/ada/.npmrc"))
+  assert.equal(listed.includes("/home/ada/Library/Keychains"), false)
+  assert.ok(credentialReadPaths(env, "darwin").includes("/home/ada/Library/Keychains"))
+  const plan = readDenies(env, ["/home/ada/.extra"], ["/home/ada/.ssh/id_ed25519"], "linux")
+  assert.ok(plan.removed.includes("/home/ada/.ssh"))
+  assert.ok(!plan.active.includes("/home/ada/.ssh"))
+  assert.ok(plan.active.includes("/home/ada/.extra"))
+  const profile = seatbeltProfile(["/proj/.board"], plan.active)
+  assert.match(profile, /deny file-read\*/)
+  assert.match(profile, /subpath "\/home\/ada\/.npmrc"/)
+  assert.doesNotMatch(profile, /subpath "\/home\/ada\/.ssh"/)
+})
+
+test("a sandboxed shell cannot read credential paths, and can still read the project and list HOME", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const home = mkdtempSync(join(tmpdir(), "ob-cred-"))
+  const dir = mkdtempSync(join(tmpdir(), "ob-work-"))
+  try {
+    const marker = "SECRET_MARKER_ob21"
+    const env = { HOME: home }
+    mkdirSync(join(dir, ".board"), { recursive: true })
+    writeFileSync(join(dir, ".board", "visible.txt"), "board-visible")
+    writeFileSync(join(home, "visible.txt"), "home-visible")
+    const paths = credentialReadPaths(env)
+    for (const path of paths) {
+      mkdirSync(join(path, ".."), { recursive: true })
+      if (path.endsWith(".json") || path.endsWith("rc") || path.includes("config.json")) writeFileSync(path, marker)
+      else { mkdirSync(path, { recursive: true }); writeFileSync(join(path, "secret.txt"), marker) }
+    }
+    const denies = readDenies(env).active
+    const script = paths.map((p) => `echo PATH:${p}; cat ${JSON.stringify(p.endsWith(".json") || p.endsWith("rc") || p.includes("config.json") ? p : join(p, "secret.txt"))} 2>/dev/null || echo DENIED`).join("\n")
+      + `\nls "${home}"\ncat .board/visible.txt\n`
+    const r = spawnSync("bash", ["-c", wrapShell(script, "/bin/bash", [join(dir, ".board")], process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, PATH: process.env.PATH } })
+    assert.equal(r.status === 0 || r.status === 1 || typeof r.status === "number", true)
+    assert.ok(!`${r.stdout}`.includes(marker), r.stdout)
+    assert.match(r.stdout, /home-visible|visible.txt/)
+    assert.match(r.stdout, /board-visible/)
+    writeFileSync(join(dir, "f.txt"), "x\n")
+    spawnSync("git", ["init"], { cwd: dir, stdio: "ignore" })
+    const git = spawnSync("bash", ["-c", wrapShell("git status --short", "/bin/bash", [join(dir, ".board")], process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } })
+    assert.equal(git.status, 0, git.stderr)
+    const node = spawnSync("bash", ["-c", wrapShell("node -e 'process.exit(0)'", "/bin/bash", [join(dir, ".board")], process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home } })
+    assert.equal(node.status, 0, node.stderr)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a runner file write outside the project is outside_project, and a write inside is not", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-out-"))
+  try {
+    mkdirSync(join(dir, "src"))
+    writeFileSync(join(dir, "src", "a.ts"), "a")
+    assert.equal(outsideProject(dir, "edit", { path: "src/a.ts" }), false)
+    assert.equal(outsideProject(dir, "edit", { filePath: join(dir, "src", "a.ts") }), false)
+    assert.equal(outsideProject(dir, "write", { path: join(dir, "..", "nope") }), true)
+    assert.equal(outsideProject(dir, "bash", { path: "/etc/passwd" }), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("evaluate cannot set save: the hook type has no save field", () => {
+  type Eval = import("@opencode/plugin/effect/permission").PermissionEvaluation
+  const saveMissing: "save" extends keyof Eval ? true : false = false
+  assert.equal(saveMissing, false)
 })

@@ -54,6 +54,8 @@ type ActiveSession = {
   lastTool?: string
   stepLimit: number
   idleMs?: number
+  denials: Map<string, number>
+  lastDenial?: { action: string; resource: string }
 }
 
 export class Runner {
@@ -148,6 +150,7 @@ export class Runner {
     const bounds = limitsFor(this.config(), board.config.roles[role])
     const session: ActiveSession = {
       role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false, stepLimit: bounds.max_steps_per_session,
+      denials: new Map(),
     }
     let id: string | undefined
     try {
@@ -173,7 +176,12 @@ export class Runner {
   private ended(id: string, session: ActiveSession, value: unknown, rejected: boolean) {
     if (this.active.get(id) === session && !session.stopping) {
       void this.enqueue(async () => {
-        if (this.active.get(id) === session && !session.stopping) await this.finish(id, session, "ended", this.causeOf(value, rejected))
+        if (this.active.get(id) === session && !session.stopping) {
+          let cause = this.causeOf(value, rejected)
+          if (!session.progress && session.lastDenial && (!cause || cause.kind === "unknown"))
+            cause = denialCause(session.lastDenial)
+          await this.finish(id, session, cause?.kind === "permission_denied" ? "permission_denied" : "ended", cause)
+        }
       })
     }
   }
@@ -238,6 +246,25 @@ export class Runner {
    * A runner session waiting on a person for permission stops at once.
    * An interactive session is not in `active`, so this does nothing.
    */
+  /**
+   * A denial in a runner session. Three of the same action and resource stop the session.
+   * One denial is remembered so a later end is `permission_denied`, not `unknown` or `no_progress`.
+   */
+  noteDenial(id: string, pending: { action: string; resource: string }, via: "plugin" | "client" = "plugin"): void {
+    const session = this.active.get(id)
+    if (!session || session.stopping) return
+    void via
+    const action = sanitizeProviderText(pending.action, 40)
+    const resource = sanitizeProviderText(pending.resource, 300)
+    session.lastDenial = { action, resource }
+    const key = `${action}\0${resource}`
+    const n = (session.denials.get(key) ?? 0) + 1
+    session.denials.set(key, n)
+    if (n < 3) return
+    session.stopping = true
+    void this.enqueue(() => this.stop(id, session, "permission_denied", denialCause(session.lastDenial!)))
+  }
+
   permissionPending(id: string, pending: { tool: string; action: string; resource: string }): void {
     const session = this.active.get(id)
     if (!session || session.stopping) return
@@ -356,7 +383,7 @@ export class Runner {
     // Nothing to claim from the start is a race with another session, not a failed one.
     const quietStop = (reason === "idle" || reason === "step_limit") && !progress
     const outcome = reason === "disabled" || reason === "stop_file" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
-      : reason === "permission_pending" ? "failed"
+      : reason === "permission_pending" || reason === "permission_denied" ? "failed"
       : progress ? "advanced"
       : reason === "idle" ? "idle"
       : reason === "step_limit" ? "limit"
@@ -364,6 +391,7 @@ export class Runner {
     const cause = outcome === "failed"
       ? reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))
         : reason === "permission_pending" ? (fromSession ?? makeCause("permission_pending", "a permission is waiting"))
+        : reason === "permission_denied" ? (fromSession ?? denialCause(session.lastDenial ?? { action: "", resource: "" }))
         : (fromSession ?? makeCause("no_progress", "the session ended without advancing a record"))
       : outcome === "idle" || outcome === "limit"
         ? makeCause(outcome, fromSession?.message || (outcome === "idle" ? "the session produced nothing until the idle stop" : `the session reached ${steps} steps`), fromSession?.status, fromSession?.code)
@@ -390,6 +418,13 @@ export class Runner {
     }
     void this.trigger()
   }
+}
+
+function denialCause(pending: { action: string; resource: string }): Cause {
+  const cause = makeCause("permission_denied", pending.resource || pending.action || "permission denied")
+  if (pending.action) cause.action = pending.action
+  if (pending.resource) cause.resource = pending.resource
+  return cause
 }
 
 export function attachRunner(runner: Runner) {

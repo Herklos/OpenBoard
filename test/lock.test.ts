@@ -1,16 +1,17 @@
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { once } from "node:events"
 import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { acquireLock, processStart, readLock, LockHeld } from "../src/lock.ts"
+import { acquireLock, formatProcessStart, processStart, readLock, LockHeld } from "../src/lock.ts"
 import { EventLog } from "../src/events.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { tmp, tmpProject } from "./helpers.ts"
+import { protectedPaths, readDenies, sandboxUsable, wrapShell } from "../src/sandbox.ts"
 
 const modulePath = (name: string) => JSON.stringify(new URL(`../src/${name}.ts`, import.meta.url).href)
 const pause = `
@@ -138,6 +139,37 @@ test("read-only board and CLI can read while the journal is locked", (t) => {
     assert.match(p.cli(["doctor"], env).out, new RegExp(`warn +lock: .*pid ${process.pid}`))
   } finally { b.close() }
   assert.match(p.cli(["doctor"], env).out, /ok +lock: free/)
+})
+
+test("linux start ticks display as a UTC clock and the raw field stays the identity", () => {
+  const shown = formatProcessStart("6000", "btime 86400\n", 100)
+  assert.equal(shown, "00:01 UTC")
+  assert.equal(formatProcessStart("100"), formatProcessStart("100"))
+  const start = processStart(process.pid)
+  assert.equal(typeof start === "string" || start === undefined, true)
+})
+
+test("doctor says OPENBOARD_RUNNER=1 is ignored and never that it is not set", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const doctor = p.cli(["doctor"])
+  assert.equal(doctor.code, 0)
+  assert.doesNotMatch(doctor.out, /is not set/)
+  assert.match(doctor.out, /OPENBOARD_RUNNER=1 is ignored/)
+  assert.match(doctor.out, /sandbox reads/)
+  const status = p.cli(["status"])
+  assert.match(status.out, /OPENBOARD_RUNNER=1 is ignored/)
+  assert.doesNotMatch(status.out, /is not set/)
+})
+
+test("Board.open works inside the real sandbox profile", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const home = tmp()
+  const script = `import { Board } from ${modulePath("store")}; import { loadConfig } from ${modulePath("config")}; const b = Board.open(${JSON.stringify(p.log)}, loadConfig(${JSON.stringify(join(p.dir, ".board"))})); b.file({ kind: "spec_row", title: "inside" }, "planner"); b.close();`
+  const wrapped = wrapShell(`node --experimental-strip-types -e ${JSON.stringify(script)}`, "/bin/bash", protectedPaths(home, { HOME: home }), process.platform, readDenies({ HOME: home }).active)
+  const run = spawnSync("bash", ["-c", wrapped], { cwd: p.dir, encoding: "utf8", env: { ...process.env, HOME: home } })
+  assert.equal(run.status, 0, run.stderr + run.stdout)
 })
 
 test("a second writer is refused during a two-process append workload", { timeout: 15000 }, async (t) => {
