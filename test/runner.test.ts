@@ -961,6 +961,8 @@ test("triggers choose which eligible steps start, and a gate still waits for a p
   assert.deepEqual(filtered.created.map((c) => c.agent), ["builder"])
   const text = statusText(statusData(filtered.t.board, { ...projectionFacts(filtered.t.board), now: filtered.clock() }))
   assert.match(text, new RegExp(`ready, not started automatically \\(no trigger matches\\): ${spec.id} planner.draft_spec`))
+  assert.match(text, /^planner: waiting: 1 ready, not started automatically \(no trigger matches\)$/m)
+  assert.doesNotMatch(text, /^planner: .*no eligible records/m)
 
   const approved = rig({ max_concurrent: 5, triggers: [{ status: "approved", step: "planner.split_tasks" }] })
   readyTask(approved.t)

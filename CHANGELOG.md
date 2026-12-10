@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `openboard status` role lines say `waiting: N ready, not started automatically (no trigger matches)` instead of `no eligible records` when triggers hold ready records back. `BOARD.md` shows the approval time of a spec with no task (`approved <date> UTC`) instead of a relative age; `status` keeps the age.
 - `doctor` warns when the planner role cannot write `task` records.
 - A runner resume note's summary is bounded to 500 characters and sanitized again when the journal is replayed and when the record is claimed.
 - After `human.approve`, `spec-change` continues with `planner.split_tasks`. The spec stays `approved`. Submit is refused (`tasks_cite_spec`) until the planner files a task that cites it. `openboard status` and `BOARD.md` list an approved spec that no task cites. That line is not a `--needs-you` item. `doctor` warns when an installed `spec-change` has no `planner.split_tasks`.
