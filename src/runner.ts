@@ -185,7 +185,7 @@ export class Runner {
     if ((board.runner.days[day] ?? 0) >= cfg.max_sessions_per_day)
       return { ok: false, code: "daily_limit", message: "The daily session cap is reached.", next: "Wait until the next UTC day." }
     const sessions = [...this.active.values()].filter((session) => session.role === role && !session.stopping)
-    const cap = spec.class === "executor" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
+    const cap = spec.class === "executor" && spec.isolation !== "worktree" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
     if (sessions.length >= cap) return { ok: false, code: "role_busy", message: `Role ${role} is already at its session cap.`, next: "Wait for the current session to finish." }
     if (this.active.size >= cfg.max_concurrent) return { ok: false, code: "busy", message: "The runner is at max_concurrent.", next: "Wait for a session to finish." }
     let eligible = board.eligible(role)
@@ -221,7 +221,10 @@ export class Runner {
     if (roleDef?.isolation === "worktree") {
       const cfg = this.config()
       const taken = new Set(this.reserved.values())
-      const card = board.eligible(role).find((record) => !taken.has(record.id) && triggerMatches(record, cfg.triggers))
+      const pool = board.eligible(role).filter((record) => !taken.has(record.id))
+      const card = preferId
+        ? pool.find((record) => record.id === preferId)
+        : pool.find((record) => triggerMatches(record, cfg.triggers))
       if (!card) return false
       const project = this.deps.project
       if (!project) {
@@ -245,7 +248,7 @@ export class Runner {
       this.active.set(id, session)
       board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}) })
       if (preferId) {
-        const claimed = board.claim(role, { session: id, model: "cli", agent: role }, preferId)
+        const claimed = board.claim(role, { session: id, model: "cli", agent: role, ...(session.card ? { card: session.card } : {}) }, preferId)
         if ("none" in claimed) throw new Error(`${preferId} is not eligible for ${role}.`)
       }
       const instruction = skill ? ` Follow the ${skill} skill.` : ""
