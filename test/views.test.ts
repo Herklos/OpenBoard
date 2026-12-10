@@ -312,11 +312,63 @@ test("fitJson does not mutate a 600kb evidence blob", () => {
   const input = { records: [record], history: () => undefined, events: [] as { ts: string; type: string; data: Record<string, unknown> }[], runner: t.board.runner, config: t.board.config }
   const before = structuredClone(input.records)
   const result = views(input, { now: NOW, view: "needs" }) as any
-  assert.ok(JSON.stringify(result).length <= BOUNDS.jsonBytes)
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= BOUNDS.jsonBytes)
   assert.equal(result.truncated, true)
   assert.deepEqual(input.records, before)
   assert.equal(evidence.note.length, 600_000)
   assert.equal(before[0]!.run.last!.evidence.note.length, 600_000)
+})
+
+test("jsonBytes counts UTF-8 bytes of multi-byte evidence", () => {
+  const t = tmpBoard(() => NOW)
+  const note = "é".repeat(150_000) + "你".repeat(150_000)
+  assert.equal(note.length, 300_000)
+  assert.ok(Buffer.byteLength(note) > BOUNDS.jsonBytes)
+  assert.ok(note.length < BOUNDS.jsonBytes)
+  const evidence = { note }
+  const record = fake("BIG", {
+    run: { pos: 1, phase: "awaiting_approval", loops: 0, pending: { gate: false, summary: "decide" }, last: { role: "builder", family: "openai", session: "s", model: "openai/gpt", evidence } },
+  })
+  const result = views({
+    records: [record], history: () => undefined, events: [] as { ts: string; type: string; data: Record<string, unknown> }[], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "needs" }) as any
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= BOUNDS.jsonBytes)
+  assert.equal(result.truncated, true)
+  assert.equal(evidence.note, note)
+})
+
+test("record view includes the lease model and the last submission model", () => {
+  const t = tmpBoard(() => NOW)
+  const record = fake("T", {
+    run: {
+      pos: 0, phase: "leased", loops: 0,
+      lease: { role: "builder", session: "s-1", model: "openai/gpt-6.2-sol", family: "openai", expiresAt: "2026-12-10T13:00:00.000Z" },
+      last: { role: "reviewer", family: "anthropic", session: "s-0", model: "anthropic/claude-opus-5-5", summary: "shipped", commit: "abc" },
+    },
+  })
+  const result = views({
+    records: [record], history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "record", id: "T" }) as any
+  assert.equal(result.record.lease.model, "openai/gpt-6.2-sol")
+  assert.equal(result.record.lease.role, "builder")
+  assert.equal(result.record.last.model, "anthropic/claude-opus-5-5")
+  assert.equal(result.record.last.summary, "shipped")
+})
+
+test("a human gate pending without summary keeps last.summary and an explicit decision", () => {
+  const t = tmpBoard(() => NOW)
+  const record = fake("G", {
+    run: {
+      pos: 1, phase: "awaiting_approval", loops: 0,
+      pending: { gate: true },
+      last: { role: "builder", family: "openai", session: "s", model: "openai/gpt", summary: "submitted work" },
+    },
+  })
+  const item = (views({
+    records: [record], history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "needs" }) as any).needs.items[0]
+  assert.equal(item.summary, "submitted work")
+  assert.equal(item.decision, "approve or reject")
 })
 
 test("needs marks provider text untrusted", () => {
@@ -397,8 +449,7 @@ test("empty board, control characters, circular depends_on and bounds", () => {
   const capped = views({
     records: [huge], history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
   }, { now: NOW })
-  const encoded = JSON.stringify(capped)
-  assert.ok(encoded.length <= BOUNDS.jsonBytes)
+  assert.ok(Buffer.byteLength(JSON.stringify(capped)) <= BOUNDS.jsonBytes)
   assert.equal(capped.truncated, true)
 })
 
@@ -471,7 +522,7 @@ test("five hundred records stay bounded", () => {
   assert.equal(queued.cards.length, BOUNDS.boardColumn)
   assert.equal(queued.truncated, true)
   assert.equal(result.truncated, true)
-  assert.ok(JSON.stringify(result).length <= BOUNDS.jsonBytes)
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= BOUNDS.jsonBytes)
   const copy = structuredClone(records)
   views({ records, history: () => undefined, events: [], runner: t.board.runner, config: t.board.config }, { now: NOW })
   assert.deepEqual(records, copy)
@@ -825,14 +876,14 @@ test("mutating a views result does not change board state under the JSON bound",
   const history = { created: "2026-12-10T11:00:00.000Z", updated: "2026-12-10T11:00:00.000Z", entries: [entry] }
   const input = { records: [record], history: () => history, events: [] as { ts: string; type: string; data: Record<string, unknown> }[], runner: t.board.runner, config: t.board.config }
   const needs = views(input, { now: NOW, view: "needs" }) as any
-  assert.ok(JSON.stringify(needs).length <= BOUNDS.jsonBytes)
+  assert.ok(Buffer.byteLength(JSON.stringify(needs)) <= BOUNDS.jsonBytes)
   assert.equal(needs.truncated, undefined)
   needs.needs.items[0].evidence.note = "changed"
   needs.needs.items[0].evidence.nested.n = 9
   assert.equal(evidence.note, "keep")
   assert.equal(evidence.nested.n, 1)
   const detail = views(input, { now: NOW, view: "record", id: "T" }) as any
-  assert.ok(JSON.stringify(detail).length <= BOUNDS.jsonBytes)
+  assert.ok(Buffer.byteLength(JSON.stringify(detail)) <= BOUNDS.jsonBytes)
   assert.equal(detail.truncated, undefined)
   detail.record.history[0].reason = "changed"
   detail.record.history[0].evidence.blob = "y"

@@ -271,7 +271,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         sinceUtc,
         ageSeconds: ageSeconds(sinceUtc, now),
         decision: record.run.pending?.summary ?? record.run.reason ?? (record.run.phase === "awaiting_approval" ? "approve or reject" : NOT_SET),
-        summary: record.run.pending?.summary ?? null,
+        summary: record.run.pending ? (record.run.pending.summary ?? record.run.last?.summary ?? null) : null,
         evidence: last?.evidence ?? null,
         submitter: last ? { role: last.role, family: last.family } : null,
         reply: replyOf(record.id),
@@ -564,10 +564,14 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       tags: [...record.tags],
       cites: [...record.cites],
       links: record.links.map((link) => ({ type: link.type, target: link.target })),
-      lease: leaseActive(record, now),
+      lease: (() => {
+        const active = leaseActive(record, now)
+        const lease = record.run.lease
+        return active && lease ? { ...active, model: lease.model } : null
+      })(),
       reason: record.run.reason ?? null,
       pending: record.run.pending?.summary ?? null,
-      last: record.run.last ? { role: record.run.last.role, family: record.run.last.family, summary: record.run.last.summary ?? null, commit: record.run.last.commit ?? null, evidence: record.run.last.evidence ?? null } : null,
+      last: record.run.last ? { role: record.run.last.role, family: record.run.last.family, model: record.run.last.model, summary: record.run.last.summary ?? null, commit: record.run.last.commit ?? null, evidence: record.run.last.evidence ?? null } : null,
       lastVerdict: verdict ? { verdict: verdict.event === "accepted" ? "accept" : "reject", role: verdict.by?.role ?? null, reason: verdict.reason ?? null, ts: verdict.ts } : null,
       history: entries.slice(-BOUNDS.history),
       ...(historyCut ? { truncated: true } : {}),
@@ -609,10 +613,26 @@ export function viewsStatusFacts(board: Board, opts: ViewsOpts): StatusFacts {
   }
 }
 
+function jsonSize(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value))
+}
+
+function clipUtf8(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text) <= maxBytes) return text
+  let low = 0
+  let high = text.length
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (Buffer.byteLength(text.slice(0, mid)) <= maxBytes) low = mid
+    else high = mid - 1
+  }
+  return text.slice(0, low)
+}
+
 function fitJson(result: Record<string, unknown>): Record<string, unknown> {
   const fitted = structuredClone(result)
-  if (JSON.stringify(fitted).length <= BOUNDS.jsonBytes) return fitted
-  const size = () => JSON.stringify(fitted).length
+  if (jsonSize(fitted) <= BOUNDS.jsonBytes) return fitted
+  const size = () => jsonSize(fitted)
   fitted.truncated = true
   const listKeys = ["items", "cards", "events", "records", "releases", "risks", "ideas", "nodes", "history", "roles", "children", "ships", "blockers", "checklist"]
   const drop = (value: unknown): boolean => {
@@ -636,9 +656,12 @@ function fitJson(result: Record<string, unknown>): Record<string, unknown> {
   const shrink = (value: unknown): boolean => {
     if (!isObject(value)) return false
     for (const [key, child] of Object.entries(value)) {
-      if (typeof child === "string" && child.length > 80) {
-        value[key] = child.slice(0, 80)
-        return true
+      if (typeof child === "string" && Buffer.byteLength(child) > 80) {
+        const next = clipUtf8(child, 80)
+        if (Buffer.byteLength(next) < Buffer.byteLength(child)) {
+          value[key] = next
+          return true
+        }
       }
     }
     for (const child of Object.values(value)) {

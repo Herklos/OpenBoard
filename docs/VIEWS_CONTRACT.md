@@ -57,7 +57,9 @@ Column ids and the labels `openboard board` prints:
 | detail | 120 |
 | jsonBytes | 524288 |
 
-A cut list sets `truncated: true` on that list. A cut of the JSON byte cap sets top-level `truncated: true`. `JSON.stringify` of a `views()` result stays at or under 524288 bytes. A call with no view name is the overview (`needs`, `board`, `agents` only). Its `truncated` flag is set only when one of those three is cut, not when a list that the overview does not return would have been cut.
+A cut list sets `truncated: true` on that list. A cut of the JSON byte cap sets top-level `truncated: true`. The cap is UTF-8 bytes: `Buffer.byteLength(JSON.stringify(result))` stays at or under 524288. JavaScript string `.length` is not the measure. Cuts inside `fitJson` (lists and long strings) use that same byte length. A call with no view name is the overview (`needs`, `board`, `agents` only). Its `truncated` flag is set only when one of those three is cut, not when a list that the overview does not return would have been cut.
+
+When `pending` exists and has no `summary` (a human gate), `needs.summary` is `last.summary`. `decision` stays the explicit text: `pending.summary`, else `run.reason`, else `approve or reject` for `awaiting_approval`. A held record with no `pending` keeps `summary` null.
 
 `activity.truncated` is true only when the event window is shorter than the matching events (`n`, default 50, max 200). A `detail` cut at 120 characters does not set `truncated`. It sets `detailTruncated: true` on the activity object instead. `agents.state.detail` is the role line from `statusData` (the same text as `openboard status`), including `stopped: stop file` when `stopFile` is set.
 
@@ -93,4 +95,4 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 
 `activity` event: `{ts, actor, verb, record, detail}` and `untrusted: true` when `detail` comes from `reason` or `summary`.
 
-`record`: the fields `openboard show` prints, plus `history` (at most 200 entries in JSON). The text of `openboard board record` shows the step, cites, lease, pending summary, last verdict, reason and history. History text is the last 20 lines; a longer history prints `…` on its own line before those 20.
+`record`: the fields `openboard show` prints, plus `history` (at most 200 entries in JSON). An active `lease` is `{role, session, expiresAt, model}`. `last` is `{role, family, model, summary, commit, evidence}` or null. `model` is the same string `openboard show` prints in parentheses for the lease and the last submission. The text of `openboard board record` shows the step, cites, lease, pending summary, last verdict, reason and history. History text is the last 20 lines; a longer history prints `…` on its own line before those 20.
