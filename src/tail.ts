@@ -17,6 +17,8 @@ export function formatEvent(event: BoardEvent): string {
       return `${t} ${d.id} advanced`
     case "held":
       return `${t} ${d.id} held`
+    case "requeued":
+      return `${t} ${d.id} requeued by owner`
     case "runner_started":
       return `${t} runner ${d.role} started (${d.session})`
     case "runner_stopped": {
