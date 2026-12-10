@@ -9,7 +9,7 @@ import { projectionFacts, statusData, statusText } from "./status.ts"
 import { formatEvent } from "./tail.ts"
 import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
-import { processCommand, processStart, readLock } from "./lock.ts"
+import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { suspensionLine } from "./cause.ts"
@@ -122,8 +122,16 @@ Next:
             const [providerID, ...rest] = model.split("/")
             return { providerID, id: rest.join("/") }
           })
+          let retry: { seconds: number; last?: string; next?: string } | undefined
+          if (holder) {
+            try {
+              const saved = JSON.parse(readFileSync(join(boardDir, "state", "reader.json"), "utf8"))
+              if (saved && typeof saved === "object" && typeof saved.seconds === "number")
+                retry = { seconds: saved.seconds, last: typeof saved.last === "string" ? saved.last : undefined, next: typeof saved.next === "string" ? saved.next : undefined }
+            } catch { /* no reader has scheduled a retry */ }
+          }
           facts.server = holder
-            ? { mode: "reader", holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand } }
+            ? { mode: "reader", holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand }, retry }
             : { mode: "none" }
           out(statusText(statusData(board, facts)))
           return 0
@@ -462,10 +470,12 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
 
   const logDir = join(root, ".board", "log")
   const writer = readLock(logDir)
+  let retry = 5
+  try { retry = loadConfig(join(root, ".board")).lockRetrySeconds } catch { /* config is already reported above */ }
   if (writer) {
     const command = processCommand(writer.pid)
-    line("warn", "lock", `held by live pid ${writer.pid}${command ? ` (${command})` : ""}`)
-  } else line("ok", "lock", "free")
+    line("warn", "lock", `held by live pid ${writer.pid}${command ? ` (${command})` : ""}, started ${formatProcessStart(writer.start)}; takeover every ${retry} s`)
+  } else line("ok", "lock", `free; takeover every ${retry} s`)
   const v = EventLog.verify(join(logDir, "events.ndjson"))
   if (!v.ok) line("FAIL", "journal", `hash chain broken at line ${v.line}. See docs/OPERATING.md (journal corrompu).`)
   else line(v.tornBytes ? "warn" : "ok", "journal", `${v.events} events${v.tornBytes ? `, last line torn (${v.tornBytes} bytes); dropped at the next server start` : ", hash chain intact"}`)

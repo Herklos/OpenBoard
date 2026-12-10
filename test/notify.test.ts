@@ -1,11 +1,14 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createSessionNotice, sessionTitle } from "../src/notify.ts"
 import { runnerAvailability, Runner, type RunnerGate } from "../src/runner.ts"
-import { CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
-import { projectionFacts, statusData, type StatusData } from "../src/status.ts"
-import { readyTask, tmpBoard } from "./helpers.ts"
+import { CLASS_LIMITS, loadConfig, type RunnerConfig } from "../src/config.ts"
+import { projectionFacts, statusData, statusText, type StatusData } from "../src/status.ts"
+import { readyTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { Board } from "../src/store.ts"
+import { processStart } from "../src/lock.ts"
 
 const base = (over: Partial<StatusData> = {}): StatusData => ({
   server: { mode: "writer", pid: 1 },
@@ -295,5 +298,90 @@ test("a restarted writer keeps its own session and leaves the reader session, in
     assert.equal(sessions.filter((row) => row.title.startsWith("OpenBoard:") && !row.title.startsWith("OpenBoard (read-only):")).length, 1)
     assert.equal(sessions.find((row) => row.id === "reader")!.title, "OpenBoard (read-only): journal held by pid 9")
     assert.match(sessions.find((row) => row.id === "writer")!.title, /^OpenBoard: 4 records, 1 need you, runner on$/)
+  }
+})
+
+test("a held lock with no armed retry does not say it is already retrying", () => {
+  const text = statusText(base({
+    server: {
+      mode: "reader",
+      holder: { pid: 4321, since: "Thu Dec 10 12:00:00 2026" },
+      retry: { seconds: 5 },
+    },
+  }))
+  assert.match(text, /Server: read-only \(held by pid 4321, started 12:00 UTC\)\. Takes the lock on the first write, then retries every 5 s\./)
+  assert.doesNotMatch(text, /Retrying every/)
+  assert.doesNotMatch(text, /last try/)
+})
+
+test("resume retitles the session from reader to writer and demotion retitles it to reader", async (t) => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const holder = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  t.after(() => holder.close())
+  const sessions: { id: string; title: string }[] = []
+  const titles: string[] = []
+  let n = 0
+  const registered = new Map<string, (input: unknown, ctx: unknown) => Promise<{ content: string }>>()
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform: (f: Function) => f({ add: (def: any) => registered.set(def.name, def.execute) }), hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook() {} }, permission: { hook() {} },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      list: async () => sessions.map((row) => ({ ...row })),
+      create: async (input: { title?: string }) => {
+        const id = "s" + (++n)
+        if (typeof input?.title === "string") {
+          sessions.push({ id, title: input.title })
+          titles.push(input.title)
+        }
+        return { id }
+      },
+      update: async (input: { sessionID: string; title: string }) => {
+        titles.push(input.title)
+        const row = sessions.find((item) => item.id === input.sessionID)
+        if (row) row.title = input.title
+      },
+      get: async () => ({}),
+      context: async () => [],
+      prompt: async () => {},
+      form: { create: async () => ({ id: "f" }), cancel: async () => {} },
+    },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: {} }) },
+  }
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1", OPENBOARD_RUNNER: "0", OPENBOARD_SWEEP_MS: "30" }
+  let close: (() => Promise<void>) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    const own = () => sessions.find((row) => row.title.startsWith("OpenBoard"))
+    assert.match(own()!.title, /^OpenBoard \(read-only\):/)
+    assert.equal(sessions.length, 1)
+    holder.close()
+    const filed = JSON.parse((await registered.get("board_file")!({ kind: "spec_row", title: "After resume" }, { sessionID: "owner", agent: "owner" })).content)
+    assert.equal(filed.id, "S-1")
+    assert.equal(sessions.length, 1)
+    assert.match(sessions[0]!.title, /^OpenBoard:/)
+    assert.doesNotMatch(sessions[0]!.title, /read-only/)
+    const before = readFileSync(p.log, "utf8")
+    const start = processStart(process.pid) ?? "unknown"
+    writeFileSync(join(p.dir, ".board/log/.lock"), JSON.stringify({ pid: process.pid, start, id: "other-holder" }))
+    const begun = Date.now()
+    while (Date.now() - begun < 2000 && !/^OpenBoard \(read-only\):/.test(sessions[0]!.title)) {
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    assert.match(sessions[0]!.title, /^OpenBoard \(read-only\):/)
+    assert.equal(sessions.length, 1)
+    assert.equal(readFileSync(p.log, "utf8"), before)
+    assert.ok(titles.some((title) => title.startsWith("OpenBoard (read-only):")))
+    assert.ok(titles.some((title) => title.startsWith("OpenBoard:") && !title.startsWith("OpenBoard (read-only):")))
+  } finally {
+    await close?.()
+    process.env = original
   }
 })

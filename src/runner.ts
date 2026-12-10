@@ -86,6 +86,21 @@ export class Runner {
     return this.enqueue(() => this.run(this.config()))
   }
 
+  /** Stop sessions. `write` records `runner_stopped` while this process still owns the journal. */
+  halt(write: boolean): Promise<void> {
+    return this.enqueue(async () => {
+      if (!write) {
+        for (const [id, session] of [...this.active]) {
+          session.stopping = true
+          try { await this.deps.client.interrupt(id) } catch {}
+        }
+        this.active.clear()
+        return
+      }
+      for (const [id, session] of [...this.active]) await this.stop(id, session, "demoted")
+    })
+  }
+
   private refuse(reason: string) {
     if (this.refused.has(reason)) return
     const kind = /sandbox/.test(reason) ? "sandbox" : /read-only|read_only/.test(reason) ? "read_only" : "unknown"
@@ -382,7 +397,7 @@ export class Runner {
     }
     // Nothing to claim from the start is a race with another session, not a failed one.
     const quietStop = (reason === "idle" || reason === "step_limit") && !progress
-    const outcome = reason === "disabled" || reason === "stop_file" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
+    const outcome = reason === "disabled" || reason === "stop_file" || reason === "demoted" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
       : reason === "permission_pending" || reason === "permission_denied" ? "failed"
       : progress ? "advanced"
       : reason === "idle" ? "idle"
