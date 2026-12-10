@@ -8,7 +8,7 @@ No model, key or network service is used. `PLAN.md` and `REPORT.md` are the orig
 ## Run
 
 ```sh
-spikes/setup.sh          # once: npm ci, then opencode 2.5.0 and 2.4.6 into spikes/oc/ (about 1.4 GB each)
+spikes/setup.sh          # once: npm ci, then opencode 2.5.1, 2.5.0 and 2.4.6 into spikes/oc/ (about 1.4 GB each)
 spikes/run_all.sh        # every test on every version, then a summary; exit 1 if any test failed
 VERSIONS=2.5.0 spikes/run_all.sh
 node spikes/tests/t4_bypass.mjs 2.5.0 sandbox     # one test, one version
@@ -41,3 +41,4 @@ Nothing touches `~/.config/opencode`, `~/.local`, or any running opencode proces
 | `t16_projections` | OB5: the plugin writes `BOARD.md`, `records/*.md` and the snapshot after each commit; rebuild gives the same bytes; verify reports an edited projection without fixing it; restart from the snapshot |
 | `t17_runner` | OB11: config alone starts the runner; `OPENBOARD_RUNNER=0` keeps it off. A builder (family A) then a reviewer (family B) bring a filed task to done by themselves; `max_sessions_per_day` is read hot and blocks the next record |
 | `t18_clients_push` | OB7: the TUI plugin installed by `openboard init --clients` lists the waiting record and follows its change over the read-only RPC; the RPC cannot approve and the form can; a device registered on the host (local HTTPS sink standing in for the phone) receives a decrypted push naming the record and not its content. Loopback only, a second opencode with its own HOME (the second network namespace is t7) |
+| `t20_visible` | OB12: which surfaces a server plugin can use without a model call, and whether a file under `.opencode/plugins` or a project `plugin` entry loads. It does not open a TUI or a desktop |

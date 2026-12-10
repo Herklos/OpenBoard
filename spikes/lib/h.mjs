@@ -167,7 +167,7 @@ export async function awaitingSpec(h, title = "needs approval") {
 
 export function result(name, verdict, why, data) {
   fs.mkdirSync(SP + "/evidence", { recursive: true })
-  fs.writeFileSync(`${SP}/evidence/${name}.json`, JSON.stringify({ test: name, verdict, why, data, at: new Date().toISOString() }, null, 2))
+  fs.writeFileSync(`${SP}/evidence/${name}.json`, JSON.stringify({ test: name, verdict, why, data, at: new Date().toISOString() }, null, 2) + "\n")
   console.log(`${name}: ${verdict} - ${why}`)
   return verdict
 }

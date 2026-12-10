@@ -113,6 +113,24 @@ test("doctor: no bwrap is a blocking failure; opencode is only asked for its ver
   assert.match(none.out, /warn.*opencode/i)
 })
 
+test("doctor: a verified opencode is ok, any other version is a warning", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const p = project()
+  const bin = tmp()
+  const write = (text: string) => {
+    writeFileSync(join(bin, "opencode"), `#!/bin/sh\necho '${text}'\n`)
+    chmodSync(join(bin, "opencode"), 0o755)
+  }
+  const e = { ...env(tmp()), PATH: `${bin}:/usr/bin:/bin` }
+  write("2.5.1")
+  const ok = p.cli(["doctor"], e)
+  assert.match(ok.out, /ok\s+opencode: 2\.5\.1/)
+  assert.doesNotMatch(ok.out, /FAIL\s+opencode/)
+  write("opencode v9.9.9")
+  const warn = p.cli(["doctor"], e)
+  assert.match(warn.out, /warn\s+opencode: version v9\.9\.9 not verified/)
+  assert.doesNotMatch(warn.out, /FAIL\s+opencode/)
+})
+
 test("doctor: a missing or altered install is reported, a broken journal fails", { skip: !withSandbox && "sandbox not usable" }, () => {
   const p = project()
   const e = { ...env(tmp()), PATH: "/usr/bin:/bin" }

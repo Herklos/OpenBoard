@@ -48,6 +48,7 @@ In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means 
 Three ways, all of which end as a `decided` line:
 
 - Owner agent. In the opencode TUI, as the `owner` agent: `/needs-you`, then `/approve <id> approve` or `/approve <id> reject` with a note. The commands are `templates/opencode/commands/needs-you.md` and `templates/opencode/commands/approve.md`. They call `board_decide`. Work agents cannot. approve = continue (the worker may claim it again); reject = hold it; `/requeue` = send it back with a note (`templates/opencode/commands/requeue.md`). `opencode run` does not run slash commands; it sends the text to the `build` agent. There is no `openboard approve`. The ways to decide are this TUI command and the approval form. `openboard requeue` comes with OB18.
+- `/board` and `/runner` (`templates/opencode/commands/board.md`, `templates/opencode/commands/runner.md`) also run as the owner agent. They call `board_status` (and `/board` calls `board_list`). They do not decide. They do call a model, because opencode runs the command in the agent. `openboard status` and `openboard tail` are the same facts with no model call. The server plugin also keeps a single session title, `OpenBoard: …`, from that status (`src/notify.ts`). Changing the title does not call a model and does not write `.board/`. The TUI and the desktop session list were not opened here. `init` does not install a client plugin, so there is no board pane from the client.
 - Native form. Records in `awaiting_approval` get a form in an OpenBoard approvals session. A reply decides. Forms are not durable. The plugin creates them again at startup from the journal (`docs/DESIGN.md`).
 - TUI. `openboard init --clients --client-config <dir>` copies the bundle to `<dir>/openboard/tui.js` and does not edit opencode's files. The client config dir is the folder that contains `cli.json`. The default is `$HOME/.config/opencode`, or `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is absolute (`opencodeDirs` in `src/sandbox.ts`). The command prints that default, the resolved directory, and the line to add: `"plugins": ["<dir>/openboard"]`. It does not write `cli.json`. After you add the line, start opencode; `board_list` answering means the client loaded the plugin (`src/cli.ts`, `test/clients.test.ts`). Approve and Reject are a form reply when the form exists. The dialog does not decide over RPC.
 
@@ -170,7 +171,7 @@ The plugin is plain JavaScript. A move from 2.4.6 to 2.5.0 kept the board, the s
 
 After you change the opencode version, re-run the targeted spikes:
 
-1. `spikes/setup.sh` with `VERSIONS` set to the versions you run (default `2.5.0 2.4.6`). It installs them under `spikes/oc/`. It is large. Reuse an existing `spikes/oc/` tree.
+1. `spikes/setup.sh` with `VERSIONS` set to the versions you run (default `2.5.1 2.5.0 2.4.6`, the list in `src/versions.ts`). It installs them under `spikes/oc/`. It is large. Reuse an existing `spikes/oc/` tree.
 2. Run the one spike you need, from `spikes/`, for example `node tests/t8_upgrade.mjs 2.4.6 2.5.0`.
 3. For a full pass, `spikes/run_all.sh`. Read the evidence section below before you commit anything it writes.
 
