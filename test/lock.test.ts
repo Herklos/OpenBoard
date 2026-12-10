@@ -179,7 +179,7 @@ test("linux start ticks display as a UTC clock and the raw field stays the ident
   assert.equal(typeof start === "string" || start === undefined, true)
 })
 
-test("doctor says OPENBOARD_RUNNER=1 is ignored and never that it is not set", () => {
+test("doctor says OPENBOARD_RUNNER=1 is ignored and never that it is not set", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const doctor = p.cli(["doctor"])
