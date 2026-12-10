@@ -126,6 +126,10 @@ export class EventLog {
     return this.fd !== undefined
   }
 
+  get owner(): { pid: number; start: string; id: string } | undefined {
+    return this.lock?.owner
+  }
+
   append(type: string, data: Record<string, unknown>, ts: string): BoardEvent {
     if (this.fd === undefined) throw new Error("event log opened read-only")
     const base = { seq: this.nextSeq, ts, type, data, prev: this.lastHash }

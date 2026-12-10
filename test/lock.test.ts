@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { once } from "node:events"
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { acquireLock, formatProcessStart, processStart, readLock, LockHeld } from "../src/lock.ts"
@@ -157,7 +157,12 @@ test("read-only board and CLI can read while the journal is locked", (t) => {
   const env = { HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), PATH: "/nonexistent" }
   try {
     const record = b.file({ kind: "spec_row", title: "Live writer" }, "planner")
-    assert.throws(() => Board.open(p.log, b.config), { code: "board_locked", message: new RegExp(`read-only: the journal is held by pid ${process.pid} \\(.*started .+\\); the runner can only run there\\. Stop that process, then start opencode again`) })
+    assert.throws(() => Board.open(p.log, b.config), (e: { code?: string; message: string }) => {
+      assert.equal(e.code, "board_locked")
+      assert.match(e.message, new RegExp(`read-only: the journal is held by pid ${process.pid} \\(.*started .+\\)`))
+      assert.match(e.message, /retries every 5 s and takes over when the holder exits/)
+      return true
+    })
     const ro = Board.openReadOnly(p.log, b.config)
     assert.equal(ro.list()[0]?.id, record.id)
     ro.close()
@@ -166,9 +171,53 @@ test("read-only board and CLI can read while the journal is locked", (t) => {
     const verify = p.cli(["verify"])
     assert.equal(verify.code, 0)
     assert.match(verify.out, new RegExp(`writer: pid ${process.pid} holds the journal \\(live\\)`))
-    assert.match(p.cli(["doctor"], env).out, new RegExp(`warn +lock: .*pid ${process.pid}`))
+    const lockPath = join(p.dir, ".board/log/.lock")
+    const before = readFileSync(lockPath)
+    const doctor = p.cli(["doctor"], env).out
+    assert.deepEqual(readFileSync(lockPath), before)
+    assert.equal(readLock(join(p.dir, ".board/log"))?.id, b.lockOwner?.id)
+    assert.match(doctor, new RegExp(`warn +lock: held by live pid ${process.pid}.*started .*; takeover every \\d+ s`))
   } finally { b.close() }
-  assert.match(p.cli(["doctor"], env).out, /ok +lock: free/)
+  assert.match(p.cli(["doctor"], env).out, /ok +lock: free; takeover every \d+ s/)
+})
+
+test("an unknown holder start is named without breaking the lock lines", (t) => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const logDir = join(p.dir, ".board/log")
+  mkdirSync(logDir, { recursive: true })
+  mkdirSync(join(p.dir, ".board/state"), { recursive: true })
+  writeFileSync(join(logDir, ".lock"), JSON.stringify({ pid: process.pid, start: "unknown", id: "unknown-holder" }))
+  const env = { HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), PATH: "/nonexistent" }
+  const last = "2026-12-10T12:00:01.000Z"
+  const next = "2026-12-10T12:00:06.000Z"
+  writeFileSync(join(p.dir, ".board/state/reader.json"), JSON.stringify({ seconds: 5, last, next }) + "\n")
+  let thrown: { code?: string; message: string } | undefined
+  try { Board.open(p.log, loadConfig(join(p.dir, ".board"))) } catch (e) { thrown = e as { code?: string; message: string } }
+  assert.equal(thrown?.code, "board_locked")
+  assert.match(thrown!.message, new RegExp(`pid ${process.pid} \\(.*started unknown\\)`))
+  assert.match(thrown!.message, /retries every 5 s and takes over when the holder exits/)
+  const status = p.cli(["status"], env).out
+  assert.match(status, new RegExp(`Server: read-only \\(held by pid ${process.pid}, started unknown\\)\\. Retrying every 5 s, last try 12:00:01 UTC, next 12:00:06 UTC\\.`))
+  const doctor = p.cli(["doctor"], env).out
+  assert.match(doctor, new RegExp(`warn +lock: held by live pid ${process.pid}.*started unknown; takeover every 5 s`))
+  assert.equal(readLock(logDir)?.id, "unknown-holder")
+})
+
+test("status does not claim a first write when a live holder has no reader state", (t) => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
+  t.after(() => { holder.kill(); rmSync(p.dir, { recursive: true, force: true }) })
+  const start = processStart(holder.pid!)
+  assert.ok(start)
+  const logDir = join(p.dir, ".board/log")
+  mkdirSync(logDir, { recursive: true })
+  writeFileSync(join(logDir, ".lock"), JSON.stringify({ pid: holder.pid, start, id: "other" }))
+  const status = p.cli(["status"]).out
+  assert.doesNotMatch(status, /first write/)
+  assert.match(status, new RegExp(`held by pid ${holder.pid}`))
 })
 
 test("linux start ticks display as a UTC clock and the raw field stays the identity", () => {
@@ -268,14 +317,16 @@ test("the plugin serves current reads and refuses writes while another writer ho
       if (name === "board_list" || name === "board_get" || name === "board_status") continue
       await assert.rejects(call(name), (e: Error) => {
         const r = JSON.parse(e.message)
-        return r.error === "board_locked" && r.message.includes(String(process.pid)) && r.message.includes("read-only")
+        return r.error === "board_locked" && r.message.includes(String(process.pid)) && r.message.includes("read-only") && r.message.includes("retries every 5 s and takes over when the holder exits") && typeof r.next === "string" && r.next.length > 0
       })
     }
+    const status = JSON.parse((await call("board_status")).content)
+    assert.match(status.text, new RegExp(`Server: read-only \\(held by pid ${process.pid}, started .+\\)\\. Retrying every 5 s, last try \\d{2}:\\d{2}:\\d{2} UTC, next \\d{2}:\\d{2}:\\d{2} UTC\\.`))
     assert.deepEqual(EventLog.verify(p.log), { ok: true, events: 1, tornBytes: 0 })
-    close()
+    await close()
     close = undefined
     b.close()
     await assert.rejects(plugin.setup({ ...ctx, tool: { transform() { throw new Error("setup failed") } } }), /setup failed/)
     assert.equal(readLock(join(p.dir, ".board/log")), undefined)
-  } finally { close?.(); b.close(); process.env = original }
+  } finally { await close?.(); b.close(); process.env = original }
 })

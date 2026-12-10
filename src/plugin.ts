@@ -16,7 +16,9 @@ import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
 import { outsideProject, readDenies, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
-import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
+import { reconcileForms } from "./forms.ts"
+import { Presence } from "./presence.ts"
+import { OWNER_ONLY, OWNER_TOOLS, READ_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
 import { createSessionNotice } from "./notify.ts"
 
 function writeResource(input: unknown): string {
@@ -79,87 +81,36 @@ export default {
     // One server process = one writer. The log is the truth; opening it replays it and drops a torn last line.
     const logPath = join(boardDir, "log", "events.ndjson")
     const config = loadConfig(boardDir)
-    let board: Board
-    let readOnly: BoardError | undefined
-    try { board = Board.open(logPath, config) }
-    catch (e) {
-      if (!(e instanceof BoardError) || e.code !== "board_locked") throw e
-      readOnly = e
-      board = Board.openReadOnly(logPath, config)
-    }
     const stop = new AbortController()
+    let writerStop = new AbortController()
+    let presence: Presence | undefined
     try {
-    const currentBoard = () => {
-      if (!readOnly) return board
-      const snapshot = Board.openReadOnly(logPath, board.config)
-      snapshot.sweep()
-      return snapshot
-    }
-    const guarded = protectedPaths(root, process.env)
-    const reads = readDenies(process.env, config.sandbox?.deny_read ?? [], config.sandbox?.allow_read ?? [])
-
-    // Tier 3 is mandatory: without a usable sandbox no work agent starts, unless the owner opts out.
-    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
-    if (sandbox === "off" && !readOnly) board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
-    if (!readOnly) for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
-    if (!readOnly) new Projections(boardDir, board).attach()
-    const readModel = async (id: string) => (await ctx.agent.get({ agentID: id }))?.data?.model
-    const families = await independentFamilies(config.roles, config.families, readModel)
-    const familyOfRole = async (agentID: string) => {
-      const family = await familyOfAgent(agentID, config.families, readModel)
-      if (Object.hasOwn(families, agentID)) families[agentID] = family
-      return family
-    }
+    const forms = new Map<string, { sessionID: string; formID: string }>()
     let runner: Runner | undefined
-    if (!readOnly) try {
-      runner = new Runner({
-        board, boardDir, now: () => new Date(), sandbox, env: process.env,
-        client: {
-          create: async (agent, title) => (await ctx.session.create({ agent, title })).id,
-          prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
-          wait: async (sessionID) => {
-            const bag: Record<string, unknown> = {}
-            try { bag.waited = await ctx.session.wait({ sessionID }) }
-            catch (e) { bag.failed = e instanceof Error ? { message: e.message, name: e.name } : { message: String(e) } }
-            Object.assign(bag, await sessionFacts(ctx, sessionID))
-            return bag
-          },
-          read: (sessionID) => sessionFacts(ctx, sessionID),
-          interrupt: (sessionID) => ctx.session.interrupt({ sessionID }),
-        },
-        familyOfAgent: familyOfRole,
-        fingerprint: async (role) => {
-          let configHash = "unreadable"
-          try { configHash = createHash("sha256").update(readFileSync(join(boardDir, "config.yaml"))).digest("hex") } catch {}
-          let model = "unread"
-          try {
-            const got = (await ctx.agent.get({ agentID: role }))?.data?.model
-            if (typeof got?.providerID === "string" && typeof got?.id === "string")
-              model = createHash("sha256").update(`${got.providerID}/${got.id}`).digest("hex")
-          } catch {}
-          return { config: configHash, model }
-        },
-      })
-      attachRunner(runner)
-      const gate = runner.gate()
-      const command = processCommand(process.pid)
-      board.note("server_started", {
-        pid: process.pid, runner: gate.runner, why: gate.why,
-        require_configured_model: config.runner.require_configured_model,
-        ...(command ? { command } : {}),
-        ...(reads.removed.length ? { allow_read: reads.removed } : {}),
-        lock_start: processStart(process.pid) ?? "unknown",
-      })
-    } catch { runner = undefined }
-    const startedAt = new Date().toISOString()
+    let projections: Projections | undefined
     const facts = () => {
       const gate = runner ? runner.gate() : runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
       const holder = readLock(join(boardDir, "log"))
+      const since = presence.since?.toISOString()
       return {
         now: new Date(),
-        server: readOnly
-          ? { mode: "reader" as const, holder: holder ? { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) } : undefined }
-          : { mode: "writer" as const, pid: process.pid, since: startedAt, command: processCommand(process.pid) },
+        server: presence.mode === "reader"
+          ? holder
+            ? {
+                mode: "reader" as const,
+                holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) },
+                retry: { seconds: presence.retrySeconds, last: presence.lastTry, next: presence.nextTry },
+              }
+            : presence.lastTry !== undefined || presence.nextTry !== undefined
+              ? { mode: "reader" as const, retry: { seconds: presence.retrySeconds, last: presence.lastTry, next: presence.nextTry } }
+              : { mode: "none" as const }
+          : {
+              mode: "writer" as const,
+              pid: process.pid,
+              since,
+              command: processCommand(process.pid),
+              ...(presence.tookOverFrom !== undefined ? { tookOverFrom: presence.tookOverFrom } : {}),
+            },
         runner: gate.refused ? { state: "refused" as const, why: gate.why } : { state: gate.runner, why: gate.why },
         requireConfiguredModel: config.runner.require_configured_model,
         live: runner?.live(),
@@ -167,26 +118,58 @@ export default {
         families,
       }
     }
-    bindStatus(board, facts)
+    const currentBoard = () => {
+      if (presence.mode === "writer") return presence.board
+      const snapshot = Board.openReadOnly(logPath, config)
+      snapshot.sweep()
+      bindStatus(snapshot, facts)
+      return snapshot
+    }
+    const guarded = protectedPaths(root, process.env)
+    const reads = readDenies(process.env, config.sandbox?.deny_read ?? [], config.sandbox?.allow_read ?? [])
+
+    // Tier 3 is mandatory: without a usable sandbox no work agent starts, unless the owner opts out.
+    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+    const readModel = async (id: string) => (await ctx.agent.get({ agentID: id }))?.data?.model
+    const families = await independentFamilies(config.roles, config.families, readModel)
+    const familyOfRole = async (agentID: string) => {
+      const family = await familyOfAgent(agentID, config.families, readModel)
+      if (Object.hasOwn(families, agentID)) families[agentID] = family
+      return family
+    }
+    const runnerClient = {
+      create: async (agent: string, title: string) => (await ctx.session.create({ agent, title })).id as string,
+      prompt: (sessionID: string, text: string) => ctx.session.prompt({ sessionID, text }),
+      wait: async (sessionID: string) => {
+        const bag: Record<string, unknown> = {}
+        try { bag.waited = await ctx.session.wait({ sessionID }) }
+        catch (e) { bag.failed = e instanceof Error ? { message: e.message, name: e.name } : { message: String(e) } }
+        Object.assign(bag, await sessionFacts(ctx, sessionID))
+        return bag
+      },
+      read: (sessionID: string) => sessionFacts(ctx, sessionID),
+      interrupt: (sessionID: string) => ctx.session.interrupt({ sessionID }),
+    }
+    const fingerprint = async (role: string) => {
+      let configHash = "unreadable"
+      try { configHash = createHash("sha256").update(readFileSync(join(boardDir, "config.yaml"))).digest("hex") } catch {}
+      let model = "unread"
+      try {
+        const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+        if (typeof got?.providerID === "string" && typeof got?.id === "string")
+          model = createHash("sha256").update(`${got.providerID}/${got.id}`).digest("hex")
+      } catch {}
+      return { config: configHash, model }
+    }
     const notice = createSessionNotice({
       now: () => Date.now(),
       log: (message) => console.error("openboard:", message),
-      status: () => currentStatus(board),
-      counts: () => ({ records: board.list().length, needsYou: board.list({ needsYou: true }).length }),
+      status: () => currentStatus(presence.board),
+      counts: () => ({ records: presence.board.list().length, needsYou: presence.board.list({ needsYou: true }).length }),
       list: () => ctx.session.list(),
       create: async (title) => (await ctx.session.create({ title })).id as string,
       update: (id, title) => ctx.session.update({ sessionID: id, title }),
     })
-    await notice.sync("start")
-    if (!readOnly) {
-      const note = board.note.bind(board)
-      board.note = (type, data) => {
-        note(type, data)
-        const role = typeof data.role === "string" ? data.role : ""
-        if (type === "runner_stopped" || type === "runner_refused" || type === "runner_suspended") void notice.sync("cause", role)
-        else if (type === "runner_resumed") void notice.sync("resume")
-      }
-    }
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`
@@ -195,8 +178,7 @@ export default {
     // ---- changed events and approval forms -------------------------------------------------------------------------
     let reg: any
     const sig = (r: ReturnType<Board["get"]>) => `${r.run.phase}|${r.status}|${r.run.pos}`
-    const known = new Map<string, string>(board.list().map((r) => [r.id, sig(r)])) // changed means changed since start
-    const forms = new Map<string, { sessionID: string; formID: string }>() // record id -> its pending form
+    const known = new Map<string, string>()
     let approvals: string | undefined
     const approvalsSession = async () => {
       approvals ??= await ctx.storage.get("approvalsSession").catch(() => undefined)
@@ -210,30 +192,117 @@ export default {
       enabled: config.push.enabled,
       session: approvalsSession,
     })
-    if (!readOnly) push.seed(board.list({ needsYou: true }))
-    // Forms are only a notification and do not survive a restart: the log decides what still waits, so every
-    // record in awaiting_approval gets a form here, at startup too.
     const sync = async () => {
-      if (readOnly) return
+      if (presence.mode !== "writer") return
+      const board = presence.board
       for (const r of board.list()) {
         if (known.get(r.id) !== sig(r)) {
           known.set(r.id, sig(r))
           await reg?.events.emit("changed", { id: r.id, phase: r.run.phase, status: r.status }).catch(() => {})
         }
-        const open = forms.get(r.id)
-        if (r.run.phase === "awaiting_approval" && !open) {
-          const sessionID = await approvalsSession()
-          const f = await ctx.session.form.create({ sessionID, title: `Approve ${r.id}: ${r.title}`, description: r.run.pending?.summary, fields: [{ key: "approve", type: "boolean", required: true }] })
-          forms.set(r.id, { sessionID, formID: f.id })
-        } else if (r.run.phase !== "awaiting_approval" && open) {
-          forms.delete(r.id)
-          await ctx.session.form.cancel({ sessionID: open.sessionID, formID: open.formID, message: "decided elsewhere" }).catch(() => {})
-        }
       }
+      await reconcileForms(
+        board.list().filter((r) => r.run.phase === "awaiting_approval").map((r) => r.id),
+        forms,
+        async (id) => {
+          const record = board.get(id)
+          const sessionID = await approvalsSession()
+          const f = await ctx.session.form.create({ sessionID, title: `Approve ${record.id}: ${record.title}`, description: record.run.pending?.summary, fields: [{ key: "approve", type: "boolean", required: true }] })
+          return { sessionID, formID: f.id }
+        },
+        async (open) => { await ctx.session.form.cancel({ sessionID: open.sessionID, formID: open.formID, message: "decided elsewhere" }) },
+      )
       await push.notify(board.list({ needsYou: true }))
     }
     let chain: Promise<unknown> = Promise.resolve()
     const flush = () => (chain = chain.then(sync).catch(() => {}))
+    const armWriter = async (board: Board, info: { takeover: boolean; previous?: { pid: number; start: string } }) => {
+      for (const r of board.list()) known.set(r.id, sig(r))
+      bindStatus(board, facts)
+      const note = board.note.bind(board)
+      board.note = (type, data) => {
+        note(type, data)
+        const role = typeof data.role === "string" ? data.role : ""
+        if (type === "runner_stopped" || type === "runner_refused" || type === "runner_suspended") void notice.sync("cause", role)
+        else if (type === "runner_resumed") void notice.sync("resume")
+      }
+      const command = processCommand(process.pid)
+      const noteStart = (gate: { runner: string; why: string }) => board.note("server_started", {
+        pid: process.pid, runner: gate.runner, why: gate.why,
+        require_configured_model: config.runner.require_configured_model,
+        ...(command ? { command } : {}),
+        ...(reads.removed.length ? { allow_read: reads.removed } : {}),
+        lock_start: processStart(process.pid) ?? "unknown",
+        ...(info.takeover ? { takeover: true, ...(info.previous ? { previous: info.previous } : {}) } : {}),
+      })
+      if (info.takeover) noteStart(runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop"))))
+      if (sandbox === "off") board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
+      for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
+      projections = new Projections(boardDir, board)
+      projections.attach()
+      try {
+        runner = new Runner({
+          board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient,
+          familyOfAgent: familyOfRole, fingerprint,
+        })
+        attachRunner(runner)
+        if (!info.takeover) noteStart(runner.gate())
+      } catch { runner = undefined }
+      board.releaseOrphanLeases()
+      push.seed(board.list({ needsYou: true }))
+      writerStop = new AbortController()
+      const live = runner
+      if (live) void (async () => {
+        for await (const ev of ctx.event.subscribe({ types: ["message.updated", "message.part.updated"], signal: writerStop.signal })) {
+          const data = ev?.data as { sessionID?: string; info?: { sessionID?: string } } | undefined
+          const id = data?.sessionID ?? data?.info?.sessionID
+          if (typeof id === "string") live.noteActivity(id)
+        }
+      })().catch(() => {})
+      void (async () => {
+        for await (const ev of ctx.event.subscribe({ types: ["form.replied"], signal: writerStop.signal })) {
+          const d: any = ev.data
+          const hit = [...forms].find(([, f]) => f.formID === (d.formID ?? d.id ?? d.form?.id))
+          if (!hit) continue
+          try {
+            await presence.claim()
+            presence.board.decide(hit[0], d.answer?.approve === true ? "approve" : "reject", "form reply")
+            presence.board.note("decided", { id: hit[0], via: "form" })
+          } catch {}
+          await flush()
+        }
+      })().catch(() => {})
+      await flush()
+      void runner?.trigger()
+      await notice.sync("resume")
+    }
+    presence = await Presence.open({
+      logPath, config,
+      eager: config.runner.enabled && process.env.OPENBOARD_RUNNER !== "0",
+      sweepMs: Number(process.env.OPENBOARD_SWEEP_MS) || 30_000,
+      readerStatePath: join(boardDir, "state", "reader.json"),
+      ready: (p) => { presence = p },
+      onWriter: armWriter,
+      onDemote: async (board, write) => {
+        writerStop.abort()
+        await runner?.halt(write)
+        projections?.detach()
+        for (const open of forms.values())
+          await ctx.session.form.cancel({ sessionID: open.sessionID, formID: open.formID, message: "server read-only" }).catch(() => {})
+        forms.clear()
+        runner = undefined
+        projections = undefined
+        void board
+        // presence flips to reader after onDemote returns; the new board is unbound until then.
+        setImmediate(() => {
+          bindStatus(presence.board, facts)
+          void notice.sync("resume")
+        })
+      },
+      onSweep: async () => { await flush(); await runner?.sweep() },
+    })
+    bindStatus(presence.board, facts)
+    await notice.sync("start")
 
     // ---- tools -------------------------------------------------------------------------------------------------------
     await ctx.tool.transform((editor: any) => {
@@ -244,8 +313,13 @@ export default {
           input: def.input,
           options: { codemode: false },
           async execute(input: unknown, c: any) {
-            if (readOnly && def.name !== "board_list" && def.name !== "board_get" && def.name !== "board_status")
-              throw refusal("board_locked", `${readOnly.message} This server is read-only: only board_list, board_get and board_status are available.`, readOnly.next!)
+            if (!READ_TOOLS.has(def.name)) {
+              try { await presence.claim() }
+              catch (e) {
+                if (!(e instanceof BoardError) || e.code !== "board_locked") throw e
+                throw refusal("board_locked", `${e.message} This server is read-only: only board_list, board_get and board_status are available.`, e.next!)
+              }
+            }
             if (OWNER_ONLY.has(def.name) && c.agent !== "owner") throw refusal("owner_only", `${def.name} is for the owner agent only.`, "Use board_request_approval and wait for the owner.")
             const sessionID = String(c.sessionID)
             const watch = runner?.needsModelCheck(sessionID) === true
@@ -267,7 +341,8 @@ export default {
               if (sandbox === "unavailable") throw noSandbox()
               if (!model && !watch) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
             }
-            const r = runTool(def, currentBoard(), { session: sessionID, agent: String(c.agent), model }, input)
+            const writing = !READ_TOOLS.has(def.name)
+            const r = runTool(def, writing ? presence.board : currentBoard(), { session: sessionID, agent: String(c.agent), model }, input)
             if (runner && watch) {
               if (r.ok && def.name === "board_claim") {
                 try { if (JSON.parse(r.text).none !== true) runner.noteClaim(sessionID) } catch {}
@@ -282,7 +357,7 @@ export default {
               const none = r.ok && def.name === "board_claim" && JSON.parse(r.text).none === true
               runner.toolCalled(sessionID, def.name, r.ok, none)
             } catch {}
-            if (r.ok && def.name === "board_decide") board.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
+            if (r.ok && def.name === "board_decide") presence.board.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
             await flush()
             if (!r.ok) throw new Error(r.text)
             return { content: r.text }
@@ -328,27 +403,6 @@ export default {
     })
 
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------
-    if (runner) void (async () => {
-      for await (const ev of ctx.event.subscribe({ types: ["message.updated", "message.part.updated"], signal: stop.signal })) {
-        const data = ev?.data as { sessionID?: string; info?: { sessionID?: string } } | undefined
-        const id = data?.sessionID ?? data?.info?.sessionID
-        if (typeof id === "string") runner.noteActivity(id)
-      }
-    })().catch(() => {})
-
-    if (!readOnly) void (async () => {
-      for await (const ev of ctx.event.subscribe({ types: ["form.replied"], signal: stop.signal })) {
-        const d: any = ev.data
-        const hit = [...forms].find(([, f]) => f.formID === (d.formID ?? d.id ?? d.form?.id))
-        if (!hit) continue
-        try {
-          board.decide(hit[0], d.answer?.approve === true ? "approve" : "reject", "form reply")
-          board.note("decided", { id: hit[0], via: "form" })
-        } catch {}
-        await flush()
-      }
-    })().catch(() => {})
-
     // ---- enforcement -------------------------------------------------------------------------------------------------
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     await ctx.tool.hook("execute.before", (e: any) => {
@@ -422,21 +476,15 @@ export default {
     })
 
     // ---- startup and timer ------------------------------------------------------------------------------------------
-    await flush() // sweeps leases that ran out while the server was down, and re-issues approval forms
-    void runner?.trigger()
-    const timer = readOnly ? undefined : setInterval(() => {
-      void flush()
-      void runner?.sweep()
-    }, Number(process.env.OPENBOARD_SWEEP_MS) || 30_000)
-    timer?.unref?.()
-    return () => {
-      clearInterval(timer)
+    return async () => {
       stop.abort()
-      board.close()
+      writerStop.abort()
+      await presence.close()
     }
     } catch (e) {
       stop.abort()
-      board.close()
+      writerStop.abort()
+      await presence?.close()
       throw e
     }
   },

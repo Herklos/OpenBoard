@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
-import { formatProcessStart, LockHeld, processCommand } from "./lock.ts"
+import { lockedMessage, LockHeld, processCommand } from "./lock.ts"
 import { sanitizeProviderText, type Cause } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
@@ -104,6 +104,11 @@ const sameLink = (a: Link, b: Link) => a.type === b.type && a.target === b.targe
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
 
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
+const boundText = (value: unknown, max: number): string | undefined => {
+  if (typeof value !== "string") return
+  const text = value.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, max)
+  return text || undefined
+}
 function validRunnerV2(value: unknown): boolean {
   return isObject(value) && isObject(value.suspended) && isObject(value.failures) && isObject(value.days)
     && Object.values(value.failures).every(isCount) && Object.values(value.days).every(isCount)
@@ -267,9 +272,7 @@ export class Board {
       if (!(e instanceof LockHeld)) throw e
       const owner = e.owner
       const command = owner ? processCommand(owner.pid) : undefined
-      const started = owner ? formatProcessStart(owner.start) : undefined
-      const who = owner ? `pid ${owner.pid} (${command ? `${command}, ` : ""}started ${started})` : "another process"
-      throw new BoardError("board_locked", `read-only: the journal is held by ${who}; the runner can only run there. Stop that process, then start opencode again. This process does not take the lock.`, "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.")
+      throw new BoardError("board_locked", lockedMessage(owner, command, config.lockRetrySeconds), "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.")
     }
     try { return new Board(log, config, now) }
     catch (e) { log.close(); throw e }
@@ -280,6 +283,7 @@ export class Board {
   get events(): readonly BoardEvent[] { return this.log.events }
 
   get writable(): boolean { return this.log.writable }
+  get lockOwner(): { pid: number; start: string; id: string } | undefined { return this.log.owner }
   get runner(): Readonly<RunnerState> { return this.state.runner }
 
   heldBy(session: string): string | undefined { return this.state.sessions.get(session) }
@@ -376,7 +380,7 @@ export class Board {
     switch (e.type) {
       case "filed": actor = d.by; break
       case "claimed": actor = d.lease; break
-      case "released": case "lease_expired": break
+      case "released": case "lease_expired": case "lease_released": break
       case "advanced":
         if (d.last) {
           const { summary, commit, evidence } = d.last
@@ -420,7 +424,7 @@ export class Board {
       this.recordHistory(e)
       this.applied = e.seq
       if (e.type === "claimed") s.logged.set(d.id, d.lease)
-      else if (["released", "lease_expired", "advanced", "held"].includes(e.type)) s.logged.delete(d.id)
+      else if (["released", "lease_expired", "lease_released", "advanced", "held"].includes(e.type)) s.logged.delete(d.id)
     }
     switch (e.type) {
       case "runner_started":
@@ -452,11 +456,16 @@ export class Board {
         break
       }
       case "released":
-      case "lease_expired": {
+      case "lease_expired":
+      case "lease_released": {
         const r = s.records.get(d.id)!
         if (r.run.lease) s.sessions.delete(r.run.lease.session)
         r.run.lease = undefined
         r.run.phase = "queued"
+        if (e.type === "lease_released") {
+          const session = boundText(d.session, 200)
+          if (session) setRunnerValue(s.runner.resume, d.id, { session, steps: 0, summary: "the previous server stopped" })
+        }
         break
       }
       case "requeued": {
@@ -553,6 +562,44 @@ export class Board {
       }
     }
     return expired
+  }
+  releaseOrphanLeases(): string[] {
+    if (!this.log.writable) return []
+    let current: BoardEvent | undefined
+    const link = new Map<string, BoardEvent | undefined>()
+    const ended = new Set(["released", "lease_expired", "lease_released", "advanced", "held", "requeued"])
+    for (const e of this.events) {
+      if (e.type === "server_started") current = e
+      const id = typeof e.data.id === "string" ? e.data.id : undefined
+      if (!id) continue
+      if (e.type === "claimed") link.set(id, current)
+      else if (ended.has(e.type)) link.delete(id)
+    }
+    const mine = current
+    const noted = new Set(this.events.filter((e) => e.type === "lease_release_skipped" && typeof e.data.id === "string").map((e) => String(e.data.id)))
+    const released: string[] = []
+    for (const r of [...this.state.records.values()].sort((a, b) => a.seq - b.seq)) {
+      if (r.run.phase !== "leased" || !r.run.lease) continue
+      const known = link.has(r.id)
+      const start = link.get(r.id)
+      if (!mine || !known || !start) {
+        if (!noted.has(r.id)) {
+          this.note("lease_release_skipped", { id: boundText(r.id, 64) ?? r.id, reason: "ambiguous" })
+          noted.add(r.id)
+        }
+        continue
+      }
+      if (start === mine) continue
+      const session = boundText(r.run.lease.session, 200)
+      if (!session) continue
+      const pid = start.data.pid
+      const rawStart = typeof start.data.lock_start === "string" ? start.data.lock_start : typeof start.data.start === "string" ? start.data.start : undefined
+      const startText = rawStart ? boundText(rawStart, 80) : undefined
+      const previous = typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && startText ? { pid, start: startText } : undefined
+      this.commit("lease_released", { id: r.id, reason: "server_restart", session, ...(previous ? { previous } : {}) })
+      released.push(r.id)
+    }
+    return released
   }
   /** An audit line that changes no record. */
   note(type: string, data: Record<string, unknown>) {
