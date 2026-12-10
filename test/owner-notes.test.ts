@@ -1,0 +1,140 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { A, B, PASS, approvedSpecAndTask, tmpBoard } from "./helpers.ts"
+import { snapshotSum } from "../src/store.ts"
+import { canonical } from "../src/events.ts"
+import { pendingHash } from "../src/inbox.ts"
+import { sanitizeProviderText } from "../src/cause.ts"
+import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
+
+const tool = (name: string) => [...TOOLS, ...OWNER_TOOLS].find((item) => item.name === name)!
+const call = (t: ReturnType<typeof tmpBoard>, name: string, who: { session: string; model: string; agent?: string }, input: Record<string, unknown> = {}) => {
+  const result = runTool(tool(name), t.board, who, input)
+  return { ok: result.ok, body: JSON.parse(result.text) }
+}
+const planner = { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }
+const builder = { session: "b", model: "openai/gpt-6.2-sol", agent: "builder" }
+const reviewer = { session: "r", model: "anthropic/claude-opus-5-5", agent: "reviewer" }
+
+function specAtGate(t: ReturnType<typeof tmpBoard>) {
+  const spec = t.board.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
+  t.board.claim("planner", planner)
+  t.board.submit(planner.session, spec.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.verify("s-crit", spec.id, { verdict: "accept" })
+  return spec
+}
+
+test("a requeue note is on the reviewer's claim, not only the next builder claim", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  t.board.requestApproval(A.session, task.id, "stuck")
+  t.board.runStamped({ via: "cli" }, () => t.board.requeue(task.id, "look at the index"))
+  t.board.claim("builder", { ...A, session: "b2" })
+  t.board.submit("b2", task.id, { evidence: PASS })
+  const claimed = call(t, "board_claim", reviewer)
+  assert.equal(claimed.body.you_are_verifying, true)
+  assert.deepEqual(claimed.body.owner_notes, [
+    { at: claimed.body.owner_notes[0].at, via: "cli", decision: "requeue", note: "look at the index" },
+  ])
+  t.board.close()
+})
+
+test("approve and reject notes are on board_get and the next claim", () => {
+  const t = tmpBoard()
+  const spec = specAtGate(t)
+  t.board.runStamped({ via: "owner_agent" }, () => t.board.decide(spec.id, "approve", "no Minors"))
+  const approved = t.board.events.filter((event) => event.type === "advanced" && event.data.id === spec.id && event.data.note === "no Minors")
+  assert.equal(approved.length, 1)
+  const split = call(t, "board_claim", { ...planner, session: "split" })
+  assert.equal(split.body.owner_notes.at(-1).decision, "approve")
+  assert.equal(split.body.owner_notes.at(-1).note, "no Minors")
+  assert.equal(split.body.owner_notes.at(-1).via, "owner_agent")
+  const filed = t.board.file({ kind: "task", title: "Bound retries", cites: [spec.id] }, "planner")
+  t.board.submit("split", spec.id, { summary: "tasks" })
+  t.board.claim("builder", builder)
+  t.board.requestApproval(builder.session, filed.id, "check")
+  t.board.runStamped({ via: "form" }, () => t.board.decide(filed.id, "reject", "not this scope"))
+  const got = call(t, "board_get", builder, { id: filed.id })
+  assert.deepEqual(got.body.owner_notes, [
+    { at: got.body.owner_notes[0].at, via: "form", decision: "reject", note: "not this scope" },
+  ])
+  t.board.close()
+})
+
+test("owner_notes keeps the last five, cuts a note at 500, and strips control text", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  for (let i = 1; i <= 6; i++) {
+    t.board.claim("builder", { ...A, session: `b${i}` })
+    t.board.requestApproval(`b${i}`, task.id, "q")
+    const long = `ok\u0001 Bearer secret ${"keep this note. ".repeat(40)}`
+    const note = i === 6 ? long : `n${i}`
+    t.board.decide(task.id, "approve", note)
+  }
+  const notes = t.board.ownerNotes(task.id)
+  assert.deepEqual(notes.map((item) => item.decision), ["approve", "approve", "approve", "approve", "approve"])
+  assert.deepEqual(notes.slice(0, 4).map((item) => item.note), ["n2", "n3", "n4", "n5"])
+  const long = `ok\u0001 Bearer secret ${"keep this note. ".repeat(40)}`
+  assert.equal(notes[4]!.note, sanitizeProviderText(long, 500))
+  assert.equal(notes[4]!.note.length, 500)
+  assert.equal(notes[4]!.note.includes("\u0001"), false)
+  assert.match(notes[4]!.note, /Bearer \[redacted\]/)
+  const stored = [...t.board.events].reverse().find((event) => event.data.note)
+  assert.equal(String(stored?.data.note).length, 500)
+  t.board.close()
+})
+
+test("a format 4 snapshot yields the same owner_notes as a full replay", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  t.board.requestApproval(A.session, task.id, "q")
+  t.board.runStamped({ via: "cli" }, () => t.board.decide(task.id, "reject", "hold"))
+  t.board.requeue(task.id, "once more")
+  const live = t.board.ownerNotes(task.id)
+  const snap = t.board.snapshotState()
+  mkdirSync(join(t.dir, "state"), { recursive: true })
+  writeFileSync(join(t.dir, "state/snapshot.json"), canonical({ format: 4, seq: snap.seq, hash: snap.hash, sum: snapshotSum(snap.state), state: snap.state }) + "\n")
+  t.board.close()
+  const fromSnapshot = t.reopen()
+  assert.equal(fromSnapshot.fromSnapshot, snap.seq)
+  assert.deepEqual(fromSnapshot.ownerNotes(task.id), live)
+  fromSnapshot.close()
+  rmSync(join(t.dir, "state/snapshot.json"))
+  const replayed = t.reopen()
+  assert.equal(replayed.fromSnapshot, 0)
+  assert.deepEqual(replayed.ownerNotes(task.id), live)
+  replayed.close()
+})
+
+test("pendingHash does not depend on an approve note", () => {
+  const t = tmpBoard()
+  const spec = specAtGate(t)
+  const waiting = t.board.get(spec.id)
+  const hash = pendingHash(waiting)
+  const withNote = { ...waiting, note: "no Minors" } as typeof waiting
+  assert.equal(pendingHash(withNote), hash)
+  t.board.decide(spec.id, "approve", "no Minors")
+  assert.equal(t.board.get(spec.id).run.phase === "awaiting_approval", false)
+  t.board.close()
+})
+
+test("a work role cannot write an owner note through submit, verify, file or link", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const before = t.board.ownerNotes(task.id)
+  call(t, "board_file", builder, { kind: "task", title: "side", note: "inject", cites: [task.id] })
+  t.board.claim("builder", builder)
+  call(t, "board_submit", builder, { id: task.id, evidence: PASS, summary: "done", note: "inject" })
+  call(t, "board_link", builder, { id: task.id, type: "related_to", target: task.id, note: "inject" })
+  t.board.claim("reviewer", reviewer)
+  call(t, "board_verify", reviewer, { id: task.id, verdict: "reject", reason: "the bar", note: "inject" })
+  assert.deepEqual(t.board.ownerNotes(task.id), before)
+  const got = call(t, "board_get", reviewer, { id: task.id })
+  assert.deepEqual(got.body.owner_notes, before)
+  t.board.close()
+})

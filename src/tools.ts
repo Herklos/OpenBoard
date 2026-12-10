@@ -38,7 +38,7 @@ const stepName = (r: BoardRecord) => {
 const detailedView = (b: Board, r: BoardRecord) => {
   const links = b.linksOf(r.id)
   return {
-    ...view(r), links, blocked_by: b.blockedBy(r.id),
+    ...view(r), owner_notes: b.ownerNotes(r.id), links, blocked_by: b.blockedBy(r.id),
     blocks_count: new Set(links.filter((l) => l.type === "blocks").map((l) => l.target)).size,
     related_count: new Set(links.filter((l) => l.type === "related_to").map((l) => l.target)).size,
   }
@@ -77,7 +77,10 @@ export const TOOLS: ToolDef[] = [
     input: obj({}),
     run: (b, who) => {
       const r = b.claim(who.agent ?? "", who)
-      return "none" in r ? { none: true } : { ...view(r.record), you_are_verifying: r.verifies, ...(r.resumed_from ? { resumed_from: r.resumed_from } : {}) }
+      return "none" in r ? { none: true } : {
+        ...view(r.record), you_are_verifying: r.verifies, owner_notes: b.ownerNotes(r.record.id),
+        ...(r.resumed_from ? { resumed_from: r.resumed_from } : {}),
+      }
     },
   },
   {

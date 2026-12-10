@@ -63,6 +63,16 @@ export type HistoryEntry = {
   seq: number; ts: string; event: string; step?: string
   by?: { role: string; model?: string; family?: string }
   reason?: string; summary?: string; commit?: string; evidence?: unknown
+  /** Person's note on an approve. Absent when the approve had none. Optional: no snapshot format bump. */
+  note?: string
+  /** How the person wrote the note: owner agent, form, or CLI. */
+  via?: "owner_agent" | "form" | "cli"
+}
+export type OwnerNote = {
+  at: string
+  via: "owner_agent" | "form" | "cli"
+  decision: "requeue" | "approve" | "reject"
+  note: string
 }
 type History = { created: string; updated: string; entries: HistoryEntry[] }
 export type SuspendedRole = {
@@ -246,6 +256,17 @@ function duplicateLink(id: string, link: Link): BoardError {
 
 const roleOfEntry = (e: FlowEntry): string | undefined => ("step" in e ? e.step.split(".")[0] : undefined)
 
+const OWNER_VIAS = new Set(["owner_agent", "form", "cli"])
+function copyVia(entry: HistoryEntry, data: { via?: unknown }) {
+  if (typeof data.via === "string" && OWNER_VIAS.has(data.via)) entry.via = data.via as HistoryEntry["via"]
+}
+/** Approve notes are stored on the transition. Empty and control-only text is omitted. */
+function approveNote(note?: string): string | undefined {
+  if (typeof note !== "string" || note.length === 0) return
+  const text = sanitizeProviderText(note, Board.NOTE_MAX)
+  return text.length > 0 ? text : undefined
+}
+
 export class Board {
   private state = emptyState()
   private applied = 0
@@ -320,6 +341,30 @@ export class Board {
   history(id: string): History {
     this.rec(id)
     return this.state.history.get(id)!
+  }
+
+  /** The person's last notes for this record, from history. Not stored on the record. */
+  ownerNotes(id: string): OwnerNote[] {
+    const notes: OwnerNote[] = []
+    for (const entry of this.history(id).entries) {
+      let decision: OwnerNote["decision"] | undefined
+      let raw: string | undefined
+      if (entry.event === "requeued" && entry.reason) {
+        decision = "requeue"
+        raw = entry.reason
+      } else if (entry.event === "held" && entry.reason?.startsWith("rejected:")) {
+        decision = "reject"
+        raw = entry.reason.slice("rejected:".length).trim()
+      } else if (entry.event === "approved" && entry.note) {
+        decision = "approve"
+        raw = entry.note
+      }
+      if (!decision || !raw) continue
+      const note = sanitizeProviderText(raw, Board.NOTE_MAX)
+      if (!note) continue
+      notes.push({ at: entry.ts, via: entry.via ?? "owner_agent", decision, note })
+    }
+    return notes.slice(-5)
   }
 
   snapshotState(): { seq: number; hash: string; state: SnapshotState } {
@@ -413,16 +458,22 @@ export class Board {
         } else {
           entry.event = lease ? d.reason ? "rejected" : "accepted" : "approved"
           entry.reason = d.reason
+          if (entry.event === "approved" && typeof d.note === "string" && d.note.length > 0) {
+            entry.note = d.note
+            copyVia(entry, d)
+          }
         }
         break
       case "held":
         entry.event = d.phase === "awaiting_approval" ? "approval_requested" : d.phase === "failed" ? "failed" : "held"
         entry.reason = d.reason
         entry.summary = d.pending?.summary
+        if (typeof entry.reason === "string" && entry.reason.startsWith("rejected:")) copyVia(entry, d)
         break
       case "requeued":
         entry.event = "requeued"
         entry.reason = typeof d.note === "string" ? d.note : undefined
+        if (entry.reason) copyVia(entry, d)
         actor = { role: "owner" }
         break
       default: return
@@ -958,15 +1009,16 @@ export class Board {
       this.commit("held", { id, phase: "held", reason: `rejected: ${note ?? ""}` })
       return this.rec(id)
     }
+    const kept = approveNote(note)
     if (!r.run.pending.gate) {
-      this.commit("advanced", { id, phase: "queued" }) // approved mid-step: a worker may claim it again
+      this.commit("advanced", { id, phase: "queued", ...(kept ? { note: kept } : {}) }) // approved mid-step: a worker may claim it again
       return this.rec(id)
     }
     const g = this.entry(r) as Extract<FlowEntry, { gate: string }>
     const t = this.advanceFrom(r, r.run.pos)
     const status = g.then?.status ?? t.status
     this.checkPublication(r, status)
-    this.commit("advanced", { id, ...t, status })
+    this.commit("advanced", { id, ...t, status, ...(kept ? { note: kept } : {}) })
     return this.rec(id)
   }
 
