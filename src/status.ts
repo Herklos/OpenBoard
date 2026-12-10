@@ -162,9 +162,10 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     .map((role) => {
       const claimMs = claimMsOf(board, role, facts)
       const spec = board.config.roles[role]
-      const cap = spec?.class === "executor" && board.config.runner.max_per_role > 1 && !/limited to 1 session/.test(roleLine(board, role, facts))
+      const base = roleLine(board, role, facts)
+      const cap = spec?.class === "executor" && board.config.runner.max_per_role > 1 && !/limited to 1 session/.test(base)
         ? "; limited to 1 session (it edits the working tree)" : ""
-      const line = withModel(board, role, roleLine(board, role, facts)) + cap
+      const line = withModel(board, role, base) + cap
       return { role, line: claimMs === undefined ? line : `${line} (claimMs ${claimMs})`, ...(claimMs === undefined ? {} : { claimMs }) }
     })
   return {

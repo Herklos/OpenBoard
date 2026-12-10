@@ -443,6 +443,7 @@ export class Board {
         r.run.phase = "leased"
         r.run.lease = d.lease
         s.sessions.set(d.lease.session, d.id)
+        delete s.runner.resume[d.id]
         break
       }
       case "released":
@@ -755,7 +756,6 @@ export class Board {
     }
     const note = this.state.runner.resume[r.id]
     this.commit("claimed", { id: r.id, lease, ...(note ? { resumed_from: note } : {}) })
-    delete this.state.runner.resume[r.id]
     return { record: this.rec(r.id), verifies: this.isVerifyStage(r), ...(note ? { resumed_from: note } : {}) }
   }
 
