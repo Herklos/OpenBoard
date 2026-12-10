@@ -60,3 +60,26 @@ Theme existe. `themeMode` was `dark`. `theme` is an object whose keys include `b
 Do not open views as a full-frame route. This spike did not show one. Do not open a session side panel. `panel.open` returned false with no session, and no session was created (that would risk a model call).
 
 Use dialogs and slash commands, which both versions ran. `/board` and `/needs-you` can stay `keymap` slash commands. A visible counter can go in `home.footer.status`, which updated live. Do not put a long record in `dialog.alert` and expect scroll. Truncate, or page with `dialog.select`. There is no full-screen dialog. Read width from `context.renderer.width` and colours from `context.theme`.
+
+## What the TUI plugin does
+
+`clients/tui/index.ts` follows those measurements. It does not open a full-frame route. `/board` and `/needs-you` are slash commands. Views are dialogs. Needs me is first. `/needs-you` opens Needs me. `/board` opens the menu: Needs me, Board, Agents, Failures, Roadmap, Release, Activity. A record opens from a card. Column labels match `openboard board`.
+
+Data comes from the read-only RPC `view` and `status` only. The plugin does not read `.board/` and does not call a write method. `src/rpc.ts` has no write method.
+
+An open view refreshes from `changed` after 200 ms. If `home.footer.status` can be claimed, it shows `OpenBoard: n need you · m running · runner on|off` and nothing polls in the background. If the slot cannot be claimed, there is no counter, and an open view polls every 2 seconds. Nothing polls while no view is open.
+
+When a record is `awaiting_approval` and its form exists, the dialog offers Approve and Reject (a form reply). Otherwise it shows `/approve <id> approve|reject`. A toast still fires for `awaiting_approval` and `held`, and for a new role suspension with the cause and the Fix line from `status`.
+
+## non vérifié
+
+`spikes/tests/t18_clients_push.mjs` on 2.5.1 loaded the plugin and saw a `view` read (`spikes/evidence/t18_clients_push-2.5.1.json`). It did not look at the screen and it did not press keys. Screen paint and key handling are non vérifié. Follow these 8 lines in the TUI. The same list is in `spikes/README.md`.
+
+1. Open Needs me with /needs-you. The waiting record, its summary and the reply line are on screen.
+2. Press r. Needs me refreshes. The paint of that refresh is non vérifié.
+3. Open Board from /board. Column names match openboard board.
+4. Open Agents. State, why it is waiting or suspended, and the last exit are on screen.
+5. Open Failures. The cause and the remedy are on screen.
+6. Open Roadmap, then Release.
+7. Open Activity, then one record.
+8. On an awaiting_approval record, Approve or Reject the form, or follow the printed /approve line. The key that chose it is non vérifié.

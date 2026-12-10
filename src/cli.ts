@@ -78,7 +78,7 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
           out(path)
           out(`Client config dir is the folder that contains cli.json. Default: ${opencodeDirs(process.env)[0]} (override with an absolute XDG_CONFIG_HOME/opencode). This run used ${configDir}.`)
           out(`Add to ${join(configDir, "cli.json")}: ${line}`)
-          out("OpenBoard does not edit that file. After you add the line, start opencode. board_list answering means the client loaded the plugin.")
+          out("OpenBoard does not edit that file. After you add the line, start opencode. A view answer means the client loaded the plugin.")
           return 0
         }
         const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
