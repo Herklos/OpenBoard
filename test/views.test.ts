@@ -5,6 +5,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { approvedSpecAndTask, A, B, PASS, tmp, tmpBoard, tmpProject } from "./helpers.ts"
 import { BoardError, type BoardRecord } from "../src/store.ts"
+import { renderViews as sharedRender } from "../clients/shared/render.ts"
 import { BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard, viewsStatusFacts } from "../src/views.ts"
 import { statusData } from "../src/status.ts"
 import { BoardRpc } from "../src/rpc.ts"
@@ -1039,4 +1040,100 @@ test("renderViews replaces control characters and terminal escapes", () => {
     "  Failed",
     "    (none)",
   ].join("\n"))
+})
+
+test("shared render of the rich board fits 60, 80 and 120", () => {
+  const fx = rich()
+  const names = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record"] as const
+  for (const width of [60, 80, 120]) {
+    for (const view of names) {
+      const json = viewsFromBoard(fx.t.board, {
+        now: fx.viewedAt, models: fx.models, view, id: view === "record" ? fx.waiting.id : undefined,
+      })
+      const text = sharedRender(json, width)
+      assert.equal(text, renderViews(json, width))
+      for (const row of text.split("\n")) assert.ok([...row].length <= width, `${view} ${width} ${row}`)
+    }
+  }
+  const needs = sharedRender(viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "needs" }), 120)
+  assert.match(needs, new RegExp(`  ${fx.waiting.id}  task  \\d+s  Needs a person`))
+  assert.match(needs, new RegExp(`  ${fx.held.id}  task  \\d+s  Held work`))
+  const board = sharedRender(viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "board" }), 120)
+  assert.match(board, /Queued/)
+  assert.match(board, /Needs you/)
+  assert.match(board, new RegExp(fx.queued.id))
+  const failures = sharedRender(viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "failures" }), 120)
+  assert.match(failures, /provider said no/)
+  assert.match(failures, /sandbox unavailable/)
+  const road = sharedRender(viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "roadmap" }), 120)
+  assert.match(road, /Phase 1/)
+  assert.match(road, /Epic A/)
+  assert.match(road, /M1/)
+  const release = sharedRender(viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "release" }), 120)
+  assert.match(release, /vNext/)
+  assert.match(release, /blockers 1/)
+})
+
+test("shared render of an empty board is exact", () => {
+  const t = tmpBoard(() => NOW)
+  const empty = views({
+    records: [], history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "board" })
+  const text = sharedRender(empty, 80)
+  assert.equal(text, [
+    "board task",
+    "  Queued",
+    "    (none)",
+    "  In progress",
+    "    (none)",
+    "  In review",
+    "    (none)",
+    "  Needs you",
+    "    (none)",
+    "  Done",
+    "    (none)",
+    "  Held",
+    "    (none)",
+    "  Failed",
+    "    (none)",
+  ].join("\n"))
+  assert.equal(empty.truncated, undefined)
+})
+
+test("shared render neutralizes a hostile title and marks a cut", () => {
+  const t = tmpBoard(() => NOW)
+  const hostile = "\u001b[31m<script>alert(1)</script>\n\t" + "Y".repeat(300)
+  const json = views({
+    records: [fake("HX", { title: hostile, seq: 1 })],
+    history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "board" })
+  for (const width of [60, 80, 120]) {
+    const text = sharedRender(json, width)
+    assert.equal(text.includes("\u001b"), false)
+    assert.equal(text.includes("\n\t"), false)
+    assert.match(text, /<script>alert\(1\)<\/script>/)
+    assert.equal(text.split("\n").some((row) => row.endsWith("…") && [...row].length === width), true)
+    for (const row of text.split("\n")) assert.ok([...row].length <= width, row)
+  }
+  const cut = {
+    truncated: true,
+    board: {
+      kind: "task",
+      truncated: true,
+      columns: [{
+        id: "queued",
+        truncated: true,
+        cards: [{ id: "T-1", title: "Cut", step: "1/2", role: "builder", tags: [], blocked: null, lease: null }],
+      }],
+    },
+  }
+  const marked = sharedRender(cut, 80)
+  assert.equal(marked, [
+    "board task (truncated)",
+    "  Queued (truncated)",
+    "    T-1  1/2  builder  Cut",
+    "(truncated)",
+  ].join("\n"))
+  assert.equal(cut.truncated, true)
+  assert.equal(cut.board.truncated, true)
 })
