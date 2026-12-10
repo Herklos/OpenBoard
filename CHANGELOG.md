@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `openboard web` serves a read-only page of the OB13 views. It does not take the journal lock and it does not call the opencode server. A bearer token is printed once in the URL fragment. `GET /api/snapshot` then `GET /api/stream`. A browser and a phone were not opened (not verified).
 - A Needs you line in `BOARD.md` is one line of at most 240 characters, ending in `…` when cut; a long submitted summary never lands there. `openboard show` and the record file keep the full text.
 - `openboard board` prints the shared read-only views (needs, task columns, agents, and the other views). `views()` in `src/views.ts` is the only calculation. The `view` and `status` RPC methods return that JSON and do not write the journal. Names and bounds are in `docs/VIEWS_CONTRACT.md`. Web, TUI and GUI drawing of these views is not verified.
 - The installed builder refuses `opencode` in any shell command, including `opencode --version`. `openboard status` role lines for a suspension say the cause and the fix.
