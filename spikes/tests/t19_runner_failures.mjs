@@ -1,5 +1,5 @@
 // OB11: a scripted model returns 429, then 500, then does the work. The cause is on runner_stopped,
-// the gap grows, and the runner continues by itself. A separate board samples HTTP 402.
+// the gap grows, and the runner continues by itself. Triggers keep the planner split_tasks session (OB20) from taking the scripted errors. A separate board samples HTTP 402.
 import { REPO, runDirFor, startMock, freshProject, startHost, approvedTask, records, log, sleep, result } from "../lib/h.mjs"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
@@ -10,7 +10,7 @@ const mock = await startMock(runDir)
 const env = { OPENBOARD_SWEEP_MS: "1000" }
 const enable = (proj) => {
   const cfg = proj + "/.board/config.yaml"
-  fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace(/\nrunner:[\s\S]*?(?=\n\S|$)/, "") + "\nrunner:\n  enabled: true\n  max_concurrent: 1\n  max_per_role: 1\n  idle_stop_seconds: 90\n  max_sessions_per_day: 20\n")
+  fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace(/\nrunner:[\s\S]*?(?=\n\S|$)/, "") + "\nrunner:\n  enabled: true\n  max_concurrent: 1\n  max_per_role: 1\n  idle_stop_seconds: 90\n  max_sessions_per_day: 20\n  triggers:\n    - { kind: task, step: builder.implement }\n    - { kind: task, step: reviewer.verify }\n")
 }
 const fails = (proj) => log(proj).filter((e) => e.type === "runner_stopped" && e.data?.outcome === "failed")
 const waitFails = async (proj, n, ms) => {
