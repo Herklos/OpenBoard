@@ -256,3 +256,44 @@ test("a reader keeps its own session and does not retitle the writer's", async (
   assert.equal(sessions.filter((row) => row.title.startsWith("OpenBoard:") && !row.title.startsWith("OpenBoard (read-only):")).length, 1)
   assert.equal(sessions[0]!.title, writerTitle)
 })
+
+test("a restarted writer keeps its own session and leaves the reader session, in either list order", async () => {
+  const orders = [
+    [
+      { id: "reader", title: "OpenBoard (read-only): journal held by pid 9" },
+      { id: "writer", title: "OpenBoard: 1 records, 0 need you, runner on" },
+    ],
+    [
+      { id: "writer", title: "OpenBoard: 1 records, 0 need you, runner on" },
+      { id: "reader", title: "OpenBoard (read-only): journal held by pid 9" },
+    ],
+  ]
+  for (const seed of orders) {
+    const sessions = seed.map((row) => ({ ...row }))
+    const updated: string[] = []
+    let created = 0
+    const notice = createSessionNotice({
+      now: () => 0,
+      log: () => {},
+      status: () => base(),
+      counts: () => ({ records: 4, needsYou: 1 }),
+      list: async () => sessions.map((row) => ({ ...row })),
+      create: async (title) => {
+        created++
+        sessions.push({ id: "new", title })
+        return "new"
+      },
+      update: async (id, title) => {
+        updated.push(id)
+        const row = sessions.find((item) => item.id === id)
+        if (row) row.title = title
+      },
+    })
+    await notice.sync("start")
+    assert.equal(created, 0)
+    assert.deepEqual(updated, ["writer"])
+    assert.equal(sessions.filter((row) => row.title.startsWith("OpenBoard:") && !row.title.startsWith("OpenBoard (read-only):")).length, 1)
+    assert.equal(sessions.find((row) => row.id === "reader")!.title, "OpenBoard (read-only): journal held by pid 9")
+    assert.match(sessions.find((row) => row.id === "writer")!.title, /^OpenBoard: 4 records, 1 need you, runner on$/)
+  }
+})

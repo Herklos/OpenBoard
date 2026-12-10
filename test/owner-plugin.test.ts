@@ -56,7 +56,7 @@ test("/requeue through the owner agent sends a held record back; a builder is re
     tool: { transform: (f: Function) => f({ add: (def: any) => registered.set(def.name, def.execute) }), hook() {} },
     rpc: { register: async () => ({ events: { emit: async () => {} } }) }, shell: { hook() {} }, permission: { hook() {} },
     storage: { get: async () => undefined, set: async () => {} },
-    session: { create: async () => ({ id: "s-approvals" }), get: async () => ({}), context: async () => [], form: { create: async () => ({ id: "f1" }), cancel: async () => {} } },
+    session: { list: async () => [], update: async () => {}, create: async () => ({ id: "s-approvals" }), get: async () => ({}), context: async () => [], form: { create: async () => ({ id: "f1" }), cancel: async () => {} } },
     event: { subscribe: async function* () {} },
     agent: { get: async () => ({ data: {} }) },
   }

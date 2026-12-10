@@ -2,7 +2,8 @@
 import type { StatusData } from "./status.ts"
 
 const WINDOW_MS = 10 * 60 * 1000
-const PREFIX = /^OpenBoard(?::| \(read-only\):)/
+const WRITER = "OpenBoard:"
+const READER = "OpenBoard (read-only):"
 
 export function sessionTitle(data: StatusData, counts: { records: number; needsYou: number }): string {
   let text: string
@@ -60,13 +61,10 @@ export function createSessionNotice(opts: {
       const data = opts.status()
       const reader = data.server.mode === "reader"
       const title = sessionTitle(data, opts.counts())
-      const accept = (row: Row) => reader ? (row.title ?? "").startsWith("OpenBoard (read-only):") : PREFIX.test(row.title ?? "")
       const listed = rows(await opts.list())
-      if (id && !listed.some((row) => row.id === id && accept(row))) id = undefined
-      if (!id) {
-        const found = listed.find((row) => accept(row))
-        if (found) id = found.id
-      }
+      const own = listed.find((row) => (row.title ?? "").startsWith(reader ? READER : WRITER))
+      const found = own ?? (reader ? undefined : listed.find((row) => (row.title ?? "").startsWith(READER)))
+      id = found?.id
       if (title === last && id) return
       if (!id) id = await opts.create(title)
       else await opts.update(id, title)
