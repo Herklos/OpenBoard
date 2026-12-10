@@ -1,4 +1,4 @@
-import { ago, kindFromCode, renderApp, renderBanner, renderRecord, SCREENS } from "./render.ts"
+import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderRecord, SCREENS } from "./render.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -166,31 +166,46 @@ function latestAge(views: Record<string, unknown> | undefined): string {
   return ago((Date.now() - best) / 1000)
 }
 
-async function kindCounts(): Promise<Record<string, number>> {
+type BoardBody = { columns?: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }[]; truncated?: boolean }
+
+async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<string, number>; byKind: Record<string, BoardBody> }> {
   const keys = ["task", "spec_row", "epic", "milestone", "roadmap_phase", "release", "bug", "risk", "idea"]
-  const pairs = await Promise.all(keys.map(async (name) => {
+  const rows = await Promise.all(keys.map(async (name) => {
     const res = await api(`/api/view/board?kind=${encodeURIComponent(name)}`)
-    if (!res.ok) return [name, 0] as const
-    const body = await res.json() as { columns?: { cards?: unknown[] }[] }
+    if (res.status === 401) return { name, unauthorized: true, n: 0, body: null as BoardBody | null }
+    if (!res.ok) return { name, unauthorized: false, n: 0, body: null as BoardBody | null }
+    const body = await res.json() as BoardBody
     const n = (body.columns ?? []).reduce((sum, column) => sum + (column.cards?.length ?? 0), 0)
-    return [name, n] as const
+    return { name, unauthorized: false, n, body }
   }))
-  return Object.fromEntries(pairs)
+  const byKind: Record<string, BoardBody> = {}
+  for (const row of rows) if (row.body) byKind[row.name] = row.body
+  return {
+    unauthorized: rows.some((row) => row.unauthorized),
+    counts: Object.fromEntries(rows.map((row) => [row.name, row.n])),
+    byKind,
+  }
 }
 
 async function reload() {
-  const query = screen === "board" ? `?kind=${encodeURIComponent(kind)}` : ""
-  const res = await api(`/api/view/${screen}${query}`)
-  if (res.status === 401) { setStatus("token missing"); return }
-  const snap = await (await api("/api/snapshot")).json() as { seq: number; journal: string; views: Record<string, unknown> }
+  if (screen !== "board") {
+    const res = await api(`/api/view/${screen}`)
+    if (res.status === 401) { setStatus("token missing"); return }
+  }
+  const snapRes = await api("/api/snapshot")
+  if (snapRes.status === 401) { setStatus("token missing"); return }
+  const snap = await snapRes.json() as { seq: number; journal: string; views: Record<string, unknown> }
   seq = snap.seq
   stopped = snap.journal === "stopped"
   refreshedAt = Date.now()
   bannerWhen = stopped ? latestAge(snap.views) : ago(0)
   setStatus(stopped ? "journal stopped" : "live")
   if (screen === "board") {
-    const board = await res.json() as Record<string, unknown>
-    board.counts = await kindCounts()
+    const loaded = await kindBoards()
+    if (loaded.unauthorized) { setStatus("token missing"); return }
+    const present = Object.entries(loaded.byKind).filter(([name]) => (loaded.counts[name] ?? 0) > 0).map(([, body]) => body)
+    const source = kind === "all" ? mergeBoardColumns(present) : (loaded.byKind[kind] ?? { columns: [] })
+    const board = { ...source, counts: loaded.counts, kind }
     show(renderApp({ views: { board, needs: snap.views.needs }, journal: snap.journal }, screen, refreshedAt))
   } else show(renderApp(snap, screen, refreshedAt))
   if (window.matchMedia("(min-width: 721px)").matches) {
@@ -275,7 +290,7 @@ document.querySelector("#help button")?.addEventListener("click", () => helpEl?.
 
 if (!token) {
   setStatus("token missing")
-  if (appEl) appEl.textContent = "No token. Start openboard web and open the printed URL. The token is the fragment of that URL and is shown once."
+  if (appEl) appEl.textContent = "Pas de jeton. Ouvre l'URL imprimée par openboard web (le jeton est dans la partie après #, affichée une seule fois)."
   probe()
 } else {
   void loop()

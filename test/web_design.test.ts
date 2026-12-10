@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { doctorBuild, staleWarning, warnIfStale } from "../src/stamp.ts"
-import { STATE_TEXT, kindLabel, renderActivity, renderAgents, renderApp, renderBanner, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+import { STATE_TEXT, kindLabel, mergeBoardColumns, renderActivity, renderAgents, renderApp, renderBanner, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 
 const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
 const shell = readFileSync(new URL("../scripts/build.mjs", import.meta.url), "utf8")
@@ -38,9 +38,38 @@ test("filters use readable labels and counts", () => {
   assert.match(html, /Weird kind[\s\S]{0,40}2/)
   assert.equal(html.includes("spec_row"), false)
   assert.equal(html.includes(">task<"), false)
-  assert.equal(html.includes("Tous"), false)
+  assert.match(html, /Tous[\s\S]{0,40}9/)
   assert.equal(html.includes("Epics"), false)
   assert.match(html, /Tâches/)
+})
+
+test("Tous is the sum of kinds already loaded, concatenated per column", () => {
+  const task = { columns: [{ id: "queued", cards: [{ id: "T-1", title: "Task one" }] }, { id: "done", cards: [] }] }
+  const bug = { columns: [{ id: "queued", cards: [] }, { id: "done", cards: [] }] }
+  const spec = { columns: [{ id: "queued", cards: [{ id: "S-1", title: "Spec one" }], truncated: true }, { id: "done", cards: [{ id: "S-2", title: "Spec done" }] }] }
+  const merged = mergeBoardColumns([task, bug, spec])
+  assert.deepEqual(merged.columns.map((column) => column.id), ["queued", "done"])
+  assert.deepEqual(merged.columns[0]?.cards.map((card) => card.id), ["T-1", "S-1"])
+  assert.equal(merged.columns[0]?.truncated, true)
+  assert.deepEqual(mergeBoardColumns([task, bug, spec]), merged)
+  const html = renderBoard({ ...merged, kind: "all", counts: { task: 1, spec_row: 2, bug: 0 } })
+  assert.match(html, /Tous[\s\S]{0,40}3/)
+  assert.match(html, /data-kind="a"[^>]*aria-pressed="true"/)
+  const queued = html.slice(html.indexOf("is-queued"), html.indexOf("is-done"))
+  assert.match(queued, /T-1/)
+  assert.match(queued, /S-1/)
+  assert.match(queued, /truncated/)
+})
+
+test("renderBoard is pure across calls", () => {
+  const first = { kind: "task", counts: { task: 1, weird_kind: 2 }, columns: [{ id: "queued", cards: [{ id: "T-1", title: "A" }] }] }
+  const once = renderBoard(first)
+  assert.equal(renderBoard(first), once)
+  const other = renderBoard({ kind: "spec_row", counts: { spec_row: 1 }, columns: [{ id: "queued", cards: [{ id: "S-9", title: "B" }] }] })
+  assert.match(other, /Spec rows/)
+  assert.equal(renderBoard(first), once)
+  const source = readFileSync(new URL("../src/web/render.ts", import.meta.url), "utf8")
+  assert.equal(source.includes("extraKinds"), false)
 })
 
 test("empty states are sentences and empty columns stay compact", () => {
@@ -235,7 +264,8 @@ test("BUILD.json is written by the build and doctor reads it", () => {
   const run = spawnSync(process.execPath, ["scripts/build.mjs", out], { cwd: new URL("..", import.meta.url).pathname, encoding: "utf8" })
   assert.equal(run.status, 0, run.stderr)
   const stamp = JSON.parse(readFileSync(join(out, "BUILD.json"), "utf8")) as { built_at: string; git_head: string; git_dirty: boolean; node: string }
-  assert.match(stamp.built_at, /^\d{4}-\d{2}-\d{2}T/)
+  assert.match(stamp.built_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/)
+  assert.ok(Math.abs(Date.now() - Date.parse(stamp.built_at)) < 120_000)
   assert.equal(typeof stamp.git_head, "string")
   assert.equal(stamp.git_head.includes("/"), false)
   assert.equal(typeof stamp.git_dirty, "boolean")

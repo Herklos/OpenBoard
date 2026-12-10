@@ -70,7 +70,7 @@ const git = (args) => {
   return run.status === 0 ? run.stdout.trim().slice(0, 40) : ""
 }
 const head = git(["rev-parse", "--short=12", "HEAD"])
-const builtAt = git(["log", "-1", "--format=%cI"])
+const builtAt = new Date().toISOString()
 const dirtyRun = spawnSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" })
 const stamp = {
   built_at: builtAt,

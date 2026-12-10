@@ -103,7 +103,8 @@ h4 { font-size: var(--t16); }
 .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .meta, .idline { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; margin: var(--s2) 0 0; color: var(--muted-fg); }
 .n, time, .badge { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-.chip, code.cmd, .idline .chip { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: var(--t14); }
+.chip, code.cmd, .idline .id { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: var(--t14); }
+.idline .id { font-size: var(--t12); }
 nav { display: flex; flex-wrap: wrap; gap: var(--s1); }
 nav button, .chip, button, summary { min-height: 44px; min-width: 44px; }
 button, summary, .chip {
@@ -130,10 +131,11 @@ nav button[aria-current="page"], button[aria-pressed="true"] { background: var(-
 .col summary::-webkit-details-marker { display: none; }
 .col summary h2 { font-size: var(--t16); }
 .card { position: relative; display: block; width: 100%; min-width: 0; text-align: left; margin: var(--s2) 0; padding: var(--s3); border-radius: var(--r2); border: 1px solid var(--control-fg); border-left-width: 4px; background: var(--text-bg); color: var(--text-fg); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+.card[data-id] { cursor: pointer; min-height: 44px; }
 .card.is-queued { border-left-color: var(--queued-fg); }
 .card.is-in_progress { border-left-color: var(--progress-fg); }
 .card.is-in_review { border-left-color: var(--review-fg); }
-.card.is-needs_you { background: var(--needs-bg); color: var(--needs-fg); border-left-color: var(--needs-fg); }
+.card.is-needs_you { background: #fffbeb; color: var(--needs-fg); border-left-color: var(--needs-fg); }
 .card.is-done { border-left-color: var(--done-fg); }
 .card.is-held { border-left-color: var(--held-fg); }
 .card.is-failed { border-left-color: var(--failed-fg); }
@@ -162,6 +164,7 @@ nav button[aria-current="page"], button[aria-pressed="true"] { background: var(-
 .k { color: var(--muted-fg); }
 .copy { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .copy code { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.checks { list-style: none; margin: var(--s2) 0; padding: 0; }
 .cut { font-style: italic; }
 #detail:not([hidden]) { position: fixed; z-index: 3; top: 0; right: 0; bottom: 0; width: min(420px, 100%); overflow: auto; background: var(--text-bg); color: var(--text-fg); box-shadow: var(--shadow); padding: var(--s4); }
 #help:not([hidden]) { position: fixed; z-index: 4; left: var(--s4); right: var(--s4); bottom: 72px; background: var(--text-bg); color: var(--text-fg); border: 1px solid var(--control-fg); border-radius: var(--r2); padding: var(--s4); box-shadow: var(--shadow); }
@@ -186,6 +189,6 @@ nav button[aria-current="page"], button[aria-pressed="true"] { background: var(-
   #detail:not([hidden]) { left: 0; width: auto; }
   .cols { grid-template-columns: 1fr; }
 }
-@media (max-width: 700px) {
-  .cols { grid-template-columns: 1fr; }
+@media (prefers-color-scheme: dark) {
+  .card.is-needs_you { background: #3a2a16; }
 }
