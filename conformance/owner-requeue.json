@@ -1,0 +1,119 @@
+{
+  "name": "owner requeues a held record",
+  "description": "A held record goes back to the same step. The next builder claim reads the owner note. A work role and a done record are refused.",
+  "tags": ["human_gate", "owner_only"],
+  "steps": [
+    {
+      "as": { "agent": "builder", "session": "s-builder", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_requeue",
+      "input": { "id": "T-1", "note": "try again" },
+      "expect": { "error": "owner_only" }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-plan", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_file",
+      "input": { "kind": "spec_row", "title": "Retries are bounded" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-plan", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-plan", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_submit",
+      "input": { "id": "S-1", "summary": "draft" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "reviewer", "session": "s-crit", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "reviewer", "session": "s-crit", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_verify",
+      "input": { "id": "S-1", "verdict": "accept" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_requeue",
+      "input": { "id": "S-1", "note": "not a gate" },
+      "expect": { "error": "not_requeueable" }
+    },
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_decide",
+      "input": { "id": "S-1", "decision": "approve" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "builder", "session": "s-builder", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_file",
+      "input": { "kind": "task", "title": "Bound retries", "cites": ["S-1"] },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "builder", "session": "s-builder", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true, "result": { "id": "T-1" } }
+    },
+    {
+      "as": { "agent": "builder", "session": "s-builder", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_request_approval",
+      "input": { "id": "T-1", "summary": "the check is not green" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_decide",
+      "input": { "id": "T-1", "decision": "reject", "note": "not yet" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_requeue",
+      "input": { "id": "T-1", "note": "try the other index" },
+      "expect": { "ok": true, "result": { "id": "T-1", "phase": "queued" } }
+    },
+    {
+      "as": { "agent": "builder", "session": "s-next", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": {
+        "ok": true,
+        "result": { "id": "T-1", "phase": "leased", "resumed_from": { "summary": "the owner sent this back: try the other index" } }
+      }
+    },
+    {
+      "as": { "agent": "builder", "session": "s-next", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_submit",
+      "input": { "id": "T-1", "evidence": { "check": "npm test", "exit_code": 0 } },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "reviewer", "session": "s-rev", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true, "result": { "id": "T-1" } }
+    },
+    {
+      "as": { "agent": "reviewer", "session": "s-rev", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_verify",
+      "input": { "id": "T-1", "verdict": "accept" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_requeue",
+      "input": { "id": "T-1" },
+      "expect": { "error": "not_requeueable" }
+    }
+  ],
+  "final": { "records": { "T-1": { "phase": "done" } } }
+}

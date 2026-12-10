@@ -14,6 +14,7 @@ import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./ins
 import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
+import { parkLine } from "./status.ts"
 import { Board, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
@@ -162,6 +163,10 @@ Next:
             for (const r of board.list({ needsYou: flag("--needs-you"), status })) {
               const step = r.run.phase === "done" ? "done" : (stepLabel(r.flow[r.run.pos]) ?? "")
               out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r).padEnd(18)} ${step.padEnd(22)} ${r.title}`)
+              if (flag("--needs-you")) {
+                const parked = parkLine(board, r)
+                if (parked) out(parked)
+              }
             }
             if (flag("--needs-you")) for (const { role, failures, ts } of board.suspendedRoles())
               out(`runner:${role}  suspended after ${failures} failures (${ts}) — resume with board_runner_resume`)
@@ -249,6 +254,7 @@ Next:
 }
 
 function historyText(e: HistoryEntry): string {
+  if (e.event === "requeued") return `${e.ts} requeued by owner${e.reason ? ` ${e.reason}` : ""}`
   const name = e.event === "filed" ? "filed" : e.event === "claimed" ? "claim" : e.event === "submitted" ? "submit" : e.event === "accepted" || e.event === "rejected" ? "verify" : e.event === "approved" ? "decision" : e.event
   return `${e.ts} ${name}${e.by?.role ? ` ${e.by.role}` : ""}${e.reason ? ` ${e.reason}` : ""}`
 }

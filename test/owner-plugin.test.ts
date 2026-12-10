@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { tmpProject, A, PASS, readyTask } from "./helpers.ts"
+import { tmpProject, A, PASS, readyTask, approvedSpecAndTask } from "./helpers.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { sandboxUsable } from "../src/sandbox.ts"
@@ -31,6 +31,41 @@ test("/file through the owner agent files a spec row", async () => {
     const filed = JSON.parse((await registered.get("board_file")!({ kind: "spec_row", title: "Retry bound" }, { sessionID: "owner-session", agent: "owner" })).content)
     assert.equal(filed.id, "S-1")
     assert.equal(filed.step, "planner.draft_spec")
+  } finally {
+    close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
+test("/requeue through the owner agent sends a held record back; a builder is refused", async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  const { task } = approvedSpecAndTask({ dir: p.dir, logPath: p.log, board, reopen: () => board })
+  board.claim("builder", A)
+  board.requestApproval(A.session, task.id, "the check is not green")
+  board.decide(task.id, "reject", "not yet")
+  board.close()
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1" }
+  const registered = new Map<string, (input: unknown, ctx: unknown) => Promise<{ content: string }>>()
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform: (f: Function) => f({ add: (def: any) => registered.set(def.name, def.execute) }), hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) }, shell: { hook() {} }, permission: { hook() {} },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: { create: async () => ({ id: "s-approvals" }), get: async () => ({}), context: async () => [], form: { create: async () => ({ id: "f1" }), cancel: async () => {} } },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: {} }) },
+  }
+  let close: (() => void) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    const sent = JSON.parse((await registered.get("board_requeue")!({ id: task.id, note: "try the other index" }, { sessionID: "owner-session", agent: "owner" })).content)
+    assert.equal(sent.phase, "queued")
+    await assert.rejects(registered.get("board_requeue")!({ id: task.id }, { sessionID: "b", agent: "builder" }), /owner_only/)
   } finally {
     close?.()
     process.env = original
