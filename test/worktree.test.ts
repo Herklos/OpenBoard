@@ -1,11 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { boardRoot, gitEnv } from "../src/root.ts"
-import { publishWriter, writerFor, forgetWriter } from "../src/process-board.ts"
+import { publishWriter, writerFor, forgetWriter, worktreeWriteBlock } from "../src/process-board.ts"
 import { CLASS_LIMITS, loadConfig, type RunnerConfig } from "../src/config.ts"
 import { Runner } from "../src/runner.ts"
 import { Board, snapshotSum } from "../src/store.ts"
@@ -13,7 +13,7 @@ import { canonical } from "../src/events.ts"
 import { sandboxUsable, worktreeSandboxEnv } from "../src/sandbox.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
 import { projectionFiles } from "../src/projections.ts"
-import { branchName, cardSlug, ensureWorktree, gitWriteRoots, worktreesDir } from "../src/worktree.ts"
+import { branchName, branchView, cardSlug, ensureWorktree, gitWriteRoots, worktreesDir } from "../src/worktree.ts"
 import { readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { run } from "../src/cli.ts"
 import { init } from "../src/install.ts"
@@ -62,8 +62,12 @@ test("one process reuses the writer board; a process without one does not", () =
   const t = tmpBoard()
   publishWriter(t.dir, t.board)
   assert.equal(writerFor(t.dir)?.board, t.board)
+  assert.equal(worktreeWriteBlock(t.dir), undefined)
   forgetWriter(t.dir, t.board)
   assert.equal(writerFor(t.dir), undefined)
+  const blocked = worktreeWriteBlock(t.dir)
+  assert.equal(blocked?.message, `the board lives in ${t.dir}`)
+  assert.match(blocked?.remedy ?? "", /main checkout/)
 })
 
 test("an executor with isolation worktree creates, reuses, and does not loop on git failure", async () => {
@@ -148,6 +152,7 @@ if [ "$1" = merge-base ]; then exit 1; fi
 if [ "$1" = rev-parse ]; then echo abcdef1234567890abcdef; exit 0; fi
 if [ "$1" = diff ]; then
   case "$*" in
+    *name-only*.opencode*) echo .opencode/plugins/board.ts; exit 0;;
     *name-only*) echo .board/log/events.ndjson; exit 0;;
   esac
   echo " note.txt | 1 +"; exit 0
@@ -177,6 +182,7 @@ exit 0
   assert.match(text, /board\/T-1-card/)
   assert.match(text, /git merge --no-ff board\/T-1-card/)
   assert.match(text, /branch modifies \.board\//)
+  assert.match(text, /branch modifies \.opencode\/: \.opencode\/plugins\/board\.ts/)
   assert.match(listed.join("\n"), /board\/T-1-card/)
   const spyLog = readFileSync(log, "utf8")
   for (const line of spyLog.split("\n").filter(Boolean)) {
@@ -465,8 +471,8 @@ test("doctor warns about a worktree .opencode and an empty .board without a stra
   const stray = join(tmpdir(), `ob19-doc-stray-${Date.now()}`)
   spawnSync("git", ["worktree", "add", "-b", "board/T-9-card", wt, "HEAD"], { cwd: project, env: gitEnv() })
   spawnSync("git", ["worktree", "add", "-b", "board/other", stray, "HEAD"], { cwd: project, env: gitEnv() })
-  mkdirSync(join(wt, ".opencode"))
-  writeFileSync(join(wt, ".opencode", "plugin.js"), "export {}\n")
+  rmSync(join(wt, ".opencode"), { recursive: true, force: true })
+  symlinkSync(plugin, join(wt, ".opencode"))
   mkdirSync(join(wt, ".board"))
   mkdirSync(join(stray, ".board"))
   const board = Board.open(join(project, ".board/log/events.ndjson"), loadConfig(join(project, ".board")))
@@ -480,5 +486,100 @@ test("doctor warns about a worktree .opencode and an empty .board without a stra
   assert.match(text, /board\/other has a \.board that is not the main journal/)
   spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: project, env: gitEnv() })
   spawnSync("git", ["worktree", "remove", "--force", stray], { cwd: project, env: gitEnv() })
+  rmSync(project, { recursive: true, force: true })
+})
+
+test("doctor says whether the journal is tracked", async () => {
+  const project = mkdtempSync(join(tmpdir(), "ob19-track-"))
+  gitInit(project)
+  mkdirSync(join(project, ".board", "log"), { recursive: true })
+  writeFileSync(join(project, ".board", "config.yaml"), "{}\n")
+  writeFileSync(join(project, ".board", "log", "events.ndjson"), "")
+  const untracked: string[] = []
+  await run(["doctor"], project, (s) => untracked.push(s))
+  assert.match(untracked.join("\n"), /warn\s+journal tracked by git: events\.ndjson is not tracked/)
+  spawnSync("git", ["add", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
+  const tracked: string[] = []
+  await run(["doctor"], project, (s) => tracked.push(s))
+  assert.match(tracked.join("\n"), /ok\s+journal tracked by git: events\.ndjson is tracked/)
+  rmSync(project, { recursive: true, force: true })
+})
+
+test("a card branch commit does not record .opencode, and show names a real .opencode change", () => {
+  const project = mkdtempSync(join(tmpdir(), "ob19-oc-"))
+  gitInit(project)
+  mkdirSync(join(project, ".opencode", "plugins"), { recursive: true })
+  writeFileSync(join(project, ".opencode", "plugins", "board.ts"), "export {}\n")
+  spawnSync("git", ["add", "-A"], { cwd: project, env: gitEnv() })
+  spawnSync("git", ["commit", "-qm", "oc"], { cwd: project, env: gitEnv() })
+  const made = ensureWorktree({ id: "T-3", title: "Keep opencode", project })
+  assert.equal(made.ok, true)
+  if (!made.ok) return
+  assert.equal(lstatSync(join(made.tree.path, ".opencode")).isDirectory(), true)
+  writeFileSync(join(made.tree.path, "note.txt"), "n\n")
+  spawnSync("git", ["add", "-A"], { cwd: made.tree.path, env: gitEnv() })
+  const commit = spawnSync("git", ["commit", "-qm", "agent"], { cwd: made.tree.path, env: gitEnv() })
+  assert.equal(commit.status, 0, commit.stderr)
+  const names = spawnSync("git", ["show", "--name-only", "--format=", "HEAD"], { cwd: made.tree.path, env: gitEnv(), encoding: "utf8" })
+  assert.equal(names.stdout.includes(".opencode"), false)
+  assert.equal(lstatSync(join(project, ".opencode")).isSymbolicLink(), false)
+
+  const bare = mkdtempSync(join(tmpdir(), "ob19-ocb-"))
+  gitInit(bare)
+  mkdirSync(join(bare, ".opencode"))
+  writeFileSync(join(bare, ".opencode", "plugin.js"), "export {}\n")
+  const linked = ensureWorktree({ id: "T-4", title: "Link opencode", project: bare })
+  assert.equal(linked.ok, true)
+  if (!linked.ok) return
+  assert.equal(lstatSync(join(linked.tree.path, ".opencode")).isSymbolicLink(), true)
+  assert.equal(lstatSync(join(bare, ".opencode")).isDirectory(), true)
+  writeFileSync(join(linked.tree.path, "note.txt"), "n\n")
+  spawnSync("git", ["add", "-A"], { cwd: linked.tree.path, env: gitEnv() })
+  const commit2 = spawnSync("git", ["commit", "-qm", "agent"], { cwd: linked.tree.path, env: gitEnv() })
+  assert.equal(commit2.status, 0, commit2.stderr)
+  const names2 = spawnSync("git", ["show", "--name-only", "--format=", "HEAD"], { cwd: linked.tree.path, env: gitEnv(), encoding: "utf8" })
+  assert.equal(names2.stdout.includes(".opencode"), false)
+  rmSync(join(linked.tree.path, ".opencode"))
+  const again = ensureWorktree({ id: "T-4", title: "Link opencode", project: bare, existing: linked.tree })
+  assert.equal(again.ok, true)
+  assert.equal(realpathSync(join(linked.tree.path, ".opencode")), realpathSync(join(bare, ".opencode")))
+
+  writeFileSync(join(made.tree.path, ".opencode", "plugins", "board.ts"), "export const x = 1\n")
+  spawnSync("git", ["add", ".opencode/plugins/board.ts"], { cwd: made.tree.path, env: gitEnv() })
+  spawnSync("git", ["commit", "-qm", "edit oc"], { cwd: made.tree.path, env: gitEnv() })
+  const view = branchView(project, { ...made.tree, head: "HEAD" })
+  assert.ok(view.dirtyOpencode.some((path) => path.startsWith(".opencode")))
+
+  spawnSync("git", ["worktree", "remove", "--force", made.tree.path], { cwd: project, env: gitEnv() })
+  spawnSync("git", ["worktree", "remove", "--force", linked.tree.path], { cwd: bare, env: gitEnv() })
+  rmSync(project, { recursive: true, force: true })
+  rmSync(bare, { recursive: true, force: true })
+})
+
+test("ensureWorktree passes a hostile title and id as one git argument", () => {
+  const project = mkdtempSync(join(tmpdir(), "ob19-argv-"))
+  gitInit(project)
+  const log = join(project, "argv.log")
+  const marker = join(project, "pwned")
+  const outside = join(tmpdir(), `ob19-argv-wt-${Date.now()}`)
+  const bin = join(project, "git-spy")
+  writeFileSync(bin, `#!/bin/sh\nprintf '%s\\0' "$@" >> ${JSON.stringify(log)}\nprintf '\\n' >> ${JSON.stringify(log)}\nexec git "$@"\n`)
+  chmodSync(bin, 0o755)
+  const id = "T-1;touch " + marker
+  const title = "$(touch " + marker + ")"
+  const prev = process.env.OPENBOARD_GIT
+  process.env.OPENBOARD_GIT = bin
+  try {
+    ensureWorktree({ id, title, project, configuredDir: outside })
+  } finally {
+    if (prev === undefined) delete process.env.OPENBOARD_GIT
+    else process.env.OPENBOARD_GIT = prev
+  }
+  assert.equal(existsSync(marker), false)
+  const fields = readFileSync(log, "utf8").split("\0")
+  assert.ok(fields.some((field) => field.includes(id)))
+  assert.equal(fields.includes(title), false)
+  assert.ok(fields.some((field) => field.includes(cardSlug(title))))
+  rmSync(outside, { recursive: true, force: true })
   rmSync(project, { recursive: true, force: true })
 })

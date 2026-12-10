@@ -39,6 +39,15 @@ export function writerFor(principal: string): ProcessBoard | undefined {
   if (slot?.claim) return slot
 }
 
+/** A worktree plugin with no writer in this process must not start a second journal. */
+export function worktreeWriteBlock(principal: string): { message: string; remedy: string } | undefined {
+  if (writerFor(principal)) return
+  return {
+    message: `the board lives in ${principal}`,
+    remedy: "Start opencode in the main checkout. This worktree only reads that journal.",
+  }
+}
+
 export function forgetWriter(principal: string, board: Board): void {
   const slot = processBoards().get(principal)
   if (slot?.board === board) slot.board = undefined

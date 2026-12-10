@@ -436,6 +436,7 @@ function worktreeCommand(root: string, rest: string[], out: (s: string) => void,
       out(`command: ${view.command}`)
       if (view.diffstat) out(view.diffstat)
       if (view.dirtyBoard.length) out(`branch modifies .board/: ${view.dirtyBoard.join(", ")}`)
+      if (view.dirtyOpencode.length) out(`branch modifies .opencode/: ${view.dirtyOpencode.join(", ")}`)
       return 0
     }
     const record = board.list().find((item) => item.id === id)
@@ -762,7 +763,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   } catch { line("ok", "worktrees", "none") }
   try {
     const tracked = gitRead(root, ["ls-files", "--", ".board/log/events.ndjson"]).stdout.trim()
-    line(tracked ? "ok" : "ok", "journal tracked by git", tracked ? "events.ndjson is tracked" : "events.ndjson is not tracked")
+    line(tracked ? "ok" : "warn", "journal tracked by git", tracked ? "events.ndjson is tracked" : "events.ndjson is not tracked")
   } catch { line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson") }
 
   try {

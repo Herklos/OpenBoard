@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, symlinkSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, resolve, sep } from "node:path"
 import { gitBin, gitCommonDir, gitEnv } from "./root.ts"
 
@@ -74,8 +74,10 @@ export function ensureWorktree(opts: {
   if (present) {
     const held = pathHeld(project, dir, opts.id, path)
     if (held) return held
-    if (opts.existing)
+    if (opts.existing) {
+      linkOpencode(project, path)
       return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
+    }
     return { ok: false, message: `path ${path} already exists`, remedy: "Remove that directory, or set runner.worktrees_dir to a free location." }
   }
   if (opts.existing) {
@@ -128,28 +130,52 @@ function pathHeld(project: string, dir: string, id: string, path: string): Ensur
     return { ok: false, message: "worktree path resolves inside the main checkout", remedy }
 }
 
-/** The worktree reads agents and the plugin from the main checkout. */
+/**
+ * A tracked `.opencode` directory stays. Replacing it with a symlink is a deletion git add records.
+ * The plugin in that copy still shares this process's Board. A missing tree gets a symlink, hidden
+ * from this worktree only (`core.excludesFile`). `info/exclude` in the worktree git dir is not read.
+ */
 export function linkOpencode(project: string, worktree: string): void {
   const target = join(project, ".opencode")
   const link = join(worktree, ".opencode")
   if (!existsSync(target)) return
   const realTarget = realpathSync(target)
   try {
-    if (lstatSync(link).isSymbolicLink() && realpathSync(link) === realTarget) return
+    const st = lstatSync(link)
+    if (st.isDirectory()) return
+    if (st.isSymbolicLink() && realpathSync(link) === realTarget) {
+      excludeOpencode(worktree)
+      return
+    }
   } catch { /* missing */ }
-  rmSync(link, { recursive: true, force: true })
+  rmSync(link, { force: true })
   symlinkSync(target, link)
+  excludeOpencode(worktree)
+}
+
+function excludeOpencode(worktree: string): void {
+  const dir = git(worktree, ["rev-parse", "--absolute-git-dir"])
+  if (dir.status !== 0) return
+  const gitDir = dir.stdout.trim()
+  const file = join(gitDir, "exclude-opencode")
+  writeFileSync(file, ".opencode\n")
+  git(worktree, ["config", "extensions.worktreeConfig", "true"])
+  git(worktree, ["config", "--worktree", "core.excludesFile", file])
 }
 
 export function opencodeLinkOk(project: string, worktree: string): boolean {
   const link = join(worktree, ".opencode")
+  const target = join(project, ".opencode")
+  if (!existsSync(target)) return true
   try {
-    if (!lstatSync(link).isSymbolicLink()) return false
-    return realpathSync(link) === realpathSync(join(project, ".opencode"))
+    const st = lstatSync(link)
+    if (st.isDirectory()) return true
+    if (!st.isSymbolicLink()) return false
+    return realpathSync(link) === realpathSync(target)
   } catch { return false }
 }
 
-export type BranchView = { name: string; head: string; ahead: number; merged: boolean; diffstat: string; command: string; dirtyBoard: string[] }
+export type BranchView = { name: string; head: string; ahead: number; merged: boolean; diffstat: string; command: string; dirtyBoard: string[]; dirtyOpencode: string[] }
 
 export function branchView(project: string, tree: TreeRecord): BranchView {
   const aheadRun = git(tree.path, ["rev-list", "--count", `${tree.base}..HEAD`])
@@ -157,8 +183,8 @@ export function branchView(project: string, tree: TreeRecord): BranchView {
   const merged = git(project, ["merge-base", "--is-ancestor", tree.branch, tree.base]).status === 0
   const head = headOf(tree.path) ?? tree.head
   const stat = git(tree.path, ["diff", "--stat", `${tree.base}...HEAD`])
-  const dirty = git(tree.path, ["diff", "--name-only", `${tree.base}...HEAD`, "--", ".board"])
-  const names = dirty.status === 0 ? dirty.stdout.split("\n").map((l) => l.trim()).filter((l) => l.startsWith(".board/")) : []
+  const names = changedUnder(tree, ".board/")
+  const opencode = changedUnder(tree, ".opencode")
   return {
     name: tree.branch,
     head,
@@ -167,7 +193,14 @@ export function branchView(project: string, tree: TreeRecord): BranchView {
     diffstat: stat.status === 0 ? stat.stdout.trim() : "",
     command: `git merge --no-ff ${tree.branch}`,
     dirtyBoard: names,
+    dirtyOpencode: opencode,
   }
+}
+
+function changedUnder(tree: TreeRecord, prefix: string): string[] {
+  const dirty = git(tree.path, ["diff", "--name-only", `${tree.base}...HEAD`, "--", prefix.replace(/\/$/, "")])
+  if (dirty.status !== 0) return []
+  return dirty.stdout.split("\n").map((l) => l.trim()).filter((l) => l === prefix.replace(/\/$/, "") || l.startsWith(prefix.endsWith("/") ? prefix : prefix + "/"))
 }
 
 export function cardIdFromBranch(dir: string): string | undefined {

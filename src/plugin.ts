@@ -16,7 +16,7 @@ import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
 import { outsideProject, readDenies, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { boardRoot } from "./root.ts"
-import { forgetWriter, publishPrincipal, publishWriter, writerFor } from "./process-board.ts"
+import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
 import { gitWriteRoots } from "./worktree.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
 import { reconcileForms } from "./forms.ts"
@@ -341,9 +341,8 @@ export default {
             let claimed: Board | undefined
             if (!READ_TOOLS.has(def.name)) {
               if (!isPrincipal) {
-                if (!shared?.claim && !shared?.board?.writable) {
-                  throw refusal("board_locked", `the board lives in ${principal}`, "Start opencode in the main checkout. This worktree only reads that journal.")
-                }
+                const blocked = worktreeWriteBlock(principal)
+                if (blocked) throw refusal("board_locked", blocked.message, blocked.remedy)
                 try { claimed = shared?.claim ? await shared.claim() : shared?.board }
                 catch (e) {
                   if (!(e instanceof BoardError) || e.code !== "board_locked") throw e

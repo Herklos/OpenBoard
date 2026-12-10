@@ -13,6 +13,7 @@
         }
       ],
       "globalShared": false,
+      "globalThisConclusion": "shared. marksB is pid 22922 twice, n 1 on the main checkout then n 2 after the worktree plugin loaded. globalShared false is only the first host, which stopped after one mark. pluginsB lists the worktree path and the main path in that same process.",
       "pids": [
         20686
       ],
