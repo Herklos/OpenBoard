@@ -246,7 +246,7 @@ test("server_started records allow_read removals", { skip: !sandboxUsable() && "
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const cfgPath = join(p.dir, ".board/config.yaml")
-  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8") + `sandbox:\n  allow_read:\n    - ${join(p.dir, ".ssh/id_ed25519")}\n`)
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8") + `runner:\n  enabled: true\nsandbox:\n  allow_read:\n    - ${join(p.dir, ".ssh/id_ed25519")}\n`)
   const original = process.env
   process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state") }
   delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
