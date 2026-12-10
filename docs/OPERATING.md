@@ -32,6 +32,8 @@ Then, if `planner.writes` in `.board/config.yaml` does not already include `task
 warn  workflow: workflow spec-change older than the template. Run `openboard domain install code --force`
 ```
 
+It also warns, without failing, when the planner role in `.board/config.yaml` has no `task` in its writes (`warn  roles: planner cannot write task records, so planner.split_tasks cannot file tasks. Add `task` to roles.planner.writes in .board/config.yaml`).
+
 An approved spec that no task cites is a line under `Needs attention` in `openboard status` and in `BOARD.md` (`S-1 approved, no task cites it`). `openboard list --needs-you` does not list it. There is no decision to take. After the workflow is installed, the planner claims `split_tasks` on a newly approved spec. A spec already approved on the old flow stays finished. File its tasks, or file a new spec.
 
 ## Follow the board
