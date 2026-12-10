@@ -35,6 +35,7 @@ export type StatusData = {
   attention: string[]
   parked?: string[]
   behind?: string[]
+  merge?: string[]
   inbox?: StatusFacts["inbox"]
   requireConfiguredModel?: boolean
   /** Eligible records the runner will not start. */
@@ -215,6 +216,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     return line ? [line] : []
   })
   const behind = waitingBehind(board)
+  const merge = mergeLines(board)
   const leases = board.records().filter((record) => record.run.leaseExpired).map((record) => `${record.id} lease expired (not yet recorded)`)
   const rejected = (facts.inbox?.rejected ?? []).map((item) => `rejected inbox ${item.name}: ${item.message}`)
   return {
@@ -224,6 +226,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     ...(readyNotTriggered(board, undefined, facts.readonly).length ? { ready: readyNotTriggered(board, undefined, facts.readonly) } : {}),
     ...(parked.length ? { parked } : {}),
     ...(behind.length ? { behind } : {}),
+    ...(merge.length ? { merge } : {}),
     ...(facts.inbox && (facts.inbox.waiting > 0 || facts.inbox.rejected.length > 0) ? { inbox: facts.inbox } : {}),
   }
 }
@@ -233,6 +236,44 @@ function capNote(spec: { class: string; isolation?: string } | undefined, max: n
   if (spec.isolation === "worktree") return `; isolation worktree, cap ${max}`
   if (max > 1) return "; limited to 1 session (it edits the working tree)"
   return ""
+}
+
+export type MergeWait = { target: string; branch: string; base: string }
+
+function boundNote(value: unknown): string | undefined {
+  if (typeof value !== "string") return
+  const text = value.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, 200)
+  return text || undefined
+}
+
+/** Last wait for each card. A later unblock, create, reuse or remove clears it. */
+export function mergeWaits(board: Board): Map<string, MergeWait> {
+  const waits = new Map<string, MergeWait>()
+  for (const event of board.events) {
+    const id = typeof event.data.id === "string" ? event.data.id : ""
+    if (!id) continue
+    if (event.type === "worktree_unblocked" || event.type === "worktree_created" || event.type === "worktree_reused" || event.type === "worktree_removed") {
+      waits.delete(id)
+      continue
+    }
+    if (event.type !== "worktree_waiting") continue
+    const target = boundNote(event.data.target)
+    const branch = boundNote(event.data.branch)
+    const base = boundNote(event.data.base)
+    if (target && branch && base) waits.set(id, { target, branch, base })
+  }
+  return waits
+}
+
+function mergeLines(board: Board): string[] {
+  const waits = mergeWaits(board)
+  const lines: string[] = []
+  for (const record of board.records()) {
+    if (record.run.phase !== "queued") continue
+    const wait = waits.get(record.id)
+    if (wait) lines.push(`${record.id} waiting: merge ${wait.branch} into ${wait.base} first`)
+  }
+  return lines
 }
 
 function waitingBehind(board: Board): string[] {
@@ -302,6 +343,7 @@ export function statusText(data: StatusData): string {
     ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),
     ...(data.inbox ? [`Inbox: ${data.inbox.waiting} waiting, last applied ${data.inbox.lastApplied ?? "none"}`] : []),
     ...(data.behind ?? []),
+    ...(data.merge ?? []),
   ]
   if (data.parked?.length) {
     lines.push("Parked:")
