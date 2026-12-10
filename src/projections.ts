@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { dirname, join } from "node:path"
 import { canonical } from "./events.ts"
 import { writeAtomic, type Write } from "./install.ts"
+import { suspensionLine } from "./cause.ts"
 import { parkLine, projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
 
@@ -50,8 +51,8 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
     const detail = parkLine(board, record) ?? run.pending?.summary ?? run.reason
     lines.push(`- ${recordLink(id)} ${run.phase}: ${markdown(title)}${detail ? ` — ${markdown(detail)}` : ""}`)
   }
-  for (const { role, failures, ts } of suspended)
-    lines.push(`- runner suspended: role ${markdown(role)} after ${failures} failures (${ts}) — resume with board_runner_resume`)
+  for (const { role, failures, until, cause } of suspended)
+    lines.push(`- ${suspensionLine(markdown(role), failures, until, cause)}`)
   if (attention.length) {
     lines.push("", "## Needs attention", "")
     for (const line of attention) lines.push(`- ${line}`)

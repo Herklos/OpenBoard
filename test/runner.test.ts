@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, B, PASS, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
-import { extractCause, sanitizeProviderText } from "../src/cause.ts"
+import { extractCause, sanitizeProviderText, suspensionLine } from "../src/cause.ts"
 import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, snapshotSum } from "../src/store.ts"
 import { CLASS_LIMITS, limitsFor, loadConfig, parseRunner, type RunnerConfig } from "../src/config.ts"
@@ -398,7 +398,7 @@ test("verify stays at zero differences after runner events, and doctor reports t
   assert.match(v.out, /projections ok/)
   assert.match(readFileSync(join(p.dir, ".board/BOARD.md"), "utf8"), /runner suspended/)
   assert.match(p.cli(["doctor"]).out, /runner: .*disabled/)
-  assert.match(p.cli(["list", "--needs-you"]).out, /runner:builder/)
+  assert.match(p.cli(["list", "--needs-you"]).out, /runner suspended: role builder/)
 })
 
 test("a start that throws (create or prompt) is a failed stop, and runner_started precedes the prompt", async () => {
@@ -975,6 +975,66 @@ test("a permission waiting in a runner session stops it; an interactive session 
   assert.equal(r.t.board.get(id).run.phase, "queued")
   assert.equal(r.t.board.runner.failures.builder, 1)
   assert.deepEqual(r.interrupted, ["ses-1"])
+})
+
+test("a runner denial is permission_denied, never unknown or no_progress, and three of the same stop at once", async () => {
+  const paths = [
+    ["shell", "git push origin main", "plugin"],
+    ["webfetch", "https://example.test", "plugin"],
+    ["edit", "/tmp/outside", "plugin"],
+    ["shell", "git push origin main", "client"],
+  ] as const
+  for (const [action, resource, via] of paths) {
+    const r = rig()
+    readyTask(r.t)
+    await r.runner.trigger()
+    r.runner.noteDenial("ses-1", { action, resource }, via)
+    r.end("ses-1")
+    await settle()
+    const stopped = events(r.t.board, "runner_stopped")[0]
+    assert.equal(stopped.cause.kind, "permission_denied", action)
+    assert.equal(stopped.outcome, "failed")
+    assert.notEqual(stopped.cause.kind, "unknown")
+    assert.notEqual(stopped.cause.kind, "no_progress")
+    assert.equal(stopped.cause.action, action)
+  }
+  const r = rig()
+  readyTask(r.t)
+  await r.runner.trigger()
+  const resource = "git push origin main"
+  r.runner.noteDenial("ses-1", { action: "shell", resource })
+  r.runner.noteDenial("ses-1", { action: "shell", resource })
+  assert.equal(events(r.t.board, "runner_stopped").length, 0)
+  r.runner.noteDenial("ses-1", { action: "shell", resource })
+  await settle()
+  const stopped = events(r.t.board, "runner_stopped")[0]
+  assert.equal(stopped.reason, "permission_denied")
+  assert.equal(stopped.outcome, "failed")
+  assert.equal(stopped.cause.kind, "permission_denied")
+  assert.match(stopped.cause.resource, /git push origin main/)
+})
+
+test("a permission_denied suspension names the cause and the fix", async () => {
+  const r = rig({ max_sessions_per_day: 20 })
+  readyTask(r.t)
+  let at = Date.parse("2026-12-09T10:00:00Z")
+  for (let n = 0; n < 3; n++) {
+    r.setNow(new Date(at))
+    await r.runner.trigger()
+    const id = `ses-${n + 1}`
+    r.runner.noteDenial(id, { action: "shell", resource: "git push origin main" }, "client")
+    r.end(id)
+    await settle()
+    at += 130_000
+  }
+  const suspended = events(r.t.board, "runner_suspended")[0]
+  assert.equal(suspended.cause.kind, "permission_denied")
+  const text = statusText(statusData(r.t.board, { ...projectionFacts(r.t.board), now: new Date(at) }))
+  assert.match(text, /suspended until (\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} UTC \(level \d+\): permission_denied \(shell «git push origin main»\)\. Fix: .*sandbox\.allow_read/)
+  const p = new Projections(join(r.t.dir, "b"), r.t.board)
+  p.regenerate()
+  const md = projectionFiles(r.t.board)["BOARD.md"]!
+  assert.match(md, /permission_denied: shell «git push origin main»/)
 })
 
 test("triggers choose which eligible steps start, and a gate still waits for a person", async () => {

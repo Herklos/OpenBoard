@@ -44,7 +44,24 @@ export function processCommand(pid: number): string | undefined {
 }
 
 /** A short start time for a lock message. `processStart` stays the identity value. */
-export function formatProcessStart(start: string): string {
+/**
+ * A short start time for a lock message. Linux stores clock ticks in the lock; the display converts them
+ * with btime from `/proc/stat` and `CLK_TCK`. The value compared for identity stays the raw field.
+ * `procStat` and `clk` are for tests that inject a fake `/proc`.
+ */
+export function formatProcessStart(start: string, procStat?: string, clk = 100): string {
+  if (/^\d+$/.test(start)) {
+    const stat = procStat ?? (process.platform === "linux" ? read("/proc/stat") : undefined)
+    const btime = stat ? Number(/^btime (\d+)/m.exec(stat)?.[1]) : NaN
+    if (Number.isFinite(btime) && btime > 0 && clk > 0) {
+      const d = new Date((btime + Number(start) / clk) * 1000)
+      if (!Number.isNaN(d.getTime())) {
+        const hh = String(d.getUTCHours()).padStart(2, "0")
+        const mm = String(d.getUTCMinutes()).padStart(2, "0")
+        return `${hh}:${mm} UTC`
+      }
+    }
+  }
   const clock = /\b(\d{2}:\d{2}):\d{2}\b/.exec(start)
   return clock ? `${clock[1]} UTC` : start.slice(0, 40)
 }
@@ -85,8 +102,7 @@ const sleeper = new Int32Array(new SharedArrayBuffer(4))
 
 export function acquireLock(dir: string): Lock {
   const file = join(dir, ".lock")
-  const start = processStart(process.pid)
-  if (!start) throw new LockHeld()
+  const start = processStart(process.pid) ?? "unknown"
   const owner = { pid: process.pid, start, id: randomBytes(16).toString("hex") }
   const candidate = `${file}.${owner.id}`
   const content = JSON.stringify(owner)

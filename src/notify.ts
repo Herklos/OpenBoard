@@ -27,7 +27,7 @@ export function sessionTitle(data: StatusData, counts: { records: number; needsY
 }
 
 function suspensionTitle(role: string, line: string): string | undefined {
-  const match = /suspended until (?:\d{4}-\d{2}-\d{2} )?(\d{2}:\d{2}) UTC \(level \d+\): ([^;(]+)/.exec(line)
+  const match = /suspended until (?:\d{4}-\d{2}-\d{2} )?(\d{2}:\d{2}) UTC \(level \d+\): ([^;(.]+)/.exec(line)
   if (!match) return `OpenBoard: ${role} suspended`
   const kind = match[2].trim()
   const what = kind === "idle" || kind === "limit" ? `${kind} ×3` : kind

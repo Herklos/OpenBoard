@@ -199,8 +199,29 @@ export function retrySeconds(raw: unknown): number {
   return raw
 }
 
+export type SandboxConfig = { deny_read: string[]; allow_read: string[] }
+
+export function parseSandbox(raw: unknown): SandboxConfig & { error?: string } {
+  const empty: SandboxConfig = { deny_read: [], allow_read: [] }
+  if (raw === undefined) return empty
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...empty, error: "sandbox must be an object" }
+  const o = raw as Record<string, unknown>
+  const list = (key: string): string[] | string => {
+    if (o[key] === undefined) return []
+    if (!Array.isArray(o[key]) || !(o[key] as unknown[]).every((item) => typeof item === "string" && (item as string).length > 0))
+      return `sandbox.${key} must be a list of paths`
+    return o[key] as string[]
+  }
+  const deny = list("deny_read")
+  const allow = list("allow_read")
+  if (typeof deny === "string") return { ...empty, error: deny }
+  if (typeof allow === "string") return { ...empty, error: allow }
+  return { deny_read: deny, allow_read: allow }
+}
+
 export type Config = {
   push: { enabled: boolean }
+  sandbox: SandboxConfig
   domains: Record<string, Domain>
   runner: RunnerConfig
   lockRetrySeconds: number
@@ -282,9 +303,12 @@ export function loadConfig(boardDir: string): Config {
   }
   const runner = parseRunner(raw.runner)
   if (roleError && !runner.error) runner.error = roleError
+  const sandbox = parseSandbox(raw.sandbox)
+  if (sandbox.error && !runner.error) runner.error = sandbox.error
+  const { error: _sandboxError, ...sandboxConfig } = sandbox
   const server = raw.server
   const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
-  return { push: { enabled }, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner, lockRetrySeconds }
+  return { push: { enabled }, sandbox: sandboxConfig, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner, lockRetrySeconds }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

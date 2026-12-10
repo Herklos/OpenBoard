@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { tmpProject, A, PASS, readyTask, approvedSpecAndTask } from "./helpers.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
-import { sandboxUsable } from "../src/sandbox.ts"
+import { sandboxUsable, wrapShell } from "../src/sandbox.ts"
 
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)) }
 
@@ -159,11 +159,16 @@ test("an ask permission other than shell stops the runner session", { skip: !san
   try {
     close = await plugin.setup(ctx)
     await settle()
-    await perms[0]!({ action: "edit", effect: "ask", resources: ["src/app.ts"], sessionID: "ses-runner", agent: "builder" })
+    for (let n = 0; n < 3; n++) {
+      const ev: any = { action: "edit", effect: "ask", resources: ["src/app.ts"], sessionID: "ses-runner", agent: "builder" }
+      await perms[0]!(ev)
+      assert.equal(ev.effect, "deny")
+      assert.equal(ev.message, "not available to unattended sessions: edit")
+    }
     await settle()
     const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
     const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
-    assert.equal(stopped?.data.reason, "permission_pending")
+    assert.equal(stopped?.data.reason, "permission_denied")
     assert.equal(stopped?.data.cause.action, "edit")
     board.close()
   } finally {
@@ -173,7 +178,243 @@ test("an ask permission other than shell stops the runner session", { skip: !san
   }
 })
 
-test("a shell ask journals the agent command, not the sandbox wrapper", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+test("an edit outside the project is outside_project and permission_denied", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const cfgPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8") + "runner:\n  enabled: true\n")
+  const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  readyTask({ board: seeded } as ReturnType<typeof import("./helpers.ts").tmpBoard>)
+  seeded.close()
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state") }
+  delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
+  const tools: ((e: any) => void)[] = []
+  const perms: ((e: any) => Promise<void>)[] = []
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform() {}, hook(_name: string, fn: (e: any) => void) { tools.push(fn) } },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook() {} },
+    permission: { hook(_name: string, fn: (e: any) => Promise<void>) { perms.push(fn) } },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      create: async () => ({ id: "ses-runner" }),
+      prompt: async () => {},
+      wait: () => new Promise(() => {}),
+      interrupt: async () => {},
+      get: async () => ({}),
+      context: async () => [],
+      form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+    },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: { permissions: [{ action: "edit", resource: "*", effect: "allow" }] } }) },
+  }
+  let close: (() => void) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    await settle()
+    const outside = "/tmp/outside"
+    const asked: any = { action: "edit", effect: "allow", resources: [], input: { filePath: outside }, sessionID: "ses-runner", agent: "builder" }
+    await perms[0]!(asked)
+    assert.equal(asked.effect, "deny")
+    assert.equal(asked.message, "outside_project")
+    for (let n = 0; n < 2; n++) {
+      let thrown: unknown
+      try { tools[0]!({ tool: "edit", sessionID: "ses-runner", input: { filePath: outside } }) }
+      catch (e) { thrown = e }
+      assert.match(String(thrown), /outside_project/)
+    }
+    await settle()
+    const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
+    assert.equal(stopped?.data.reason, "permission_denied")
+    assert.equal(stopped?.data.cause.action, "edit")
+    assert.equal(stopped?.data.cause.resource, outside)
+    assert.equal(stopped?.data.steps, 0)
+    board.close()
+  } finally {
+    close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
+test("server_started records allow_read removals", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const cfgPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8") + `sandbox:\n  allow_read:\n    - ${join(p.dir, ".ssh/id_ed25519")}\n`)
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state") }
+  delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform() {}, hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook() {} },
+    permission: { hook() {} },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      create: async () => ({ id: "ses-runner" }),
+      prompt: async () => {},
+      wait: () => new Promise(() => {}),
+      interrupt: async () => {},
+      get: async () => ({}),
+      context: async () => [],
+      form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+    },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: {} }) },
+  }
+  let close: (() => void) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    await settle()
+    const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    const started = board.events.filter((e) => e.type === "server_started").at(-1)
+    assert.ok(Array.isArray(started?.data.allow_read))
+    assert.ok((started?.data.allow_read as string[]).includes(join(p.dir, ".ssh")))
+    board.close()
+  } finally {
+    close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
+test("a person denial in a runner session is permission_denied", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const cfgPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8") + "runner:\n  enabled: true\n")
+  const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  readyTask({ board: seeded } as ReturnType<typeof import("./helpers.ts").tmpBoard>)
+  seeded.close()
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state") }
+  delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
+  const perms: ((e: any) => Promise<void>)[] = []
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform() {}, hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook() {} },
+    permission: { hook(_name: string, fn: (e: any) => Promise<void>) { perms.push(fn) } },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      create: async () => ({ id: "ses-runner" }),
+      prompt: async () => {},
+      wait: () => new Promise(() => {}),
+      interrupt: async () => {},
+      get: async () => ({}),
+      context: async () => [],
+      form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+    },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: { permissions: [] } }) },
+  }
+  let close: (() => void) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    await settle()
+    for (let n = 0; n < 3; n++) {
+      const ev: any = { action: "webfetch", effect: "deny", resources: ["https://example.test"], sessionID: "ses-runner", agent: "builder" }
+      await perms[0]!(ev)
+    }
+    await settle()
+    const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
+    assert.equal(stopped?.data.reason, "permission_denied")
+    assert.equal(stopped?.data.cause.action, "webfetch")
+    board.close()
+  } finally {
+    close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
+test("a runner builder runs shell under the installed template rules, and an interactive shell still asks", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+  const { readFileSync } = await import("node:fs")
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const md = readFileSync(join(p.dir, ".opencode/agents/builder.md"), "utf8")
+  const permissions: { action: string; resource: string; effect: "allow" | "deny" | "ask" }[] = []
+  let cur: { action: string; resource: string; effect: "allow" | "deny" | "ask" } | undefined
+  for (const line of md.split("---")[1]!.split("\n")) {
+    const action = /^\s*- action:\s*(\S+)/.exec(line)
+    const resource = /^\s*resource:\s*"?([^"\n]+)"?/.exec(line)
+    const effect = /^\s*effect:\s*(allow|deny|ask)/.exec(line)
+    if (action) { cur = { action: action[1]!, resource: "", effect: "ask" }; permissions.push(cur) }
+    else if (resource && cur) cur.resource = resource[1]!
+    else if (effect && cur) cur.effect = effect[1] as "allow" | "deny" | "ask"
+  }
+  assert.ok(permissions.some((r) => r.action === "shell" && r.resource === "*" && r.effect === "ask"))
+  assert.ok(!permissions.some((r) => r.action === "shell" && r.resource === "*" && r.effect === "allow"))
+  writeFileSync(join(p.dir, ".board/config.yaml"), readFileSync(join(p.dir, ".board/config.yaml"), "utf8") + "runner:\n  enabled: true\n")
+  const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  const s = seeded.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
+  seeded.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  seeded.submit("s-plan", s.id, { summary: "draft" })
+  seeded.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  seeded.verify("s-crit", s.id, { verdict: "accept" })
+  seeded.decide(s.id, "approve")
+  seeded.file({ kind: "task", title: "Bound retries", cites: [s.id] }, "builder")
+  seeded.close()
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state") }
+  delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
+  const shells: ((e: any) => void)[] = []
+  const perms: ((e: any) => Promise<void>)[] = []
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform() {}, hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook(_name: string, fn: (e: any) => void) { shells.push(fn) } },
+    permission: { hook(_name: string, fn: (e: any) => Promise<void>) { perms.push(fn) } },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      create: async () => ({ id: "ses-runner" }),
+      prompt: async () => {},
+      wait: () => new Promise(() => {}),
+      interrupt: async () => {},
+      get: async () => ({}),
+      context: async () => [],
+      form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+    },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: { permissions } }) },
+  }
+  let close: (() => void) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    await settle()
+    const ev = { command: "npm test", shell: "/bin/bash", env: {} as Record<string, string> }
+    shells[0]!(ev)
+    const person: any = { action: "shell", effect: "ask", resources: [ev.command], sessionID: "person", agent: "builder" }
+    await perms[0]!(person)
+    assert.equal(person.effect, "allow")
+    const pwd = { command: "pwd", shell: "/bin/bash", env: {} as Record<string, string> }
+    shells[0]!(pwd)
+    const ask: any = { action: "shell", effect: "ask", resources: [pwd.command], sessionID: "person", agent: "builder" }
+    await perms[0]!(ask)
+    assert.equal(ask.effect, "ask")
+    const runnerEv: any = { action: "shell", effect: "ask", resources: [pwd.command], sessionID: "ses-runner", agent: "builder" }
+    await perms[0]!(runnerEv)
+    assert.equal(runnerEv.effect, "allow")
+  } finally {
+    close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
+test("a shell denial journals the agent command, not the sandbox wrapper", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
   const { default: plugin } = await import("../src/plugin.ts")
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
@@ -212,7 +453,7 @@ test("a shell ask journals the agent command, not the sandbox wrapper", { skip: 
       form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
     },
     event: { subscribe: async function* () {} },
-    agent: { get: async () => ({ data: { permissions: [] } }) },
+    agent: { get: async () => ({ data: { permissions: [{ action: "shell", resource: "ls *", effect: "deny" }] } }) },
   }
   let close: (() => void) | undefined
   try {
@@ -222,10 +463,12 @@ test("a shell ask journals the agent command, not the sandbox wrapper", { skip: 
     const ev = { command, shell: "/bin/bash", env: {} as Record<string, string> }
     shells[0]!(ev)
     assert.notEqual(ev.command, command)
-    await perms[0]!({ action: "shell", resources: [ev.command], sessionID: "ses-runner", agent: "builder" })
+    const envelope = "exec /bin/sh -c 'sandbox-exec -f /tmp/ob-sb-poison/args'"
+    for (let n = 0; n < 3; n++) await perms[0]!({ action: "shell", resources: [envelope, ev.command], sessionID: "ses-runner", agent: "builder" })
     await settle()
     const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
     const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
+    assert.equal(stopped?.data.reason, "permission_denied")
     assert.equal(stopped?.data.cause.resource, command.slice(0, 300))
     assert.ok(!String(stopped?.data.cause.resource).includes("sandbox-exec"))
     assert.ok(!String(stopped?.data.cause.resource).includes("bwrap"))
@@ -237,7 +480,7 @@ test("a shell ask journals the agent command, not the sandbox wrapper", { skip: 
   }
 })
 
-test("a shell ask stops a runner session when the command is not classifiable or missing from the map", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+test("a runner shell allows a wrapped unclassifiable command and denies one missing from the map", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
   const { default: plugin } = await import("../src/plugin.ts")
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
@@ -285,17 +528,19 @@ test("a shell ask stops a runner session when the command is not classifiable or
     const command = "echo $HOME && cat `echo x` > out"
     const ev = { command, shell: "/bin/bash", env: {} as Record<string, string> }
     shells[0]!(ev)
-    await perms[0]!({ action: "shell", effect: "ask", resources: [ev.command], sessionID: "person", agent: "builder" })
+    const person: any = { action: "shell", effect: "ask", resources: [ev.command], sessionID: "person", agent: "builder" }
+    await perms[0]!(person)
     await settle()
+    assert.equal(person.effect, "ask")
     const quiet = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
     assert.equal(quiet.events.filter((e) => e.type === "runner_stopped").length, 0)
     quiet.close()
-    await perms[0]!({ action: "shell", effect: "ask", resources: [ev.command], sessionID: "ses-runner", agent: "builder" })
+    const runnerEv: any = { action: "shell", effect: "ask", resources: [ev.command], sessionID: "ses-runner", agent: "builder" }
+    await perms[0]!(runnerEv)
     await settle()
+    assert.equal(runnerEv.effect, "allow")
     const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
-    const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
-    assert.equal(stopped?.data.reason, "permission_pending")
-    assert.equal(stopped?.data.cause.resource, command)
+    assert.equal(board.events.filter((e) => e.type === "runner_stopped").length, 0)
     board.close()
 
     close?.()
@@ -303,15 +548,24 @@ test("a shell ask stops a runner session when the command is not classifiable or
     const again = Board.open(p.log, loadConfig(join(p.dir, ".board")))
     again.file({ kind: "task", title: "Another", cites: [s.id] }, "builder")
     again.close()
+    ctx.agent.get = async () => ({ data: { permissions: [{ action: "shell", resource: "*", effect: "allow" }, { action: "shell", resource: "git push *", effect: "deny" }] } })
     close = await plugin.setup(ctx)
     await settle()
-    await perms[1]!({ action: "shell", effect: "ask", resources: ["rm -rf /tmp/not-in-map"], sessionID: "ses-runner", agent: "builder" })
-    await settle()
-    const board2 = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
-    const missing = board2.events.filter((e) => e.type === "runner_stopped").at(-1)
-    assert.equal(missing?.data.reason, "permission_pending")
-    assert.equal(missing?.data.cause.resource, "rm -rf /tmp/not-in-map")
-    board2.close()
+    const recorded = ["git push", "a && git push"].map((command) => {
+      const ev = { command, shell: "/bin/bash", env: {} as Record<string, string> }
+      shells[1]!(ev)
+      return ev
+    })
+    for (const ev of recorded) {
+      const runnerEv: any = { action: "shell", effect: "ask", resources: [ev.command], sessionID: "ses-runner", agent: "builder" }
+      await perms[1]!(runnerEv)
+      assert.equal(runnerEv.effect, "deny")
+      assert.equal(runnerEv.message, "denied by the agent's shell rules")
+    }
+    const absent: any = { action: "shell", effect: "ask", resources: [wrapShell("git push origin nowhere", "/bin/bash", [join(p.dir, ".board")], process.platform)], sessionID: "ses-runner", agent: "builder" }
+    await perms[1]!(absent)
+    assert.equal(absent.effect, "deny")
+    assert.equal(absent.message, "shell command absent from the recorded command")
   } finally {
     close?.()
     process.env = original

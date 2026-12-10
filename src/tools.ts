@@ -1,5 +1,6 @@
 // The board tools as plain data plus handlers. The opencode glue (.opencode/plugins/board.ts) only adapts these,
 // so the behaviour is tested here without opencode. Errors carry a `next` hint, like HBoard's refusals.
+import { suspensionLine } from "./cause.ts"
 import { parkLine, projectionFacts, statusData, statusText, type StatusFacts } from "./status.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 
@@ -110,8 +111,8 @@ export const TOOLS: ToolDef[] = [
         const parked = i.needs_you === true ? parkLine(b, r) : undefined
         return parked ? { ...view(r), parked } : view(r)
       }),
-      ...(i.needs_you === true ? b.suspendedRoles().map(({ role, failures, reason }) => ({
-        id: `runner:${role}`, kind: "runner", title: `Runner suspended for role ${role} after ${failures} failures`,
+      ...(i.needs_you === true ? b.suspendedRoles().map(({ role, failures, until, cause, reason }) => ({
+        id: `runner:${role}`, kind: "runner", title: suspensionLine(role, failures, until, cause),
         phase: "suspended", status: "held", reason, resume: "board_runner_resume",
       })) : []),
     ],
