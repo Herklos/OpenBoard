@@ -96,7 +96,27 @@ export default {
     const seenSuspended = new Map<string, string>()
     const location = env.BOARDVIEW_DIR ? { directory: env.BOARDVIEW_DIR } : context.location
     const loc: Loc = location ? { location, signal: undefined } : undefined
-    const board = context.client.rpc(BoardRpc) as unknown as Rpc
+    const raw = context.client.rpc(BoardRpc) as unknown as Rpc
+    const board: Rpc = {
+      events: raw.events,
+      status: (input, where) => raw.status(input, where),
+      view: async (input, where) => {
+        try {
+          const data = await raw.view(input, where)
+          const needs = rows(row(data.needs)?.items).map(idOf).slice(0, 20)
+          trace({
+            view: input?.view ?? "overview",
+            ...(input?.id ? { id: input.id } : {}),
+            ...(typeof data.error === "string" ? { error: data.error } : {}),
+            ...(needs.length ? { needs } : {}),
+          })
+          return data
+        } catch (error) {
+          trace({ view: input?.view ?? "overview", ...(input?.id ? { id: input.id } : {}), error: String(error) })
+          throw error
+        }
+      },
+    }
     const { dialog, toast } = context.ui
     let counter = { text: "" }
     let setCounter: ((mutate: (draft: { text: string }) => void) => void) | undefined
