@@ -259,6 +259,26 @@ test("toast on awaiting_approval, held, and a new role suspension with its remed
   await wait(280)
   assert.ok(h.toasts.some((toast) => toast.message.includes("builder") && toast.message.includes("quota") && toast.message.includes("Fix:")))
   close?.()
+
+  const cause = "\u001b[31m" + "quota-detail ".repeat(12)
+  const remedy = "attendre ou changer de modèle"
+  const line = `suspended until 2026-12-10 12:02 UTC (level 0): ${cause}. Fix: ${remedy}`
+  const beforeFix = `OpenBoard: builder ${line}`.slice(0, `OpenBoard: builder ${line}`.indexOf("Fix:"))
+  assert.ok([...beforeFix].length > 80, String([...beforeFix].length))
+  const wide = harness()
+  wide.state.status = async () => ({ runner: { state: "off", why: "disabled" }, roles: [{ role: "builder", line: "waiting: no eligible records" }] })
+  const closeWide = await plugin.setup(wide.ctx as never)
+  await wait(40)
+  wide.state.status = async () => ({ runner: { state: "on", why: "" }, roles: [{ role: "builder", line }] })
+  wide.listeners[0]!({ data: { id: "T-4", phase: "leased" } })
+  await wait(280)
+  const suspension = wide.toasts.find((toast) => toast.message.includes("builder") && toast.message.includes("Fix:"))
+  assert.ok(suspension, wide.toasts.map((toast) => toast.message).join(" | "))
+  assert.equal(/[\u0000-\u001F\u007F]/.test(suspension.message), false)
+  assert.ok(suspension.message.includes("quota-detail"), suspension.message)
+  assert.ok(suspension.message.includes("Fix: " + remedy), suspension.message)
+  assert.ok([...suspension.message].length <= 240, String([...suspension.message].length))
+  closeWide?.()
 })
 
 test("without a slot the open screen polls every 2s and nothing polls before it opens", async () => {
@@ -412,7 +432,7 @@ test("Needs and Failures text is neutralized and no displayed line exceeds the r
   close?.()
 })
 
-test("a hostile id and a hostile RPC error never reach dialog or toast raw or wider than the renderer", async () => {
+test("a hostile id and a hostile RPC error never reach dialog or toast raw; dialogs stay within the renderer and toasts within 240", async () => {
   const width = 80
   const id = "\u001b[31m" + "I".repeat(300)
   const rpcError = "\u001b[2J" + "E".repeat(400)
@@ -463,7 +483,11 @@ test("a hostile id and a hostile RPC error never reach dialog or toast raw or wi
   await finish(boardRun, h)
   for (const alert of h.alerts) walk(alert, "alert")
   for (const select of h.selects) walk(select.spec, "select")
-  for (const toast of h.toasts) walk(toast, "toast")
+  for (const toast of h.toasts) {
+    assert.equal(control.test(toast.message), false, toast.message)
+    assert.ok([...toast.message].length <= 240, toast.message)
+    if (toast.variant) assert.equal(control.test(toast.variant), false)
+  }
   assert.ok(h.alerts.some((alert) => alert.title.includes("…") && alert.message.includes("/approve") && alert.message.includes("…")))
   assert.ok(h.alerts.some((alert) => alert.message.includes("…") && alert.message.includes("E")))
   assert.ok(h.toasts.some((toast) => toast.message.includes("…") && !toast.message.includes("\u001b")))

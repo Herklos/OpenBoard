@@ -56,6 +56,24 @@ function clip(text: string, width: number): string {
   return chars.slice(0, width - 1).join("") + "…"
 }
 
+function toastLine(text: string): string {
+  const clean = plain(text).replace(/\n/g, "\uFFFD")
+  const chars = [...clean]
+  const max = 240
+  if (chars.length <= max) return clean
+  const marker = [..."Fix:"]
+  let at = -1
+  for (let i = 0; i <= chars.length - marker.length; i++) {
+    if (marker.every((ch, j) => chars[i + j] === ch)) { at = i; break }
+  }
+  if (at < 0) return chars.slice(0, max - 1).join("") + "…"
+  const remedy = chars.slice(at)
+  if (remedy.length >= max) return remedy.slice(0, max - 1).join("") + "…"
+  const room = max - remedy.length
+  if (room <= 1) return "…" + remedy.join("")
+  return chars.slice(0, room - 1).join("") + "…" + remedy.join("")
+}
+
 function row(value: unknown): Row | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Row : undefined
 }
@@ -132,7 +150,7 @@ export default {
     }
     const fit = (text: string) => clip(text, widthOf())
     const showToast = (item: { message: string; variant?: "warning" }) => {
-      toast.show({ ...item, message: fit(item.message) })
+      toast.show({ ...item, message: toastLine(item.message) })
     }
     const alert = (spec: { title: string; message: string }) => dialog.alert({
       title: fit(spec.title),
