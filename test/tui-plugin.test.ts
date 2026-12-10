@@ -62,6 +62,7 @@ function harness(opts: {
     get(_target, prop) {
       if (prop === "view") return view
       if (prop === "status") return status
+      if (prop === "get" || prop === "list") return async () => ({})
       if (prop === "events") return { on: (_type: string, handler: (event: { data?: { id?: string; phase?: string } }) => void) => { listeners.push(handler); return () => {} } }
       return async (...args: unknown[]) => { forbidden.push(String(prop)); calls.push({ method: String(prop), input: args[0] }); throw new Error("write RPC " + String(prop)) }
     },
@@ -247,8 +248,13 @@ test("toast on awaiting_approval, held, and a new role suspension with its remed
   assert.equal(h.toasts.some((toast) => toast.message.includes("suspended")), false)
   h.listeners[0]!({ data: { id: "S-1", phase: "awaiting_approval" } })
   h.listeners[0]!({ data: { id: "T-2", phase: "held" } })
+  h.listeners[0]!({ data: { id: "\u001b[31m" + "I".repeat(300), phase: "awaiting_approval" } })
   assert.equal(h.toasts.filter((toast) => toast.message === "OpenBoard: S-1 needs you").length, 1)
   assert.equal(h.toasts.filter((toast) => toast.message === "OpenBoard: T-2 needs you").length, 1)
+  const hostileToast = h.toasts.find((toast) => toast.message.startsWith("OpenBoard: ") && toast.message !== "OpenBoard: S-1 needs you" && toast.message !== "OpenBoard: T-2 needs you")
+  assert.ok(hostileToast)
+  assert.equal(hostileToast.message.includes("\u001b"), false)
+  assert.ok([...hostileToast.message].length <= 240, hostileToast.message)
   suspended = true
   h.listeners[0]!({ data: { id: "T-3", phase: "leased" } })
   await wait(280)
@@ -317,12 +323,138 @@ test("dialog text keeps view lines, drops controls, and stays within the width",
   close?.()
 })
 
-test("a write-shaped RPC call fails the fake context", async () => {
+test("changed refreshes the open /board menu", async () => {
   const h = harness()
-  const rpc = h.ctx.client.rpc() as { decide: (input: unknown) => Promise<unknown>; approve: (input: unknown) => Promise<unknown> }
+  const close = await plugin.setup(h.ctx as never)
+  await wait(40)
+  const run = h.commands.get("board")!()
+  const menu = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu")
+  const before = h.selects.length
+  h.listeners[0]!({ data: { id: "S-9", phase: "leased" } })
+  await wait(120)
+  assert.equal(menu.done, false)
+  await wait(200)
+  assert.equal(menu.done, true)
+  const next = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu again")
+  assert.ok(h.selects.length > before)
+  assert.equal(next.spec.options[0]!.value, "needs")
+  next.resolve(undefined)
+  await finish(run, h)
+  close?.()
+})
+
+test("Needs and Failures text is neutralized and no displayed line exceeds the renderer width", async () => {
+  const width = 80
+  const hostile = "\u001b[31m" + "T".repeat(400)
+  const pages = Array.from({ length: 14 }, () => hostile).join("\n")
+  const fits = (text: string) => {
+    assert.equal(text.includes("\u001b"), false, text)
+    for (const line of text.split("\n")) assert.ok([...line].length <= width, line)
+  }
+  const h = harness({
+    view: async (input) => {
+      if (!input?.view) return { needs: { items: [] }, agents: { roles: [] } }
+      if (input.view === "needs") return { needs: { items: [{ id: "S-1", title: hostile, kind: "spec_row", ageSeconds: 4, decision: "please", summary: "short", evidence: null, submitter: { role: "builder", family: "openai" }, reply: approveCommand("S-1") }] } }
+      if (input.view === "failures") return { failures: { events: [{ ts: "2026-12-10T12:00:00.000Z", role: "builder", causeKind: "quota", message: hostile, record: "" }], records: [] } }
+      if (input.view === "record") return { record: { id: "S-1", title: "Decide", kind: "spec_row", status: "open", phase: "queued", step: "1/2", body: "body", tags: [], links: [], cites: [] } }
+      return { error: "unknown_view", message: "Unknown view", next: "Use a known view." }
+    },
+  })
+  const close = await plugin.setup(h.ctx as never)
+  const needsRun = h.commands.get("needs-you")!()
+  const needs = await untilSelect(h, (spec) => spec.title === "Needs me", "needs")
+  for (const option of needs.spec.options) {
+    fits(option.title)
+    if (option.description) fits(option.description)
+  }
+  needs.resolve("S-1")
+  await wait(40)
+  const detail = h.alerts.find((alert) => alert.title === "Needs me")
+  assert.ok(detail, h.alerts.map((alert) => alert.title).join(","))
+  fits(detail.title)
+  fits(detail.message)
+  assert.match(detail.message, /…/)
+  await finish(needsRun, h)
+
+  const failRun = h.commands.get("board")!()
+  const menu = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "failures"), "menu")
+  menu.resolve("failures")
+  const list = await untilSelect(h, (spec) => spec.title === "Failures", "failures")
+  for (const option of list.spec.options) {
+    fits(option.title)
+    if (option.description) fits(option.description)
+  }
+  list.resolve("event:0")
+  await wait(40)
+  const event = h.alerts.find((alert) => alert.title === "Failures")
+  assert.ok(event)
+  fits(event.title)
+  fits(event.message)
+  assert.match(event.message, /…/)
+  await finish(failRun, h)
+
+  const paging = harness({
+    view: async (input) => {
+      if (!input?.view) return { needs: { items: [] }, agents: { roles: [] } }
+      if (input.view === "needs") return { needs: { items: [{ id: "S-2", title: "Decide", kind: "spec_row", ageSeconds: 1, decision: "please", summary: pages, evidence: null, submitter: { role: "builder" }, reply: "" }] } }
+      return { error: "unknown_view", message: "Unknown view", next: "Use a known view." }
+    },
+  })
+  const closePages = await plugin.setup(paging.ctx as never)
+  const pageRun = paging.commands.get("needs-you")!()
+  const pageList = await untilSelect(paging, (spec) => spec.title === "Needs me", "page needs")
+  pageList.resolve("S-2")
+  const page = await untilSelect(paging, (spec) => spec.title === "Needs me" && spec.options.some((option) => option.value.startsWith("line:")), "page")
+  for (const option of page.spec.options) fits(option.title)
+  assert.ok(page.spec.options.some((option) => option.title.endsWith("…")))
+  page.resolve(undefined)
+  await finish(pageRun, paging)
+  closePages?.()
+  close?.()
+})
+
+test("a full screen walk never calls a write-shaped RPC", async () => {
+  const h = harness()
+  const close = await plugin.setup(h.ctx as never)
+  const run = h.commands.get("board")!()
+  const menu = async (value: string | undefined) => {
+    const dialog = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu")
+    dialog.resolve(value)
+  }
+  const pick = async (title: string, value: string | undefined) => {
+    const dialog = await untilSelect(h, (spec) => spec.title === title, title)
+    dialog.resolve(value)
+  }
+  await menu("needs")
+  await pick("Needs me", "S-1")
+  await pick("Needs me", undefined)
+  await menu("board")
+  await pick("Board", "queued")
+  await pick("Queued", "T-1")
+  await pick("Board", undefined)
+  await menu("agents")
+  await pick("Agents", "builder")
+  await pick("Agents", undefined)
+  await menu("failures")
+  await pick("Failures", "event:0")
+  await pick("Failures", undefined)
+  await menu("roadmap")
+  await pick("Roadmap", "P-1")
+  await pick("Roadmap", undefined)
+  await menu("release")
+  await pick("Release", "R-1")
+  await pick("Release", undefined)
+  await menu("activity")
+  await pick("Activity", "0")
+  await pick("Activity", undefined)
+  await menu(undefined)
+  await finish(run, h)
+  assert.ok(h.alerts.some((alert) => alert.message === approveCommand("S-1")))
+  assert.deepEqual(h.forbidden, [])
+  const rpc = h.ctx.client.rpc() as { decide: (input: unknown) => Promise<unknown> }
   await assert.rejects(rpc.decide({ id: "S-1" }), /write RPC decide/)
-  await assert.rejects(rpc.approve({ id: "S-1" }), /write RPC approve/)
-  assert.deepEqual(h.forbidden, ["decide", "approve"])
+  assert.deepEqual(h.forbidden, ["decide"])
+  close?.()
 })
 
 test("a read-only server still answers view and status, and an open view refreshes on changed", async () => {

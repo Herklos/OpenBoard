@@ -46,13 +46,13 @@ Nothing touches `~/.config/opencode`, `~/.local`, or any running opencode proces
 
 ## t18 operator checklist
 
-Screen paint and key handling are non vérifié. `t18_clients_push` loads the plugin and checks that it reads `view`. It does not look at the screen and it does not press keys. Follow these 8 lines in the TUI:
+Screen paint and key handling are non vérifié. `t18_clients_push` loads the plugin and checks that it reads `view`. It does not look at the screen and it does not press keys. No screenshot is attached: there is no driven terminal. Follow these 8 lines in the TUI:
 
 1. Open Needs me with /needs-you. The waiting record, its summary and the reply line are on screen.
 2. Press r. Needs me refreshes. The paint of that refresh is non vérifié.
 3. Open Board from /board. Column names match openboard board.
 4. Open Agents. State, why it is waiting or suspended, and the last exit are on screen.
-5. Open Failures. The cause and the remedy are on screen.
+5. Open Failures. `causeKind` and `message` are on screen. The `Fix:` line is on Agents and on the suspension toast, not on Failures.
 6. Open Roadmap, then Release.
 7. Open Activity, then one record.
 8. On an awaiting_approval record, Approve or Reject the form, or follow the printed /approve line. The key that chose it is non vérifié.

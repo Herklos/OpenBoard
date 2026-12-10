@@ -73,13 +73,13 @@ When a record is `awaiting_approval` and its form exists, the dialog offers Appr
 
 ## non vérifié
 
-`spikes/tests/t18_clients_push.mjs` on 2.5.1 loaded the plugin and saw a `view` read (`spikes/evidence/t18_clients_push-2.5.1.json`). It did not look at the screen and it did not press keys. Screen paint and key handling are non vérifié. Follow these 8 lines in the TUI. The same list is in `spikes/README.md`.
+`spikes/tests/t18_clients_push.mjs` on 2.5.1 loaded the plugin and saw a `view` read (`spikes/evidence/t18_clients_push-2.5.1.json`). It did not look at the screen and it did not press keys. Screen paint and key handling are non vérifié. No screenshot is attached: there is no driven terminal. Follow these 8 lines in the TUI. The same list is in `spikes/README.md`.
 
 1. Open Needs me with /needs-you. The waiting record, its summary and the reply line are on screen.
 2. Press r. Needs me refreshes. The paint of that refresh is non vérifié.
 3. Open Board from /board. Column names match openboard board.
 4. Open Agents. State, why it is waiting or suspended, and the last exit are on screen.
-5. Open Failures. The cause and the remedy are on screen.
+5. Open Failures. `causeKind` and `message` are on screen. The `Fix:` line is on Agents and on the suspension toast, not on Failures.
 6. Open Roadmap, then Release.
 7. Open Activity, then one record.
 8. On an awaiting_approval record, Approve or Reject the form, or follow the printed /approve line. The key that chose it is non vérifié.

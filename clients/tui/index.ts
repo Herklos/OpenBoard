@@ -222,16 +222,17 @@ export default {
           trace({ event: "changed", data: event.data })
           const phase = event.data?.phase
           const id = event.data?.id
-          if ((phase === "awaiting_approval" || phase === "held") && id) toast.show({ message: `OpenBoard: ${id} needs you` })
+          if ((phase === "awaiting_approval" || phase === "held") && id) toast.show({ message: clip(`OpenBoard: ${id} needs you`, 240) })
           arm()
         } catch (error) { report(error) }
       })
 
       const showText = async (title: string, text: string) => {
-        const lines = text.split("\n").map((row) => plain(row))
         const width = widthOf()
+        const lines = text.split("\n").map((row) => clip(row, width))
+        const heading = clip(title, width)
         if (lines.length <= PAGE) {
-          await dialog.alert({ title, message: lines.join("\n") })
+          await dialog.alert({ title: heading, message: lines.join("\n") })
           return
         }
         let page = 0
@@ -239,10 +240,10 @@ export default {
           const slice = lines.slice(page * PAGE, page * PAGE + PAGE)
           const more = (page + 1) * PAGE < lines.length
           const choice = await dialog.select({
-            title,
+            title: heading,
             placeholder: HINT,
             options: [
-              ...slice.map((line, index) => ({ title: clip(line, width) || " ", value: `line:${page}:${index}` })),
+              ...slice.map((line, index) => ({ title: line || " ", value: `line:${page}:${index}` })),
               ...(more ? [{ title: "More", value: "more" }] : []),
               ...(page > 0 ? [{ title: "Back", value: "back" }] : []),
             ],
@@ -491,8 +492,10 @@ export default {
       }
 
       const openMenu = async () => {
+        depth++
+        marks.push(epoch)
+        watchPoll()
         try {
-          marks.push(epoch)
           while (true) {
             marks[marks.length - 1] = epoch
             const choice = await dialog.select({
@@ -509,7 +512,11 @@ export default {
             await openView(choice)
           }
         } catch (error) { report(error) }
-        finally { marks.pop() }
+        finally {
+          marks.pop()
+          depth--
+          if (depth === 0) stopPoll()
+        }
       }
 
       context.keymap.layer(() => ({
