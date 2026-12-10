@@ -283,6 +283,8 @@ export class Board {
   get events(): readonly BoardEvent[] { return this.log.events }
 
   get writable(): boolean { return this.log.writable }
+  get logPath(): string { return this.log.path }
+  static readonly NOTE_MAX = 500
   get lockOwner(): { pid: number; start: string; id: string } | undefined { return this.log.owner }
   get runner(): Readonly<RunnerState> { return this.state.runner }
 
@@ -830,13 +832,14 @@ export class Board {
   }
 
   /** The next eligible record for a role, in filing order. */
-  claim(roleName: string, who: Actor): { record: BoardRecord; verifies: boolean; resumed_from?: { session: string; steps: number; summary?: string } } | { none: true } {
+  claim(roleName: string, who: Actor, prefer?: string): { record: BoardRecord; verifies: boolean; resumed_from?: { session: string; steps: number; summary?: string } } | { none: true } {
     this.sweep()
     this.touch(who.session)
     this.role(roleName)
     if (this.state.sessions.has(who.session))
       throw new BoardError("already_leased", `Session already holds ${this.state.sessions.get(who.session)}.`, "Submit, verify or release it first.")
-    const r = this.claimable(roleName).next().value
+    const waiting = [...this.claimable(roleName)]
+    const r = prefer ? waiting.find((record) => record.id === prefer) : waiting[0]
     if (!r) return { none: true }
     const lease: Lease = {
       session: who.session, role: roleName, agent: who.agent, model: who.model, family: familyOf(who.model, this.config.families),
@@ -947,8 +950,8 @@ export class Board {
     const ok = r.run.phase === "held" || (r.run.phase === "awaiting_approval" && !gate)
     if (!ok)
       throw new BoardError("not_requeueable", `${id} cannot be requeued.`, gate ? "Decide it with /approve." : "Only a held record, or one waiting without a gate, can be sent back.")
-    if (typeof note === "string" && note.length > 500)
-      throw new BoardError("too_large", "A requeue note is at most 500 characters.", "Shorten the note.")
+    if (typeof note === "string" && note.length > Board.NOTE_MAX)
+      throw new BoardError("too_large", `A requeue note is at most ${Board.NOTE_MAX} characters.`, "Shorten the note.")
     const text = typeof note === "string" && note.length > 0 ? note : undefined
     const resume = text ? { session: "owner", steps: 0, summary: `the owner sent this back: ${text}` } : undefined
     this.commit("requeued", {

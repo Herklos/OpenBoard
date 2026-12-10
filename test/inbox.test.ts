@@ -4,11 +4,12 @@ import { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "
 import { join } from "node:path"
 import { A, approvedSpecAndTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
-import { deposit, drainInbox, pendingHash, summaryOf, MAX_ITEM_BYTES } from "../src/inbox.ts"
+import { clearRejected, deposit, drainInbox, pendingHash, summaryOf, MAX_ITEM_BYTES } from "../src/inbox.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { Runner } from "../src/runner.ts"
 import { parkLine, statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, stepLabel } from "../src/store.ts"
+import { TOOLS } from "../src/tools.ts"
 import { loadConfig } from "../src/config.ts"
 import { viewsFromBoard } from "../src/views.ts"
 
@@ -107,14 +108,15 @@ test("a huge item, bad JSON, a symlink and an unknown version are rejected and t
 test("hostile title text stays data in the projection", async () => {
   const t = tmpBoard()
   const boardDir = join(t.dir, "b")
-  const title = "Hello <script>alert(1)</script>\u0001"
+  const title = "Hello <script>alert(1)</script>"
   deposit(boardDir, "file", { kind: "spec_row", title })
+  deposit(boardDir, "file", { kind: "spec_row", title: "bad\u0001" })
   await drainInbox(t.board, boardDir)
   const stored = t.board.get("S-1").title
   assert.ok(stored.includes("<script>"))
-  assert.ok(stored.includes("\u0001"))
+  assert.equal(t.board.records().some((record) => record.title.includes("\u0001")), false)
+  assert.match(summaryOf(boardDir, t.board).rejected.at(-1)!.message, /control/)
   const page = projectionFiles(t.board)["records/S-1.md"]!
-  assert.equal(page.includes("\u0001"), false)
   assert.ok(page.includes("\\<script\\>"))
 })
 
@@ -148,9 +150,16 @@ test("start ignores triggers, refuses a guard, a suspension and owner", async ()
     board: t.board, boardDir: join(t.dir, "b"), now: () => now, client, sandbox: "on", env: {},
     familyOfAgent: async () => "openai", config: () => cfg,
   })
-  readyTask(t)
+  const older = readyTask(t, "older")
+  const newer = readyTask(t, "newer")
+  const picked = await runner.forceStart("builder", newer)
+  assert.equal(picked.ok, true)
+  if (picked.ok) assert.equal(t.board.heldBy(picked.session), newer)
+  assert.equal(t.board.get(older).run.phase, "queued")
+  assert.equal(t.board.get(newer).run.phase, "leased")
   const started = await runner.forceStart("builder")
-  assert.equal(started.ok, true)
+  assert.equal(started.ok, false)
+  if (!started.ok) assert.equal(started.code, "role_busy")
   assert.ok(t.board.events.some((event) => event.type === "runner_started"))
   const blocked = tmpBoard(() => now)
   const blockedId = blocked.board.file({ kind: "task", title: "no spec" }, "owner").id
@@ -232,9 +241,57 @@ test("the CLI queues a file and shows a reader as a server that will apply it", 
   assert.match(help.out, /openboard file/)
   assert.match(help.out, /openboard approve/)
   assert.match(help.out, /openboard start/)
+  const webAt = help.out.indexOf("openboard web")
+  const fileAt = help.out.indexOf("file, approve, reject, requeue, start and runner write")
+  const readAt = help.out.indexOf("list, show, board, status, tail, rebuild, export, verify, doctor, inbox and web never write")
+  const clearAt = help.out.indexOf("inbox --clear-rejected deletes")
+  assert.ok(webAt > 0 && webAt < fileAt && fileAt < readAt && readAt < clearAt)
   const unknown = p.cli(["file", "--kind", "spec_row", "--title", "x", "--nope"])
   assert.equal(unknown.code, 1)
   const outside = p.cli(["file", "--kind", "spec_row", "--title", "x"], {}, join(p.dir, ".."))
   assert.equal(outside.code, 1)
   assert.match(outside.out, /No OpenBoard project/)
+})
+
+test("inbox text uses the board limits and rejects control characters", async () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  const title = "t".repeat(201)
+  deposit(boardDir, "file", { kind: "spec_row", title })
+  await drainInbox(t.board, boardDir)
+  assert.equal(t.board.records().some((record) => record.title === title), true)
+  const before = t.board.records().length
+  deposit(boardDir, "file", { kind: "spec_row", title: "bad\u0001title" })
+  await drainInbox(t.board, boardDir)
+  assert.equal(t.board.records().length, before)
+  assert.match(summaryOf(boardDir, t.board).rejected.at(-1)!.message, /control/)
+})
+
+test("a rejected inbox item stays in status, board_status and BOARD.md until it is cleared", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(p.log, loadConfig(boardDir))
+  deposit(boardDir, "file", { kind: "spec_row", title: "kept" })
+  deposit(boardDir, "file", { kind: "spec_row", title: "no\u0007" })
+  await drainInbox(board, boardDir)
+  const line = /Inbox: \d+ waiting, last applied /
+  const attention = /Needs attention:[\s\S]*rejected inbox /
+  const status = statusText(statusData(board, { ...projectionFacts(board), inbox: summaryOf(boardDir, board) }))
+  assert.match(status, line)
+  assert.match(status, attention)
+  const tool = TOOLS.find((item) => item.name === "board_status")!
+  const payload = tool.run(board, { session: "s", model: "m" }, {}) as { text: string }
+  assert.match(payload.text, line)
+  assert.match(payload.text, attention)
+  const page = projectionFiles(board)["BOARD.md"]!
+  assert.match(page, line)
+  assert.match(page, /## Needs attention[\s\S]*rejected inbox /)
+  clearRejected(boardDir)
+  const gone = statusText(statusData(board, { ...projectionFacts(board), inbox: summaryOf(boardDir, board) }))
+  assert.doesNotMatch(gone, /rejected inbox /)
+  assert.doesNotMatch(projectionFiles(board)["BOARD.md"]!, /rejected inbox /)
+  const cleared = tool.run(board, { session: "s", model: "m" }, {}) as { text: string }
+  assert.doesNotMatch(cleared.text, /rejected inbox /)
+  board.close()
 })

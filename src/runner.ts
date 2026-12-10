@@ -197,12 +197,12 @@ export class Runner {
     } else if (!eligible.length) {
       return { ok: false, code: "none", message: `No eligible record for ${role}.`, next: "File work, or clear the guard that blocks it." }
     }
-    const session = await this.start(role, spec.skill)
+    const session = await this.start(role, spec.skill, undefined, id)
     if (!session) return { ok: false, code: "start_failed", message: "The session did not start.", next: "Read the runner cause, then retry openboard start." }
     return { ok: true, session }
   }
 
-  private async start(role: string, skill?: string, probe?: string): Promise<string | false> {
+  private async start(role: string, skill?: string, probe?: string, preferId?: string): Promise<string | false> {
     const { board, client, now } = this.deps
     const startedAt = now().getTime()
     const bounds = limitsFor(this.config(), board.config.roles[role])
@@ -215,8 +215,15 @@ export class Runner {
       id = await client.create(role, `OpenBoard runner: ${role}`)
       this.active.set(id, session)
       board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}) })
+      if (preferId) {
+        const claimed = board.claim(role, { session: id, model: "cli", agent: role }, preferId)
+        if ("none" in claimed) throw new Error(`${preferId} is not eligible for ${role}.`)
+      }
       const instruction = skill ? ` Follow the ${skill} skill.` : ""
-      await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction} Call board_claim, work the record it returns, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again. Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.`)
+      const take = preferId
+        ? ` You already hold ${preferId}. Work that record, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again.`
+        : " Call board_claim, work the record it returns, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again."
+      await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction}${take} Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.`)
       const sessionID = id
       void Promise.resolve().then(() => client.wait(sessionID)).then(
         (value) => this.ended(sessionID, session, value, false),

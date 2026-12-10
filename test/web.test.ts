@@ -10,7 +10,7 @@ import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { esc, renderActivity, renderAgents, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
-import { built, tmp, tmpBoard, tmpProject, ROOT } from "./helpers.ts"
+import { A, approvedSpecAndTask, built, tmp, tmpBoard, tmpProject, ROOT } from "./helpers.ts"
 
 built()
 const { startWeb } = await import("../src/web/server.ts")
@@ -648,6 +648,27 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   assert.match(client, /journal stopped/)
   assert.match(client, /token missing/)
   assert.match(readFileSync(join(ROOT, "src/web/app.css"), "utf8"), /max-width: 700px/)
+})
+
+test("a record with an unrecorded expired lease names it in the rendered page and writes nothing", () => {
+  let now = new Date("2026-12-09T10:00:00Z")
+  const t = tmpBoard(() => now)
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  t.board.close()
+  const before = readFileSync(t.logPath)
+  now = new Date("2026-12-09T11:00:00.000Z")
+  const ro = Board.openReadOnly(t.logPath, t.board.config, () => now)
+  ro.sweep()
+  assert.equal(ro.get(task.id).run.leaseExpired, true)
+  const board = viewsFromBoard(ro, { now, view: "board", kind: "task" })
+  const record = viewsFromBoard(ro, { now, view: "record", id: task.id })
+  const mention = /lease expired \(not yet recorded\)/
+  assert.match(renderBoard(board.board as { columns?: { cards?: Record<string, unknown>[] }[] }), mention)
+  assert.match(renderRecord(record.record as Record<string, unknown>), mention)
+  assert.equal(ro.events.some((event) => event.type === "lease_expired"), false)
+  ro.close()
+  assert.deepEqual(readFileSync(t.logPath), before)
 })
 
 test("npm run build rewrites generated.ts with the same bytes", () => {

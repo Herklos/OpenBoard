@@ -56,13 +56,12 @@ const HELP = `openboard ${version}
   openboard runner stop [--wait <s>]
   openboard runner resume <role> [--wait <s>]
   openboard inbox [--clear-rejected]
+  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path]
+                                        read-only board page; default port 0, host 127.0.0.1
 
 file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
 list, show, board, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
-  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path]
-                                        read-only board page; default port 0, host 127.0.0.1
-
 `
 
 const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} lease expired (not yet recorded)` : r.run.phase)

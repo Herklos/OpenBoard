@@ -2,7 +2,7 @@
 import { createHash, randomBytes } from "node:crypto"
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
 import { userInfo } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { canonical } from "./events.ts"
 import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
@@ -122,11 +122,16 @@ function invalid(code: string, message: string, next: string): never {
   throw new BoardError(code, message, next)
 }
 
-function checkText(value: unknown, label: string, max: number): string | undefined {
+function checkText(value: unknown, label: string, max?: number): string | undefined {
   if (value === undefined) return
   if (typeof value !== "string") throw invalid("schema_invalid", `${label} must be a string.`, "Pass text.")
-  if (value.length > max) throw invalid("too_large", `${label} is at most ${max} characters.`, "Shorten it.")
+  if (/\p{Cc}/u.test(value)) throw invalid("schema_invalid", `${label} must not contain a control character.`, "Remove the control character and send it again.")
+  if (max !== undefined && value.length > max) throw invalid("too_large", `${label} is at most ${max} characters.`, "Shorten it.")
   return value
+}
+
+export function inboxSummary(board: Board): InboxSummary {
+  return summaryOf(dirname(dirname(board.logPath)), board)
 }
 
 export function parseItem(raw: string, size: number): InboxItem {
@@ -161,8 +166,8 @@ export function parseItem(raw: string, size: number): InboxItem {
 const OWNER: { role: "owner" } = { role: "owner" }
 
 function applyFile(board: Board, args: Record<string, unknown>): { id: string } {
-  const title = checkText(args.title, "title", 200)
-  const body = checkText(args.body, "body", 8000)
+  const title = checkText(args.title, "title")
+  const body = checkText(args.body, "body")
   if (!title || !title.trim()) invalid("schema_invalid", "A title is required.", "Pass --title.")
   if (typeof args.kind !== "string") invalid("schema_invalid", "kind is required.", "Pass --kind.")
   const record = board.file({
@@ -182,7 +187,7 @@ function applyFile(board: Board, args: Record<string, unknown>): { id: string } 
 function applyDecision(board: Board, item: InboxItem, decision: "approve" | "reject"): { id: string } {
   const id = item.args.id
   if (typeof id !== "string" || !id) invalid("schema_invalid", "An id is required.", "Pass the record id.")
-  const note = checkText(item.args.note, "note", 500)
+  const note = checkText(item.args.note, "note", Board.NOTE_MAX)
   if (decision === "reject" && (!note || !note.trim()))
     throw new BoardError("reason_required", "A reject needs a note.", "Pass --note.")
   const record = board.get(id)
@@ -199,11 +204,10 @@ function applyDecision(board: Board, item: InboxItem, decision: "approve" | "rej
 
 export type DrainHooks = {
   runner?: Runner
-  stopFile?: (boardDir: string) => void
   afterEffect?: () => void
 }
 
-export function applyItem(board: Board, item: InboxItem, hooks: DrainHooks = {}): unknown {
+export function applyItem(board: Board, item: InboxItem): unknown {
   const stamp = { via: "cli", item: item.id, by: OWNER }
   return board.runStamped(stamp, () => {
     let result: unknown
@@ -220,25 +224,11 @@ export function applyItem(board: Board, item: InboxItem, hooks: DrainHooks = {})
       case "requeue": {
         const id = item.args.id
         if (typeof id !== "string") throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
-        const note = checkText(item.args.note, "note", 500)
+        const note = checkText(item.args.note, "note", Board.NOTE_MAX)
         board.requeue(id, note)
         result = { id }
         break
       }
-      case "start": {
-        const role = item.args.role
-        if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
-        const id = typeof item.args.id === "string" ? item.args.id : undefined
-        if (!hooks.runner) throw invalid("runner_unavailable", "This server has no runner yet.", "Retry when the runner is attached.")
-        const started = hooks.runner.forceStart(role, id)
-        if (started instanceof Promise) throw invalid("runner_unavailable", "start is asynchronous.", "The server applies start.")
-        result = started
-        break
-      }
-      case "runner_stop":
-        hooks.stopFile?.(boardDirOf(board))
-        result = { stopped: true }
-        break
       case "runner_resume": {
         const role = item.args.role
         if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
@@ -252,12 +242,6 @@ export function applyItem(board: Board, item: InboxItem, hooks: DrainHooks = {})
     board.note("inbox_applied", { item: item.id, action: item.action, result })
     return result
   })
-}
-
-function boardDirOf(board: Board): string {
-  const sample = board.events[0]
-  void sample
-  return ""
 }
 
 export async function applyItemAsync(board: Board, item: InboxItem, hooks: DrainHooks & { boardDir: string }): Promise<unknown> {
@@ -281,7 +265,7 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
       board.note("inbox_applied", { item: item.id, action: item.action, result })
       return result
     }
-    return applyItem(board, item, hooks)
+    return applyItem(board, item)
   }
   if (item.action === "start" || item.action === "runner_stop") return board.runStamped(stamp, run)
   return run()
@@ -307,12 +291,14 @@ export async function drainInbox(board: Board, boardDir: string, hooks: DrainHoo
   let names: string[]
   try { names = readdirSync(dir) } catch { return }
   const applied = appliedItemIds(board)
+  let moved = false
   for (const name of names.filter((entry) => NAME.test(entry)).sort()) {
     const path = join(dir, name)
     let st
     try { st = lstatSync(path) } catch { continue }
     if (st.isSymbolicLink()) {
       place(dir, name, { error: { code: "symlink", message: "An inbox item must be a regular file.", next: "Do not use a symlink." } }, "rejected")
+      moved = true
       continue
     }
     if (!st.isFile()) continue
@@ -322,17 +308,23 @@ export async function drainInbox(board: Board, boardDir: string, hooks: DrainHoo
       item = parseItem(readFileSync(path, "utf8"), st.size)
       if (applied.has(item.id)) {
         place(dir, name, { ...item, result: { already: true } }, "done")
+        moved = true
         continue
       }
       const result = await applyItemAsync(board, item, { ...hooks, boardDir })
       hooks.afterEffect?.()
       place(dir, name, { ...item, result }, "done")
+      moved = true
       applied.add(item.id)
     } catch (error) {
       if (item && appliedItemIds(board).has(item.id)) continue
       const body = item ? { ...item, error: refusal(error) } : { name, error: refusal(error) }
-      try { place(dir, name, body, "rejected") } catch { /* leave it; the next pass tries again */ }
+      try { place(dir, name, body, "rejected"); moved = true } catch { /* leave it; the next pass tries again */ }
     }
+  }
+  if (moved && board.writable) {
+    const { writeProjections } = await import("./projections.ts")
+    writeProjections(boardDir, board)
   }
 }
 

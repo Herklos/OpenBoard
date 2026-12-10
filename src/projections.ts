@@ -3,6 +3,7 @@ import { dirname, join } from "node:path"
 import { canonical } from "./events.ts"
 import { writeAtomic, type Write } from "./install.ts"
 import { suspensionLine } from "./cause.ts"
+import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
 
@@ -88,8 +89,10 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
 }
 
 function boardProjection(board: Board, seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>): string {
-  const data = statusData(board, projectionFacts(board))
-  return boardFile(board, seq, hash, records, logged, board.suspendedRoles(), statusText({ ...data, attention: [] }), specsWithoutTasks(board))
+  const inbox = inboxSummary(board)
+  const data = statusData(board, { ...projectionFacts(board), inbox })
+  const rejected = inbox.rejected.map((item) => `rejected inbox ${item.name}: ${item.message}`)
+  return boardFile(board, seq, hash, records, logged, board.suspendedRoles(), statusText({ ...data, attention: [] }), [...specsWithoutTasks(board), ...rejected])
 }
 
 export function projectionFiles(board: Board): Record<string, string> {
