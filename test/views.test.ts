@@ -1,11 +1,13 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { approvedSpecAndTask, A, B, PASS, tmp, tmpBoard, tmpProject } from "./helpers.ts"
 import { BoardError, type BoardRecord } from "../src/store.ts"
-import { BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard } from "../src/views.ts"
+import { BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard, viewsStatusFacts } from "../src/views.ts"
+import { statusData } from "../src/status.ts"
+import { BoardRpc } from "../src/rpc.ts"
 import { readAgentModels, run } from "../src/cli.ts"
 
 const NOW = new Date("2026-12-10T12:00:00.000Z")
@@ -83,6 +85,18 @@ function rich() {
     role: "roadmapper", failures: 3, until: "2026-12-10T18:00:00.000Z", level: 1, reason: "3 failures",
     cause: { kind: "quota", message: "slow down" },
   })
+  advance()
+  t.board.note("runner_refused", { role: "builder", reason: "sandbox unavailable", cause: { kind: "sandbox", message: "sandbox unavailable" } })
+
+  const rel = t.board.file({ kind: "release", title: "vNext", workflow: "release-prepare" }, "releaser")
+  t.board.link(done.id, { type: "ships_in", target: rel.id }, "owner")
+  t.board.link(queued.id, { type: "ships_in", target: rel.id }, "owner")
+  const phase = t.board.file({ kind: "roadmap_phase", title: "Phase 1", workflow: "roadmap-change" }, "roadmapper")
+  const epic = t.board.file({ kind: "epic", title: "Epic A", workflow: "roadmap-change" }, "roadmapper")
+  const milestone = t.board.file({ kind: "milestone", title: "M1", workflow: "roadmap-change" }, "roadmapper")
+  t.board.link(epic.id, { type: "part_of", target: phase.id }, "owner")
+  t.board.link(milestone.id, { type: "part_of", target: epic.id }, "owner")
+  t.board.link(done.id, { type: "part_of", target: milestone.id }, "owner")
 
   const viewedAt = new Date(start + tick * 1000 + 5000)
   const models: Record<string, string | undefined> = {
@@ -92,7 +106,7 @@ function rich() {
     releaser: "openai/gpt-6.2-sol",
     challenger: "anthropic/claude-opus-5-5",
   }
-  return { t, s, done, review, progress, queued, blocked, waiting, held, html, viewedAt, models, idleAt }
+  return { t, s, done, review, progress, queued, blocked, waiting, held, html, viewedAt, models, idleAt, rel, phase, epic, milestone }
 }
 
 test("needs, board and agents match the fixture", () => {
@@ -162,8 +176,9 @@ test("needs, board and agents match the fixture", () => {
   assert.equal(builder.class, "executor")
   assert.equal(builder.family, "openai")
   assert.equal(builder.model, "openai/gpt-6.2-sol")
+  const lines = statusData(fx.t.board, viewsStatusFacts(fx.t.board, { now: fx.viewedAt, models: fx.models })).roles
   assert.equal(builder.state.kind, "waiting")
-  assert.equal(builder.state.detail, "quiet 1")
+  assert.equal(builder.state.detail, lines.find((item) => item.role === "builder")!.line)
   assert.equal(builder.held.id, fx.progress.id)
   assert.deepEqual(builder.lastExit, { outcome: "advanced", ts: fx.t.board.events.find((event) => event.type === "runner_stopped" && event.data.role === "builder" && event.data.outcome === "advanced")!.ts })
   assert.equal(builder.consecutiveFailures, 0)
@@ -176,9 +191,140 @@ test("needs, board and agents match the fixture", () => {
   assert.equal(reviewer.held.id, fx.review.id)
   assert.equal(agent("planner").lastExit, null)
   assert.equal(agent("roadmapper").state.kind, "suspended")
-  assert.equal(agent("roadmapper").state.detail, "quota")
+  assert.equal(agent("roadmapper").state.detail, lines.find((item) => item.role === "roadmapper")!.line)
   assert.equal(agent("roadmapper").state.until, "2026-12-10T18:00:00.000Z")
   assert.equal(fx.idleAt > builder.lastExit.ts, true)
+})
+
+test("rich board release, roadmap and failures are exact, including runner_refused", () => {
+  const fx = rich()
+  const release = viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "release" }) as any
+  assert.deepEqual(release.release.releases, [{
+    id: fx.rel.id,
+    title: "vNext",
+    status: "open",
+    phase: "queued",
+    ships: [
+      { id: fx.done.id, title: fx.t.board.get(fx.done.id).title, status: "done", phase: "done" },
+      { id: fx.queued.id, title: "Queued work", status: "open", phase: "queued" },
+    ],
+    blockers: [{ id: fx.queued.id, why: "not done" }],
+    checklist: [
+      { step: "releaser.draft", state: "current" },
+      { step: "releaser.check", state: "pending" },
+      { step: "challenger.review", state: "pending" },
+      { step: "human.approve", state: "pending" },
+    ],
+  }])
+  const road = viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "roadmap" }) as any
+  assert.equal(road.roadmap.nodes.length, 1)
+  const phase = road.roadmap.nodes[0]
+  assert.equal(phase.id, fx.phase.id)
+  assert.equal(phase.title, "Phase 1")
+  assert.equal(phase.kind, "roadmap_phase")
+  assert.equal(phase.percent, 0)
+  assert.equal(phase.date, "non renseigne")
+  assert.equal(phase.priority, "non renseigne")
+  assert.equal(phase.children.length, 1)
+  assert.equal(phase.children[0].id, fx.epic.id)
+  assert.equal(phase.children[0].title, "Epic A")
+  assert.equal(phase.children[0].percent, 0)
+  assert.equal(phase.children[0].children.length, 1)
+  assert.equal(phase.children[0].children[0].id, fx.milestone.id)
+  assert.equal(phase.children[0].children[0].title, "M1")
+  assert.equal(phase.children[0].children[0].kind, "milestone")
+  assert.equal(phase.children[0].children[0].percent, 100)
+  assert.deepEqual(phase.children[0].children[0].counts, { open: 0, approved: 0, done: 1, held: 0, failed: 0 })
+  const failures = viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "failures" }) as any
+  const refusedEvent = fx.t.board.events.find((event) => event.type === "runner_refused")!
+  const refused = failures.failures.events.find((event: { causeKind: string }) => event.causeKind === "sandbox")
+  assert.deepEqual(refused, {
+    ts: refusedEvent.ts, role: "builder", causeKind: "sandbox", message: "sandbox unavailable", untrusted: true, record: null,
+  })
+  const stopped = fx.t.board.events.find((event) => event.type === "runner_stopped" && event.data.outcome === "failed")!
+  const suspended = fx.t.board.events.find((event) => event.type === "runner_suspended")!
+  assert.deepEqual(failures.failures.events.map((event: { ts: string }) => event.ts), [stopped.ts, suspended.ts, refusedEvent.ts])
+  assert.equal(failures.failures.events[0].message, "provider said no")
+  assert.equal(failures.failures.events[1].causeKind, "quota")
+  assert.equal(failures.failures.events[1].message, "slow down")
+})
+
+test("runner_refused is its own failure row", () => {
+  const t = tmpBoard(() => NOW)
+  t.board.note("runner_refused", { role: "releaser", reason: "no sandbox", cause: { kind: "sandbox", message: "refused by policy" } })
+  const result = viewsFromBoard(t.board, { now: NOW, view: "failures" }) as any
+  assert.equal(result.failures.events.length, 1)
+  assert.deepEqual(result.failures.events[0], {
+    ts: t.board.events.at(-1)!.ts,
+    role: "releaser",
+    causeKind: "sandbox",
+    message: "refused by policy",
+    untrusted: true,
+    record: null,
+  })
+})
+
+test("agent lines match statusData for a person, the same family, and ready work", () => {
+  const t = tmpBoard(() => NOW)
+  const { s, task: waiting } = approvedSpecAndTask(t)
+  const builder = { session: "s-b", model: "openai/gpt-6.2-sol", agent: "builder" }
+  t.board.claim("builder", builder)
+  t.board.submit(builder.session, waiting.id, { evidence: PASS, summary: "done" })
+  const sameFamily = t.board.file({ kind: "task", title: "Same family", cites: [s.id] }, "planner")
+  const builder2 = { session: "s-b2", model: "openai/gpt-6.2-sol", agent: "builder" }
+  t.board.claim("builder", builder2)
+  t.board.submit(builder2.session, sameFamily.id, { evidence: PASS, summary: "done" })
+  const reviewer = { session: "s-rev", model: "openai/gpt-6.2-sol", agent: "reviewer" }
+  t.board.claim("reviewer", reviewer)
+  t.board.requestApproval(reviewer.session, waiting.id, "please decide")
+  const ready = t.board.file({ kind: "task", title: "Ready later", cites: [s.id] }, "planner")
+  t.board.config.runner.triggers = [{ kind: "idea" }]
+  const models = { builder: "openai/gpt-6.2-sol", reviewer: "openai/gpt-6.2-sol" }
+  const opts = { now: NOW, models }
+  const data = statusData(t.board, viewsStatusFacts(t.board, opts))
+  const result = viewsFromBoard(t.board, opts) as any
+  for (const role of data.roles) {
+    const agent = result.agents.roles.find((item: { role: string }) => item.role === role.role)
+    assert.equal(agent.state.detail, role.line, role.role)
+  }
+  const line = (role: string) => data.roles.find((item) => item.role === role)!.line
+  assert.equal(line("planner"), `waiting: records need a person (${waiting.id})`)
+  assert.equal(line("reviewer"), "blocked: same family as the work (openai)")
+  assert.equal(line("builder"), "waiting: 1 ready, not started automatically (no trigger matches)")
+  assert.equal(ready.run.phase, "queued")
+  const stopped = viewsFromBoard(t.board, { ...opts, stopFile: true }) as any
+  const stoppedData = statusData(t.board, viewsStatusFacts(t.board, { ...opts, stopFile: true }))
+  for (const role of stoppedData.roles) {
+    assert.equal(role.line, "stopped: stop file")
+    assert.equal(stopped.agents.roles.find((item: { role: string }) => item.role === role.role).state.detail, role.line)
+    assert.equal(stopped.agents.roles.find((item: { role: string }) => item.role === role.role).state.kind, "stopped")
+  }
+})
+
+test("fitJson does not mutate a 600kb evidence blob", () => {
+  const t = tmpBoard(() => NOW)
+  const note = "e".repeat(600_000)
+  assert.ok(note.length >= 600_000)
+  const evidence = { note }
+  const record = fake("BIG", {
+    run: { pos: 1, phase: "awaiting_approval", loops: 0, pending: { gate: false, summary: "decide" }, last: { role: "builder", family: "openai", session: "s", model: "openai/gpt", evidence } },
+  })
+  const input = { records: [record], history: () => undefined, events: [] as { ts: string; type: string; data: Record<string, unknown> }[], runner: t.board.runner, config: t.board.config }
+  const before = structuredClone(input.records)
+  const result = views(input, { now: NOW, view: "needs" }) as any
+  assert.ok(JSON.stringify(result).length <= BOUNDS.jsonBytes)
+  assert.equal(result.truncated, true)
+  assert.deepEqual(input.records, before)
+  assert.equal(evidence.note.length, 600_000)
+  assert.equal(before[0]!.run.last!.evidence.note.length, 600_000)
+})
+
+test("needs marks provider text untrusted", () => {
+  const fx = rich()
+  const result = viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models }) as any
+  assert.equal(result.needs.items.every((item: { untrusted: boolean }) => item.untrusted === true), true)
+  const card = result.board.columns.flatMap((column: { cards: { untrusted?: boolean }[] }) => column.cards)
+  assert.equal(card.every((item: { untrusted?: boolean }) => item.untrusted === true), true)
 })
 
 test("unknown view is refused with the valid names", () => {
@@ -449,7 +595,9 @@ test("activity mapping, failures and a record view", () => {
   assert.equal(all.activity.events[1].detail, reason.slice(0, 120))
   assert.equal(all.activity.events[1].untrusted, true)
   assert.equal(all.activity.events[0].untrusted, undefined)
-  assert.equal(all.activity.truncated, true)
+  assert.equal(all.activity.truncated, undefined)
+  assert.equal(all.activity.detailTruncated, true)
+  assert.equal(all.truncated, undefined)
   const failures = views({
     records: [failed],
     history: () => ({ created: events[0]!.ts, updated: events[1]!.ts, entries: [{ seq: 2, ts: events[1]!.ts, event: "failed", reason: "loop_exhausted: clause" }] }),
@@ -489,9 +637,13 @@ test("view and status RPC answer and do not write the journal", async () => {
   const { default: plugin } = await import("../src/plugin.ts")
   const { Board } = await import("../src/store.ts")
   const { loadConfig } = await import("../src/config.ts")
-  const boot = async (lock: boolean) => {
+    const boot = async (lock: boolean) => {
     const p = tmpProject()
     assert.equal(p.cli(["init", p.dir]).code, 0)
+    const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+    seeded.note("runner_stopped", { role: "builder", outcome: "advanced", reason: "shipped" })
+    seeded.note("runner_refused", { role: "builder", reason: "no sandbox", cause: { kind: "sandbox", message: "no sandbox" } })
+    seeded.close()
     const holder = lock ? Board.open(p.log, loadConfig(join(p.dir, ".board"))) : undefined
     const original = process.env
     process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1" }
@@ -511,7 +663,8 @@ test("view and status RPC answer and do not write the journal", async () => {
       close = await plugin.setup(ctx)
       const before = readFileSync(p.log)
       const hash = createHash("sha256").update(before).digest("hex")
-      const viewed = await rpc.get("view")!({}) as { version?: number; now?: string; error?: string; agents?: { roles: { role: string; model: string; family: string }[] } }
+      assert.equal((BoardRpc.methods.view.input.properties as { type?: { type: string } }).type?.type, "string")
+      const viewed = await rpc.get("view")!({}) as { version?: number; now?: string; error?: string; agents?: { roles: { role: string; model: string; family: string; state: { detail: string } }[] } }
       const opened = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
       try {
         const models: Record<string, string> = {}
@@ -531,6 +684,19 @@ test("view and status RPC answer and do not write the journal", async () => {
       assert.equal(createHash("sha256").update(after).digest("hex"), hash)
       assert.equal(viewed.version, 1)
       assert.equal(typeof status.runner?.state, "string")
+      writeFileSync(join(p.dir, ".board", "runner.stop"), "")
+      const stopped = await rpc.get("view")!({ view: "agents" }) as { agents?: { roles: { state: { kind: string; detail: string } }[] } }
+      assert.equal(stopped.agents?.roles.every((role) => role.state.kind === "stopped" && role.state.detail === "stopped: stop file"), true)
+      const activity = await rpc.get("view")!({ view: "activity", type: "runner_refused" }) as { now?: string; activity?: { events: { verb: string }[] } }
+      const again = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+      try {
+        const models: Record<string, string> = {}
+        for (const role of Object.keys(again.config.roles)) models[role] = role === "builder" ? "openai/gpt-6.2-sol" : "openai/other"
+        const expected = JSON.parse(JSON.stringify(viewsFromBoard(again, { now: new Date(activity.now!), models, view: "activity", type: "runner_refused", stopFile: true })))
+        assert.deepEqual(activity, expected)
+      } finally { again.close() }
+      assert.equal(activity.activity?.events.length, 1)
+      assert.equal(activity.activity?.events[0]?.verb, "runner_refused")
       const refused = await rpc.get("view")!({ view: "nope" }) as { error?: string; message?: string }
       assert.equal(refused.error, "unknown_view")
       assert.match(refused.message ?? "", /needs/)
@@ -596,6 +762,13 @@ test("openboard board is read-only, refuses an unknown view and an unknown flag"
     assert.match(text.out, /needs/)
     assert.match(text.out, /agents/)
     assert.equal(text.out.includes("\u001b"), false)
+    writeFileSync(join(p.dir, ".board", "runner.stop"), "")
+    const stopped = p.cli(["board", "agents", "--json"])
+    assert.equal(stopped.code, 0, stopped.out)
+    const stoppedJson = JSON.parse(stopped.out)
+    assert.equal(stoppedJson.agents.roles.every((role: { state: { detail: string } }) => role.state.detail === "stopped: stop file"), true)
+    const status = p.cli(["status"])
+    assert.match(status.out, /builder: stopped: stop file/)
   } finally {
     rmSync(p.dir, { recursive: true, force: true })
   }

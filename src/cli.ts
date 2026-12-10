@@ -271,6 +271,7 @@ Next:
             role: value("--role"),
             id: name === "record" ? positional[1] : undefined,
             models: readAgentModels(root, Object.keys(board.config.roles)),
+            stopFile: existsSync(join(boardDir, "runner.stop")),
           })
           if (flag("--json")) out(JSON.stringify(result))
           else out(renderViews(result, process.stdout.columns && process.stdout.columns > 0 ? process.stdout.columns : 80))

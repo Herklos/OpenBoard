@@ -15,7 +15,7 @@ export const BoardRpc = {
       output: json,
     },
     view: {
-      input: { type: "object", properties: { view: { type: "string" }, kind: { type: "string" }, tag: { type: "string" }, role: { type: "string" }, id: { type: "string" }, n: { type: "number" } } },
+      input: { type: "object", properties: { view: { type: "string" }, kind: { type: "string" }, tag: { type: "string" }, role: { type: "string" }, id: { type: "string" }, n: { type: "number" }, type: { type: "string" } } },
       output: json,
     },
     status: {

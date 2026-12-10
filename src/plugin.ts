@@ -278,9 +278,12 @@ export default {
               else if (typeof got === "string" && got.includes("/")) models[role] = got
             } catch {}
           }
+          const f = facts()
           return strict(viewsFromBoard(fresh, {
-            now: new Date(), view: i?.view, kind: i?.kind, tag: i?.tag, role: i?.role, id: i?.id,
-            n: typeof i?.n === "number" ? i.n : undefined, models,
+            now: f.now, view: i?.view, kind: i?.kind, tag: i?.tag, role: i?.role, id: i?.id,
+            n: typeof i?.n === "number" ? i.n : undefined,
+            type: typeof i?.type === "string" ? i.type : undefined,
+            models, stopFile: f.stopFile, families: f.families, live: f.live,
           }))
         } catch (e) {
           if (e instanceof BoardError) return strict({ error: e.code, message: e.message, next: e.next })

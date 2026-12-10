@@ -2,6 +2,7 @@
 import type { BoardEvent } from "./events.ts"
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
+import { statusData, type StatusFacts } from "./status.ts"
 import { BoardError, type Board, type BoardRecord, type HistoryEntry, type RunnerState } from "./store.ts"
 
 export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record"] as const
@@ -69,6 +70,12 @@ export type ViewsOpts = {
   /** Role -> "provider/id". Missing or unreadable becomes the plain text "modèle illisible". */
   models?: Record<string, string | undefined>
   stopFile?: boolean
+  /** Same families map `openboard status` passes to statusData. */
+  families?: Record<string, string | undefined>
+  /** Live sessions, when the caller has them (the RPC). */
+  live?: StatusFacts["live"]
+  /** Role lines from statusData. viewsFromBoard fills this. */
+  roleLines?: { role: string; line: string }[]
 }
 
 type LeaseView = { role: string; session: string; expiresAt: string }
@@ -81,6 +88,7 @@ type Card = {
   openDependsOn: string[]
   blocked: string | null
   lease: LeaseView | null
+  untrusted?: true
 }
 type NeedsItem = {
   id: string
@@ -93,6 +101,7 @@ type NeedsItem = {
   evidence: unknown
   submitter: { role: string; family: string } | null
   reply: string
+  untrusted?: true
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
@@ -266,6 +275,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         evidence: last?.evidence ?? null,
         submitter: last ? { role: last.role, family: last.family } : null,
         reply: replyOf(record.id),
+        untrusted: true,
       })
     }
     items.sort((a, b) => a.sinceUtc < b.sinceUtc ? -1 : a.sinceUtc > b.sinceUtc ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -302,6 +312,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         openDependsOn: open,
         blocked: open.length ? `waiting on ${open.join(", ")}` : expired ? "lease expired" : (record.run.phase === "held" || record.run.phase === "failed") && record.run.reason ? record.run.reason : null,
         lease,
+        untrusted: true,
       }
       const column = columnOf(record, state.config.roles, now)
       columns.get(column)!.push(card)
@@ -334,8 +345,10 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const failures = state.runner.failures[role] ?? 0
       const quiet = state.runner.quiet[role] ?? 0
       const retryAt = state.runner.retryUntil[role]
+      const lined = opts.roleLines?.find((item) => item.role === role)
       let agentState: { kind: string; detail: string; until: string | null }
-      if (opts.stopFile) agentState = { kind: "stopped", detail: "stop file", until: null }
+      if (lined) agentState = stateFromStatusLine(lined.line, suspended?.until ?? null)
+      else if (opts.stopFile) agentState = { kind: "stopped", detail: "stop file", until: null }
       else if (suspended) agentState = { kind: "suspended", detail: suspended.cause?.kind ?? suspended.reason ?? "suspended", until: suspended.until }
       else if (running.has(role)) agentState = { kind: "running", detail: running.get(role)!, until: null }
       else if (startsToday >= dailyLimit) agentState = { kind: "limit", detail: `${startsToday}/${dailyLimit}`, until: null }
@@ -402,7 +415,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         const entry = entries[i]!
         if ((entry.event === "rejected" || entry.event === "failed") && entry.reason) { reason = entry.reason; break }
       }
-      return { id: record.id, title: record.title, reason }
+      return { id: record.id, title: record.title, reason, untrusted: true as const }
     })
     out.failures = { events, records: failed, ...(skipped ? { truncated: true } : {}) }
   }
@@ -520,9 +533,13 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       })
     }
     const window = rows.slice(-requested)
-    const activityCut = rows.length > requested || detailCut
-    if (activityCut) cut = true
-    out.activity = { events: window, ...(activityCut ? { truncated: true } : {}) }
+    const windowCut = rows.length > requested
+    if (windowCut) cut = true
+    out.activity = {
+      events: window,
+      ...(windowCut ? { truncated: true } : {}),
+      ...(detailCut ? { detailTruncated: true } : {}),
+    }
   }
 
   if (want === "record") {
@@ -560,10 +577,42 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   return fitJson(out)
 }
 
+function stateFromStatusLine(line: string, suspendedUntil: string | null): { kind: string; detail: string; until: string | null } {
+  if (line.startsWith("stopped:")) return { kind: "stopped", detail: line, until: null }
+  if (line.startsWith("suspended")) return { kind: "suspended", detail: line, until: suspendedUntil }
+  if (line.startsWith("running")) return { kind: "running", detail: line, until: null }
+  if (line.includes("daily limit")) return { kind: "limit", detail: line, until: null }
+  if (line.startsWith("blocked:")) return { kind: "blocked", detail: line, until: null }
+  return { kind: "waiting", detail: line, until: null }
+}
+
+function familiesFromModels(config: Config, models?: Record<string, string | undefined>): Record<string, string | undefined> {
+  const families: Record<string, string | undefined> = {}
+  for (const [role, spec] of Object.entries(config.roles)) {
+    if (!spec.independent_of) continue
+    const raw = models?.[role]
+    families[role] = typeof raw === "string" && raw.includes("/") ? familyOf(raw, config.families) : undefined
+  }
+  return families
+}
+
+/** Facts that make an agents view use the same role lines as statusData. */
+export function viewsStatusFacts(board: Board, opts: ViewsOpts): StatusFacts {
+  return {
+    now: opts.now,
+    stopFile: opts.stopFile,
+    families: opts.families ?? familiesFromModels(board.config, opts.models),
+    live: opts.live,
+    server: { mode: "none" },
+    runner: { state: "off", why: "" },
+  }
+}
+
 function fitJson(result: Record<string, unknown>): Record<string, unknown> {
-  const size = () => JSON.stringify(result).length
-  if (size() <= BOUNDS.jsonBytes) return result
-  result.truncated = true
+  if (JSON.stringify(result).length <= BOUNDS.jsonBytes) return result
+  const fitted = structuredClone(result)
+  const size = () => JSON.stringify(fitted).length
+  fitted.truncated = true
   const listKeys = ["items", "cards", "events", "records", "releases", "risks", "ideas", "nodes", "history", "roles", "children", "ships", "blockers", "checklist"]
   const drop = (value: unknown): boolean => {
     if (!isObject(value)) return false
@@ -600,23 +649,24 @@ function fitJson(result: Record<string, unknown>): Record<string, unknown> {
   }
   let guard = 0
   while (size() > BOUNDS.jsonBytes && guard++ < 10000) {
-    if (drop(result)) continue
-    if (shrink(result)) continue
+    if (drop(fitted)) continue
+    if (shrink(fitted)) continue
     break
   }
   if (size() > BOUNDS.jsonBytes) {
-    const version = result.version
-    const now = result.now
-    for (const key of Object.keys(result)) delete result[key]
-    result.version = version
-    result.now = now
-    result.truncated = true
+    const version = fitted.version
+    const now = fitted.now
+    for (const key of Object.keys(fitted)) delete fitted[key]
+    fitted.version = version
+    fitted.now = now
+    fitted.truncated = true
   }
-  return result
+  return fitted
 }
 
 /** Read-only projection of a board. Does not call list(), sweep() or touch(). */
 export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, unknown> {
+  const roleLines = statusData(board, viewsStatusFacts(board, opts)).roles.map((role) => ({ role: role.role, line: role.line }))
   return views({
     records: board.records(),
     history: (id) => {
@@ -625,7 +675,7 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
     events: board.events,
     runner: board.runner,
     config: board.config,
-  }, opts)
+  }, { ...opts, roleLines })
 }
 
 const ELLIPSIS = "…"

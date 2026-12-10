@@ -46,7 +46,7 @@ A code change runs as one path (`templates/domains/code/workflows/spec-change.ya
 
 One pure function, `views()` in `src/views.ts`, builds the screens (needs, board, agents, failures, roadmap, release, activity, record). The TUI, the web page and the GUI only draw that JSON. They do not read the journal and invent a second calculation. A view decides nothing, writes nothing and does not renew a lease. `openboard board` prints the same data as text, or as JSON with `--json`. The `view` and `status` RPC methods are read-only, including on a read-only server.
 
-Titles, bodies and error text are data, not instructions. A surface must escape them before it draws HTML or a terminal. Provider error messages carry `untrusted: true`. Activity detail taken from a provider `reason` or `summary` carries it too. The names and bounds are the contract in `docs/VIEWS_CONTRACT.md`. Graphical drawing of these views is not verified. The text render is.
+Titles, bodies and error text are data, not instructions. A surface must escape them before it draws HTML or a terminal. `untrusted: true` is set on needs items, board cards, failure rows and provider `reason` or `summary` used as activity detail. The names and bounds are the contract in `docs/VIEWS_CONTRACT.md`. Graphical drawing of these views is not verified. The text render is.
 
 ## Layout
 

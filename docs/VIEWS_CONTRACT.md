@@ -2,7 +2,9 @@
 
 `src/views.ts` is the only place that calculates a board view. `openboard board` and the `view` RPC return this JSON. Web, TUI and GUI surfaces draw it. They do not recompute it.
 
-The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. Surfaces must escape them. Provider error messages are marked `untrusted: true`.
+The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. Surfaces must escape them.
+
+`untrusted: true` marks text that may come from a provider or from a record a provider wrote. It is set on: every `needs` item (`title`, `decision`, `summary`); every `board` card (`title`, `blocked`); every `failures` event (`message`) and every failed-record row (`title`, `reason`); an `activity` event when `detail` was taken from `reason` or `summary`. `activity` detail taken from `title` or `message` is not marked.
 
 A missing or unreadable agent model is the plain text `modèle illisible`. A missing date, priority or failed-record reason is the plain text `non renseigne`. Those strings are not invented dates or priorities.
 
@@ -53,11 +55,13 @@ Column ids and the labels `openboard board` prints:
 | detail | 120 |
 | jsonBytes | 524288 |
 
-A cut list sets `truncated: true` on that list. Any cut, including the JSON byte cap, sets top-level `truncated: true`. `JSON.stringify` of a `views()` result stays at or under 524288 bytes. A call with no view name is the overview (`needs`, `board`, `agents` only). Its `truncated` flag is set only when one of those three is cut, not when a list that the overview does not return would have been cut.
+A cut list sets `truncated: true` on that list. A cut of the JSON byte cap sets top-level `truncated: true`. `JSON.stringify` of a `views()` result stays at or under 524288 bytes. A call with no view name is the overview (`needs`, `board`, `agents` only). Its `truncated` flag is set only when one of those three is cut, not when a list that the overview does not return would have been cut.
+
+`activity.truncated` is true only when the event window is shorter than the matching events (`n`, default 50, max 200). A `detail` cut at 120 characters does not set `truncated`. It sets `detailTruncated: true` on the activity object instead. `agents.state.detail` is the role line from `statusData` (the same text as `openboard status`), including `stopped: stop file` when `stopFile` is set.
 
 An unknown view name throws `unknown_view` and lists the valid names. `record` for an unknown id throws `not_found`, as `openboard show` does.
 
-`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}` plus `untrusted: true` when `detail` was taken from `reason` or `summary` (provider text). `verb` is the event type. `record` is `data.id`, else `data.record`, else null. `actor` is `data.actor` when present, else `data.role`, else `runner` for `runner_*`, else `owner`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field.
+`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}` plus `untrusted: true` when `detail` was taken from `reason` or `summary` (provider text). `verb` is the event type. `record` is `data.id`, else `data.record`, else null. `actor` is `data.actor` when present, else `data.role`, else `runner` for `runner_*`, else `owner`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field. The `type` filter compares the event type. The RPC `view` input accepts `type` for that filter.
 
 ## Examples
 
@@ -76,10 +80,10 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 `agents` role:
 
 ```json
-{"role":"builder","class":"executor","family":"openai","model":"openai/gpt-6.2-sol","state":{"kind":"waiting","detail":"quiet 1","until":"2026-12-10T12:02:00.000Z"},"held":{"id":"T-2","lease":{"role":"builder","session":"s-build-3","expiresAt":"2026-12-10T12:40:00.000Z"}},"lastExit":{"outcome":"advanced","ts":"2026-12-10T12:01:00.000Z"},"consecutiveFailures":0,"startsToday":0,"dailyLimit":20}
+{"role":"builder","class":"executor","family":"openai","model":"openai/gpt-6.2-sol","state":{"kind":"waiting","detail":"waiting: retry at 2026-12-10 12:02 UTC (quiet 1/3: unknown, « cause not available from opencode »)","until":null},"held":null,"lastExit":null,"consecutiveFailures":0,"startsToday":0,"dailyLimit":20}
 ```
 
-`failures` event: `{ts, role, causeKind, message, untrusted: true, record}`. A failed record is `{id, title, reason}`.
+`failures` event: `{ts, role, causeKind, message, untrusted: true, record}`. A failed record is `{id, title, reason, untrusted: true}`. `runner_refused` is included with `runner_stopped` (`outcome: failed`) and `runner_suspended`.
 
 `roadmap` node: `{id, title, kind, date, priority, counts, percent, children}`. `percent` is a finite integer. Missing date or priority is `non renseigne`.
 
