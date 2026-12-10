@@ -194,8 +194,8 @@ fetch_release() {
   verify_file "$temp/$archive" "$archive_digest"
   check_archive "$temp/$archive" "openboard-$version"
   tar -xzf "$temp/$archive" -C "$temp"
-  [[ -f "$temp/openboard-$version/bin/openboard" && -f "$temp/openboard-$version/dist/cli.js" ]] ||
-    die "archive is missing bin/openboard or dist/cli.js"
+  [[ -f "$temp/openboard-$version/bin/openboard" && -f "$temp/openboard-$version/dist/cli.js" && -f "$temp/openboard-$version/dist/tui.js" ]] ||
+    die "archive is missing bin/openboard, dist/cli.js or dist/tui.js"
 }
 
 clear_quarantine() {

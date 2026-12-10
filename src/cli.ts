@@ -10,7 +10,7 @@ import { formatEvent } from "./tail.ts"
 import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
-import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
+import { InitError, checkInstall, fishClientInit, init, installClient, PLUGIN_PATH, tuiPluginStatus } from "./install.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
@@ -83,7 +83,7 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
           out(path)
           out(`Client config dir is the folder that contains cli.json. Default: ${opencodeDirs(process.env)[0]} (override with an absolute XDG_CONFIG_HOME/opencode). This run used ${configDir}.`)
           out(`Add to ${join(configDir, "cli.json")}: ${line}`)
-          out("OpenBoard does not edit that file. After you add the line, start opencode. board_list answering means the client loaded the plugin.")
+          out("OpenBoard does not edit that file. After you add the line, start opencode. A view answer means the client loaded the plugin.")
           return 0
         }
         const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
@@ -97,6 +97,7 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
 Next:
   - Set the model of each agent in .opencode/agents/*.md; builder and reviewer must be different model families.
   - Start opencode in this directory.${r.skipped.some((s) => s.path === PLUGIN_PATH) ? "" : ` The plugin is ${PLUGIN_PATH}.`} .opencode/ and .board/ are read-only for agent shells.
+   - The TUI client is not installed in the project. opencode was not shown to load a client plugin from the project tree. Run: ${fishClientInit(process.env)}
   - Tier 3 needs bubblewrap (bwrap) on Linux or sandbox-exec on macOS. Without a usable sandbox, claims and agent shell commands are refused. Check with \`openboard doctor\`.`)
         return 0
       }
@@ -439,6 +440,9 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     }
     catch { line("warn", "opencode", "found, but `--version` did not answer") }
   }
+
+  const tuiDetail = tuiPluginStatus(here("../dist/tui.js"), join(ocDirs[0]!, "openboard", "tui.js"))
+  line(tuiDetail === "installed" ? "ok" : "warn", "tui plugin", tuiDetail)
 
   const files = checkInstall(root)
   if (!files) line("FAIL", "install", "no .board/install.json here; run `openboard init`")
