@@ -4,7 +4,9 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { statusData } from "./status.ts"
 import { Board, BoardError } from "./store.ts"
+import { viewsFromBoard } from "./views.ts"
 import { familyOf, loadConfig, type Config } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
@@ -150,7 +152,7 @@ export default {
       })
     } catch { runner = undefined }
     const startedAt = new Date().toISOString()
-    bindStatus(board, () => {
+    const facts = () => {
       const gate = runner ? runner.gate() : runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
       const holder = readLock(join(boardDir, "log"))
       return {
@@ -164,7 +166,8 @@ export default {
         stopFile: existsSync(join(boardDir, "runner.stop")),
         families,
       }
-    })
+    }
+    bindStatus(board, facts)
     const notice = createSessionNotice({
       now: () => Date.now(),
       log: (message) => console.error("openboard:", message),
@@ -297,6 +300,31 @@ export default {
           return strict({ record: null })
         }
       },
+      view: async (i: any) => {
+        try {
+          const fresh = currentBoard()
+          const models: Record<string, string | undefined> = {}
+          for (const role of Object.keys(fresh.config.roles)) {
+            try {
+              const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+              if (got && typeof got === "object" && typeof got.providerID === "string" && typeof got.id === "string" && got.providerID && got.id)
+                models[role] = `${got.providerID}/${got.id}`
+              else if (typeof got === "string" && got.includes("/")) models[role] = got
+            } catch {}
+          }
+          const f = facts()
+          return strict(viewsFromBoard(fresh, {
+            now: f.now, view: i?.view, kind: i?.kind, tag: i?.tag, role: i?.role, id: i?.id,
+            n: typeof i?.n === "number" ? i.n : undefined,
+            type: typeof i?.type === "string" ? i.type : undefined,
+            models, stopFile: f.stopFile, families: f.families, live: f.live,
+          }))
+        } catch (e) {
+          if (e instanceof BoardError) return strict({ error: e.code, message: e.message, next: e.next })
+          throw e
+        }
+      },
+      status: async () => strict(statusData(currentBoard(), { ...facts(), readonly: true })),
     })
 
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------

@@ -11,6 +11,10 @@ const breaks = /\r\n|[\r\n\u0085\u2028\u2029]/g
 const oneLine = (text: string) => text.replace(breaks, " ")
 const flow = (value: unknown) => canonical(value).replace(/[\u0085\u2028\u2029]/g, (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"))
 const markdown = (text: string) => oneLine(text).replace(/[\\`*_{}\[\]<>#!|~&]/g, "\\$&")
+const bound = (text: string) => {
+  const flat = text.replace(/\s+/g, " ").trim()
+  return flat.length > 240 ? `${flat.slice(0, 239)}…` : flat
+}
 const cell = (text: string) => oneLine(text).replace(/[\\|\[\]<>`]/g, "\\$&")
 const recordPath = (id: string) => `records/${id.replace(/[^A-Za-z0-9_-]/g, "_")}.md`
 const recordLink = (id: string) => `[${cell(id)}](${recordPath(id)})`
@@ -48,7 +52,8 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
   if (!waiting.length && !suspended.length) lines.push("Nothing waits for you.")
   for (const record of waiting) {
     const { id, title, run } = record
-    const detail = parkLine(board, record) ?? run.pending?.summary ?? run.reason
+    const raw = parkLine(board, record) ?? run.pending?.summary ?? run.reason
+    const detail = raw ? bound(raw) : undefined
     lines.push(`- ${recordLink(id)} ${run.phase}: ${markdown(title)}${detail ? ` — ${markdown(detail)}` : ""}`)
   }
   for (const { role, failures, until, cause } of suspended)
