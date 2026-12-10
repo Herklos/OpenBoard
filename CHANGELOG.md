@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `openboard web` serves a read-only page of the OB13 views. It does not take the journal lock and it does not call the opencode server. A bearer token is printed once in the URL fragment. `GET /api/snapshot` then `GET /api/stream`. A browser and a phone were not opened (not verified).
 - A writer that takes over, or starts, releases `leased` records whose claim belongs to an earlier server. The event is `lease_released` (`reason: "server_restart"`). The record is queued immediately and the next claim gets `resumed_from` (`the previous server stopped`). A claim after this process's `server_started` is kept. A claim with no preceding `server_started` is left until the lease expires, with one `lease_release_skipped` (`reason: "ambiguous"`). Snapshot format stays 3.
 - A server without `runner.enabled` does not take the journal lock until the first write. A reader retries every `server.lock_retry_seconds` (default 5) and becomes the writer after the holder exits, including after `SIGKILL`. `board_locked`, `openboard status`, `board_status` and the BOARD.md runner section name the holder and the retry. Approval forms are reconciled so a waiting record has one form.
 - A Needs you line in `BOARD.md` is one line of at most 240 characters, ending in `…` when cut; a long submitted summary never lands there. `openboard show` and the record file keep the full text.

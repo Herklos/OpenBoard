@@ -1,0 +1,380 @@
+import { timingSafeEqual, randomBytes } from "node:crypto"
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
+import { dirname, join, resolve, sep } from "node:path"
+import { readAgentModels } from "../agent-models.ts"
+import { loadConfig } from "../config.ts"
+import { EventLog } from "../events.ts"
+import { readLock } from "../lock.ts"
+import { Board, BoardError } from "../store.ts"
+import { viewsFromBoard } from "../views.ts"
+import { pageAssets } from "./generated.ts"
+
+const GENESIS = "0".repeat(64)
+const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity"] as const
+export const PING_MS = 20_000
+export const MAX_STREAMS = 20
+const URL_MAX = 2048
+const IDLE_MS = 30_000
+const DEBOUNCE_MS = 200
+const POLL_MS = 1000
+
+const SECURITY = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+  "Referrer-Policy": "no-referrer",
+}
+
+export type WebHandle = {
+  port: number
+  token: string
+  url: string
+  close: () => Promise<void>
+}
+
+export type WebOptions = {
+  root: string
+  host?: string
+  port?: number
+  allowLan?: boolean
+  tokenFile?: string
+  pingMs?: number
+  warn?: (line: string) => void
+}
+
+function loopback(host: string): boolean {
+  return host === "127.0.0.1" || host === "localhost" || host === "::1"
+}
+
+function same(a: string, b: string): boolean {
+  const left = Buffer.from(a)
+  const right = Buffer.from(b)
+  const probe = left.length === right.length ? left : right
+  return timingSafeEqual(probe, right) && left.length === right.length
+}
+
+function canonical(path: string): string {
+  const abs = resolve(path)
+  let end = abs.length
+  const missing: string[] = []
+  while (end > 1 && !existsSync(abs.slice(0, end))) {
+    const slash = abs.lastIndexOf(sep, end - 1)
+    if (slash <= 0) break
+    missing.push(abs.slice(slash + 1, end))
+    end = slash
+  }
+  let base = abs.slice(0, end)
+  try { base = realpathSync(base) } catch { /* keep the path we have */ }
+  return [base, ...missing.reverse()].join(sep)
+}
+
+function loadToken(root: string, tokenFile: string | undefined): string {
+  if (!tokenFile) return randomBytes(32).toString("hex")
+  const abs = canonical(resolve(root, tokenFile))
+  const board = canonical(resolve(root, ".board"))
+  if (abs === board || abs.startsWith(board + sep)) throw new Error("Refusing a token file inside .board/.")
+  if (existsSync(abs)) {
+    const mode = statSync(abs).mode & 0o777
+    if (mode & 0o077) throw new Error("Refusing a token file that other users can read.")
+    return readFileSync(abs, "utf8").trim()
+  }
+  const token = randomBytes(32).toString("hex")
+  try {
+    mkdirSync(dirname(abs), { recursive: true })
+    writeFileSync(abs, token + "\n", { mode: 0o600, flag: "wx" })
+    chmodSync(abs, 0o600)
+  } catch {
+    throw new Error("Cannot write the token file.")
+  }
+  return token
+}
+
+type Snap = {
+  version: 1
+  seq: number
+  hash: string
+  generated_at: string
+  journal: "live" | "stopped"
+  views: Record<string, unknown>
+  error?: string
+}
+
+function send(res: ServerResponse, status: number, body: string, type: string, extra: Record<string, string> = {}): void {
+  const bytes = Buffer.byteLength(body)
+  res.writeHead(status, { ...SECURITY, "Content-Type": type, "Content-Length": String(bytes), ...extra })
+  if (res.req.method === "HEAD") res.end()
+  else res.end(body)
+}
+
+function empty(res: ServerResponse, status: number, extra: Record<string, string> = {}): void {
+  send(res, status, "", "text/plain; charset=utf-8", extra)
+}
+
+export async function startWeb(options: WebOptions): Promise<WebHandle> {
+  const root = options.root
+  const host = options.host ?? "127.0.0.1"
+  const port = options.port ?? 0
+  if (!loopback(host) && !options.allowLan) throw new Error(`Refusing to listen on ${host} without --allow-lan.`)
+  if (!loopback(host) && options.allowLan) options.warn?.("warning: HTTP is cleartext. Use a tunnel (SSH or Tailscale) for a phone.")
+  const boardDir = join(root, ".board")
+  const logDir = join(boardDir, "log")
+  const logPath = join(logDir, "events.ndjson")
+  const config = loadConfig(boardDir)
+  const token = loadToken(root, options.tokenFile)
+  const pingMs = options.pingMs ?? PING_MS
+  let streams = 0
+  let previous = ""
+  let lastSeq = 0
+  let lastJournal: "live" | "stopped" = "stopped"
+  let seenSeq = -1
+  let seenHash = ""
+  const clients = new Set<ServerResponse>()
+
+  const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string }): Snap | { missing: true } | { broken: true } => {
+    const checked = EventLog.verify(logPath)
+    if (!checked.ok) return { broken: true }
+    const board = Board.openReadOnly(logPath, config)
+    try {
+      const opts = {
+        now: new Date(),
+        models: readAgentModels(root, Object.keys(board.config.roles)),
+        stopFile: existsSync(join(boardDir, "runner.stop")),
+        kind: filters?.kind,
+        tag: filters?.tag,
+        role: filters?.role,
+        id: filters?.id,
+      }
+      const seq = board.events.at(-1)?.seq ?? 0
+      const hash = board.events.at(-1)?.hash ?? GENESIS
+      const journal = readLock(logDir) ? "live" as const : "stopped" as const
+      if (filters?.view === "record") {
+        try {
+          const part = viewsFromBoard(board, { ...opts, view: "record" })
+          return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, views: { record: part.record } }
+        } catch (e) {
+          if (e instanceof BoardError && e.code === "not_found") return { missing: true }
+          throw e
+        }
+      }
+      const views: Record<string, unknown> = {}
+      const names = filters?.view ? [filters.view] : [...VIEW_NAMES]
+      for (const name of names) {
+        if (!VIEW_NAMES.includes(name as (typeof VIEW_NAMES)[number])) return { missing: true }
+        const part = viewsFromBoard(board, { ...opts, view: name })
+        views[name] = part[name]
+      }
+      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, views }
+    } finally { board.close() }
+  }
+
+  const writeEvent = (res: ServerResponse, event: string, data: unknown, id?: number) => {
+    let payload = JSON.stringify(data)
+    if (event === "error" && Buffer.byteLength(payload) > 200) payload = JSON.stringify({ error: "error" })
+    const head = id === undefined ? "" : `id: ${id}\n`
+    res.write(`${head}event: ${event}\ndata: ${payload}\n\n`)
+  }
+
+  const publish = () => {
+    let snap: ReturnType<typeof snapshot>
+    try { snap = snapshot() } catch { snap = { broken: true } }
+    if ("broken" in snap) {
+      for (const res of clients) writeEvent(res, "error", { error: "journal" })
+      return
+    }
+    const encoded = JSON.stringify(snap.views)
+    const seq = snap.seq
+    const hash = snap.hash
+    if (seenSeq === seq && seenHash !== hash) {
+      seenSeq = seq
+      seenHash = hash
+      previous = encoded
+      lastSeq = seq
+      lastJournal = snap.journal
+      for (const res of clients) {
+        try { writeEvent(res, "reset", { seq }) } catch { clients.delete(res) }
+      }
+      return
+    }
+    if (seq === lastSeq && snap.journal === lastJournal) { previous = encoded; return }
+    const journalOnly = seq === lastSeq
+    const ids: string[] = []
+    try {
+      const board = Board.openReadOnly(logPath, config)
+      for (const event of board.events) {
+        if (event.seq <= lastSeq) continue
+        const id = event.data.id ?? event.data.record
+        if (typeof id === "string") ids.push(id)
+      }
+      board.close()
+    } catch { /* chain already checked */ }
+    let touched: string[] = [...VIEW_NAMES]
+    if (previous) {
+      const before = JSON.parse(previous) as Record<string, unknown>
+      touched = VIEW_NAMES.filter((name) => JSON.stringify(before[name]) !== JSON.stringify(snap.views[name]))
+    }
+    previous = encoded
+    lastSeq = seq
+    lastJournal = snap.journal
+    seenSeq = seq
+    seenHash = hash
+    if (!clients.size) return
+    const payload = journalOnly ? { seq, ids: [] as string[], views: [] as string[], journal: snap.journal } : { seq, ids, views: touched, journal: snap.journal }
+    for (const res of clients) {
+      try { writeEvent(res, "changed", payload, seq) } catch { clients.delete(res) }
+    }
+  }
+
+  let debounce: ReturnType<typeof setTimeout> | undefined
+  const schedule = () => {
+    if (debounce) return
+    debounce = setTimeout(() => { debounce = undefined; publish() }, DEBOUNCE_MS)
+  }
+  let watcher: FSWatcher | undefined
+  let poll: ReturnType<typeof setInterval> | undefined
+  let beat: ReturnType<typeof setInterval> | undefined
+
+  const allowedHost = (value: string | undefined, bound: number): boolean => {
+    if (!value) return false
+    const names = new Set([`127.0.0.1:${bound}`, `localhost:${bound}`, `${host}:${bound}`])
+    return names.has(value)
+  }
+
+  const server = createServer((req, res) => {
+    const fail = (status: number, extra?: Record<string, string>) => empty(res, status, extra)
+    try {
+      const bound = server.address()
+      const boundPort = typeof bound === "object" && bound ? bound.port : port
+      if (!allowedHost(req.headers.host, boundPort)) return fail(403)
+      const method = req.method ?? "GET"
+      if (method !== "GET" && method !== "HEAD") return fail(405, { Allow: "GET, HEAD" })
+      const url = req.url ?? ""
+      if (url.length > URL_MAX) return fail(414)
+      const q = url.indexOf("?")
+      const path = q === -1 ? url : url.slice(0, q)
+      const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
+      let decoded = path
+      try { decoded = decodeURIComponent(path) } catch { return fail(404) }
+      if (path.toLowerCase().includes("%2e%2e") || decoded.includes("..") || decoded.includes("\\")) return fail(404)
+      const length = req.headers["content-length"]
+      const bytes = length === undefined ? 0 : Number(length)
+      const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
+      if (chunked || (Number.isFinite(bytes) && bytes > 0)) return fail(413)
+      if (search.has("token") || /(?:^|[?&])token=/.test(url)) return fail(401)
+      if (pageAssets[path]) {
+        const asset = pageAssets[path]!
+        return send(res, 200, asset.body, asset.type)
+      }
+      const header = req.headers.authorization ?? ""
+      if (!same(header, `Bearer ${token}`)) return fail(401)
+      if (path === "/api/snapshot") {
+        const snap = snapshot()
+        if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
+        return send(res, 200, JSON.stringify(snap), "application/json; charset=utf-8")
+      }
+      const view = /^\/api\/view\/([A-Za-z0-9_-]+)$/.exec(decoded)
+      if (view) {
+        const snap = snapshot({ view: view[1], kind: search.get("kind") ?? undefined, tag: search.get("tag") ?? undefined, role: search.get("role") ?? undefined })
+        if ("missing" in snap || "broken" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
+        const name = view[1]!
+        return send(res, 200, JSON.stringify(snap.views[name]), "application/json; charset=utf-8")
+      }
+      const record = /^\/api\/record\/([A-Za-z0-9._-]{1,64})$/.exec(decoded)
+      if (record) {
+        const snap = snapshot({ view: "record", id: record[1] })
+        if ("missing" in snap || "broken" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
+        return send(res, 200, JSON.stringify(snap.views.record), "application/json; charset=utf-8")
+      }
+      if (path === "/api/stream") {
+        if (method === "HEAD") {
+          res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream; charset=utf-8", "Connection": "keep-alive", "Content-Length": "0" })
+          res.end()
+          return
+        }
+        if (streams >= MAX_STREAMS) return fail(429)
+        streams++
+        clients.add(res)
+        req.socket?.setTimeout(IDLE_MS)
+        res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream; charset=utf-8", "Connection": "keep-alive" })
+        const done = () => { streams = Math.max(0, streams - 1); clients.delete(res) }
+        req.on("close", done)
+        const current = snapshot()
+        if ("broken" in current) { writeEvent(res, "error", { error: "journal" }); return }
+        const last = req.headers["last-event-id"]
+        const after = search.get("after")
+        const differs = (value: string | undefined) => {
+          if (value === undefined || value === "") return false
+          const n = Number(value)
+          return !Number.isInteger(n) || n !== current.seq
+        }
+        const asked = (typeof last === "string" && last !== "") || (after !== null && after !== "")
+        const lastId = typeof last === "string" ? last : undefined
+        const sameSeq = lastId !== undefined && lastId !== "" && Number(lastId) === current.seq && seenSeq === current.seq && seenHash !== current.hash
+        if (Array.isArray(last) || sameSeq || (asked && (differs(lastId) || differs(after ?? undefined)))) writeEvent(res, "reset", { seq: current.seq })
+        else writeEvent(res, "hello", { seq: current.seq })
+        return
+      }
+      return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
+    } catch {
+      if (!res.headersSent) empty(res, 500)
+    }
+  })
+  server.requestTimeout = IDLE_MS
+  server.timeout = IDLE_MS
+  await new Promise<void>((resolveListen, reject) => {
+    server.once("error", reject)
+    server.listen(port, host, () => resolveListen())
+  })
+  const boot = snapshot()
+  if (!("broken" in boot) && !("missing" in boot)) {
+    lastSeq = boot.seq
+    lastJournal = boot.journal
+    previous = JSON.stringify(boot.views)
+    seenSeq = boot.seq
+    seenHash = boot.hash
+  }
+  try { watcher = watch(logDir, () => schedule()); watcher.unref() } catch { /* poll covers a missing watch */ }
+  const stamp = (): string => {
+    let names: string[] = []
+    try { names = readdirSync(logDir) } catch { names = [] }
+    const bits = names.map((name) => {
+      try {
+        const st = statSync(join(logDir, name))
+        return `${name}:${st.size}:${st.mtimeMs}:${st.ino}`
+      } catch { return `${name}:gone` }
+    })
+    return bits.sort().join("|")
+  }
+  const pollState = { key: stamp() }
+  poll = setInterval(() => {
+    try {
+      const key = stamp()
+      if (key !== pollState.key) { pollState.key = key; schedule() }
+    } catch { /* next poll */ }
+  }, POLL_MS)
+  poll.unref()
+  beat = setInterval(() => {
+    for (const res of clients) {
+      res.write(`: ping\n\n`)
+      res.socket?.setTimeout(IDLE_MS)
+    }
+  }, pingMs)
+  beat.unref()
+  const bound = server.address()
+  const actual = typeof bound === "object" && bound ? bound.port : port
+  const shownHost = loopback(host) ? "127.0.0.1" : host
+  const url = `http://${shownHost}:${actual}/#token=${token}`
+  return {
+    port: actual,
+    token,
+    url,
+    async close() {
+      if (poll) clearInterval(poll)
+      if (beat) clearInterval(beat)
+      if (debounce) clearTimeout(debounce)
+      watcher?.close()
+      for (const res of clients) res.end()
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
+    },
+  }
+}
