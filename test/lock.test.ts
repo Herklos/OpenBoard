@@ -72,6 +72,15 @@ test("a reused pid with a different process start does not keep the lock", (t) =
   held.release()
 })
 
+test("a reused pid is refused inside the real sandbox", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const dir = tmp()
+  const home = tmp()
+  const script = `import { acquireLock, readLock, processStart } from ${modulePath("lock")}; import { writeFileSync } from "node:fs"; import { join } from "node:path"; const dir = ${JSON.stringify(dir)}; const start = processStart(process.pid); if (!start) process.exit(2); writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: process.pid, start: start + "-old", id: "abcdef" })); if (readLock(dir) !== undefined) process.exit(3); const held = acquireLock(dir); if (held.owner.start !== start) process.exit(4); held.release();`
+  const wrapped = wrapShell(`node --experimental-strip-types -e ${JSON.stringify(script)}`, "/bin/bash", protectedPaths(home, { HOME: home }), process.platform, readDenies({ HOME: home }).active)
+  const run = spawnSync("bash", ["-c", wrapped], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home } })
+  assert.equal(run.status, 0, run.stderr + run.stdout)
+})
+
 for (const state of ["stale", "free with an abandoned take", "free", "missing"]) for (const n of [2, 8]) {
   test(`${n} processes race for a ${state} lock`, { timeout: 15000 }, async (t) => {
     const dir = tmp()

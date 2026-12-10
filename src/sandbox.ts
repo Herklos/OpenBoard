@@ -2,7 +2,8 @@
 // config, data and state directories read-only (a plugin dropped there is code run by the unsandboxed server).
 // Nothing here imports opencode, so it is tested with Node alone.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
@@ -96,14 +97,20 @@ export function seatbeltProfile(protectedPaths: string[], denyRead: string[] = [
   const writes = seatbeltPaths(protectedPaths).map((p) => `  (subpath ${p})\n`).join("")
   const reads = seatbeltPaths(denyRead)
   const readDeny = reads.length ? `(deny file-read*\n${reads.map((p) => `  (subpath ${p})\n`).join("")})\n` : ""
-  return `(version 1)\n(allow default)\n(deny file-write*\n${writes})\n${readDeny}`
+  const ps = `(allow process-exec (with no-sandbox)\n  (literal "/bin/ps")\n)\n`
+  return `(version 1)\n(allow default)\n(deny file-write*\n${writes})\n${readDeny}${ps}`
 }
 
 /** POSIX unset of OPENCODE and OPENCODE_*. No apostrophe: one single-quoted script for bash, dash, zsh and fish. */
 const stripOpencode = `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); `
 
-/** The command to run instead: same shell and cwd, protected paths read-only. Varying parts are positional arguments, each quoted once. */
-function readMask(paths: string[]): string {
+function scratchFile(body: string | Buffer): string {
+  const file = join(mkdtempSync(join(tmpdir(), "ob-sb-")), "args")
+  writeFileSync(file, body)
+  return file
+}
+
+function readMaskArgs(paths: string[]): string[] {
   const args: string[] = []
   for (const path of paths) {
     if (!existsSync(path)) continue
@@ -111,20 +118,23 @@ function readMask(paths: string[]): string {
     try { real = realpathSync(path) } catch { /* keep the path that exists */ }
     let dir = false
     try { dir = statSync(real).isDirectory() } catch { continue }
-    if (dir) args.push("--tmpfs", q(real))
-    else args.push("--ro-bind", "/dev/null", q(real))
+    if (dir) args.push("--tmpfs", real)
+    else args.push("--ro-bind", "/dev/null", real)
   }
-  return args.join(" ")
+  return args
 }
 
+/** The command to run instead. Protected paths stay in a side file, not in this string, so an opencode deny on those paths matches only a command that cites them. */
 export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, denyRead: string[] = []): string {
-  if (platform === "darwin")
-    return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -p "$1" "$2" -c "$3"' sh ${q(seatbeltProfile(protectedDirs, denyRead))} ${q(shell)} ${q(command)}`
+  if (platform === "darwin") {
+    const file = scratchFile(seatbeltProfile(protectedDirs, denyRead))
+    return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -f "$1" "$2" -c "$3"' sh ${q(file)} ${q(shell)} ${q(command)}`
+  }
   const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
-  const binds = protectedDirs.filter((p) => existsSync(p) && !hidden.has(p) && !hidden.has((() => { try { return realpathSync(p) } catch { return p } })())).flatMap((p) => ["--ro-bind", q(p), q(p)]).join(" ")
-  const masks = readMask(denyRead)
-  const tail = [binds, masks].filter(Boolean).join(" ")
-  return `exec /bin/sh -c '${stripOpencode}exec bwrap --dev-bind / / "$@"' sh ${tail}${tail ? " " : ""}--unshare-pid --die-with-parent -- ${q(shell)} -c ${q(command)}`
+  const binds = protectedDirs.filter((p) => existsSync(p) && !hidden.has(p) && !hidden.has((() => { try { return realpathSync(p) } catch { return p } })())).flatMap((p) => ["--ro-bind", p, p])
+  const args = ["--dev-bind", "/", "/", ...binds, ...readMaskArgs(denyRead), "--unshare-pid", "--die-with-parent"]
+  const file = scratchFile(Buffer.from(args.join("\0") + "\0"))
+  return `exec /bin/sh -c '${stripOpencode}exec bwrap --args 3 3<"$1" -- "$2" -c "$3"' sh ${q(file)} ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {

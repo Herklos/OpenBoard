@@ -88,6 +88,46 @@ The fix for `permission_denied` is to add the command to the shell rules of that
 
 `npm install` that reads a token from `~/.npmrc` fails inside the sandbox. Put the file back with `sandbox.allow_read` in `.board/config.yaml` (an absolute path, or `~/...`). That removal is logged on `server_started`. `git` in the project and `npm test` do not need those paths.
 
+## Permissions
+
+A builder that sits on a permission dialog, a role line that says `permission_denied`, a suspended role, or `npm test` dying with `spawnSync /bin/ps EPERM` are permission failures. Check them with `openboard doctor` and `openboard status`. `doctor` reports the sandbox and, when the start time cannot be read, a lock warning. `status` names the runner and the role, including a suspension and `permission_denied`.
+
+Shell rules live in the agent file the board installed, `.opencode/agents/<role>.md`, under `permissions`. opencode applies those keys itself. A `deny` there is final: the plugin does not see it. The sandbox wrapper does not contain the protected paths, so a deny of `*.config/opencode*` or `*.ssh*` matches only a command that cites that path.
+
+Widen one command, and leave everything else asking:
+
+```yaml
+permissions:
+  - action: shell
+    resource: "*"
+    effect: ask
+  - action: shell
+    resource: "npm test*"
+    effect: allow
+```
+
+Narrow it again by denying a command. The last matching rule wins:
+
+```yaml
+  - action: shell
+    resource: "git push *"
+    effect: deny
+```
+
+A runner session already runs shell without a prompt when the sandbox is on, unless a rule denies that command. Do not set `shell` `*` to `allow` for an interactive session. That skips the prompt for every command.
+
+Credential paths stay unreadable inside the sandbox whatever the shell rules say. Add one with `sandbox.deny_read`, or put one back with `sandbox.allow_read`, in `.board/config.yaml`:
+
+```yaml
+sandbox:
+  deny_read:
+    - ~/notes/private
+  allow_read:
+    - ~/.npmrc
+```
+
+`allow_read` only removes a path that is already on the denied list (or a file under it). Writes to `.board/` and `.opencode/`, and shell outside the sandbox, stay refused.
+
 ## The runner is not moving
 
 1. `openboard status`

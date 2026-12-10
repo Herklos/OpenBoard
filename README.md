@@ -155,7 +155,7 @@ Without a usable sandbox, claims and agent shells are refused. `OPENBOARD_UNSAFE
 
 ## Further reading
 
-- `docs/OPERATING.md` — start, approve, backup, evidence, a bad journal.
+- `docs/OPERATING.md` — start, approve, backup, evidence, a bad journal, and the Permissions section when a shell prompt or `permission_denied` blocks a role.
 - `docs/THREAT_MODEL.md` — assets, actors, what is checked.
 - `docs/PLAN-STATUS.md` — each lot, its merge SHA, and the verdict.
 - `docs/DESIGN.md` — the design and the spike findings.

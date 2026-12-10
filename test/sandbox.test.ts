@@ -94,10 +94,17 @@ test("the wrapper makes the protected paths read-only, drops the PID namespace a
   const command = "echo 'hi' > x"
   const cmd = wrapShell(command, "/bin/bash", [join(dir, ".board"), join(dir, "absent")], "linux")
   assert.match(cmd, /^exec \/bin\/sh -c '/)
-  assert.match(cmd, new RegExp(`--ro-bind '${dir}/.board' '${dir}/.board'`))
-  assert.ok(cmd.endsWith(`-c ${quote(command)}`))
+  assert.match(cmd, /bwrap --args 3/)
+  assert.ok(cmd.endsWith(quote(command)))
   assert.ok(!cmd.includes("absent"))
+  assert.ok(!cmd.includes(join(dir, ".board")))
   assert.ok(!cmd.includes("base64"))
+  const file = cmd.match(/ sh '([^']+)' /)![1]!
+  const args = readFileSync(file).toString("utf8").split("\0").filter(Boolean)
+  assert.ok(args.includes("--ro-bind"))
+  assert.ok(args.includes(join(dir, ".board")))
+  assert.ok(args.includes("--unshare-pid"))
+  assert.ok(!args.includes(join(dir, "absent")))
 })
 
 test("opencode dirs ignore empty and relative XDG paths and use absolute overrides", () => {
@@ -170,19 +177,20 @@ test("Seatbelt protects a missing file and its alias through a symlinked parent"
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const root = realpathSync(dir)
   const path = join(root, "opencode.json")
-  const profile = `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${path}")\n)\n`
+  const profile = `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${path}")\n)\n(allow process-exec (with no-sandbox)\n  (literal "/bin/ps")\n)\n`
   assert.equal(seatbeltProfile([path, path]), profile)
   const command = "echo 'ok'"
   const wrapped = wrapShell(command, "/bin/sh", [path], "darwin")
   assert.match(wrapped, /^exec \/bin\/sh -c '/)
-  assert.ok(wrapped.includes(profile))
+  assert.ok(!wrapped.includes(path))
   assert.ok(wrapped.endsWith(quote(command)))
-  assert.ok(wrapped.includes(`-c "$3"`))
-  assert.equal(wrapped, `exec /bin/sh -c 'eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); exec /usr/bin/sandbox-exec -p "$1" "$2" -c "$3"' sh ${quote(profile)} '/bin/sh' ${quote(command)}`)
+  assert.ok(wrapped.includes(`sandbox-exec -f "$1"`))
+  const file = wrapped.match(/ sh '([^']+)' /)![1]!
+  assert.equal(readFileSync(file, "utf8"), profile)
   symlinkSync(root, join(root, "alias"))
   const alias = join(root, "alias", "missing", "opencode.json")
   const canonical = join(root, "missing", "opencode.json")
-  assert.equal(seatbeltProfile([alias, canonical]), `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${alias}")\n  (subpath "${canonical}")\n)\n`)
+  assert.equal(seatbeltProfile([alias, canonical]), `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${alias}")\n  (subpath "${canonical}")\n)\n(allow process-exec (with no-sandbox)\n  (literal "/bin/ps")\n)\n`)
   assert.equal(sandboxUsable("win32"), false)
 })
 
@@ -199,8 +207,8 @@ test("Seatbelt keeps hostile paths within string literals and rejects controls",
     if (token.startsWith('"')) strings.push(JSON.parse(token))
   }
   assert.equal(depth, 0)
-  assert.deepEqual(forms, ["version", "allow", "deny"])
-  assert.deepEqual(strings, paths)
+  assert.deepEqual(forms, ["version", "allow", "deny", "allow"])
+  assert.deepEqual(strings, [...paths, "/bin/ps"])
   for (const c of ["\0", "\n", "\r", "\t", "\x7f", "\x85"]) assert.throws(() => seatbeltProfile(["/ob" + c]))
 })
 
@@ -220,6 +228,19 @@ test("credential reads are one list, and allow_read under a listed path removes 
   assert.match(profile, /deny file-read\*/)
   assert.match(profile, /subpath "\/home\/ada\/.npmrc"/)
   assert.doesNotMatch(profile, /subpath "\/home\/ada\/.ssh"/)
+})
+
+test("a deny of opencode config matches the command that cites it, not the sandbox wrapper", () => {
+  const rules: Rule[] = [r("*", "allow"), r("*.config/opencode*", "deny")]
+  const home = join(tmpdir(), "ada-home")
+  const denies = [join(home, ".config/opencode"), join(home, ".ssh")]
+  const guarded = [join(home, ".config/opencode")]
+  const git = wrapShell("git status", "/bin/bash", guarded, process.platform, denies)
+  const cat = wrapShell("cat ~/.config/opencode/x", "/bin/bash", guarded, process.platform, denies)
+  assert.doesNotMatch(git, /\.config\/opencode/)
+  assert.doesNotMatch(git, /\.ssh/)
+  assert.notEqual(shellEffect(rules, git), "deny")
+  assert.equal(shellEffect(rules, cat), "deny")
 })
 
 test("a sandboxed shell cannot read credential paths, and can still read the project and list HOME", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
