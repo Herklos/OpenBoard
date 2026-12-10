@@ -445,7 +445,7 @@ test("the CLI queues a file and shows a reader as a server that will apply it", 
   assert.match(help.out, /openboard start/)
   const webAt = help.out.indexOf("openboard web")
   const fileAt = help.out.indexOf("file, approve, reject, requeue, start and runner write")
-  const readAt = help.out.indexOf("list, show, board, status, tail, rebuild, export, verify, doctor, inbox and web never write")
+  const readAt = help.out.indexOf("list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write")
   const clearAt = help.out.indexOf("inbox --clear-rejected deletes")
   assert.ok(webAt > 0 && webAt < fileAt && fileAt < readAt && readAt < clearAt)
   const unknown = p.cli(["file", "--kind", "spec_row", "--title", "x", "--nope"])
