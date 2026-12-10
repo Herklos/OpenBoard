@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { dirname, join } from "node:path"
 import { canonical } from "./events.ts"
 import { writeAtomic, type Write } from "./install.ts"
-import { parkLine, projectionFacts, statusData, statusText } from "./status.ts"
+import { parkLine, projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
 
 const SNAPSHOT = "state/snapshot.json"
@@ -81,7 +81,7 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
 
 function boardProjection(board: Board, seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>): string {
   const data = statusData(board, projectionFacts(board))
-  return boardFile(board, seq, hash, records, logged, board.suspendedRoles(), statusText({ ...data, attention: [] }), data.attention)
+  return boardFile(board, seq, hash, records, logged, board.suspendedRoles(), statusText({ ...data, attention: [] }), specsWithoutTasks(board))
 }
 
 export function projectionFiles(board: Board): Record<string, string> {
