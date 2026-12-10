@@ -175,7 +175,7 @@ function ageSeconds(sinceUtc: string, now: Date): number {
 }
 
 function replyOf(id: string): string {
-  return `Answer the approval form, or /approve ${id} approve|reject`
+  return `Answer the approval form, or /approve ${id} or openboard approve ${id} / openboard reject ${id} --note "…"`
 }
 
 function modelOf(role: string, opts: ViewsOpts, families: Config["families"]): { model: string; family: string } {

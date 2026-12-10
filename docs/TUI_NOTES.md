@@ -69,7 +69,7 @@ Data comes from the read-only RPC `view` and `status` only. The plugin does not 
 
 An open view refreshes from `changed` after 200 ms. If `home.footer.status` can be claimed, it shows `OpenBoard: n need you · m running · runner on|off` and nothing polls in the background. If the slot cannot be claimed, there is no counter, and an open view polls every 2 seconds. Nothing polls while no view is open.
 
-When a record is `awaiting_approval` and its form exists, the dialog offers Approve and Reject (a form reply). Otherwise it shows `/approve <id> approve|reject`. A toast still fires for `awaiting_approval` and `held`, and for a new role suspension with the cause and the Fix line from `status`.
+When a record is `awaiting_approval` and its form exists, the dialog offers Approve and Reject (a form reply). Otherwise it shows `/approve <id> approve|reject`, and `openboard approve <id>` / `openboard reject <id> --note "…"`. A toast still fires for `awaiting_approval` and `held`, and for a new role suspension with the cause and the Fix line from `status`.
 
 ## non vérifié
 

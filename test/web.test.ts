@@ -614,7 +614,6 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   const needsHtml = renderNeeds(views.needs as { items?: Record<string, unknown>[] })
   const reply = (views.needs as { items?: { reply: string }[] }).items?.find((item) => item.reply)?.reply
   if (reply) {
-    assert.doesNotMatch(reply, /openboard approve/)
     assert.match(needsHtml, new RegExp(esc(reply).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
   }
   for (const name of SCREENS) {

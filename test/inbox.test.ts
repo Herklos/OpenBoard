@@ -49,6 +49,37 @@ test("file, approve, reject and requeue are applied once with via cli and a comp
   deposit(boardDir, "approve", { id }, { phase: "awaiting_approval", step: "human.approve", pendingHash: "0".repeat(64) })
   await drainInbox(t.board, boardDir)
   assert.ok(summaryOf(boardDir, t.board).rejected.some((item) => /not waiting|changed after/.test(item.message)))
+  const second = t.board.file({ kind: "spec_row", title: "Reject me" }, "owner")
+  t.board.claim("planner", { session: "s-plan-2", model: "anthropic/claude-opus-5-5", agent: "planner" }, second.id)
+  t.board.submit("s-plan-2", second.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "s-rev-2", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.verify("s-rev-2", second.id, { verdict: "accept" })
+  const waiting = t.board.get(second.id)
+  const seenReject = { phase: waiting.run.phase, step: stepLabel(waiting.flow[waiting.run.pos]) ?? "", pendingHash: pendingHash(waiting) }
+  const rejected = deposit(boardDir, "reject", { id: second.id, note: "not yet" }, seenReject)
+  await drainInbox(t.board, boardDir)
+  assert.equal(t.board.get(second.id).run.phase, "held")
+  assert.equal(existsSync(join(boardDir, "inbox", "done", rejected.name)), true)
+  const held = t.board.events.filter((event) => event.type === "held" && event.data.id === second.id)
+  assert.equal(held.length, 1)
+  assert.equal(held[0]!.data.via, "cli")
+  assert.deepEqual(held[0]!.data.by, { role: "owner" })
+  const rejectApplied = t.board.events.filter((event) => event.type === "inbox_applied" && (event.data as { action?: string }).action === "reject")
+  assert.equal(rejectApplied.length, 1)
+  assert.equal(rejectApplied[0]!.data.via, "cli")
+  assert.deepEqual(rejectApplied[0]!.data.by, { role: "owner" })
+  const sentBack = deposit(boardDir, "requeue", { id: second.id, note: "try again" })
+  await drainInbox(t.board, boardDir)
+  assert.equal(t.board.get(second.id).run.phase, "queued")
+  assert.equal(existsSync(join(boardDir, "inbox", "done", sentBack.name)), true)
+  const requeued = t.board.events.filter((event) => event.type === "requeued" && event.data.id === second.id)
+  assert.equal(requeued.length, 1)
+  assert.equal(requeued[0]!.data.via, "cli")
+  assert.deepEqual(requeued[0]!.data.by, { role: "owner" })
+  const requeueApplied = t.board.events.filter((event) => event.type === "inbox_applied" && (event.data as { action?: string }).action === "requeue")
+  assert.equal(requeueApplied.length, 1)
+  assert.equal(requeueApplied[0]!.data.via, "cli")
+  assert.deepEqual(requeueApplied[0]!.data.by, { role: "owner" })
 })
 
 test("reject without a note is reason_required and a changed record is stale_approval", async () => {
@@ -113,6 +144,10 @@ test("a huge item, bad JSON, a symlink and an unknown version are rejected and t
     const body = JSON.parse(readFileSync(join(rejectedDir, name), "utf8"))
     return [name, body.error.code]
   }))
+  assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa1.json"], "invalid_json")
+  assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa2.json"], "unknown_version")
+  assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa3.json"], "too_large")
+  assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa4.json"], "symlink")
   assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa5.json"], "unknown_action")
   assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa6.json"], "invalid_id")
   assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa7.json"], "schema_invalid")
@@ -257,9 +292,10 @@ test("no server exits 2 and the next open applies the item", async () => {
   board.close()
 })
 
-test("start ignores triggers, refuses a guard, a suspension and owner", async () => {
+test("start ignores triggers, refuses a guard, a gate, a suspension and owner", async () => {
   let now = new Date("2026-12-09T10:00:00Z")
   const t = tmpBoard(() => now)
+  const boardDir = join(t.dir, "b")
   const cfg: RunnerConfig = {
     enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120,
     global_steps: true, global_idle: true, class_limits: CLASS_LIMITS, triggers: [{ kind: "task", step: "builder.not_a_step" }], require_configured_model: true,
@@ -271,39 +307,81 @@ test("start ignores triggers, refuses a guard, a suspension and owner", async ()
     async interrupt() {},
   }
   const runner = new Runner({
-    board: t.board, boardDir: join(t.dir, "b"), now: () => now, client, sandbox: "on", env: {},
+    board: t.board, boardDir, now: () => now, client, sandbox: "on", env: {},
     familyOfAgent: async () => "openai", config: () => cfg,
   })
   const older = readyTask(t, "older")
   const newer = readyTask(t, "newer")
-  const picked = await runner.forceStart("builder", newer)
-  assert.equal(picked.ok, true)
-  if (picked.ok) assert.equal(t.board.heldBy(picked.session), newer)
-  assert.equal(t.board.get(older).run.phase, "queued")
+  const started = deposit(boardDir, "start", { role: "builder", id: newer })
+  let crashed = false
+  await drainInbox(t.board, boardDir, { runner, afterEffect: () => { if (!crashed) { crashed = true; throw new Error("crash") } } })
   assert.equal(t.board.get(newer).run.phase, "leased")
-  const started = await runner.forceStart("builder")
-  assert.equal(started.ok, false)
-  if (!started.ok) assert.equal(started.code, "role_busy")
-  assert.ok(t.board.events.some((event) => event.type === "runner_started"))
+  assert.equal(t.board.get(older).run.phase, "queued")
+  assert.equal(existsSync(join(boardDir, "inbox", started.name)), true)
+  const applied = () => t.board.events.filter((event) => event.type === "inbox_applied" && event.data.action === "start")
+  assert.equal(applied().length, 1)
+  assert.equal(applied()[0]!.data.via, "cli")
+  assert.deepEqual(applied()[0]!.data.by, { role: "owner" })
+  assert.equal(t.board.events.filter((event) => event.type === "runner_started").length, 1)
+  assert.equal(t.board.events.filter((event) => event.type === "runner_started")[0]!.data.via, "cli")
+  await drainInbox(t.board, boardDir, { runner })
+  assert.equal(applied().length, 1)
+  assert.equal(t.board.events.filter((event) => event.type === "runner_started").length, 1)
+  assert.equal(existsSync(join(boardDir, "inbox", "done", started.name)), true)
+  const doneBody = JSON.parse(readFileSync(join(boardDir, "inbox", "done", started.name), "utf8"))
+  assert.equal(doneBody.result.already, true)
+
   const blocked = tmpBoard(() => now)
+  const blockedDir = join(blocked.dir, "b")
   const blockedId = blocked.board.file({ kind: "task", title: "no spec" }, "owner").id
   const runner2 = new Runner({
-    board: blocked.board, boardDir: join(blocked.dir, "b"), now: () => now, client, sandbox: "on", env: {},
+    board: blocked.board, boardDir: blockedDir, now: () => now, client, sandbox: "on", env: {},
     familyOfAgent: async () => "openai", config: () => ({ ...cfg, triggers: [] }),
   })
-  const guard = await runner2.forceStart("builder", blockedId)
-  assert.equal(guard.ok, false)
-  if (!guard.ok) assert.equal(guard.code, "not_eligible")
+  const guard = deposit(blockedDir, "start", { role: "builder", id: blockedId })
+  await drainInbox(blocked.board, blockedDir, { runner: runner2 })
+  const guardBody = JSON.parse(readFileSync(join(blockedDir, "inbox", "rejected", guard.name), "utf8"))
+  assert.equal(guardBody.error.code, "not_eligible")
+  assert.equal(blocked.board.get(blockedId).run.phase, "queued")
+  assert.equal(blocked.board.events.some((event) => event.type === "inbox_applied"), false)
+  assert.equal(blocked.board.events.some((event) => event.type === "runner_started"), false)
+
+  const gate = tmpBoard(() => now)
+  const gateDir = join(gate.dir, "b")
+  const spec = gate.board.file({ kind: "spec_row", title: "needs a person" }, "owner")
+  gate.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  gate.board.submit("s-plan", spec.id, { summary: "draft" })
+  gate.board.claim("reviewer", { session: "s-rev", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  gate.board.verify("s-rev", spec.id, { verdict: "accept" })
+  assert.equal(gate.board.get(spec.id).run.phase, "awaiting_approval")
+  assert.equal(gate.board.get(spec.id).run.pending?.gate, true)
+  const gateRunner = new Runner({
+    board: gate.board, boardDir: gateDir, now: () => now, client, sandbox: "on", env: {},
+    familyOfAgent: async () => "openai", config: () => ({ ...cfg, triggers: [] }),
+  })
+  const gated = deposit(gateDir, "start", { role: "planner", id: spec.id })
+  await drainInbox(gate.board, gateDir, { runner: gateRunner })
+  const gateBody = JSON.parse(readFileSync(join(gateDir, "inbox", "rejected", gated.name), "utf8"))
+  assert.equal(gateBody.error.code, "not_eligible")
+  assert.equal(gate.board.get(spec.id).run.phase, "awaiting_approval")
+  assert.equal(gate.board.events.some((event) => event.type === "inbox_applied"), false)
+  assert.equal(gate.board.events.some((event) => event.type === "runner_started"), false)
+
   t.board.note("runner_suspended", { role: "builder", failures: 3, until: "2099-01-01T00:00:00.000Z", level: 1, reason: "no_progress", cause: { kind: "no_progress", message: "stuck" } })
-  const suspended = await runner.forceStart("builder", "T-1")
-  assert.equal(suspended.ok, false)
-  if (!suspended.ok) {
-    assert.equal(suspended.code, "suspended")
-    assert.match(suspended.next, /openboard runner resume builder/)
-  }
-  const owner = await runner.forceStart("owner")
-  assert.equal(owner.ok, false)
-  if (!owner.ok) assert.equal(owner.code, "owner_only")
+  const suspended = deposit(boardDir, "start", { role: "builder", id: older })
+  await drainInbox(t.board, boardDir, { runner })
+  const suspendedBody = JSON.parse(readFileSync(join(boardDir, "inbox", "rejected", suspended.name), "utf8"))
+  assert.equal(suspendedBody.error.code, "suspended")
+  assert.match(suspendedBody.error.next, /openboard runner resume builder/)
+  assert.equal(t.board.get(older).run.phase, "queued")
+  assert.equal(applied().length, 1)
+
+  const owner = deposit(boardDir, "start", { role: "owner" })
+  await drainInbox(t.board, boardDir, { runner })
+  const ownerBody = JSON.parse(readFileSync(join(boardDir, "inbox", "rejected", owner.name), "utf8"))
+  assert.equal(ownerBody.error.code, "owner_only")
+  assert.equal(applied().length, 1)
+  assert.equal(t.board.events.filter((event) => event.type === "runner_started").length, 1)
 })
 
 test("a reader with an expired lease shows the record ready and the unrecorded mention, and writes nothing", () => {

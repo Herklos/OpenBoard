@@ -68,7 +68,7 @@ A phone reaches the page through a tunnel you start yourself (SSH or Tailscale),
 ## A parked record
 
 A record is parked when it is `held`, or `awaiting_approval` (a mid-step check with no gate, or a door with `gate: true`), after `blocked`, `rejected`, `loop_exhausted`, or a builder with no green check.
-`openboard status`, `BOARD.md`, `board_list` with `needs_you`, and `openboard list --needs-you` say since when, the reason, who parked it, and the command. A held record or a check with no gate shows `/requeue T-1 "…"`. A door with `gate: true` shows `/approve T-1 approve`.
+`openboard status`, `BOARD.md`, `board_list` with `needs_you`, and `openboard list --needs-you` say since when, the reason, who parked it, and the command. A held record or a check with no gate shows `/requeue T-1 "…"` and `openboard requeue T-1`. A door with `gate: true` shows `/approve T-1 approve` and `openboard approve T-1`.
 In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means continue (the worker may claim it again). reject means hold it. `/requeue` sends it back with a note the next claim reads (`the owner sent this back: …`). The builder reads at most 500 characters of that message, prefix included.
 `openboard requeue <id> [--note]` writes the same request into `.board/inbox/` and does not call a model. The writing server applies `Board.requeue`. See Inbox below.
 
@@ -93,7 +93,7 @@ Three ways, all of which end as a `decided` line:
 
 The client `/board` is not the owner `/board` command. The owner command calls a model. The client menu does not. `/needs-you` in the client opens Needs me. The owner `/needs-you` lists records for `board_decide`.
 
-Screens, in order: Needs me, Board, Agents, Failures, Roadmap, Release, Activity, then a record. Names and columns match `openboard board`. An open screen refreshes from `changed` after 200 ms. If the status slot is available it shows `OpenBoard: n need you · m running · runner on|off`. If not, an open screen polls every 2 seconds, and nothing polls in the background. Approve and Reject are a form reply when the form exists. Otherwise the dialog shows `/approve <id> approve|reject`. The plugin does not decide over RPC.
+Screens, in order: Needs me, Board, Agents, Failures, Roadmap, Release, Activity, then a record. Names and columns match `openboard board`. An open screen refreshes from `changed` after 200 ms. If the status slot is available it shows `OpenBoard: n need you · m running · runner on|off`. If not, an open screen polls every 2 seconds, and nothing polls in the background. Approve and Reject are a form reply when the form exists. Otherwise the dialog shows `/approve <id> approve|reject`, and `openboard approve <id>` / `openboard reject <id> --note "…"`. The plugin does not decide over RPC.
 
 Screen paint and key handling are non vérifié. The 8-line checklist is in `docs/TUI_NOTES.md`.
 

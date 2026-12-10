@@ -1,4 +1,4 @@
-// The `openboard` command: init, and read-only views of the board (list, show, verify, doctor). It never writes the journal.
+// The `openboard` command: init, read-only views (list, show, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
 import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, watch } from "node:fs"
 import { createInterface } from "node:readline"
