@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { A, B, PASS, ROOT, tmpBoard, tmpProject } from "./helpers.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
+import { sandboxUsable } from "../src/sandbox.ts"
 
 const PLAN = { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }
 const SPLIT = { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }
@@ -82,7 +83,7 @@ test("a spec filed on the previous workflow stays finished at the gate", () => {
   again.close()
 })
 
-test("doctor warns when spec-change has no split_tasks and does not fail the run", () => {
+test("doctor warns when spec-change has no split_tasks and does not fail the run", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const current = p.cli(["doctor"])
