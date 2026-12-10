@@ -125,6 +125,97 @@ test("parked records name since when, why, who, and the command", () => {
   t.board.close()
 })
 
+test("a gate shows human.approve and /approve on status, BOARD.md, board_list and openboard list", () => {
+  const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
+  const gate = t.board.file({ kind: "spec_row", title: "Gate" }, "planner")
+  t.board.claim("planner", { session: "p", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  t.board.submit("p", gate.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "c", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.verify("c", gate.id, { verdict: "accept" })
+  assert.equal(t.board.get(gate.id).run.pending?.gate, true)
+  const line = parkLine(t.board, t.board.get(gate.id))!
+  assert.match(line, /human\.approve/)
+  assert.match(line, new RegExp(`/approve ${gate.id} approve`))
+  const facts = projectionFacts(t.board)
+  facts.now = new Date("2026-01-01T00:00:00Z")
+  const status = statusText(statusData(t.board, facts))
+  assert.match(status, /human\.approve/)
+  assert.match(status, new RegExp(`/approve ${gate.id} approve`))
+  const md = projectionFiles(t.board)["BOARD.md"]!
+  const needs = md.slice(md.indexOf("## Needs you"), md.indexOf("## Leases"))
+  assert.match(needs, /human\.approve/)
+  assert.match(needs, new RegExp(`/approve ${gate.id} approve`))
+  const listed = JSON.parse(runTool(TOOLS.find((x) => x.name === "board_list")!, t.board, { session: "o", model: "", agent: "owner" }, { needs_you: true }).text)
+  const parked = listed.find((r: { id: string }) => r.id === gate.id).parked as string
+  assert.match(parked, /human\.approve/)
+  assert.match(parked, new RegExp(`/approve ${gate.id} approve`))
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date("2026-01-01T00:00:00Z"))
+  const filed = board.file({ kind: "spec_row", title: "Gate" }, "planner")
+  board.claim("planner", { session: "p", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  board.submit("p", filed.id, { summary: "draft" })
+  board.claim("reviewer", { session: "c", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  board.verify("c", filed.id, { verdict: "accept" })
+  board.close()
+  const cli = p.cli(["list", "--needs-you"])
+  assert.match(cli.out, /human\.approve/)
+  assert.match(cli.out, new RegExp(`/approve ${filed.id} approve`))
+  t.board.close()
+})
+
+test("blocked and loop_exhausted parked lines name /requeue", () => {
+  const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  t.board.submit(A.session, task.id, { evidence: PASS })
+  t.board.claim("reviewer", B)
+  t.board.verify(B.session, task.id, { verdict: "blocked", reason: "needs a person" })
+  const blocked = parkLine(t.board, t.board.get(task.id))!
+  assert.match(blocked, /blocked/)
+  assert.match(blocked, new RegExp(`/requeue ${task.id} "…"`))
+  const again = approvedSpecAndTask(t)
+  for (let i = 1; i <= 3; i++) {
+    t.board.claim("builder", { ...A, session: `b${i}` })
+    t.board.submit(`b${i}`, again.task.id, { evidence: PASS })
+    t.board.claim("reviewer", { ...B, session: `r${i}` })
+    t.board.verify(`r${i}`, again.task.id, { verdict: "reject", reason: "no" })
+  }
+  assert.match(t.board.get(again.task.id).run.reason!, /loop_exhausted/)
+  const exhausted = parkLine(t.board, t.board.get(again.task.id))!
+  assert.match(exhausted, /loop_exhausted/)
+  assert.match(exhausted, new RegExp(`/requeue ${again.task.id} "…"`))
+  t.board.close()
+})
+
+test("requeue refuses a failed record", () => {
+  const t = tmpBoard()
+  const step = t.board.config.workflows["coding-task"]!.flow.find((e) => "step" in e && e.step === "reviewer.verify")
+  if (step && "step" in step) step.on_exhausted = "fail"
+  const { task } = approvedSpecAndTask(t)
+  for (let i = 1; i <= 3; i++) {
+    t.board.claim("builder", { ...A, session: `b${i}` })
+    t.board.submit(`b${i}`, task.id, { evidence: PASS })
+    t.board.claim("reviewer", { ...B, session: `r${i}` })
+    t.board.verify(`r${i}`, task.id, { verdict: "reject", reason: "no" })
+  }
+  assert.equal(t.board.get(task.id).run.phase, "failed")
+  assert.equal(code(() => t.board.requeue(task.id, "again")), "not_requeueable")
+  t.board.close()
+})
+
+test("a 500 character requeue note is cut to 500 on the next claim, prefix included", () => {
+  const { t, task } = heldTask()
+  const note = "word ".repeat(100)
+  t.board.requeue(task.id, note)
+  const claim = t.board.claim("builder", { ...A, session: "next" })
+  assert.equal("resumed_from" in claim, true)
+  if (!("resumed_from" in claim)) return
+  assert.equal(claim.resumed_from.summary!.length, 500)
+  assert.equal(claim.resumed_from.summary, `the owner sent this back: ${note}`.slice(0, 500))
+  t.board.close()
+})
+
 test("a reject journaled without by still matches the snapshot and verifies", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
