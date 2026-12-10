@@ -1021,6 +1021,37 @@ test("board record text shows step, cites, lease, pending, verdict, reason and a
   ].join("\n"))
 })
 
+test("a queued card shows recorded worktree or submitted commit without git", () => {
+  const t = tmpBoard(() => NOW)
+  const tree = fake("T-1", { title: "Queued with tree", seq: 1 })
+  const committed = fake("T-2", {
+    title: "Queued with commit", seq: 2,
+    run: {
+      pos: 0, phase: "queued", loops: 0,
+      last: { session: "s", role: "builder", model: "openai/gpt-6.2-sol", family: "openai", commit: "abcdef1234567890", summary: "did it" },
+    },
+  })
+  const empty = fake("T-3", { title: "Plain queued", seq: 3 })
+  const runner = {
+    ...t.board.runner,
+    worktrees: {
+      "T-1": { path: "/tmp/proj.worktrees/T-1", branch: "board/T-1-slug", base: "main", head: "deadbeef" },
+    },
+  }
+  const result = views({
+    records: [tree, committed, empty], history: () => undefined, events: [], runner, config: t.board.config,
+  }, { now: NOW, view: "board" }) as any
+  const cards = result.board.columns.find((column: { id: string }) => column.id === "queued").cards
+  assert.deepEqual(cards.map((card: { id: string }) => card.id), ["T-1", "T-2", "T-3"])
+  assert.deepEqual(cards[0].work, { branch: "board/T-1-slug", worktree: "/tmp/proj.worktrees/T-1", commit: null })
+  assert.deepEqual(cards[1].work, { branch: null, worktree: null, commit: "abcdef1" })
+  assert.equal(cards[2].work, null)
+  const text = renderViews(result, 200)
+  assert.match(text, /T-1  1\/2  builder  Queued with tree  work: board\/T-1-slug/)
+  assert.match(text, /T-2  1\/2  builder  Queued with commit  work: commit abcdef1/)
+  assert.match(text, /T-3  1\/2  builder  Plain queued\n/)
+})
+
 test("renderViews replaces control characters and terminal escapes", () => {
   const t = tmpBoard(() => NOW)
   const title = "Go\u001b[31m\rStop"

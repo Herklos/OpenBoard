@@ -2,11 +2,12 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { extractCause, makeCause, unknownCause, type Cause } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
+import { ensureWorktree } from "./worktree.ts"
 import { sanitizeProviderText } from "./cause.ts"
 import type { Board } from "./store.ts"
 
 export type SessionClient = {
-  create(agent: string, title: string): Promise<string>
+  create(agent: string, title: string, directory?: string): Promise<string>
   prompt(session: string, text: string): Promise<void>
   wait(session: string): Promise<unknown>
   interrupt(session: string): Promise<void>
@@ -24,6 +25,8 @@ export type RunnerDeps = {
   familyOfAgent: (agent: string) => Promise<string | undefined>
   config?: () => RunnerConfig
   fingerprint?: (role: string) => Promise<{ config: string; model: string }>
+  /** Main checkout. Required for isolation: worktree. */
+  project?: string
 }
 
 const SUSPEND_MS = [600_000, 1_800_000, 3_600_000, 10_800_000, 21_600_000]
@@ -56,11 +59,13 @@ type ActiveSession = {
   idleMs?: number
   denials: Map<string, number>
   lastDenial?: { action: string; resource: string }
+  card?: string
 }
 
 export class Runner {
   readonly deps: RunnerDeps
   private active = new Map<string, ActiveSession>()
+  private reserved = new Map<string, string>()
   private refused = new Set<string>()
   private chain = Promise.resolve()
   constructor(deps: RunnerDeps) {
@@ -137,7 +142,7 @@ export class Runner {
         const retryAt = board.runner.retryUntil[role]
         if (retryAt && Date.parse(retryAt) > now().getTime()) continue
         const sessions = [...this.active.entries()].filter(([, session]) => session.role === role)
-        const cap = def.class === "executor" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
+        const cap = def.class === "executor" && def.isolation !== "worktree" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
         if (sessions.length >= cap) continue
         let eligible = board.eligible(role).filter((record) => triggerMatches(record, cfg.triggers))
         const unheld = sessions.filter(([id]) => !board.heldBy(id)).length
@@ -180,7 +185,7 @@ export class Runner {
     if ((board.runner.days[day] ?? 0) >= cfg.max_sessions_per_day)
       return { ok: false, code: "daily_limit", message: "The daily session cap is reached.", next: "Wait until the next UTC day." }
     const sessions = [...this.active.values()].filter((session) => session.role === role && !session.stopping)
-    const cap = spec.class === "executor" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
+    const cap = spec.class === "executor" && spec.isolation !== "worktree" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
     if (sessions.length >= cap) return { ok: false, code: "role_busy", message: `Role ${role} is already at its session cap.`, next: "Wait for the current session to finish." }
     if (this.active.size >= cfg.max_concurrent) return { ok: false, code: "busy", message: "The runner is at max_concurrent.", next: "Wait for a session to finish." }
     let eligible = board.eligible(role)
@@ -211,12 +216,39 @@ export class Runner {
       denials: new Map(),
     }
     let id: string | undefined
+    let directory: string | undefined
+    const roleDef = board.config.roles[role]
+    if (roleDef?.isolation === "worktree") {
+      const cfg = this.config()
+      const taken = new Set(this.reserved.values())
+      const pool = board.eligible(role).filter((record) => !taken.has(record.id))
+      const card = preferId
+        ? pool.find((record) => record.id === preferId)
+        : pool.find((record) => triggerMatches(record, cfg.triggers))
+      if (!card) return false
+      const project = this.deps.project
+      if (!project) {
+        await this.finish(null, session, "start_failed", makeCause("worktree_failed", "the runner has no project root"), "Start the server inside the checkout.")
+        return false
+      }
+      const ensured = ensureWorktree({
+        id: card.id, title: card.title, project, configuredDir: cfg.worktrees_dir, baseBranch: cfg.base_branch, existing: board.worktree(card.id),
+      })
+      if (!ensured.ok) {
+        await this.finish(null, session, "start_failed", makeCause("worktree_failed", ensured.message), ensured.remedy)
+        return false
+      }
+      directory = ensured.tree.path
+      board.note(ensured.created ? "worktree_created" : "worktree_reused", { id: card.id, path: ensured.tree.path, branch: ensured.tree.branch, base: ensured.tree.base, head: ensured.tree.head })
+      session.card = card.id
+    }
     try {
-      id = await client.create(role, `OpenBoard runner: ${role}`)
+      id = await client.create(role, `OpenBoard runner: ${role}`, directory)
+      if (session.card) this.reserved.set(id, session.card)
       this.active.set(id, session)
       board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}) })
       if (preferId) {
-        const claimed = board.claim(role, { session: id, model: "cli", agent: role }, preferId)
+        const claimed = board.claim(role, { session: id, model: "cli", agent: role, ...(session.card ? { card: session.card } : {}) }, preferId)
         if ("none" in claimed) throw new Error(`${preferId} is not eligible for ${role}.`)
       }
       const instruction = skill ? ` Follow the ${skill} skill.` : ""
@@ -267,6 +299,18 @@ export class Runner {
   owns(id: string): boolean {
     const session = this.active.get(id)
     return !!session && !session.stopping
+  }
+
+  cardOf(id: string): string | undefined {
+    const session = this.active.get(id)
+    if (!session || session.stopping) return
+    return session.card
+  }
+
+  directoryOf(id: string): string | undefined {
+    const card = this.cardOf(id)
+    if (!card) return
+    return this.deps.board.worktree(card)?.path
   }
 
   /** Milliseconds from runner_started to the first claim. Later claims do not move it. */
@@ -441,6 +485,7 @@ export class Runner {
     }
     if (id !== null) {
       this.active.delete(id)
+      this.reserved.delete(id)
       if (record) {
         try { board.release(id, record) } catch {}
       }

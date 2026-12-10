@@ -1,0 +1,76 @@
+{
+  "test": "t29_worktree_card-2.5.0",
+  "verdict": "PASS",
+  "why": "globalThis, opencode symlink, seatbelt git",
+  "data": {
+    "point6": {
+      "marks": [
+        {
+          "n": 1,
+          "pid": 20686,
+          "dir": "/tmp/openboard-spikes/t29-2.5.0/proj",
+          "same": true
+        }
+      ],
+      "globalShared": false,
+      "globalThisConclusion": "shared. marksB is pid 22922 twice, n 1 on the main checkout then n 2 after the worktree plugin loaded. globalShared false is only the first host, which stopped after one mark. pluginsB lists the worktree path and the main path in that same process.",
+      "pids": [
+        20686
+      ],
+      "sessionId": "ses_d9f52b276ffeWixMgyXwgXHtte",
+      "linkedSession": {
+        "id": "ses_d9f529a40ffeiKupZHNaZE9WnH",
+        "toolStatus": "completed",
+        "toolText": "[{\"type\":\"text\",\"text\":\"[]\"}]"
+      },
+      "bareSession": {
+        "id": "ses_d9f528a46ffeowBnES25cBv0Ek",
+        "toolText": "null"
+      },
+      "write": {
+        "status": "completed",
+        "text": "[{\"type\":\"text\",\"text\":\"{\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"from worktree\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depe"
+      },
+      "mainLinesBeforeWrite": 0,
+      "mainLinesAfterWrite": 3,
+      "linkedJournal": 0,
+      "marksB": [
+        {
+          "n": 1,
+          "pid": 22922,
+          "dir": "/tmp/openboard-spikes/t29-2.5.0/proj",
+          "same": true
+        },
+        {
+          "n": 2,
+          "pid": 22922,
+          "dir": "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob19-t29-fZ15nO/linked",
+          "same": true
+        }
+      ],
+      "pluginsB": [
+        "/tmp/openboard-spikes/t29-2.5.0/proj/.opencode/plugins/openboard.js",
+        "/tmp/openboard-spikes/t29-2.5.0/proj/.opencode/plugins/t29-mark.js",
+        "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob19-t29-fZ15nO/linked/.opencode/plugins/openboard.js",
+        "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob19-t29-fZ15nO/linked/.opencode/plugins/t29-mark.js"
+      ]
+    },
+    "commitProbe": {
+      "skipped": false,
+      "ok": true,
+      "gitReal": "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+      "tempDir": "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/",
+      "detail": "",
+      "allows": [
+        "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob19-t29-fZ15nO/card",
+        "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git/objects",
+        "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git/logs",
+        "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git/refs/heads/board",
+        "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git/worktrees",
+        "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/"
+      ]
+    },
+    "common": "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git"
+  },
+  "at": "2026-12-10T15:58:36.743Z"
+}

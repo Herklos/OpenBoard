@@ -4,6 +4,7 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 
 | Item | Lot | Merge SHA | Verdict |
 | --- | --- | --- | --- |
+| One `.board` in the main checkout, one worktree and branch per card | OB19 | (this branch) | verified by `test/worktree.test.ts` and `spikes/tests/t29_worktree_card.mjs`. Not merged. |
 | Engine, tools, guards, plugin glue, scripted spikes | OB1 | `3f3b62f` | verified by `test/board.test.ts` and `spikes/tests/t0_e2e.mjs`. `3f3b62f` is the last commit of the lot (known limits after the OB1 review). There is no merge commit. |
 | Packaging, `init`, read-only CLI | OB2 | `6c2c17b` | verified by `test/install.test.ts`, `test/build.test.ts` and `test/cli.test.ts`. `6c2c17b` is the last commit of that series. |
 | Live evidence and bypass spikes kept with the tree | OB2b | `0ae6e4c` | verified by `spikes/tests/t4_bypass.mjs` and `spikes/tests/t23_guards.mjs`. |

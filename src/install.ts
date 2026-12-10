@@ -1,8 +1,9 @@
 // `openboard init`: copies the plugin bundle and the templates into a project. Nothing here imports opencode.
 import { createHash } from "node:crypto"
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
-import { dirname, isAbsolute, join, sep } from "node:path"
+import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { planDomain } from "./domain.ts"
+import { boardRoot } from "./root.ts"
 
 export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
@@ -95,9 +96,10 @@ export function installClient(target: string, bundle: string): string {
 }
 
 export function init(target: string, o: InitOptions): InitReport {
-  if (existsSync(target) && !statSync(target).isDirectory()) throw new InitError("not_a_directory", `${target} exists and is not a directory.`)
-  if (!existsSync(target)) mkdirSync(target, { recursive: true })
-  const dir = realpathSync(target)
+  const rooted = boardRoot(resolve(target))
+  if (existsSync(rooted) && !statSync(rooted).isDirectory()) throw new InitError("not_a_directory", `${rooted} exists and is not a directory.`)
+  if (!existsSync(rooted)) mkdirSync(rooted, { recursive: true })
+  const dir = realpathSync(rooted)
   if (dir.split(sep).includes("node_modules")) throw new InitError("inside_node_modules", "Refusing to install inside node_modules.")
   const prev = readInstall(dir)
   if (prev && prev.logFormat !== LOG_FORMAT && existsSync(join(dir, ".board/log/events.ndjson")))

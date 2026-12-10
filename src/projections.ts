@@ -106,7 +106,7 @@ export function projectionFiles(board: Board): Record<string, string> {
 
 function snapshotText({ seq, hash, state }: ReturnType<Board["snapshotState"]>): string {
   // Bump `format` with any change to `apply` or to the state shape in store.ts (see docs/DESIGN.md).
-  return canonical({ format: 3, seq, hash, sum: snapshotSum(state), state }) + "\n"
+  return canonical({ format: 4, seq, hash, sum: snapshotSum(state), state }) + "\n"
 }
 
 export function snapshotOf(board: Board): string {

@@ -59,7 +59,7 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
     for (const item of needs.items ?? []) push(`  ${item.id}  ${item.kind}  ${item.ageSeconds}s  ${item.title}`)
   }
   if (result.board && typeof result.board === "object") {
-    const board = result.board as { kind?: string; columns?: { id: string; cards?: { id: string; step: string; role: string | null; title: string; tags: string[]; blocked: string | null; lease: { role: string; session: string; expiresAt: string } | null }[]; truncated?: boolean }[]; truncated?: boolean }
+    const board = result.board as { kind?: string; columns?: { id: string; cards?: { id: string; step: string; role: string | null; title: string; tags: string[]; blocked: string | null; lease: { role: string; session: string; expiresAt: string } | null; work?: { branch: string | null; worktree: string | null; commit: string | null } | null }[]; truncated?: boolean }[]; truncated?: boolean }
     push(`board ${board.kind ?? "task"}${board.truncated ? " (truncated)" : ""}`)
     for (const column of board.columns ?? []) {
       push(`  ${COLUMN_LABELS[column.id] ?? column.id}${column.truncated ? " (truncated)" : ""}`)
@@ -68,7 +68,8 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
         const lease = card.lease ? `  lease ${card.lease.role} ${card.lease.session} until ${card.lease.expiresAt}` : ""
         const blocked = card.blocked ? `  ${card.blocked}` : ""
         const tags = card.tags.length ? `  ${card.tags.join(",")}` : ""
-        push(`    ${card.id}  ${card.step}  ${card.role ?? "-"}  ${card.title}${tags}${lease}${blocked}`)
+        const work = card.work?.branch ? `  work: ${card.work.branch}` : card.work?.commit ? `  work: commit ${card.work.commit}` : card.work?.worktree ? `  work: ${card.work.worktree}` : ""
+        push(`    ${card.id}  ${card.step}  ${card.role ?? "-"}  ${card.title}${tags}${lease}${blocked}${work}`)
       }
     }
   }
@@ -121,6 +122,7 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
       reason?: string | null; pending?: string | null
       lastVerdict?: { verdict: string; role: string | null; reason: string | null } | null
       history?: HistoryLine[]
+      branch?: { name: string; head: string; ahead: number; merged: boolean } | null
     }
     push(`${record.id}  ${record.title}`)
     push(`kind: ${record.kind}  status: ${record.status}  phase: ${record.phase}  step: ${record.step}`)
@@ -130,6 +132,7 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
     if (record.lease) push(`lease: ${record.lease.role} ${record.lease.session} until ${record.lease.expiresAt}`)
     if (record.reason) push(`reason: ${record.reason}`)
     if (record.pending) push(`pending: ${record.pending}`)
+    if (record.branch) push(`branch: ${record.branch.name}  ${record.branch.head}  ahead ${record.branch.ahead}  merged ${record.branch.merged ? "yes" : "no"}`)
     if (record.lastVerdict) push(`last verdict: ${record.lastVerdict.verdict} by ${record.lastVerdict.role ?? "unknown"}${record.lastVerdict.reason ? ` — ${record.lastVerdict.reason}` : ""}`)
     if (record.body) push(record.body)
     const history = record.history ?? []
