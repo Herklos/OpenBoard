@@ -18,7 +18,7 @@ Stable names. A test fails if this block and `NAME_LOCK` in `src/views.ts` disag
 views: needs, board, agents, failures, roadmap, release, activity, record
 columns: queued, in_progress, in_review, needs_you, done, held, failed
 needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply
-card: id, title, step, role, tags, openDependsOn, blocked, lease
+card: id, title, step, role, tags, openDependsOn, blocked, lease, work
 lease: role, session, expiresAt
 agent: role, class, family, model, state, held, lastExit, consecutiveFailures, startsToday, dailyLimit
 lastExit: outcome, ts
@@ -39,6 +39,8 @@ Column ids and the labels `openboard board` prints:
 | failed | Failed |
 
 `in_progress` is a leased step that is not a verification stage, with an active lease (`role`, `session`, `expiresAt`). `in_review` is a leased verification stage (the step role has `independent_of` and follows another step). An expired lease is Queued, with `blocked` set to `lease expired`. `needs_you` is `awaiting_approval`. `needs` lists `awaiting_approval` and `held`, oldest first.
+
+`work` on a board card is `null` when the journal has neither a recorded worktree (`runner.worktrees[id]`) nor a submitted commit (`run.last.commit`). Otherwise it is `{ branch, worktree, commit }`. `branch` and `worktree` come from that table (`null` when there is no row). `commit` is the first 7 characters of `run.last.commit`, or `null`. This field does not call git. `openboard board` appends `work: <branch>`, or `work: commit <sha>` when there is no branch, on the card line. The existing width cut still applies. `needs` items are not cards and do not carry `work`.
 
 `lastExit.outcome` is `advanced`, `failed` or `neutral`. It is the latest `runner_stopped` for that role, skipping `idle` and `limit`. No such event means `null`.
 
@@ -78,7 +80,7 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 `board` card:
 
 ```json
-{"id":"T-3","title":"Blocked work","step":"1/2","role":"builder","tags":[],"openDependsOn":["T-2"],"blocked":"waiting on T-2","lease":null}
+{"id":"T-3","title":"Blocked work","step":"1/2","role":"builder","tags":[],"openDependsOn":["T-2"],"blocked":"waiting on T-2","lease":null,"work":null}
 ```
 
 `agents` role:
@@ -98,5 +100,7 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 OB14b changes how the page draws these objects. The names, fields and bounds in this contract are unchanged.
 
 `openboard web` is an HTTP envelope around this JSON. It does not calculate views. `GET /api/snapshot` returns `{ version, seq, hash, generated_at, journal, views }` where `views` holds `needs`, `board`, `agents`, `failures`, `roadmap`, `release` and `activity` from `viewsFromBoard`. `journal` is `live` when `readLock` sees a holder and `stopped` otherwise. `GET /api/view/<name>` accepts `kind`, `tag` and `role`, the same filters as `openboard board`. `GET /api/record/<id>` is the `record` view. `GET /api/stream` sends `hello` `{ seq }`, then `changed` (`seq`, `ids`, `views`, `journal`) or `reset`. `journal` is `live` or `stopped`. A lock acquire or release emits `changed` even when `seq` is unchanged (`ids` and `views` empty). `reset` is sent when `Last-Event-ID` is not the current seq, or when it equals the current seq but the chain hash differs from the one pair `(seq, hash)` this process stored. After that reset the pair becomes the hash just read, so a later lock change still emits `changed` with `journal`. A same-size rewrite is seen by the poll (mtime and inode of each file in `.board/log/`), not only by size. A process that starts on an already rebuilt journal only knows the hash it read at startup, so it cannot detect that earlier rebuild. Text fields stay data. The page escapes them. The page reloads the snapshot on `changed` and `reset`, so a `journal` of `stopped` shows `journal stopped`.
+
+`record.branch` is `{ name, head, ahead, merged }` or `null`. It is set only on the `record` view, from `runner.worktrees[id]`, by read-only git (`rev-list --count`, `merge-base --is-ancestor`, `rev-parse`) with a short timeout. `head` is at most 64 characters. `viewsFromBoard` uses the caller’s `project` when it is passed, otherwise the parent of `.board` on the journal path (`boardRoot`). A board card’s `work` field does not call git.
 
 `record`: the fields `openboard show` prints, plus `history` (at most 200 entries in JSON). An active `lease` is `{role, session, expiresAt, model}`. `last` is `{role, family, model, summary, commit, evidence}` or null. `model` is the same string `openboard show` prints in parentheses for the lease and the last submission. The text of `openboard board record` shows the step, cites, lease, pending summary, last verdict, reason and history. History text is the last 20 lines; a longer history prints `…` on its own line before those 20.

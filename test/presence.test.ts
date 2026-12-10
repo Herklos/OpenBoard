@@ -498,7 +498,7 @@ test("replaying a released orphan matches the snapshot", (t) => {
   next.releaseOrphanLeases()
   writeProjections(join(p.dir, ".board"), next)
   const snap = JSON.parse(readFileSync(join(p.dir, ".board/state/snapshot.json"), "utf8"))
-  assert.equal(snap.format, 3)
+  assert.equal(snap.format, 4)
   next.close()
   const fromSnap = Board.openReadOnly(p.log, config)
   const replay = Board.openReadOnly(p.log, config, () => new Date(), false)
@@ -506,7 +506,7 @@ test("replaying a released orphan matches the snapshot", (t) => {
     assert.equal(canonical(fromSnap.snapshotState().state), canonical(replay.snapshotState().state))
     assert.equal(fromSnap.matchesSnapshot(join(p.dir, ".board/state/snapshot.json")), true)
     assert.equal(replay.get(filed.id).run.phase, "queued")
-    assert.equal(snapshotOf(replay).includes('"format":3'), true)
+    assert.equal(snapshotOf(replay).includes('"format":4'), true)
   } finally {
     fromSnap.close()
     replay.close()

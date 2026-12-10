@@ -1,9 +1,12 @@
 // Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
+import { basename, dirname } from "node:path"
 import type { BoardEvent } from "./events.ts"
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
+import { boardRoot } from "./root.ts"
 import { statusData, type StatusFacts } from "./status.ts"
 import { BoardError, type Board, type BoardRecord, type HistoryEntry, type RunnerState } from "./store.ts"
+import { branchView } from "./worktree.ts"
 
 export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record"] as const
 export const COLUMN_IDS = ["queued", "in_progress", "in_review", "needs_you", "done", "held", "failed"] as const
@@ -17,7 +20,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   failed: "Failed",
 }
 export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply"] as const
-export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease"] as const
+export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
 export const BOUNDS = {
   needs: 50,
@@ -67,6 +70,8 @@ export type ViewsOpts = {
   n?: number
   /** Activity event type. Not the board kind filter. */
   type?: string
+  /** Main checkout, for a read-only git view of a card branch. */
+  project?: string
   /** Role -> "provider/id". Missing or unreadable becomes the plain text "modèle illisible". */
   models?: Record<string, string | undefined>
   stopFile?: boolean
@@ -79,6 +84,7 @@ export type ViewsOpts = {
 }
 
 type LeaseView = { role: string; session: string; expiresAt: string }
+type WorkView = { branch: string | null; worktree: string | null; commit: string | null }
 type Card = {
   id: string
   title: string
@@ -88,6 +94,7 @@ type Card = {
   openDependsOn: string[]
   blocked: string | null
   lease: LeaseView | null
+  work: WorkView | null
   untrusted?: true
 }
 type NeedsItem = {
@@ -143,6 +150,14 @@ function openDepends(record: BoardRecord, byId: Map<string, BoardRecord>): strin
     if (!published(byId.get(link.target))) out.push(link.target)
   }
   return out
+}
+
+function workOf(record: BoardRecord, runner: RunnerState): WorkView | null {
+  const tree = runner.worktrees?.[record.id]
+  const raw = record.run.last?.commit
+  const commit = typeof raw === "string" && raw ? raw.slice(0, 7) : null
+  if (!tree && !commit) return null
+  return { branch: tree?.branch ?? null, worktree: tree?.path ?? null, commit }
 }
 
 function columnOf(record: BoardRecord, roles: Config["roles"], now: Date): ColumnId {
@@ -384,6 +399,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         openDependsOn: open,
         blocked: open.length ? `waiting on ${open.join(", ")}` : record.run.leaseExpired ? "lease expired (not yet recorded)" : expired ? "lease expired" : (record.run.phase === "held" || record.run.phase === "failed") && record.run.reason ? record.run.reason : null,
         lease,
+        work: workOf(record, state.runner),
         untrusted: true,
       }
       const column = columnOf(record, state.config.roles, now)
@@ -620,6 +636,14 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const historyCut = entries.length > BOUNDS.history
     const verdict = [...entries].reverse().find((entry) => entry.event === "accepted" || entry.event === "rejected")
     if (historyCut) cut = true
+    const tree = state.runner.worktrees?.[record.id]
+    let branch: { name: string; head: string; ahead: number; merged: boolean } | null = null
+    if (tree && opts.project) {
+      try {
+        const seen = branchView(opts.project, tree)
+        branch = { name: seen.name, head: seen.head.slice(0, 64), ahead: seen.ahead, merged: seen.merged }
+      } catch { branch = { name: tree.branch, head: tree.head.slice(0, 64), ahead: 0, merged: false } }
+    }
     out.record = {
       id: record.id,
       title: record.title,
@@ -642,6 +666,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       last: record.run.last ? { role: record.run.last.role, family: record.run.last.family, model: record.run.last.model, summary: record.run.last.summary ?? null, commit: record.run.last.commit ?? null, evidence: record.run.last.evidence ?? null } : null,
       lastVerdict: verdict ? { verdict: verdict.event === "accepted" ? "accept" : "reject", role: verdict.by?.role ?? null, reason: verdict.reason ?? null, ts: verdict.ts } : null,
       history: entries.slice(-BOUNDS.history),
+      branch,
       ...(historyCut ? { truncated: true } : {}),
     }
   }
@@ -757,6 +782,11 @@ function fitJson(result: Record<string, unknown>): Record<string, unknown> {
   return fitted
 }
 
+function projectOf(board: Board): string {
+  const boardDir = dirname(dirname(board.logPath))
+  return boardRoot(basename(boardDir) === ".board" ? dirname(boardDir) : boardDir)
+}
+
 /** Read-only projection of a board. Does not call list(), sweep() or touch(). */
 export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, unknown> {
   const roleLines = statusData(board, viewsStatusFacts(board, opts)).roles.map((role) => ({ role: role.role, line: role.line }))
@@ -768,7 +798,7 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
     events: board.events,
     runner: board.runner,
     config: board.config,
-  }, { ...opts, roleLines })
+  }, { ...opts, roleLines, project: opts.project ?? projectOf(board) })
 }
 
 export { renderViews } from "../clients/shared/render.ts"

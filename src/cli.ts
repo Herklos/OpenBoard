@@ -1,6 +1,6 @@
 // The `openboard` command: init, read-only views (list, show, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
-import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, watch } from "node:fs"
+import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -25,6 +25,8 @@ import { readAgentModels } from "./agent-models.ts"
 import { startWeb } from "./web/server.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
+import { boardRoot, gitBin, gitEnv } from "./root.ts"
+import { branchView, opencodeLinkOk } from "./worktree.ts"
 
 declare const OPENBOARD_VERSION: string
 const version = typeof OPENBOARD_VERSION === "string" ? OPENBOARD_VERSION : "dev"
@@ -49,6 +51,8 @@ const HELP = `openboard ${version}
   openboard export <dir>                    export readable projections
   openboard verify                          check the journal's hash chain and projections
   openboard doctor                          check the install, the sandbox and the journal
+  openboard worktree list|show <id>|remove <id>
+                                        card branch, diffstat, and the merge command. remove deletes the worktree only when the card is done. The journal is not written.
   openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID]
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
   openboard reject <id> --note "…" [--wait <s>]
@@ -72,7 +76,7 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
   const [cmd, ...rest] = argv
   const flag = (n: string) => rest.includes(n)
   const value = (n: string) => (rest.includes(n) ? rest[rest.indexOf(n) + 1] : undefined)
-  const root = cwd
+  const root = boardRoot(cwd)
   const boardDir = join(root, ".board")
   const configPath = join(boardDir, "config.yaml")
   const logDir = join(boardDir, "log")
@@ -272,6 +276,8 @@ Next:
         }
         return 0
       }
+      case "worktree":
+        return worktreeCommand(root, rest, out, err)
       case "doctor":
         return await doctor(root, out)
       case "file":
@@ -333,6 +339,7 @@ Next:
           board.sweep()
           const result = viewsFromBoard(board, {
             now: new Date(),
+            project: root,
             view: name,
             kind: value("--kind"),
             tag: value("--tag"),
@@ -379,6 +386,67 @@ function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
   for (const d of (env.PATH ?? "").split(delimiter)) {
     try { accessSync(join(d, name), constants.X_OK); return join(d, name) } catch {}
   }
+}
+
+function gitRead(cwd: string, args: string[]): { status: number; stdout: string } {
+  const run = spawnSync(gitBin(), args, { cwd, encoding: "utf8", timeout: 2000, env: gitEnv() })
+  return { status: run.status ?? 1, stdout: run.stdout ?? "" }
+}
+
+function worktreeCommand(root: string, rest: string[], out: (s: string) => void, err: (s: string) => void): number {
+  const sub = rest[0]
+  const id = rest[1]
+  if (sub !== "list" && sub !== "show" && sub !== "remove") throw new InitError("usage", "Usage: openboard worktree list|show|remove <id>")
+  if ((sub === "show" || sub === "remove") && !id) throw new InitError("usage", `Usage: openboard worktree ${sub} <id>`)
+  const boardDir = join(root, ".board")
+  const logPath = join(boardDir, "log", "events.ndjson")
+  if (!existsSync(join(boardDir, "config.yaml"))) throw new InitError("no_project", projectError)
+  const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+  try {
+    const trees = board.worktreeList()
+    if (sub === "list") {
+      if (!trees.length) { out("(none)"); return 0 }
+      for (const tree of trees) {
+        const onDisk = existsSync(tree.path)
+        const view = onDisk ? branchView(root, tree) : undefined
+        out(`${tree.id} ${tree.branch} ${onDisk ? view!.head.slice(0, 12) : tree.head.slice(0, 12)} ${tree.path}`)
+        out(`  ahead ${view?.ahead ?? 0} merged ${view?.merged ? "yes" : "no"}`)
+        out(`  ${view?.command ?? `git merge --no-ff ${tree.branch}`}`)
+        out(`  on disk: ${onDisk ? "yes" : "no"}`)
+      }
+      return 0
+    }
+    const tree = trees.find((item) => item.id === id)
+    if (!tree) { err(`no worktree for ${id}`); return 1 }
+    if (sub === "show") {
+      const onDisk = existsSync(tree.path)
+      out(`${tree.id} ${tree.branch}`)
+      out(`path: ${tree.path}`)
+      out(`on disk: ${onDisk ? "yes" : "no"}`)
+      if (!onDisk) {
+        out(`head: ${tree.head}`)
+        out(`base: ${tree.base}`)
+        out("The journal is not updated from this command. The server may hold the lock.")
+        return 0
+      }
+      const view = branchView(root, tree)
+      out(`head: ${view.head}`)
+      out(`base: ${tree.base}`)
+      out(`ahead: ${view.ahead}`)
+      out(`merged: ${view.merged ? "yes" : "no"}`)
+      out(`command: ${view.command}`)
+      if (view.diffstat) out(view.diffstat)
+      if (view.dirtyBoard.length) out(`branch modifies .board/: ${view.dirtyBoard.join(", ")}`)
+      if (view.dirtyOpencode.length) out(`branch modifies .opencode/: ${view.dirtyOpencode.join(", ")}`)
+      return 0
+    }
+    const record = board.list().find((item) => item.id === id)
+    if (!record || record.status !== "done") { err(`${id} is not done; the worktree stays`); return 1 }
+    const run = spawnSync(gitBin(), ["worktree", "remove", "--force", tree.path], { cwd: root, encoding: "utf8", timeout: 8000, env: gitEnv() })
+    if (run.status !== 0) { err((run.stderr || run.stdout || "git worktree remove failed").trim()); return 1 }
+    out(`removed ${tree.path}`)
+    return 0
+  } finally { board.close() }
 }
 
 function flagValue(rest: string[], name: string): string | undefined {
@@ -557,7 +625,9 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
     if (!runner.error && runner.enabled) {
       for (const [name, role] of Object.entries(cfg.roles)) {
-        if (role.class === "executor" && runner.max_per_role > 1)
+        if (role.class === "executor" && role.isolation === "worktree")
+          line("ok", "runner limits", `${name}: isolation worktree, cap ${runner.max_per_role}`)
+        else if (role.class === "executor" && runner.max_per_role > 1)
           line("warn", "runner limits", `${name}: limited to 1 session (it edits the working tree)`)
       }
       const steps = new Set<string>()
@@ -644,6 +714,59 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   const v = EventLog.verify(join(logDir, "events.ndjson"))
   if (!v.ok) line("FAIL", "journal", `hash chain broken at line ${v.line}. See docs/OPERATING.md (journal corrompu).`)
   else line(v.tornBytes ? "warn" : "ok", "journal", `${v.events} events${v.tornBytes ? `, last line torn (${v.tornBytes} bytes); dropped at the next server start` : ", hash chain intact"}`)
+
+  line("ok", "board root", root)
+  try {
+    const board = Board.openReadOnly(join(root, ".board/log/events.ndjson"), loadConfig(join(root, ".board")))
+    const trees = board.worktreeList()
+    board.close()
+    const missing = trees.filter((t) => !existsSync(t.path))
+    line(missing.length ? "warn" : "ok", "worktrees", trees.length ? trees.map((t) => `${t.id}${existsSync(t.path) ? "" : " missing"}`).join(", ") : "none")
+    for (const tree of missing) line("warn", "worktrees", `${tree.id} is recorded but not on disk`)
+    const principalLog = join(root, ".board/log/events.ndjson")
+    let principalMtime = 0
+    try { principalMtime = statSync(principalLog).mtimeMs } catch { /* empty journal */ }
+    const seen = new Set(trees.map((tree) => { try { return realpathSync(tree.path) } catch { return resolve(tree.path) } }))
+    const extras: { id: string; path: string }[] = []
+    const listed = gitRead(root, ["worktree", "list", "--porcelain"])
+    if (listed.status === 0) {
+      let path = ""
+      let branch = ""
+      const flush = () => {
+        if (!path) return
+        let real = path
+        try { real = realpathSync(path) } catch { /* keep */ }
+        const principal = (() => { try { return realpathSync(root) } catch { return resolve(root) } })()
+        if (real !== principal && !seen.has(real)) extras.push({ id: branch.replace(/^refs\/heads\//, "") || basename(path), path })
+        path = ""
+        branch = ""
+      }
+      for (const row of listed.stdout.split("\n")) {
+        if (row.startsWith("worktree ")) { flush(); path = row.slice("worktree ".length) }
+        else if (row.startsWith("branch ")) branch = row.slice("branch ".length)
+      }
+      flush()
+    }
+    const warnCopy = (id: string, treePath: string, link: boolean) => {
+      if (!existsSync(treePath)) return
+      const boardDir = join(treePath, ".board")
+      if (existsSync(boardDir)) {
+        const copy = join(boardDir, "log", "events.ndjson")
+        if (existsSync(copy)) {
+          let newer = false
+          try { newer = statSync(copy).mtimeMs > principalMtime } catch { newer = true }
+          line("warn", "worktrees", newer ? `${id} has a .board/log newer than the main journal` : `${id} has a .board/log that is not the main journal`)
+        } else line("warn", "worktrees", `${id} has a .board that is not the main journal`)
+      }
+      if (link && !opencodeLinkOk(root, treePath)) line("warn", "worktrees", `${id} .opencode is not a link to the main checkout`)
+    }
+    for (const tree of trees) warnCopy(tree.id, tree.path, true)
+    for (const tree of extras) warnCopy(tree.id, tree.path, false)
+  } catch { line("ok", "worktrees", "none") }
+  try {
+    const tracked = gitRead(root, ["ls-files", "--", ".board/log/events.ndjson"]).stdout.trim()
+    line(tracked ? "ok" : "warn", "journal tracked by git", tracked ? "events.ndjson is tracked" : "events.ndjson is not tracked")
+  } catch { line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson") }
 
   try {
     const { failures, healthy, last } = JSON.parse(readFileSync(join(root, ".board", "state", "status.json"), "utf8"))

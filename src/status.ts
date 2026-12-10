@@ -90,7 +90,7 @@ function roleLine(board: Board, role: string, facts: StatusFacts): string {
     if (blocked.length === queued.length) return `blocked: same family as the work (${family})`
   }
   const people = board.records().filter((record) => record.run.phase === "awaiting_approval" || record.run.phase === "held")
-  const limited = spec?.class === "executor" && board.config.runner.max_per_role > 1 ? "; limited to 1 session (it edits the working tree)" : ""
+  const limited = capNote(spec, board.config.runner.max_per_role)
   if (!queued.length && people.length) return `waiting: records need a person (${people.map((record) => record.id).join(", ")})${limited}`
   const ready = readyNotTriggered(board, role, facts.readonly).length
   if (ready) return `waiting: ${ready} ready, not started automatically (no trigger matches)${limited}`
@@ -205,8 +205,8 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
       const claimMs = claimMsOf(board, role, facts)
       const spec = board.config.roles[role]
       const base = roleLine(board, role, facts)
-      const cap = spec?.class === "executor" && board.config.runner.max_per_role > 1 && !/limited to 1 session/.test(base)
-        ? "; limited to 1 session (it edits the working tree)" : ""
+      const note = capNote(spec, board.config.runner.max_per_role)
+      const cap = note && !base.includes(note) ? note : ""
       const line = withModel(board, role, base) + cap
       return { role, line: claimMs === undefined ? line : `${line} (claimMs ${claimMs})`, ...(claimMs === undefined ? {} : { claimMs }) }
     })
@@ -226,6 +226,13 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     ...(behind.length ? { behind } : {}),
     ...(facts.inbox && (facts.inbox.waiting > 0 || facts.inbox.rejected.length > 0) ? { inbox: facts.inbox } : {}),
   }
+}
+
+function capNote(spec: { class: string; isolation?: string } | undefined, max: number): string {
+  if (spec?.class !== "executor") return ""
+  if (spec.isolation === "worktree") return `; isolation worktree, cap ${max}`
+  if (max > 1) return "; limited to 1 session (it edits the working tree)"
+  return ""
 }
 
 function waitingBehind(board: Board): string[] {
