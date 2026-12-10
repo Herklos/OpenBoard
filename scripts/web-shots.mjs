@@ -7,7 +7,8 @@ import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
-const shots = process.env.SHOTS || "/tmp/ob14b/shots-impl"
+const shots = process.env.SHOTS || mkdtempSync(join(tmpdir(), "ob-web-shots-"))
+console.log(shots)
 const sizes = [[390, 844], [768, 1024], [1280, 800]]
 const screens = [
   ["needs", "Needs me"],
@@ -24,10 +25,15 @@ function findChrome() {
   return candidates.find((path) => existsSync(path))
 }
 
+function cli(dir, args) {
+  const child = spawn(process.execPath, [join(root, "src/main.ts"), ...args], { cwd: dir })
+  return new Promise((resolve) => child.on("exit", resolve))
+}
+
 async function fill(dir) {
-  const init = spawn(process.execPath, [join(root, "src/main.ts"), "init"], { cwd: dir })
-  const code = await new Promise((resolve) => init.on("exit", resolve))
-  if (code !== 0) throw new Error("init failed")
+  if (await cli(dir, ["init"]) !== 0) throw new Error("init failed")
+  if (await cli(dir, ["domain", "install", "growth"]) !== 0) throw new Error("domain growth failed")
+  if (await cli(dir, ["domain", "install", "ops"]) !== 0) throw new Error("domain ops failed")
   writeFileSync(join(dir, ".board/workflows/fail-task.yaml"), "name: fail-task\napplies_to: task\nflow:\n  - step: builder.implement\n  - step: reviewer.verify\n    max_loops: 1\n    on_exhausted: fail\n")
   const board = Board.open(join(dir, ".board/log/events.ndjson"), loadConfig(join(dir, ".board")))
   const plan = { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }
@@ -72,8 +78,8 @@ async function fill(dir) {
   const blocker = file("Land the build warning")
   file("Wait for the build warning", { dependsOn: [blocker.id] })
   void progress
-  try { board.file({ kind: "roadmap_phase", title: "Web" }, "roadmapper") } catch (error) { console.error(error instanceof Error ? error.message : error) }
-  try { board.file({ kind: "release", title: "0.1.0" }, "releaser") } catch (error) { console.error(error instanceof Error ? error.message : error) }
+  board.file({ kind: "roadmap_phase", title: "Web", workflow: "roadmap-change" }, "roadmapper")
+  board.file({ kind: "release", title: "0.1.0", workflow: "release-initial" }, "releaser")
   board.note("runner_stopped", { role: "builder", outcome: "failed", session: "s-old", cause: { kind: "tests_failed", message: "npm test exited 1" } })
   board.note("runner_suspended", { role: "builder", failures: 3, until: new Date(Date.now() + 3600_000).toISOString(), level: 1, cause: { kind: "tests_failed", message: "npm test exited 1" }, fingerprint: { config: "demo", model: "demo" } })
 }
@@ -102,7 +108,7 @@ if (!browser) {
   web.kill("SIGTERM")
   process.exit(0)
 }
-mkdirSync(shots, { recursive: true })
+if (process.env.SHOTS) mkdirSync(shots, { recursive: true })
 const profile = mkdtempSync(join(tmpdir(), "ob-chrome-"))
 const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", page], { stdio: ["ignore", "ignore", "pipe"] })
 let debug = ""
@@ -147,15 +153,24 @@ const read = async (expression) => {
 }
 const results = []
 for (const [width, height] of sizes) {
-  await send("Page.navigate", { url: page })
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
+  await send("Page.navigate", { url: page })
+  const sized = Date.now() + 8000
+  let inner = 0
+  while (Date.now() < sized) {
+    inner = Number(await read("window.innerWidth") ?? 0)
+    if (inner === width) break
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
   for (const [name, label] of screens) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
     const until = Date.now() + 8000
     let heading = ""
     while (Date.now() < until) {
+      inner = Number(await read("window.innerWidth") ?? 0)
       await read(`document.querySelector('[data-screen="${name}"]')?.click()`)
       heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
-      if (heading.includes(label)) break
+      if (heading.includes(label) && inner === width) break
       await new Promise((resolve) => setTimeout(resolve, 150))
     }
     const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
@@ -164,7 +179,7 @@ for (const [width, height] of sizes) {
     const shot = await send("Page.captureScreenshot", { format: "png" })
     const file = join(shots, `${name}-${width}x${height}.png`)
     writeFileSync(file, Buffer.from(shot.result.data, "base64"))
-    const verdict = !probe ? "non mesuré" : probe.scrollWidth <= probe.innerWidth && probe.smallTargets.length === 0 && probe.overflowing.length === 0 ? "ok" : "fail"
+    const verdict = !probe ? "non mesuré" : probe.innerWidth === width && probe.scrollWidth <= probe.innerWidth && probe.smallTargets.length === 0 && probe.overflowing.length === 0 ? "ok" : "fail"
     results.push({ file, width, heading, verdict, probe })
     console.log(`${file} ${verdict} ${heading}`)
   }

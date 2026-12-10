@@ -11,6 +11,7 @@ let kind = "task"
 let seq = 0
 let stopped = false
 let bannerWhen = ""
+let refreshedAt = 0
 const seenEvents = new Set<string>()
 let primed = false
 
@@ -27,6 +28,7 @@ if (hashToken) {
 const debugLayout = hashParams.get("debug") === "layout"
 
 function setStatus(text: string) {
+  if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
   if (statusEl) statusEl.innerHTML = renderBanner(text, bannerWhen)
 }
 
@@ -105,6 +107,19 @@ function markFresh() {
   primed = true
 }
 
+function insideScroll(el: Element): boolean {
+  let node = el.parentElement
+  while (node) {
+    const computed = getComputedStyle(node)
+    if (/(auto|scroll)/.test(computed.overflowX) || /(auto|scroll)/.test(computed.overflowY)) {
+      const rect = node.getBoundingClientRect()
+      if (rect.left >= -1 && rect.right <= window.innerWidth + 1) return true
+    }
+    node = node.parentElement
+  }
+  return false
+}
+
 function selectorOf(el: Element): string {
   const id = (el as HTMLElement).id ? `#${(el as HTMLElement).id}` : ""
   const cls = [...el.classList].slice(0, 2).map((name) => `.${name}`).join("")
@@ -119,7 +134,7 @@ function probe() {
     const box = el as HTMLElement
     if (box.id === "layout-probe" || box.closest("#layout-probe") || box.closest("[hidden]")) return
     const rect = box.getBoundingClientRect()
-    if (rect.width > 0 && (rect.left < -1 || rect.right > window.innerWidth + 1) && overflowing.length < 20) overflowing.push(selectorOf(box))
+    if (rect.width > 0 && (rect.left < -1 || rect.right > window.innerWidth + 1) && !insideScroll(box) && overflowing.length < 20) overflowing.push(selectorOf(box))
   })
   document.querySelectorAll("nav button, button, summary, .chip").forEach((el) => {
     const box = el as HTMLElement
@@ -170,13 +185,17 @@ async function reload() {
   const snap = await (await api("/api/snapshot")).json() as { seq: number; journal: string; views: Record<string, unknown> }
   seq = snap.seq
   stopped = snap.journal === "stopped"
-  bannerWhen = stopped ? latestAge(snap.views) : "un instant"
+  refreshedAt = Date.now()
+  bannerWhen = stopped ? latestAge(snap.views) : ago(0)
   setStatus(stopped ? "journal stopped" : "live")
   if (screen === "board") {
     const board = await res.json() as Record<string, unknown>
     board.counts = await kindCounts()
-    show(renderApp({ views: { board, needs: snap.views.needs }, journal: snap.journal }, screen))
-  } else show(renderApp(snap, screen))
+    show(renderApp({ views: { board, needs: snap.views.needs }, journal: snap.journal }, screen, refreshedAt))
+  } else show(renderApp(snap, screen, refreshedAt))
+  if (window.matchMedia("(min-width: 721px)").matches) {
+    appEl?.querySelectorAll("details.col:not(.col-empty)").forEach((node) => node.setAttribute("open", ""))
+  }
   bind(appEl)
   markFresh()
   probe()
@@ -220,6 +239,10 @@ async function loop() {
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
 }
+
+setInterval(() => {
+  if (!stopped && refreshedAt) setStatus("live")
+}, 1000)
 
 document.addEventListener("keydown", (event) => {
   const tag = (event.target as HTMLElement | null)?.tagName

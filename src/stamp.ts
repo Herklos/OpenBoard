@@ -45,5 +45,5 @@ export function doctorBuild(root: string): { level: "ok" | "warn"; detail: strin
   const cli = join(root, "dist", "cli.js")
   const when = typeof meta.built_at === "string" && meta.built_at ? meta.built_at.slice(0, 40) : existsSync(cli) ? statSync(cli).mtime.toISOString() : "unknown"
   const head = (typeof meta.git_head === "string" && meta.git_head ? meta.git_head : "unknown").slice(0, 12)
-  return { level: "ok", detail: `ok (built ${when}, ${head})` }
+  return { level: "ok", detail: `built ${when}, ${head}` }
 }

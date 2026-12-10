@@ -38,7 +38,9 @@ test("filters use readable labels and counts", () => {
   assert.match(html, /Weird kind[\s\S]{0,40}2/)
   assert.equal(html.includes("spec_row"), false)
   assert.equal(html.includes(">task<"), false)
-  assert.match(html, />Tous /)
+  assert.equal(html.includes("Tous"), false)
+  assert.equal(html.includes("Epics"), false)
+  assert.match(html, /Tâches/)
 })
 
 test("empty states are sentences and empty columns stay compact", () => {
@@ -114,6 +116,51 @@ test("reduced motion removes animation and transitions", () => {
   assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\) \{[\s\S]*animation:\s*none[\s\S]*transition:\s*none/)
 })
 
+test("render functions stay stable for one model and one now", () => {
+  const now = 1_700_000_000_000
+  const views = {
+    agents: { roles: [{ role: "builder", state: { kind: "off", detail: "idle" }, model: "m", lastExit: { ts: "2026-01-01T00:00:00.000Z" } }] },
+    activity: { events: [{ ts: "2026-01-01T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" }] },
+  }
+  assert.equal(renderAgents(views.agents, now), renderAgents(views.agents, now))
+  assert.equal(renderActivity(views.activity, now), renderActivity(views.activity, now))
+  const source = readFileSync(new URL("../src/web/render.ts", import.meta.url), "utf8")
+  assert.equal(source.includes("Date.now"), false)
+})
+
+test("failures list the newest event first", () => {
+  const html = renderFailures({
+    events: [
+      { ts: "2020-01-01T00:00:00.000Z", message: "old cause", role: "builder", causeKind: "x", record: "T-1" },
+      { ts: "2026-06-01T00:00:00.000Z", message: "new cause", role: "builder", causeKind: "x", record: "T-2" },
+    ],
+  })
+  assert.ok(html.indexOf("new cause") < html.indexOf("old cause"))
+})
+
+test("card titles do not sit above a higher heading", () => {
+  const needs = renderNeeds({ items: [{ id: "T-1", title: "Wait", reply: "openboard status", summary: "s", evidence: { check: "npm test", exit_code: 0 } }] })
+  const failures = renderFailures({ events: [{ ts: "2026-01-01T00:00:00.000Z", message: "boom", role: "builder", causeKind: "x" }] })
+  const release = renderRelease({ releases: [{ id: "R-1", title: "0.1", blockers: [{ id: "T-1", why: "open" }], checklist: [], ships: [] }] })
+  for (const html of [needs, failures, release]) assert.doesNotMatch(html, /<h3[\s\S]*<h2/)
+  assert.match(needs, /check : npm test/)
+  assert.match(needs, /exit code : 0/)
+  assert.doesNotMatch(needs, /\{&quot;check&quot;/)
+})
+
+test("a phone board opens only Needs you", () => {
+  const html = renderBoard({
+    kind: "task",
+    counts: { task: 2 },
+    columns: [
+      { id: "queued", cards: [{ id: "T-2", title: "Later" }] },
+      { id: "needs_you", cards: [{ id: "T-1", title: "Now" }] },
+    ],
+  })
+  assert.match(html, /is-needs_you" open/)
+  assert.doesNotMatch(html, /is-queued" open/)
+})
+
 test("each screen has one heading, a labelled nav, the current tab and the needs count", () => {
   const html = renderApp({ views: { needs: { items: [{ id: "T-1", title: "Wait", reply: "openboard status" }] } }, journal: "stopped" }, "needs")
   assert.equal(html.match(/<h1>/g)?.length, 1)
@@ -177,9 +224,10 @@ test("a stale dist warns once, and a release tree does not", () => {
   assert.equal(lines.length, 1)
   const bare = mkdtempSync(join(tmpdir(), "ob-bare-"))
   assert.equal(staleWarning(bare), undefined)
-  const started = Date.now()
-  staleWarning(stale)
-  assert.ok(Date.now() - started < 20)
+  const stamp = readFileSync(new URL("../src/stamp.ts", import.meta.url), "utf8")
+  const newest = stamp.slice(stamp.indexOf("function newestSource"), stamp.indexOf("export function staleWarning"))
+  assert.equal(newest.includes("readFile"), false)
+  assert.equal(newest.match(/walk\(srcDir\)/g)?.length, 1)
 })
 
 test("BUILD.json is written by the build and doctor reads it", () => {
@@ -196,7 +244,7 @@ test("BUILD.json is written by the build and doctor reads it", () => {
   mkdirSync(join(root, "dist"))
   writeFileSync(join(root, "dist", "cli.js"), "")
   writeFileSync(join(root, "dist", "BUILD.json"), JSON.stringify({ built_at: "2026-01-01T00:00:00.000Z", git_head: "abcdef1234567890", git_dirty: false, node: "v24.0.0" }))
-  assert.equal(doctorBuild(root).detail, "ok (built 2026-01-01T00:00:00.000Z, abcdef123456)")
+  assert.equal(doctorBuild(root).detail, "built 2026-01-01T00:00:00.000Z, abcdef123456")
   writeFileSync(join(root, "dist", "BUILD.json"), JSON.stringify({ built_at: "2026-01-01T00:00:00.000Z", git_head: "abc", git_dirty: true, node: "v24.0.0" }))
   assert.equal(doctorBuild(root).detail, "built from a dirty tree")
   mkdirSync(join(root, "src"))

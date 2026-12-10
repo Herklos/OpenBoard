@@ -76,9 +76,9 @@ Checklist for a person, in a browser (a headless capture is not this list):
 7. Open a card. Wide window: a panel on the right. Narrow window: a full page. Retour and Escape close it.
 8. Keys 1 to 7 switch screens. ? opens the short help.
 9. Dark mode follows the system. Amber is only the needs state and the Needs me count.
-10. At a phone width, or through a tunnel, the tabs sit at the bottom and the page does not scroll sideways. A real phone was not used for this pass (not verified) until someone marks it seen.
+10. At a phone width the tabs sit on one line at the bottom and the page does not scroll sideways. Headless Chrome captures were seen at 390, 768 and 1280. Not seen: a real phone, a tunnel, the journal-stopped banner after stopping opencode, and the keyboard in a real browser.
 
-A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning that contains the words cleartext and tunnel. A real phone and a real browser were not used for this page (not verified). The one-column phone layout and keyboard navigation are not verified. `--token-file` inside `.board/` or a path that cannot be written exits 1 with one line on stderr. The file is created mode `0600`.
+A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning that contains the words cleartext and tunnel. `--token-file` inside `.board/` or a path that cannot be written exits 1 with one line on stderr. The file is created mode `0600`.
 
 ## A parked record
 

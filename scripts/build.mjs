@@ -29,7 +29,7 @@ const html = `<!DOCTYPE html>
 </head>
 <body>
 <a class="skip" href="#content">Aller au contenu</a>
-<header class="top"><p class="name">OpenBoard</p><div id="status" role="status" aria-live="polite"></div></header>
+<header class="top"><p class="name">OpenBoard</p><div id="status"></div></header>
 <main id="content"><div id="app"></div></main>
 <aside id="detail" hidden></aside>
 <div id="help" hidden><p>Touches 1 à 7 : écrans. ? : cette aide. Échap : fermer le détail.</p><button type="button">Fermer</button></div>
