@@ -190,7 +190,7 @@ function providerText(data: Record<string, unknown>): { text: string; untrusted:
     if (!isObject(value)) return
     for (const key of keys) {
       const item = value[key]
-      if (typeof item === "string" && item) return { text: item, untrusted: key === "reason" || key === "summary" }
+      if (typeof item === "string" && item) return { text: item, untrusted: true }
     }
   }
   return look(data) ?? look(data.cause) ?? look(data.pending) ?? look(data.last) ?? look(data.resume)
@@ -242,6 +242,79 @@ function capList<T>(items: T[], max: number): { items: T[]; truncated?: true } {
   return { items: items.slice(0, max), truncated: true }
 }
 
+type Inbound = { type: string; record: BoardRecord }
+type Exit = { outcome: "advanced" | "failed" | "neutral"; ts: string }
+type StateIndex = {
+  records: readonly BoardRecord[]
+  byId: Map<string, BoardRecord>
+  byKind: Map<string, BoardRecord[]>
+  byStatus: Map<string, BoardRecord[]>
+  byPhase: Map<string, BoardRecord[]>
+  inbound: Map<string, Inbound[]>
+  events: ViewsInput["events"]
+  running: Map<string, string>
+  lastExit: Map<string, Exit>
+}
+
+function pushMap<T>(map: Map<string, T[]>, key: string, value: T) {
+  const list = map.get(key)
+  if (list) list.push(value)
+  else map.set(key, [value])
+}
+
+/** One pass over records and one pass over the journal. Views read this index. */
+function indexState(state: ViewsInput): StateIndex {
+  const byId = new Map<string, BoardRecord>()
+  const byKind = new Map<string, BoardRecord[]>()
+  const byStatus = new Map<string, BoardRecord[]>()
+  const byPhase = new Map<string, BoardRecord[]>()
+  const inbound = new Map<string, Inbound[]>()
+  for (const record of state.records) {
+    byId.set(record.id, record)
+    pushMap(byKind, record.kind, record)
+    pushMap(byStatus, record.status, record)
+    pushMap(byPhase, record.run.phase, record)
+    for (const link of record.links) pushMap(inbound, link.target, { type: link.type, record })
+  }
+  const running = new Map<string, string>()
+  const lastExit = new Map<string, Exit>()
+  for (const event of state.events) {
+    const data = event.data
+    if (event.type === "runner_started" && typeof data.role === "string" && typeof data.session === "string") running.set(data.role, data.session)
+    if (event.type === "runner_stopped" && typeof data.role === "string") {
+      running.delete(data.role)
+      const outcome = data.outcome
+      if (outcome === "advanced" || outcome === "failed" || outcome === "neutral") lastExit.set(data.role, { outcome, ts: event.ts })
+    }
+  }
+  return { records: state.records, byId, byKind, byStatus, byPhase, inbound, events: state.events, running, lastExit }
+}
+
+function failedRecords(index: StateIndex): BoardRecord[] {
+  const ids = new Set((index.byStatus.get("failed") ?? []).map((record) => record.id))
+  for (const record of phaseOf(index, "failed")) ids.add(record.id)
+  return index.records.filter((record) => ids.has(record.id))
+}
+
+function ofKind(index: StateIndex, kind: string): BoardRecord[] {
+  return index.byKind.get(kind) ?? []
+}
+
+function phaseOf(index: StateIndex, phase: string): BoardRecord[] {
+  return index.byPhase.get(phase) ?? []
+}
+
+function inboundOf(index: StateIndex, id: string, type: string): BoardRecord[] {
+  const seen = new Set<string>()
+  const out: BoardRecord[] = []
+  for (const hit of index.inbound.get(id) ?? []) {
+    if (hit.type !== type || seen.has(hit.record.id)) continue
+    seen.add(hit.record.id)
+    out.push(hit.record)
+  }
+  return out
+}
+
 export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknown> {
   if (opts.view !== undefined && !VIEW_NAMES.includes(opts.view as ViewName)) {
     throw new BoardError(
@@ -251,7 +324,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     )
   }
   const want = opts.view as ViewName | undefined
-  const byId = new Map(state.records.map((record) => [record.id, record]))
+  const index = indexState(state)
+  const byId = index.byId
   const now = opts.now
   const out: Record<string, unknown> = { version: 1, now: now.toISOString() }
   let cut = false
@@ -259,8 +333,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
 
   if (!want || want === "needs") {
     const items: NeedsItem[] = []
-    for (const record of state.records) {
-      if (record.run.phase !== "awaiting_approval" && record.run.phase !== "held") continue
+    for (const record of [...phaseOf(index, "awaiting_approval"), ...phaseOf(index, "held")]) {
       const history = state.history(record.id)
       const sinceUtc = sinceOf(record, history)
       const last = record.run.last
@@ -290,8 +363,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const columns = new Map<ColumnId, Card[]>(COLUMN_IDS.map((id) => [id, []]))
     let boardCut = false
     const matched: BoardRecord[] = []
-    for (const record of state.records) {
-      if (record.kind !== kind) continue
+    for (const record of ofKind(index, kind)) {
       if (tag && !record.tags.includes(tag)) continue
       const role = expectedRole(record)
       const lease = leaseActive(record, now)
@@ -331,13 +403,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const day = now.toISOString().slice(0, 10)
     const startsToday = state.runner.days[day] ?? 0
     const dailyLimit = state.config.runner.max_sessions_per_day
-    const running = new Map<string, string>()
-    for (const event of state.events) {
-      const data = event.data
-      if (event.type === "runner_started" && typeof data.role === "string" && typeof data.session === "string") running.set(data.role, data.session)
-      if (event.type === "runner_stopped" && typeof data.role === "string") running.delete(data.role)
-    }
-    const queuedFor = (role: string) => state.records.some((record) => record.run.phase === "queued" && expectedRole(record) === role)
+    const running = index.running
+    const queuedFor = (role: string) => phaseOf(index, "queued").some((record) => expectedRole(record) === role)
     const agents = Object.keys(state.config.roles).sort().map((role) => {
       const spec = state.config.roles[role]!
       const model = modelOf(role, opts, state.config.families)
@@ -355,18 +422,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       else if (retryAt && (failures > 0 || quiet > 0)) agentState = { kind: "waiting", detail: failures > 0 ? `failure ${failures}` : `quiet ${quiet}`, until: retryAt }
       else if (spec.independent_of && model.model === UNREADABLE_MODEL && queuedFor(role)) agentState = { kind: "blocked", detail: UNREADABLE_MODEL, until: null }
       else agentState = { kind: "waiting", detail: "no eligible records", until: null }
-      let lastExit: { outcome: "advanced" | "failed" | "neutral"; ts: string } | null = null
-      for (let i = state.events.length - 1; i >= 0; i--) {
-        const event = state.events[i]!
-        if (event.type !== "runner_stopped" || event.data.role !== role) continue
-        const outcome = event.data.outcome
-        if (outcome === "idle" || outcome === "limit") continue
-        if (outcome === "advanced" || outcome === "failed" || outcome === "neutral") {
-          lastExit = { outcome, ts: event.ts }
-          break
-        }
-      }
-      const heldRecord = state.records
+      const lastExit = index.lastExit.get(role) ?? null
+      const heldRecord = phaseOf(index, "leased")
         .filter((record) => leaseActive(record, now)?.role === role)
         .sort((a, b) => a.seq - b.seq)[0]
       const heldLease = heldRecord ? leaseActive(heldRecord, now) : null
@@ -389,8 +446,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   if (want === "failures") {
     const events: Record<string, unknown>[] = []
     let skipped = 0
-    for (let i = state.events.length - 1; i >= 0; i--) {
-      const event = state.events[i]!
+    for (let i = index.events.length - 1; i >= 0; i--) {
+      const event = index.events[i]!
       const data = event.data
       const failedStop = event.type === "runner_stopped" && data.outcome === "failed"
       if (!failedStop && event.type !== "runner_suspended" && event.type !== "runner_refused") continue
@@ -406,7 +463,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       })
     }
     events.reverse()
-    const failed = state.records.filter((record) => record.run.phase === "failed" || record.status === "failed").map((record) => {
+    const failed = failedRecords(index).map((record) => {
       const history = state.history(record.id)
       let reason = NOT_SET
       const entries = history?.entries ?? []
@@ -422,22 +479,36 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   }
 
   if (want === "roadmap") {
-    const linked = new Map<string, BoardRecord[]>()
-    const addLinked = (id: string, record: BoardRecord) => {
-      const list = linked.get(id) ?? []
-      if (!list.includes(record)) list.push(record)
-      linked.set(id, list)
-    }
-    for (const record of state.records) {
-      for (const link of record.links) {
-        if (link.type === "part_of" || link.type === "targets") addLinked(link.target, record)
+    const linkedTo = (id: string) => {
+      const seen = new Set<string>()
+      const out: BoardRecord[] = []
+      for (const hit of index.inbound.get(id) ?? []) {
+        if (hit.type !== "part_of" && hit.type !== "targets") continue
+        if (seen.has(hit.record.id)) continue
+        seen.add(hit.record.id)
+        out.push(hit.record)
       }
+      return out
     }
-    const childIds = (parent: BoardRecord, kind: string) => state.records.filter((record) => {
-      if (record.kind !== kind) return false
-      if (record.links.some((link) => (link.type === "part_of" || link.type === "targets") && link.target === parent.id)) return true
-      return parent.links.some((link) => (link.type === "part_of" || link.type === "targets") && link.target === record.id)
-    })
+    const childIds = (parent: BoardRecord, kind: string) => {
+      const ids = new Set<string>()
+      for (const record of linkedTo(parent.id)) if (record.kind === kind) ids.add(record.id)
+      for (const link of parent.links) {
+        if (link.type !== "part_of" && link.type !== "targets") continue
+        const child = byId.get(link.target)
+        if (child?.kind === kind) ids.add(child.id)
+      }
+      return ofKind(index, kind).filter((record) => ids.has(record.id))
+    }
+    const hasParent = (record: BoardRecord, parentKind: string) => {
+      for (const link of record.links) {
+        if ((link.type === "part_of" || link.type === "targets") && byId.get(link.target)?.kind === parentKind) return true
+      }
+      for (const hit of index.inbound.get(record.id) ?? []) {
+        if ((hit.type === "part_of" || hit.type === "targets") && hit.record.kind === parentKind) return true
+      }
+      return false
+    }
     let nodes = 0
     let treeCut = false
     const toNode = (record: BoardRecord, seen: Set<string>): Record<string, unknown> | undefined => {
@@ -446,7 +517,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       nodes++
       seen.add(record.id)
       const counts = emptyCounts()
-      for (const item of linked.get(record.id) ?? []) addCount(counts, item.status)
+      for (const item of linkedTo(record.id)) addCount(counts, item.status)
       const total = counts.open + counts.approved + counts.done + counts.held + counts.failed
       const nextKind = record.kind === "roadmap_phase" ? "epic" : record.kind === "epic" ? "milestone" : ""
       const children: Record<string, unknown>[] = []
@@ -459,27 +530,24 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       return {
         id: record.id, title: record.title, kind: record.kind,
         date: fieldOrNotSet(record.fields, "date"),
-        priority: fieldOrNotSet(record.fields, "priority"),
+        ...(record.kind === "epic" ? { acceptance: fieldOrNotSet(record.fields, "acceptance") } : {}),
         counts, percent: percent(counts.done, total), children,
       }
     }
     const roots: Record<string, unknown>[] = []
     const seen = new Set<string>()
     for (const kind of ["roadmap_phase", "epic", "milestone"]) {
-      for (const record of state.records) {
-        if (record.kind !== kind || seen.has(record.id)) continue
+      for (const record of ofKind(index, kind)) {
+        if (seen.has(record.id)) continue
         const parentKind = kind === "epic" ? "roadmap_phase" : kind === "milestone" ? "epic" : ""
-        const parented = !!parentKind && (record.links.some((link) => (link.type === "part_of" || link.type === "targets") && byId.get(link.target)?.kind === parentKind)
-          || state.records.some((other) => other.kind === parentKind && other.links.some((link) => (link.type === "part_of" || link.type === "targets") && link.target === record.id)))
-        if (parented) continue
+        if (parentKind && hasParent(record, parentKind)) continue
         const node = toNode(record, seen)
         if (node) roots.push(node)
       }
     }
-    const flat = (kind: string) => state.records.filter((record) => record.kind === kind).map((record) => ({
+    const flat = (kind: string) => ofKind(index, kind).map((record) => ({
       id: record.id, title: record.title, status: record.status,
       date: fieldOrNotSet(record.fields, "date"),
-      priority: fieldOrNotSet(record.fields, "priority"),
     }))
     const risks = capList(flat("risk"), BOUNDS.roadmap)
     const ideas = capList(flat("idea"), BOUNDS.roadmap)
@@ -493,8 +561,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   }
 
   if (want === "release") {
-    const releases = state.records.filter((record) => record.kind === "release").map((record) => {
-      const ships = state.records.filter((item) => item.links.some((link) => link.type === "ships_in" && link.target === record.id))
+    const releases = ofKind(index, "release").map((record) => {
+      const ships = inboundOf(index, record.id, "ships_in")
       const blockers = [
         ...ships.filter((item) => item.run.phase !== "done" && item.status !== "done").map((item) => ({ id: item.id, why: "not done" })),
         ...openDepends(record, byId).map((id) => ({ id, why: "open dependency" })),
@@ -515,7 +583,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const requested = opts.n === undefined ? BOUNDS.activityDefault : Math.min(Math.max(0, Math.floor(opts.n)), BOUNDS.activityMax)
     let detailCut = false
     const rows = []
-    for (const event of state.events) {
+    for (const event of index.events) {
       const data = event.data
       const record = recordOf(data)
       if (opts.id && record !== opts.id) continue
@@ -610,6 +678,7 @@ export function viewsStatusFacts(board: Board, opts: ViewsOpts): StatusFacts {
     live: opts.live,
     server: { mode: "none" },
     runner: { state: "off", why: "" },
+    readonly: true,
   }
 }
 

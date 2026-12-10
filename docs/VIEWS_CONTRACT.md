@@ -4,11 +4,11 @@
 
 The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Returned values are copies (`structuredClone`): `evidence`, `record.history`, and any other object taken from board state are not aliases. Mutating a `views()` result does not change the board, including when the JSON stays under the byte cap. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. `renderViews` replaces each terminal escape sequence, and every other control character (C0, including TAB U+0009, LF U+000A and CR, DEL U+007F, and C1 U+0080–U+009F), in titles, details and messages with U+FFFD. A line feed inside a value does not add a line. Surfaces must still escape them before HTML.
 
-`untrusted: true` marks text that may come from a provider or from a record a provider wrote. It is set on: every `needs` item (`title`, `decision`, `summary`); every `board` card (`title`, `blocked`); every `failures` event (`message`) and every failed-record row (`title`, `reason`); an `activity` event when `detail` was taken from `reason` or `summary`. `activity` detail taken from `title` or `message` is not marked.
+`untrusted: true` marks text that may come from a provider or from a record a provider wrote. It is set on: every `needs` item (`title`, `decision`, `summary`); every `board` card (`title`, `blocked`); every `failures` event (`message`) and every failed-record row (`title`, `reason`); an `activity` event when `detail` was taken from a data field (`title`, `message`, `reason` or `summary`). An activity row with an empty detail is not marked.
 
-A missing or unreadable agent model is the plain text `modèle illisible`. A missing date, priority or failed-record reason is the plain text `non renseigné`. Those strings are not invented dates or priorities.
+A missing or unreadable agent model is the plain text `modèle illisible`. A missing date, epic acceptance or failed-record reason is the plain text `non renseigné`. Those strings are not invented dates or acceptance criteria. `priority` is not a roadmap field.
 
-The code walks records, history and events in several loops (needs, board, agents, failures, roadmap, release, activity, record, plus `statusData` inside `viewsFromBoard`). That is not a single pass. Those loops do not write and do not call `touch()`.
+`views()` builds one index at the start of the call: one pass over the records (maps by id, kind, status, phase and inbound links) and one pass over the journal (open runner sessions and the last `runner_stopped` exit per role). Every view reads that index. History is read only for the records a view shows. `viewsFromBoard` also calls `statusData` with `readonly: true` so the agent lines match status without `sweep()`. That call is not part of the index: eligibility stays in the store. It does not write the journal and does not call `touch()`. `board_status` does not pass `readonly` and still sweeps expired leases.
 
 ## Names
 
@@ -65,14 +65,14 @@ When `pending` exists and has no `summary` (a human gate), `needs.summary` is `l
 
 An unknown view name throws `unknown_view` and lists the valid names. `record` for an unknown id throws `not_found`, as `openboard show` does.
 
-`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}` plus `untrusted: true` when `detail` was taken from `reason` or `summary` (provider text). `verb` is the event type. `record` is `data.id`, else `data.record`, else null. `actor` is `data.actor` when present, else `data.role`, else `runner` for `runner_*`, else `owner`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field. The `type` filter compares the event type. The RPC `view` input accepts `type` for that filter.
+`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}` plus `untrusted: true` when `detail` was taken from `title`, `message`, `reason` or `summary`. `verb` is the event type. `record` is `data.id`, else `data.record`, else null. `actor` is `data.actor` when present, else `data.role`, else `runner` for `runner_*`, else `owner`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field. The `type` filter compares the event type. The RPC `view` input accepts `type` for that filter.
 
 ## Examples
 
 `needs` item:
 
 ```json
-{"id":"T-4","title":"Needs a person","kind":"task","sinceUtc":"2026-12-10T12:00:30.000Z","ageSeconds":30,"decision":"please decide","summary":"please decide","evidence":{"check":"npm test","exit_code":0},"submitter":{"role":"builder","family":"openai"},"reply":"Answer the approval form, or /approve T-4 approve|reject"}
+{"id":"T-4","title":"Needs a person","kind":"task","sinceUtc":"2026-12-10T12:00:30.000Z","ageSeconds":30,"decision":"please decide","summary":"please decide","evidence":{"check":"npm test","exit_code":0},"submitter":{"role":"builder","family":"openai"},"reply":"Answer the approval form, or /approve T-4 approve|reject","untrusted":true}
 ```
 
 `board` card:
@@ -89,10 +89,10 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 
 `failures` event: `{ts, role, causeKind, message, untrusted: true, record}`. A failed record is `{id, title, reason, untrusted: true}`. `runner_refused` is included with `runner_stopped` (`outcome: failed`) and `runner_suspended`. The bound of 20 applies to `failures.events` and, separately, to `failures.records` (cards in `failed`). Either cut sets `failures.truncated` and the top-level `truncated`.
 
-`roadmap` node: `{id, title, kind, date, priority, counts, percent, children}`. `percent` is a finite integer. Missing date or priority is `non renseigné`.
+`roadmap` node: `{id, title, kind, date, counts, percent, children}`. An `epic` also has `acceptance`. `percent` is a finite integer. Missing date or epic acceptance is `non renseigné`. There is no `priority` field.
 
 `release` item: `{id, title, status, phase, ships, blockers, checklist}`. `checklist` steps are `done`, `current` or `pending`.
 
-`activity` event: `{ts, actor, verb, record, detail}` and `untrusted: true` when `detail` comes from `reason` or `summary`.
+`activity` event: `{ts, actor, verb, record, detail}` and `untrusted: true` when `detail` comes from `title`, `message`, `reason` or `summary`.
 
 `record`: the fields `openboard show` prints, plus `history` (at most 200 entries in JSON). An active `lease` is `{role, session, expiresAt, model}`. `last` is `{role, family, model, summary, commit, evidence}` or null. `model` is the same string `openboard show` prints in parentheses for the lease and the last submission. The text of `openboard board record` shows the step, cites, lease, pending summary, last verdict, reason and history. History text is the last 20 lines; a longer history prints `…` on its own line before those 20.

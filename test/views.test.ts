@@ -224,9 +224,12 @@ test("rich board release, roadmap and failures are exact, including runner_refus
   assert.equal(phase.kind, "roadmap_phase")
   assert.equal(phase.percent, 0)
   assert.equal(phase.date, "non renseigné")
-  assert.equal(phase.priority, "non renseigné")
+  assert.equal("priority" in phase, false)
   assert.equal(phase.children.length, 1)
   assert.equal(phase.children[0].id, fx.epic.id)
+  assert.equal(phase.children[0].acceptance, "non renseigné")
+  assert.equal("priority" in phase.children[0], false)
+  assert.equal("acceptance" in phase.children[0].children[0], false)
   assert.equal(phase.children[0].title, "Epic A")
   assert.equal(phase.children[0].percent, 0)
   assert.equal(phase.children[0].children.length, 1)
@@ -648,7 +651,7 @@ test("activity mapping, failures and a record view", () => {
   assert.equal(all.activity.events[0].detail, "Hello")
   assert.equal(all.activity.events[1].detail, reason.slice(0, 120))
   assert.equal(all.activity.events[1].untrusted, true)
-  assert.equal(all.activity.events[0].untrusted, undefined)
+  assert.equal(all.activity.events[0].untrusted, true)
   assert.equal(all.activity.truncated, undefined)
   assert.equal(all.activity.detailTruncated, true)
   assert.equal(all.truncated, undefined)
@@ -687,6 +690,26 @@ test("text render clips to the width and does not interpret a title", () => {
   assert.match(text, /<b>bold<\/b>/)
 })
 
+test("viewsFromBoard and readonly status do not expire a lease", () => {
+  let now = new Date("2026-12-10T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  now = new Date("2026-12-10T20:00:00.000Z")
+  t.board.config.runner.triggers = [{ kind: "idea" }]
+  const before = readFileSync(t.logPath)
+  const hash = createHash("sha256").update(before).digest("hex")
+  const events = t.board.events.length
+  viewsFromBoard(t.board, { now, models: { builder: "openai/gpt-6.2-sol" } })
+  statusData(t.board, viewsStatusFacts(t.board, { now, models: { builder: "openai/gpt-6.2-sol" } }))
+  assert.equal(t.board.get(task.id).run.phase, "leased")
+  assert.equal(t.board.events.some((event) => event.type === "lease_expired"), false)
+  assert.equal(t.board.events.length, events)
+  const after = readFileSync(t.logPath)
+  assert.equal(after.length, before.length)
+  assert.equal(createHash("sha256").update(after).digest("hex"), hash)
+})
+
 test("view and status RPC answer and do not write the journal", async () => {
   const { default: plugin } = await import("../src/plugin.ts")
   const { Board } = await import("../src/store.ts")
@@ -694,10 +717,17 @@ test("view and status RPC answer and do not write the journal", async () => {
     const boot = async (lock: boolean) => {
     const p = tmpProject()
     assert.equal(p.cli(["init", p.dir]).code, 0)
-    const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+    const config = loadConfig(join(p.dir, ".board"))
+    const seeded = lock ? Board.open(p.log, config) : Board.open(p.log, config, () => new Date("2020-01-01T00:00:00.000Z"))
     seeded.note("runner_stopped", { role: "builder", outcome: "advanced", reason: "shipped" })
     seeded.note("runner_refused", { role: "builder", reason: "no sandbox", cause: { kind: "sandbox", message: "no sandbox" } })
+    if (!lock) {
+      const { task } = approvedSpecAndTask({ board: seeded } as ReturnType<typeof tmpBoard>)
+      seeded.claim("builder", A)
+      assert.equal(seeded.get(task.id).run.phase, "leased")
+    }
     seeded.close()
+    if (!lock) writeFileSync(join(p.dir, ".board", "config.yaml"), `${readFileSync(join(p.dir, ".board", "config.yaml"), "utf8")}\nrunner:\n  triggers:\n    - kind: idea\n`)
     const holder = lock ? Board.open(p.log, loadConfig(join(p.dir, ".board"))) : undefined
     const original = process.env
     process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1" }
@@ -726,6 +756,9 @@ test("view and status RPC answer and do not write the journal", async () => {
         const expected = JSON.parse(JSON.stringify(viewsFromBoard(opened, { now: new Date(viewed.now!), models })))
         assert.deepEqual(viewed, expected)
       } finally { opened.close() }
+      const afterView = readFileSync(p.log)
+      assert.equal(afterView.length, before.length)
+      assert.equal(createHash("sha256").update(afterView).digest("hex"), hash)
       const builder = viewed.agents?.roles.find((item) => item.role === "builder")
       assert.equal(builder?.model, "openai/gpt-6.2-sol")
       assert.equal(builder?.family, "openai")

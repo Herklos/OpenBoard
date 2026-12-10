@@ -310,7 +310,7 @@ export default {
           throw e
         }
       },
-      status: async () => strict(statusData(currentBoard(), facts())),
+      status: async () => strict(statusData(currentBoard(), { ...facts(), readonly: true })),
     })
 
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------
