@@ -1,5 +1,5 @@
 // OpenBoard server plugin for opencode V2. Thin glue around the engine, which holds every rule and is tested with
-// Node alone. Facts this file relies on were checked against a live opencode 2.5.0 and 2.4.6 (spikes/REPORT.md).
+// Node alone. Facts this file relies on were checked against a live opencode 2.5.1, 2.5.0 and 2.4.6 (spikes/REPORT.md, VERIFIED_OPENCODE in src/versions.ts).
 // It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
@@ -166,7 +166,7 @@ export default {
       board.note = (type, data) => {
         note(type, data)
         const role = typeof data.role === "string" ? data.role : ""
-        if (type === "runner_stopped" || type === "runner_refused") void notice.sync("cause", role)
+        if (type === "runner_stopped" || type === "runner_refused" || type === "runner_suspended") void notice.sync("cause", role)
         else if (type === "runner_resumed") void notice.sync("resume")
       }
     }

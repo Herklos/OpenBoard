@@ -1,0 +1,43 @@
+{
+  "test": "t10_shell_rules-2.5.1",
+  "verdict": "PASS",
+  "why": "under the sandbox rewrite, the agent's own shell rules hold: git status runs unasked, ls and compound or substituted commands ask, git push is denied alone and inside a compound command",
+  "data": {
+    "allowed": {
+      "status": "completed",
+      "pending": 0,
+      "text": "[{\"type\":\"text\",\"text\":\"On branch main\\nUntracked files:\\n  (use \\\"git add <file>...\\\" to include in what will be committed)\\n\\t.board/log/\\n\\nnothing added to "
+    },
+    "allowedCompound": {
+      "status": "completed",
+      "pending": 0,
+      "text": "[{\"type\":\"text\",\"text\":\"On branch main\\nUntracked files:\\n  (use \\\"git add <file>...\\\" to include in what will be committed)\\n\\t.board/log/\\n\\nnothing added to "
+    },
+    "ask": {
+      "status": "running",
+      "pending": 1,
+      "text": "{\"status\":\"running\",\"input\":{\"command\":\"ls\"},\"metadata\":{}}"
+    },
+    "askCompound": {
+      "status": "running",
+      "pending": 1,
+      "text": "{\"status\":\"running\",\"input\":{\"command\":\"git status && ls\"},\"metadata\":{}}"
+    },
+    "deny": {
+      "status": "error",
+      "pending": 0,
+      "text": "{\"type\":\"permission.rejected\",\"message\":\"denied by the agent's shell rules\"}"
+    },
+    "denyInsideCompound": {
+      "status": "error",
+      "pending": 0,
+      "text": "{\"type\":\"permission.rejected\",\"message\":\"denied by the agent's shell rules\"}"
+    },
+    "substitutionNeverAllowed": {
+      "status": "running",
+      "pending": 1,
+      "text": "{\"status\":\"running\",\"input\":{\"command\":\"git status $(echo hi)\"},\"metadata\":{}}"
+    }
+  },
+  "at": "2026-12-10T11:32:31.464Z"
+}

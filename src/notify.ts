@@ -15,11 +15,22 @@ export function sessionTitle(data: StatusData, counts: { records: number; needsY
   } else {
     const failing = data.roles.find((role) => role.line.startsWith("suspended") || role.line.includes("failure "))
     const error = failing && data.errors.find((item) => item.role === failing.role)
+    const suspended = data.roles.find((role) => role.line.startsWith("suspended"))
+    const fromSuspension = suspended && suspensionTitle(suspended.role, suspended.line)
     if (failing && error) text = `OpenBoard: ${failing.role} stopped: ${error.message}`
+    else if (fromSuspension) text = fromSuspension
     else text = `OpenBoard: ${counts.records} records, ${counts.needsYou} need you, runner on`
   }
   text = text.replace(/[\u0000-\u001F\u007F]/g, "")
   return text.length > 120 ? text.slice(0, 120) : text
+}
+
+function suspensionTitle(role: string, line: string): string | undefined {
+  const match = /suspended until (?:\d{4}-\d{2}-\d{2} )?(\d{2}:\d{2}) UTC \(level \d+\): ([^;(]+)/.exec(line)
+  if (!match) return `OpenBoard: ${role} suspended`
+  const kind = match[2].trim()
+  const what = kind === "idle" || kind === "limit" ? `${kind} ×3` : kind
+  return `OpenBoard: ${role} suspended: ${what}, resumes ${match[1]} UTC`
 }
 
 type Row = { id: string; title?: string }
@@ -35,6 +46,7 @@ export function createSessionNotice(opts: {
 }) {
   let id: string | undefined
   let last = ""
+  let chain = Promise.resolve()
   const causeAt = new Map<string, number>()
 
   function rows(value: unknown): Row[] {
@@ -42,7 +54,7 @@ export function createSessionNotice(opts: {
     return list.filter((row): row is Row => !!row && typeof row === "object" && typeof (row as Row).id === "string")
   }
 
-  async function sync(kind: "start" | "cause" | "resume", role = ""): Promise<void> {
+  async function once(kind: "start" | "cause" | "resume", role = ""): Promise<void> {
     try {
       if (kind === "cause" && causeAt.has(role) && opts.now() - causeAt.get(role)! < WINDOW_MS) return
       const data = opts.status()
@@ -59,10 +71,18 @@ export function createSessionNotice(opts: {
       if (!id) id = await opts.create(title)
       else await opts.update(id, title)
       last = title
-      if (kind === "cause") causeAt.set(role, opts.now())
+      const line = data.roles.find((item) => item.role === role)?.line ?? ""
+      if (kind === "cause" && (line.startsWith("suspended") || line.includes("failure ") || data.runner.state !== "on"))
+        causeAt.set(role, opts.now())
     } catch (e) {
       opts.log(e instanceof Error ? e.message : String(e))
     }
+  }
+
+  function sync(kind: "start" | "cause" | "resume", role = ""): Promise<void> {
+    const run = chain.then(() => once(kind, role))
+    chain = run.then(() => {}, () => {})
+    return run
   }
 
   return { sync }

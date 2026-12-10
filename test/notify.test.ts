@@ -1,9 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { join } from "node:path"
 import { createSessionNotice, sessionTitle } from "../src/notify.ts"
-import { runnerAvailability, type RunnerGate } from "../src/runner.ts"
-import type { RunnerConfig } from "../src/config.ts"
-import type { StatusData } from "../src/status.ts"
+import { runnerAvailability, Runner, type RunnerGate } from "../src/runner.ts"
+import { CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
+import { projectionFacts, statusData, type StatusData } from "../src/status.ts"
+import { readyTask, tmpBoard } from "./helpers.ts"
 
 const base = (over: Partial<StatusData> = {}): StatusData => ({
   server: { mode: "writer", pid: 1 },
@@ -144,6 +146,77 @@ test("a role cause is written at most once per 10 minutes", async () => {
   mode = "resume"
   await notice.sync("resume")
   assert.equal(updates.length, 3)
+})
+
+test("three idle stops suspend the builder and the title follows that suspension until resume", async () => {
+  let now = new Date("2026-12-09T10:00:00Z")
+  const t = tmpBoard(() => now)
+  t.board.note("server_started", { pid: 1, runner: "on", why: "enabled by config" })
+  readyTask(t)
+  const waits = new Map<string, () => void>()
+  let n = 0
+  const runner = new Runner({
+    board: t.board,
+    boardDir: join(t.dir, "b"),
+    now: () => now,
+    sandbox: "on",
+    env: { OPENBOARD_RUNNER: "1" },
+    familyOfAgent: async () => "openai",
+    config: () => ({
+      enabled: true, max_concurrent: 2, max_per_role: 1, max_sessions_per_day: 3, max_steps_per_session: 30, idle_stop_seconds: 30,
+      global_steps: true, global_idle: true, class_limits: CLASS_LIMITS, triggers: [], require_configured_model: true,
+    }),
+    client: {
+      async create() { return `ses-${++n}` },
+      async prompt() {},
+      wait: (session: string) => new Promise<void>((resolve) => waits.set(session, resolve)),
+      async interrupt(session: string) { waits.get(session)?.() },
+    },
+  })
+  const titles: string[] = []
+  let held: { id: string; title: string } | undefined
+  const shown = () => statusData(t.board, { ...projectionFacts(t.board), server: { mode: "writer", pid: 1 }, runner: { state: "on", why: "enabled by config" } })
+  const notice = createSessionNotice({
+    now: () => now.getTime(),
+    log: () => {},
+    status: shown,
+    counts: () => ({ records: t.board.list().length, needsYou: t.board.list({ needsYou: true }).length }),
+    list: async () => held ? [{ ...held }] : [],
+    create: async (title) => { held = { id: "ses", title }; titles.push(title); return "ses" },
+    update: async (id, title) => { held = { id, title }; titles.push(title) },
+  })
+  const note = t.board.note.bind(t.board)
+  t.board.note = (type, data) => {
+    note(type, data)
+    const role = typeof data.role === "string" ? data.role : ""
+    if (type === "runner_stopped" || type === "runner_refused" || type === "runner_suspended") void notice.sync("cause", role)
+    else if (type === "runner_resumed") void notice.sync("resume")
+  }
+  let at = now.getTime()
+  for (let i = 0; i < 3; i++) {
+    now = new Date(at)
+    await runner.trigger()
+    runner.toolCalled(`ses-${i + 1}`, "bash", true)
+    at += 31_000
+    now = new Date(at)
+    await runner.sweep()
+    at += 130_000
+  }
+  for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r))
+  const suspended = shown()
+  assert.equal(suspended.errors.filter((item) => item.role === "builder").length, 0)
+  assert.match(suspended.roles.find((role) => role.role === "builder")!.line, /^suspended until /)
+  const title = sessionTitle(suspended, { records: t.board.list().length, needsYou: 0 })
+  assert.match(title, /^OpenBoard: builder suspended: idle ×3, resumes \d{2}:\d{2} UTC$/)
+  assert.equal(title.length <= 120, true)
+  assert.equal(titles.at(-1), title)
+  now = new Date(Date.parse(t.board.runner.suspended.builder!.until) + 1000)
+  await runner.sweep()
+  for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r))
+  const resumed = sessionTitle(shown(), { records: t.board.list().length, needsYou: 0 })
+  assert.match(resumed, /^OpenBoard: \d+ records, \d+ need you, runner on$/)
+  assert.equal(titles.at(-1), resumed)
+  t.board.close()
 })
 
 test("a reader keeps its own session and does not retitle the writer's", async () => {
