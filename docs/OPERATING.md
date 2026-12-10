@@ -12,7 +12,7 @@ Stop by stopping that opencode process. The journal is append-only and fsynced p
 
 `openboard` itself is not a server. `openboard list`, `show`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
 
-The shell permission prompt shows the Seatbelt or bubblewrap profile. The command the agent typed is at the end of that text. opencode does not give the plugin a separate display string (`src/plugin.ts`, `README.md`). The rules are still evaluated on the agent's command, not on the wrapper.
+The shell permission prompt shows the wrapper, `sandbox-exec -p "$OB_SB_PROFILE"` on macOS or a split of `$OB_SB_ARGS` for bubblewrap, and the command the agent typed as the last quoted argument. opencode does not give the plugin a separate display string (`src/plugin.ts`, `README.md`). The rules are still evaluated on the agent's command, not on the wrapper.
 
 ## An existing board and the new spec workflow
 
@@ -73,7 +73,7 @@ An executor runs at most one session, even when `max_per_role` is higher, becaus
 
 A session that makes no progress until the idle stop is `outcome: "idle"` (`reason: "idle"`, with `idle_seconds` and `last_tool`). Hitting the step cap with no progress is `outcome: "limit"` (`reason: "step_limit"`, with `steps` and `limit`). Neither increments the three consecutive failures. Each still counts in `max_sessions_per_day`. Three idle or limit stops in a row, with no progress between them, suspend the role (`cause.kind` `idle` or `limit`) with the same waits as a failure. A step cap after a submit, verify or approval request is `advanced`. The next claim of that record carries `resumed_from` (previous session, steps, and a summary cut to 500 characters). The runner prompt says to read `git status` and `git diff` before starting over.
 
-A permission left at `ask` in a runner session stops it at once: `reason: "permission_pending"`, `cause.kind` `permission_pending`, with `tool`, `action` and `resource` cut to 300 characters. That is a failure. An interactive session is unchanged. This lot does not change the shell rules.
+A permission left at `ask` in a runner session stops it at once: `reason: "permission_pending"`, `cause.kind` `permission_pending`, with `tool`, `action` and `resource` cut to 300 characters. That is a failure. An interactive session is unchanged.
 
 The runner refuses to start when the sandbox is missing and when `OPENBOARD_UNSAFE_NO_SANDBOX` is set. Unattended sessions do not run without an enforced sandbox (`test/runner.test.ts`).
 
@@ -99,7 +99,7 @@ The fix for `permission_denied` is to add the command to the shell rules of that
 
 A builder that sits on a permission dialog, a role line that says `permission_denied`, or a suspended role are permission failures. Check them with `openboard doctor` and `openboard status`. Inside the sandbox, `/bin/ps` is denied (`spawnSync /bin/ps EPERM`). The board still opens. The lock stores `start: "unknown"` and compares the pid only, which is weaker if a pid is reused. `doctor` warns, and `server_started` records `lock_start: unknown`. `status` names the runner and the role, including a suspension and `permission_denied`.
 
-Shell rules live in the agent file the board installed, `.opencode/agents/<role>.md`, under `permissions`. opencode applies those keys itself. A `deny` there is final: the plugin does not see it. The sandbox wrapper does not contain the protected paths, so a deny of `*.config/opencode*` or `*.ssh*` matches only a command that cites that path.
+Shell rules live in the agent file the board installed, `.opencode/agents/<role>.md`, under `permissions`. opencode applies those keys itself. A `deny` that matches the wrapper text is final: opencode refuses it before the plugin runs. A `deny` that matches only the command the agent wrote, such as `git push *`, is applied by the plugin, and also in a runner session. The sandbox wrapper does not contain the protected paths, so a deny of `*.config/opencode*` or `*.ssh*` matches only a command that cites that path.
 
 Shell cannot write `.board/`, `.opencode/`, `opencode.json`, `opencode.jsonc`, or opencode's config, data and state directories (`$XDG_*` when set, else `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode`). The file tools refuse `.board/` and `.opencode/` (`protected_path`). The plugin matches the agent's shell rules against the command as written. A command with a substitution, backticks, a redirection, `&`, parentheses, a backslash or a newline is not matched that way, and opencode's own decision applies (usually a prompt, except in a runner session).
 

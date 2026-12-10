@@ -302,7 +302,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     else if (applied === "empty") line("warn", "sandbox reads", "credential read list is empty")
     else line("warn", "sandbox reads", "credential paths are missing from the generated sandbox arguments")
   } catch { line("warn", "sandbox reads", "config could not be read") }
-  line("warn", "shell prompt", "an always reply matches the sandbox wrapper, so it can allow every shell; the dialog does not show the original command")
+  line("warn", "shell prompt", "an always reply is saved for the sandbox wrapper, not for the command the agent wrote, so it can allow every shell")
   if (process.platform === "darwin" && processStart(process.pid) === "unknown")
     line("warn", "lock", "process start time unavailable (ps denied); lock identity is pid only, which is weaker if a pid is reused")
 
