@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A Needs you line in `BOARD.md` is one line of at most 240 characters, ending in `…` when cut; a long submitted summary never lands there. `openboard show` and the record file keep the full text.
 - `openboard board` prints the shared read-only views (needs, task columns, agents, and the other views). `views()` in `src/views.ts` is the only calculation. The `view` and `status` RPC methods return that JSON and do not write the journal. Names and bounds are in `docs/VIEWS_CONTRACT.md`. Web, TUI and GUI drawing of these views is not verified.
 - The installed builder refuses `opencode` in any shell command, including `opencode --version`. `openboard status` role lines for a suspension say the cause and the fix.
 - Seatbelt does not grant `/bin/ps`. `ps -E` would show other processes' environments, including the server password, and `ps` would run outside the sandbox. `EPERM` stores `start: "unknown"` and the lock compares the pid only. The shell wrapper takes the profile from `OB_SB_PROFILE` (`sandbox-exec -p`) and bubblewrap arguments from `OB_SB_ARGS` (split on newline). Neither is a file the sandboxed shell can rewrite. A deny of `*.config/opencode*` or `*.ssh*` matches the command that cites the path. The installed builder leaves `shell` `*` as `ask`. A runner session still runs shell without a prompt, including compounds and substitutions that are not denied. `docs/OPERATING.md` has a Permissions section.
