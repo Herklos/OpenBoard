@@ -3,6 +3,7 @@ import { build } from "esbuild"
 import { readFileSync, writeFileSync, renameSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { closeLabel, helpText, shellLang, skipLabel } from "../src/web/text.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const out = resolve(process.argv[2] ?? join(root, "dist"))
@@ -19,7 +20,7 @@ const page = await build({
   logLevel: "warning",
 })
 const html = `<!DOCTYPE html>
-<html lang="fr">
+<html lang="${shellLang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,11 +29,11 @@ const html = `<!DOCTYPE html>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<a class="skip" href="#content">Aller au contenu</a>
+<a class="skip" href="#content">${skipLabel}</a>
 <header class="top"><p class="name">OpenBoard</p><div id="status"></div></header>
 <main id="content"><div id="app"></div></main>
 <aside id="detail" hidden></aside>
-<div id="help" hidden><p>Touches 1 à 7 : écrans. ? : cette aide. Échap : fermer le détail.</p><button type="button">Fermer</button></div>
+<div id="help" hidden><p>${helpText}</p><button type="button">${closeLabel}</button></div>
 <div id="layout-probe" hidden></div>
 <script type="module" src="/app.js"></script>
 </body>

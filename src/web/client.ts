@@ -1,4 +1,5 @@
 import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderRecord, SCREENS } from "./render.ts"
+import { missingTokenText, schemeFromHash, showMore, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -15,17 +16,29 @@ let refreshedAt = 0
 const seenEvents = new Set<string>()
 let primed = false
 
-const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""))
-const tokenMatch = /^#token=([^&]*)/.exec(location.hash)
-const hashToken = tokenMatch?.[1] ? decodeURIComponent(tokenMatch[1]) : hashParams.get("token")
-if (hashToken) {
-  token = hashToken
-  sessionStorage.setItem("openboard-token", token)
-  hashParams.delete("token")
-  const rest = hashParams.toString()
-  history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""))
+function hashParamsOf(hash: string): URLSearchParams {
+  return new URLSearchParams(hash.replace(/^#/, ""))
 }
-const debugLayout = hashParams.get("debug") === "layout"
+
+function consumeHash(): void {
+  const hashParams = hashParamsOf(location.hash)
+  const scheme = schemeFromHash(location.hash)
+  const tokenMatch = /^#token=([^&]*)/.exec(location.hash)
+  const hashToken = tokenMatch?.[1] ? decodeURIComponent(tokenMatch[1]) : hashParams.get("token")
+  if (hashToken) {
+    token = hashToken
+    sessionStorage.setItem("openboard-token", token)
+    hashParams.delete("token")
+    const rest = hashParams.toString()
+    history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""))
+  }
+  const root = document.documentElement
+  if (root && scheme) root.dataset.scheme = scheme
+}
+
+consumeHash()
+const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
+let started = false
 
 function setStatus(text: string) {
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
@@ -66,7 +79,7 @@ function bind(root: ParentNode | null) {
       for (const el of hidden) el.removeAttribute("hidden")
       const left = col?.querySelectorAll("article[hidden]").length ?? 0
       if (!left) node.remove()
-      else node.textContent = `Afficher ${Math.min(50, left)} de plus`
+      else node.textContent = showMore(Math.min(50, left))
     })
   })
   root?.querySelectorAll("[data-copy]").forEach((node) => {
@@ -162,7 +175,7 @@ function latestAge(views: Record<string, unknown> | undefined): string {
     const parsed = Date.parse(event.ts ?? "")
     if (Number.isFinite(parsed) && parsed > best) best = parsed
   }
-  if (!best) return "un moment"
+  if (!best) return unknownWhen
   return ago((Date.now() - best) / 1000)
 }
 
@@ -288,10 +301,19 @@ document.addEventListener("keydown", (event) => {
 
 document.querySelector("#help button")?.addEventListener("click", () => helpEl?.setAttribute("hidden", ""))
 
+const listen = (globalThis as { addEventListener?: (type: string, cb: () => void) => void }).addEventListener
+if (typeof listen === "function") listen("hashchange", () => {
+  consumeHash()
+  if (!token) return
+  if (!started) { started = true; void loop() }
+  else void reload()
+})
+
 if (!token) {
   setStatus("token missing")
-  if (appEl) appEl.textContent = "Pas de jeton. Ouvre l'URL imprimée par openboard web (le jeton est dans la partie après #, affichée une seule fois)."
+  if (appEl) appEl.textContent = missingTokenText()
   probe()
 } else {
+  started = true
   void loop()
 }

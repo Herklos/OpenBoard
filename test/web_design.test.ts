@@ -63,18 +63,18 @@ test("filters use readable labels and counts", () => {
     counts: { task: 6, spec_row: 1, weird_kind: 2 },
     columns: [{ id: "queued", cards: [] }],
   })
-  assert.match(html, /Tâches[\s\S]{0,80}6/)
+  assert.match(html, /Tasks[\s\S]{0,80}6/)
   assert.match(html, /Spec rows[\s\S]{0,80}1/)
   assert.equal(kindLabel("weird_kind"), "Weird kind")
   assert.match(html, /Weird kind[\s\S]{0,40}2/)
   assert.equal(html.includes("spec_row"), false)
   assert.equal(html.includes(">task<"), false)
-  assert.match(html, /Tous[\s\S]{0,40}9/)
+  assert.match(html, /All[\s\S]{0,40}9/)
   assert.equal(html.includes("Epics"), false)
-  assert.match(html, /Tâches/)
+  assert.match(html, /Tasks/)
 })
 
-test("Tous is the sum of kinds already loaded, concatenated per column", () => {
+test("All is the sum of kinds already loaded, concatenated per column", () => {
   const task = { columns: [{ id: "queued", cards: [{ id: "T-1", title: "Task one" }] }, { id: "done", cards: [] }] }
   const bug = { columns: [{ id: "queued", cards: [] }, { id: "done", cards: [] }] }
   const spec = { columns: [{ id: "queued", cards: [{ id: "S-1", title: "Spec one" }], truncated: true }, { id: "done", cards: [{ id: "S-2", title: "Spec done" }] }] }
@@ -84,7 +84,7 @@ test("Tous is the sum of kinds already loaded, concatenated per column", () => {
   assert.equal(merged.columns[0]?.truncated, true)
   assert.deepEqual(mergeBoardColumns([task, bug, spec]), merged)
   const html = renderBoard({ ...merged, kind: "all", counts: { task: 1, spec_row: 2, bug: 0 } })
-  assert.match(html, /Tous[\s\S]{0,40}3/)
+  assert.match(html, /All[\s\S]{0,40}3/)
   assert.match(html, /data-kind="a"[^>]*aria-pressed="true"/)
   const queued = html.slice(html.indexOf("is-queued"), html.indexOf("is-done"))
   assert.match(queued, /T-1/)
@@ -108,15 +108,17 @@ test("empty states are sentences and empty columns stay compact", () => {
   assert.doesNotMatch(html, /\(none\)/)
   assert.match(html, /col-empty/)
   assert.match(html, /class="n">0</)
+  const emptyCol = html.match(/<details class="col col-empty[\s\S]*?<\/summary>/)?.[0] ?? ""
+  assert.equal(emptyCol.split("✓").length - 1, 1)
   assert.doesNotMatch(html, /col-empty[\s\S]*?<ul/)
   const phrases: Record<(typeof SCREENS)[number], string> = {
-    needs: "Rien ne t'attend. Les agents travaillent seuls.",
-    board: "Aucune fiche sur ce tableau.",
-    agents: "Aucun rôle configuré.",
-    failures: "Aucun échec enregistré.",
-    roadmap: "Aucune phase sur la feuille de route.",
-    release: "Aucune release en cours.",
-    activity: "Aucun événement pour l'instant.",
+    needs: "Nothing is waiting on you. The agents are working on their own.",
+    board: "No cards on this board.",
+    agents: "No roles configured.",
+    failures: "No failures recorded.",
+    roadmap: "No phases on the roadmap.",
+    release: "No release in progress.",
+    activity: "No events yet.",
   }
   for (const name of SCREENS) {
     const drawn = renderApp({ views: { [name]: name === "board" ? { columns: [] } : {} }, journal: "stopped" }, name)
@@ -157,8 +159,8 @@ function ratio(a: string, b: string): number {
 }
 
 test("declared text and control colors meet WCAG contrast", () => {
-  const blocks = [...css.matchAll(/:root\s*\{([^}]+)\}/g)].map((match) => match[1] ?? "")
-  assert.equal(blocks.length, 2)
+  const blocks = [...css.matchAll(/(?:html\[data-scheme="dark"\]|:root(?::not\(\[data-scheme\]\))?)\s*\{([^}]+)\}/g)].map((match) => match[1] ?? "").filter((body) => body.includes("--text-fg"))
+  assert.equal(blocks.length, 3)
   const sets = blocks.map((body) => {
     const vars: Record<string, string> = {}
     for (const match of body.matchAll(/--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})/g)) vars[match[1]!] = match[2]!
@@ -176,7 +178,23 @@ test("declared text and control colors meet WCAG contrast", () => {
     }
     assert.ok(ratio(vars["needs-fg"]!, vars["needs-bg"]!) >= 4.5)
     assert.ok(ratio(vars["needs-card-fg"]!, vars["needs-card-bg"]!) >= 4.5)
+    for (const [fg, bg, min] of [
+      ["queued-fg", "queued-bg", 4.5],
+      ["focus-fg", "focus-bg", 4.5],
+      ["invert-fg", "invert-bg", 4.5],
+      ["held-fg", "held-bg", 4.5],
+    ] as const) {
+      assert.ok(ratio(vars[fg]!, vars[bg]!) >= min, `${fg} on ${bg}`)
+    }
+    for (const name of ["queued", "progress", "review", "needs", "done", "held", "failed"]) {
+      assert.ok(ratio(vars[`${name}-fg`]!, vars["text-bg"]!) >= 4.5, `${name} pill on card`)
+      assert.ok(ratio(vars[`${name}-fg`]!, vars["needs-card-bg"]!) >= 4.5, `${name} pill on needs card`)
+    }
   }
+  assert.match(css, /button:hover[\s\S]*var\(--queued-bg\)/)
+  assert.match(css, /button:focus-visible[\s\S]*var\(--focus-bg\)/)
+  assert.match(css, /button:active[\s\S]*var\(--invert-bg\)/)
+  assert.match(css, /button:disabled[\s\S]*var\(--held-bg\)/)
   assert.match(css, /\.card\.is-needs_you\s*\{[^}]*background:\s*var\(--needs-card-bg\)/)
   assert.match(css, /\.card\.is-needs_you\s*\{[^}]*color:\s*var\(--needs-card-fg\)/)
   assert.doesNotMatch(css, /\.card\.is-needs_you\s*\{[^}]*#(?:fffbeb|3a2a16)/)
@@ -243,7 +261,8 @@ test("each screen has one heading, a labelled nav, the current tab and the needs
   assert.match(html, /aria-current="page"/)
   assert.match(html, /class="badge"/)
   assert.match(shell, /class="skip" href="#content"/)
-  assert.match(shell, /Aller au contenu/)
+  assert.match(shell, /\$\{skipLabel\}/)
+  assert.match(readFileSync(new URL("../src/web/text.ts", import.meta.url), "utf8"), /Skip to content/)
 })
 
 test("hostile titles stay escaped, bounded and free of control characters", () => {

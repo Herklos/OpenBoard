@@ -61,7 +61,7 @@ openboard board --kind spec_row --json
 openboard web --port 8787
 ```
 
-In a checkout, run `npm run build` before `openboard web`. If `src/` is newer than `dist/cli.js`, the command prints one warning on stderr (`dist/ is older than src/`) and still starts. An installed archive has no `src/` and does not check. `openboard doctor` prints a `build` line: when the tree was built, when `dist/` is older than `src/`, or when the build came from a dirty tree.
+In a checkout, run `npm run build` before `openboard web`. `src/stamp.ts` treats the tree as a checkout when `src/` exists: it walks that directory for the newest `.ts` or `app.css` mtime and compares it with `dist/cli.js`. If `src/` is newer, the command prints one warning on stderr (`dist/ is older than src/`) and still starts. An installed archive has no `src/` and does not check. `openboard doctor` prints a `build` line: when the tree was built, when `dist/` is older than `src/`, or when the build came from a dirty tree.
 
 Open the printed URL on this machine. The page reads Needs me, the board, agents, failures, the roadmap, the release, activity and a record. It does not approve. Run the command it shows (`/approve`, or the approval form) in opencode.
 

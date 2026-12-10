@@ -129,6 +129,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
     const location = { href: `${base}#token=${web.token}`, pathname: "/", search: "", hash: `#token=${web.token}` }
     const store = new Map<string, string>()
     const replaced: string[] = []
+    const listeners = new Map<string, Array<() => void>>()
     const sandbox: Record<string, unknown> = {
       location,
       history: {
@@ -146,10 +147,10 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
         setItem: (key: string, value: string) => { store.set(key, value) },
       },
       document: {
+        documentElement: { dataset: {} as Record<string, string>, scrollWidth: 390 },
         querySelector: (sel: string) => nodes.get(sel) ?? null,
         querySelectorAll: () => ({ forEach() {} }),
         addEventListener() {},
-        documentElement: { scrollWidth: 390 },
       },
       fetch: async (input: string, init?: RequestInit) => {
         const url = new URL(input, base)
@@ -169,6 +170,11 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
       TextDecoder,
       console,
       queueMicrotask,
+      addEventListener: (type: string, cb: () => void) => {
+        const list = listeners.get(type) ?? []
+        list.push(cb)
+        listeners.set(type, list)
+      },
       innerWidth: 390,
       matchMedia: () => ({ matches: false }),
     }
@@ -185,6 +191,14 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
     assert.equal(location.hash.includes(web.token), false)
     assert.equal(store.get("openboard-token"), web.token)
     assert.match(app.innerHTML, /<h1>Needs me<\/h1>/)
+    const later = "ab".repeat(32)
+    location.hash = `#token=${later}`
+    location.href = `${base}#token=${later}`
+    for (const cb of listeners.get("hashchange") ?? []) cb()
+    assert.equal(store.get("openboard-token"), later)
+    assert.equal(location.hash.includes(later), false)
+    assert.equal(replaced.some((url) => url.includes(later)), false)
+    await new Promise((resolve) => setTimeout(resolve, 500))
   } finally {
     await web.close()
   }
@@ -237,6 +251,18 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
     assert.equal(href.includes("#token"), false)
     assert.equal(href.includes(web.token), false)
     assert.match(heading, /Needs me/)
+    const later = "cd".repeat(32)
+    await read(`location.hash = ${JSON.stringify(`#token=${later}`)}`)
+    const again = Date.now() + 4000
+    let after = href
+    while (Date.now() < again) {
+      after = String(await read("location.href") ?? "")
+      const stored = String(await read(`sessionStorage.getItem("openboard-token")`) ?? "")
+      if (!after.includes(later) && stored === later) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(after.includes(later), false)
+    assert.equal(String(await read(`sessionStorage.getItem("openboard-token")`) ?? ""), later)
     ws.close()
   } finally {
     chrome.kill("SIGTERM")
