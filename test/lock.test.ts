@@ -126,7 +126,7 @@ test("read-only board and CLI can read while the journal is locked", (t) => {
   const env = { HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), PATH: "/nonexistent" }
   try {
     const record = b.file({ kind: "spec_row", title: "Live writer" }, "planner")
-    assert.throws(() => Board.open(p.log, b.config), { code: "board_locked", message: new RegExp(String(process.pid)) })
+    assert.throws(() => Board.open(p.log, b.config), { code: "board_locked", message: new RegExp(`read-only: the journal is held by pid ${process.pid} \\(.*started .+\\); the runner can only run there\\. Stop that process, then start opencode again`) })
     const ro = Board.openReadOnly(p.log, b.config)
     assert.equal(ro.list()[0]?.id, record.id)
     ro.close()
@@ -200,7 +200,7 @@ test("the plugin serves current reads and refuses writes while another writer ho
     assert.match((await call("board_list")).content, /Filed after startup/)
     assert.match((await call("board_get", { id: record.id })).content, /Filed after startup/)
     for (const [name] of registered) {
-      if (name === "board_list" || name === "board_get") continue
+      if (name === "board_list" || name === "board_get" || name === "board_status") continue
       await assert.rejects(call(name), (e: Error) => {
         const r = JSON.parse(e.message)
         return r.error === "board_locked" && r.message.includes(String(process.pid)) && r.message.includes("read-only")

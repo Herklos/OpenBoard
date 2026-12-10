@@ -22,6 +22,26 @@ const read = (file: string): string | undefined => {
   catch (e) { if (!isError(e, "ENOENT")) throw e }
 }
 
+/** Command line of a pid, truncated, with control characters removed. Data, not a command to run. */
+export function processCommand(pid: number): string | undefined {
+  let raw: string | undefined
+  if (process.platform === "linux") raw = read(`/proc/${pid}/cmdline`)?.replace(/\0/g, " ").trim()
+  else if (process.platform === "darwin") {
+    const ps = spawnSync("/bin/ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", timeout: 1000 })
+    if (!ps.error && ps.status === 0) raw = ps.stdout.trim()
+  }
+  if (!raw) return
+  const clean = raw.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim()
+  if (!clean) return
+  return clean.length > 200 ? clean.slice(0, 200) : clean
+}
+
+/** A short start time for a lock message. `processStart` stays the identity value. */
+export function formatProcessStart(start: string): string {
+  const clock = /\b(\d{2}:\d{2}):\d{2}\b/.exec(start)
+  return clock ? `${clock[1]} UTC` : start.slice(0, 40)
+}
+
 export function processStart(pid: number): string | undefined {
   if (process.platform === "linux") {
     const stat = read(`/proc/${pid}/stat`)

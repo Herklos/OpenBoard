@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
-import { LockHeld } from "./lock.ts"
+import { formatProcessStart, LockHeld, processCommand } from "./lock.ts"
+import type { Cause } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
 import { checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
@@ -64,10 +65,22 @@ export type HistoryEntry = {
   reason?: string; summary?: string; commit?: string; evidence?: unknown
 }
 type History = { created: string; updated: string; entries: HistoryEntry[] }
-type RunnerState = {
-  suspended: Record<string, { ts: string; failures: number; reason?: string }>
+export type SuspendedRole = {
+  ts: string
+  failures: number
+  until: string
+  level: number
+  reason?: string
+  cause?: Cause
+  fingerprint?: { config: string; model: string }
+}
+export type RunnerState = {
+  suspended: Record<string, SuspendedRole>
   failures: Record<string, number>
   days: Record<string, number>
+  level: Record<string, number>
+  retryUntil: Record<string, string>
+  probe: Record<string, string>
 }
 export type SnapshotState = { records: BoardRecord[]; history: Record<string, History>; logged: Record<string, Lease>; runner: RunnerState }
 type State = {
@@ -77,7 +90,8 @@ type State = {
   logged: Map<string, Lease>
   runner: RunnerState
 }
-const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map(), runner: { suspended: {}, failures: {}, days: {} } })
+const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {} })
+const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map(), runner: emptyRunner() })
 export const snapshotSum = (state: SnapshotState) => createHash("sha256").update(canonical(state)).digest("hex")
 export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entry.step : "gate" in entry ? entry.gate : undefined)
 
@@ -86,14 +100,80 @@ const sameLink = (a: Link, b: Link) => a.type === b.type && a.target === b.targe
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
 
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
-function validRunnerState(value: unknown): value is RunnerState {
+function validRunnerV2(value: unknown): boolean {
   return isObject(value) && isObject(value.suspended) && isObject(value.failures) && isObject(value.days)
     && Object.values(value.failures).every(isCount) && Object.values(value.days).every(isCount)
     && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.ts === "string"
       && isCount(entry.failures) && (entry.reason === undefined || typeof entry.reason === "string"))
 }
+function validCause(value: unknown): boolean {
+  return value === undefined || (isObject(value) && typeof value.kind === "string" && typeof value.message === "string"
+    && (value.status === undefined || typeof value.status === "number") && (value.code === undefined || typeof value.code === "string")
+    && (value.configured === undefined || typeof value.configured === "string") && (value.actual === undefined || typeof value.actual === "string"))
+}
+function validRunnerV3(value: unknown): value is RunnerState {
+  return validRunnerV2(value) && isObject(value.level) && isObject(value.retryUntil) && isObject(value.probe)
+    && Object.values(value.level).every(isCount)
+    && Object.values(value.retryUntil).every((entry) => typeof entry === "string")
+    && Object.values(value.probe).every((entry) => typeof entry === "string")
+    && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.until === "string" && isCount(entry.level) && validCause(entry.cause)
+      && (entry.fingerprint === undefined || (isObject(entry.fingerprint) && typeof entry.fingerprint.config === "string" && typeof entry.fingerprint.model === "string")))
+}
 
 const countFor = (counts: Record<string, number>, key: string) => Object.hasOwn(counts, key) ? counts[key]! : 0
+
+const TEN_MIN = 600_000
+function applyRunner(runner: RunnerState, e: BoardEvent) {
+  const d = e.data as Record<string, any>
+  switch (e.type) {
+    case "runner_started":
+      if (e.ts) {
+        const day = e.ts.slice(0, 10)
+        setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
+      }
+      if (typeof d.probe === "string") setRunnerValue(runner.probe, d.role, d.probe)
+      break
+    case "runner_stopped": {
+      if (d.outcome === "failed") {
+        const n = countFor(runner.failures, d.role) + 1
+        setRunnerValue(runner.failures, d.role, n)
+        if (e.ts) setRunnerValue(runner.retryUntil, d.role, new Date(Date.parse(e.ts) + (n === 1 ? 30_000 : 120_000)).toISOString())
+      }
+      if (d.outcome === "advanced") {
+        setRunnerValue(runner.failures, d.role, 0)
+        delete runner.retryUntil[d.role]
+        delete runner.level[d.role]
+      }
+      if (d.reason === "start_failed" && d.outcome === "failed" && (d.session === null || d.session === undefined) && e.ts) {
+        const day = e.ts.slice(0, 10)
+        setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
+      }
+      delete runner.probe[d.role]
+      break
+    }
+    case "runner_suspended": {
+      const level = typeof d.level === "number" ? d.level : 0
+      const until = typeof d.until === "string" ? d.until : new Date(Date.parse(e.ts) + TEN_MIN).toISOString()
+      const entry: SuspendedRole = { ts: e.ts, failures: d.failures, until, level }
+      if (typeof d.reason === "string") entry.reason = d.reason
+      if (validCause(d.cause) && d.cause) entry.cause = d.cause as Cause
+      if (isObject(d.fingerprint) && typeof d.fingerprint.config === "string" && typeof d.fingerprint.model === "string")
+        entry.fingerprint = { config: d.fingerprint.config, model: d.fingerprint.model }
+      setRunnerValue(runner.suspended, d.role, entry)
+      setRunnerValue(runner.failures, d.role, 0)
+      setRunnerValue(runner.level, d.role, level)
+      delete runner.retryUntil[d.role]
+      delete runner.probe[d.role]
+      break
+    }
+    case "runner_resumed":
+      delete runner.suspended[d.role]
+      setRunnerValue(runner.failures, d.role, 0)
+      delete runner.retryUntil[d.role]
+      delete runner.probe[d.role]
+      break
+  }
+}
 const setRunnerValue = <T>(map: Record<string, T>, key: string, value: T) =>
   Object.defineProperty(map, key, { value, writable: true, enumerable: true, configurable: true })
 
@@ -163,7 +243,11 @@ export class Board {
     try { log = EventLog.open(logPath) }
     catch (e) {
       if (!(e instanceof LockHeld)) throw e
-      throw new BoardError("board_locked", `${e.message} (another opencode server on this project).`, "Stop the other server, or use openboard list/show/verify (read-only).")
+      const owner = e.owner
+      const command = owner ? processCommand(owner.pid) : undefined
+      const started = owner ? formatProcessStart(owner.start) : undefined
+      const who = owner ? `pid ${owner.pid} (${command ? `${command}, ` : ""}started ${started})` : "another process"
+      throw new BoardError("board_locked", `read-only: the journal is held by ${who}; the runner can only run there. Stop that process, then start opencode again. This process does not take the lock.`, "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.")
     }
     try { return new Board(log, config, now) }
     catch (e) { log.close(); throw e }
@@ -181,7 +265,7 @@ export class Board {
   runnerResume(role: string): void {
     if (!Object.hasOwn(this.runner.suspended, role))
       throw new BoardError("not_suspended", `Runner role ${role} is not suspended.`, "Use board_list with needs_you to see suspended roles.")
-    this.commit("runner_resumed", { role })
+    this.commit("runner_resumed", { role, via: "owner" })
   }
 
   suspendedRoles() {
@@ -214,9 +298,10 @@ export class Board {
 
   private readSnapshot(path: string) {
     const { format, seq, hash, sum, state: saved } = JSON.parse(readFileSync(path, "utf8"))
-    if (format !== 2 || !Number.isInteger(seq) || seq < 0 || seq > this.events.length
+    if ((format !== 2 && format !== 3) || !Number.isInteger(seq) || seq < 0 || seq > this.events.length
       || (this.events[seq - 1]?.hash ?? "0".repeat(64)) !== hash || snapshotSum(saved) !== sum
-      || !Array.isArray(saved.records) || !isObject(saved.history) || !isObject(saved.logged) || !validRunnerState(saved.runner)) throw new Error("Invalid snapshot")
+      || !Array.isArray(saved.records) || !isObject(saved.history) || !isObject(saved.logged)
+      || (format === 2 ? !validRunnerV2(saved.runner) : !validRunnerV3(saved.runner))) throw new Error("Invalid snapshot")
     const state = emptyState()
     for (const record of saved.records as BoardRecord[]) {
       const { id, run } = record
@@ -234,7 +319,11 @@ export class Board {
         state.sessions.set(lease.session, id)
       }
     }
-    state.runner = saved.runner
+    if (format === 2) {
+      state.runner = emptyRunner()
+      for (const event of this.events.slice(0, seq)) applyRunner(state.runner, event)
+      saved.runner = state.runner
+    } else state.runner = saved.runner
     return { seq, state, saved }
   }
 
@@ -304,22 +393,10 @@ export class Board {
     }
     switch (e.type) {
       case "runner_started":
-        if (e.ts) {
-          const day = e.ts.slice(0, 10)
-          setRunnerValue(s.runner.days, day, countFor(s.runner.days, day) + 1)
-        }
-        break
       case "runner_stopped":
-        if (d.outcome === "failed") setRunnerValue(s.runner.failures, d.role, countFor(s.runner.failures, d.role) + 1)
-        if (d.outcome === "advanced") setRunnerValue(s.runner.failures, d.role, 0)
-        break
       case "runner_suspended":
-        setRunnerValue(s.runner.suspended, d.role, { ts: e.ts, failures: d.failures, reason: d.reason })
-        setRunnerValue(s.runner.failures, d.role, 0)
-        break
       case "runner_resumed":
-        delete s.runner.suspended[d.role]
-        setRunnerValue(s.runner.failures, d.role, 0)
+        applyRunner(s.runner, e)
         break
       case "filed":
         s.records.set(d.id, {
@@ -746,6 +823,11 @@ export class Board {
   get(id: string): BoardRecord {
     return this.rec(id)
   }
+  /** A snapshot of records that does not sweep leases or write. */
+  records(): BoardRecord[] {
+    return [...this.state.records.values()].sort((a, b) => a.seq - b.seq)
+  }
+
   list(filter: { needsYou?: boolean; status?: string; tag?: string } = {}): BoardRecord[] {
     const tag = filter.tag === undefined ? undefined : normalizeTag(filter.tag)
     this.sweep()

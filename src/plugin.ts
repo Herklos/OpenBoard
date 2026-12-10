@@ -1,17 +1,33 @@
 // OpenBoard server plugin for opencode V2. Thin glue around the engine, which holds every rule and is tested with
 // Node alone. Facts this file relies on were checked against a live opencode 2.5.0 and 2.4.6 (spikes/REPORT.md).
 // It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
+import { createHash } from "node:crypto"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Board, BoardError } from "./store.ts"
 import { familyOf, loadConfig, type Config } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
 import { Projections } from "./projections.ts"
-import { attachRunner, Runner } from "./runner.ts"
+import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
 import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
-import { OWNER_ONLY, OWNER_TOOLS, TOOLS, runTool, view } from "./tools.ts"
+import { processCommand, readLock } from "./lock.ts"
+import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, runTool, view } from "./tools.ts"
+
+export async function independentFamilies(
+  roles: Config["roles"],
+  families: Config["families"],
+  get: (agentID: string) => Promise<{ providerID?: unknown; id?: unknown } | undefined>,
+): Promise<Record<string, string | undefined>> {
+  const out: Record<string, string | undefined> = {}
+  for (const [role, spec] of Object.entries(roles)) {
+    if (!spec.independent_of) continue
+    out[role] = await familyOfAgent(role, families, get)
+  }
+  return out
+}
 
 /** Family of an agent model `{providerID, id}`, or undefined when the model cannot be read. */
 export async function familyOfAgent(
@@ -24,6 +40,18 @@ export async function familyOfAgent(
     if (typeof model?.providerID === "string" && typeof model.id === "string")
       return familyOf(`${model.providerID}/${model.id}`, families)
   } catch {}
+}
+
+/** Provider errors on 2.5.0 sit on the assistant message (`error.status`, `error.response.body`), not on session.get. */
+async function sessionFacts(ctx: any, sessionID: string): Promise<Record<string, unknown>> {
+  const bag: Record<string, unknown> = {}
+  for (const name of ["get", "context"]) {
+    const fn = ctx.session?.[name]
+    if (typeof fn !== "function") continue
+    try { bag[name] = await fn.call(ctx.session, { sessionID }) }
+    catch (e) { bag[name] = e instanceof Error ? { message: e.message } : { message: String(e) } }
+  }
+  return bag
 }
 
 const strict = (v: unknown) => JSON.parse(JSON.stringify(v ?? null))
@@ -60,6 +88,13 @@ export default {
     if (sandbox === "off" && !readOnly) board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
     if (!readOnly) for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
     if (!readOnly) new Projections(boardDir, board).attach()
+    const readModel = async (id: string) => (await ctx.agent.get({ agentID: id }))?.data?.model
+    const families = await independentFamilies(config.roles, config.families, readModel)
+    const familyOfRole = async (agentID: string) => {
+      const family = await familyOfAgent(agentID, config.families, readModel)
+      if (Object.hasOwn(families, agentID)) families[agentID] = family
+      return family
+    }
     let runner: Runner | undefined
     if (!readOnly) try {
       runner = new Runner({
@@ -67,13 +102,54 @@ export default {
         client: {
           create: async (agent, title) => (await ctx.session.create({ agent, title })).id,
           prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
-          wait: (sessionID) => ctx.session.wait({ sessionID }),
+          wait: async (sessionID) => {
+            const bag: Record<string, unknown> = {}
+            try { bag.waited = await ctx.session.wait({ sessionID }) }
+            catch (e) { bag.failed = e instanceof Error ? { message: e.message, name: e.name } : { message: String(e) } }
+            Object.assign(bag, await sessionFacts(ctx, sessionID))
+            return bag
+          },
+          read: (sessionID) => sessionFacts(ctx, sessionID),
           interrupt: (sessionID) => ctx.session.interrupt({ sessionID }),
         },
-        familyOfAgent: (agentID) => familyOfAgent(agentID, config.families, async (id) => (await ctx.agent.get({ agentID: id }))?.data?.model),
+        familyOfAgent: familyOfRole,
+        fingerprint: async (role) => {
+          let configHash = "unreadable"
+          try { configHash = createHash("sha256").update(readFileSync(join(boardDir, "config.yaml"))).digest("hex") } catch {}
+          let model = "unread"
+          try {
+            const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+            if (typeof got?.providerID === "string" && typeof got?.id === "string")
+              model = createHash("sha256").update(`${got.providerID}/${got.id}`).digest("hex")
+          } catch {}
+          return { config: configHash, model }
+        },
       })
       attachRunner(runner)
+      const gate = runner.gate()
+      const command = processCommand(process.pid)
+      board.note("server_started", {
+        pid: process.pid, runner: gate.runner, why: gate.why,
+        require_configured_model: config.runner.require_configured_model,
+        ...(command ? { command } : {}),
+      })
     } catch { runner = undefined }
+    const startedAt = new Date().toISOString()
+    bindStatus(board, () => {
+      const gate = runner ? runner.gate() : runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
+      const holder = readLock(join(boardDir, "log"))
+      return {
+        now: new Date(),
+        server: readOnly
+          ? { mode: "reader" as const, holder: holder ? { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) } : undefined }
+          : { mode: "writer" as const, pid: process.pid, since: startedAt, command: processCommand(process.pid) },
+        runner: gate.refused ? { state: "refused" as const, why: gate.why } : { state: gate.runner, why: gate.why },
+        requireConfiguredModel: config.runner.require_configured_model,
+        live: runner?.live(),
+        stopFile: existsSync(join(boardDir, "runner.stop")),
+        families,
+      }
+    })
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`
@@ -131,19 +207,43 @@ export default {
           input: def.input,
           options: { codemode: false },
           async execute(input: unknown, c: any) {
-            if (readOnly && def.name !== "board_list" && def.name !== "board_get")
-              throw refusal("board_locked", `${readOnly.message} This server is read-only: only board_list and board_get are available.`, readOnly.next!)
+            if (readOnly && def.name !== "board_list" && def.name !== "board_get" && def.name !== "board_status")
+              throw refusal("board_locked", `${readOnly.message} This server is read-only: only board_list, board_get and board_status are available.`, readOnly.next!)
             if (OWNER_ONLY.has(def.name) && c.agent !== "owner") throw refusal("owner_only", `${def.name} is for the owner agent only.`, "Use board_request_approval and wait for the owner.")
+            const sessionID = String(c.sessionID)
+            const watch = runner?.needsModelCheck(sessionID) === true
             let model = ""
+            let actual: string | undefined
+            let configured: string | undefined
+            if (watch || def.name === "board_claim") {
+              const read = modelOfMessage(await ctx.session.context({ sessionID: c.sessionID }).catch(() => []), c.messageID)
+              if (watch) actual = read
+              if (def.name === "board_claim") model = read ?? ""
+            }
+            if (watch) {
+              try {
+                const got = (await ctx.agent.get({ agentID: c.agent }))?.data?.model
+                if (typeof got?.providerID === "string" && typeof got?.id === "string") configured = `${got.providerID}/${got.id}`
+              } catch { /* an unreadable configured model is reported as unknown */ }
+            }
             if (def.name === "board_claim") {
               if (sandbox === "unavailable") throw noSandbox()
-              model = modelOfMessage(await ctx.session.context({ sessionID: c.sessionID }).catch(() => []), c.messageID) ?? ""
-              if (!model) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
+              if (!model && !watch) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
             }
-            const r = runTool(def, currentBoard(), { session: String(c.sessionID), agent: String(c.agent), model }, input)
+            const r = runTool(def, currentBoard(), { session: sessionID, agent: String(c.agent), model }, input)
+            if (runner && watch) {
+              if (r.ok && def.name === "board_claim") {
+                try { if (JSON.parse(r.text).none !== true) runner.noteClaim(sessionID) } catch {}
+              }
+              const verdict = runner.checkModel(sessionID, actual, configured)
+              if (verdict === "mismatch") {
+                await flush()
+                throw refusal("model_mismatch", `The model in use is ${actual}, the configured model is ${configured}.`, "The runner stopped this session and released the record if this session held it.")
+              }
+            }
             if (runner) try {
               const none = r.ok && def.name === "board_claim" && JSON.parse(r.text).none === true
-              runner.toolCalled(String(c.sessionID), def.name, r.ok, none)
+              runner.toolCalled(sessionID, def.name, r.ok, none)
             } catch {}
             if (r.ok && def.name === "board_decide") board.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
             await flush()

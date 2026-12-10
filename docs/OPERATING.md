@@ -6,6 +6,8 @@ Day-to-day use of one project. The journal `.board/log/events.ndjson` is the tru
 
 Start opencode in the project directory. The plugin `.opencode/plugins/openboard.js` loads with the server. Scripts should use `opencode serve`, or `opencode` with `--standalone` or `--server`, because a plain `opencode` also starts a background service (`docs/DESIGN.md`).
 
+`opencode serve` generates a password. A client or a probe that does not have it receives HTTP 401 and no other explanation. `openboard status` and `openboard tail` read the journal files, not that API, so they do not need the password.
+
 Stop by stopping that opencode process. The journal is append-only and fsynced per line (`src/events.ts`), so a crash loses at most a torn last line.
 
 `openboard` itself is not a server. `openboard list`, `show`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
@@ -18,17 +20,17 @@ Three ways, all of which end as a `decided` line:
 
 - Owner agent. In the opencode TUI, as the `owner` agent: `/needs-you`, then `/approve <id> approve` or `/approve <id> reject` with a note. The commands are `templates/opencode/commands/needs-you.md` and `templates/opencode/commands/approve.md`. They call `board_decide`. Work agents cannot. `opencode run` does not run slash commands; it sends the text to the `build` agent. There is no `openboard approve`. The ways to decide are this TUI command and the approval form.
 - Native form. Records in `awaiting_approval` get a form in an OpenBoard approvals session. A reply decides. Forms are not durable. The plugin creates them again at startup from the journal (`docs/DESIGN.md`).
-- TUI. `openboard init --clients --client-config <dir>` copies the bundle to `<dir>/openboard/tui.js` and does not edit opencode's files. The client config dir is the folder that contains `cli.json`. The default is `$HOME/.config/opencode`, or `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is absolute (`opencodeDirs` in `src/sandbox.ts`). The command prints that default, the resolved directory, and the line to add: `"plugins": ["<dir>/openboard"]`. It does not write `cli.json`. After you add the line, start opencode and run `/board`; `board_list` answering means the client loaded the plugin (`src/cli.ts`, `test/clients.test.ts`). `/board` and `/needs-you` open a dialog. Approve and Reject are a form reply when the form exists. The dialog does not decide over RPC.
+- TUI. `openboard init --clients --client-config <dir>` copies the bundle to `<dir>/openboard/tui.js` and does not edit opencode's files. The client config dir is the folder that contains `cli.json`. The default is `$HOME/.config/opencode`, or `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is absolute (`opencodeDirs` in `src/sandbox.ts`). The command prints that default, the resolved directory, and the line to add: `"plugins": ["<dir>/openboard"]`. It does not write `cli.json`. After you add the line, start opencode; `board_list` answering means the client loaded the plugin (`src/cli.ts`, `test/clients.test.ts`). Approve and Reject are a form reply when the form exists. The dialog does not decide over RPC.
 
 ## Restart and recovery
 
 After a restart, start opencode again in the same directory. The plugin replays the journal, drops a torn last line, re-issues approval forms, and sweeps expired leases. A lease that was only renewed in memory is gone, because renewals are not journaled. The record can be claimed again.
 
-If another live server holds the lock, this one opens read-only. Writes return `board_locked`. Reads (`board_list`, `board_get`) still work (`test/lock.test.ts`).
+If another live server holds the lock, this one opens read-only. Writes return `board_locked`. The message names the pid, its command line (cut at 200 characters) and its start time, and says to stop that process and start opencode again. This process does not take the lock. Reads (`board_list`, `board_get`, `board_status`) still work (`test/lock.test.ts`). The runner runs only in the process that holds the lock. The writer records its own command line on `server_started`, so `openboard status` can name it without taking the lock. This lot does not make a reader become the writer when the writer disappears.
 
 ## Runner
 
-Off unless `.board/config.yaml` has `runner.enabled: true` and the server is started with `OPENBOARD_RUNNER=1`.
+Off unless `.board/config.yaml` has `runner.enabled: true`. `OPENBOARD_RUNNER=1` does nothing. `OPENBOARD_RUNNER=0` stops it (`disabled by OPENBOARD_RUNNER=0`). `.board/runner.stop` stops it too.
 
 With `opencode serve`, the plugin loads when a client first touches the project directory. Before that, the first RPC returns `rpc.unavailable` (HTTP 400) and the runner does not start. Open the directory from a client first (`location.get`, or a TUI pointed at the folder), then the RPC answers. `spikes/lib/h.mjs` `warm` does that. Checked on opencode 2.5.0: `spikes/tests/t17_runner.mjs` passed (`spikes/evidence/t17_runner-2.5.0.json`), and a serve started before any client touch returned HTTP 400 `rpc.unavailable`.
 
@@ -36,11 +38,29 @@ Costs and limits (defaults in `templates/board/config.yaml`, the Runner section 
 
 The runner refuses to start when the sandbox is missing and when `OPENBOARD_UNSAFE_NO_SANDBOX` is set. Unattended sessions do not run without an enforced sandbox (`test/runner.test.ts`).
 
-For an emergency stop, create `.board/runner.stop`. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures stays suspended until the owner calls `board_runner_resume`.
+After a failed session the role waits 30 seconds, then 2 minutes. A third consecutive failure suspends it. The first suspension lasts 10 minutes, then 30 minutes, 1 hour, 3 hours, and 6 hours after that. The sweep writes `runner_resumed` with `via: "backoff"` when `until` is reached and starts one session. If that session fails, the next level applies. A change to the hash of `.board/config.yaml` or of the role's model resumes early (`via: "config_changed"` or `via: "model_changed"`). `board_runner_resume` is still owner-only and writes `via: "owner"`. One record advanced resets the level. A failed start counts in `max_sessions_per_day`.
+
+`runner_stopped` and `runner_refused` carry `cause` (`kind`, `message`, and sometimes `status` and `code`). `kind` is `quota` or `auth` only from the HTTP status or a known code, not from a free sentence. The message is cut to 300 characters. Keys and tokens are replaced with `[redacted]`. It is data.
+
+A runner session (not an interactive one) compares the agent model with the model on the first `board_*` tool. A difference is `cause.kind` `model_mismatch` with `configured` and `actual`. The session stops, the record is released if that session held it, and the failure counts like any other. If the live model cannot be read, the journal gets `runner_model` with `kind: "unknown"` and the session continues. `runner.require_configured_model: false` turns the check off. That is written on `server_started` and shown by `board_status`.
+
+`runner_stopped` carries `claimMs` when the session claimed a record: milliseconds from `runner_started` to that first claim. There is no alert. `board_status` shows the same number.
+
+The writer notes `server_started` once per process (`pid`, `runner`, `why`, `command`, `require_configured_model`).
+
+## The runner is not moving
+
+1. `openboard status`
+2. Read the runner line (`on`, `off`, or `refused`) and the role line.
+3. A suspension shows an absolute UTC time. Wait for it, change the config or the model, or resume as owner.
+4. `stopped: stop file` means `.board/runner.stop` is present. `disabled by OPENBOARD_RUNNER=0` means that variable is set.
+5. `openboard tail --once` shows the last journal lines, including the cause.
+
+For an emergency stop, create `.board/runner.stop`. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures resumes when `until` is reached, when the config or model fingerprint changes, or when the owner calls `board_runner_resume`.
 
 `roadmap-planning` is refused with `workflow_unsupported`. It is a `file:` flow entry. The runner does not execute those (`test/pm.test.ts`).
 
-Resume after a stop file is removed, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
+Resume after a stop file is removed, after `until` (backoff), after the config or model fingerprint changes, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
 
 ## Backup
 
@@ -81,7 +101,7 @@ After you change the opencode version, re-run the targeted spikes:
 | --- | --- |
 | `node` | Node >= 22.18. Older is `FAIL`. |
 | `sandbox` | bubblewrap on Linux or Seatbelt on macOS. Missing is `FAIL`. `OPENBOARD_UNSAFE_NO_SANDBOX=1` is `warn`. |
-| `runner` | Disabled (default) is `ok`. Enabled in config without `OPENBOARD_RUNNER=1` is `warn`. Invalid config is `warn`. |
+| `runner` | Disabled (default) is `ok`. Enabled in config is `ok`. `OPENBOARD_RUNNER=0` is `warn`. Invalid config is `warn`. |
 | `opencode` | `opencode --version`, or `warn` if it is missing. |
 | `install` | Files compared with `.board/install.json`. A match is one `ok` line. `missing`, and a modified plugin, are `FAIL`. Another modified file is `warn` (yours, kept on upgrade). No `install.json` is `FAIL`. |
 | `domains` | Files of installed domains compared with `.board/domains/installed.json` (`test/doctor-domains.test.ts`). A match is `ok` and `N files match installed.json`. `missing` is `FAIL`. `modified` is `warn` and names the file. No manifest prints no `domains` line. A manifest that is not JSON is `warn`. |
@@ -89,6 +109,7 @@ After you change the opencode version, re-run the targeted spikes:
 | `journal` | `ok` when the hash chain is intact. A torn last line is `warn` (dropped at the next server start). A broken chain is `FAIL`. |
 | `projections` | Present only when `.board/state/status.json` records write failures. Healthy after past failures is `ok`. Still failing is `warn`. |
 | `protected` | `.board` and `.opencode` must exist (`FAIL` if not). opencode's own directories that do not exist yet are `warn`. |
+| `providers` | Each agent model, and whether that provider is present in opencode auth or in the environment. Presence only: validity and quota are not checked. |
 
 `openboard verify` checks the hash chain and, when config is present, the projection files. It prints `journal ok` or `journal BROKEN at line N`. A torn tail is a warning and is not truncated by `verify`. Projection mismatches name the file and say to run `openboard rebuild`. Exit 1 on a broken chain or a bad projection.
 

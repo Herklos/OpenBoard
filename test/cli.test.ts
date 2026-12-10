@@ -175,6 +175,53 @@ test("list rejects an unknown status and an unknown flag; show names the step, t
   assert.doesNotMatch(missing.out, /board_list/)
 })
 
+test("openboard status names a family that cannot be read and a family that matches the work, and does not write", () => {
+  const unread = project()
+  const b = Board.open(unread.log, loadConfig(join(unread.dir, ".board")))
+  b.decide(unread.spec, "approve")
+  const task = b.file({ kind: "task", title: "Bound retries", cites: [unread.spec] }, "builder")
+  b.claim("builder", A)
+  b.submit(A.session, task.id, { evidence: PASS })
+  b.close()
+  writeFileSync(join(unread.dir, ".opencode/agents/reviewer.md"), "---\ndescription: reviewer\nmode: primary\n---\n")
+  const log = readFileSync(unread.log)
+  const missing = unread.cli(["status"])
+  assert.equal(missing.code, 0, missing.out)
+  assert.match(missing.out, /blocked: the family of reviewer cannot be read/)
+  assert.deepEqual(readFileSync(unread.log), log)
+
+  const same = project()
+  const board = Board.open(same.log, loadConfig(join(same.dir, ".board")))
+  board.decide(same.spec, "approve")
+  const work = board.file({ kind: "task", title: "Bound retries", cites: [same.spec] }, "builder")
+  board.claim("builder", A)
+  board.submit(A.session, work.id, { evidence: PASS })
+  board.close()
+  writeFileSync(join(same.dir, ".opencode/agents/reviewer.md"), "---\ndescription: reviewer\nmode: primary\nmodel: openai/gpt-6.2-sol\n---\n")
+  const blocked = same.cli(["status"])
+  assert.equal(blocked.code, 0, blocked.out)
+  assert.match(blocked.out, /blocked: same family as the work \(openai\)/)
+})
+
+test("openboard tail --once prints a journal line and does not write", () => {
+  const p = project()
+  const before = readFileSync(p.log)
+  const tail = p.cli(["tail", "--once"])
+  assert.equal(tail.code, 0, tail.out)
+  assert.match(tail.out, /planner filed S-1/)
+  assert.deepEqual(readFileSync(p.log), before)
+})
+
+test("status and tail outside a project refuse like list", () => {
+  const p = tmpProject()
+  const l = p.cli(["list"])
+  for (const cmd of [["status"], ["tail", "--once"]] as const) {
+    const r = p.cli([...cmd])
+    assert.equal(r.code, l.code)
+    assert.equal(r.out, l.out)
+  }
+})
+
 test("verify outside a project refuses like list", () => {
   const p = tmpProject()
   const v = p.cli(["verify"])
@@ -217,6 +264,40 @@ test("doctor families: different, same, unknown and missing model", () => {
   assert.match(p.cli(["doctor"], e).out, /warn\s+families:.*unknown:/)
   writeFileSync(join(agents, "builder.md"), read("builder.md").replace(/^model:.*\n/m, ""))
   assert.match(p.cli(["doctor"], e).out, /warn\s+families:.*no model/)
+})
+
+test("doctor providers reports presence only and never prints auth values", () => {
+  const p = project()
+  const home = tmp()
+  const data = join(home, "data")
+  mkdirSync(join(data, "opencode"), { recursive: true })
+  const xai = "SENTINEL-SECRET-xai-do-not-print"
+  const openai = "SENTINEL-SECRET-openai-do-not-print"
+  const envKey = "SENTINEL-SECRET-env-do-not-print"
+  writeFileSync(join(data, "opencode", "auth.json"), JSON.stringify({
+    xai: { type: "api", key: xai },
+    openai: { type: "api", key: openai },
+  }))
+  const agents = join(p.dir, ".opencode/agents")
+  const read = (n: string) => readFileSync(join(agents, n), "utf8")
+  const writeModel = (n: string, model: string) => writeFileSync(join(agents, n), read(n).replace(/^model:.*$/m, `model: ${model}`))
+  writeModel("builder.md", "xai/grok-4.5")
+  writeModel("reviewer.md", "openai/gpt-6.2-sol")
+  writeModel("planner.md", "anthropic/claude-opus-5-5")
+  const e = { ...env(home), XDG_DATA_HOME: data, PATH: "/usr/bin:/bin" }
+  const present = p.cli(["doctor"], e)
+  assert.match(present.out, /warn\s+providers:.*planner anthropic absent/)
+  assert.match(present.out, /builder xai present/)
+  assert.match(present.out, /reviewer openai present/)
+  assert.match(present.out, /presence only, validity and quota are not checked/)
+  assert.equal(present.out.includes(xai), false)
+  assert.equal(present.out.includes(openai), false)
+  assert.doesNotMatch(present.out, /FAIL\s+providers/)
+  const fromEnv = p.cli(["doctor"], { ...e, ANTHROPIC_API_KEY: envKey })
+  assert.match(fromEnv.out, /planner anthropic present/)
+  assert.equal(fromEnv.out.includes(envKey), false)
+  assert.equal(fromEnv.out.includes(xai), false)
+  assert.equal(fromEnv.out.includes(openai), false)
 })
 
 test("bin/openboard runs the bundle", () => {

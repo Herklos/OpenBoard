@@ -1,4 +1,4 @@
-// OB6 on a live opencode with the scripted model: the runner is off unless OPENBOARD_RUNNER=1; with it, a filed task is
+// OB11 on a live opencode with the scripted model: OPENBOARD_RUNNER=0 keeps the runner off; config alone starts it. A filed task is
 // built by a builder session (family A) and accepted by a reviewer session (family B) with nobody driving; the daily
 // limit read hot from config.yaml blocks the next record, and raising it lets the runner finish it.
 import { REPO, runDirFor, startMock, freshProject, startHost, approvedTask, records, log, sleep, result } from "../lib/h.mjs"
@@ -17,14 +17,14 @@ const cli = (...a) => spawnSync(process.execPath, [`${REPO}/bin/openboard`, ...a
 const env = { OPENBOARD_SWEEP_MS: "1000" }
 setRunner("max_sessions_per_day: 20")
 
-let h = await startHost({ runDir, proj, version, mockUrl: mock.url, env })
+let h = await startHost({ runDir, proj, version, mockUrl: mock.url, env: { ...env, OPENBOARD_RUNNER: "0" } })
 const { task } = await approvedTask(h, "off by default")
 await sleep(4000)
 const offAudit = audit()
 const stillQueued = (await phase(h, task.id))?.phase === "queued"
 h.stop()
 
-h = await startHost({ runDir, proj, version, mockUrl: mock.url, port: h.port, password: h.password, env: { ...env, OPENBOARD_RUNNER: "1" } })
+h = await startHost({ runDir, proj, version, mockUrl: mock.url, port: h.port, password: h.password, env })
 const done = await until(h, task.id, "done")
 await sleep(1500)
 const first = audit()
@@ -41,5 +41,5 @@ h.stop()
 const board = fs.existsSync(proj + "/.board/BOARD.md")
 const started = (a) => a.filter((x) => x.startsWith("runner_started")).map((x) => x.split(":")[1]).join()
 const pass = offAudit.length === 0 && stillQueued && done && /builder/.test(started(first)) && /reviewer/.test(started(first)) && first.filter((x) => x.startsWith("runner_stopped")).every((x) => x.endsWith(":advanced") || x.endsWith(":failed")) && !last.some((x) => x.startsWith("runner_suspended")) && blocked && lifted && verify.status === 0 && /projections ok/.test(verify.stdout) && board
-result("t17_runner-" + version, pass ? "PASS" : "FAIL", "with OPENBOARD_RUNNER unset nothing started although the config enables the runner; with it, the runner started a builder (family alpha) and then a reviewer (family beta) and the filed task reached done with nobody driving; max_sessions_per_day read hot from config.yaml blocked the next record until it was raised, and verify reports no projection difference", { offAudit, stillQueued, done, first, blocked, lifted, last, verify: verify.stdout.trim() })
+result("t17_runner-" + version, pass ? "PASS" : "FAIL", "with OPENBOARD_RUNNER=0 nothing started although the config enables the runner; with the variable unset, the runner started a builder (family alpha) and then a reviewer (family beta) and the filed task reached done with nobody driving; max_sessions_per_day read hot from config.yaml blocked the next record until it was raised, and verify reports no projection difference", { offAudit, stillQueued, done, first, blocked, lifted, last, verify: verify.stdout.trim() })
 process.exit(0)
