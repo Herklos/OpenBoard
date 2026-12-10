@@ -2,7 +2,7 @@
 
 These JSON files are calls against the OpenBoard board tools. An executor on another product can replay the same files. This suite does not change that product.
 
-Run them here with `npm run conformance`. That runs `conformance/run.ts`. Each file is one scenario on a fresh board. There are 35 scenario files. The process prints one line per scenario, then `N scenarios, P passed, F failed`. It exits 1 when any scenario fails.
+Run them here with `npm run conformance`. That runs `conformance/run.ts`. Each file is one scenario on a fresh board. There are 36 scenario files. The process prints one line per scenario, then `N scenarios, P passed, F failed`. It exits 1 when any scenario fails.
 
 ## Format
 
@@ -21,7 +21,7 @@ Each file is one scenario:
 
 Record ids are assigned in filing order per kind: `S-1`, `T-1`, `E-1`, `I-1`, `R-1`, and so on.
 
-An owner-only tool (`board_decide`, `board_tag`, `board_runner_resume`) called by an agent other than `owner` fails with `owner_only` before the engine runs. That is the same gate as `src/plugin.ts`.
+An owner-only tool (`board_decide`, `board_requeue`, `board_tag`, `board_runner_resume`) called by an agent other than `owner` fails with `owner_only` before the engine runs. That is the same gate as `src/plugin.ts`.
 
 ## How another executor replays a file
 
@@ -42,3 +42,4 @@ Some HBoard behaviours are not applicable to this suite:
 - SQLite storage is not applicable. OpenBoard stores the journal as a file.
 - Multi-project is not applicable. Each scenario uses one board.
 - The guard `tasks_cite_spec` and the `planner.split_tasks` step after `human.approve` are OpenBoard. They are not applicable to an HBoard replay until HBoard ships the same `spec-change` workflow. The scenario files still run here.
+- `board_requeue` (sending a held record back with a note the next claim reads) is OpenBoard. HBoard has no matching tool in this suite. `owner-requeue.json` still runs here.

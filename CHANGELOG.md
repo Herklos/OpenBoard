@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The owner can send a parked record back with `board_requeue` and `/requeue`. The note is given to the next claim. approve continues, reject holds, requeue sends it back with a note. A gate is still `/approve`. `openboard requeue` comes with OB18.
 - `openboard status` role lines say `waiting: N ready, not started automatically (no trigger matches)` instead of `no eligible records` when triggers hold ready records back. `BOARD.md` shows the approval time of a spec with no task (`approved <date> UTC`) instead of a relative age; `status` keeps the age.
 - `doctor` warns when the planner role cannot write `task` records.
 - A runner resume note's summary is bounded to 500 characters and sanitized again when the journal is replayed and when the record is claimed.

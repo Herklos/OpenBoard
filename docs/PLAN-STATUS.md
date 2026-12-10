@@ -21,6 +21,7 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | Runner starts from config, names the cause, backs off and resumes | OB11 | `ob11-runner-auto` | verified by `test/runner.test.ts`, `test/lock.test.ts` and `spikes/tests/t17_runner.mjs` plus `spikes/tests/t19_runner_failures.mjs` on opencode 2.5.0. A runner session on another model fails as `model_mismatch`. The lock message names the holding process. No auto-approval. The TUI and the desktop are OB12. |
 | Approved spec becomes tasks without a hand-filed T-1 | OB20 | `ob20-spec-to-tasks` | verified by `test/spec-tasks.test.ts`, `test/readme-flow.test.ts`, `conformance/split-tasks.json` (35 scenarios) and `spikes/tests/t24_spec_to_tasks.mjs` on opencode 2.5.0. `doctor` warns when `spec-change` has no `planner.split_tasks`. No auto-approval. |
 | Runner robustness: one executor, idle and limit, permission pending, triggers | OB11c | `ob11c-runner-robustness` | verified by `test/runner.test.ts`, `scripts/gate.sh` and `spikes/tests/t17_runner.mjs` plus `spikes/tests/t19_runner_failures.mjs` on opencode 2.5.0. No new version and no tag. |
+| Send a parked record back to the worker with a note | OB23 | `ob23-requeue` | verified by `test/requeue.test.ts`, `test/owner-plugin.test.ts` and `conformance/owner-requeue.json` (36 scenarios). No new version and no tag. `openboard requeue` is OB18. |
 
 ## Non-goals
 
