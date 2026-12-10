@@ -205,6 +205,21 @@ test("an unknown holder start is named without breaking the lock lines", (t) => 
   assert.equal(readLock(logDir)?.id, "unknown-holder")
 })
 
+test("status does not claim a first write when a live holder has no reader state", (t) => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
+  t.after(() => { holder.kill(); rmSync(p.dir, { recursive: true, force: true }) })
+  const start = processStart(holder.pid!)
+  assert.ok(start)
+  const logDir = join(p.dir, ".board/log")
+  mkdirSync(logDir, { recursive: true })
+  writeFileSync(join(logDir, ".lock"), JSON.stringify({ pid: holder.pid, start, id: "other" }))
+  const status = p.cli(["status"]).out
+  assert.doesNotMatch(status, /first write/)
+  assert.match(status, new RegExp(`held by pid ${holder.pid}`))
+})
+
 test("linux start ticks display as a UTC clock and the raw field stays the identity", () => {
   const shown = formatProcessStart("6000", "btime 86400\n", 100)
   assert.equal(shown, "00:01 UTC")

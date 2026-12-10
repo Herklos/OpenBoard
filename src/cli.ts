@@ -120,7 +120,6 @@ Next:
           })
           let retry: { seconds: number; last?: string; next?: string } | undefined
           if (holder) {
-            retry = { seconds: board.config.lockRetrySeconds }
             try {
               const saved = JSON.parse(readFileSync(join(boardDir, "state", "reader.json"), "utf8"))
               if (saved && typeof saved === "object" && typeof saved.seconds === "number")

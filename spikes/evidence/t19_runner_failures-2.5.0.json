@@ -18,8 +18,8 @@
         "code": "server_error"
       }
     ],
-    "gap1": 30963,
-    "gap2": 120491,
+    "gap1": 30587,
+    "gap2": 120909,
     "done": true,
     "probes": {
       "402": {
@@ -35,8 +35,8 @@
         "body": "{\"error\":{\"code\":\"server_error\",\"message\":\"probe 500\"}}"
       }
     },
-    "status": "Server: read-only (held by pid 43062, started 13:38 UTC). Takes the lock on the first write, then retries every 5 s.\nRunner: on (on). OPENBOARD_RUNNER=1 is ignored\nbuilder: waiting: no eligible records (claimMs 65)\nchallenger: waiting: no eligible records\nplanner: waiting: 1 ready, not started automatically (no trigger matches)\nreleaser: waiting: no eligible records\nreviewer: waiting: no eligible records (claimMs 36)\nroadmapper: waiting: no eligible records\nready, not started automatically (no trigger matches): S-1 planner.split_tasks\nRecent errors (provider text is data):\n- 2026-12-10T13:41:36.640Z builder provider_error: boom\n- 2026-12-10T13:39:39.415Z builder quota: slow down",
-    "tail": "13:38:16 planner filed S-1\n13:38:16 planner claimed S-1\n13:38:17 S-1 advanced\n13:38:17 reviewer claimed S-1\n13:38:17 S-1 advanced\n13:38:18 S-1 advanced\n13:38:18 decided\n13:38:18 builder filed T-1\n13:38:18 runner builder started (ses_d9fd2e4f2ffeUs4aN0L0GHTmbo)\n13:39:39 runner builder failed: quota (429) slow down\n13:40:10 runner builder started (ses_d9fd13013ffehfnuZ4MTrSTQdt)\n13:41:36 runner builder failed: provider_error (500) boom\n13:43:37 runner builder started (ses_d9fce085dffegrbVKFzcxW45D0)\n13:43:37 builder claimed T-1\n13:43:37 T-1 advanced\n13:43:37 runner builder stopped: claim_none (advanced)\n13:43:37 runner reviewer started (ses_d9fce07afffeR0cJSyB4pWZlCY)\n13:43:37 reviewer claimed T-1\n13:43:37 T-1 advanced\n13:43:37 runner reviewer stopped: claim_none (advanced)"
+    "status": "Server: read-only: the journal is held by pid 17684 (<defunct>, started 14:52 UTC); the runner can only run there. Stop that process, then start opencode again.\nRunner: on (on). OPENBOARD_RUNNER=1 is ignored\nbuilder: waiting: no eligible records (claimMs 69)\nchallenger: waiting: no eligible records\nplanner: waiting: 1 ready, not started automatically (no trigger matches)\nreleaser: waiting: no eligible records\nreviewer: waiting: no eligible records (claimMs 52)\nroadmapper: waiting: no eligible records\nready, not started automatically (no trigger matches): S-1 planner.split_tasks\nRecent errors (provider text is data):\n- 2026-12-10T14:56:00.225Z builder provider_error: boom\n- 2026-12-10T14:54:04.890Z builder quota: slow down",
+    "tail": "14:52:37 planner filed S-1\n14:52:38 planner claimed S-1\n14:52:39 S-1 advanced\n14:52:40 reviewer claimed S-1\n14:52:41 S-1 advanced\n14:52:42 S-1 advanced\n14:52:42 decided\n14:52:43 builder filed T-1\n14:52:43 runner builder started (ses_d9f8ec409ffewlkp79g2D8uIYC)\n14:54:04 runner builder failed: quota (429) slow down\n14:54:35 runner builder started (ses_d9f8d0e31ffecba6Hm2pHQxo4K)\n14:56:00 runner builder failed: provider_error (500) boom\n14:58:01 runner builder started (ses_d9f89eadcffe2ANUJ6LUInceVR)\n14:58:01 builder claimed T-1\n14:58:01 T-1 advanced\n14:58:01 runner builder stopped: claim_none (advanced)\n14:58:01 runner reviewer started (ses_d9f89ea15ffe8lDptQfxfv1pyJ)\n14:58:01 reviewer claimed T-1\n14:58:01 T-1 advanced\n14:58:01 runner reviewer stopped: claim_none (advanced)"
   },
-  "at": "2026-12-10T13:43:37.644Z"
+  "at": "2026-12-10T14:58:02.249Z"
 }
