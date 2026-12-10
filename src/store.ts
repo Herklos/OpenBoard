@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
 import { formatProcessStart, LockHeld, processCommand } from "./lock.ts"
-import type { Cause } from "./cause.ts"
+import { sanitizeProviderText, type Cause } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
 import { checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
@@ -161,7 +161,7 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
       }
       if (typeof d.resume_for === "string" && isObject(d.resume) && typeof d.resume.session === "string" && isCount(d.resume.steps)) {
         const note: RunnerState["resume"][string] = { session: d.resume.session, steps: d.resume.steps }
-        if (typeof d.resume.summary === "string") note.summary = d.resume.summary
+        if (typeof d.resume.summary === "string") note.summary = sanitizeProviderText(d.resume.summary, 500)
         setRunnerValue(runner.resume, d.resume_for, note)
       }
       if (d.reason === "start_failed" && d.outcome === "failed" && (d.session === null || d.session === undefined) && e.ts) {
@@ -754,7 +754,8 @@ export class Board {
       session: who.session, role: roleName, agent: who.agent, model: who.model, family: familyOf(who.model, this.config.families),
       expiresAt: new Date(this.now().getTime() + this.config.leaseMinutes * 60_000).toISOString(),
     }
-    const note = this.state.runner.resume[r.id]
+    const saved = this.state.runner.resume[r.id]
+    const note = saved && (typeof saved.summary === "string" ? { ...saved, summary: sanitizeProviderText(saved.summary, 500) } : saved)
     this.commit("claimed", { id: r.id, lease, ...(note ? { resumed_from: note } : {}) })
     return { record: this.rec(r.id), verifies: this.isVerifyStage(r), ...(note ? { resumed_from: note } : {}) }
   }
