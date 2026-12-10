@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `openboard board` prints the shared read-only views (needs, task columns, agents, and the other views). `views()` in `src/views.ts` is the only calculation. The `view` and `status` RPC methods return that JSON and do not write the journal. Names and bounds are in `docs/VIEWS_CONTRACT.md`. Web, TUI and GUI drawing of these views is not verified.
+- On macOS, the journal lock works inside the Seatbelt sandbox, so `npm test` runs in an agent shell. When `/bin/ps` is denied, the lock records `start: "unknown"` and matches its holder by pid alone. `docs/OPERATING.md` has a Permissions section.
 - The owner can send a parked record back with `board_requeue` and `/requeue`. The note is given to the next claim. approve continues, reject holds, requeue sends it back with a note. A gate is still `/approve`. `openboard requeue` comes with OB18.
 - `openboard status` role lines say `waiting: N ready, not started automatically (no trigger matches)` instead of `no eligible records` when triggers hold ready records back. `BOARD.md` shows the approval time of a spec with no task (`approved <date> UTC`) instead of a relative age; `status` keeps the age.
 - `doctor` warns when the planner role cannot write `task` records.

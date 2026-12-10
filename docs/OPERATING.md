@@ -122,6 +122,34 @@ For an emergency stop, create `.board/runner.stop`. The runner stops active sess
 
 Resume after a stop file is removed, after `until` (backoff), after the config or model fingerprint changes, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
 
+## Permissions
+
+Symptoms:
+- A runner session stops with `reason: "permission_pending"`: a tool asked for a person and nobody answers unattended sessions.
+- A role is suspended after three failures, and `openboard tail --once` shows refused shell commands.
+- `npm test` in an agent shell on macOS failed with `spawnSync /bin/ps EPERM`. The Seatbelt profile denies `/bin/ps` (setuid). The journal lock now records `start: "unknown"` there and recognizes its holder by pid alone (`src/lock.ts`). A reused pid can keep a lock until that process ends. Nothing else is opened in the profile.
+
+Where permissions live: the `permissions` list in the front matter of each `.opencode/agents/<role>.md` that `openboard init` installs. Each entry has `action`, `resource` and `effect` (`allow`, `ask`, `deny`). The last matching entry wins. The plugin matches shell rules against the command as the agent wrote it, not against the sandbox wrapper (`shellEffect` in `src/sandbox.ts`). A command with `$`, backticks, redirections or `&` falls back to opencode's own match, on the wrapped command.
+
+To let a builder run any shell command without a prompt, add after the existing shell entries:
+
+```yaml
+  - action: shell
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "git push *"
+    effect: deny
+```
+
+To widen less, allow command prefixes instead of `*`, for example `resource: "npm *"`, `resource: "node *"`, `resource: "git log *"`.
+
+Do not write a `deny` whose pattern names a protected path (`.board`, `.opencode`, `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode`). The wrapped command contains those paths, so such a rule refuses every shell command that falls back to opencode's match, and opencode does not ask the plugin about a configured `deny`.
+
+What stays denied whatever the rules say: shell writes to `.board/`, `.opencode/` and opencode's config directories (sandbox), file-tool writes to `.board/` and `.opencode/` (`protected_path`), and every agent shell when no sandbox is usable. Restart `opencode serve` after editing an agent file.
+
+Check: `openboard doctor` (sandbox line), `openboard status` (runner and role lines), `openboard tail --once` (the cause of the last stop).
+
 ## Gate
 
 `scripts/gate.sh` runs `npm run typecheck`, `npm test`, `npm run conformance`, then `node --check` on every `.mjs` outside `node_modules` and `spikes/oc`. It stops at the first failure and does not use the network. There is no GitHub Actions workflow for this.
