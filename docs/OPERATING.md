@@ -53,6 +53,18 @@ openboard board --kind spec_row --json
 
 `openboard board nope` exits non-zero and names the valid views. An unknown flag is refused, same as `openboard list`. Width follows the terminal, 80 when stdout is not a terminal. There is no color when stdout is not a terminal. A cell that does not fit ends with `…`.
 
+## Web page
+
+`openboard web` serves a read-only page from the journal. It does not take the lock and it does not use the opencode server. The default port is ephemeral (`0`). Pass `--port` to choose one. The default host is `127.0.0.1`. The token is printed once, in the fragment of the URL. It changes on each start unless you pass `--token-file` (mode `0600`, not inside `.board/`).
+
+```fish
+openboard web --port 8787
+```
+
+Open the printed URL on this machine. The page reads Needs me, the board, agents, failures, the roadmap, the release, activity and a record. It does not approve. Run the command it shows (`/approve`, or the approval form) in opencode.
+
+A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning that contains the words cleartext and tunnel. A real phone and a real browser were not used for this page (not verified). The one-column phone layout and keyboard navigation are not verified. `--token-file` inside `.board/` or a path that cannot be written exits 1 with one line on stderr. The file is created mode `0600`.
+
 ## A parked record
 
 A record is parked when it is `held`, or `awaiting_approval` (a mid-step check with no gate, or a door with `gate: true`), after `blocked`, `rejected`, `loop_exhausted`, or a builder with no green check.
