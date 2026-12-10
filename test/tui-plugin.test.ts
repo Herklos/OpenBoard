@@ -62,7 +62,6 @@ function harness(opts: {
     get(_target, prop) {
       if (prop === "view") return view
       if (prop === "status") return status
-      if (prop === "get" || prop === "list") return async () => ({})
       if (prop === "events") return { on: (_type: string, handler: (event: { data?: { id?: string; phase?: string } }) => void) => { listeners.push(handler); return () => {} } }
       return async (...args: unknown[]) => { forbidden.push(String(prop)); calls.push({ method: String(prop), input: args[0] }); throw new Error("write RPC " + String(prop)) }
     },
@@ -413,6 +412,65 @@ test("Needs and Failures text is neutralized and no displayed line exceeds the r
   close?.()
 })
 
+test("a hostile id and a hostile RPC error never reach dialog or toast raw or wider than the renderer", async () => {
+  const width = 80
+  const id = "\u001b[31m" + "I".repeat(300)
+  const rpcError = "\u001b[2J" + "E".repeat(400)
+  const control = /[\u0000-\u0009\u000B-\u001F\u007F\u0080-\u009F]/
+  const painted: string[] = []
+  const take = (text: string, key: string) => {
+    assert.equal(control.test(text), false, key + " " + text)
+    if (key === "value" || key === "current") return
+    for (const line of text.split("\n")) assert.ok([...line].length <= width, key + " " + line)
+    painted.push(text)
+  }
+  const walk = (value: unknown, key: string) => {
+    if (typeof value === "string") take(value, key)
+    else if (Array.isArray(value)) for (const item of value) walk(item, key)
+    else if (value && typeof value === "object") {
+      for (const [child, nested] of Object.entries(value)) {
+        if (typeof nested === "function") continue
+        walk(nested, child)
+      }
+    }
+  }
+  const h = harness({
+    form: null,
+    view: async (input) => {
+      if (!input?.view) return { needs: { items: [] }, agents: { roles: [] } }
+      if (input.view === "needs") return { needs: { items: [{ id, title: "Decide", kind: "spec_row", ageSeconds: 1, decision: "please", summary: "short", evidence: null, submitter: { role: "builder", family: "openai" }, reply: "" }] } }
+      if (input.view === "record") return { record: { id, title: "Decide", kind: "spec_row", status: "open", phase: "awaiting_approval", step: "1/2", body: "body", tags: [], links: [], cites: [] } }
+      if (input.view === "board") throw new Error(rpcError)
+      return { error: rpcError, message: rpcError, next: rpcError }
+    },
+  })
+  const close = await plugin.setup(h.ctx as never)
+  const needsRun = h.commands.get("needs-you")!()
+  const needs = await untilSelect(h, (spec) => spec.title === "Needs me", "needs")
+  needs.resolve(needs.spec.options[0]!.value)
+  await wait(80)
+  await finish(needsRun, h)
+  h.listeners[0]!({ data: { id, phase: "held" } })
+  const boardRun = h.commands.get("board")!()
+  const menu = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "board"), "menu")
+  menu.resolve("board")
+  await wait(40)
+  const again = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "roadmap"), "menu after error")
+  again.resolve("roadmap")
+  await wait(40)
+  const back = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu back")
+  back.resolve(undefined)
+  await finish(boardRun, h)
+  for (const alert of h.alerts) walk(alert, "alert")
+  for (const select of h.selects) walk(select.spec, "select")
+  for (const toast of h.toasts) walk(toast, "toast")
+  assert.ok(h.alerts.some((alert) => alert.title.includes("…") && alert.message.includes("/approve") && alert.message.includes("…")))
+  assert.ok(h.alerts.some((alert) => alert.message.includes("…") && alert.message.includes("E")))
+  assert.ok(h.toasts.some((toast) => toast.message.includes("…") && !toast.message.includes("\u001b")))
+  assert.ok(painted.length > 0)
+  close?.()
+})
+
 test("a full screen walk never calls a write-shaped RPC", async () => {
   const h = harness()
   const close = await plugin.setup(h.ctx as never)
@@ -451,9 +509,11 @@ test("a full screen walk never calls a write-shaped RPC", async () => {
   await finish(run, h)
   assert.ok(h.alerts.some((alert) => alert.message === approveCommand("S-1")))
   assert.deepEqual(h.forbidden, [])
-  const rpc = h.ctx.client.rpc() as { decide: (input: unknown) => Promise<unknown> }
+  const rpc = h.ctx.client.rpc() as { decide: (input: unknown) => Promise<unknown>; get: (input: unknown) => Promise<unknown>; list: (input: unknown) => Promise<unknown> }
   await assert.rejects(rpc.decide({ id: "S-1" }), /write RPC decide/)
-  assert.deepEqual(h.forbidden, ["decide"])
+  await assert.rejects(rpc.get({ id: "S-1" }), /write RPC get/)
+  await assert.rejects(rpc.list({}), /write RPC list/)
+  assert.deepEqual(h.forbidden, ["decide", "get", "list"])
   close?.()
 })
 

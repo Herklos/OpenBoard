@@ -69,7 +69,7 @@ function str(value: unknown): string {
 }
 
 function idOf(value: Row): string {
-  return str(value.id)
+  return plain(str(value.id))
 }
 
 export default {
@@ -130,6 +130,31 @@ export default {
       const width = context.renderer?.width
       return typeof width === "number" && width > 0 ? Math.floor(width) : 80
     }
+    const fit = (text: string) => clip(text, widthOf())
+    const showToast = (item: { message: string; variant?: "warning" }) => {
+      toast.show({ ...item, message: fit(item.message) })
+    }
+    const alert = (spec: { title: string; message: string }) => dialog.alert({
+      title: fit(spec.title),
+      message: spec.message.split("\n").map((line) => fit(line)).join("\n"),
+    })
+    const select = (spec: {
+      title: string
+      placeholder?: string
+      current?: string
+      options: { title: string; value: string; description?: string }[]
+      actions?: { bind: string; title: string; selection: "none"; onTrigger: () => void }[]
+    }) => dialog.select({
+      title: fit(spec.title),
+      ...(spec.placeholder !== undefined ? { placeholder: fit(spec.placeholder) } : {}),
+      ...(spec.current !== undefined ? { current: plain(spec.current) } : {}),
+      options: spec.options.map((option) => ({
+        title: fit(option.title),
+        value: plain(option.value),
+        ...(option.description !== undefined ? { description: fit(option.description) } : {}),
+      })),
+      ...(spec.actions ? { actions: spec.actions.map((action) => ({ ...action, title: fit(action.title) })) } : {}),
+    })
     const publish = (text: string) => {
       counter.text = text
       try { setCounter?.((draft) => { draft.text = text }) } catch (error) { report(error) }
@@ -158,7 +183,7 @@ export default {
       for (const [role, line] of current) {
         if (seenSuspended.get(role) === line) continue
         seenSuspended.set(role, line)
-        toast.show({ message: clip(`OpenBoard: ${role} ${line}`, 240), variant: "warning" })
+        showToast({ message: `OpenBoard: ${role} ${line}`, variant: "warning" })
       }
       for (const role of [...seenSuspended.keys()]) if (!current.has(role)) seenSuspended.delete(role)
     }
@@ -222,7 +247,7 @@ export default {
           trace({ event: "changed", data: event.data })
           const phase = event.data?.phase
           const id = event.data?.id
-          if ((phase === "awaiting_approval" || phase === "held") && id) toast.show({ message: clip(`OpenBoard: ${id} needs you`, 240) })
+          if ((phase === "awaiting_approval" || phase === "held") && id) showToast({ message: `OpenBoard: ${plain(id)} needs you` })
           arm()
         } catch (error) { report(error) }
       })
@@ -232,14 +257,14 @@ export default {
         const lines = text.split("\n").map((row) => clip(row, width))
         const heading = clip(title, width)
         if (lines.length <= PAGE) {
-          await dialog.alert({ title: heading, message: lines.join("\n") })
+          await alert({ title: heading, message: lines.join("\n") })
           return
         }
         let page = 0
         while (page >= 0 && page * PAGE < lines.length) {
           const slice = lines.slice(page * PAGE, page * PAGE + PAGE)
           const more = (page + 1) * PAGE < lines.length
-          const choice = await dialog.select({
+          const choice = await select({
             title: heading,
             placeholder: HINT,
             options: [
@@ -267,12 +292,12 @@ export default {
             let data: Row
             try { data = await load() } catch (error) {
               report(error)
-              await dialog.alert({ title, message: plain(String(error)) })
+              await alert({ title, message: String(error) })
               return
             }
             if (epochChanged()) continue
             if (typeof data.error === "string") {
-              await dialog.alert({ title, message: plain(`${str(data.message) || data.error}\n${str(data.next)}`.trim()) })
+              await alert({ title, message: `${str(data.message) || data.error}\n${str(data.next)}`.trim() })
               return
             }
             const next = await render(data)
@@ -301,10 +326,10 @@ export default {
       const offerReply = async (id: string) => {
         const form = await formsFor(id)
         if (!form?.id || !form.sessionID) {
-          await dialog.alert({ title: id, message: approveCommand(id) })
+          await alert({ title: id, message: approveCommand(id) })
           return
         }
-        const action = await dialog.select({
+        const action = await select({
           title: id,
           placeholder: "esc back",
           options: [{ title: "Approve", value: "approve" }, { title: "Reject", value: "reject" }],
@@ -314,7 +339,7 @@ export default {
           await context.client.session.form.reply({ sessionID: form.sessionID, formID: form.id, answer: { approve: action === "approve" } }, loc)
         } catch (error) {
           report(error)
-          await dialog.alert({ title: id, message: approveCommand(id) })
+          await alert({ title: id, message: approveCommand(id) })
         }
       }
 
@@ -322,7 +347,7 @@ export default {
         await screen(id, () => board.view({ view: "record", id }, loc), async (data) => {
           const record = row(data.record)
           if (!record) {
-            await dialog.alert({ title: id, message: "not found" })
+            await alert({ title: id, message: "not found" })
             return
           }
           await showText(id, renderViews({ record }, widthOf()))
@@ -334,10 +359,10 @@ export default {
 
       const pick = async (title: string, options: { title: string; value: string; description?: string }[], current?: string) => {
         if (!options.length) {
-          await dialog.alert({ title, message: "(none)" })
+          await alert({ title, message: "(none)" })
           return
         }
-        const choice = await dialog.select({ title, placeholder: HINT, options, current, actions: refreshActions() })
+        const choice = await select({ title, placeholder: HINT, options, current, actions: refreshActions() })
         if (epochChanged()) return "refresh"
         return choice
       }
@@ -498,7 +523,7 @@ export default {
         try {
           while (true) {
             marks[marks.length - 1] = epoch
-            const choice = await dialog.select({
+            const choice = await select({
               title: counter.text || "OpenBoard",
               placeholder: HINT,
               current: "needs",

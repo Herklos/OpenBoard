@@ -15,7 +15,7 @@ const checklist = [
   "Press r. Needs me refreshes. The paint of that refresh is non vérifié.",
   "Open Board from /board. Column names match openboard board.",
   "Open Agents. State, why it is waiting or suspended, and the last exit are on screen.",
-  "Open Failures. The cause and the remedy are on screen.",
+  "Open Failures. causeKind and message are on screen. Fix: is on Agents and on the suspension toast, not on Failures.",
   "Open Roadmap, then Release.",
   "Open Activity, then one record.",
   "On an awaiting_approval record, Approve or Reject the form, or follow the printed /approve line. The key that chose it is non vérifié.",
