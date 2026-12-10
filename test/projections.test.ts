@@ -351,6 +351,40 @@ test("doctor shows projection write failures", () => {
   assert.equal(p.cli(["rebuild"]).code, 0)
 })
 
+test("a long approval summary never reaches the Needs you line, which stays one bounded line with the command", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date("2026-12-09T10:00:00Z"))
+  new Projections(join(p.dir, ".board"), board).attach()
+  const { task } = approvedSpecAndTask({ dir: join(p.dir, ".board"), logPath: p.log, board, reopen: () => board })
+  board.claim("builder", A)
+  const summary = `${"a".repeat(100)}  \n\n${"b".repeat(696)}`
+  assert.equal(summary.length, 800)
+  board.requestApproval(A.session, task.id, summary)
+  board.close()
+  const detailOf = () => {
+    const md = readFileSync(join(p.dir, ".board/BOARD.md"), "utf8")
+    const needs = md.slice(md.indexOf("## Needs you"), md.indexOf("## Leases"))
+    const line = needs.split("\n").find((item) => item.includes(task.id))
+    assert.ok(line)
+    const detail = line.slice(line.indexOf(" — ") + 3)
+    assert.equal(detail.includes("\n"), false)
+    return detail
+  }
+  const detail = detailOf()
+  assert.ok(detail.length <= 240)
+  assert.equal(detail.includes("bbbb"), false)
+  assert.ok(detail.includes(`/requeue ${task.id}`))
+  const expected = detail
+  assert.equal(front(readFileSync(join(p.dir, `.board/records/${task.id}.md`), "utf8")).waiting_for_you, summary)
+  const show = p.cli(["show", task.id])
+  assert.equal(show.code, 0, show.out)
+  assert.ok(show.out.includes(summary))
+  assert.equal(p.cli(["rebuild"]).code, 0)
+  assert.equal(p.cli(["verify"]).code, 0)
+  assert.equal(detailOf(), expected)
+})
+
 test("init ignores the generated projections in git", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)

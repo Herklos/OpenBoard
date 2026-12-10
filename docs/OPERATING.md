@@ -10,7 +10,7 @@ Start opencode in the project directory. The plugin `.opencode/plugins/openboard
 
 Stop by stopping that opencode process. The journal is append-only and fsynced per line (`src/events.ts`), so a crash loses at most a torn last line.
 
-`openboard` itself is not a server. `openboard list`, `show`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
+`openboard` itself is not a server. `openboard list`, `show`, `board`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
 
 The shell permission prompt shows the wrapper, `sandbox-exec -p "$OB_SB_PROFILE"` on macOS or a split of `$OB_SB_ARGS` for bubblewrap, and the command the agent typed as the last quoted argument. opencode does not give the plugin a separate display string (`src/plugin.ts`, `README.md`). The rules are still evaluated on the agent's command, not on the wrapper.
 
@@ -35,6 +35,23 @@ warn  workflow: workflow spec-change older than the template. Run `openboard dom
 It also warns, without failing, when the planner role in `.board/config.yaml` has no `task` in its writes (`warn  roles: planner cannot write task records, so planner.split_tasks cannot file tasks. Add `task` to roles.planner.writes in .board/config.yaml`).
 
 An approved spec that no task cites is a line under `Needs attention` in `openboard status` and in `BOARD.md` (`S-1 approved, no task cites it`). `openboard list --needs-you` does not list it. There is no decision to take. After the workflow is installed, the planner claims `split_tasks` on a newly approved spec. A spec already approved on the old flow stays finished. File its tasks, or file a new spec.
+
+## Follow the board
+
+`openboard board` prints what is waiting, the task columns and the agents. It does not take the lock and it does not write the journal.
+
+```fish
+openboard board
+openboard board needs
+openboard board agents
+openboard board failures
+openboard board roadmap
+openboard board release
+openboard board record T-1
+openboard board --kind spec_row --json
+```
+
+`openboard board nope` exits non-zero and names the valid views. An unknown flag is refused, same as `openboard list`. Width follows the terminal, 80 when stdout is not a terminal. There is no color when stdout is not a terminal. A cell that does not fit ends with `…`.
 
 ## A parked record
 

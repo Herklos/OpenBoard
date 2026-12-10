@@ -754,8 +754,8 @@ export class Board {
     }
   }
 
-  eligible(roleName: string): BoardRecord[] {
-    this.sweep()
+  eligible(roleName: string, opts?: { readonly?: boolean }): BoardRecord[] {
+    if (!opts?.readonly) this.sweep()
     return [...this.claimable(roleName)]
   }
 

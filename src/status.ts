@@ -21,6 +21,8 @@ export type StatusFacts = {
   families?: Record<string, string | undefined>
   stopFile?: boolean
   requireConfiguredModel?: boolean
+  /** Skip lease sweep. Views and the view/status RPC set this. board_status does not. */
+  readonly?: boolean
 }
 
 export type StatusError = { ts: string; role: string; kind: string; message: string; record?: string; untrusted: true }
@@ -87,7 +89,7 @@ function roleLine(board: Board, role: string, facts: StatusFacts): string {
   const people = board.records().filter((record) => record.run.phase === "awaiting_approval" || record.run.phase === "held")
   const limited = spec?.class === "executor" && board.config.runner.max_per_role > 1 ? "; limited to 1 session (it edits the working tree)" : ""
   if (!queued.length && people.length) return `waiting: records need a person (${people.map((record) => record.id).join(", ")})${limited}`
-  const ready = readyNotTriggered(board, role).length
+  const ready = readyNotTriggered(board, role, facts.readonly).length
   if (ready) return `waiting: ${ready} ready, not started automatically (no trigger matches)${limited}`
   return `waiting: no eligible records${limited}`
 }
@@ -211,18 +213,18 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board), attention: specsWithoutTasks(board, facts.now),
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
-    ...(readyNotTriggered(board).length ? { ready: readyNotTriggered(board) } : {}),
+    ...(readyNotTriggered(board, undefined, facts.readonly).length ? { ready: readyNotTriggered(board, undefined, facts.readonly) } : {}),
     ...(parked.length ? { parked } : {}),
   }
 }
 
-function readyNotTriggered(board: Board, only?: string): string[] {
+function readyNotTriggered(board: Board, only?: string, readonly?: boolean): string[] {
   const triggers = board.config.runner.triggers
   if (!triggers.length) return []
   const lines: string[] = []
   for (const role of Object.keys(board.config.roles)) {
     if (role === "owner" || (only && role !== only)) continue
-    for (const record of board.eligible(role)) {
+    for (const record of board.eligible(role, readonly ? { readonly: true } : undefined)) {
       if (triggerMatches(record, triggers)) continue
       const entry = record.flow[record.run.pos]
       const step = entry && "step" in entry ? entry.step : role
