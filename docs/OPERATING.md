@@ -81,7 +81,7 @@ The first process that must write takes `.board/log/.lock`. A client that only l
 
 ## What happens at 60 minutes
 
-opencode unloads an idle project after about 60 minutes. That unload was not measured in this lot: `spikes/oc` is not installed, so no live opencode serve was started. The plugin reconciles approval forms on each sweep and at each writer start: one form per record in `awaiting_approval`, and a form left open after a decision elsewhere is cancelled. A simulated second pass does not create a second form (`test/presence.test.ts`).
+opencode unloads an idle project after about 60 minutes. That unload was not measured in this lot: no way to unload a project on demand was found, and waiting 60 minutes was not done (the takeover spike `t25` does run live servers, but it kills one, it does not unload). The plugin reconciles approval forms on each sweep and at each writer start: one form per record in `awaiting_approval`, and a form left open after a decision elsewhere is cancelled. A simulated second pass does not create a second form (`test/presence.test.ts`).
 
 ## Runner
 
