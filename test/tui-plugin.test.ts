@@ -1,11 +1,13 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import { ROOT } from "./helpers.ts"
+import { A, approvedSpecAndTask, ROOT, tmpProject } from "./helpers.ts"
 import plugin, { approveCommand, counterLine } from "../clients/tui/index.ts"
 import { COLUMN_LABELS } from "../clients/shared/render.ts"
+import { loadConfig } from "../src/config.ts"
 import { BoardRpc } from "../src/rpc.ts"
+import { Board } from "../src/store.ts"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -13,7 +15,12 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 type Opt = { title: string; value: string; description?: string }
 type Select = { title: string; options: Opt[]; current?: string; placeholder?: string }
 
-function harness(opts: { slot?: boolean; form?: { id: string; sessionID: string; title: string } | null } = {}) {
+function harness(opts: {
+  slot?: boolean
+  form?: { id: string; sessionID: string; title: string } | null
+  view?: (input: { view?: string; id?: string }) => Promise<unknown>
+  status?: () => Promise<unknown>
+} = {}) {
   const calls: { method: string; input: unknown }[] = []
   const forbidden: string[] = []
   const selects: { spec: Select; resolve: (value: unknown) => void; done: boolean }[] = []
@@ -26,6 +33,7 @@ function harness(opts: { slot?: boolean; form?: { id: string; sessionID: string;
   const forms = opts.form === undefined ? [] : opts.form ? [opts.form] : []
   const view = async (input: { view?: string; id?: string }) => {
     calls.push({ method: "view", input })
+    if (opts.view) return opts.view(input)
     if (!input?.view) {
       return {
         needs: { items: [{ id: "S-1", title: "Decide", kind: "spec_row", ageSeconds: 4, decision: "please", summary: "the summary", evidence: { check: "npm test", exit_code: 0 }, submitter: { role: "builder", family: "openai" }, reply: approveCommand("S-1") }] },
@@ -47,6 +55,7 @@ function harness(opts: { slot?: boolean; form?: { id: string; sessionID: string;
   }
   const status = async () => {
     calls.push({ method: "status", input: {} })
+    if (opts.status) return opts.status()
     return state.status()
   }
   const rpc = new Proxy({}, {
@@ -54,7 +63,7 @@ function harness(opts: { slot?: boolean; form?: { id: string; sessionID: string;
       if (prop === "view") return view
       if (prop === "status") return status
       if (prop === "events") return { on: (_type: string, handler: (event: { data?: { id?: string; phase?: string } }) => void) => { listeners.push(handler); return () => {} } }
-      return (...args: unknown[]) => { forbidden.push(String(prop)); calls.push({ method: String(prop), input: args[0] }); throw new Error("write RPC " + String(prop)) }
+      return async (...args: unknown[]) => { forbidden.push(String(prop)); calls.push({ method: String(prop), input: args[0] }); throw new Error("write RPC " + String(prop)) }
     },
   })
   const commands = new Map<string, () => Promise<void>>()
@@ -261,4 +270,83 @@ test("without a slot the open screen polls every 2s and nothing polls before it 
   assert.ok(h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length > opened)
   await finish(run, h)
   close?.()
+})
+
+test("a write-shaped RPC call fails the fake context", async () => {
+  const h = harness()
+  const rpc = h.ctx.client.rpc() as { decide: (input: unknown) => Promise<unknown>; approve: (input: unknown) => Promise<unknown> }
+  await assert.rejects(rpc.decide({ id: "S-1" }), /write RPC decide/)
+  await assert.rejects(rpc.approve({ id: "S-1" }), /write RPC approve/)
+  assert.deepEqual(h.forbidden, ["decide", "approve"])
+})
+
+test("a read-only server still answers view and status, and an open view refreshes on changed", async () => {
+  const { default: server } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  const original = process.env
+  let holder: Board | undefined
+  let closeServer: (() => void) | undefined
+  let closeTui: (() => void) | undefined
+  try {
+    assert.equal(p.cli(["init", p.dir]).code, 0)
+    process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1" }
+    holder = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+    const { task } = approvedSpecAndTask({ board: holder } as Parameters<typeof approvedSpecAndTask>[0])
+    holder.claim("builder", A)
+    holder.requestApproval(A.session, task.id, "please decide")
+    const handlers = new Map<string, (input: unknown) => Promise<unknown>>()
+    closeServer = await server.setup({
+      location: { directory: p.dir },
+      tool: { transform: (f: Function) => f({ add() {} }), hook() {} },
+      rpc: { register: async (_def: unknown, got: Record<string, (input: unknown) => Promise<unknown>>) => { for (const [name, fn] of Object.entries(got)) handlers.set(name, fn); return { events: { emit: async () => {} } } } },
+      shell: { hook() {} }, permission: { hook() {} },
+      storage: { get: async () => undefined, set: async () => {} },
+      session: { list: async () => [], update: async () => {}, create: async () => ({ id: "s-reader" }), get: async () => ({}), context: async () => [], form: { create: async () => ({ id: "f1" }), cancel: async () => {} } },
+      event: { subscribe: async function* () {} },
+      agent: { get: async () => ({ data: { model: { providerID: "openai", id: "gpt-6.2-sol" } } }) },
+    })
+    const modes: string[] = []
+    const states: string[] = []
+    const h = harness({
+      view: async (input) => handlers.get("view")!(input),
+      status: async () => {
+        const data = await handlers.get("status")!({}) as { server?: { mode?: string }; runner?: { state?: string } }
+        if (data.server?.mode) modes.push(data.server.mode)
+        if (typeof data.runner?.state === "string") states.push(data.runner.state)
+        return data
+      },
+    })
+    closeTui = await plugin.setup(h.ctx as never)
+    await wait(50)
+    assert.ok(modes.includes("reader"), modes.join(","))
+    assert.ok(states.length > 0)
+    const needs = h.commands.get("needs-you")!()
+    const list = await untilSelect(h, (spec) => spec.title === "Needs me", "needs")
+    const needsCalls = () => h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs")
+    assert.ok(needsCalls().length > 0)
+    assert.match(list.spec.options[0]!.title, new RegExp(task.id))
+    assert.match(list.spec.options[0]!.title, /Bound retries/)
+    const before = needsCalls().length
+    h.listeners[0]!({ data: { id: task.id, phase: "leased" } })
+    await wait(120)
+    assert.equal(needsCalls().length, before)
+    const deadline = Date.now() + 500
+    while (Date.now() < deadline && needsCalls().length === before) await settle()
+    assert.ok(needsCalls().length > before)
+    await finish(needs, h)
+    const boardRun = h.commands.get("board")!()
+    const menu = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu")
+    menu.resolve("board")
+    const columns = await untilSelect(h, (spec) => spec.title === "Board", "board")
+    assert.ok(h.calls.some((call) => call.method === "view" && (call.input as { view?: string }).view === "board"))
+    assert.match(columns.spec.options.map((option) => option.title).join("\n"), /Needs you/)
+    await finish(boardRun, h)
+    assert.deepEqual(h.forbidden, [])
+  } finally {
+    closeTui?.()
+    closeServer?.()
+    holder?.close()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
 })
