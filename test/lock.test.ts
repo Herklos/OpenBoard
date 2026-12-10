@@ -215,6 +215,7 @@ test("the plugin serves current reads and refuses writes while another writer ho
     location: { directory: p.dir },
     tool: { transform: (f: Function) => f({ add: (def: any) => registered.set(def.name, def.execute) }), hook() {} },
     rpc: { register() {} }, shell: { hook() {} }, permission: { hook() {} },
+    session: { list: async () => [], update: async () => {}, create: async () => ({ id: "s-reader" }) },
   }
   try {
     close = await plugin.setup(ctx)

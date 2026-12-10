@@ -12,6 +12,7 @@ import { EventLog } from "./events.ts"
 import { processCommand, readLock } from "./lock.ts"
 import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
 import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
+import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
@@ -382,7 +383,13 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   if (!oc) line("warn", "opencode", "not found on PATH")
   else {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("OPENCODE_")))
-    try { line("ok", "opencode", execFileSync(oc, ["--version"], { timeout: 5000, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n")[0]!) }
+    try {
+      const raw = execFileSync(oc, ["--version"], { timeout: 5000, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n")[0] ?? ""
+      const found = /(\d+\.\d+\.\d+)/.exec(raw)?.[1]
+      if (!found) line("warn", "opencode", `${raw} (version not read)`)
+      else if ((VERIFIED_OPENCODE as readonly string[]).includes(found)) line("ok", "opencode", found)
+      else line("warn", "opencode", `version ${raw.includes("v" + found) ? "v" + found : found} not verified`)
+    }
     catch { line("warn", "opencode", "found, but `--version` did not answer") }
   }
 
