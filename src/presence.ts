@@ -1,7 +1,7 @@
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import type { Config } from "./config.ts"
-import { acquireLock, processCommand, readLock, type Lock } from "./lock.ts"
+import { acquireLock, lockedMessage, processCommand, readLock, type Lock } from "./lock.ts"
 import { Board, BoardError } from "./store.ts"
 
 export type Timer = { clear(): void }
@@ -59,6 +59,7 @@ export class Presence {
   private sweep?: Timer
   private seen?: { pid: number; start: string }
   private failure?: BoardError
+  private demoting = false
 
   private readonly opts: PresenceOptions
   private constructor(opts: PresenceOptions) {
@@ -83,6 +84,11 @@ export class Presence {
   async claim(): Promise<void> {
     if (this.closed) throw new BoardError("closed", "the server is closed")
     this.want = true
+    const dir = dirname(this.opts.logPath)
+    if (this.demoting || (this.mode === "writer" && readLock(dir)?.id !== this.board.lockOwner?.id)) {
+      if (this.mode === "writer" && !this.demoting) void this.exclusive(() => this.lose())
+      throw this.lockedNow()
+    }
     if (this.mode !== "writer") await this.promote()
     if (this.mode !== "writer") {
       throw this.failure ?? new BoardError(
@@ -91,6 +97,16 @@ export class Presence {
         "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.",
       )
     }
+  }
+
+  private lockedNow(): BoardError {
+    const owner = readLock(dirname(this.opts.logPath))
+    const command = owner ? processCommand(owner.pid) : undefined
+    return new BoardError(
+      "board_locked",
+      lockedMessage(owner, command, this.retrySeconds),
+      "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.",
+    )
   }
 
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -192,45 +208,49 @@ export class Presence {
   }
 
   private async lose(): Promise<void> {
-    const board = this.board
-    const dir = dirname(this.opts.logPath)
-    const live = readLock(dir)
-    // Gone or dead `.lock`: append only after acquireLock. `now()` is the point a test can plant another holder.
-    let held: Lock | undefined
-    let write = false
-    let stamp: Date | undefined
-    if (live === undefined && board.writable) {
-      stamp = this.now()
-      try {
-        held = acquireLock(dir)
-        write = true
-      } catch { /* another process became the holder */ }
-    }
+    if (this.mode !== "writer" || this.demoting) return
+    this.demoting = true
     try {
-      await this.opts.onDemote(board, write)
-      if (write && board.writable) {
+      const board = this.board
+      const dir = dirname(this.opts.logPath)
+      const live = readLock(dir)
+      // Gone or dead `.lock`: append only after acquireLock. `now()` is the point a test can plant another holder.
+      let held: Lock | undefined
+      let write = false
+      let stamp: Date | undefined
+      if (live === undefined && board.writable) {
+        stamp = this.now()
         try {
-          const owner = board.lockOwner
-          const command = owner ? processCommand(owner.pid) : undefined
-          const now = stamp ?? this.now()
-          const last = this.lastTry ?? now.toISOString()
-          const next = this.nextTry ?? new Date(now.getTime() + this.retrySeconds * 1000).toISOString()
-          board.note("server_demoted", {
-            pid: process.pid,
-            ...(owner ? { holder: { pid: owner.pid, start: owner.start, ...(command ? { command } : {}) } } : {}),
-            retry_seconds: this.retrySeconds,
-            last_try: last,
-            next_try: next,
-          })
-        } catch { /* lost the journal while stopping */ }
+          held = acquireLock(dir)
+          write = true
+        } catch { /* another process became the holder */ }
       }
-    } finally { held?.release() }
-    this.sweep?.clear()
-    board.close()
-    this.mode = "reader"
-    this.tookOverFrom = undefined
-    this.board = Board.openReadOnly(this.opts.logPath, this.opts.config, this.now)
-    if (!this.closed && this.want) this.arm()
+      try {
+        await this.opts.onDemote(board, write)
+        if (write && board.writable) {
+          try {
+            const owner = board.lockOwner
+            const command = owner ? processCommand(owner.pid) : undefined
+            const now = stamp ?? this.now()
+            const last = this.lastTry ?? now.toISOString()
+            const next = this.nextTry ?? new Date(now.getTime() + this.retrySeconds * 1000).toISOString()
+            board.note("server_demoted", {
+              pid: process.pid,
+              ...(owner ? { holder: { pid: owner.pid, start: owner.start, ...(command ? { command } : {}) } } : {}),
+              retry_seconds: this.retrySeconds,
+              last_try: last,
+              next_try: next,
+            })
+          } catch { /* lost the journal while stopping */ }
+        }
+      } finally { held?.release() }
+      this.sweep?.clear()
+      board.close()
+      this.mode = "reader"
+      this.tookOverFrom = undefined
+      this.board = Board.openReadOnly(this.opts.logPath, this.opts.config, this.now)
+      if (!this.closed && this.want) this.arm()
+    } finally { this.demoting = false }
   }
 
   /** Test hook: run one sweep turn. */

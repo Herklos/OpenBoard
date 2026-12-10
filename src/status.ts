@@ -241,7 +241,8 @@ function holderLine(server: StatusData["server"]): string {
   const command = server.holder?.command ?? (pid === undefined ? undefined : processCommand(pid))
   const started = formatProcessStart(server.holder?.since ?? "")
   if (server.retry) {
-    return `read-only (held by pid ${pid ?? "?"}, started ${started}). Retrying every ${server.retry.seconds} s, last try ${hms(server.retry.last)}, next ${hms(server.retry.next)}.`
+    const who = pid === undefined ? "lock free" : `held by pid ${pid}, started ${started}`
+    return `read-only (${who}). Retrying every ${server.retry.seconds} s, last try ${hms(server.retry.last)}, next ${hms(server.retry.next)}.`
   }
   const detail = command ? `${command}, started ${started}` : `started ${started}`
   return `read-only: the journal is held by pid ${pid ?? "?"} (${detail}); the runner can only run there. Stop that process, then start opencode again.`

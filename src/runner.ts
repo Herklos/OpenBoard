@@ -88,6 +88,10 @@ export class Runner {
   halt(write: boolean): Promise<void> {
     return this.enqueue(async () => {
       if (!write) {
+        for (const [id, session] of [...this.active]) {
+          session.stopping = true
+          try { await this.deps.client.interrupt(id) } catch {}
+        }
         this.active.clear()
         return
       }
@@ -366,7 +370,7 @@ export class Runner {
     }
     // Nothing to claim from the start is a race with another session, not a failed one.
     const quietStop = (reason === "idle" || reason === "step_limit") && !progress
-    const outcome = reason === "disabled" || reason === "stop_file" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
+    const outcome = reason === "disabled" || reason === "stop_file" || reason === "demoted" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
       : reason === "permission_pending" ? "failed"
       : progress ? "advanced"
       : reason === "idle" ? "idle"

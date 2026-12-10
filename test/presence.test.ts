@@ -10,7 +10,7 @@ import { writeProjections } from "../src/projections.ts"
 import { Presence, type Timer, type Timers } from "../src/presence.ts"
 import { loadConfig } from "../src/config.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
-import { Board } from "../src/store.ts"
+import { Board, BoardError } from "../src/store.ts"
 import { tmp, tmpProject } from "./helpers.ts"
 
 function clock(start = "2026-12-10T12:00:00.000Z") {
@@ -157,6 +157,51 @@ test("a lock taken between detection and the demotion write adds no events", asy
   assert.equal(events.length, before)
   assert.equal(events.some((e) => e.type === "server_demoted" || e.type === "runner_stopped"), false)
   assert.equal(JSON.parse(readFileSync(join(p.dir, "log", ".lock"), "utf8")).id, "thief")
+  await presence.close()
+})
+
+test("claim refuses while a live holder owns the lock, before any write and during a slow demotion", async (t) => {
+  const p = project()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
+  t.after(() => child.kill())
+  const start = processStart(child.pid!)
+  assert.ok(start)
+  const c = clock()
+  let release: () => void = () => {}
+  let entered = false
+  const presence = await Presence.open({
+    logPath: p.logPath, config: p.config, now: c.now, timers: c.timers, random: () => 0, eager: true, sweepMs: 1000,
+    onWriter: (board) => { board.note("server_started", { pid: process.pid, takeover: false }) },
+    onDemote: () => {
+      entered = true
+      return new Promise<void>((r) => { release = r })
+    },
+  })
+  const before = EventLog.openReadOnly(p.logPath).events.length
+  writeFileSync(join(p.dir, "log", ".lock"), hold(child.pid!, start!, "other"))
+  await assert.rejects(presence.claim(), (e: unknown) => {
+    assert.ok(e instanceof BoardError)
+    assert.equal(e.code, "board_locked")
+    assert.match(e.message, new RegExp(`pid ${child.pid}`))
+    assert.match(e.message, /retries every \d+ s and takes over when the holder exits/)
+    assert.equal(typeof e.next, "string")
+    return true
+  })
+  assert.equal(EventLog.openReadOnly(p.logPath).events.length, before)
+  for (let i = 0; i < 10 && !entered; i++) await new Promise((r) => setImmediate(r))
+  assert.equal(entered, true)
+  assert.equal(presence.mode, "writer")
+  await assert.rejects(presence.claim(), (e: unknown) => {
+    assert.ok(e instanceof BoardError)
+    assert.equal(e.code, "board_locked")
+    return true
+  })
+  assert.equal(EventLog.openReadOnly(p.logPath).events.length, before)
+  release()
+  for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r))
+  assert.equal(presence.mode, "reader")
+  assert.equal(EventLog.openReadOnly(p.logPath).events.length, before)
   await presence.close()
 })
 
