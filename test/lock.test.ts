@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { once } from "node:events"
 import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -10,6 +10,7 @@ import { acquireLock, processStart, readLock, LockHeld } from "../src/lock.ts"
 import { EventLog } from "../src/events.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
+import { sandboxUsable, wrapShell } from "../src/sandbox.ts"
 import { tmp, tmpProject } from "./helpers.ts"
 
 const modulePath = (name: string) => JSON.stringify(new URL(`../src/${name}.ts`, import.meta.url).href)
@@ -59,7 +60,7 @@ test("take and release preserve the free file, and a live owner cannot be displa
   next.release()
 })
 
-test("a reused pid with a different process start does not keep the lock", (t) => {
+test("a reused pid with a different process start does not keep the lock", { skip: processStart(process.pid) === "unknown" && "/bin/ps is denied here, so a process start is unknown" }, (t) => {
   const dir = tmp()
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const start = processStart(process.pid)
@@ -69,6 +70,28 @@ test("a reused pid with a different process start does not keep the lock", (t) =
   const held = acquireLock(dir)
   assert.equal(held.owner.start, start)
   held.release()
+})
+
+test("a live holder whose start is unknown keeps the lock", (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: process.pid, start: "unknown", id: "abcdef" }))
+  assert.equal(readLock(dir)?.id, "abcdef")
+  assert.throws(() => acquireLock(dir), LockHeld)
+})
+
+test("the lock works inside the macOS sandbox, where /bin/ps is denied", { skip: (process.platform !== "darwin" || !sandboxUsable()) && "needs macOS Seatbelt" }, (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const script = join(dir, "probe.mjs")
+  writeFileSync(script, `
+    import { acquireLock, readLock, processStart } from ${modulePath("lock")};
+    const lock = acquireLock(process.argv[2]);
+    console.log(JSON.stringify({ start: lock.owner.start, seen: readLock(process.argv[2])?.id === lock.owner.id, other: processStart(1) }));
+  `)
+  const r = spawnSync("/bin/sh", ["-c", wrapShell(`"${process.execPath}" "${script}" "${dir}"`, "/bin/sh", [join(dir, ".board")])], { encoding: "utf8" })
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.stdout), { start: "unknown", seen: true, other: "unknown" })
 })
 
 for (const state of ["stale", "free with an abandoned take", "free", "missing"]) for (const n of [2, 8]) {
