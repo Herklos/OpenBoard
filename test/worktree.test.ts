@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { boardRoot, gitEnv } from "../src/root.ts"
@@ -14,6 +14,7 @@ import { sandboxUsable, worktreeSandboxEnv } from "../src/sandbox.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { branchName, branchView, cardSlug, ensureWorktree, gitWriteRoots, worktreesDir } from "../src/worktree.ts"
+import { viewsFromBoard } from "../src/views.ts"
 import { readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { run } from "../src/cli.ts"
 import { init } from "../src/install.ts"
@@ -252,6 +253,49 @@ test("a relative worktrees_dir inside the checkout is refused", () => {
   assert.equal(worktreesDir(project, "inside"), undefined)
   assert.ok(worktreesDir(project, join(tmpdir(), "ob19-out-wt")))
   rmSync(project, { recursive: true, force: true })
+})
+
+test("record.branch is the git view of the card worktree without a passed project", () => {
+  const project = mkdtempSync(join(tmpdir(), "ob19-branch-"))
+  gitInit(project)
+  const boardDir = join(project, ".board")
+  cpSync(new URL("../templates/board", import.meta.url).pathname, boardDir, { recursive: true })
+  for (const domain of ["code", "growth", "ops"])
+    cpSync(new URL(`../templates/domains/${domain}/workflows`, import.meta.url).pathname, join(boardDir, "workflows"), { recursive: true })
+  const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+  const filed = board.file({ kind: "spec_row", title: "Ship the card" }, "planner")
+  const base = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: project, encoding: "utf8", env: gitEnv() }).stdout.trim()
+  const wt = join(tmpdir(), `ob19-branch-wt-${Date.now()}`)
+  const branch = `board/${filed.id}-ship-the-card`
+  assert.equal(spawnSync("git", ["worktree", "add", "-b", branch, wt, "HEAD"], { cwd: project, env: gitEnv() }).status, 0)
+  writeFileSync(join(wt, "note.txt"), "one\n")
+  assert.equal(spawnSync("git", ["add", "note.txt"], { cwd: wt, env: gitEnv() }).status, 0)
+  assert.equal(spawnSync("git", ["commit", "-qm", "card"], { cwd: wt, env: gitEnv() }).status, 0)
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: wt, encoding: "utf8", env: gitEnv() }).stdout.trim()
+  board.note("worktree_created", { id: filed.id, path: wt, branch, base, head })
+  const open = viewsFromBoard(board, { now: new Date(), view: "record", id: filed.id })
+  assert.deepEqual((open as { record: { branch: unknown } }).record.branch, { name: branch, head, ahead: 1, merged: false })
+  assert.equal(spawnSync("git", ["merge", "--no-ff", branch, "-m", "merge card"], { cwd: project, env: gitEnv() }).status, 0)
+  const merged = viewsFromBoard(board, { now: new Date(), view: "record", id: filed.id })
+  assert.equal((merged as { record: { branch: { merged: boolean } } }).record.branch.merged, true)
+  board.close()
+  spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: project, env: gitEnv() })
+  rmSync(project, { recursive: true, force: true })
+  rmSync(wt, { recursive: true, force: true })
+})
+
+test("a format 4 snapshot keeps worktrees without replaying events", () => {
+  const t = tmpBoard()
+  t.board.note("runner_started", { role: "builder" })
+  const snap = t.board.snapshotState()
+  const state = structuredClone(snap.state)
+  state.runner.worktrees["T-4"] = { path: "/tmp/ob19-f4", branch: "board/T-4-kept", base: "main", head: "abc" }
+  mkdirSync(join(t.dir, "state"), { recursive: true })
+  writeFileSync(join(t.dir, "state/snapshot.json"), canonical({ format: 4, seq: snap.seq, hash: snap.hash, sum: snapshotSum(state), state }) + "\n")
+  t.board.close()
+  const again = t.reopen()
+  assert.equal(again.worktree("T-4")?.branch, "board/T-4-kept")
+  again.close()
 })
 
 test("a format 3 snapshot still applies worktree events from the journal", () => {

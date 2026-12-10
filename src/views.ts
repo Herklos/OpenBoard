@@ -1,7 +1,9 @@
 // Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
+import { basename, dirname } from "node:path"
 import type { BoardEvent } from "./events.ts"
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
+import { boardRoot } from "./root.ts"
 import { statusData, type StatusFacts } from "./status.ts"
 import { BoardError, type Board, type BoardRecord, type HistoryEntry, type RunnerState } from "./store.ts"
 import { branchView } from "./worktree.ts"
@@ -780,6 +782,11 @@ function fitJson(result: Record<string, unknown>): Record<string, unknown> {
   return fitted
 }
 
+function projectOf(board: Board): string {
+  const boardDir = dirname(dirname(board.logPath))
+  return boardRoot(basename(boardDir) === ".board" ? dirname(boardDir) : boardDir)
+}
+
 /** Read-only projection of a board. Does not call list(), sweep() or touch(). */
 export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, unknown> {
   const roleLines = statusData(board, viewsStatusFacts(board, opts)).roles.map((role) => ({ role: role.role, line: role.line }))
@@ -791,7 +798,7 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
     events: board.events,
     runner: board.runner,
     config: board.config,
-  }, { ...opts, roleLines, project: opts.project })
+  }, { ...opts, roleLines, project: opts.project ?? projectOf(board) })
 }
 
 export { renderViews } from "../clients/shared/render.ts"
