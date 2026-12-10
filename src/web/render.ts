@@ -113,7 +113,8 @@ const RENDER: Record<(typeof SCREENS)[number], (view: never) => string> = {
 }
 
 export function renderNav(current: string): string {
-  return SCREENS.map((name) => `<button type="button" data-screen="${name}"${name === current ? ` aria-current="page"` : ""}>${SCREEN_LABELS[name]}</button>`).join("")
+  const buttons = SCREENS.map((name) => `<button type="button" data-screen="${name}"${name === current ? ` aria-current="page"` : ""}>${SCREEN_LABELS[name]}</button>`).join("")
+  return `<nav>${buttons}</nav>`
 }
 
 export function renderApp(model: { views?: Record<string, unknown>; journal?: string }, screen: string): string {

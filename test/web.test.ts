@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { spawn } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
@@ -153,6 +153,7 @@ test("a non-loopback host is refused unless --allow-lan, which warns about clear
   const warnings: string[] = []
   await assert.rejects(() => startWeb({ root: p.dir, host: "192.0.2.1", port: 0, allowLan: true, warn: (line) => warnings.push(line) }), /EADDRNOTAVAIL|EADDRINUSE/)
   assert.match(warnings.join("\n"), /cleartext/)
+  assert.match(warnings.join("\n"), /tunnel/)
   assert.match(warnings.join("\n"), /Tailscale/)
   assert.doesNotMatch(warnings.join("\n"), /#token=/)
 })
@@ -271,6 +272,103 @@ test("snapshot, one view, a record, stopped journal, stream changes, resume and 
       })
       assert.match(ping, /: ping/)
     } finally { await pingWeb.close() }
+  } finally { await web.close() }
+})
+
+function openStream(port: number, token: string, last?: string): Promise<{ res: http.IncomingMessage; req: http.ClientRequest; text: () => string }> {
+  const chunks: Buffer[] = []
+  const headers: Record<string, string> = { ...auth(token), host: `127.0.0.1:${port}` }
+  if (last !== undefined) headers["last-event-id"] = last
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path: "/api/stream", method: "GET", headers }, (res) => {
+      res.on("data", (chunk) => chunks.push(chunk))
+      resolve({ res, req, text: () => Buffer.concat(chunks).toString("utf8") })
+    })
+    req.on("error", reject)
+    req.end()
+  })
+}
+
+test("a new stream does not drop a pending changed for a client already connected", async () => {
+  const web = await project()
+  try {
+    const first = await openStream(web.port, web.token)
+    const started = Date.now()
+    while (!first.text().includes("event: hello") && Date.now() - started < 2000) await new Promise((r) => setTimeout(r, 20))
+    const board = Board.open(join(web.dir, ".board/log/events.ndjson"), loadConfig(join(web.dir, ".board")))
+    board.file({ kind: "task", title: "Race task" }, "owner")
+    const seq = board.events.at(-1)!.seq
+    board.close()
+    const second = await openStream(web.port, web.token)
+    while (!second.text().includes("event: hello") && Date.now() - started < 2000) await new Promise((r) => setTimeout(r, 20))
+    let text = ""
+    while (!text.includes("event: changed") && Date.now() - started < 8000) {
+      await new Promise((r) => setTimeout(r, 50))
+      text = first.text()
+    }
+    assert.match(text, /event: changed/)
+    assert.match(text, new RegExp(`"seq":${seq}[,}]`))
+    assert.match(second.text(), /event: hello/)
+    first.req.destroy()
+    second.req.destroy()
+  } finally { await web.close() }
+})
+
+test("lock acquire and release each emit changed with journal", async () => {
+  const web = await project()
+  try {
+    const stream = await openStream(web.port, web.token)
+    const until = async (needle: string) => {
+      const started = Date.now()
+      while (!stream.text().includes(needle) && Date.now() - started < 8000) await new Promise((r) => setTimeout(r, 50))
+      return stream.text()
+    }
+    await until("event: hello")
+    const opened = Board.open(join(web.dir, ".board/log/events.ndjson"), loadConfig(join(web.dir, ".board")))
+    opened.close()
+    const live = acquireLock(join(web.dir, ".board/log"))
+    const held = await until('"journal":"live"')
+    assert.match(held, /event: changed/)
+    assert.match(held, /"journal":"live"/)
+    live.release()
+    const freed = await until('"journal":"stopped"')
+    assert.match(freed, /"journal":"stopped"/)
+    const changed = freed.split("event: changed").length - 1
+    assert.ok(changed >= 2, freed)
+    stream.req.destroy()
+  } finally { await web.close() }
+})
+
+test("resume at the current seq resets when the chain hash changed", async () => {
+  const web = await project()
+  try {
+    const stream = await openStream(web.port, web.token)
+    const board = Board.open(join(web.dir, ".board/log/events.ndjson"), loadConfig(join(web.dir, ".board")))
+    board.file({ kind: "task", title: "First chain" }, "owner")
+    board.close()
+    const started = Date.now()
+    while (!stream.text().includes("event: changed") && Date.now() - started < 8000) await new Promise((r) => setTimeout(r, 50))
+    stream.req.destroy()
+    const snap = JSON.parse((await call(web.port, "GET", "/api/snapshot", auth(web.token))).body) as { seq: number; hash: string }
+    const other = tmpProject()
+    assert.equal(other.cli(["init"]).code, 0)
+    const alt = Board.open(join(other.dir, ".board/log/events.ndjson"), loadConfig(join(other.dir, ".board")))
+    alt.file({ kind: "task", title: "Other chain" }, "owner")
+    const altSeq = alt.events.at(-1)!.seq
+    const altHash = alt.events.at(-1)!.hash
+    alt.close()
+    assert.equal(altSeq, snap.seq)
+    assert.notEqual(altHash, snap.hash)
+    copyFileSync(join(other.dir, ".board/log/events.ndjson"), join(web.dir, ".board/log/events.ndjson"))
+    const resume = await openStream(web.port, web.token, String(snap.seq))
+    let text = ""
+    const wait = Date.now()
+    while (!text.includes("event:") && Date.now() - wait < 2000) {
+      await new Promise((r) => setTimeout(r, 20))
+      text = resume.text()
+    }
+    assert.match(text, /event: reset/)
+    resume.req.destroy()
   } finally { await web.close() }
 })
 
@@ -416,6 +514,7 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   for (const name of SCREENS) {
     const drawn = renderApp({ views, journal: "stopped" }, name)
     assert.doesNotMatch(drawn, /<img|<script/)
+    assert.match(drawn, /<nav>/)
     assert.match(drawn, new RegExp(name === "needs" ? "Needs me" : name === "board" ? "Board" : name[0]!.toUpperCase() + name.slice(1)))
   }
   assert.match(renderAgents(views.agents as never), /planner|builder|\(none\)/)
@@ -432,7 +531,8 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   assert.match(client, /show\(renderRecord/)
   const server = readFileSync(join(ROOT, "src/web/server.ts"), "utf8")
   assert.doesNotMatch(server, /OPENCODE/)
-  assert.equal(esc("a").includes("a"), true)
+  assert.equal(esc("<img>"), "&lt;img&gt;")
+  assert.equal(esc("<img>").includes("<img"), false)
   assert.match(client, /sessionStorage/)
   assert.match(client, /history\.replaceState/)
   assert.match(client, /#token=/)

@@ -126,6 +126,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let streams = 0
   let previous = ""
   let lastSeq = 0
+  let lastJournal: "live" | "stopped" = "stopped"
+  let announcedHash = ""
+  const knownHash = new Map<number, string>()
   const clients = new Set<ServerResponse>()
 
   const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string }): Snap | { missing: true } | { broken: true } => {
@@ -181,7 +184,20 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     const encoded = JSON.stringify(snap.views)
     const seq = snap.seq
-    if (seq === lastSeq) { previous = encoded; return }
+    const hash = snap.hash
+    if (knownHash.has(seq) && knownHash.get(seq) !== hash) {
+      if (announcedHash !== hash) {
+        announcedHash = hash
+        for (const res of clients) {
+          try { writeEvent(res, "reset", { seq }) } catch { clients.delete(res) }
+        }
+      }
+      previous = encoded
+      lastJournal = snap.journal
+      return
+    }
+    if (seq === lastSeq && snap.journal === lastJournal) { previous = encoded; return }
+    const journalOnly = seq === lastSeq
     const ids: string[] = []
     try {
       const board = Board.openReadOnly(logPath, config)
@@ -199,9 +215,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     previous = encoded
     lastSeq = seq
+    lastJournal = snap.journal
+    if (!knownHash.has(seq)) knownHash.set(seq, hash)
     if (!clients.size) return
+    const payload = journalOnly ? { seq, ids: [] as string[], views: [] as string[], journal: snap.journal } : { seq, ids, views: touched, journal: snap.journal }
     for (const res of clients) {
-      try { writeEvent(res, "changed", { seq, ids, views: touched }, seq) } catch { clients.delete(res) }
+      try { writeEvent(res, "changed", payload, seq) } catch { clients.delete(res) }
     }
   }
 
@@ -283,10 +302,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           return !Number.isInteger(n) || n !== current.seq
         }
         const asked = (typeof last === "string" && last !== "") || (after !== null && after !== "")
-        if (Array.isArray(last) || (asked && (differs(typeof last === "string" ? last : undefined) || differs(after ?? undefined)))) writeEvent(res, "reset", { seq: current.seq })
+        const lastId = typeof last === "string" ? last : undefined
+        const sameSeq = lastId !== undefined && lastId !== "" && Number(lastId) === current.seq && knownHash.has(current.seq) && knownHash.get(current.seq) !== current.hash
+        if (Array.isArray(last) || sameSeq || (asked && (differs(lastId) || differs(after ?? undefined)))) writeEvent(res, "reset", { seq: current.seq })
         else writeEvent(res, "hello", { seq: current.seq })
-        lastSeq = current.seq
-        previous = JSON.stringify(current.views)
         return
       }
       return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
@@ -300,12 +319,25 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     server.once("error", reject)
     server.listen(port, host, () => resolveListen())
   })
+  const boot = snapshot()
+  if (!("broken" in boot) && !("missing" in boot)) {
+    lastSeq = boot.seq
+    lastJournal = boot.journal
+    previous = JSON.stringify(boot.views)
+    knownHash.set(boot.seq, boot.hash)
+  }
   try { watcher = watch(logDir, () => schedule()); watcher.unref() } catch { /* poll covers a missing watch */ }
-  const pollState = { size: existsSync(logPath) ? statSync(logPath).size : -1 }
+  const stamp = (): string => {
+    const size = existsSync(logPath) ? statSync(logPath).size : -1
+    let lock = -1
+    try { lock = statSync(join(logDir, ".lock")).mtimeMs } catch { lock = -1 }
+    return `${size}:${lock}`
+  }
+  const pollState = { key: stamp() }
   poll = setInterval(() => {
     try {
-      const size = existsSync(logPath) ? statSync(logPath).size : -1
-      if (size !== pollState.size) { pollState.size = size; schedule() }
+      const key = stamp()
+      if (key !== pollState.key) { pollState.key = key; schedule() }
     } catch { /* next poll */ }
   }, POLL_MS)
   poll.unref()

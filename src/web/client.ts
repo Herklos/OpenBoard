@@ -1,4 +1,4 @@
-import { renderApp, renderBoard, renderRecord, SCREENS } from "./render.ts"
+import { renderApp, renderRecord, SCREENS } from "./render.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
