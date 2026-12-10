@@ -391,6 +391,12 @@ export class Board {
         entry.event = d.phase === "awaiting_approval" ? "approval_requested" : d.phase === "failed" ? "failed" : "held"
         entry.reason = d.reason
         entry.summary = d.pending?.summary
+        if (!actor) actor = { role: "owner" }
+        break
+      case "requeued":
+        entry.event = "requeued"
+        entry.reason = typeof d.note === "string" ? d.note : undefined
+        actor = { role: "owner" }
         break
       default: return
     }
@@ -452,6 +458,19 @@ export class Board {
         if (r.run.lease) s.sessions.delete(r.run.lease.session)
         r.run.lease = undefined
         r.run.phase = "queued"
+        break
+      }
+      case "requeued": {
+        const r = s.records.get(d.id)!
+        r.run.phase = "queued"
+        r.run.pending = undefined
+        r.run.lease = undefined
+        if (typeof d.loops === "number") r.run.loops = d.loops
+        if (isObject(d.resume) && typeof d.resume.session === "string" && isCount(d.resume.steps)) {
+          const note: RunnerState["resume"][string] = { session: d.resume.session, steps: d.resume.steps }
+          if (typeof d.resume.summary === "string") note.summary = d.resume.summary
+          setRunnerValue(s.runner.resume, d.id, note)
+        }
         break
       }
       case "advanced": // submit, verify and decide all end in a transition
@@ -847,6 +866,25 @@ export class Board {
     const status = g.then?.status ?? t.status
     this.checkPublication(r, status)
     this.commit("advanced", { id, ...t, status })
+    return this.rec(id)
+  }
+
+  /** Owner only. Send a held record, or a mid-step approval, back to the same step. */
+  requeue(id: string, note?: string): BoardRecord {
+    this.sweep()
+    const r = this.rec(id)
+    const gate = r.run.phase === "awaiting_approval" && r.run.pending?.gate === true
+    const ok = r.run.phase === "held" || (r.run.phase === "awaiting_approval" && !gate)
+    if (!ok)
+      throw new BoardError("not_requeueable", `${id} cannot be requeued.`, gate ? "Decide it with /approve." : "Only a held record, or one waiting without a gate, can be sent back.")
+    if (typeof note === "string" && note.length > 500)
+      throw new BoardError("too_large", "A requeue note is at most 500 characters.", "Shorten the note.")
+    const text = typeof note === "string" && note.length > 0 ? note : undefined
+    const resume = text ? { session: "owner", steps: 0, summary: `the owner sent this back: ${text}` } : undefined
+    this.commit("requeued", {
+      id, ...(r.run.reason?.startsWith("loop_exhausted") ? { loops: 0 } : {}),
+      ...(text ? { note: text } : {}), ...(resume ? { resume } : {}),
+    })
     return this.rec(id)
   }
 

@@ -34,11 +34,18 @@ warn  workflow: workflow spec-change older than the template. Run `openboard dom
 
 An approved spec that no task cites is a line under `Needs attention` in `openboard status` and in `BOARD.md` (`S-1 approved, no task cites it`). `openboard list --needs-you` does not list it. There is no decision to take. After the workflow is installed, the planner claims `split_tasks` on a newly approved spec. A spec already approved on the old flow stays finished. File its tasks, or file a new spec.
 
+## A parked record
+
+A record is parked when it is `held`, or `awaiting_approval` without a gate, after `blocked`, `rejected`, `loop_exhausted`, or a builder with no green check.
+`openboard status`, `BOARD.md`, `board_list` with `needs_you`, and `openboard list --needs-you` say since when, the reason, who parked it, and the command (`/requeue T-1 "…"` or `/approve`).
+In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means continue (the worker may claim it again). reject means hold it. `/requeue` sends it back with a note the next claim reads (`the owner sent this back: …`).
+`openboard requeue` without a model is not in this version. It comes with OB18, through the same drop box `.board/inbox/`.
+
 ## Approve
 
 Three ways, all of which end as a `decided` line:
 
-- Owner agent. In the opencode TUI, as the `owner` agent: `/needs-you`, then `/approve <id> approve` or `/approve <id> reject` with a note. The commands are `templates/opencode/commands/needs-you.md` and `templates/opencode/commands/approve.md`. They call `board_decide`. Work agents cannot. `opencode run` does not run slash commands; it sends the text to the `build` agent. There is no `openboard approve`. The ways to decide are this TUI command and the approval form.
+- Owner agent. In the opencode TUI, as the `owner` agent: `/needs-you`, then `/approve <id> approve` or `/approve <id> reject` with a note. The commands are `templates/opencode/commands/needs-you.md` and `templates/opencode/commands/approve.md`. They call `board_decide`. Work agents cannot. approve = continue (the worker may claim it again); reject = hold it; `/requeue` = send it back with a note (`templates/opencode/commands/requeue.md`). `opencode run` does not run slash commands; it sends the text to the `build` agent. There is no `openboard approve`. The ways to decide are this TUI command and the approval form. `openboard requeue` comes with OB18.
 - Native form. Records in `awaiting_approval` get a form in an OpenBoard approvals session. A reply decides. Forms are not durable. The plugin creates them again at startup from the journal (`docs/DESIGN.md`).
 - TUI. `openboard init --clients --client-config <dir>` copies the bundle to `<dir>/openboard/tui.js` and does not edit opencode's files. The client config dir is the folder that contains `cli.json`. The default is `$HOME/.config/opencode`, or `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is absolute (`opencodeDirs` in `src/sandbox.ts`). The command prints that default, the resolved directory, and the line to add: `"plugins": ["<dir>/openboard"]`. It does not write `cli.json`. After you add the line, start opencode; `board_list` answering means the client loaded the plugin (`src/cli.ts`, `test/clients.test.ts`). Approve and Reject are a form reply when the form exists. The dialog does not decide over RPC.
 

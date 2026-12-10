@@ -1,0 +1,125 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { A, B, PASS, ROOT, approvedSpecAndTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { Board } from "../src/store.ts"
+import { BoardError } from "../src/store.ts"
+import { loadConfig } from "../src/config.ts"
+import { TOOLS, runTool } from "../src/tools.ts"
+import { parkLine, projectionFacts, statusData, statusText } from "../src/status.ts"
+import { Projections, projectionFiles } from "../src/projections.ts"
+
+const code = (fn: () => unknown) => {
+  try { fn() } catch (e) { return (e as BoardError).code }
+}
+
+function heldTask() {
+  const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  t.board.requestApproval(A.session, task.id, "the check is not green")
+  t.board.decide(task.id, "reject", "not yet")
+  return { t, task }
+}
+
+test("requeue sends a held record back at the same step, and the next claim reads the owner note", () => {
+  const { t, task } = heldTask()
+  const before = t.board.get(task.id)
+  const links = before.links.map((l) => ({ ...l }))
+  const back = t.board.requeue(task.id, "try the other index")
+  assert.equal(back.run.phase, "queued")
+  assert.equal(back.run.pos, before.run.pos)
+  assert.equal(back.body, before.body)
+  assert.deepEqual(back.links, links)
+  const claim = t.board.claim("builder", { ...A, session: "next" })
+  assert.equal("resumed_from" in claim && claim.resumed_from.summary, "the owner sent this back: try the other index")
+  const shown = t.board.history(task.id).entries.map((e) => `${e.event}${e.by?.role ? ` by ${e.by.role}` : ""}`).join("\n")
+  assert.match(shown, /requeued by owner/)
+  assert.equal(code(() => t.board.requeue(task.id, "x")), "not_requeueable")
+  t.board.release("next", task.id)
+  t.board.claim("builder", { ...A, session: "fin" })
+  t.board.submit("fin", task.id, { evidence: PASS })
+  t.board.claim("reviewer", B)
+  assert.equal(t.board.verify(B.session, task.id, { verdict: "accept" }).run.phase, "done")
+  assert.equal(code(() => t.board.requeue(task.id)), "not_requeueable")
+  t.board.close()
+})
+
+test("a gate and a lease are refused; an exhausted loop returns to zero; a suspension stays", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const gate = t.board.file({ kind: "spec_row", title: "Gate" }, "planner")
+  t.board.claim("planner", { session: "p", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  t.board.submit("p", gate.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "c", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.verify("c", gate.id, { verdict: "accept" })
+  assert.equal(t.board.get(gate.id).run.pending?.gate, true)
+  assert.equal(code(() => t.board.requeue(gate.id, "no")), "not_requeueable")
+  t.board.claim("builder", A)
+  assert.equal(code(() => t.board.requeue(task.id)), "not_requeueable")
+  t.board.release(A.session, task.id)
+  for (let i = 1; i <= 3; i++) {
+    t.board.claim("builder", { ...A, session: `b${i}` })
+    t.board.submit(`b${i}`, task.id, { evidence: PASS })
+    t.board.claim("reviewer", { ...B, session: `r${i}` })
+    t.board.verify(`r${i}`, task.id, { verdict: "reject", reason: "no" })
+  }
+  assert.match(t.board.get(task.id).run.reason!, /loop_exhausted/)
+  assert.equal(code(() => t.board.requeue(task.id, "n".repeat(501))), "too_large")
+  const pos = t.board.get(task.id).run.pos
+  t.board.note("runner_suspended", { role: "builder", failures: 3, until: "2026-01-02T00:00:00.000Z", level: 0 })
+  let triggered = 0
+  t.board.onCommit = (e) => { if (!e.type.startsWith("runner_")) triggered++ }
+  const back = t.board.requeue(task.id, "once more")
+  assert.equal(back.run.loops, 0)
+  assert.equal(back.run.pos, pos)
+  assert.equal(t.board.runner.suspended.builder?.failures, 3)
+  assert.equal(t.board.eligible("reviewer").some((r) => r.id === task.id), true)
+  assert.equal(triggered, 1)
+  t.board.close()
+})
+
+test("parked records name since when, why, who, and the command", () => {
+  const { t, task } = heldTask()
+  const line = parkLine(t.board, t.board.get(task.id))!
+  assert.match(line, /since 2026-01-01 00:00 UTC/)
+  assert.match(line, /rejected/)
+  assert.match(line, /parked by owner/)
+  assert.match(line, new RegExp(`/requeue ${task.id}`))
+  const facts = projectionFacts(t.board)
+  facts.now = new Date("2026-01-01T00:00:00Z")
+  assert.match(statusText(statusData(t.board, facts)), new RegExp(`Parked:\\n- ${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+  new Projections(t.dir, t.board).attach()
+  const md = projectionFiles(t.board)["BOARD.md"]!
+  const needs = md.slice(md.indexOf("## Needs you"), md.indexOf("## Leases"))
+  assert.match(needs, /rejected/)
+  assert.match(needs, /parked by owner/)
+  assert.match(needs, /\/requeue /)
+  const listed = JSON.parse(runTool(TOOLS.find((x) => x.name === "board_list")!, t.board, { session: "o", model: "", agent: "owner" }, { needs_you: true }).text)
+  assert.equal(listed.find((r: { id: string }) => r.id === task.id).parked, line)
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date("2026-01-01T00:00:00Z"))
+  const filed = approvedSpecAndTask({ ...t, board, dir: join(p.dir, ".board"), logPath: p.log, reopen: t.reopen })
+  board.claim("builder", A)
+  board.requestApproval(A.session, filed.task.id, "red")
+  board.decide(filed.task.id, "reject", "no")
+  board.close()
+  const cli = p.cli(["list", "--needs-you"])
+  assert.match(cli.out, /rejected/)
+  assert.match(cli.out, /parked by owner/)
+  assert.match(cli.out, new RegExp(`/requeue ${filed.task.id}`))
+  t.board.requeue(task.id, "again")
+  t.board.claim("builder", A)
+  t.board.requestApproval(A.session, task.id, "still red")
+  const green = parkLine(t.board, t.board.get(task.id))!
+  assert.match(green, /no green check/)
+  assert.match(green, /parked by builder/)
+  assert.match(readFileSync(join(ROOT, "templates/opencode/commands/requeue.md"), "utf8"), /board_requeue/)
+  assert.match(readFileSync(join(ROOT, "templates/opencode/commands/approve.md"), "utf8"), /\/requeue/)
+  assert.match(TOOLS.find((x) => x.name === "board_request_approval")!.description, /\/requeue/)
+  const inst = JSON.parse(readFileSync(join(p.dir, ".board/install.json"), "utf8"))
+  assert.equal(typeof inst.files[".opencode/commands/requeue.md"], "string")
+  t.board.close()
+})
