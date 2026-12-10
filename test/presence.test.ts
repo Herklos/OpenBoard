@@ -3,10 +3,10 @@ import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { EventLog } from "../src/events.ts"
+import { EventLog, canonical } from "../src/events.ts"
 import { reconcileForms } from "../src/forms.ts"
 import { processStart } from "../src/lock.ts"
-import { writeProjections } from "../src/projections.ts"
+import { snapshotOf, writeProjections } from "../src/projections.ts"
 import { Presence, type Timer, type Timers } from "../src/presence.ts"
 import { loadConfig } from "../src/config.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
@@ -407,6 +407,182 @@ test("the second process takes the journal after SIGKILL and verify accepts it",
     const text = statusText(statusData(board, projectionFacts(board)))
     assert.match(text, /Server: writer since \d{2}:\d{2}:\d{2} UTC \(took over from pid \d+\)\./)
   } finally { board.close() }
+})
+
+const planner = { session: "ses-old", model: "anthropic/claude", agent: "planner" }
+
+test("a second writer releases a lease claimed under the previous server", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const config = loadConfig(join(p.dir, ".board"))
+  const first = Board.open(p.log, config)
+  first.note("server_started", { pid: 111, lock_start: "100" })
+  const filed = first.file({ kind: "spec_row", title: "held" })
+  first.claim("planner", planner)
+  first.close()
+  const presence = await Presence.open({
+    logPath: p.log, config, eager: true,
+    onWriter: (board) => {
+      board.note("server_started", { pid: process.pid, lock_start: "200" })
+      board.releaseOrphanLeases()
+    },
+    onDemote: () => {},
+  })
+  try {
+    const rec = presence.board.get(filed.id)
+    assert.equal(rec.run.phase, "queued")
+    assert.equal(rec.run.lease, undefined)
+    const released = presence.board.events.filter((e) => e.type === "lease_released")
+    assert.equal(released.length, 1)
+    assert.equal(released[0]!.data.reason, "server_restart")
+    assert.equal(released[0]!.data.session, "ses-old")
+    assert.equal(released[0]!.data.id, filed.id)
+    assert.deepEqual(released[0]!.data.previous, { pid: 111, start: "100" })
+    const again = presence.board.claim("planner", { ...planner, session: "ses-new" })
+    assert.equal("resumed_from" in again && again.resumed_from?.summary, "the previous server stopped")
+    writeProjections(join(p.dir, ".board"), presence.board)
+  } finally {
+    await presence.close()
+  }
+  const verify = p.cli(["verify"])
+  assert.equal(verify.code, 0, verify.out)
+})
+
+test("a lease claimed after this process server_started is kept", (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  try {
+    board.note("server_started", { pid: process.pid, lock_start: "now" })
+    const filed = board.file({ kind: "spec_row", title: "ours" })
+    board.claim("planner", planner)
+    board.releaseOrphanLeases()
+    assert.equal(board.get(filed.id).run.phase, "leased")
+    assert.equal(board.events.some((e) => e.type === "lease_released"), false)
+  } finally { board.close() }
+})
+
+test("an ambiguous claim is not released and is noted once", (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  try {
+    const filed = board.file({ kind: "spec_row", title: "old journal" })
+    board.claim("planner", planner)
+    board.note("server_started", { pid: process.pid, lock_start: "now" })
+    board.releaseOrphanLeases()
+    board.releaseOrphanLeases()
+    assert.equal(board.get(filed.id).run.phase, "leased")
+    const notes = board.events.filter((e) => e.type === "lease_release_skipped")
+    assert.equal(notes.length, 1)
+    assert.equal(notes[0]!.data.reason, "ambiguous")
+    assert.equal(notes[0]!.data.id, filed.id)
+  } finally { board.close() }
+})
+
+test("replaying a released orphan matches the snapshot", (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const config = loadConfig(join(p.dir, ".board"))
+  const board = Board.open(p.log, config)
+  board.note("server_started", { pid: 111, lock_start: "100" })
+  const filed = board.file({ kind: "spec_row", title: "held" })
+  board.claim("planner", planner)
+  board.close()
+  const next = Board.open(p.log, config)
+  next.note("server_started", { pid: 222, lock_start: "200" })
+  next.releaseOrphanLeases()
+  writeProjections(join(p.dir, ".board"), next)
+  const snap = JSON.parse(readFileSync(join(p.dir, ".board/state/snapshot.json"), "utf8"))
+  assert.equal(snap.format, 3)
+  next.close()
+  const fromSnap = Board.openReadOnly(p.log, config)
+  const replay = Board.openReadOnly(p.log, config, () => new Date(), false)
+  try {
+    assert.equal(canonical(fromSnap.snapshotState().state), canonical(replay.snapshotState().state))
+    assert.equal(fromSnap.matchesSnapshot(join(p.dir, ".board/state/snapshot.json")), true)
+    assert.equal(replay.get(filed.id).run.phase, "queued")
+    assert.equal(snapshotOf(replay).includes('"format":3'), true)
+  } finally {
+    fromSnap.close()
+    replay.close()
+  }
+})
+
+test("SIGKILL of the writer queues its lease before the next process continues", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  writeFileSync(join(p.dir, ".board", "config.yaml"), readFileSync(join(p.dir, ".board", "config.yaml"), "utf8") + "server:\n  lock_retry_seconds: 1\n")
+  const worker = `
+    import { Presence } from ${JSON.stringify(new URL("../src/presence.ts", import.meta.url).href)};
+    import { loadConfig } from ${JSON.stringify(new URL("../src/config.ts", import.meta.url).href)};
+    const root = process.argv[1];
+    const logPath = root + "/.board/log/events.ndjson";
+    const config = loadConfig(root + "/.board");
+    const presence = await Presence.open({
+      logPath, config, eager: true,
+      onWriter: (board, info) => {
+        board.note("server_started", { takeover: info.takeover === true, previous: info.previous, pid: process.pid, lock_start: "proc" });
+        board.releaseOrphanLeases();
+        if (process.env.CLAIM === "1") {
+          board.file({ kind: "spec_row", title: "held" });
+          board.claim("planner", { session: "ses-dead", model: "anthropic/claude", agent: "planner" });
+        }
+        console.log("writer");
+      },
+      onDemote: () => {},
+    });
+    console.log(presence.mode);
+    setInterval(() => {}, 1000);
+  `
+  const spawnWorker = (claim: boolean) => spawn(process.execPath, ["--input-type=module", "-e", worker, p.dir], {
+    stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, ...(claim ? { CLAIM: "1" } : {}) },
+  })
+  const first = spawnWorker(true)
+  t.after(() => first.kill())
+  const lines = readLines(first)
+  assert.equal(await lines.next(), "writer")
+  const second = spawnWorker(false)
+  t.after(() => second.kill())
+  const secondLines = readLines(second)
+  assert.equal(await secondLines.next(), "reader")
+  first.kill("SIGKILL")
+  await new Promise((resolve) => first.once("exit", resolve))
+  const intervalMs = 1000
+  const budgetMs = 2 * (intervalMs + 1000) + 1500
+  const deadline = Date.now() + budgetMs
+  let took = false
+  while (Date.now() < deadline && !took) {
+    const line = await secondLines.next(deadline - Date.now())
+    if (line === "writer") took = true
+  }
+  assert.equal(took, true)
+  second.kill("SIGTERM")
+  await new Promise((r) => second.once("exit", r))
+  const events = EventLog.openReadOnly(p.log).events
+  const seqs = events.map((e) => e.seq)
+  assert.deepEqual(seqs, seqs.map((_, i) => i + 1))
+  assert.equal(new Set(seqs).size, seqs.length)
+  const released = events.filter((e) => e.type === "lease_released")
+  assert.equal(released.length, 1)
+  assert.equal(released[0]!.data.reason, "server_restart")
+  assert.equal(released[0]!.data.session, "ses-dead")
+  const after = events.filter((e) => e.seq > released[0]!.seq && JSON.stringify(e.data).includes("ses-dead"))
+  assert.deepEqual(after, [])
+  const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+  try {
+    const held = board.list().find((r) => r.title === "held")
+    assert.equal(held?.run.phase, "queued")
+    writeProjections(join(p.dir, ".board"), board)
+  } finally { board.close() }
+  const verify = p.cli(["verify"])
+  assert.equal(verify.code, 0, verify.out)
 })
 
 function exists(dir: string): boolean {

@@ -248,6 +248,7 @@ export default {
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())
       } catch { runner = undefined }
+      board.releaseOrphanLeases()
       push.seed(board.list({ needsYou: true }))
       writerStop = new AbortController()
       const live = runner
