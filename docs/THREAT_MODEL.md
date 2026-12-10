@@ -54,6 +54,14 @@ Scope: one owner, one opencode server, agent sessions on that machine. The board
 | 22 | A refused runner session ends as `unknown`, and Needs you does not say why | `permission_denied` carries a bounded action and resource. Three identical refusals stop the session. A stop that follows a refusal and made no progress is never `unknown` or `no_progress`. Needs you, status, `board_status` and tail use `suspensionLine` and `causeHint`. | `test/runner.test.ts`, `test/owner-plugin.test.ts` | The refusal count is per session, not stored. Suspension steps are unchanged. |
 | 23 | An agent shell reads the server environment with `ps -E`, or a pid reuse bypasses the lock | `/bin/ps` stays denied. It is setuid, so `(allow default)` does not run it, and the profile does not add `process-exec (with no-sandbox)`. That exception would run `ps` outside the sandbox: `ps -E` prints other processes' environments for the same user (including the server password), and a symlink to `/bin/ps` still executes `ps`. `processStart` returns `"unknown"` on `EPERM`. The lock stores `start: "unknown"` and compares the pid only. `doctor` warns. `server_started` records `lock_start`. The Seatbelt profile and the bwrap arguments are not files the shell can write. `create.before` puts them in `OB_SB_PROFILE` or `OB_SB_ARGS`, and the wrapper only names that variable (`sandbox-exec -p`, or a newline split into `bwrap` argv). | `test/lock.test.ts` (`Board.open` inside `wrapShell`; the reused-pid test skips when a probe shows `ps` is denied). `test/sandbox.test.ts` (a sandboxed rewrite of `ob-sb-*/args` does not let the next command read `~/.ssh/secret.txt`). Linux ticks are displayed as UTC (`formatProcessStart`) and the compared field stays raw. | Pid-only identity is weaker if a pid is reused. `sysctl kern.proc.pid.<pid>` is not a valid OID on Darwin 27.2. Linux still reads `/proc`. |
 
+## Inbox
+
+Someone who can write `.board/` can drop a file in `.board/inbox/`. The writing server applies it as the owner (`via: "cli"`). Agents cannot: `.board/` is a sandbox write-protected path, so a sandboxed shell that writes `.board/inbox/` fails (`test/sandbox.test.ts`). That is the same trust as `openboard rebuild` and the `serve` password: the person who owns the machine.
+
+The inbox adds no port, no token and no remote API. It does add this: any person or process outside the sandbox that can write `.board/inbox/` can decide. A shell with no sandbox, including `OPENBOARD_UNSAFE_NO_SANDBOX=1`, has the same rights as the owner. The journal stays the truth. `done/` and `rejected/` are convenience copies.
+
+Web, mobile and the TUI stay read-only. `/approve` on the owner agent and the approval form stay.
+
 ## Known limits
 
 - The sandbox covers the shell tool only. Plugins and MCP are outside it (`docs/DESIGN.md`).

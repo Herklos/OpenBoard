@@ -288,10 +288,10 @@ export class Board {
 
   heldBy(session: string): string | undefined { return this.state.sessions.get(session) }
 
-  runnerResume(role: string): void {
+  runnerResume(role: string, via = "owner"): void {
     if (!Object.hasOwn(this.runner.suspended, role))
       throw new BoardError("not_suspended", `Runner role ${role} is not suspended.`, "Use board_list with needs_you to see suspended roles.")
-    this.commit("runner_resumed", { role, via: "owner" })
+    this.commit("runner_resumed", { role, via })
   }
 
   suspendedRoles() {
@@ -502,7 +502,9 @@ export class Board {
 
   private commit(type: string, data: Record<string, unknown>): BoardEvent {
     if (!this.log.writable) throw new BoardError("read_only", "This board was opened read-only.", "Run the command from the server, or use openboard list/show/verify/doctor.")
-    const e = this.log.append(type, data, this.now().toISOString())
+    const merged: Record<string, unknown> = { ...this.stamp, ...data }
+    for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key]
+    const e = this.log.append(type, merged, this.now().toISOString())
     this.apply(e)
     try { this.onCommit?.(e) } catch {}
     return e
@@ -605,6 +607,26 @@ export class Board {
   note(type: string, data: Record<string, unknown>) {
     this.commit(type, data)
   }
+
+  /** Extra fields merged into each commit while `fn` runs. Data keys win. */
+  runStamped<T>(stamp: Record<string, unknown>, fn: () => T): T {
+    const prev = this.stamp
+    this.stamp = { ...prev, ...stamp }
+    let sync = true
+    try {
+      const value = fn()
+      const promise = value as Promise<unknown> | undefined
+      if (promise && typeof promise.then === "function") {
+        sync = false
+        return promise.finally(() => { this.stamp = prev }) as T
+      }
+      return value
+    } finally {
+      if (sync) this.stamp = prev
+    }
+  }
+
+  private stamp?: Record<string, unknown>
   /** Any board call by the lease holder renews its lease (HBoard: "touch the board"). */
   private touch(session: string) {
     const id = this.state.sessions.get(session)
@@ -690,7 +712,7 @@ export class Board {
     }
     const links = preparedLinks.map(({ link }) => link)
     this.sweep()
-    const by = actorRole ? { role: actorRole } : undefined
+    const by: { role: string } | undefined = actorRole ? { role: actorRole } : undefined
     for (const child of children) this.commit("filed", { ...child, ...(by ? { by } : {}) })
     this.commit("filed", { ...parent, id, links, ...(by ? { by } : {}) })
     return this.rec(id)

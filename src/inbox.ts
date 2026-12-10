@@ -1,0 +1,434 @@
+// Durable requests from the CLI. The writing server applies them. The journal is the truth.
+import { createHash, randomBytes } from "node:crypto"
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
+import { userInfo } from "node:os"
+import { join } from "node:path"
+import { canonical } from "./events.ts"
+import { readLock } from "./lock.ts"
+import type { Runner } from "./runner.ts"
+import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
+
+export const MAX_ITEM_BYTES = 64 * 1024
+const KEEP = 200
+const ACTIONS = new Set(["file", "approve", "reject", "requeue", "start", "runner_stop", "runner_resume"])
+const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen"])
+const HEX = /^[0-9a-f]{16}$/
+const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
+
+export type InboxError = { code: string; message: string; next?: string }
+export type InboxItem = {
+  version: 1
+  id: string
+  created_at: string
+  by: { user: string }
+  action: string
+  args: Record<string, unknown>
+  seen?: { phase: string; step: string; pendingHash: string }
+  result?: unknown
+  error?: InboxError
+}
+
+export type InboxSummary = { waiting: number; lastApplied?: string; rejected: { name: string; message: string }[] }
+
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
+
+export function pendingHash(record: BoardRecord): string {
+  const step = stepLabel(record.flow[record.run.pos]) ?? ""
+  return createHash("sha256").update(canonical({
+    phase: record.run.phase,
+    step,
+    summary: record.run.pending?.summary ?? "",
+  })).digest("hex")
+}
+
+export function inboxDir(boardDir: string): string {
+  return join(boardDir, "inbox")
+}
+
+export function serverLikely(boardDir: string): boolean {
+  if (readLock(join(boardDir, "log"))) return true
+  try { lstatSync(join(boardDir, "state", "reader.json")); return true } catch { return false }
+}
+
+export function appliedItemIds(board: Board): Set<string> {
+  const ids = new Set<string>()
+  for (const event of board.events) {
+    const item = event.data.item
+    if (typeof item === "string" && HEX.test(item)) ids.add(item)
+  }
+  return ids
+}
+
+export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date()): { name: string; item: InboxItem } {
+  const dir = inboxDir(boardDir)
+  mkdirSync(dir, { recursive: true })
+  const id = randomBytes(8).toString("hex")
+  const created_at = now.toISOString()
+  const stamp = created_at.replace(/[-:]/g, "").replace(".", "").replace("Z", "Z")
+  const compact = `${stamp.slice(0, 15)}${stamp.slice(15)}`
+  const name = `${compact}-${id}.json`
+  const item: InboxItem = {
+    version: 1, id, created_at, by: { user: userInfo().username }, action, args, ...(seen ? { seen } : {}),
+  }
+  const file = join(dir, name)
+  const tmp = join(dir, `.${name}.${process.pid}.tmp`)
+  writeFileSync(tmp, JSON.stringify(item) + "\n")
+  renameSync(tmp, file)
+  return { name, item }
+}
+
+export function summaryOf(boardDir: string, board?: Board): InboxSummary {
+  const dir = inboxDir(boardDir)
+  let waiting = 0
+  const rejected: InboxSummary["rejected"] = []
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".json") || name.includes(".tmp")) continue
+      const path = join(dir, name)
+      let st
+      try { st = lstatSync(path) } catch { continue }
+      if (!st.isFile() || st.isSymbolicLink()) continue
+      waiting++
+    }
+  } catch { /* no inbox yet */ }
+  try {
+    for (const name of readdirSync(join(dir, "rejected"))) {
+      if (!name.endsWith(".json")) continue
+      let message = name
+      try {
+        const parsed = JSON.parse(readFileSync(join(dir, "rejected", name), "utf8"))
+        if (isObject(parsed.error) && typeof parsed.error.message === "string") message = parsed.error.message
+      } catch { /* keep the name */ }
+      rejected.push({ name, message })
+    }
+  } catch { /* none */ }
+  let lastApplied: string | undefined
+  if (board) {
+    for (let i = board.events.length - 1; i >= 0; i--) {
+      const event = board.events[i]!
+      if (event.type === "inbox_applied") { lastApplied = event.ts; break }
+    }
+  }
+  return { waiting, ...(lastApplied ? { lastApplied } : {}), rejected }
+}
+
+function refusal(error: unknown): InboxError {
+  if (error instanceof BoardError) return { code: error.code, message: error.message, ...(error.next ? { next: error.next } : {}) }
+  const message = error instanceof Error ? error.message : "rejected"
+  return { code: "rejected", message }
+}
+
+function invalid(code: string, message: string, next: string): never {
+  throw new BoardError(code, message, next)
+}
+
+function checkText(value: unknown, label: string, max: number): string | undefined {
+  if (value === undefined) return
+  if (typeof value !== "string") throw invalid("schema_invalid", `${label} must be a string.`, "Pass text.")
+  if (value.length > max) throw invalid("too_large", `${label} is at most ${max} characters.`, "Shorten it.")
+  return value
+}
+
+export function parseItem(raw: string, size: number): InboxItem {
+  if (size > MAX_ITEM_BYTES) invalid("too_large", "An inbox item is at most 64 KiB.", "Split the request.")
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { invalid("invalid_json", "The inbox item is not JSON.", "Write a version 1 object.") }
+  if (!isObject(parsed)) invalid("schema_invalid", "The inbox item must be an object.", "Write a version 1 object.")
+  for (const key of Object.keys(parsed)) {
+    if (!KEYS.has(key)) invalid("schema_invalid", `Unexpected field ${key}.`, "Use version, id, created_at, by, action, args and seen.")
+  }
+  if (parsed.version !== 1) invalid("unknown_version", `Unknown inbox version ${String(parsed.version)}.`, "Use version 1.")
+  if (typeof parsed.id !== "string" || !HEX.test(parsed.id)) invalid("invalid_id", "The item id must be 16 hex characters.", "Let the CLI choose the id.")
+  if (typeof parsed.created_at !== "string" || Number.isNaN(Date.parse(parsed.created_at)))
+    invalid("schema_invalid", "created_at must be a time.", "Use an ISO time.")
+  if (!isObject(parsed.by) || typeof parsed.by.user !== "string" || Object.keys(parsed.by).some((key) => key !== "user"))
+    invalid("schema_invalid", "by must be { user }.", "Use the OS user name.")
+  if (typeof parsed.action !== "string" || !ACTIONS.has(parsed.action))
+    invalid("unknown_action", `Unknown action ${String(parsed.action)}.`, "Use file, approve, reject, requeue, start, runner_stop or runner_resume.")
+  if (!isObject(parsed.args)) invalid("schema_invalid", "args must be an object.", "Pass an args object.")
+  let seen: InboxItem["seen"]
+  if (parsed.seen !== undefined) {
+    if (!isObject(parsed.seen) || typeof parsed.seen.phase !== "string" || typeof parsed.seen.step !== "string" || typeof parsed.seen.pendingHash !== "string")
+      invalid("schema_invalid", "seen must be { phase, step, pendingHash }.", "Approve from the CLI so it records what you saw.")
+    seen = { phase: parsed.seen.phase, step: parsed.seen.step, pendingHash: parsed.seen.pendingHash }
+  }
+  return {
+    version: 1, id: parsed.id, created_at: parsed.created_at, by: { user: parsed.by.user },
+    action: parsed.action, args: parsed.args, ...(seen ? { seen } : {}),
+  }
+}
+
+const OWNER: { role: "owner" } = { role: "owner" }
+
+function applyFile(board: Board, args: Record<string, unknown>): { id: string } {
+  const title = checkText(args.title, "title", 200)
+  const body = checkText(args.body, "body", 8000)
+  if (!title || !title.trim()) invalid("schema_invalid", "A title is required.", "Pass --title.")
+  if (typeof args.kind !== "string") invalid("schema_invalid", "kind is required.", "Pass --kind.")
+  const record = board.file({
+    kind: args.kind,
+    title,
+    body,
+    cites: Array.isArray(args.cites) ? args.cites.filter((id): id is string => typeof id === "string") : undefined,
+    links: Array.isArray(args.links) ? args.links as { type: string; target: string }[] : undefined,
+    workflow: typeof args.workflow === "string" ? args.workflow : undefined,
+    domain: typeof args.domain === "string" ? args.domain : undefined,
+  }, "owner")
+  const tags = Array.isArray(args.tags) ? args.tags.filter((tag): tag is string => typeof tag === "string") : []
+  if (tags.length) board.tag(record.id, { add: tags }, "owner")
+  return { id: record.id }
+}
+
+function applyDecision(board: Board, item: InboxItem, decision: "approve" | "reject"): { id: string } {
+  const id = item.args.id
+  if (typeof id !== "string" || !id) invalid("schema_invalid", "An id is required.", "Pass the record id.")
+  const note = checkText(item.args.note, "note", 500)
+  if (decision === "reject" && (!note || !note.trim()))
+    throw new BoardError("reason_required", "A reject needs a note.", "Pass --note.")
+  const record = board.get(id)
+  if (record.run.phase !== "awaiting_approval" || !record.run.pending)
+    throw new BoardError("not_awaiting_approval", `${id} is not waiting for a decision.`, "Use openboard list --needs-you.")
+  const seen = item.seen
+  if (!seen) invalid("schema_invalid", "approve and reject must record what was seen.", "Use openboard approve or openboard reject.")
+  const step = stepLabel(record.flow[record.run.pos]) ?? ""
+  if (seen.phase !== record.run.phase || seen.step !== step || seen.pendingHash !== pendingHash(record))
+    throw new BoardError("stale_approval", `${id} changed after it was shown.`, "Run the command again and read the new summary.")
+  board.decide(id, decision, note)
+  return { id }
+}
+
+export type DrainHooks = {
+  runner?: Runner
+  stopFile?: (boardDir: string) => void
+  afterEffect?: () => void
+}
+
+export function applyItem(board: Board, item: InboxItem, hooks: DrainHooks = {}): unknown {
+  const stamp = { via: "cli", item: item.id, by: OWNER }
+  return board.runStamped(stamp, () => {
+    let result: unknown
+    switch (item.action) {
+      case "file":
+        result = applyFile(board, item.args)
+        break
+      case "approve":
+        result = applyDecision(board, item, "approve")
+        break
+      case "reject":
+        result = applyDecision(board, item, "reject")
+        break
+      case "requeue": {
+        const id = item.args.id
+        if (typeof id !== "string") throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
+        const note = checkText(item.args.note, "note", 500)
+        board.requeue(id, note)
+        result = { id }
+        break
+      }
+      case "start": {
+        const role = item.args.role
+        if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
+        const id = typeof item.args.id === "string" ? item.args.id : undefined
+        if (!hooks.runner) throw invalid("runner_unavailable", "This server has no runner yet.", "Retry when the runner is attached.")
+        const started = hooks.runner.forceStart(role, id)
+        if (started instanceof Promise) throw invalid("runner_unavailable", "start is asynchronous.", "The server applies start.")
+        result = started
+        break
+      }
+      case "runner_stop":
+        hooks.stopFile?.(boardDirOf(board))
+        result = { stopped: true }
+        break
+      case "runner_resume": {
+        const role = item.args.role
+        if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
+        board.runnerResume(role, "cli")
+        result = { resumed: role }
+        break
+      }
+      default:
+        throw invalid("unknown_action", `Unknown action ${item.action}.`, "Use a known gesture.")
+    }
+    board.note("inbox_applied", { item: item.id, action: item.action, result })
+    return result
+  })
+}
+
+function boardDirOf(board: Board): string {
+  const sample = board.events[0]
+  void sample
+  return ""
+}
+
+export async function applyItemAsync(board: Board, item: InboxItem, hooks: DrainHooks & { boardDir: string }): Promise<unknown> {
+  const stamp = { via: "cli", item: item.id, by: OWNER }
+  const run = async () => {
+    if (item.action === "start") {
+      const role = item.args.role
+      if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
+      const id = typeof item.args.id === "string" ? item.args.id : undefined
+      if (!hooks.runner) throw invalid("runner_unavailable", "This server has no runner yet.", "Retry when the runner is attached.")
+      const started = await hooks.runner.forceStart(role, id)
+      if (!started.ok) throw new BoardError(started.code, started.message, started.next)
+      const result = { session: started.session, role }
+      board.note("inbox_applied", { item: item.id, action: item.action, result })
+      return result
+    }
+    if (item.action === "runner_stop") {
+      mkdirSync(hooks.boardDir, { recursive: true })
+      writeFileSync(join(hooks.boardDir, "runner.stop"), "")
+      const result = { stopped: true }
+      board.note("inbox_applied", { item: item.id, action: item.action, result })
+      return result
+    }
+    return applyItem(board, item, hooks)
+  }
+  if (item.action === "start" || item.action === "runner_stop") return board.runStamped(stamp, run)
+  return run()
+}
+
+function place(dir: string, name: string, body: unknown, bucket: "done" | "rejected") {
+  const destDir = join(dir, bucket)
+  mkdirSync(destDir, { recursive: true })
+  const from = join(dir, name)
+  const dest = join(destDir, name)
+  const tmp = join(destDir, `.${name}.${process.pid}.tmp`)
+  writeFileSync(tmp, JSON.stringify(body) + "\n")
+  renameSync(tmp, dest)
+  try { rmSync(from) } catch { /* already gone */ }
+  const names = readdirSync(destDir).filter((entry) => entry.endsWith(".json")).sort()
+  for (const old of names.slice(0, Math.max(0, names.length - KEEP))) {
+    try { rmSync(join(destDir, old)) } catch { /* gone */ }
+  }
+}
+
+export async function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<void> {
+  const dir = inboxDir(boardDir)
+  let names: string[]
+  try { names = readdirSync(dir) } catch { return }
+  const applied = appliedItemIds(board)
+  for (const name of names.filter((entry) => NAME.test(entry)).sort()) {
+    const path = join(dir, name)
+    let st
+    try { st = lstatSync(path) } catch { continue }
+    if (st.isSymbolicLink()) {
+      place(dir, name, { error: { code: "symlink", message: "An inbox item must be a regular file.", next: "Do not use a symlink." } }, "rejected")
+      continue
+    }
+    if (!st.isFile()) continue
+    let item: InboxItem | undefined
+    try {
+      if (st.size > MAX_ITEM_BYTES) throw invalid("too_large", "An inbox item is at most 64 KiB.", "Split the request.")
+      item = parseItem(readFileSync(path, "utf8"), st.size)
+      if (applied.has(item.id)) {
+        place(dir, name, { ...item, result: { already: true } }, "done")
+        continue
+      }
+      const result = await applyItemAsync(board, item, { ...hooks, boardDir })
+      hooks.afterEffect?.()
+      place(dir, name, { ...item, result }, "done")
+      applied.add(item.id)
+    } catch (error) {
+      if (item && appliedItemIds(board).has(item.id)) continue
+      const body = item ? { ...item, error: refusal(error) } : { name, error: refusal(error) }
+      try { place(dir, name, body, "rejected") } catch { /* leave it; the next pass tries again */ }
+    }
+  }
+}
+
+export function watchInbox(opts: {
+  boardDir: string
+  intervalMs?: number
+  holding: () => boolean
+  claim: () => Promise<void>
+  board: () => Board
+  runner: () => Runner | undefined
+}): { close(): void } {
+  const dir = inboxDir(opts.boardDir)
+  mkdirSync(dir, { recursive: true })
+  let watcher: FSWatcher | undefined
+  let timer: NodeJS.Timeout | undefined
+  let running = false
+  let closed = false
+  const tick = () => {
+    if (closed || running) return
+    running = true
+    void (async () => {
+      try {
+        const names = readdirSync(dir).filter((name) => NAME.test(name))
+        if (!names.length) return
+        if (!opts.holding()) {
+          try { await opts.claim() } catch { return }
+          if (!opts.holding()) return
+        }
+        await drainInbox(opts.board(), opts.boardDir, { runner: opts.runner() })
+      } catch { /* a bad item is rejected inside drain; nothing here stops the loop */ }
+      finally { running = false }
+    })()
+  }
+  try { watcher = watch(dir, () => tick()) } catch { /* the platform has no watch; the timer still runs */ }
+  timer = setInterval(tick, opts.intervalMs ?? 2000)
+  timer.unref?.()
+  tick()
+  return {
+    close() {
+      closed = true
+      watcher?.close()
+      if (timer) clearInterval(timer)
+    },
+  }
+}
+
+export const NO_SERVER = "no server holds the board: the request is queued in .board/inbox and will be applied when opencode starts here"
+
+export async function waitForItem(boardDir: string, name: string, seconds: number): Promise<{ code: number; text: string }> {
+  // --wait 0 does not block: a visible server (lock or reader.json) has the item queued; otherwise nobody will apply it.
+  if (seconds <= 0) return serverLikely(boardDir) ? { code: 0, text: `queued ${name}` } : { code: 2, text: NO_SERVER }
+  const dir = inboxDir(boardDir)
+  const deadline = Date.now() + seconds * 1000
+  let sawServer = serverLikely(boardDir)
+  while (Date.now() <= deadline) {
+    for (const bucket of ["done", "rejected"] as const) {
+      const path = join(dir, bucket, name)
+      try {
+        const body = JSON.parse(readFileSync(path, "utf8"))
+        if (bucket === "done") return { code: 0, text: JSON.stringify(body.result ?? body) }
+        const error = isObject(body.error) ? body.error : { code: "rejected", message: "rejected" }
+        return { code: 1, text: `${error.code}: ${error.message}${error.next ? ` ${error.next}` : ""}` }
+      } catch { /* not yet */ }
+    }
+    // A lazy reader publishes reader.json only once it tries the lock. Keep polling until it does, or the wait ends.
+    if (serverLikely(boardDir)) sawServer = true
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  if (!sawServer) return { code: 2, text: NO_SERVER }
+  return { code: 1, text: `timed out waiting for ${name}` }
+}
+
+export function listInbox(boardDir: string): { waiting: string[]; done: string[]; rejected: string[] } {
+  const dir = inboxDir(boardDir)
+  const read = (sub?: string) => {
+    try { return readdirSync(sub ? join(dir, sub) : dir).filter((name) => name.endsWith(".json") && !name.startsWith(".")).sort() }
+    catch { return [] }
+  }
+  return { waiting: read(), done: read("done"), rejected: read("rejected") }
+}
+
+export function clearRejected(boardDir: string): number {
+  const dir = join(inboxDir(boardDir), "rejected")
+  let n = 0
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".json")) continue
+      rmSync(join(dir, name))
+      n++
+    }
+  } catch { /* none */ }
+  return n
+}
+
+export function cleanText(value: unknown, max = 400): string {
+  const text = typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value)
+  const flat = text.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim()
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+}

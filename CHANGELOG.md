@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `openboard file`, `approve`, `reject`, `requeue`, `start`, `runner stop` and `runner resume` write `.board/inbox/` and do not call a model. The writing server applies each item once (`via: "cli"`). With no server the CLI exits 2 and leaves the item queued. A reader takes the lock to apply it. `done/` and `rejected/` keep the last 200. `.board/inbox/` is gitignored.
+- A reader shows `lease expired (not yet recorded)` when a lease has expired in memory and is not in the journal yet. It does not write that event. `status` names tasks waiting behind a parked record.
 - A writer that takes over, or starts, releases `leased` records whose claim belongs to an earlier server. The event is `lease_released` (`reason: "server_restart"`). The record is queued immediately and the next claim gets `resumed_from` (`the previous server stopped`). A claim after this process's `server_started` is kept. A claim with no preceding `server_started` is left until the lease expires, with one `lease_release_skipped` (`reason: "ambiguous"`). Snapshot format stays 3.
 - A server without `runner.enabled` does not take the journal lock until the first write. A reader retries every `server.lock_retry_seconds` (default 5) and becomes the writer after the holder exits, including after `SIGKILL`. `board_locked`, `openboard status`, `board_status` and the BOARD.md runner section name the holder and the retry. Approval forms are reconciled so a waiting record has one form.
 - A Needs you line in `BOARD.md` is one line of at most 240 characters, ending in `…` when cut; a long submitted summary never lands there. `openboard show` and the record file keep the full text.

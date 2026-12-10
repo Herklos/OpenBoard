@@ -184,6 +184,14 @@ The TUI and the desktop were not opened. Check both by hand:
 
 The `/board` dialog in the TUI client plugin (OB15) is separate from the `/board` command in `templates/opencode/commands/`, which runs as the owner agent and calls a model. `/runner` is the same kind of owner command. `openboard status` does not call a model. The client plugin and `init --clients` are unchanged (OB15). Whether the title is actually drawn in the TUI session list and in the desktop session list is not verified.
 
+## Inbox (OB18)
+
+The CLI does not append to the journal. It renames a complete JSON file into `.board/inbox/`. The writing server applies it with the same `Board` methods as the owner agent and stamps `via: "cli"` and `by: { role: "owner" }` (no model, no family). The effect event carries the item id. A later start that already sees that id only moves the file. `inbox_applied` is the audit line. There is no second transaction API on the log, so the item id on the effect is what makes a crash between the effect and the move safe.
+
+A reader watches the directory. A valid item is a write, so it `acquireLock`s and becomes the writer. If the lock is already live, it does not touch the file.
+
+Trust is whoever can write `.board/` outside the sandbox (`docs/THREAT_MODEL.md`). Web, mobile and the TUI stay read-only.
+
 ## Known limits after OB1 (review notes)
 
 - **Packaging (OB2).** `openboard init` installs a bundled plugin (`.opencode/plugins/openboard.js`, no import from the project) and the templates, so the engine is no longer in the project tree and the plugin sits under the read-only `.opencode/`. The bundle is deterministic but not signed: `.board/install.json` hashes are checked by `openboard doctor`, not by the plugin at start, and anyone who can write `.opencode/` outside the sandbox can replace both. The bundle copies the engine at install time, so a project keeps running the version it was installed with until `init --force` after an upgrade. Only a Linux checkout was exercised; not on npm.

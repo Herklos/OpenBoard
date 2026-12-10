@@ -60,6 +60,16 @@ A record is parked when it is `held`, or `awaiting_approval` (a mid-step check w
 In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means continue (the worker may claim it again). reject means hold it. `/requeue` sends it back with a note the next claim reads (`the owner sent this back: …`). The builder reads at most 500 characters of that message, prefix included.
 `openboard requeue` without a model is not in this version. It comes with OB18, through the same drop box `.board/inbox/`.
 
+## Inbox
+
+`openboard file`, `approve`, `reject`, `requeue`, `start`, `runner stop` and `runner resume` write `.board/inbox/<time>-<id>.json`. They do not open a port and they do not call a model. The server that holds `.board/log/.lock` applies the file on its next pass (about 2 seconds, and when the platform reports a directory change). A reader that sees a valid item takes the lock and applies it. If another process holds the lock, the reader leaves the file alone.
+
+`openboard approve` prints the title, the step, the summary and the evidence, then stores that view in `seen`. If the record changed, the server rejects it with `stale_approval`. Without a terminal, pass `--yes`. `openboard reject` requires `--note`.
+
+`openboard start <role> [id]` starts a session even when no trigger matches. It still refuses a guard, a human gate, a suspended role, the owner role, the sandbox and the daily cap. `openboard runner resume <role>` is the same refusal set as `board_runner_resume`.
+
+If nothing is writing and no reader is retrying, the command exits 2. The file stays in `.board/inbox/` until a server starts in that directory. Applied items move to `.board/inbox/done/`. Refused items move to `.board/inbox/rejected/` and show under Needs attention until `openboard inbox --clear-rejected`.
+
 ## Approve
 
 Three ways, all of which end as a `decided` line:

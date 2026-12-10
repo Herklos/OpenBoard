@@ -8,7 +8,7 @@ import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry
 
 const SNAPSHOT = "state/snapshot.json"
 const breaks = /\r\n|[\r\n\u0085\u2028\u2029]/g
-const oneLine = (text: string) => text.replace(breaks, " ")
+const oneLine = (text: string) => text.replace(breaks, " ").replace(/\p{Cc}/gu, "")
 const flow = (value: unknown) => canonical(value).replace(/[\u0085\u2028\u2029]/g, (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"))
 const markdown = (text: string) => oneLine(text).replace(/[\\`*_{}\[\]<>#!|~&]/g, "\\$&")
 const bound = (text: string) => {
@@ -58,9 +58,11 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
   }
   for (const { role, failures, until, cause } of suspended)
     lines.push(`- ${suspensionLine(markdown(role), failures, until, cause)}`)
-  if (attention.length) {
+  const unrecorded = board.records().filter((record) => record.run.leaseExpired).map((record) => `${record.id} lease expired (not yet recorded)`)
+  const noted = [...attention, ...unrecorded]
+  if (noted.length) {
     lines.push("", "## Needs attention", "")
-    for (const line of attention) lines.push(`- ${line}`)
+    for (const line of noted) lines.push(`- ${line}`)
   }
   lines.push("", "## Leases", "")
   const leased = records.filter(({ id }) => Object.hasOwn(logged, id))

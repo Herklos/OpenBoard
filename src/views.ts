@@ -382,7 +382,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         role: expectedRole(record),
         tags: [...record.tags],
         openDependsOn: open,
-        blocked: open.length ? `waiting on ${open.join(", ")}` : expired ? "lease expired" : (record.run.phase === "held" || record.run.phase === "failed") && record.run.reason ? record.run.reason : null,
+        blocked: open.length ? `waiting on ${open.join(", ")}` : record.run.leaseExpired ? "lease expired (not yet recorded)" : expired ? "lease expired" : (record.run.phase === "held" || record.run.phase === "failed") && record.run.reason ? record.run.reason : null,
         lease,
         untrusted: true,
       }
@@ -626,7 +626,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       body: record.body,
       kind: record.kind,
       status: record.status,
-      phase: record.run.phase,
+      phase: record.run.leaseExpired ? `${record.run.phase} lease expired (not yet recorded)` : record.run.phase,
       workflow: record.workflow,
       step: record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : `${record.run.pos + 1}/${record.flow.length}`,
       tags: [...record.tags],
