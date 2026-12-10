@@ -66,6 +66,32 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
     const open = await call(web.port, "GET", "/api/snapshot")
     assert.equal(open.status, 401)
     assert.equal(open.body, "")
+    for (const path of ["/api/view/needs", "/api/record/T-1", "/api/stream"]) {
+      const res = await call(web.port, "GET", path)
+      assert.equal(res.status, 401, path)
+      assert.equal(res.body, "")
+    }
+    const queryPage = await call(web.port, "GET", "/?token=x")
+    assert.equal(queryPage.status, 401)
+    assert.equal(queryPage.body, "")
+    for (const path of ["/", "/app.js", "/app.css", "/manifest.webmanifest"]) {
+      const res = await call(web.port, "GET", path)
+      assert.equal(res.status, 200, path)
+      assert.equal(res.headers["cache-control"], "no-store")
+      assert.equal(res.headers["x-content-type-options"], "nosniff")
+      assert.equal(res.headers["referrer-policy"], "no-referrer")
+      assert.equal(res.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+      assert.equal(res.headers["access-control-allow-origin"], undefined)
+      assert.equal(res.body.includes(web.token), false)
+      assert.doesNotMatch(res.body, /Visible task|events\.ndjson|"seq"/)
+    }
+    for (const path of ["/../x", "/%2e%2e/x"]) {
+      const res = await call(web.port, "GET", path)
+      assert.equal(res.status, 404, path)
+      noLeak(res.body)
+    }
+    const foreignPage = await call(web.port, "GET", "/", { host: "evil.example" })
+    assert.equal(foreignPage.status, 403)
     const bad = await call(web.port, "GET", "/api/snapshot", auth("nope"))
     assert.equal(bad.status, 401)
     assert.equal(bad.body, "")

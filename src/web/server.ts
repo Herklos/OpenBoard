@@ -223,30 +223,30 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const server = createServer((req, res) => {
     const fail = (status: number, extra?: Record<string, string>) => empty(res, status, extra)
     try {
-      const url = req.url ?? ""
-      if (url.length > URL_MAX) return fail(414)
-      const method = req.method ?? "GET"
-      if (method !== "GET" && method !== "HEAD") return fail(405, { Allow: "GET, HEAD" })
       const bound = server.address()
       const boundPort = typeof bound === "object" && bound ? bound.port : port
       if (!allowedHost(req.headers.host, boundPort)) return fail(403)
+      const method = req.method ?? "GET"
+      if (method !== "GET" && method !== "HEAD") return fail(405, { Allow: "GET, HEAD" })
+      const url = req.url ?? ""
+      if (url.length > URL_MAX) return fail(414)
       const q = url.indexOf("?")
       const path = q === -1 ? url : url.slice(0, q)
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
-      if (search.has("token") || /(?:^|[?&])token=/.test(url)) return fail(401)
-      const header = req.headers.authorization ?? ""
-      if (!same(header, `Bearer ${token}`)) return fail(401)
+      let decoded = path
+      try { decoded = decodeURIComponent(path) } catch { return fail(404) }
+      if (path.toLowerCase().includes("%2e%2e") || decoded.includes("..") || decoded.includes("\\")) return fail(404)
       const length = req.headers["content-length"]
       const bytes = length === undefined ? 0 : Number(length)
       const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
       if (chunked || (Number.isFinite(bytes) && bytes > 0)) return fail(413)
-      let decoded = path
-      try { decoded = decodeURIComponent(path) } catch { return fail(404) }
-      if (path.toLowerCase().includes("%2e%2e") || decoded.includes("..") || decoded.includes("\\")) return fail(404)
-      if ((method === "GET" || method === "HEAD") && pageAssets[path]) {
+      if (search.has("token") || /(?:^|[?&])token=/.test(url)) return fail(401)
+      if (pageAssets[path]) {
         const asset = pageAssets[path]!
         return send(res, 200, asset.body, asset.type)
       }
+      const header = req.headers.authorization ?? ""
+      if (!same(header, `Bearer ${token}`)) return fail(401)
       if (path === "/api/snapshot") {
         const snap = snapshot()
         if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
