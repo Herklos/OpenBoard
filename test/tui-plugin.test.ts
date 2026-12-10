@@ -269,6 +269,51 @@ test("without a slot the open screen polls every 2s and nothing polls before it 
   await wait(2100)
   assert.ok(h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length > opened)
   await finish(run, h)
+  const closed = h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length
+  await wait(2100)
+  assert.equal(h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length, closed)
+  close?.()
+})
+
+test("dialog text keeps view lines, drops controls, and stays within the width", async () => {
+  const hostile = "\u001b[31m<script>alert(1)</script>\n\t" + "Z".repeat(400)
+  const h = harness({
+    view: async (input) => {
+      if (!input?.view) return { needs: { items: [] }, agents: { roles: [] } }
+      if (input.view === "board") return { board: { kind: "task", columns: [{ id: "queued", cards: [{ id: "T-1", title: "Work", step: "1/2", role: "builder", tags: [], blocked: null, lease: null }] }] } }
+      if (input.view === "record") return { record: { id: "T-1", title: "Decide", kind: "task", status: "open", phase: "queued", step: "1/2", body: "alpha", tags: [], links: [], cites: [] } }
+      if (input.view === "failures") return { failures: { events: [], records: [{ id: "T-9", title: hostile, reason: "bad" }] } }
+      return { error: "unknown_view", message: "Unknown view", next: "Use a known view." }
+    },
+  })
+  const close = await plugin.setup(h.ctx as never)
+  const run = h.commands.get("board")!()
+  const menu = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu")
+  menu.resolve("board")
+  const columns = await untilSelect(h, (spec) => spec.title === "Board", "board")
+  columns.resolve("queued")
+  const cards = await untilSelect(h, (spec) => spec.title === "Queued", "queued")
+  cards.resolve("T-1")
+  await wait(40)
+  const shown = h.alerts.find((alert) => alert.title === "T-1")
+  assert.ok(shown, h.alerts.map((alert) => alert.title).join(","))
+  assert.ok(shown.message.includes("\n"), shown.message)
+  assert.match(shown.message, /kind: task/)
+  assert.equal(shown.message.includes("\u001b"), false)
+  await finish(run, h)
+
+  const failures = h.commands.get("board")!()
+  const again = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu")
+  again.resolve("failures")
+  const list = await untilSelect(h, (spec) => spec.title === "Failures", "failures")
+  const row = list.spec.options[0]!
+  assert.equal(row.title.includes("\u001b"), false)
+  assert.equal((row.description ?? "").includes("\u001b"), false)
+  assert.equal((row.description ?? "").includes("\n"), false)
+  assert.ok([...row.title].length <= 80, row.title)
+  assert.ok([...(row.description ?? "")].length <= 80, row.description)
+  assert.match(row.description ?? "", /<script>alert\(1\)<\/script>/)
+  await finish(failures, h)
   close?.()
 })
 

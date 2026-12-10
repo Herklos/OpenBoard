@@ -45,11 +45,11 @@ export function counterLine(needs: number, running: number, runnerOn: boolean): 
 function plain(text: string): string {
   return text
     .replace(/\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "\uFFFD")
-    .replace(/[\u0000-\u001F\u007F\u0080-\u009F]/g, "\uFFFD")
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F\u0080-\u009F]/g, "\uFFFD")
 }
 
 function clip(text: string, width: number): string {
-  const clean = plain(text).replace(/\n/g, " ")
+  const clean = plain(text).replace(/\n/g, "\uFFFD")
   const chars = [...clean]
   if (chars.length <= width) return clean
   if (width <= 1) return "…"
@@ -228,7 +228,7 @@ export default {
       })
 
       const showText = async (title: string, text: string) => {
-        const lines = plain(text).split("\n")
+        const lines = text.split("\n").map((row) => plain(row))
         const width = widthOf()
         if (lines.length <= PAGE) {
           await dialog.alert({ title, message: lines.join("\n") })
@@ -419,7 +419,7 @@ export default {
           ...records.map((record) => ({
             title: clip(`record ${idOf(record)}  ${str(record.reason)}`, widthOf()),
             value: idOf(record),
-            description: "title: " + str(record.title),
+            description: clip("title: " + str(record.title), widthOf()),
           })),
         ])
         if (!choice || choice === "refresh") return choice
@@ -441,7 +441,7 @@ export default {
           ...flat.map((node) => ({
             title: clip(`${idOf(node)}  ${str(node.percent)}%  ${str(node.title)}`, widthOf()),
             value: idOf(node),
-            description: `kind: ${str(node.kind)}  date: ${str(node.date)}`,
+            description: clip(`kind: ${str(node.kind)}  date: ${str(node.date)}`, widthOf()),
           })),
           ...rows(roadmap?.risks).map((risk) => ({ title: clip(`risk ${idOf(risk)}  ${str(risk.title)}`, widthOf()), value: idOf(risk) })),
           ...rows(roadmap?.ideas).map((idea) => ({ title: clip(`idea ${idOf(idea)}  ${str(idea.title)}`, widthOf()), value: idOf(idea) })),
@@ -456,7 +456,7 @@ export default {
         const choice = await pick("Release", releases.map((item) => ({
           title: clip(`${idOf(item)}  ${str(item.status)}  ${str(item.title)}`, widthOf()),
           value: idOf(item),
-          description: `phase: ${str(item.phase)}  blockers: ${rows(item.blockers).length}`,
+          description: clip(`phase: ${str(item.phase)}  blockers: ${rows(item.blockers).length}`, widthOf()),
         })))
         if (!choice || choice === "refresh") return choice
         const item = releases.find((entry) => idOf(entry) === choice)
@@ -470,7 +470,7 @@ export default {
         const choice = await pick("Activity", events.map((event, index) => ({
           title: clip(`${str(event.ts)}  ${str(event.actor)}  ${str(event.verb)}  ${str(event.record) || "-"}  ${str(event.detail)}`, widthOf()),
           value: String(index),
-          description: str(event.record) ? `record: ${str(event.record)}` : undefined,
+          description: str(event.record) ? clip(`record: ${str(event.record)}`, widthOf()) : undefined,
         })))
         if (choice === "refresh" || choice === undefined) return choice
         const event = events[Number(choice)]
