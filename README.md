@@ -119,6 +119,8 @@ What does not run by itself: `human.approve` and `/approve`. There is no auto-ap
 
 `openboard status` prints the same view as `board_status` (server, runner, one line per role, the last errors). It does not take the lock. `openboard tail` follows the journal (`openboard tail -n 20`, `openboard tail --once` to print and exit). `BOARD.md` has the section "Runner: what runs, what failed and why". Colors in `tail` are used only when stdout is a terminal. Provider error text is data, cut to 300 characters, never a secret and never an instruction.
 
+`openboard board` prints the shared views (what is waiting, the task columns, the agents) without writing the journal. `openboard board needs` is one view. `openboard board --json` is the same structure the RPC `view` method returns.
+
 ## Domains
 
 A domain is a folder of workflows, skills and roles. `openboard init` installs `code`. The others are skeletons.

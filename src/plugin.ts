@@ -4,7 +4,9 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { statusData } from "./status.ts"
 import { Board, BoardError } from "./store.ts"
+import { viewsFromBoard } from "./views.ts"
 import { familyOf, loadConfig, type Config } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
@@ -135,7 +137,7 @@ export default {
       })
     } catch { runner = undefined }
     const startedAt = new Date().toISOString()
-    bindStatus(board, () => {
+    const facts = () => {
       const gate = runner ? runner.gate() : runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
       const holder = readLock(join(boardDir, "log"))
       return {
@@ -149,7 +151,8 @@ export default {
         stopFile: existsSync(join(boardDir, "runner.stop")),
         families,
       }
-    })
+    }
+    bindStatus(board, facts)
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`
@@ -263,6 +266,19 @@ export default {
           return strict({ record: null })
         }
       },
+      view: async (i: any) => {
+        try {
+          const fresh = currentBoard()
+          return strict(viewsFromBoard(fresh, {
+            now: new Date(), view: i?.view, kind: i?.kind, tag: i?.tag, role: i?.role, id: i?.id,
+            n: typeof i?.n === "number" ? i.n : undefined,
+          }))
+        } catch (e) {
+          if (e instanceof BoardError) return strict({ error: e.code, message: e.message, next: e.next })
+          throw e
+        }
+      },
+      status: async () => strict(statusData(currentBoard(), facts())),
     })
 
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------

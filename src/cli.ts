@@ -13,7 +13,8 @@ import { processCommand, readLock } from "./lock.ts"
 import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
 import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
-import { Board, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
+import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
+import { renderViews, viewsFromBoard } from "./views.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
 
@@ -32,6 +33,8 @@ const HELP = `openboard ${version}
   openboard domain remove <name>            remove an installed domain
   openboard list [--needs-you] [--status s] records, one per line
   openboard show <id>                       one record in full
+  openboard board [view] [id] [--kind k] [--tag t] [--role r] [--json]
+                                        needs, board, agents, failures, roadmap, release, activity, or record <id>
   openboard status                          runner and server status, read-only
   openboard tail [-n N] [--once]            follow the journal; --once prints and exits
   openboard rebuild                         regenerate projections and the snapshot
@@ -39,7 +42,7 @@ const HELP = `openboard ${version}
   openboard verify                          check the journal's hash chain and projections
   openboard doctor                          check the install, the sandbox and the journal
 
-list, show, status, tail, rebuild, export, verify and doctor never write .board/log/.
+list, show, board, status, tail, rebuild, export, verify and doctor never write .board/log/.
 `
 
 const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} (lease expired)` : r.run.phase)
@@ -236,6 +239,49 @@ Next:
       }
       case "doctor":
         return await doctor(root, out)
+      case "board": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const known = new Set(["--kind", "--tag", "--role", "--json"])
+        for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
+        for (const name of ["--kind", "--tag", "--role"]) {
+          if (rest.includes(name) && (!value(name) || value(name)!.startsWith("-")))
+            throw new InitError("usage", `Missing value for ${name}.\n\n${HELP}`)
+        }
+        const positional: string[] = []
+        for (let i = 0; i < rest.length; i++) {
+          const arg = rest[i]!
+          if (arg === "--json") continue
+          if (arg === "--kind" || arg === "--tag" || arg === "--role") { i++; continue }
+          positional.push(arg)
+        }
+        const name = positional[0]
+        if (positional.length > (name === "record" ? 2 : 1)) throw new InitError("usage", `Usage: openboard board [view] [id]\n\n${HELP}`)
+        const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+        try {
+          const result = viewsFromBoard(board, {
+            now: new Date(),
+            view: name,
+            kind: value("--kind"),
+            tag: value("--tag"),
+            role: value("--role"),
+            id: name === "record" ? positional[1] : undefined,
+            models: agentModels(root, Object.keys(board.config.roles)),
+          })
+          const payload = name ? result : {
+            version: result.version, now: result.now, needs: result.needs, board: result.board, agents: result.agents,
+            ...(result.truncated ? { truncated: true } : {}),
+          }
+          if (flag("--json")) out(JSON.stringify(payload))
+          else out(renderViews(payload, process.stdout.columns && process.stdout.columns > 0 ? process.stdout.columns : 80))
+          return 0
+        } catch (e) {
+          if (e instanceof BoardError) {
+            err(`${e.code}: ${e.message}${e.next ? ` ${e.next}` : ""}`)
+            return 1
+          }
+          throw e
+        } finally { board.close() }
+      }
       default:
         err(`Unknown command ${cmd}.\n\n${HELP}`)
         return 1
@@ -245,6 +291,20 @@ Next:
     err(`${x.message}${x.next ? ` ${x.next}` : ""}`)
     return 1
   }
+}
+
+function agentModels(root: string, roles: string[]): Record<string, string | undefined> {
+  const models: Record<string, string | undefined> = {}
+  for (const role of roles) {
+    const file = join(root, ".opencode/agents", `${role}.md`)
+    if (!existsSync(file)) { models[role] = undefined; continue }
+    try {
+      const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, "utf8"))
+      const model = front ? parse(front[1]).model : undefined
+      models[role] = typeof model === "string" && model.includes("/") ? model : undefined
+    } catch { models[role] = undefined }
+  }
+  return models
 }
 
 function historyText(e: HistoryEntry): string {

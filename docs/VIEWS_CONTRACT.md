@@ -1,0 +1,90 @@
+# Board views contract
+
+`src/views.ts` is the only place that calculates a board view. `openboard board` and the `view` RPC return this JSON. Web, TUI and GUI surfaces draw it. They do not recompute it.
+
+The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. Surfaces must escape them. Provider error messages are marked `untrusted: true`.
+
+A missing or unreadable agent model is the plain text `unreadable model`. A missing date, priority or failed-record reason is the plain text `non renseigne`. Those strings are not invented dates or priorities.
+
+## Names
+
+Stable names. A test fails if this block and `NAME_LOCK` in `src/views.ts` disagree.
+
+```names
+views: needs, board, agents, failures, roadmap, release, activity, record
+columns: queued, in_progress, in_review, needs_you, done, held, failed
+needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply
+card: id, title, step, role, tags, openDependsOn, blocked, lease
+lease: role, session, expiresAt
+agent: role, class, family, model, state, held, lastExit, consecutiveFailures, startsToday, dailyLimit
+lastExit: outcome, ts
+submitter: role, family
+state: kind, detail, until
+```
+
+Column ids and the labels `openboard board` prints:
+
+| id | label |
+| --- | --- |
+| queued | Queued |
+| in_progress | In progress |
+| in_review | In review |
+| needs_you | Needs you |
+| done | Done |
+| held | Held |
+| failed | Failed |
+
+`in_progress` is a leased step that is not a verification stage, with an active lease (`role`, `session`, `expiresAt`). `in_review` is a leased verification stage (the step role has `independent_of` and follows another step). An expired lease is Queued, with `blocked` set to `lease expired`. `needs_you` is `awaiting_approval`. `needs` lists `awaiting_approval` and `held`, oldest first.
+
+`lastExit.outcome` is `advanced`, `failed` or `neutral`. It is the latest `runner_stopped` for that role, skipping `idle` and `limit`. No such event means `null`.
+
+## Bounds
+
+| bound | max |
+| --- | --- |
+| needs | 50 |
+| boardColumn | 100 |
+| failures | 20 |
+| roadmap | 200 |
+| release | 50 |
+| history | 200 |
+| activityDefault | 50 |
+| activityMax | 200 |
+| detail | 120 |
+| jsonBytes | 524288 |
+
+A cut list sets `truncated: true` on that list. Any cut, including the JSON byte cap, sets top-level `truncated: true`. `JSON.stringify` of a `views()` result stays at or under 524288 bytes.
+
+An unknown view name throws `unknown_view` and lists the valid names. `record` for an unknown id throws `not_found`, as `openboard show` does.
+
+`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}`. `verb` is the event type. `record` is `data.id`, else `data.record`, else null. `actor` is `data.actor` when present, else `data.role`, else `runner` for `runner_*`, else `owner`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field.
+
+## Examples
+
+`needs` item:
+
+```json
+{"id":"T-4","title":"Needs a person","kind":"task","sinceUtc":"2026-12-10T12:00:30.000Z","ageSeconds":30,"decision":"please decide","summary":"please decide","evidence":{"check":"npm test","exit_code":0},"submitter":{"role":"builder","family":"openai"},"reply":"Answer the approval form, or /approve T-4 approve|reject"}
+```
+
+`board` card:
+
+```json
+{"id":"T-3","title":"Blocked work","step":"1/2","role":"builder","tags":[],"openDependsOn":["T-2"],"blocked":"waiting on T-2","lease":null}
+```
+
+`agents` role:
+
+```json
+{"role":"builder","class":"executor","family":"openai","model":"openai/gpt-6.2-sol","state":{"kind":"waiting","detail":"quiet 1","until":"2026-12-10T12:02:00.000Z"},"held":{"id":"T-2","lease":{"role":"builder","session":"s-build-3","expiresAt":"2026-12-10T12:40:00.000Z"}},"lastExit":{"outcome":"advanced","ts":"2026-12-10T12:01:00.000Z"},"consecutiveFailures":0,"startsToday":0,"dailyLimit":20}
+```
+
+`failures` event: `{ts, role, causeKind, message, untrusted: true, record}`. A failed record is `{id, title, reason}`.
+
+`roadmap` node: `{id, title, kind, date, priority, counts, percent, children}`. `percent` is a finite integer. Missing date or priority is `non renseigne`.
+
+`release` item: `{id, title, status, phase, ships, blockers, checklist}`. `checklist` steps are `done`, `current` or `pending`.
+
+`activity` event: `{ts, actor, verb, record, detail}`.
+
+`record`: the fields `openboard show` prints, plus `history` (at most 200 entries).

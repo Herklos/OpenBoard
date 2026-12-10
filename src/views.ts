@@ -1,0 +1,690 @@
+// Pure board views. One pass, no mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
+import type { BoardEvent } from "./events.ts"
+import { familyOf, type Config, type FlowEntry } from "./config.ts"
+import { published } from "./guards.ts"
+import { BoardError, type Board, type BoardRecord, type HistoryEntry, type RunnerState } from "./store.ts"
+
+export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record"] as const
+export const COLUMN_IDS = ["queued", "in_progress", "in_review", "needs_you", "done", "held", "failed"] as const
+export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
+  queued: "Queued",
+  in_progress: "In progress",
+  in_review: "In review",
+  needs_you: "Needs you",
+  done: "Done",
+  held: "Held",
+  failed: "Failed",
+}
+export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply"] as const
+export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease"] as const
+export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
+export const BOUNDS = {
+  needs: 50,
+  boardColumn: 100,
+  failures: 20,
+  roadmap: 200,
+  release: 50,
+  history: 200,
+  activityDefault: 50,
+  activityMax: 200,
+  detail: 120,
+  jsonBytes: 524288,
+} as const
+export const UNREADABLE_MODEL = "unreadable model"
+export const NOT_SET = "non renseigne"
+export const NAME_LOCK = {
+  views: [...VIEW_NAMES],
+  columns: [...COLUMN_IDS],
+  needs: [...NEEDS_FIELDS],
+  card: [...CARD_FIELDS],
+  lease: ["role", "session", "expiresAt"],
+  agent: [...AGENT_FIELDS],
+  lastExit: ["outcome", "ts"],
+  submitter: ["role", "family"],
+  state: ["kind", "detail", "until"],
+}
+
+export type ViewName = (typeof VIEW_NAMES)[number]
+export type ColumnId = (typeof COLUMN_IDS)[number]
+
+export type ViewsHistory = { created: string; updated: string; entries: readonly HistoryEntry[] }
+export type ViewsInput = {
+  records: readonly BoardRecord[]
+  history: (id: string) => ViewsHistory | undefined
+  events: readonly Pick<BoardEvent, "ts" | "type" | "data">[]
+  runner: RunnerState
+  config: Config
+}
+export type ViewsOpts = {
+  now: Date
+  view?: string
+  kind?: string
+  tag?: string
+  role?: string
+  id?: string
+  /** Activity window. Default 50, clamped to 200. */
+  n?: number
+  /** Activity event type. Not the board kind filter. */
+  type?: string
+  /** Role -> "provider/id". Missing or unreadable becomes the plain text "unreadable model". */
+  models?: Record<string, string | undefined>
+  stopFile?: boolean
+}
+
+type LeaseView = { role: string; session: string; expiresAt: string }
+type Card = {
+  id: string
+  title: string
+  step: string
+  role: string | null
+  tags: string[]
+  openDependsOn: string[]
+  blocked: string | null
+  lease: LeaseView | null
+}
+type NeedsItem = {
+  id: string
+  title: string
+  kind: string
+  sinceUtc: string
+  ageSeconds: number
+  decision: string
+  summary: string | null
+  evidence: unknown
+  submitter: { role: string; family: string } | null
+  reply: string
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
+const roleOf = (entry?: FlowEntry) => entry && "step" in entry ? entry.step.split(".")[0] : undefined
+
+function isVerifyStage(record: BoardRecord, roles: Config["roles"]): boolean {
+  const entry = record.flow[record.run.pos]
+  if (!entry || !("step" in entry) || record.run.pos === 0) return false
+  const prev = record.flow[record.run.pos - 1]
+  const role = roleOf(entry)
+  return !!prev && "step" in prev && !!role && !!roles[role]?.independent_of
+}
+
+function expectedRole(record: BoardRecord): string | null {
+  if (record.run.phase === "done" || record.run.pos >= record.flow.length) return null
+  return roleOf(record.flow[record.run.pos]) ?? null
+}
+
+function stepFraction(record: BoardRecord): string {
+  const total = record.flow.length
+  if (total === 0) return "0/0"
+  if (record.run.phase === "done" || record.run.pos >= total) return `${total}/${total}`
+  return `${record.run.pos + 1}/${total}`
+}
+
+function leaseActive(record: BoardRecord, now: Date): LeaseView | null {
+  const lease = record.run.lease
+  if (record.run.phase !== "leased" || !lease || record.run.leaseExpired) return null
+  if (Date.parse(lease.expiresAt) <= now.getTime()) return null
+  return { role: lease.role, session: lease.session, expiresAt: lease.expiresAt }
+}
+
+function openDepends(record: BoardRecord, byId: Map<string, BoardRecord>): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const link of record.links) {
+    if (link.type !== "depends_on" || seen.has(link.target)) continue
+    seen.add(link.target)
+    if (!published(byId.get(link.target))) out.push(link.target)
+  }
+  return out
+}
+
+function columnOf(record: BoardRecord, roles: Config["roles"], now: Date): ColumnId {
+  if (record.run.phase === "leased" && !leaseActive(record, now)) return "queued"
+  if (record.run.phase === "queued") return "queued"
+  if (record.run.phase === "awaiting_approval") return "needs_you"
+  if (record.run.phase === "done") return "done"
+  if (record.run.phase === "held") return "held"
+  if (record.run.phase === "failed") return "failed"
+  if (record.run.phase === "leased") return isVerifyStage(record, roles) ? "in_review" : "in_progress"
+  return "queued"
+}
+
+function sinceOf(record: BoardRecord, history: ViewsHistory | undefined): string {
+  const entries = history?.entries ?? []
+  const want = record.run.phase === "awaiting_approval"
+    ? ["approval_requested", "submitted", "accepted", "approved"]
+    : ["held", "failed"]
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!
+    if (want.includes(entry.event)) return entry.ts
+  }
+  return history?.updated ?? history?.created ?? ""
+}
+
+function ageSeconds(sinceUtc: string, now: Date): number {
+  const parsed = Date.parse(sinceUtc)
+  if (!Number.isFinite(parsed)) return 0
+  return Math.max(0, Math.floor((now.getTime() - parsed) / 1000))
+}
+
+function replyOf(id: string): string {
+  return `Answer the approval form, or /approve ${id} approve|reject`
+}
+
+function modelOf(role: string, opts: ViewsOpts, families: Config["families"]): { model: string; family: string } {
+  const raw = opts.models?.[role]
+  if (typeof raw !== "string" || !raw.includes("/")) return { model: UNREADABLE_MODEL, family: UNREADABLE_MODEL }
+  return { model: raw, family: familyOf(raw, families) }
+}
+
+function firstText(data: Record<string, unknown>): string | undefined {
+  const keys = ["reason", "summary", "title", "message"]
+  const look = (value: unknown): string | undefined => {
+    if (!isObject(value)) return
+    for (const key of keys) {
+      const item = value[key]
+      if (typeof item === "string" && item) return item
+    }
+  }
+  return look(data) ?? look(data.cause) ?? look(data.pending) ?? look(data.last) ?? look(data.resume)
+}
+
+function cutDetail(text: string): { detail: string; cut: boolean } {
+  if (text.length <= BOUNDS.detail) return { detail: text, cut: false }
+  return { detail: text.slice(0, BOUNDS.detail), cut: true }
+}
+
+function actorOf(type: string, data: Record<string, unknown>): string {
+  if (typeof data.actor === "string" && data.actor) return data.actor
+  if (isObject(data.actor) && typeof data.actor.role === "string") return data.actor.role
+  if (typeof data.role === "string" && data.role) return data.role
+  if (type.startsWith("runner_")) return "runner"
+  return "owner"
+}
+
+function recordOf(data: Record<string, unknown>): string | null {
+  if (typeof data.id === "string") return data.id
+  if (typeof data.record === "string") return data.record
+  return null
+}
+
+function fieldOrNotSet(fields: Record<string, unknown>, key: string): string {
+  const value = fields[key]
+  return typeof value === "string" && value ? value : NOT_SET
+}
+
+function percent(done: number, total: number): number {
+  if (total <= 0) return 0
+  const value = Math.round((done / total) * 100)
+  return Number.isFinite(value) ? value : 0
+}
+
+type Counts = { open: number; approved: number; done: number; held: number; failed: number }
+
+function emptyCounts(): Counts {
+  return { open: 0, approved: 0, done: 0, held: 0, failed: 0 }
+}
+
+function addCount(counts: Counts, status: string) {
+  if (status === "approved" || status === "done" || status === "held" || status === "failed") counts[status]++
+  else counts.open++
+}
+
+function capList<T>(items: T[], max: number): { items: T[]; truncated?: true } {
+  if (items.length <= max) return { items }
+  return { items: items.slice(0, max), truncated: true }
+}
+
+export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknown> {
+  if (opts.view !== undefined && !VIEW_NAMES.includes(opts.view as ViewName)) {
+    throw new BoardError(
+      "unknown_view",
+      `Unknown view ${opts.view}. Valid views: ${VIEW_NAMES.join(", ")}.`,
+      `Use one of: ${VIEW_NAMES.join(", ")}.`,
+    )
+  }
+  const want = opts.view as ViewName | undefined
+  const byId = new Map(state.records.map((record) => [record.id, record]))
+  const now = opts.now
+  const out: Record<string, unknown> = { version: 1, now: now.toISOString() }
+  let cut = false
+  const noteCut = (flag?: true) => { if (flag) cut = true }
+
+  if (!want || want === "needs") {
+    const items: NeedsItem[] = []
+    for (const record of state.records) {
+      if (record.run.phase !== "awaiting_approval" && record.run.phase !== "held") continue
+      const history = state.history(record.id)
+      const sinceUtc = sinceOf(record, history)
+      const last = record.run.last
+      items.push({
+        id: record.id,
+        title: record.title,
+        kind: record.kind,
+        sinceUtc,
+        ageSeconds: ageSeconds(sinceUtc, now),
+        decision: record.run.pending?.summary ?? record.run.reason ?? (record.run.phase === "awaiting_approval" ? "approve or reject" : NOT_SET),
+        summary: record.run.pending?.summary ?? null,
+        evidence: last?.evidence ?? null,
+        submitter: last ? { role: last.role, family: last.family } : null,
+        reply: replyOf(record.id),
+      })
+    }
+    items.sort((a, b) => a.sinceUtc < b.sinceUtc ? -1 : a.sinceUtc > b.sinceUtc ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    const capped = capList(items, BOUNDS.needs)
+    noteCut(capped.truncated)
+    out.needs = { items: capped.items, ...(capped.truncated ? { truncated: true } : {}) }
+  }
+
+  if (!want || want === "board") {
+    const kind = opts.kind || "task"
+    const tag = opts.tag?.trim().toLowerCase()
+    const columns = new Map<ColumnId, Card[]>(COLUMN_IDS.map((id) => [id, []]))
+    let boardCut = false
+    const matched: BoardRecord[] = []
+    for (const record of state.records) {
+      if (record.kind !== kind) continue
+      if (tag && !record.tags.includes(tag)) continue
+      const role = expectedRole(record)
+      const lease = leaseActive(record, now)
+      if (opts.role && opts.role !== role && opts.role !== lease?.role) continue
+      matched.push(record)
+    }
+    matched.sort((a, b) => a.seq - b.seq || (a.id < b.id ? -1 : 1))
+    for (const record of matched) {
+      const lease = leaseActive(record, now)
+      const open = openDepends(record, byId)
+      const expired = record.run.phase === "leased" && !lease
+      const card: Card = {
+        id: record.id,
+        title: record.title,
+        step: stepFraction(record),
+        role: expectedRole(record),
+        tags: [...record.tags],
+        openDependsOn: open,
+        blocked: open.length ? `waiting on ${open.join(", ")}` : expired ? "lease expired" : (record.run.phase === "held" || record.run.phase === "failed") && record.run.reason ? record.run.reason : null,
+        lease,
+      }
+      const column = columnOf(record, state.config.roles, now)
+      columns.get(column)!.push(card)
+    }
+    const rendered = COLUMN_IDS.map((id) => {
+      const cards = columns.get(id)!
+      const capped = capList(cards, BOUNDS.boardColumn)
+      if (capped.truncated) boardCut = true
+      return { id, cards: capped.items, ...(capped.truncated ? { truncated: true } : {}) }
+    })
+    noteCut(boardCut || undefined)
+    out.board = { kind, columns: rendered, ...(boardCut ? { truncated: true } : {}) }
+  }
+
+  if (!want || want === "agents") {
+    const day = now.toISOString().slice(0, 10)
+    const startsToday = state.runner.days[day] ?? 0
+    const dailyLimit = state.config.runner.max_sessions_per_day
+    const running = new Map<string, string>()
+    for (const event of state.events) {
+      const data = event.data
+      if (event.type === "runner_started" && typeof data.role === "string" && typeof data.session === "string") running.set(data.role, data.session)
+      if (event.type === "runner_stopped" && typeof data.role === "string") running.delete(data.role)
+    }
+    const queuedFor = (role: string) => state.records.some((record) => record.run.phase === "queued" && expectedRole(record) === role)
+    const agents = Object.keys(state.config.roles).sort().map((role) => {
+      const spec = state.config.roles[role]!
+      const model = modelOf(role, opts, state.config.families)
+      const suspended = state.runner.suspended[role]
+      const failures = state.runner.failures[role] ?? 0
+      const quiet = state.runner.quiet[role] ?? 0
+      const retryAt = state.runner.retryUntil[role]
+      let agentState: { kind: string; detail: string; until: string | null }
+      if (opts.stopFile) agentState = { kind: "stopped", detail: "stop file", until: null }
+      else if (suspended) agentState = { kind: "suspended", detail: suspended.cause?.kind ?? suspended.reason ?? "suspended", until: suspended.until }
+      else if (running.has(role)) agentState = { kind: "running", detail: running.get(role)!, until: null }
+      else if (startsToday >= dailyLimit) agentState = { kind: "limit", detail: `${startsToday}/${dailyLimit}`, until: null }
+      else if (retryAt && (failures > 0 || quiet > 0)) agentState = { kind: "waiting", detail: failures > 0 ? `failure ${failures}` : `quiet ${quiet}`, until: retryAt }
+      else if (spec.independent_of && model.model === UNREADABLE_MODEL && queuedFor(role)) agentState = { kind: "blocked", detail: UNREADABLE_MODEL, until: null }
+      else agentState = { kind: "waiting", detail: "no eligible records", until: null }
+      let lastExit: { outcome: "advanced" | "failed" | "neutral"; ts: string } | null = null
+      for (let i = state.events.length - 1; i >= 0; i--) {
+        const event = state.events[i]!
+        if (event.type !== "runner_stopped" || event.data.role !== role) continue
+        const outcome = event.data.outcome
+        if (outcome === "idle" || outcome === "limit") continue
+        if (outcome === "advanced" || outcome === "failed" || outcome === "neutral") {
+          lastExit = { outcome, ts: event.ts }
+          break
+        }
+      }
+      const heldRecord = state.records
+        .filter((record) => leaseActive(record, now)?.role === role)
+        .sort((a, b) => a.seq - b.seq)[0]
+      const heldLease = heldRecord ? leaseActive(heldRecord, now) : null
+      return {
+        role,
+        class: spec.class,
+        family: model.family,
+        model: model.model,
+        state: agentState,
+        held: heldRecord && heldLease ? { id: heldRecord.id, lease: heldLease } : null,
+        lastExit,
+        consecutiveFailures: failures,
+        startsToday,
+        dailyLimit,
+      }
+    })
+    out.agents = { roles: agents }
+  }
+
+  if (!want || want === "failures") {
+    const events: Record<string, unknown>[] = []
+    let skipped = 0
+    for (let i = state.events.length - 1; i >= 0; i--) {
+      const event = state.events[i]!
+      const data = event.data
+      const failedStop = event.type === "runner_stopped" && data.outcome === "failed"
+      if (!failedStop && event.type !== "runner_suspended" && event.type !== "runner_refused") continue
+      if (events.length >= BOUNDS.failures) { skipped++; continue }
+      const cause = isObject(data.cause) ? data.cause : undefined
+      events.push({
+        ts: event.ts,
+        role: typeof data.role === "string" ? data.role : "",
+        causeKind: typeof cause?.kind === "string" ? cause.kind : "unknown",
+        message: typeof cause?.message === "string" ? cause.message : typeof data.reason === "string" ? data.reason : "",
+        untrusted: true,
+        record: recordOf(data),
+      })
+    }
+    if (skipped) cut = true
+    events.reverse()
+    const failed = state.records.filter((record) => record.run.phase === "failed" || record.status === "failed").map((record) => {
+      const history = state.history(record.id)
+      let reason = NOT_SET
+      const entries = history?.entries ?? []
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i]!
+        if ((entry.event === "rejected" || entry.event === "failed") && entry.reason) { reason = entry.reason; break }
+      }
+      return { id: record.id, title: record.title, reason }
+    })
+    out.failures = { events, records: failed, ...(skipped ? { truncated: true } : {}) }
+  }
+
+  if (!want || want === "roadmap") {
+    const linked = new Map<string, BoardRecord[]>()
+    const addLinked = (id: string, record: BoardRecord) => {
+      const list = linked.get(id) ?? []
+      if (!list.includes(record)) list.push(record)
+      linked.set(id, list)
+    }
+    for (const record of state.records) {
+      for (const link of record.links) {
+        if (link.type === "part_of" || link.type === "targets") addLinked(link.target, record)
+      }
+    }
+    const childIds = (parent: BoardRecord, kind: string) => state.records.filter((record) => {
+      if (record.kind !== kind) return false
+      if (record.links.some((link) => (link.type === "part_of" || link.type === "targets") && link.target === parent.id)) return true
+      return parent.links.some((link) => (link.type === "part_of" || link.type === "targets") && link.target === record.id)
+    })
+    let nodes = 0
+    let treeCut = false
+    const toNode = (record: BoardRecord, seen: Set<string>): Record<string, unknown> | undefined => {
+      if (seen.has(record.id)) return
+      if (nodes >= BOUNDS.roadmap) { treeCut = true; return }
+      nodes++
+      seen.add(record.id)
+      const counts = emptyCounts()
+      for (const item of linked.get(record.id) ?? []) addCount(counts, item.status)
+      const total = counts.open + counts.approved + counts.done + counts.held + counts.failed
+      const nextKind = record.kind === "roadmap_phase" ? "epic" : record.kind === "epic" ? "milestone" : ""
+      const children: Record<string, unknown>[] = []
+      if (nextKind) {
+        for (const child of childIds(record, nextKind)) {
+          const node = toNode(child, seen)
+          if (node) children.push(node)
+        }
+      }
+      return {
+        id: record.id, title: record.title, kind: record.kind,
+        date: fieldOrNotSet(record.fields, "date"),
+        priority: fieldOrNotSet(record.fields, "priority"),
+        counts, percent: percent(counts.done, total), children,
+      }
+    }
+    const roots: Record<string, unknown>[] = []
+    const seen = new Set<string>()
+    for (const kind of ["roadmap_phase", "epic", "milestone"]) {
+      for (const record of state.records) {
+        if (record.kind !== kind || seen.has(record.id)) continue
+        const parentKind = kind === "epic" ? "roadmap_phase" : kind === "milestone" ? "epic" : ""
+        const parented = !!parentKind && (record.links.some((link) => (link.type === "part_of" || link.type === "targets") && byId.get(link.target)?.kind === parentKind)
+          || state.records.some((other) => other.kind === parentKind && other.links.some((link) => (link.type === "part_of" || link.type === "targets") && link.target === record.id)))
+        if (parented) continue
+        const node = toNode(record, seen)
+        if (node) roots.push(node)
+      }
+    }
+    const flat = (kind: string) => state.records.filter((record) => record.kind === kind).map((record) => ({
+      id: record.id, title: record.title, status: record.status,
+      date: fieldOrNotSet(record.fields, "date"),
+      priority: fieldOrNotSet(record.fields, "priority"),
+    }))
+    const risks = capList(flat("risk"), BOUNDS.roadmap)
+    const ideas = capList(flat("idea"), BOUNDS.roadmap)
+    if (treeCut || risks.truncated || ideas.truncated) cut = true
+    out.roadmap = {
+      nodes: roots,
+      risks: risks.items,
+      ideas: ideas.items,
+      ...(treeCut || risks.truncated || ideas.truncated ? { truncated: true } : {}),
+    }
+  }
+
+  if (!want || want === "release") {
+    const releases = state.records.filter((record) => record.kind === "release").map((record) => {
+      const ships = state.records.filter((item) => item.links.some((link) => link.type === "ships_in" && link.target === record.id))
+      const blockers = [
+        ...ships.filter((item) => item.run.phase !== "done" && item.status !== "done").map((item) => ({ id: item.id, why: "not done" })),
+        ...openDepends(record, byId).map((id) => ({ id, why: "open dependency" })),
+      ]
+      const checklist = record.flow.map((entry, index) => {
+        const step = "step" in entry ? entry.step : "gate" in entry ? entry.gate : "file"
+        const stateName = record.run.phase === "done" || index < record.run.pos ? "done" : index === record.run.pos ? "current" : "pending"
+        return { step, state: stateName }
+      })
+      return { id: record.id, title: record.title, status: record.status, phase: record.run.phase, ships: ships.map((item) => ({ id: item.id, title: item.title, status: item.status, phase: item.run.phase })), blockers, checklist }
+    })
+    const capped = capList(releases, BOUNDS.release)
+    noteCut(capped.truncated)
+    out.release = { releases: capped.items, ...(capped.truncated ? { truncated: true } : {}) }
+  }
+
+  if (!want || want === "activity") {
+    const requested = opts.n === undefined ? BOUNDS.activityDefault : Math.min(Math.max(0, Math.floor(opts.n)), BOUNDS.activityMax)
+    let detailCut = false
+    const rows = []
+    for (const event of state.events) {
+      const data = event.data
+      const row = {
+        ts: event.ts,
+        actor: actorOf(event.type, data),
+        verb: event.type,
+        record: recordOf(data),
+        detail: "",
+      }
+      if (opts.id && row.record !== opts.id) continue
+      if (opts.role && row.actor !== opts.role && data.role !== opts.role) continue
+      if (opts.type && row.verb !== opts.type) continue
+      const cutText = cutDetail(firstText(data) ?? "")
+      row.detail = cutText.detail
+      if (cutText.cut) detailCut = true
+      rows.push(row)
+    }
+    const window = rows.slice(-requested)
+    const activityCut = rows.length > requested || detailCut
+    if (activityCut) cut = true
+    out.activity = { events: window, ...(activityCut ? { truncated: true } : {}) }
+  }
+
+  if (want === "record") {
+    const id = opts.id
+    const record = id ? byId.get(id) : undefined
+    if (!record) throw new BoardError("not_found", `No record ${id ?? ""}.`, "Use board_list to see record ids.")
+    const history = state.history(record.id)
+    const entries = history?.entries ?? []
+    const historyCut = entries.length > BOUNDS.history
+    const verdict = [...entries].reverse().find((entry) => entry.event === "accepted" || entry.event === "rejected")
+    if (historyCut) cut = true
+    out.record = {
+      id: record.id,
+      title: record.title,
+      body: record.body,
+      kind: record.kind,
+      status: record.status,
+      phase: record.run.phase,
+      workflow: record.workflow,
+      step: record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : `${record.run.pos + 1}/${record.flow.length}`,
+      tags: [...record.tags],
+      cites: [...record.cites],
+      links: record.links.map((link) => ({ type: link.type, target: link.target })),
+      lease: leaseActive(record, now),
+      reason: record.run.reason ?? null,
+      pending: record.run.pending?.summary ?? null,
+      last: record.run.last ? { role: record.run.last.role, family: record.run.last.family, summary: record.run.last.summary ?? null, commit: record.run.last.commit ?? null, evidence: record.run.last.evidence ?? null } : null,
+      lastVerdict: verdict ? { verdict: verdict.event === "accepted" ? "accept" : "reject", role: verdict.by?.role ?? null, reason: verdict.reason ?? null, ts: verdict.ts } : null,
+      history: entries.slice(-BOUNDS.history),
+      ...(historyCut ? { truncated: true } : {}),
+    }
+  }
+
+  if (cut) out.truncated = true
+  return fitJson(out)
+}
+
+function fitJson(result: Record<string, unknown>): Record<string, unknown> {
+  if (JSON.stringify(result).length <= BOUNDS.jsonBytes) return result
+  result.truncated = true
+  const drop = (value: unknown): boolean => {
+    if (!isObject(value)) return false
+    for (const key of ["items", "cards", "events", "records", "releases", "risks", "ideas", "nodes", "history", "roles", "children"]) {
+      const list = value[key]
+      if (Array.isArray(list) && list.length) {
+        list.splice(Math.floor(list.length / 2))
+        if (key === "cards" || key === "items" || key === "events" || key === "nodes") value.truncated = true
+        return true
+      }
+    }
+    for (const child of Object.values(value)) if (drop(child)) return true
+    return false
+  }
+  let guard = 0
+  while (JSON.stringify(result).length > BOUNDS.jsonBytes && guard++ < 64) {
+    if (!drop(result)) break
+  }
+  if (JSON.stringify(result).length > BOUNDS.jsonBytes) {
+    result.truncated = true
+    for (const name of VIEW_NAMES) delete result[name]
+  }
+  return result
+}
+
+/** Read-only projection of a board. Does not call list(), sweep() or touch(). */
+export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, unknown> {
+  return views({
+    records: board.records(),
+    history: (id) => {
+      try { return board.history(id) } catch { return undefined }
+    },
+    events: board.events,
+    runner: board.runner,
+    config: board.config,
+  }, opts)
+}
+
+const ELLIPSIS = "…"
+
+function fitWidth(text: string, width: number): string {
+  const chars = [...text]
+  if (chars.length <= width) return text
+  if (width <= 1) return ELLIPSIS
+  return chars.slice(0, width - 1).join("") + ELLIPSIS
+}
+
+function line(text: string, width: number): string {
+  return fitWidth(text, width)
+}
+
+/** Text render of a views() result. No color. Cells that do not fit end with …. */
+export function renderViews(result: Record<string, unknown>, width = 80): string {
+  const lines: string[] = []
+  const push = (text: string) => lines.push(line(text, width))
+  if (result.needs && typeof result.needs === "object") {
+    const needs = result.needs as { items?: NeedsItem[]; truncated?: boolean }
+    push(`needs${needs.truncated ? " (truncated)" : ""}`)
+    if (!needs.items?.length) push("  (none)")
+    for (const item of needs.items ?? []) push(`  ${item.id}  ${item.kind}  ${item.ageSeconds}s  ${item.title}`)
+  }
+  if (result.board && typeof result.board === "object") {
+    const board = result.board as { kind?: string; columns?: { id: ColumnId; cards?: Card[]; truncated?: boolean }[]; truncated?: boolean }
+    push(`board ${board.kind ?? "task"}${board.truncated ? " (truncated)" : ""}`)
+    for (const column of board.columns ?? []) {
+      push(`  ${COLUMN_LABELS[column.id] ?? column.id}${column.truncated ? " (truncated)" : ""}`)
+      if (!column.cards?.length) push("    (none)")
+      for (const card of column.cards ?? []) {
+        const lease = card.lease ? `  lease ${card.lease.role} ${card.lease.session} until ${card.lease.expiresAt}` : ""
+        const blocked = card.blocked ? `  ${card.blocked}` : ""
+        const tags = card.tags.length ? `  ${card.tags.join(",")}` : ""
+        push(`    ${card.id}  ${card.step}  ${card.role ?? "-"}  ${card.title}${tags}${lease}${blocked}`)
+      }
+    }
+  }
+  if (result.agents && typeof result.agents === "object") {
+    const agents = result.agents as { roles?: { role: string; class: string; family: string; model: string; state: { kind: string; detail: string }; lastExit: { outcome: string } | null; consecutiveFailures: number; startsToday: number; dailyLimit: number }[] }
+    push("agents")
+    for (const agent of agents.roles ?? []) {
+      const exit = agent.lastExit ? agent.lastExit.outcome : "none"
+      push(`  ${agent.role}  ${agent.class}  ${agent.family}  ${agent.model}  ${agent.state.kind}  ${agent.state.detail}  exit ${exit}  failures ${agent.consecutiveFailures}  starts ${agent.startsToday}/${agent.dailyLimit}`)
+    }
+  }
+  if (result.failures && typeof result.failures === "object") {
+    const failures = result.failures as { events?: { ts: string; role: string; causeKind: string; message: string; record: string | null }[]; records?: { id: string; reason: string }[]; truncated?: boolean }
+    push(`failures${failures.truncated ? " (truncated)" : ""}`)
+    for (const event of failures.events ?? []) push(`  ${event.ts}  ${event.role}  ${event.causeKind}  ${event.record ?? "-"}  ${event.message}`)
+    for (const record of failures.records ?? []) push(`  record ${record.id}  ${record.reason}`)
+    if (!failures.events?.length && !failures.records?.length) push("  (none)")
+  }
+  if (result.roadmap && typeof result.roadmap === "object") {
+    const roadmap = result.roadmap as { nodes?: { id: string; title: string; percent: number; children?: { id: string; title: string }[] }[]; risks?: { id: string; title: string }[]; ideas?: { id: string; title: string }[]; truncated?: boolean }
+    push(`roadmap${roadmap.truncated ? " (truncated)" : ""}`)
+    const walk = (nodes: { id: string; title: string; percent: number; children?: { id: string; title: string; percent?: number; children?: never[] }[] }[] | undefined, indent: string) => {
+      for (const node of nodes ?? []) {
+        push(`${indent}${node.id}  ${node.percent}%  ${node.title}`)
+        walk(node.children as never, indent + "  ")
+      }
+    }
+    walk(roadmap.nodes, "  ")
+    for (const risk of roadmap.risks ?? []) push(`  risk ${risk.id}  ${risk.title}`)
+    for (const idea of roadmap.ideas ?? []) push(`  idea ${idea.id}  ${idea.title}`)
+    if (!roadmap.nodes?.length && !roadmap.risks?.length && !roadmap.ideas?.length) push("  (none)")
+  }
+  if (result.release && typeof result.release === "object") {
+    const release = result.release as { releases?: { id: string; title: string; status: string; blockers: { id: string }[] }[]; truncated?: boolean }
+    push(`release${release.truncated ? " (truncated)" : ""}`)
+    if (!release.releases?.length) push("  (none)")
+    for (const item of release.releases ?? []) push(`  ${item.id}  ${item.status}  ${item.title}  blockers ${item.blockers.length}`)
+  }
+  if (result.activity && typeof result.activity === "object") {
+    const activity = result.activity as { events?: { ts: string; actor: string; verb: string; record: string | null; detail: string }[]; truncated?: boolean }
+    push(`activity${activity.truncated ? " (truncated)" : ""}`)
+    if (!activity.events?.length) push("  (none)")
+    for (const event of activity.events ?? []) push(`  ${event.ts}  ${event.actor}  ${event.verb}  ${event.record ?? "-"}  ${event.detail}`)
+  }
+  if (result.record && typeof result.record === "object") {
+    const record = result.record as { id: string; title: string; kind: string; status: string; phase: string; step: string; body: string; tags: string[]; links: { type: string; target: string }[] }
+    push(`${record.id}  ${record.title}`)
+    push(`kind: ${record.kind}  status: ${record.status}  phase: ${record.phase}  step: ${record.step}`)
+    if (record.tags.length) push(`tags: ${record.tags.join(", ")}`)
+    for (const link of record.links) push(`${link.type}: ${link.target}`)
+    if (record.body) push(record.body)
+  }
+  if (result.truncated === true) push("(truncated)")
+  return lines.join("\n")
+}

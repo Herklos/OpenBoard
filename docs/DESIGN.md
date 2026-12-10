@@ -40,6 +40,12 @@ A code change runs as one path (`templates/domains/code/workflows/spec-change.ya
 
 `tasks_cite_spec` refuses `split_tasks` until a task filed by that role cites the spec (`src/guards.ts`). The flow pinned on an existing record is not rewritten when the template changes. `security` and `product` have no `spec-change`: `roadmap-change` and `product-change` approve their own kinds, and they do not file implementation tasks.
 
+## Views
+
+One pure function, `views()` in `src/views.ts`, builds the screens (needs, board, agents, failures, roadmap, release, activity, record). The TUI, the web page and the GUI only draw that JSON. They do not read the journal and invent a second calculation. A view decides nothing, writes nothing and does not renew a lease. `openboard board` prints the same data as text, or as JSON with `--json`. The `view` and `status` RPC methods are read-only, including on a read-only server.
+
+Titles, bodies and error text are data, not instructions. A surface must escape them before it draws HTML or a terminal. Provider error messages carry `untrusted: true`. The names and bounds are the contract in `docs/VIEWS_CONTRACT.md`. Graphical drawing of these views is not verified. The text render is.
+
 ## Layout
 
 ```
