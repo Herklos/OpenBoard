@@ -11,8 +11,19 @@ test("the build is deterministic: two builds are byte for byte identical", () =>
   const a = tmp(), b = tmp()
   build(a)
   build(b)
-  assert.deepEqual(readdirSync(a).sort(), ["cli.js", "plugin.js", "tui.js"])
-  for (const f of readdirSync(a)) assert.deepEqual(readFileSync(join(a, f)), readFileSync(join(b, f)), f)
+  assert.deepEqual(readdirSync(a).sort(), ["BUILD.json", "cli.js", "plugin.js", "tui.js"])
+  for (const f of readdirSync(a)) {
+    if (f === "BUILD.json") {
+      const left = JSON.parse(readFileSync(join(a, f), "utf8")) as { built_at: string }
+      const right = JSON.parse(readFileSync(join(b, f), "utf8")) as { built_at: string }
+      assert.match(left.built_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/)
+      assert.match(right.built_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/)
+      left.built_at = right.built_at = ""
+      assert.deepEqual(left, right)
+      continue
+    }
+    assert.deepEqual(readFileSync(join(a, f)), readFileSync(join(b, f)), f)
+  }
 })
 
 test("the installed plugin and the CLI import nothing from the project", () => {

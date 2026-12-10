@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { build } from "esbuild"
 import { readFileSync, writeFileSync, renameSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
@@ -18,7 +19,7 @@ const page = await build({
   logLevel: "warning",
 })
 const html = `<!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -27,8 +28,12 @@ const html = `<!DOCTYPE html>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<p id="status"></p>
-<div id="app"></div>
+<a class="skip" href="#content">Aller au contenu</a>
+<header class="top"><p class="name">OpenBoard</p><div id="status"></div></header>
+<main id="content"><div id="app"></div></main>
+<aside id="detail" hidden></aside>
+<div id="help" hidden><p>Touches 1 à 7 : écrans. ? : cette aide. Échap : fermer le détail.</p><button type="button">Fermer</button></div>
+<div id="layout-probe" hidden></div>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
@@ -59,3 +64,18 @@ await build({
   define: { OPENBOARD_VERSION: JSON.stringify(version) },
   logLevel: "warning",
 })
+
+const git = (args) => {
+  const run = spawnSync("git", args, { cwd: root, encoding: "utf8" })
+  return run.status === 0 ? run.stdout.trim().slice(0, 40) : ""
+}
+const head = git(["rev-parse", "--short=12", "HEAD"])
+const builtAt = new Date().toISOString()
+const dirtyRun = spawnSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" })
+const stamp = {
+  built_at: builtAt,
+  git_head: head,
+  git_dirty: dirtyRun.status === 0 && dirtyRun.stdout.trim() !== "",
+  node: process.version,
+}
+writeFileSync(join(out, "BUILD.json"), `${JSON.stringify(stamp)}\n`)

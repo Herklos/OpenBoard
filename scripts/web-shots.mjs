@@ -1,0 +1,191 @@
+import { spawn } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { loadConfig } from "../src/config.ts"
+import { Board } from "../src/store.ts"
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..")
+const shots = process.env.SHOTS || mkdtempSync(join(tmpdir(), "ob-web-shots-"))
+console.log(shots)
+const sizes = [[390, 844], [768, 1024], [1280, 800]]
+const screens = [
+  ["needs", "Needs me"],
+  ["board", "Board"],
+  ["agents", "Agents"],
+  ["failures", "Failures"],
+  ["roadmap", "Roadmap"],
+  ["release", "Release"],
+  ["activity", "Activity"],
+]
+
+function findChrome() {
+  const candidates = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter(Boolean)
+  return candidates.find((path) => existsSync(path))
+}
+
+function cli(dir, args) {
+  const child = spawn(process.execPath, [join(root, "src/main.ts"), ...args], { cwd: dir })
+  return new Promise((resolve) => child.on("exit", resolve))
+}
+
+async function fill(dir) {
+  if (await cli(dir, ["init"]) !== 0) throw new Error("init failed")
+  if (await cli(dir, ["domain", "install", "growth"]) !== 0) throw new Error("domain growth failed")
+  if (await cli(dir, ["domain", "install", "ops"]) !== 0) throw new Error("domain ops failed")
+  writeFileSync(join(dir, ".board/workflows/fail-task.yaml"), "name: fail-task\napplies_to: task\nflow:\n  - step: builder.implement\n  - step: reviewer.verify\n    max_loops: 1\n    on_exhausted: fail\n")
+  const board = Board.open(join(dir, ".board/log/events.ndjson"), loadConfig(join(dir, ".board")))
+  const plan = { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }
+  const spec = board.file({ kind: "spec_row", title: "Visible work" }, "planner")
+  board.claim("planner", plan)
+  board.submit(plan.session, spec.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  board.verify("s-crit", spec.id, { verdict: "accept" })
+  board.decide(spec.id, "approve")
+  board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  const cite = [spec.id]
+  const file = (title, extra = {}) => board.file({ kind: "task", title, cites: cite, workflow: "coding-task", ...extra }, "planner")
+  const pass = { evidence: { check: "npm test", exit_code: 0 } }
+  const progress = file("Paint the columns")
+  board.claim("builder", { session: "s-prog", model: "openai/gpt-6.2-sol", agent: "builder" })
+  const review = file("Check the contrast")
+  board.claim("builder", { session: "s-revb", model: "openai/gpt-6.2-sol", agent: "builder" })
+  board.submit("s-revb", review.id, pass)
+  board.claim("reviewer", { session: "s-rev", model: "anthropic/claude-opus-5-5", agent: "reviewer" })
+  const done = file("Ship the tokens")
+  board.claim("builder", { session: "s-doneb", model: "openai/gpt-6.2-sol", agent: "builder" })
+  board.submit("s-doneb", done.id, pass)
+  board.claim("reviewer", { session: "s-done", model: "anthropic/claude-opus-5-5", agent: "reviewer" })
+  board.verify("s-done", done.id, { verdict: "accept" })
+  const needs = file("Decide the empty copy")
+  board.claim("builder", { session: "s-need", model: "openai/gpt-6.2-sol", agent: "builder" })
+  board.requestApproval("s-need", needs.id, "The empty board needs a sentence.")
+  const held = file("Hold the remote font")
+  board.claim("builder", { session: "s-heldb", model: "openai/gpt-6.2-sol", agent: "builder" })
+  board.submit("s-heldb", held.id, pass)
+  board.claim("reviewer", { session: "s-held", model: "anthropic/claude-opus-5-5", agent: "reviewer" })
+  board.verify("s-held", held.id, { verdict: "blocked", reason: "no remote font" })
+  const failed = file("Exhaust the loop", { workflow: "fail-task" })
+  board.claim("builder", { session: "s-failb", model: "openai/gpt-6.2-sol", agent: "builder" })
+  board.submit("s-failb", failed.id, pass)
+  board.claim("reviewer", { session: "s-fail", model: "anthropic/claude-opus-5-5", agent: "reviewer" })
+  board.verify("s-fail", failed.id, { verdict: "reject", reason: "the check failed" })
+  file("Write the page shell")
+  file("Separate the title from the meta")
+  file(`<img src=x onerror=alert(1)>${"A".repeat(80)}`)
+  file("Keep the token in the fragment")
+  const blocker = file("Land the build warning")
+  file("Wait for the build warning", { dependsOn: [blocker.id] })
+  void progress
+  board.file({ kind: "roadmap_phase", title: "Web", workflow: "roadmap-change" }, "roadmapper")
+  board.file({ kind: "release", title: "0.1.0", workflow: "release-initial" }, "releaser")
+  board.note("runner_stopped", { role: "builder", outcome: "failed", session: "s-old", cause: { kind: "tests_failed", message: "npm test exited 1" } })
+  board.note("runner_suspended", { role: "builder", failures: 3, until: new Date(Date.now() + 3600_000).toISOString(), level: 1, cause: { kind: "tests_failed", message: "npm test exited 1" }, fingerprint: { config: "demo", model: "demo" } })
+}
+
+const dir = mkdtempSync(join(tmpdir(), "ob-shots-"))
+try { await fill(dir) } catch (error) { console.error(`fixture: ${error instanceof Error ? error.message : error}`) }
+
+const web = spawn(process.execPath, [join(root, "src/main.ts"), "web", "--port", "0"], { cwd: dir })
+let out = ""
+web.stdout.setEncoding("utf8")
+web.stderr.setEncoding("utf8")
+web.stdout.on("data", (chunk) => { out += chunk })
+web.stderr.on("data", (chunk) => { out += chunk })
+const started = Date.now()
+while (!/#token=/.test(out) && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
+const match = out.match(/http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{64}/)
+if (!match) {
+  console.error(out)
+  web.kill("SIGTERM")
+  process.exit(1)
+}
+const page = `${match[0]}&debug=layout`
+const browser = findChrome()
+if (!browser) {
+  console.log("no Chrome or Chromium found; screenshots skipped")
+  web.kill("SIGTERM")
+  process.exit(0)
+}
+if (process.env.SHOTS) mkdirSync(shots, { recursive: true })
+const profile = mkdtempSync(join(tmpdir(), "ob-chrome-"))
+const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", page], { stdio: ["ignore", "ignore", "pipe"] })
+let debug = ""
+chrome.stderr.setEncoding("utf8")
+chrome.stderr.on("data", (chunk) => { debug += chunk })
+const debugStart = Date.now()
+while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - debugStart < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
+const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
+if (!port) {
+  console.log("chrome started but the layout probe was not measured")
+  chrome.kill("SIGTERM")
+  web.kill("SIGTERM")
+  process.exit(0)
+}
+const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
+if (!target) {
+  console.log("layout probe: non mesuré (no page target)")
+  chrome.kill("SIGTERM")
+  web.kill("SIGTERM")
+  process.exit(0)
+}
+const ws = new WebSocket(target.webSocketDebuggerUrl)
+await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+let seq = 0
+const pending = new Map()
+ws.addEventListener("message", (event) => {
+  const message = JSON.parse(event.data)
+  const done = pending.get(message.id)
+  if (done) { pending.delete(message.id); done(message) }
+})
+const send = (method, params) => new Promise((resolve) => {
+  const id = ++seq
+  pending.set(id, resolve)
+  ws.send(JSON.stringify({ id, method, params }))
+})
+await send("Runtime.enable")
+await send("Page.enable")
+const read = async (expression) => {
+  const message = await send("Runtime.evaluate", { expression, returnByValue: true })
+  return message.result?.result?.value
+}
+const results = []
+for (const [width, height] of sizes) {
+  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
+  await send("Page.navigate", { url: page })
+  const sized = Date.now() + 8000
+  let inner = 0
+  while (Date.now() < sized) {
+    inner = Number(await read("window.innerWidth") ?? 0)
+    if (inner === width) break
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  for (const [name, label] of screens) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
+    const until = Date.now() + 8000
+    let heading = ""
+    while (Date.now() < until) {
+      inner = Number(await read("window.innerWidth") ?? 0)
+      await read(`document.querySelector('[data-screen="${name}"]')?.click()`)
+      heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
+      if (heading.includes(label) && inner === width) break
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+    const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
+    let probe = null
+    try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
+    const shot = await send("Page.captureScreenshot", { format: "png" })
+    const file = join(shots, `${name}-${width}x${height}.png`)
+    writeFileSync(file, Buffer.from(shot.result.data, "base64"))
+    const verdict = !probe ? "non mesuré" : probe.innerWidth === width && probe.scrollWidth <= probe.innerWidth && probe.smallTargets.length === 0 && probe.overflowing.length === 0 ? "ok" : "fail"
+    results.push({ file, width, heading, verdict, probe })
+    console.log(`${file} ${verdict} ${heading}`)
+  }
+}
+console.log(JSON.stringify(results.map(({ file, width, verdict, probe }) => ({ file, width, verdict, scrollWidth: probe?.scrollWidth, innerWidth: probe?.innerWidth, overflowing: probe?.overflowing, smallTargets: probe?.smallTargets })), null, 2))
+ws.close()
+chrome.kill("SIGTERM")
+web.kill("SIGTERM")
+try { rmSync(profile, { recursive: true, force: true }) } catch { /* chrome may still be flushing the profile */ }

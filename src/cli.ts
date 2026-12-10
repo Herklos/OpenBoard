@@ -20,6 +20,7 @@ import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { cleanText, clearRejected, deposit, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
 import { renderViews, viewsFromBoard } from "./views.ts"
+import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
 import { startWeb } from "./web/server.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
@@ -586,6 +587,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   }
   const [maj = 0, min = 0] = process.versions.node.split(".").map(Number)
   maj > 22 || (maj === 22 && min >= 18) ? line("ok", "node", `v${process.versions.node}`) : line("FAIL", "node", `v${process.versions.node}, OpenBoard needs >= 22.18`)
+  { const b = doctorBuild(here("..")); line(b.level, "build", b.detail) }
 
   if (process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1") line("warn", "sandbox", "disabled by OPENBOARD_UNSAFE_NO_SANDBOX=1; agent shells run unconfined")
   else if (process.platform === "linux") {
