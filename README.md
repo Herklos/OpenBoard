@@ -2,7 +2,7 @@
 
 OpenBoard is a board inside [opencode](https://opencode.ai) V2. It tracks records, workflows, claims with leases, a check by a different model family, and a decision by a person. The truth is an append-only journal under `.board/`. The runtime is an opencode plugin, not a daemon.
 
-`openboard web` shows the same views in a browser on this machine. It is read-only, it uses its own token, and it does not use the opencode password. A phone needs a tunnel you run yourself (SSH or Tailscale). A browser and a phone were not opened (not verified). See `docs/OPERATING.md`.
+`openboard web` shows the same views in a browser on this machine. It is read-only, it uses its own token, and it does not use the opencode password. A phone uses that page through a tunnel you run yourself (SSH or Tailscale). The token is read-only. non vérifié sur un téléphone (`docs/OPERATING.md`). The desktop client in `clients/gui/` is compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
 
 It is early. `npm test` covers the engine with Node alone. The spikes under `spikes/` run the plugin on opencode 2.5.0 and 2.4.6 with a scripted model. A real model, a real phone and a second machine are not verified. Lot verdicts are in `docs/PLAN-STATUS.md`. The design notes are in `docs/DESIGN.md`.
 

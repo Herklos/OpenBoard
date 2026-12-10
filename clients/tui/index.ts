@@ -8,17 +8,9 @@ import { env } from "node:process"
 import { clearInterval, clearTimeout, setInterval, setTimeout } from "node:timers"
 import type { Plugin } from "@opencode/plugin/tui"
 import { BoardRpc } from "../../src/rpc.ts"
-import { COLUMN_LABELS, renderViews } from "../shared/render.ts"
+import { COLUMN_LABELS, renderViews, VIEW_MENU } from "../shared/render.ts"
 
-const VIEWS = [
-  ["needs", "Needs me"],
-  ["board", "Board"],
-  ["agents", "Agents"],
-  ["failures", "Failures"],
-  ["roadmap", "Roadmap"],
-  ["release", "Release"],
-  ["activity", "Activity"],
-] as const
+const VIEWS = VIEW_MENU
 const HINT = "r refresh · esc back"
 const PAGE = 12
 const COALESCE_MS = 200

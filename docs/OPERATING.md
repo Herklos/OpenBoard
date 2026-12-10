@@ -78,7 +78,49 @@ Checklist for a person, in a browser (a headless capture is not this list):
 9. Dark mode follows the system. Amber is only the needs state and the Needs me count.
 10. At a phone width the tabs sit on one line at the bottom and the page does not scroll sideways. Headless Chrome captures were seen at 390, 768 and 1280. Not seen: a real phone, a tunnel, the journal-stopped banner after stopping opencode, and the keyboard in a real browser.
 
-A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning that contains the words cleartext and tunnel. `--token-file` inside `.board/` or a path that cannot be written exits 1 with one line on stderr. The file is created mode `0600`.
+A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning that contains the words cleartext and tunnel. `--token-file` inside `.board/` or a path that cannot be written exits 1 with one line on stderr. The file is created mode `0600`. The printed URL is text. There is no QR picture and no `--qr` flag: a QR image would need a library this lot does not add.
+
+## Suivre le board depuis un téléphone
+
+The phone path is the web page above. There is no OpenBoard phone app. The token lets you read the board. It does not approve, reject, or requeue. HTTP on the LAN is cleartext. These three recipes were not tried on a phone in this lot: **non vérifié sur un téléphone**.
+
+1. SSH tunnel to the Mac. On the Mac, bind loopback only. On the phone, forward that port and open the phone's own `127.0.0.1`, with the same fragment the Mac printed.
+
+```fish
+# on the Mac
+openboard web --port 8787
+# on the phone
+ssh -N -L 8787:127.0.0.1:8787 user@the-mac
+```
+
+Then open `http://127.0.0.1:8787/#token=…` in the phone browser. The fragment is the one `openboard web` printed. non vérifié sur un téléphone.
+
+2. Tailscale, or the same kind of tunnel interface. Bind that interface and pass `--allow-lan`. The command warns that the traffic is cleartext.
+
+```fish
+openboard web --host 100.x.y.z --allow-lan --port 8787
+```
+
+Open the printed URL from the phone on the tailnet. non vérifié sur un téléphone.
+
+3. Do not open the port on the Internet. Do not put the token in a URL you share. Do not expect the page to decide: decisions stay in opencode, the approval form, or `openboard approve` / `openboard reject` on the Mac.
+
+The page layout, touch targets, dark mode and the manifest are OB14b. Follow the browser checklist in the Web page section above. This lot did not run that list on a phone.
+
+## Desktop
+
+`clients/gui/` registers `/needs-you`, the title-bar count, and a side panel. The panel text is `renderViews` from `clients/shared/render.ts`, the same function the TUI uses. `openboard doctor` prints `desktop plugin`: `not installed`, or `installed, bundle <12 hex chars>` when `<client-config>/openboard/gui.js` is present. That line does not say the app works. The label stays: compiled and typed; never executed in OpenCode Desktop.
+
+Checklist for a person, in OpenCode Desktop (this lot did not open the app):
+
+1. Start OpenCode Desktop on a project whose server plugin is running.
+2. The title bar shows `OpenBoard: N need you` when records are waiting, and nothing while the count is still loading.
+3. Run OpenBoard: Needs you. A toast shows the count and up to three record ids, or `OpenBoard board unavailable`.
+4. The side strip lists the seven screens (Needs me, Board, Agents, Failures, Roadmap, Release, Activity).
+5. Needs me text starts with `needs` and the waiting records, the same lines as `openboard board`.
+6. Board text uses the column labels Queued, In progress, In review, Needs you, Done, Held, Failed.
+7. Agents, Failures, Roadmap, Release and Activity are the other tabs, from the same render.
+8. The panel does not approve or reject. A decision is still the approval form or `openboard approve` / `openboard reject`.
 
 ## A parked record
 

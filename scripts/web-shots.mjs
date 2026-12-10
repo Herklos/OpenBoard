@@ -173,6 +173,17 @@ for (const [width, height] of sizes) {
       if (heading.includes(label) && inner === width) break
       await new Promise((resolve) => setTimeout(resolve, 150))
     }
+    if (name === "needs" && width === 390) {
+      const hrefUntil = Date.now() + 3000
+      let href = ""
+      while (Date.now() < hrefUntil) {
+        href = String(await read("location.href") ?? "")
+        if (!href.includes("#token=") && !href.includes("token=")) break
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      console.log(`browser href ${href}`)
+      console.log(`browser h1 ${heading}`)
+    }
     const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
     let probe = null
     try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
