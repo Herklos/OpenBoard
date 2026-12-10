@@ -409,6 +409,12 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     && readFileSync(templateFlow, "utf8").includes("planner.split_tasks")
     && !readFileSync(installedFlow, "utf8").includes("planner.split_tasks"))
     line("warn", "workflow", "workflow spec-change older than the template. Run `openboard domain install code --force`")
+  try {
+    const planner = loadConfig(join(root, ".board")).roles.planner
+    if (planner && !planner.writes.includes("task")
+      && [installedFlow, templateFlow].some((f) => existsSync(f) && readFileSync(f, "utf8").includes("planner.split_tasks")))
+      line("warn", "roles", "planner cannot write task records, so planner.split_tasks cannot file tasks. Add `task` to roles.planner.writes in .board/config.yaml")
+  } catch {}
 
   const providers = providerLine(root, process.env)
   line(providers.level, "providers", providers.detail)

@@ -77,6 +77,8 @@ function roleLine(board: Board, role: string, facts: StatusFacts): string {
   const people = board.records().filter((record) => record.run.phase === "awaiting_approval" || record.run.phase === "held")
   const limited = spec?.class === "executor" && board.config.runner.max_per_role > 1 ? "; limited to 1 session (it edits the working tree)" : ""
   if (!queued.length && people.length) return `waiting: records need a person (${people.map((record) => record.id).join(", ")})${limited}`
+  const ready = readyNotTriggered(board, role).length
+  if (ready) return `waiting: ${ready} ready, not started automatically (no trigger matches)${limited}`
   return `waiting: no eligible records${limited}`
 }
 
@@ -144,7 +146,7 @@ function age(from: string, now: Date): string {
 }
 
 /** Approved spec rows that no task cites. Not a human decision: list --needs-you stays empty. */
-export function specsWithoutTasks(board: Board, now: Date): string[] {
+export function specsWithoutTasks(board: Board, now?: Date): string[] {
   const tasks = board.records().filter((record) => record.kind === "task")
   const lines: string[] = []
   for (const spec of board.records()) {
@@ -152,7 +154,7 @@ export function specsWithoutTasks(board: Board, now: Date): string[] {
     if (tasks.some((task) => task.cites.includes(spec.id))) continue
     const approved = [...board.history(spec.id).entries].reverse().find((entry) => entry.event === "approved")
     const since = approved?.ts ?? board.history(spec.id).updated
-    lines.push(`${spec.id} approved, no task cites it (for ${age(since, now)})`)
+    lines.push(`${spec.id} approved, no task cites it (${now ? `for ${age(since, now)}` : `approved ${clock(since)}`})`)
   }
   return lines
 }
@@ -175,12 +177,12 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   }
 }
 
-function readyNotTriggered(board: Board): string[] {
+function readyNotTriggered(board: Board, only?: string): string[] {
   const triggers = board.config.runner.triggers
   if (!triggers.length) return []
   const lines: string[] = []
   for (const role of Object.keys(board.config.roles)) {
-    if (role === "owner") continue
+    if (role === "owner" || (only && role !== only)) continue
     for (const record of board.eligible(role)) {
       if (triggerMatches(record, triggers)) continue
       const entry = record.flow[record.run.pos]

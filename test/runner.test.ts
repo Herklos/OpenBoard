@@ -961,6 +961,8 @@ test("triggers choose which eligible steps start, and a gate still waits for a p
   assert.deepEqual(filtered.created.map((c) => c.agent), ["builder"])
   const text = statusText(statusData(filtered.t.board, { ...projectionFacts(filtered.t.board), now: filtered.clock() }))
   assert.match(text, new RegExp(`ready, not started automatically \\(no trigger matches\\): ${spec.id} planner.draft_spec`))
+  assert.match(text, /^planner: waiting: 1 ready, not started automatically \(no trigger matches\)$/m)
+  assert.doesNotMatch(text, /^planner: .*no eligible records/m)
 
   const approved = rig({ max_concurrent: 5, triggers: [{ status: "approved", step: "planner.split_tasks" }] })
   readyTask(approved.t)
@@ -1089,4 +1091,22 @@ test("doctor warns when the stop file or the lock is tracked", () => {
   const out = p.cli(["doctor"]).out
   assert.match(out, /git rm --cached \.board\/runner\.stop/)
   assert.match(out, /git rm --cached \.board\/log\/\.lock/)
+})
+
+test("resume note summary is bounded and sanitized on apply and on replay", () => {
+  for (const replay of [false, true]) {
+    const t = tmpBoard()
+    const id = readyTask(t)
+    ;(t.board as any).commit("runner_stopped", {
+      role: "builder", outcome: "limit", reason: "step_limit", session: "ses-1", steps: 2,
+      resume_for: id, resume: { session: "ses-1", steps: 2, summary: "note\u0007\u001b[31m " + "x".repeat(900) },
+    })
+    let board = t.board
+    if (replay) { board.close(); board = t.reopen() }
+    const got = board.claim("builder", { session: "next", model: A.model, agent: "builder" })
+    const summary = "resumed_from" in got ? got.resumed_from?.summary : undefined
+    assert.ok(summary && summary.length <= 500)
+    assert.doesNotMatch(summary, /[\u0000-\u001F\u007F]/)
+    board.close()
+  }
 })
