@@ -81,11 +81,15 @@ export default {
       return {
         now: new Date(),
         server: presence.mode === "reader"
-          ? {
-              mode: "reader" as const,
-              holder: holder ? { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) } : undefined,
-              retry: { seconds: presence.retrySeconds, last: presence.lastTry, next: presence.nextTry },
-            }
+          ? holder
+            ? {
+                mode: "reader" as const,
+                holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) },
+                retry: { seconds: presence.retrySeconds, last: presence.lastTry, next: presence.nextTry },
+              }
+            : presence.lastTry !== undefined || presence.nextTry !== undefined
+              ? { mode: "reader" as const, retry: { seconds: presence.retrySeconds, last: presence.lastTry, next: presence.nextTry } }
+              : { mode: "none" as const }
           : {
               mode: "writer" as const,
               pid: process.pid,

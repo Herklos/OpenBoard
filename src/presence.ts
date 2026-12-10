@@ -1,7 +1,7 @@
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import type { Config } from "./config.ts"
-import { processCommand, readLock } from "./lock.ts"
+import { acquireLock, processCommand, readLock, type Lock } from "./lock.ts"
 import { Board, BoardError } from "./store.ts"
 
 export type Timer = { clear(): void }
@@ -137,7 +137,7 @@ export class Presence {
       opened.close()
       this.mode = "reader"
       this.tookOverFrom = undefined
-      this.board = this.closed ? reading : reading
+      this.board = reading
       if (this.closed) return
       throw e
     }
@@ -193,25 +193,38 @@ export class Presence {
 
   private async lose(): Promise<void> {
     const board = this.board
-    const live = readLock(dirname(this.opts.logPath))
-    const write = live === undefined && board.writable
-    await this.opts.onDemote(board, write)
-    if (write && board.writable) {
+    const dir = dirname(this.opts.logPath)
+    const live = readLock(dir)
+    // Gone or dead `.lock`: append only after acquireLock. `now()` is the point a test can plant another holder.
+    let held: Lock | undefined
+    let write = false
+    let stamp: Date | undefined
+    if (live === undefined && board.writable) {
+      stamp = this.now()
       try {
-        const owner = board.lockOwner
-        const command = owner ? processCommand(owner.pid) : undefined
-        const now = this.now()
-        const last = this.lastTry ?? now.toISOString()
-        const next = this.nextTry ?? new Date(now.getTime() + this.retrySeconds * 1000).toISOString()
-        board.note("server_demoted", {
-          pid: process.pid,
-          ...(owner ? { holder: { pid: owner.pid, start: owner.start, ...(command ? { command } : {}) } } : {}),
-          retry_seconds: this.retrySeconds,
-          last_try: last,
-          next_try: next,
-        })
-      } catch { /* lost the journal while stopping */ }
+        held = acquireLock(dir)
+        write = true
+      } catch { /* another process became the holder */ }
     }
+    try {
+      await this.opts.onDemote(board, write)
+      if (write && board.writable) {
+        try {
+          const owner = board.lockOwner
+          const command = owner ? processCommand(owner.pid) : undefined
+          const now = stamp ?? this.now()
+          const last = this.lastTry ?? now.toISOString()
+          const next = this.nextTry ?? new Date(now.getTime() + this.retrySeconds * 1000).toISOString()
+          board.note("server_demoted", {
+            pid: process.pid,
+            ...(owner ? { holder: { pid: owner.pid, start: owner.start, ...(command ? { command } : {}) } } : {}),
+            retry_seconds: this.retrySeconds,
+            last_try: last,
+            next_try: next,
+          })
+        } catch { /* lost the journal while stopping */ }
+      }
+    } finally { held?.release() }
     this.sweep?.clear()
     board.close()
     this.mode = "reader"

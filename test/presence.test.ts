@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { EventLog } from "../src/events.ts"
 import { reconcileForms } from "../src/forms.ts"
@@ -130,6 +130,55 @@ test("a changed lock demotes the writer without a second writer", async (t) => {
   await presence.close()
 })
 
+test("a lock taken between detection and the demotion write adds no events", async (t) => {
+  const p = project()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
+  t.after(() => child.kill())
+  const start = processStart(child.pid!)
+  assert.ok(start)
+  const c = clock()
+  let steal = false
+  const presence = await Presence.open({
+    logPath: p.logPath, config: p.config, timers: c.timers, random: () => 0, eager: true, sweepMs: 1000,
+    now: () => {
+      if (steal) writeFileSync(join(p.dir, "log", ".lock"), hold(child.pid!, start!, "thief"))
+      return c.now()
+    },
+    onWriter: (board) => { board.note("server_started", { pid: process.pid, takeover: false }) },
+    onDemote: (board, write) => { if (write) board.note("runner_stopped", { reason: "demoted" }) },
+  })
+  const before = EventLog.openReadOnly(p.logPath).events.length
+  unlinkSync(join(p.dir, "log", ".lock"))
+  steal = true
+  await presence.sweepNow()
+  assert.equal(presence.mode, "reader")
+  const events = EventLog.openReadOnly(p.logPath).events
+  assert.equal(events.length, before)
+  assert.equal(events.some((e) => e.type === "server_demoted" || e.type === "runner_stopped"), false)
+  assert.equal(JSON.parse(readFileSync(join(p.dir, "log", ".lock"), "utf8")).id, "thief")
+  await presence.close()
+})
+
+test("a deleted lock with no other holder still journals server_demoted and runner_stopped", async (t) => {
+  const p = project()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const c = clock()
+  const presence = await Presence.open({
+    logPath: p.logPath, config: p.config, now: c.now, timers: c.timers, random: () => 0, eager: true, sweepMs: 1000,
+    onWriter: (board) => { board.note("server_started", { pid: process.pid, takeover: false }) },
+    onDemote: (board, write) => { if (write) board.note("runner_stopped", { reason: "demoted" }) },
+  })
+  unlinkSync(join(p.dir, "log", ".lock"))
+  await presence.sweepNow()
+  assert.equal(presence.mode, "reader")
+  const types = EventLog.openReadOnly(p.logPath).events.map((e) => e.type)
+  assert.ok(types.includes("runner_stopped"))
+  assert.ok(types.includes("server_demoted"))
+  assert.ok(types.indexOf("runner_stopped") < types.indexOf("server_demoted"))
+  await presence.close()
+})
+
 test("server_demoted records the holder that status and BOARD.md read", async (t) => {
   const p = project()
   t.after(() => rmSync(p.dir, { recursive: true, force: true }))
@@ -212,6 +261,16 @@ test("loading without the runner does not touch the log; a write takes the lock 
     same()
     await registered.get("board_list")!({}, { sessionID: "s", agent: "owner" })
     same()
+    const status = JSON.parse((await registered.get("board_status")!({}, { sessionID: "s", agent: "owner" })).content)
+    assert.match(status.text, /Server: reader, lock free, takes the lock on the first write/)
+    assert.doesNotMatch(status.text, /Retrying every/)
+    assert.doesNotMatch(status.text, /held by pid/)
+    const reading = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    writeProjections(join(p.dir, ".board"), reading, { snapshot: false })
+    const page = readFileSync(join(p.dir, ".board", "BOARD.md"), "utf8")
+    assert.match(page, /Server: reader, lock free, takes the lock on the first write/)
+    assert.doesNotMatch(page, /Retrying every/)
+    reading.close()
     const filed = JSON.parse((await registered.get("board_file")!({ kind: "spec_row", title: "Lazy" }, { sessionID: "s", agent: "owner" })).content)
     assert.equal(filed.id, "S-1")
     assert.equal(EventLog.verify(p.log).ok, true)

@@ -254,7 +254,7 @@ export function statusText(data: StatusData): string {
       ? data.server.tookOverFrom !== undefined
         ? `writer since ${hms(data.server.since)} (took over from pid ${data.server.tookOverFrom}).`
         : `writer pid ${data.server.pid} since ${data.server.since}${data.server.command ? ` (${data.server.command})` : ""}`
-      : "no writer"
+      : "reader, lock free, takes the lock on the first write"
   const lines = [
     `Server: ${server}`,
     `Runner: ${data.runner.state} (${data.runner.why})`,
