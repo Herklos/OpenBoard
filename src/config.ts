@@ -14,6 +14,8 @@ export type Role = {
   check?: string
   /** Wins over the global keys and the class defaults. */
   runner?: Partial<RoleLimits>
+  /** Executor sessions get a git worktree. Other classes refuse it. */
+  isolation?: "worktree"
 }
 export type Trigger = { kind?: string; status?: string; step?: string }
 export type FlowEntry =
@@ -49,6 +51,10 @@ export type RunnerConfig = {
   triggers: Trigger[]
   /** When true, a runner session whose live model is not the agent model fails. Default true. */
   require_configured_model: boolean
+  /** Directory of card worktrees. Default is a sibling of the main checkout. */
+  worktrees_dir?: string
+  /** Branch recorded when a card worktree is created. Default is the checkout's current branch. */
+  base_branch?: string
   error?: string
 }
 
@@ -137,7 +143,7 @@ export function parseRunner(raw: unknown): RunnerConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...defaults, error: "runner must be an object" }
   const body = raw as Record<string, unknown>
   for (const [key, value] of Object.entries(body)) {
-    if (key === "limits" || key === "triggers") continue
+    if (key === "limits" || key === "triggers" || key === "worktrees_dir" || key === "base_branch") continue
     if (!Object.hasOwn(defaults, key) || key === "global_steps" || key === "global_idle" || key === "class_limits")
       return { ...defaults, error: `runner.${key} must be a recognized key` }
     if (key === "enabled" || key === "require_configured_model") {
@@ -160,6 +166,14 @@ export function parseRunner(raw: unknown): RunnerConfig {
   if (typeof body.max_sessions_per_day === "number") out.max_sessions_per_day = body.max_sessions_per_day
   if (typeof body.max_steps_per_session === "number") out.max_steps_per_session = body.max_steps_per_session
   if (typeof body.idle_stop_seconds === "number") out.idle_stop_seconds = body.idle_stop_seconds
+  if (body.worktrees_dir !== undefined) {
+    if (typeof body.worktrees_dir !== "string" || !body.worktrees_dir) return { ...defaults, error: "runner.worktrees_dir must be a path" }
+    out.worktrees_dir = body.worktrees_dir
+  }
+  if (body.base_branch !== undefined) {
+    if (typeof body.base_branch !== "string" || !/^[\w./-]+$/.test(body.base_branch)) return { ...defaults, error: "runner.base_branch must be a branch name" }
+    out.base_branch = body.base_branch
+  }
   out.global_steps = Object.hasOwn(body, "max_steps_per_session")
   out.global_idle = Object.hasOwn(body, "idle_stop_seconds")
   return out
@@ -167,12 +181,14 @@ export function parseRunner(raw: unknown): RunnerConfig {
 
 const ROLE_KEYS = ["description", "skill", "independent_of", "check"] as const
 
-/** Role fields the board keeps. `isolation: worktree` is reserved and refuses the runner. */
+/** Role fields the board keeps. `isolation: worktree` is only valid on an executor. */
 export function parseRole(name: string, r: any): Role & { error?: string } {
   if (!r || !["manager", "executor", "validator"].includes(r.class))
     return { class: "executor", writes: [], error: `invalid role ${name}` }
-  if (r.isolation !== undefined)
-    return { class: r.class, writes: [], error: r.isolation === "worktree" ? "isolation worktree is not available yet" : `roles.${name}.isolation is unknown` }
+  if (r.isolation !== undefined && r.isolation !== "worktree")
+    return { class: r.class, writes: [], error: `roles.${name}.isolation is unknown` }
+  if (r.isolation === "worktree" && r.class !== "executor")
+    return { class: r.class, writes: [], error: `roles.${name}.isolation worktree is only for an executor` }
   for (const key of ROLE_KEYS) if (r[key] !== undefined && typeof r[key] !== "string")
     return { class: r.class, writes: [], error: `invalid role ${name}` }
   let runner: Partial<RoleLimits> | undefined
@@ -188,7 +204,10 @@ export function parseRole(name: string, r: any): Role & { error?: string } {
       runner[key] = value as number
     }
   }
-  return { class: r.class, description: r.description, skill: r.skill, writes: r.writes ?? [], independent_of: r.independent_of, check: r.check, ...(runner ? { runner } : {}) }
+  return {
+    class: r.class, description: r.description, skill: r.skill, writes: r.writes ?? [], independent_of: r.independent_of, check: r.check,
+    ...(runner ? { runner } : {}), ...(r.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
+  }
 }
 
 /** `server.lock_retry_seconds`, default 5, clamped to 1..60. Anything else is the default. */

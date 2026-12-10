@@ -1,0 +1,149 @@
+import { spawnSync } from "node:child_process"
+import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, symlinkSync } from "node:fs"
+import { basename, dirname, join, resolve } from "node:path"
+import { gitBin, gitCommonDir, gitEnv } from "./root.ts"
+
+export type TreeRecord = { path: string; branch: string; base: string; head: string }
+
+export function cardSlug(title: string): string {
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/g, "")
+  return slug || "card"
+}
+
+export function branchName(id: string, title: string): string {
+  return `board/${id}-${cardSlug(title)}`
+}
+
+export function worktreesDir(project: string, configured?: string): string {
+  if (configured) return resolve(project, configured)
+  return join(dirname(project), `${basename(project)}.worktrees`)
+}
+
+function git(cwd: string, args: string[]): { status: number; stdout: string; stderr: string } {
+  const run = spawnSync(gitBin(), args, { cwd, encoding: "utf8", timeout: 8000, env: gitEnv() })
+  return { status: run.status ?? 1, stdout: run.stdout ?? "", stderr: run.stderr ?? "" }
+}
+
+export function currentBranch(project: string): string | undefined {
+  const run = git(project, ["rev-parse", "--abbrev-ref", "HEAD"])
+  if (run.status !== 0) return
+  const name = run.stdout.trim()
+  return name && name !== "HEAD" ? name : undefined
+}
+
+export function headOf(dir: string): string | undefined {
+  const run = git(dir, ["rev-parse", "HEAD"])
+  if (run.status !== 0) return
+  const head = run.stdout.trim()
+  return head || undefined
+}
+
+export type Ensured =
+  | { ok: true; created: boolean; tree: TreeRecord }
+  | { ok: false; message: string; remedy: string }
+
+export function ensureWorktree(opts: {
+  id: string
+  title: string
+  project: string
+  configuredDir?: string
+  baseBranch?: string
+  existing?: TreeRecord
+}): Ensured {
+  const project = opts.project
+  const branch = opts.existing?.branch ?? branchName(opts.id, opts.title)
+  const base = opts.baseBranch || opts.existing?.base || currentBranch(project)
+  if (!base) return { ok: false, message: "git could not read the base branch", remedy: "Run the server from a git checkout with a current branch." }
+  const dir = worktreesDir(project, opts.configuredDir)
+  const path = opts.existing?.path ?? join(dir, opts.id)
+  if (opts.existing) {
+    if (existsSync(path)) {
+      return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
+    }
+    if (!existsSync(path)) {
+      mkdirSync(dir, { recursive: true })
+      const again = git(project, ["worktree", "add", path, branch])
+      if (again.status !== 0) {
+        const detail = (again.stderr || again.stdout).trim().slice(0, 200) || "git worktree add failed"
+        return { ok: false, message: detail, remedy: "Remove the leftover branch or free the path, then retry." }
+      }
+      linkOpencode(project, path)
+      return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
+    }
+  }
+  const taken = git(project, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])
+  if (taken.status === 0 && !opts.existing)
+    return { ok: false, message: `branch ${branch} already exists`, remedy: "Choose another card, or remove the branch that belongs to a different card." }
+  if (existsSync(path))
+    return { ok: false, message: `path ${path} already exists`, remedy: "Remove that directory, or set runner.worktrees_dir to a free location." }
+  mkdirSync(dir, { recursive: true })
+  const add = git(project, ["worktree", "add", "-b", branch, path, base])
+  if (add.status !== 0) {
+    const detail = (add.stderr || add.stdout).trim().slice(0, 200) || "git worktree add failed"
+    return { ok: false, message: detail, remedy: "Install git, free the path, and check that the base branch exists." }
+  }
+  linkOpencode(project, path)
+  const head = headOf(path) ?? ""
+  return { ok: true, created: true, tree: { path, branch, base, head } }
+}
+
+/** The worktree reads agents and the plugin from the main checkout. */
+export function linkOpencode(project: string, worktree: string): void {
+  const target = join(project, ".opencode")
+  const link = join(worktree, ".opencode")
+  if (!existsSync(target)) return
+  const realTarget = realpathSync(target)
+  try {
+    if (lstatSync(link).isSymbolicLink() && realpathSync(link) === realTarget) return
+  } catch { /* missing */ }
+  rmSync(link, { recursive: true, force: true })
+  symlinkSync(target, link)
+}
+
+export function opencodeLinkOk(project: string, worktree: string): boolean {
+  const link = join(worktree, ".opencode")
+  try {
+    if (!lstatSync(link).isSymbolicLink()) return false
+    return realpathSync(link) === realpathSync(join(project, ".opencode"))
+  } catch { return false }
+}
+
+export type BranchView = { name: string; head: string; ahead: number; merged: boolean; diffstat: string; command: string; dirtyBoard: string[] }
+
+export function branchView(project: string, tree: TreeRecord): BranchView {
+  const aheadRun = git(tree.path, ["rev-list", "--count", `${tree.base}..HEAD`])
+  const ahead = aheadRun.status === 0 ? Number(aheadRun.stdout.trim()) || 0 : 0
+  const merged = git(project, ["merge-base", "--is-ancestor", tree.branch, tree.base]).status === 0
+  const head = headOf(tree.path) ?? tree.head
+  const stat = git(tree.path, ["diff", "--stat", `${tree.base}...HEAD`])
+  const dirty = git(tree.path, ["diff", "--name-only", `${tree.base}...HEAD`, "--", ".board"])
+  const names = dirty.status === 0 ? dirty.stdout.split("\n").map((l) => l.trim()).filter((l) => l.startsWith(".board/")) : []
+  return {
+    name: tree.branch,
+    head,
+    ahead,
+    merged,
+    diffstat: stat.status === 0 ? stat.stdout.trim() : "",
+    command: `git merge --no-ff ${tree.branch}`,
+    dirtyBoard: names,
+  }
+}
+
+export function cardIdFromBranch(dir: string): string | undefined {
+  const run = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])
+  const match = /^board\/([A-Za-z]+-\d+)/.exec(run.stdout.trim())
+  return match?.[1]
+}
+
+export function gitWriteRoots(worktree: string, cardId?: string): string[] {
+  const common = gitCommonDir(worktree)
+  if (!common) return [worktree]
+  const name = basename(worktree)
+  const roots = [worktree, join(common, "objects"), join(common, "logs"), join(common, "worktrees", name), join(common, "refs", "heads", "board")]
+  if (cardId) roots.push(join(common, "refs", "heads", "board"))
+  return roots
+}
+
+export function readlinkTarget(path: string): string | undefined {
+  try { return readlinkSync(path) } catch { return }
+}

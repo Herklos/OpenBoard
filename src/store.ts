@@ -85,6 +85,8 @@ export type RunnerState = {
   quiet: Record<string, number>
   /** Handed to the next claim after an idle or step_limit stop. */
   resume: Record<string, { session: string; steps: number; summary?: string }>
+  /** Card id to the worktree the runner created. Format 4. Older snapshots replay the events. */
+  worktrees: Record<string, { path: string; branch: string; base: string; head: string }>
 }
 export type SnapshotState = { records: BoardRecord[]; history: Record<string, History>; logged: Record<string, Lease>; runner: RunnerState }
 type State = {
@@ -94,7 +96,7 @@ type State = {
   logged: Map<string, Lease>
   runner: RunnerState
 }
-const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {}, quiet: {}, resume: {} })
+const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {}, quiet: {}, resume: {}, worktrees: {} })
 const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map(), runner: emptyRunner() })
 export const snapshotSum = (state: SnapshotState) => createHash("sha256").update(canonical(state)).digest("hex")
 export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entry.step : "gate" in entry ? entry.gate : undefined)
@@ -129,6 +131,7 @@ function validRunnerV3(value: unknown): value is RunnerState {
     && Object.values(value.probe).every((entry) => typeof entry === "string")
     && (value.quiet === undefined || (isObject(value.quiet) && Object.values(value.quiet).every(isCount)))
     && (value.resume === undefined || (isObject(value.resume) && Object.values(value.resume).every((entry) => isObject(entry) && typeof entry.session === "string" && isCount(entry.steps) && (entry.summary === undefined || typeof entry.summary === "string"))))
+    && (value.worktrees === undefined || (isObject(value.worktrees) && Object.values(value.worktrees).every((entry) => isObject(entry) && typeof entry.path === "string" && typeof entry.branch === "string" && typeof entry.base === "string" && typeof entry.head === "string")))
     && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.until === "string" && isCount(entry.level) && validCause(entry.cause)
       && (entry.fingerprint === undefined || (isObject(entry.fingerprint) && typeof entry.fingerprint.config === "string" && typeof entry.fingerprint.model === "string")))
 }
@@ -176,6 +179,14 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
       delete runner.probe[d.role]
       break
     }
+    case "worktree_created":
+    case "worktree_reused":
+      if (typeof d.id === "string" && typeof d.path === "string" && typeof d.branch === "string" && typeof d.base === "string" && typeof d.head === "string")
+        runner.worktrees[d.id] = { path: d.path, branch: d.branch, base: d.base, head: d.head }
+      break
+    case "worktree_removed":
+      if (typeof d.id === "string") delete runner.worktrees[d.id]
+      break
     case "runner_suspended": {
       const level = typeof d.level === "number" ? d.level : 0
       const until = typeof d.until === "string" ? d.until : new Date(Date.parse(e.ts) + TEN_MIN).toISOString()
@@ -285,6 +296,10 @@ export class Board {
   get writable(): boolean { return this.log.writable }
   get lockOwner(): { pid: number; start: string; id: string } | undefined { return this.log.owner }
   get runner(): Readonly<RunnerState> { return this.state.runner }
+  worktree(id: string): RunnerState["worktrees"][string] | undefined { return this.state.runner.worktrees[id] }
+  worktreeList(): { id: string; path: string; branch: string; base: string; head: string }[] {
+    return Object.entries(this.state.runner.worktrees).map(([id, tree]) => ({ id, ...tree })).sort((a, b) => a.id < b.id ? -1 : 1)
+  }
 
   heldBy(session: string): string | undefined { return this.state.sessions.get(session) }
 
@@ -324,7 +339,7 @@ export class Board {
 
   private readSnapshot(path: string) {
     const { format, seq, hash, sum, state: saved } = JSON.parse(readFileSync(path, "utf8"))
-    if ((format !== 2 && format !== 3) || !Number.isInteger(seq) || seq < 0 || seq > this.events.length
+    if ((format !== 2 && format !== 3 && format !== 4) || !Number.isInteger(seq) || seq < 0 || seq > this.events.length
       || (this.events[seq - 1]?.hash ?? "0".repeat(64)) !== hash || snapshotSum(saved) !== sum
       || !Array.isArray(saved.records) || !isObject(saved.history) || !isObject(saved.logged)
       || (format === 2 ? !validRunnerV2(saved.runner) : !validRunnerV3(saved.runner))) throw new Error("Invalid snapshot")
@@ -353,6 +368,13 @@ export class Board {
       state.runner = saved.runner
       if (!isObject(state.runner.quiet)) state.runner.quiet = {}
       if (!isObject(state.runner.resume)) state.runner.resume = {}
+      if (!isObject(state.runner.worktrees) || format !== 4) {
+        state.runner.worktrees = {}
+        for (const event of this.events.slice(0, seq)) {
+          if (event.type === "worktree_created" || event.type === "worktree_reused" || event.type === "worktree_removed")
+            applyRunner(state.runner, event)
+        }
+      }
     }
     return { seq, state, saved }
   }
@@ -431,6 +453,9 @@ export class Board {
       case "runner_stopped":
       case "runner_suspended":
       case "runner_resumed":
+      case "worktree_created":
+      case "worktree_reused":
+      case "worktree_removed":
         applyRunner(s.runner, e)
         break
       case "filed":

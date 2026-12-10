@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- One `.board`, in the main checkout. `boardRoot` follows `git rev-parse --git-common-dir`. A card with `isolation: worktree` gets one worktree and one `board/<id>-<slug>` branch, reused until `openboard worktree remove`. The person merges. Snapshot format is 4 (a `worktrees` table). Format 3 still loads. A worktree plugin in the same process reuses the writer Board. With no writer in the process it refuses writes: `the board lives in <principal>`.
 - A writer that takes over, or starts, releases `leased` records whose claim belongs to an earlier server. The event is `lease_released` (`reason: "server_restart"`). The record is queued immediately and the next claim gets `resumed_from` (`the previous server stopped`). A claim after this process's `server_started` is kept. A claim with no preceding `server_started` is left until the lease expires, with one `lease_release_skipped` (`reason: "ambiguous"`). Snapshot format stays 3.
 - A server without `runner.enabled` does not take the journal lock until the first write. A reader retries every `server.lock_retry_seconds` (default 5) and becomes the writer after the holder exits, including after `SIGKILL`. `board_locked`, `openboard status`, `board_status` and the BOARD.md runner section name the holder and the retry. Approval forms are reconciled so a waiting record has one form.
 - A Needs you line in `BOARD.md` is one line of at most 240 characters, ending in `…` when cut; a long submitted summary never lands there. `openboard show` and the record file keep the full text.

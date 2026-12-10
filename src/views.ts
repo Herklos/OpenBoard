@@ -4,6 +4,7 @@ import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
 import { statusData, type StatusFacts } from "./status.ts"
 import { BoardError, type Board, type BoardRecord, type HistoryEntry, type RunnerState } from "./store.ts"
+import { branchView } from "./worktree.ts"
 
 export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record"] as const
 export const COLUMN_IDS = ["queued", "in_progress", "in_review", "needs_you", "done", "held", "failed"] as const
@@ -67,6 +68,8 @@ export type ViewsOpts = {
   n?: number
   /** Activity event type. Not the board kind filter. */
   type?: string
+  /** Main checkout, for a read-only git view of a card branch. */
+  project?: string
   /** Role -> "provider/id". Missing or unreadable becomes the plain text "modèle illisible". */
   models?: Record<string, string | undefined>
   stopFile?: boolean
@@ -620,6 +623,14 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const historyCut = entries.length > BOUNDS.history
     const verdict = [...entries].reverse().find((entry) => entry.event === "accepted" || entry.event === "rejected")
     if (historyCut) cut = true
+    const tree = state.runner.worktrees?.[record.id]
+    let branch: { name: string; head: string; ahead: number; merged: boolean } | null = null
+    if (tree && opts.project) {
+      try {
+        const seen = branchView(opts.project, tree)
+        branch = { name: seen.name, head: seen.head.slice(0, 64), ahead: seen.ahead, merged: seen.merged }
+      } catch { branch = { name: tree.branch, head: tree.head.slice(0, 64), ahead: 0, merged: false } }
+    }
     out.record = {
       id: record.id,
       title: record.title,
@@ -642,6 +653,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       last: record.run.last ? { role: record.run.last.role, family: record.run.last.family, model: record.run.last.model, summary: record.run.last.summary ?? null, commit: record.run.last.commit ?? null, evidence: record.run.last.evidence ?? null } : null,
       lastVerdict: verdict ? { verdict: verdict.event === "accepted" ? "accept" : "reject", role: verdict.by?.role ?? null, reason: verdict.reason ?? null, ts: verdict.ts } : null,
       history: entries.slice(-BOUNDS.history),
+      branch,
       ...(historyCut ? { truncated: true } : {}),
     }
   }
@@ -768,7 +780,7 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
     events: board.events,
     runner: board.runner,
     config: board.config,
-  }, { ...opts, roleLines })
+  }, { ...opts, roleLines, project: opts.project })
 }
 
 const ELLIPSIS = "…"
@@ -870,6 +882,7 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
       reason?: string | null; pending?: string | null
       lastVerdict?: { verdict: string; role: string | null; reason: string | null } | null
       history?: HistoryEntry[]
+      branch?: { name: string; head: string; ahead: number; merged: boolean } | null
     }
     push(`${record.id}  ${record.title}`)
     push(`kind: ${record.kind}  status: ${record.status}  phase: ${record.phase}  step: ${record.step}`)
@@ -879,6 +892,7 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
     if (record.lease) push(`lease: ${record.lease.role} ${record.lease.session} until ${record.lease.expiresAt}`)
     if (record.reason) push(`reason: ${record.reason}`)
     if (record.pending) push(`pending: ${record.pending}`)
+    if (record.branch) push(`branch: ${record.branch.name}  ${record.branch.head}  ahead ${record.branch.ahead}  merged ${record.branch.merged ? "yes" : "no"}`)
     if (record.lastVerdict) push(`last verdict: ${record.lastVerdict.verdict} by ${record.lastVerdict.role ?? "unknown"}${record.lastVerdict.reason ? ` — ${record.lastVerdict.reason}` : ""}`)
     if (record.body) push(record.body)
     const history = record.history ?? []

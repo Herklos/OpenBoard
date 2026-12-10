@@ -2,7 +2,7 @@
 // Node alone. Facts this file relies on were checked against a live opencode 2.5.1, 2.5.0 and 2.4.6 (spikes/REPORT.md, VERIFIED_OPENCODE in src/versions.ts).
 // It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { statusData } from "./status.ts"
 import { Board, BoardError } from "./store.ts"
@@ -14,7 +14,10 @@ import { Projections } from "./projections.ts"
 import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
-import { outsideProject, readDenies, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { outsideProject, readDenies, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { boardRoot } from "./root.ts"
+import { forgetWriter, publishPrincipal, publishWriter, writerFor } from "./process-board.ts"
+import { cardIdFromBranch, gitWriteRoots } from "./worktree.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
 import { reconcileForms } from "./forms.ts"
 import { Presence } from "./presence.ts"
@@ -76,7 +79,13 @@ const refusal = (error: string, message: string, next: string) => new Error(JSON
 export default {
   id: "openboard",
   async setup(ctx: any) {
-    const root: string = ctx.location.directory
+    const locationDir: string = ctx.location.directory
+    const root: string = boardRoot(locationDir)
+    let here = locationDir
+    try { here = realpathSync(locationDir) } catch { /* keep the path opencode gave */ }
+    let principal = root
+    try { principal = realpathSync(root) } catch { /* the checkout is not on disk yet */ }
+    const isPrincipal = here === principal
     const boardDir = join(root, ".board")
     // One server process = one writer. The log is the truth; opening it replays it and drops a torn last line.
     const logPath = join(boardDir, "log", "events.ndjson")
@@ -138,7 +147,8 @@ export default {
       return family
     }
     const runnerClient = {
-      create: async (agent: string, title: string) => (await ctx.session.create({ agent, title })).id as string,
+      create: async (agent: string, title: string, directory?: string) =>
+        (await ctx.session.create({ agent, title, ...(directory ? { location: { directory } } : {}) })).id as string,
       prompt: (sessionID: string, text: string) => ctx.session.prompt({ sessionID, text }),
       wait: async (sessionID: string) => {
         const bag: Record<string, unknown> = {}
@@ -217,6 +227,7 @@ export default {
     let chain: Promise<unknown> = Promise.resolve()
     const flush = () => (chain = chain.then(sync).catch(() => {}))
     const armWriter = async (board: Board, info: { takeover: boolean; previous?: { pid: number; start: string } }) => {
+      publishWriter(principal, board)
       for (const r of board.list()) known.set(r.id, sig(r))
       bindStatus(board, facts)
       const note = board.note.bind(board)
@@ -242,7 +253,7 @@ export default {
       projections.attach()
       try {
         runner = new Runner({
-          board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient,
+          board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
           familyOfAgent: familyOfRole, fingerprint,
         })
         attachRunner(runner)
@@ -278,12 +289,13 @@ export default {
     }
     presence = await Presence.open({
       logPath, config,
-      eager: config.runner.enabled && process.env.OPENBOARD_RUNNER !== "0",
+      eager: isPrincipal && config.runner.enabled && process.env.OPENBOARD_RUNNER !== "0",
       sweepMs: Number(process.env.OPENBOARD_SWEEP_MS) || 30_000,
       readerStatePath: join(boardDir, "state", "reader.json"),
       ready: (p) => { presence = p },
       onWriter: armWriter,
       onDemote: async (board, write) => {
+        forgetWriter(principal, board)
         writerStop.abort()
         await runner?.halt(write)
         projections?.detach()
@@ -302,6 +314,7 @@ export default {
       onSweep: async () => { await flush(); await runner?.sweep() },
     })
     bindStatus(presence.board, facts)
+    if (isPrincipal) publishPrincipal(principal, async () => { await presence.claim(); return presence.board })
     await notice.sync("start")
 
     // ---- tools -------------------------------------------------------------------------------------------------------
@@ -313,13 +326,27 @@ export default {
           input: def.input,
           options: { codemode: false },
           async execute(input: unknown, c: any) {
+            const shared = !isPrincipal ? writerFor(principal) : undefined
+            let claimed: Board | undefined
             if (!READ_TOOLS.has(def.name)) {
-              try { await presence.claim() }
-              catch (e) {
-                if (!(e instanceof BoardError) || e.code !== "board_locked") throw e
-                throw refusal("board_locked", `${e.message} This server is read-only: only board_list, board_get and board_status are available.`, e.next!)
+              if (!isPrincipal) {
+                if (!shared?.claim && !shared?.board?.writable) {
+                  throw refusal("board_locked", `the board lives in ${principal}`, "Start opencode in the main checkout. This worktree only reads that journal.")
+                }
+                try { claimed = shared?.claim ? await shared.claim() : shared?.board }
+                catch (e) {
+                  if (!(e instanceof BoardError) || e.code !== "board_locked") throw e
+                  throw refusal("board_locked", `${e.message} This server is read-only: only board_list, board_get and board_status are available.`, e.next!)
+                }
+              } else {
+                try { await presence.claim() }
+                catch (e) {
+                  if (!(e instanceof BoardError) || e.code !== "board_locked") throw e
+                  throw refusal("board_locked", `${e.message} This server is read-only: only board_list, board_get and board_status are available.`, e.next!)
+                }
               }
             }
+            const toolBoard = claimed ?? shared?.board ?? (!READ_TOOLS.has(def.name) ? presence.board : currentBoard())
             if (OWNER_ONLY.has(def.name) && c.agent !== "owner") throw refusal("owner_only", `${def.name} is for the owner agent only.`, "Use board_request_approval and wait for the owner.")
             const sessionID = String(c.sessionID)
             const watch = runner?.needsModelCheck(sessionID) === true
@@ -342,7 +369,7 @@ export default {
               if (!model && !watch) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
             }
             const writing = !READ_TOOLS.has(def.name)
-            const r = runTool(def, writing ? presence.board : currentBoard(), { session: sessionID, agent: String(c.agent), model }, input)
+            const r = runTool(def, toolBoard, { session: sessionID, agent: String(c.agent), model }, input)
             if (runner && watch) {
               if (r.ok && def.name === "board_claim") {
                 try { if (JSON.parse(r.text).none !== true) runner.noteClaim(sessionID) } catch {}
@@ -357,7 +384,7 @@ export default {
               const none = r.ok && def.name === "board_claim" && JSON.parse(r.text).none === true
               runner.toolCalled(sessionID, def.name, r.ok, none)
             } catch {}
-            if (r.ok && def.name === "board_decide") presence.board.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
+            if (r.ok && def.name === "board_decide") toolBoard.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
             await flush()
             if (!r.ok) throw new Error(r.text)
             return { content: r.text }
@@ -407,6 +434,9 @@ export default {
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     await ctx.tool.hook("execute.before", (e: any) => {
       const sid = String(e.sessionID ?? "")
+      if (!isPrincipal && outsideProject(locationDir, e.tool, e.input)) {
+        throw refusal("outside_project", "A worktree session can write only inside its worktree.", "Write inside the worktree. The journal is the main checkout's.")
+      }
       if (runner?.owns(sid) && outsideProject(root, e.tool, e.input)) {
         runner.noteDenial(sid, { action: String(e.tool ?? ""), resource: writeResource(e.input) })
         throw refusal("outside_project", "A runner session can write only inside the project.", "Write inside the project.")
@@ -421,7 +451,10 @@ export default {
       if (sandbox === "off") return
       for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
-      for (const [k, v] of Object.entries(sandboxEnv(guarded, process.platform, reads.active))) e.env[k] = v
+      const boxed = isPrincipal
+        ? sandboxEnv(guarded, process.platform, reads.active)
+        : worktreeSandboxEnv(principal, gitWriteRoots(locationDir, cardIdFromBranch(locationDir)), guarded, process.platform, reads.active)
+      for (const [k, v] of Object.entries(boxed)) e.env[k] = v
       e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active)
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)

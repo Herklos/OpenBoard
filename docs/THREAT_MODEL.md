@@ -70,3 +70,19 @@ Scope: one owner, one opencode server, agent sessions on that machine. The board
 - A relative `XDG_*_HOME` (opencode and OpenBoard then disagree about the directories).
 - Social pressure through the needs-you list.
 - Option C (several machines as writers) and S1 (paid models). Both are non-goals (`docs/PLAN-STATUS.md`).
+
+## Worktree session writes
+
+A session whose directory is a card worktree may write:
+
+- the worktree directory
+- `<git-common-dir>/objects`
+- `<git-common-dir>/logs`
+- `<git-common-dir>/worktrees/<worktree name>` (index, HEAD, logs of that worktree)
+- `<git-common-dir>/refs/heads/board` (the whole directory)
+
+It may not write the rest of the main checkout, `.board/`, or `.opencode/`. Credential reads stay denied.
+
+Measured on macOS with Seatbelt (`allow default`, then deny the main checkout, then allow the list above) and the git binary from `xcrun -f git` (not `/usr/bin/git`, which is an xcrun shim). `git commit` also needs a writable `DARWIN_USER_TEMP_DIR` (`getconf DARWIN_USER_TEMP_DIR`, under the user temporary directory, used by the shim's `xcrun_db` when `/usr/bin/git` is invoked). The product profile is allow-by-default outside the main checkout, so that temporary directory stays writable without being named. The minimal set above is what the commit writes inside the repository.
+
+What this does not guarantee: Seatbelt `subpath` is a directory. Allowing `refs/heads/board` lets the session write `board/*` refs of other cards, and allowing `objects/` lets it write objects other worktrees use. A session that does either can damage another card's worktree. The ref limit is the `board/` directory, not `board/<this id>*`.

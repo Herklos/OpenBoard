@@ -1,5 +1,5 @@
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
-export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"
+export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "worktree_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"
 
 const HINTS: Record<CauseKind, string> = {
   permission_denied: "ajoute la commande aux règles shell de l'agent dans .opencode/agents ou à `sandbox.allow_read` si c'est une lecture",
@@ -11,6 +11,7 @@ const HINTS: Record<CauseKind, string> = {
   sandbox: "openboard doctor",
   read_only: "un autre processus tient le journal: arrête-le, puis relance opencode",
   start_failed: "relis la cause, puis relance avec board_runner_resume",
+  worktree_failed: "libère le chemin ou la branche, puis relance: la fiche reste éligible",
   no_progress: "la session n'a pas avancé de record: corrige la tâche ou le skill",
   idle: "la session n'a rien produit: augmente idle_stop_seconds ou réduis le travail d'une étape",
   limit: "la session a atteint max_steps_per_session: augmente la limite ou découpe le travail",

@@ -355,7 +355,7 @@ test("an independent role waits until a submission of another family exists", as
   assert.equal(unknown.created.length, 0, "an unknown family of the agent is not guessed")
 })
 
-test("runner state lives in the snapshot (format 3); runner events keep snapshot + tail equal to a full replay", () => {
+test("runner state lives in the snapshot (format 4); runner events keep snapshot + tail equal to a full replay", () => {
   const t = tmpBoard(() => new Date("2026-12-09T10:00:00Z"))
   new Projections(t.dir, t.board).attach()
   readyTask(t)
@@ -364,7 +364,7 @@ test("runner state lives in the snapshot (format 3); runner events keep snapshot
   t.board.note("runner_suspended", { role: "builder", failures: 3, reason: "3 consecutive failures" })
   const snapPath = join(t.dir, "state/snapshot.json")
   const snap = JSON.parse(readFileSync(snapPath, "utf8"))
-  assert.equal(snap.format, 3)
+  assert.equal(snap.format, 4)
   assert.deepEqual(Object.keys(snap.state.runner.suspended), ["builder"])
   assert.equal(Object.values(snap.state.runner.days)[0], 1)
   t.board.close()
@@ -1075,8 +1075,10 @@ test("triggers choose which eligible steps start, and a gate still waits for a p
   assert.match(parseRunner({ triggers: [{ kind: "task", extra: "no" }] }).error ?? "", /recognized key/)
   const t = tmpBoard()
   const path = join(t.dir, "b/config.yaml")
-  writeFileSync(path, readFileSync(path, "utf8").replace("builder:\n", "builder:\n    isolation: worktree\n"))
-  assert.match(loadConfig(join(t.dir, "b")).runner.error ?? "", /isolation worktree is not available yet/)
+  writeFileSync(path, readFileSync(path, "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n"))
+  const loaded = loadConfig(join(t.dir, "b"))
+  assert.equal(loaded.runner.error, undefined)
+  assert.equal(loaded.roles.builder?.isolation, "worktree")
 
   const gate = rig({ max_concurrent: 5, triggers: [{ kind: "spec_row" }, { kind: "task" }] })
   const row = gate.t.board.file({ kind: "spec_row", title: "needs a person" }, "planner")

@@ -132,6 +132,34 @@ export function sandboxEnv(protectedDirs: string[], platform = process.platform,
   return { [SB_ARGS]: bwrapArgs(protectedDirs, denyRead).join("\n") }
 }
 
+/**
+ * A worktree session may write its tree and the git paths a commit needs.
+ * The main checkout is read-only except those git paths. Seatbelt keeps the last matching rule.
+ * `refs/heads/board` is one directory: a session can write another card's `board/*` ref. Seatbelt has no per-file prefix.
+ */
+export function worktreeSandboxEnv(principal: string, allowWrite: string[], protectedDirs: string[], platform = process.platform, denyRead: string[] = []): Record<string, string> {
+  if (platform === "darwin") {
+    const deny = seatbeltPaths([principal]).map((p) => `  (subpath ${p})\n`).join("")
+    const allow = seatbeltPaths(allowWrite).map((p) => `  (subpath ${p})\n`).join("")
+    const profile = seatbeltProfile(protectedDirs, denyRead) + `(deny file-write*\n${deny})\n(allow file-write*\n${allow})\n`
+    return { [SB_PROFILE]: profile }
+  }
+  const args = ["--dev-bind", "/", "/", "--ro-bind", principal, principal]
+  for (const path of allowWrite) if (existsSync(path)) args.push("--bind", path, path)
+  const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
+  for (const path of protectedDirs) {
+    if (!existsSync(path) || hidden.has(path)) continue
+    let real = path
+    try { real = realpathSync(path) } catch { /* keep */ }
+    if (hidden.has(real)) continue
+    if (real.startsWith(principal + sep) || real === principal) continue
+    args.push("--ro-bind", path, path)
+  }
+  args.push(...readMaskArgs(denyRead), "--unshare-pid", "--die-with-parent")
+  if (args.some((a) => a.includes("\n") || a.includes("\0"))) throw new Error("bubblewrap argument contains a newline")
+  return { [SB_ARGS]: args.join("\n") }
+}
+
 export function sandboxReadsCheck(active: string[], platform = process.platform): "ok" | "empty" | "incomplete" | "not verified" {
   try { return sandboxReadsCheckUnchecked(active, platform) }
   catch (e) {
