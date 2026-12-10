@@ -2,11 +2,13 @@
 
 `src/views.ts` is the only place that calculates a board view. `openboard board` and the `view` RPC return this JSON. Web, TUI and GUI surfaces draw it. They do not recompute it.
 
-The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. Surfaces must escape them.
+The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Returned values are copies (`structuredClone`): `evidence`, `record.history`, and any other object taken from board state are not aliases. Mutating a `views()` result does not change the board, including when the JSON stays under the byte cap. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. `renderViews` replaces terminal escape sequences and control characters (including carriage return) in titles, details and messages with U+FFFD. Surfaces must still escape them before HTML.
 
 `untrusted: true` marks text that may come from a provider or from a record a provider wrote. It is set on: every `needs` item (`title`, `decision`, `summary`); every `board` card (`title`, `blocked`); every `failures` event (`message`) and every failed-record row (`title`, `reason`); an `activity` event when `detail` was taken from `reason` or `summary`. `activity` detail taken from `title` or `message` is not marked.
 
-A missing or unreadable agent model is the plain text `modèle illisible`. A missing date, priority or failed-record reason is the plain text `non renseigne`. Those strings are not invented dates or priorities.
+A missing or unreadable agent model is the plain text `modèle illisible`. A missing date, priority or failed-record reason is the plain text `non renseigné`. Those strings are not invented dates or priorities.
+
+The code walks records, history and events in several loops (needs, board, agents, failures, roadmap, release, activity, record, plus `statusData` inside `viewsFromBoard`). That is not a single pass. Those loops do not write and do not call `touch()`.
 
 ## Names
 
@@ -83,9 +85,9 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 {"role":"builder","class":"executor","family":"openai","model":"openai/gpt-6.2-sol","state":{"kind":"waiting","detail":"waiting: retry at 2026-12-10 12:02 UTC (quiet 1/3: unknown, « cause not available from opencode »)","until":null},"held":null,"lastExit":null,"consecutiveFailures":0,"startsToday":0,"dailyLimit":20}
 ```
 
-`failures` event: `{ts, role, causeKind, message, untrusted: true, record}`. A failed record is `{id, title, reason, untrusted: true}`. `runner_refused` is included with `runner_stopped` (`outcome: failed`) and `runner_suspended`.
+`failures` event: `{ts, role, causeKind, message, untrusted: true, record}`. A failed record is `{id, title, reason, untrusted: true}`. `runner_refused` is included with `runner_stopped` (`outcome: failed`) and `runner_suspended`. The bound of 20 applies to `failures.events` and, separately, to `failures.records` (cards in `failed`). Either cut sets `failures.truncated` and the top-level `truncated`.
 
-`roadmap` node: `{id, title, kind, date, priority, counts, percent, children}`. `percent` is a finite integer. Missing date or priority is `non renseigne`.
+`roadmap` node: `{id, title, kind, date, priority, counts, percent, children}`. `percent` is a finite integer. Missing date or priority is `non renseigné`.
 
 `release` item: `{id, title, status, phase, ships, blockers, checklist}`. `checklist` steps are `done`, `current` or `pending`.
 

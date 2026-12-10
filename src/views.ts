@@ -1,4 +1,4 @@
-// Pure board views. One pass, no mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
+// Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
 import type { BoardEvent } from "./events.ts"
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
@@ -32,7 +32,7 @@ export const BOUNDS = {
   jsonBytes: 524288,
 } as const
 export const UNREADABLE_MODEL = "modèle illisible"
-export const NOT_SET = "non renseigne"
+export const NOT_SET = "non renseigné"
 export const NAME_LOCK = {
   views: [...VIEW_NAMES],
   columns: [...COLUMN_IDS],
@@ -405,7 +405,6 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         record: recordOf(data),
       })
     }
-    if (skipped) cut = true
     events.reverse()
     const failed = state.records.filter((record) => record.run.phase === "failed" || record.status === "failed").map((record) => {
       const history = state.history(record.id)
@@ -417,7 +416,9 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       }
       return { id: record.id, title: record.title, reason, untrusted: true as const }
     })
-    out.failures = { events, records: failed, ...(skipped ? { truncated: true } : {}) }
+    const failedCapped = capList(failed, BOUNDS.failures)
+    if (skipped || failedCapped.truncated) cut = true
+    out.failures = { events, records: failedCapped.items, ...(skipped || failedCapped.truncated ? { truncated: true } : {}) }
   }
 
   if (want === "roadmap") {
@@ -609,8 +610,8 @@ export function viewsStatusFacts(board: Board, opts: ViewsOpts): StatusFacts {
 }
 
 function fitJson(result: Record<string, unknown>): Record<string, unknown> {
-  if (JSON.stringify(result).length <= BOUNDS.jsonBytes) return result
   const fitted = structuredClone(result)
+  if (JSON.stringify(fitted).length <= BOUNDS.jsonBytes) return fitted
   const size = () => JSON.stringify(fitted).length
   fitted.truncated = true
   const listKeys = ["items", "cards", "events", "records", "releases", "risks", "ideas", "nodes", "history", "roles", "children", "ships", "blockers", "checklist"]
@@ -679,6 +680,13 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
 }
 
 const ELLIPSIS = "…"
+const VISIBLE = "\uFFFD"
+
+function neutralize(text: string): string {
+  return text
+    .replace(/\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, VISIBLE)
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, VISIBLE)
+}
 
 function fitWidth(text: string, width: number): string {
   const chars = [...text]
@@ -688,7 +696,7 @@ function fitWidth(text: string, width: number): string {
 }
 
 function line(text: string, width: number): string {
-  return fitWidth(text, width)
+  return fitWidth(neutralize(text), width)
 }
 
 /** Text render of a views() result. No color. Cells that do not fit end with …. */

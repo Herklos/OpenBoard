@@ -223,8 +223,8 @@ test("rich board release, roadmap and failures are exact, including runner_refus
   assert.equal(phase.title, "Phase 1")
   assert.equal(phase.kind, "roadmap_phase")
   assert.equal(phase.percent, 0)
-  assert.equal(phase.date, "non renseigne")
-  assert.equal(phase.priority, "non renseigne")
+  assert.equal(phase.date, "non renseigné")
+  assert.equal(phase.priority, "non renseigné")
   assert.equal(phase.children.length, 1)
   assert.equal(phase.children[0].id, fx.epic.id)
   assert.equal(phase.children[0].title, "Epic A")
@@ -454,7 +454,7 @@ test("roadmap follows part_of and targets", () => {
   assert.deepEqual(road.roadmap.nodes[0].children.map((node: { id: string }) => node.id), ["E1", "E2"])
   assert.deepEqual(road.roadmap.nodes[0].children[0].children.map((node: { id: string }) => node.id), ["M"])
   assert.equal(road.roadmap.nodes[0].children[0].children[0].percent, 100)
-  assert.equal(road.roadmap.nodes[0].date, "non renseigne")
+  assert.equal(road.roadmap.nodes[0].date, "non renseigné")
 })
 
 test("five hundred records stay bounded", () => {
@@ -772,4 +772,95 @@ test("openboard board is read-only, refuses an unknown view and an unknown flag"
   } finally {
     rmSync(p.dir, { recursive: true, force: true })
   }
+})
+
+test("failures.records is capped at the documented bound", () => {
+  const t = tmpBoard(() => NOW)
+  const records = Array.from({ length: 100 }, (_, i) => fake(`F-${String(i).padStart(3, "0")}`, {
+    status: "failed", seq: i + 1, run: { pos: 0, phase: "failed", loops: 1, reason: "no" },
+  }))
+  const result = views({
+    records, history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "failures" }) as any
+  assert.equal(result.failures.records.length, BOUNDS.failures)
+  assert.equal(result.failures.records[0].id, "F-000")
+  assert.equal(result.failures.records[BOUNDS.failures - 1].id, `F-${String(BOUNDS.failures - 1).padStart(3, "0")}`)
+  assert.equal(result.failures.truncated, true)
+  assert.equal(result.truncated, true)
+})
+
+test("a saturated failures view caps events and failed records", () => {
+  const t = tmpBoard(() => NOW)
+  const records = Array.from({ length: 25 }, (_, i) => fake(`S-${String(i).padStart(2, "0")}`, {
+    status: "failed", seq: i + 1, run: { pos: 0, phase: "failed", loops: 1 },
+  }))
+  const events = Array.from({ length: 25 }, (_, i) => ({
+    ts: `2026-12-10T11:${String(i).padStart(2, "0")}:00.000Z`,
+    type: "runner_stopped",
+    data: { role: "builder", outcome: "failed", cause: { kind: "provider_error", message: "no" } },
+  }))
+  const result = views({
+    records, history: () => undefined, events, runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "failures" }) as any
+  assert.equal(result.failures.events.length, BOUNDS.failures)
+  assert.equal(result.failures.records.length, BOUNDS.failures)
+  assert.equal(result.failures.truncated, true)
+  assert.equal(result.truncated, true)
+})
+
+test("mutating a views result does not change board state under the JSON bound", () => {
+  const t = tmpBoard(() => NOW)
+  const evidence = { note: "keep", nested: { n: 1 } }
+  const entry = { seq: 1, ts: "2026-12-10T11:00:00.000Z", event: "rejected", reason: "no", evidence: { blob: "x" } }
+  const record = fake("T", {
+    run: {
+      pos: 1, phase: "awaiting_approval", loops: 0,
+      pending: { gate: false, summary: "decide" },
+      last: { role: "builder", family: "openai", session: "s", model: "openai/gpt", evidence },
+    },
+  })
+  const history = { created: "2026-12-10T11:00:00.000Z", updated: "2026-12-10T11:00:00.000Z", entries: [entry] }
+  const input = { records: [record], history: () => history, events: [] as { ts: string; type: string; data: Record<string, unknown> }[], runner: t.board.runner, config: t.board.config }
+  const needs = views(input, { now: NOW, view: "needs" }) as any
+  assert.ok(JSON.stringify(needs).length <= BOUNDS.jsonBytes)
+  assert.equal(needs.truncated, undefined)
+  needs.needs.items[0].evidence.note = "changed"
+  needs.needs.items[0].evidence.nested.n = 9
+  assert.equal(evidence.note, "keep")
+  assert.equal(evidence.nested.n, 1)
+  const detail = views(input, { now: NOW, view: "record", id: "T" }) as any
+  assert.ok(JSON.stringify(detail).length <= BOUNDS.jsonBytes)
+  assert.equal(detail.truncated, undefined)
+  detail.record.history[0].reason = "changed"
+  detail.record.history[0].evidence.blob = "y"
+  detail.record.last.evidence.note = "z"
+  assert.equal(entry.reason, "no")
+  assert.equal((entry.evidence as { blob: string }).blob, "x")
+  assert.equal(evidence.note, "keep")
+})
+
+test("renderViews replaces control characters and terminal escapes", () => {
+  const t = tmpBoard(() => NOW)
+  const title = "Go\u001b[31m\rStop"
+  const dirty = fake("H", { title, seq: 1 })
+  const shown = renderViews(views({
+    records: [dirty], history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "board" }), 200)
+  assert.equal(shown, [
+    "board task",
+    "  Queued",
+    "    H  1/2  builder  Go\uFFFD\uFFFDStop",
+    "  In progress",
+    "    (none)",
+    "  In review",
+    "    (none)",
+    "  Needs you",
+    "    (none)",
+    "  Done",
+    "    (none)",
+    "  Held",
+    "    (none)",
+    "  Failed",
+    "    (none)",
+  ].join("\n"))
 })
