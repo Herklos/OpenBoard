@@ -63,7 +63,8 @@ function toastLine(text: string): string {
   if (chars.length <= max) return clean
   const marker = [..."Fix:"]
   let at = -1
-  for (let i = 0; i <= chars.length - marker.length; i++) {
+  // The last "Fix:" is the real remedy: a cause is provider text and may contain its own "Fix:".
+  for (let i = chars.length - marker.length; i >= 0; i--) {
     if (marker.every((ch, j) => chars[i + j] === ch)) { at = i; break }
   }
   if (at < 0) return chars.slice(0, max - 1).join("") + "…"
