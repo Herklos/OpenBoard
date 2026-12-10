@@ -90,7 +90,7 @@ The fix for `permission_denied` is to add the command to the shell rules of that
 
 ## Permissions
 
-A builder that sits on a permission dialog, a role line that says `permission_denied`, a suspended role, or `npm test` dying with `spawnSync /bin/ps EPERM` are permission failures. Check them with `openboard doctor` and `openboard status`. `doctor` reports the sandbox and, when the start time cannot be read, a lock warning. `status` names the runner and the role, including a suspension and `permission_denied`.
+A builder that sits on a permission dialog, a role line that says `permission_denied`, or a suspended role are permission failures. Check them with `openboard doctor` and `openboard status`. Inside the sandbox, `/bin/ps` is denied (`spawnSync /bin/ps EPERM`). The board still opens. The lock stores `start: "unknown"` and compares the pid only, which is weaker if a pid is reused. `doctor` warns, and `server_started` records `lock_start: unknown`. `status` names the runner and the role, including a suspension and `permission_denied`.
 
 Shell rules live in the agent file the board installed, `.opencode/agents/<role>.md`, under `permissions`. opencode applies those keys itself. A `deny` there is final: the plugin does not see it. The sandbox wrapper does not contain the protected paths, so a deny of `*.config/opencode*` or `*.ssh*` matches only a command that cites that path.
 

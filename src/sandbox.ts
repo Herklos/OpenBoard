@@ -2,8 +2,7 @@
 // config, data and state directories read-only (a plugin dropped there is code run by the unsandboxed server).
 // Nothing here imports opencode, so it is tested with Node alone.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, statSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
@@ -97,18 +96,11 @@ export function seatbeltProfile(protectedPaths: string[], denyRead: string[] = [
   const writes = seatbeltPaths(protectedPaths).map((p) => `  (subpath ${p})\n`).join("")
   const reads = seatbeltPaths(denyRead)
   const readDeny = reads.length ? `(deny file-read*\n${reads.map((p) => `  (subpath ${p})\n`).join("")})\n` : ""
-  const ps = `(allow process-exec (with no-sandbox)\n  (literal "/bin/ps")\n)\n`
-  return `(version 1)\n(allow default)\n(deny file-write*\n${writes})\n${readDeny}${ps}`
+  return `(version 1)\n(allow default)\n(deny file-write*\n${writes})\n${readDeny}`
 }
 
 /** POSIX unset of OPENCODE and OPENCODE_*. No apostrophe: one single-quoted script for bash, dash, zsh and fish. */
 const stripOpencode = `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); `
-
-function scratchFile(body: string | Buffer): string {
-  const file = join(mkdtempSync(join(tmpdir(), "ob-sb-")), "args")
-  writeFileSync(file, body)
-  return file
-}
 
 function readMaskArgs(paths: string[]): string[] {
   const args: string[] = []
@@ -124,17 +116,55 @@ function readMaskArgs(paths: string[]): string[] {
   return args
 }
 
-/** The command to run instead. Protected paths stay in a side file, not in this string, so an opencode deny on those paths matches only a command that cites them. */
-export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, denyRead: string[] = []): string {
-  if (platform === "darwin") {
-    const file = scratchFile(seatbeltProfile(protectedDirs, denyRead))
-    return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -f "$1" "$2" -c "$3"' sh ${q(file)} ${q(shell)} ${q(command)}`
-  }
+export const SB_PROFILE = "OB_SB_PROFILE"
+export const SB_ARGS = "OB_SB_ARGS"
+
+export function bwrapArgs(protectedDirs: string[], denyRead: string[]): string[] {
   const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
   const binds = protectedDirs.filter((p) => existsSync(p) && !hidden.has(p) && !hidden.has((() => { try { return realpathSync(p) } catch { return p } })())).flatMap((p) => ["--ro-bind", p, p])
   const args = ["--dev-bind", "/", "/", ...binds, ...readMaskArgs(denyRead), "--unshare-pid", "--die-with-parent"]
-  const file = scratchFile(Buffer.from(args.join("\0") + "\0"))
-  return `exec /bin/sh -c '${stripOpencode}exec bwrap --args 3 3<"$1" -- "$2" -c "$3"' sh ${q(file)} ${q(shell)} ${q(command)}`
+  if (args.some((a) => a.includes("\n") || a.includes("\0"))) throw new Error("bubblewrap argument contains a newline")
+  return args
+}
+
+export function sandboxEnv(protectedDirs: string[], platform = process.platform, denyRead: string[] = []): Record<string, string> {
+  if (platform === "darwin") return { [SB_PROFILE]: seatbeltProfile(protectedDirs, denyRead) }
+  return { [SB_ARGS]: bwrapArgs(protectedDirs, denyRead).join("\n") }
+}
+
+export function sandboxReadsCheck(active: string[], platform = process.platform): "ok" | "empty" | "incomplete" | "not verified" {
+  try { return sandboxReadsCheckUnchecked(active, platform) }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === "EPERM" || code === "EACCES") return "not verified"
+    throw e
+  }
+}
+
+function sandboxReadsCheckUnchecked(active: string[], platform: string): "ok" | "empty" | "incomplete" | "not verified" {
+  if (!active.length) return "empty"
+  if (platform === "darwin") {
+    const profile = seatbeltProfile([], active)
+    return active.every((p) => profile.includes(p)) ? "ok" : "incomplete"
+  }
+  if (platform === "linux") {
+    let args: string[]
+    try { args = bwrapArgs([], active) } catch { return "incomplete" }
+    const existing = active.filter((p) => existsSync(p))
+    if (!existing.length) return "not verified"
+    return existing.every((p) => {
+      let real = p
+      try { real = realpathSync(p) } catch { /* the path that exists */ }
+      return args.includes(real)
+    }) ? "ok" : "incomplete"
+  }
+  return "not verified"
+}
+
+export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = []): string {
+  if (platform === "darwin")
+    return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
+  return `exec /bin/sh -c '${stripOpencode}shell=$1; cmd=$2; set -f; IFS=$(printf "\\n"); set -- $${SB_ARGS}; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {

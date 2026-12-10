@@ -11,7 +11,7 @@ import { EventLog } from "../src/events.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { tmp, tmpProject } from "./helpers.ts"
-import { protectedPaths, readDenies, sandboxUsable, wrapShell } from "../src/sandbox.ts"
+import { protectedPaths, readDenies, sandboxEnv, sandboxUsable, wrapShell } from "../src/sandbox.ts"
 
 const modulePath = (name: string) => JSON.stringify(new URL(`../src/${name}.ts`, import.meta.url).href)
 const pause = `
@@ -60,7 +60,12 @@ test("take and release preserve the free file, and a live owner cannot be displa
   next.release()
 })
 
-test("a reused pid with a different process start does not keep the lock", (t) => {
+const psDenied = () => {
+  const ps = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(process.pid)], { encoding: "utf8", timeout: 1000 })
+  return (ps.error as NodeJS.ErrnoException | undefined)?.code === "EPERM" || (process.platform === "darwin" && ps.status !== 0)
+}
+
+test("a reused pid with a different process start does not keep the lock", { skip: psDenied() && "ps denied (EPERM); lock identity is pid only" }, (t) => {
   const dir = tmp()
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const start = processStart(process.pid)
@@ -72,12 +77,20 @@ test("a reused pid with a different process start does not keep the lock", (t) =
   held.release()
 })
 
-test("a reused pid is refused inside the real sandbox", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+test("a reused pid is refused inside the real sandbox", { skip: !sandboxUsable() && "sandbox not usable" }, (t) => {
   const dir = tmp()
   const home = tmp()
+  const denies = readDenies({ HOME: home }).active
+  const guarded = protectedPaths(home, { HOME: home })
+  const env = { ...process.env, HOME: home, ...sandboxEnv(guarded, process.platform, denies) }
+  const probe = spawnSync("bash", ["-c", wrapShell("/bin/ps -o lstart= -p 1", "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env })
+  if (probe.error || probe.status !== 0) {
+    t.skip("ps denied inside the sandbox (EPERM); pid-only lock is not checked here")
+    return
+  }
   const script = `import { acquireLock, readLock, processStart } from ${modulePath("lock")}; import { writeFileSync } from "node:fs"; import { join } from "node:path"; const dir = ${JSON.stringify(dir)}; const start = processStart(process.pid); if (!start) process.exit(2); writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: process.pid, start: start + "-old", id: "abcdef" })); if (readLock(dir) !== undefined) process.exit(3); const held = acquireLock(dir); if (held.owner.start !== start) process.exit(4); held.release();`
-  const wrapped = wrapShell(`node --experimental-strip-types -e ${JSON.stringify(script)}`, "/bin/bash", protectedPaths(home, { HOME: home }), process.platform, readDenies({ HOME: home }).active)
-  const run = spawnSync("bash", ["-c", wrapped], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home } })
+  const wrapped = wrapShell(`node --experimental-strip-types -e ${JSON.stringify(script)}`, "/bin/bash", guarded, process.platform, denies)
+  const run = spawnSync("bash", ["-c", wrapped], { cwd: dir, encoding: "utf8", env })
   assert.equal(run.status, 0, run.stderr + run.stdout)
 })
 
@@ -176,8 +189,10 @@ test("Board.open works inside the real sandbox profile", { skip: !sandboxUsable(
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const home = tmp()
   const script = `import { Board } from ${modulePath("store")}; import { loadConfig } from ${modulePath("config")}; const b = Board.open(${JSON.stringify(p.log)}, loadConfig(${JSON.stringify(join(p.dir, ".board"))})); b.file({ kind: "spec_row", title: "inside" }, "planner"); b.close();`
-  const wrapped = wrapShell(`node --experimental-strip-types -e ${JSON.stringify(script)}`, "/bin/bash", protectedPaths(home, { HOME: home }), process.platform, readDenies({ HOME: home }).active)
-  const run = spawnSync("bash", ["-c", wrapped], { cwd: p.dir, encoding: "utf8", env: { ...process.env, HOME: home } })
+  const guarded = protectedPaths(home, { HOME: home })
+  const denies = readDenies({ HOME: home }).active
+  const wrapped = wrapShell(`node --experimental-strip-types -e ${JSON.stringify(script)}`, "/bin/bash", guarded, process.platform, denies)
+  const run = spawnSync("bash", ["-c", wrapped], { cwd: p.dir, encoding: "utf8", env: { ...process.env, HOME: home, ...sandboxEnv(guarded, process.platform, denies) } })
   assert.equal(run.status, 0, run.stderr + run.stdout)
 })
 

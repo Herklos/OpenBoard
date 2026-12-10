@@ -1,5 +1,5 @@
 // The `openboard` command: init, and read-only views of the board (list, show, verify, doctor). It never writes the journal.
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, watch } from "node:fs"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -11,7 +11,7 @@ import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
 import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
-import { readDenies, sandboxUsable, seatbeltProfile, opencodeDirs } from "./sandbox.ts"
+import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { suspensionLine } from "./cause.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { Board, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
@@ -279,17 +279,22 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     else line("FAIL", "sandbox", "bubblewrap (bwrap) is missing or not usable; claims and agent shell commands would be refused")
   } else if (process.platform === "darwin") {
     if (sandboxUsable()) line("ok", "sandbox", "macOS Seatbelt (sandbox-exec) works")
-    else line("FAIL", "sandbox", "sandbox-exec is not usable")
+    else {
+      const probe = spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], { encoding: "utf8" })
+      if (`${probe.stderr ?? ""}`.includes("sandbox_apply")) line("warn", "sandbox", "already confined; nested sandbox-exec is refused")
+      else line("FAIL", "sandbox", "sandbox-exec is not usable")
+    }
   } else line("FAIL", "sandbox", `${process.platform}: no sandbox is built`)
 
   try {
     const cfg = loadConfig(join(root, ".board"))
     const plan = readDenies(process.env, cfg.sandbox?.deny_read ?? [], cfg.sandbox?.allow_read ?? [])
-    const profile = process.platform === "darwin" ? seatbeltProfile([], plan.active) : plan.active.join("\n")
-    const applied = plan.active.every((p) => profile.includes(p) || process.platform !== "darwin")
+    const applied = sandboxReadsCheck(plan.active)
     if (plan.removed.length) line("warn", "sandbox reads", `allow_read removes ${plan.removed.join(", ")}`)
-    else if (applied && plan.active.length) line("ok", "sandbox reads", `${plan.active.length} credential paths hidden`)
-    else line("warn", "sandbox reads", "credential read list is empty")
+    else if (applied === "ok") line("ok", "sandbox reads", `${plan.active.length} credential paths hidden`)
+    else if (applied === "not verified") line("warn", "sandbox reads", "not verified")
+    else if (applied === "empty") line("warn", "sandbox reads", "credential read list is empty")
+    else line("warn", "sandbox reads", "credential paths are missing from the generated sandbox arguments")
   } catch { line("warn", "sandbox reads", "config could not be read") }
   line("warn", "shell prompt", "an always reply matches the sandbox wrapper, so it can allow every shell; the dialog does not show the original command")
   if (process.platform === "darwin" && processStart(process.pid) === undefined)

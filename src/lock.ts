@@ -65,7 +65,6 @@ export function processStart(pid: number): string | undefined {
     return stat?.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[19]
   }
   if (process.platform === "darwin") {
-    // `/bin/ps` is setuid. The profile allows that one binary. EPERM still means no start time.
     const ps = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 1000, env: { LC_ALL: "C", TZ: "UTC" } })
     if (ps.error) {
       if ((ps.error as NodeJS.ErrnoException).code === "EPERM") return undefined

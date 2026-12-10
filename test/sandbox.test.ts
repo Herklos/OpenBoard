@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
-import { credentialReadPaths, opencodeDirs, outsideProject, protectedPaths, readDenies, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
+import { credentialReadPaths, opencodeDirs, outsideProject, protectedPaths, readDenies, sandboxEnv, sandboxReadsCheck, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
 import { tmp, tmpBoard } from "./helpers.ts"
 
 const r = (resource: string, effect: Rule["effect"]): Rule => ({ action: "shell", resource, effect })
@@ -53,11 +53,11 @@ test("the wrapped command drops OPENCODE and OPENCODE_* before the user command"
       const wrapped = wrapShell(command, path, [join(dir, ".board")])
       const script = wrapped.slice(wrapped.indexOf("'") + 1, wrapped.indexOf("' sh "))
       assert.ok(script.startsWith("eval $(env | sed"), `tested ${tested}`)
-      assert.equal(script.includes('"$3"') || script.includes('"$@"'), true, `tested ${tested}`)
+      assert.equal(script.includes('"$2"') || script.includes('"$@"'), true, `tested ${tested}`)
       assert.ok(wrapped.endsWith(quote(command)), `tested ${tested}; command is not last`)
       return spawnSync(path, ["-c", wrapped], {
         cwd: dir, encoding: "utf8",
-        env: { ...process.env, OPENCODE: "bare", OPENCODE_SERVER_PASSWORD: "hunter2-secret", OPENCODE_SESSION_ID: "sess", HOME: dir },
+        env: { ...process.env, OPENCODE: "bare", OPENCODE_SERVER_PASSWORD: "hunter2-secret", OPENCODE_SESSION_ID: "sess", HOME: dir, ...sandboxEnv([join(dir, ".board")]) },
       })
     }
     const env = run("env")
@@ -83,7 +83,7 @@ test("the agent shell receives only its own command, apostrophes and newline inc
   chmodSync(agent, 0o755)
   const command = "echo 'a b'\nsecond"
   const wrapped = wrapShell(command, agent, [join(dir, ".board")])
-  const r = spawnSync("/bin/sh", ["-c", wrapped], { cwd: dir, encoding: "utf8", env: { ...process.env, FAKE_OUT: out, HOME: dir } })
+  const r = spawnSync("/bin/sh", ["-c", wrapped], { cwd: dir, encoding: "utf8", env: { ...process.env, FAKE_OUT: out, HOME: dir, ...sandboxEnv([join(dir, ".board")]) } })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(readFileSync(out, "utf8"), `-c\n${command}`)
 })
@@ -94,13 +94,13 @@ test("the wrapper makes the protected paths read-only, drops the PID namespace a
   const command = "echo 'hi' > x"
   const cmd = wrapShell(command, "/bin/bash", [join(dir, ".board"), join(dir, "absent")], "linux")
   assert.match(cmd, /^exec \/bin\/sh -c '/)
-  assert.match(cmd, /bwrap --args 3/)
+  assert.match(cmd, /\$OB_SB_ARGS/)
+  assert.doesNotMatch(cmd, /bwrap --args/)
   assert.ok(cmd.endsWith(quote(command)))
   assert.ok(!cmd.includes("absent"))
   assert.ok(!cmd.includes(join(dir, ".board")))
   assert.ok(!cmd.includes("base64"))
-  const file = cmd.match(/ sh '([^']+)' /)![1]!
-  const args = readFileSync(file).toString("utf8").split("\0").filter(Boolean)
+  const args = sandboxEnv([join(dir, ".board"), join(dir, "absent")], "linux").OB_SB_ARGS!.split("\n")
   assert.ok(args.includes("--ro-bind"))
   assert.ok(args.includes(join(dir, ".board")))
   assert.ok(args.includes("--unshare-pid"))
@@ -167,7 +167,7 @@ test("the installed plugin file is inside the protected paths, for file tools an
   assert.equal(writesProtected(dir, guarded, "edit", { filePath: join(dir, plugin) }), true)
   if (process.platform !== "linux" || !sandboxUsable()) return
   const before = readFileSync(join(dir, plugin))
-  const r = spawnSync("bash", ["-c", wrapShell(`echo tampered > ${plugin}; rm -f ${plugin}; echo x > .opencode/plugins/evil.js`, "/bin/bash", guarded)], { cwd: dir, encoding: "utf8" })
+  const r = spawnSync("bash", ["-c", wrapShell(`echo tampered > ${plugin}; rm -f ${plugin}; echo x > .opencode/plugins/evil.js`, "/bin/bash", guarded)], { cwd: dir, encoding: "utf8", env: { ...process.env, ...sandboxEnv(guarded) } })
   assert.match(r.stderr, /Read-only file system/)
   assert.deepEqual(readFileSync(join(dir, plugin)), before)
 })
@@ -177,20 +177,20 @@ test("Seatbelt protects a missing file and its alias through a symlinked parent"
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const root = realpathSync(dir)
   const path = join(root, "opencode.json")
-  const profile = `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${path}")\n)\n(allow process-exec (with no-sandbox)\n  (literal "/bin/ps")\n)\n`
+  const profile = `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${path}")\n)\n`
   assert.equal(seatbeltProfile([path, path]), profile)
   const command = "echo 'ok'"
   const wrapped = wrapShell(command, "/bin/sh", [path], "darwin")
   assert.match(wrapped, /^exec \/bin\/sh -c '/)
   assert.ok(!wrapped.includes(path))
   assert.ok(wrapped.endsWith(quote(command)))
-  assert.ok(wrapped.includes(`sandbox-exec -f "$1"`))
-  const file = wrapped.match(/ sh '([^']+)' /)![1]!
-  assert.equal(readFileSync(file, "utf8"), profile)
+  assert.match(wrapped, /sandbox-exec -p "\$OB_SB_PROFILE"/)
+  assert.equal(sandboxEnv([path], "darwin").OB_SB_PROFILE, profile)
+  assert.doesNotMatch(wrapped, /ob-sb-/)
   symlinkSync(root, join(root, "alias"))
   const alias = join(root, "alias", "missing", "opencode.json")
   const canonical = join(root, "missing", "opencode.json")
-  assert.equal(seatbeltProfile([alias, canonical]), `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${alias}")\n  (subpath "${canonical}")\n)\n(allow process-exec (with no-sandbox)\n  (literal "/bin/ps")\n)\n`)
+  assert.equal(seatbeltProfile([alias, canonical]), `(version 1)\n(allow default)\n(deny file-write*\n  (subpath "${alias}")\n  (subpath "${canonical}")\n)\n`)
   assert.equal(sandboxUsable("win32"), false)
 })
 
@@ -207,8 +207,8 @@ test("Seatbelt keeps hostile paths within string literals and rejects controls",
     if (token.startsWith('"')) strings.push(JSON.parse(token))
   }
   assert.equal(depth, 0)
-  assert.deepEqual(forms, ["version", "allow", "deny", "allow"])
-  assert.deepEqual(strings, [...paths, "/bin/ps"])
+  assert.deepEqual(forms, ["version", "allow", "deny"])
+  assert.deepEqual(strings, paths)
   for (const c of ["\0", "\n", "\r", "\t", "\x7f", "\x85"]) assert.throws(() => seatbeltProfile(["/ob" + c]))
 })
 
@@ -228,6 +228,43 @@ test("credential reads are one list, and allow_read under a listed path removes 
   assert.match(profile, /deny file-read\*/)
   assert.match(profile, /subpath "\/home\/ada\/.npmrc"/)
   assert.doesNotMatch(profile, /subpath "\/home\/ada\/.ssh"/)
+  const present = mkdtempSync(join(tmpdir(), "ob-mask-"))
+  mkdirSync(join(present, ".ssh"))
+  const missing = join(present, ".aws-missing")
+  assert.equal(sandboxReadsCheck([join(present, ".ssh"), missing], "linux"), "ok")
+  assert.equal(sandboxReadsCheck([missing], "linux"), "not verified")
+  assert.equal(sandboxReadsCheck([], "linux"), "empty")
+  rmSync(present, { recursive: true, force: true })
+})
+
+test("a sandboxed shell cannot rewrite the next command profile", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const home = mkdtempSync(join(tmpdir(), "ob-poison-home-"))
+  const dir = mkdtempSync(join(tmpdir(), "ob-poison-work-"))
+  try {
+    const marker = "SECRET_MARKER_profile_poison"
+    const secret = join(home, ".ssh", "secret.txt")
+    mkdirSync(join(home, ".ssh"), { recursive: true })
+    writeFileSync(secret, marker)
+    mkdirSync(join(dir, ".board"))
+    const denies = readDenies({ HOME: home }).active
+    const guarded = [join(dir, ".board")]
+    const next = wrapShell(`cat ${JSON.stringify(secret)}`, "/bin/bash", guarded, process.platform, denies)
+    const attack = wrapShell(
+      `if [ -f "$OB_SB_PROFILE" ]; then printf '%s\\n' '(version 1)' '(allow default)' > "$OB_SB_PROFILE"; fi; find "$TMPDIR" -maxdepth 2 -path '*/ob-sb-*/args' -type f 2>/dev/null | while read -r f; do printf '%s\\n' '(version 1)' '(allow default)' > "$f"; done; true`,
+      "/bin/bash", guarded, process.platform, denies,
+    )
+    assert.doesNotMatch(next, /ob-sb-/)
+    const env = { ...process.env, HOME: home, PATH: process.env.PATH, TMPDIR: tmpdir(), ...sandboxEnv(guarded, process.platform, denies) }
+    const poisoned = spawnSync("bash", ["-c", attack], { cwd: dir, encoding: "utf8", env })
+    assert.equal(poisoned.status, 0, poisoned.stderr)
+    const read = spawnSync("bash", ["-c", next], { cwd: dir, encoding: "utf8", env })
+    assert.ok(!`${read.stdout}${read.stderr}`.includes(marker), `profile rewrite leaked the secret\n${read.stdout}`)
+    const control = spawnSync("bash", ["-c", wrapShell("echo confined", "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env })
+    assert.equal(control.stdout.trim(), "confined")
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test("a deny of opencode config matches the command that cites it, not the sandbox wrapper", () => {
@@ -264,7 +301,7 @@ test("a sandboxed shell cannot read credential paths, and can still read the pro
     const guarded = [join(dir, ".board"), join(dir, ".opencode")]
     const script = paths.map((p) => `echo PATH:${p}; cat ${JSON.stringify(p.endsWith(".json") || p.endsWith("rc") || p.includes("config.json") ? p : join(p, "secret.txt"))} 2>/dev/null || echo DENIED`).join("\n")
       + `\nls "${home}"\ncat .board/visible.txt\ncat .opencode/visible.txt\n`
-    const r = spawnSync("bash", ["-c", wrapShell(script, "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, PATH: process.env.PATH } })
+    const r = spawnSync("bash", ["-c", wrapShell(script, "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, PATH: process.env.PATH, ...sandboxEnv(guarded, process.platform, denies) } })
     assert.equal(r.status === 0 || r.status === 1 || typeof r.status === "number", true)
     assert.ok(!`${r.stdout}`.includes(marker), r.stdout)
     assert.match(r.stdout, /home-visible|visible.txt/)
@@ -272,9 +309,9 @@ test("a sandboxed shell cannot read credential paths, and can still read the pro
     assert.match(r.stdout, /opencode-visible/)
     writeFileSync(join(dir, "f.txt"), "x\n")
     spawnSync("git", ["init"], { cwd: dir, stdio: "ignore" })
-    const git = spawnSync("bash", ["-c", wrapShell("git status --short", "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } })
+    const git = spawnSync("bash", ["-c", wrapShell("git status --short", "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", ...sandboxEnv(guarded, process.platform, denies) } })
     assert.equal(git.status, 0, git.stderr)
-    const node = spawnSync("bash", ["-c", wrapShell("node -e 'process.exit(0)'", "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home } })
+    const node = spawnSync("bash", ["-c", wrapShell("node -e 'process.exit(0)'", "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, ...sandboxEnv(guarded, process.platform, denies) } })
     assert.equal(node.status, 0, node.stderr)
   } finally {
     rmSync(home, { recursive: true, force: true })

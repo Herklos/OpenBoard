@@ -12,7 +12,7 @@ import { Projections } from "./projections.ts"
 import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
-import { outsideProject, readDenies, sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { outsideProject, readDenies, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, runTool, view } from "./tools.ts"
 
@@ -319,6 +319,7 @@ export default {
       if (sandbox === "off") return
       for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
+      for (const [k, v] of Object.entries(sandboxEnv(guarded, process.platform, reads.active))) e.env[k] = v
       e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active)
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)
@@ -342,7 +343,7 @@ export default {
         if (effects.includes("deny") || !known) {
           e.effect = "deny"
           e.message = "denied by the agent's shell rules"
-          deny("shell", commands[0] ?? "")
+          deny("shell", looked.find((c) => c !== undefined) ?? String(resources[0] ?? ""))
         } else e.effect = "allow"
       } else if (e.action === "shell") {
         const own = resources.map((r) => original.get(String(r).trim()))

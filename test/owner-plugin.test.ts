@@ -424,7 +424,8 @@ test("a shell denial journals the agent command, not the sandbox wrapper", { ski
     const ev = { command, shell: "/bin/bash", env: {} as Record<string, string> }
     shells[0]!(ev)
     assert.notEqual(ev.command, command)
-    for (let n = 0; n < 3; n++) await perms[0]!({ action: "shell", resources: [ev.command], sessionID: "ses-runner", agent: "builder" })
+    const envelope = "exec /bin/sh -c 'sandbox-exec -f /tmp/ob-sb-poison/args'"
+    for (let n = 0; n < 3; n++) await perms[0]!({ action: "shell", resources: [envelope, ev.command], sessionID: "ses-runner", agent: "builder" })
     await settle()
     const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
     const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
