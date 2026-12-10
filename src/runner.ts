@@ -365,8 +365,8 @@ export class Runner {
       ? reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))
         : reason === "permission_pending" ? (fromSession ?? makeCause("permission_pending", "a permission is waiting"))
         : (fromSession ?? makeCause("no_progress", "the session ended without advancing a record"))
-      : outcome === "idle" ? (fromSession ?? makeCause("idle", "the session produced nothing until the idle stop"))
-      : outcome === "limit" ? makeCause("limit", `the session reached ${steps} steps`)
+      : outcome === "idle" || outcome === "limit"
+        ? makeCause(outcome, fromSession?.message || (outcome === "idle" ? "the session produced nothing until the idle stop" : `the session reached ${steps} steps`), fromSession?.status, fromSession?.code)
       : undefined
     const claimMs = session.claimMs
     const resume = record && (reason === "idle" || reason === "step_limit")

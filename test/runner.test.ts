@@ -405,9 +405,10 @@ test("an idle stop keeps the provider error opencode stored on the session", asy
   await runner.sweep()
   const stopped = events(r.t.board, "runner_stopped")[0]
   assert.equal(stopped.reason, "idle")
-  assert.equal(stopped.cause.kind, "quota")
+  assert.equal(stopped.cause.kind, "idle")
   assert.equal(stopped.cause.status, 429)
   assert.equal(stopped.cause.code, "rate_limit_exceeded")
+  assert.equal(stopped.cause.message, "slow down")
 })
 
 test("a slow create with overlapping triggers still respects max_concurrent and the daily limit", async () => {
@@ -851,6 +852,43 @@ test("a trigger queued while an executor is stopping does not start a second exe
   assert.equal(r.created.length, 1)
   release()
   await settle()
+})
+
+test("quiet resets on suspension and resume, so one idle after resume does not resuspend", async () => {
+  const r = rig({ idle_stop_seconds: 30, max_sessions_per_day: 20, max_concurrent: 2 })
+  readyTask(r.t)
+  let at = Date.parse("2026-12-09T10:00:00Z")
+  const idleOnce = async () => {
+    r.setNow(new Date(at))
+    await r.runner.trigger()
+    const id = `ses-${r.created.length}`
+    r.runner.toolCalled(id, "bash", true)
+    at += 31_000
+    r.setNow(new Date(at))
+    await r.runner.sweep()
+    at += 130_000
+  }
+  for (let n = 0; n < 3; n++) await idleOnce()
+  const first = events(r.t.board, "runner_suspended")[0]
+  assert.equal(first.level, 0)
+  assert.equal(first.cause.kind, "idle")
+  assert.equal(r.t.board.runner.quiet.builder ?? 0, 0)
+  r.setNow(new Date(first.until))
+  at = Date.parse(first.until)
+  await r.runner.sweep()
+  assert.equal(events(r.t.board, "runner_resumed").length, 1)
+  assert.equal(r.t.board.runner.quiet.builder ?? 0, 0)
+  await idleOnce()
+  assert.equal(events(r.t.board, "runner_suspended").length, 1)
+  assert.equal(r.t.board.runner.quiet.builder, 1)
+  await idleOnce()
+  await idleOnce()
+  const again = events(r.t.board, "runner_suspended").at(-1)
+  assert.equal(events(r.t.board, "runner_suspended").length, 2)
+  assert.equal(again.level, 1)
+  assert.equal(again.cause.kind, "idle")
+  assert.equal(again.until, new Date(Date.parse(first.until) + 31_000 + 130_000 + 31_000 + 130_000 + 31_000 + 1_800_000).toISOString())
+  assert.equal(r.t.board.runner.quiet.builder ?? 0, 0)
 })
 
 test("status shows the retry wait after an idle or step limit stop", async () => {

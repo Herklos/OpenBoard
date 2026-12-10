@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { tmpProject, A, PASS } from "./helpers.ts"
+import { tmpProject, A, PASS, readyTask } from "./helpers.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { sandboxUsable } from "../src/sandbox.ts"
@@ -193,6 +193,93 @@ test("a shell ask journals the agent command, not the sandbox wrapper", { skip: 
     board.close()
   } finally {
     close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
+test("a message update with no tool call pushes the runner idle stop back", async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  writeFileSync(join(p.dir, ".board/config.yaml"), readFileSync(join(p.dir, ".board/config.yaml"), "utf8") + "runner:\n  enabled: true\n  idle_stop_seconds: 2\n")
+  const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  readyTask({ board: seeded } as ReturnType<typeof import("./helpers.ts").tmpBoard>)
+  seeded.close()
+  const RealDate = Date
+  let now = RealDate.now()
+  class Clock extends RealDate {
+    constructor(...args: ConstructorParameters<typeof RealDate>) {
+      super(...(args.length ? args : [now]))
+    }
+    static now() { return now }
+    static parse = RealDate.parse
+    static UTC = RealDate.UTC
+  }
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_SWEEP_MS: "20" }
+  globalThis.Date = Clock as DateConstructor
+  type Ev = { type: string; data: { sessionID?: string } }
+  const listeners: { types: string[]; queue: Ev[]; wake: () => void }[] = []
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform() {}, hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook() {} }, permission: { hook() {} },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      create: async () => ({ id: "ses-text" }),
+      prompt: async () => {},
+      wait: () => new Promise(() => {}),
+      interrupt: async () => {},
+      get: async () => ({}),
+      context: async () => [],
+      form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+    },
+    event: {
+      subscribe({ types, signal }: { types: string[]; signal: AbortSignal }) {
+        const bucket = { types, queue: [] as Ev[], wake: () => {} }
+        listeners.push(bucket)
+        return (async function* () {
+          while (!signal.aborted) {
+            if (!bucket.queue.length) await new Promise<void>((resolve) => { bucket.wake = resolve })
+            const ev = bucket.queue.shift()
+            if (ev) yield ev
+          }
+        })()
+      },
+    },
+    agent: { get: async () => ({ data: { model: { providerID: "openai", id: "gpt-6.2-sol" }, permissions: [] } }) },
+  }
+  const emit = (ev: Ev) => {
+    for (const bucket of listeners) if (bucket.types.includes(ev.type)) {
+      bucket.queue.push(ev)
+      bucket.wake()
+    }
+  }
+  const stopped = () => readFileSync(p.log, "utf8").includes("runner_stopped")
+  const started = () => readFileSync(p.log, "utf8").includes("runner_started")
+  let close: (() => void) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    const begun = RealDate.now()
+    while (!started() && RealDate.now() - begun < 1000) await new Promise((r) => setTimeout(r, 20))
+    assert.ok(started())
+    now += 1500
+    emit({ type: "message.part.updated", data: { sessionID: "ses-text" } })
+    await new Promise((r) => setTimeout(r, 30))
+    now += 1500
+    await new Promise((r) => setTimeout(r, 80))
+    assert.equal(stopped(), false)
+    now += 2001
+    const later = RealDate.now()
+    while (!stopped() && RealDate.now() - later < 500) await new Promise((r) => setTimeout(r, 20))
+    assert.equal(stopped(), true)
+    const line = readFileSync(p.log, "utf8").trim().split("\n").filter((l) => l.includes("runner_stopped")).at(-1)!
+    assert.equal(JSON.parse(line).data.reason, "idle")
+  } finally {
+    close?.()
+    globalThis.Date = RealDate
     process.env = original
     rmSync(p.dir, { recursive: true, force: true })
   }

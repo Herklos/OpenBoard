@@ -181,6 +181,7 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
         entry.fingerprint = { config: d.fingerprint.config, model: d.fingerprint.model }
       setRunnerValue(runner.suspended, d.role, entry)
       setRunnerValue(runner.failures, d.role, 0)
+      setRunnerValue(runner.quiet, d.role, 0)
       setRunnerValue(runner.level, d.role, level)
       delete runner.retryUntil[d.role]
       delete runner.probe[d.role]
@@ -189,6 +190,7 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
     case "runner_resumed":
       delete runner.suspended[d.role]
       setRunnerValue(runner.failures, d.role, 0)
+      setRunnerValue(runner.quiet, d.role, 0)
       delete runner.retryUntil[d.role]
       delete runner.probe[d.role]
       break
@@ -739,7 +741,7 @@ export class Board {
   }
 
   /** The next eligible record for a role, in filing order. */
-  claim(roleName: string, who: Actor): { record: BoardRecord; verifies: boolean } | { none: true } {
+  claim(roleName: string, who: Actor): { record: BoardRecord; verifies: boolean; resumed_from?: { session: string; steps: number; summary?: string } } | { none: true } {
     this.sweep()
     this.touch(who.session)
     this.role(roleName)
