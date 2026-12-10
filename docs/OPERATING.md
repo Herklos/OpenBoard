@@ -101,6 +101,8 @@ A builder that sits on a permission dialog, a role line that says `permission_de
 
 Shell rules live in the agent file the board installed, `.opencode/agents/<role>.md`, under `permissions`. opencode applies those keys itself. A `deny` there is final: the plugin does not see it. The sandbox wrapper does not contain the protected paths, so a deny of `*.config/opencode*` or `*.ssh*` matches only a command that cites that path.
 
+Shell cannot write `.board/`, `.opencode/`, `opencode.json`, `opencode.jsonc`, or opencode's config, data and state directories (`$XDG_*` when set, else `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode`). The file tools refuse `.board/` and `.opencode/` (`protected_path`). The plugin matches the agent's shell rules against the command as written. A command with a substitution, backticks, a redirection, `&`, parentheses, a backslash or a newline is not matched that way, and opencode's own decision applies (usually a prompt, except in a runner session).
+
 Widen one command, and leave everything else asking:
 
 ```yaml
