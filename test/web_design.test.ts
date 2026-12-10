@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { doctorBuild, staleWarning, warnIfStale } from "../src/stamp.ts"
-import { STATE_TEXT, kindLabel, mergeBoardColumns, renderActivity, renderAgents, renderApp, renderBanner, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+import { STATE_TEXT, esc, kindLabel, mergeBoardColumns, renderActivity, renderAgents, renderApp, renderBanner, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 
 const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
 const shell = readFileSync(new URL("../scripts/build.mjs", import.meta.url), "utf8")
@@ -24,6 +24,37 @@ test("a card keeps the title and the meta in separate elements", () => {
   assert.match(html, new RegExp(`title="${title}"`))
   assert.match(css, /-webkit-line-clamp:\s*2/)
   assert.match(html, /attend T-9/)
+})
+
+test("an openable card contains a focusable control and no positive tabindex", () => {
+  const samples = [
+    renderNeeds({ items: [{ id: "T-1", title: "Wait", reply: "openboard status" }] }),
+    renderBoard({
+      kind: "task",
+      counts: { task: 1 },
+      columns: [{ id: "queued", cards: [{ id: "T-1", title: "One", openDependsOn: ["T-9"] }] }],
+    }),
+    renderFailures({
+      events: [{ ts: "2026-01-01T00:00:00.000Z", message: "boom", role: "builder", causeKind: "x", record: "T-1" }],
+      records: [{ id: "T-2", title: "Bad", reason: "broken" }],
+    }),
+    renderRelease({ releases: [{ id: "R-1", title: "0.1", blockers: [], checklist: [], ships: [] }] }),
+    renderActivity({ events: [{ ts: "2026-01-01T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" }] }),
+  ]
+  const opener = /<button\b[^>]*\bclass="card-open"[^>]*\bdata-id="[^"]+"|<a\b[^>]*\bhref="[^"]+"[^>]*\bdata-id="[^"]+"/
+  for (const html of samples) {
+    assert.doesNotMatch(html, /tabindex="[1-9]/)
+    const articles = html.match(/<article\b[^>]*\bclass="card[\s\S]*?<\/article>/g) ?? []
+    assert.ok(articles.length > 0)
+    for (const article of articles) {
+      assert.match(article, opener)
+      assert.match(article, /<(?:button|a)\b[^>]*\bdata-id="[^"]+"/)
+      assert.doesNotMatch(article, /<article\b[^>]*\bdata-id=/)
+    }
+  }
+  assert.match(css, /\.card-open::after\s*\{[^}]*position:\s*absolute/)
+  assert.match(css, /\.card:focus-within|\.card-open:focus-visible/)
+  assert.match(css, /button[^{]*\{[^}]*min-height:\s*44px/)
 })
 
 test("filters use readable labels and counts", () => {
@@ -78,9 +109,19 @@ test("empty states are sentences and empty columns stay compact", () => {
   assert.match(html, /col-empty/)
   assert.match(html, /class="n">0</)
   assert.doesNotMatch(html, /col-empty[\s\S]*?<ul/)
+  const phrases: Record<(typeof SCREENS)[number], string> = {
+    needs: "Rien ne t'attend. Les agents travaillent seuls.",
+    board: "Aucune fiche sur ce tableau.",
+    agents: "Aucun rôle configuré.",
+    failures: "Aucun échec enregistré.",
+    roadmap: "Aucune phase sur la feuille de route.",
+    release: "Aucune release en cours.",
+    activity: "Aucun événement pour l'instant.",
+  }
   for (const name of SCREENS) {
     const drawn = renderApp({ views: { [name]: name === "board" ? { columns: [] } : {} }, journal: "stopped" }, name)
     assert.match(drawn, /class="empty"/)
+    assert.ok(drawn.includes(esc(phrases[name])), name)
   }
 })
 
@@ -133,7 +174,12 @@ test("declared text and control colors meet WCAG contrast", () => {
       const score = ratio(vars[name]!, bg)
       assert.ok(score >= min, `${name} ${vars[name]} on ${bg} = ${score.toFixed(2)}`)
     }
+    assert.ok(ratio(vars["needs-fg"]!, vars["needs-bg"]!) >= 4.5)
+    assert.ok(ratio(vars["needs-card-fg"]!, vars["needs-card-bg"]!) >= 4.5)
   }
+  assert.match(css, /\.card\.is-needs_you\s*\{[^}]*background:\s*var\(--needs-card-bg\)/)
+  assert.match(css, /\.card\.is-needs_you\s*\{[^}]*color:\s*var\(--needs-card-fg\)/)
+  assert.doesNotMatch(css, /\.card\.is-needs_you\s*\{[^}]*#(?:fffbeb|3a2a16)/)
 })
 
 test("touch targets and phone text are sized in CSS", () => {

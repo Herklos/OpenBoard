@@ -178,6 +178,10 @@ function metaLine(parts: string[]): string {
   return `<p class="meta">${items.map((part) => `<span class="bit">${part}</span>`).join(`<span class="dot"> · </span>`)}</p>`
 }
 
+function openButton(id: unknown, label: unknown): string {
+  return `<button type="button" class="card-open" data-id="${esc(id)}">${esc(label)}</button>`
+}
+
 function dependBits(card: Record<string, unknown>): string {
   const ids = Array.isArray(card.openDependsOn) ? card.openDependsOn.map((id) => String(id)) : []
   const fromText = typeof card.blocked === "string" ? /^waiting on (.+)$/.exec(card.blocked)?.[1]?.split(",").map((id) => id.trim()).filter(Boolean) ?? [] : []
@@ -189,9 +193,9 @@ function cardArticle(card: Record<string, unknown>, column: string, hidden: bool
   const spec = columnMeta(column)
   const reason = typeof card.blocked === "string" && !card.blocked.startsWith("waiting on ") ? esc(card.blocked) : ""
   const age = typeof card.ageSeconds === "number" ? rel(card.ageSeconds) : ""
-  return `<article class="card is-${esc(column)}" data-id="${esc(card.id)}"${hidden ? " hidden" : ""}>
+  return `<article class="card is-${esc(column)}"${hidden ? " hidden" : ""}>
 <p class="idline"><span class="id">${esc(card.id)}</span>${pill(column, spec.mark, spec.label)}</p>
-<h3 class="title" title="${titleAttr(card.title)}">${esc(card.title)}</h3>
+<h3 class="title" title="${titleAttr(card.title)}">${openButton(card.id, card.title)}</h3>
 ${metaLine([card.role ? esc(card.role) : "", card.step ? esc(card.step) : "", dependBits(card), reason, age])}
 </article>`
 }
@@ -213,9 +217,9 @@ function columnBlock(column: { id: string; cards?: Record<string, unknown>[]; tr
 export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated?: boolean } | undefined): string {
   const items = view?.items ?? []
   if (!items.length) return `${empty("needs")}${flag(view)}`
-  const cards = [...items].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => `<article class="card is-needs_you" data-id="${esc(item.id)}">
+  const cards = [...items].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => `<article class="card is-needs_you">
 <p class="idline"><span class="id">${esc(item.id)}</span>${pill("needs_you", "!", "Needs you")}</p>
-<h3 class="title" title="${titleAttr(item.title)}">${esc(item.title)}</h3>
+<h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>
 ${metaLine([item.kind ? esc(kindLabel(String(item.kind))) : "", typeof item.ageSeconds === "number" ? (ago(item.ageSeconds) === "à l'instant" ? "à l'instant" : `depuis ${ago(item.ageSeconds)}`) : ""])}
 ${item.summary ? `<p class="summary">${esc(item.summary)}</p>` : ""}
 ${evidenceLine(item.evidence)}
@@ -300,12 +304,12 @@ export function renderFailures(view: { events?: Record<string, unknown>[]; recor
   const events = view?.events ?? []
   const records = view?.records ?? []
   if (!events.length && !records.length) return `${empty("failures")}${flag(view)}`
-  const drawn = [...events].sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? ""))).map((event) => `<article class="card is-failed" data-id="${esc(event.record)}">
-<h3 class="title" title="${titleAttr(event.message)}">${esc(event.message || event.causeKind)}</h3>
+  const drawn = [...events].sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? ""))).map((event) => `<article class="card is-failed">
+<h3 class="title" title="${titleAttr(event.message)}">${openButton(event.record, event.message || event.causeKind)}</h3>
 <p>${esc(event.role)} · ${esc(event.causeKind)}</p>
 <section class="reply"><h4>Remède</h4><p>Lis la cause, puis relance avec ${copyBlock("openboard status")}</p></section>
 </article>`).join("")
-  const cards = records.map((record) => `<article class="card is-failed" data-id="${esc(record.id)}"><p class="idline"><span class="id">${esc(record.id)}</span>${pill("failed", "×", "Failed")}</p><h3 class="title" title="${titleAttr(record.title)}">${esc(record.title)}</h3><p>${esc(record.reason)}</p><section class="reply"><h4>Remède</h4><p>${copyBlock("openboard status")}</p></section></article>`).join("")
+  const cards = records.map((record) => `<article class="card is-failed"><p class="idline"><span class="id">${esc(record.id)}</span>${pill("failed", "×", "Failed")}</p><h3 class="title" title="${titleAttr(record.title)}">${openButton(record.id, record.title)}</h3><p>${esc(record.reason)}</p><section class="reply"><h4>Remède</h4><p>${copyBlock("openboard status")}</p></section></article>`).join("")
   return drawn + cards + flag(view)
 }
 
@@ -349,7 +353,7 @@ export function renderRelease(view: { releases?: Record<string, unknown>[]; trun
       return `<li><span class="mark">${done ? "✓" : "○"}</span> ${done ? "Fait" : "À faire"} : ${esc(step.step)}</li>`
     }).join("")
     const content = ships.map((ship) => `<li>${esc(ship.id)} ${esc(ship.title)}</li>`).join("")
-    return `<article class="card" data-id="${esc(item.id)}"><p class="idline"><span class="id">${esc(item.id)}</span></p><h3 class="title" title="${titleAttr(item.title)}">${esc(item.title)}</h3>${blocked ? `<section><h4>Bloqueurs</h4><ul>${blocked}</ul></section>` : ""}<ul class="checks">${checks}</ul>${content ? `<ul>${content}</ul>` : ""}</article>`
+    return `<article class="card"><p class="idline"><span class="id">${esc(item.id)}</span></p><h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>${blocked ? `<section><h4>Bloqueurs</h4><ul>${blocked}</ul></section>` : ""}<ul class="checks">${checks}</ul>${content ? `<ul>${content}</ul>` : ""}</article>`
   }).join("") + flag(view)
 }
 
@@ -374,7 +378,7 @@ export function renderActivity(view: { events?: Record<string, unknown>[]; trunc
     const parsed = Date.parse(ts)
     const when = Number.isFinite(parsed) ? rel((now - parsed) / 1000) : esc(ts)
     const iso = Number.isFinite(parsed) ? new Date(parsed).toISOString() : ""
-    return `<article class="card" data-id="${esc(event.record)}" data-event="${esc(`${ts}|${event.verb}|${event.record}`)}"><time title="${esc(iso)}">${when}</time><p>${esc(event.actor)} · ${esc(event.verb)}</p><p>${esc(event.detail)}</p></article>`
+    return `<article class="card" data-event="${esc(`${ts}|${event.verb}|${event.record}`)}"><time title="${esc(iso)}">${when}</time><p class="title">${openButton(event.record, `${event.actor} · ${event.verb}`)}</p><p>${esc(event.detail)}</p></article>`
   }).join("")}</section>`).join("")
   return body + flag(view)
 }
