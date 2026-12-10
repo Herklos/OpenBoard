@@ -278,7 +278,7 @@ test("a shell ask stops a runner session when the command is not classifiable or
   }
 })
 
-test("a message update with no tool call pushes the runner idle stop back", async () => {
+test("a message update with no tool call pushes the runner idle stop back", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
   const { default: plugin } = await import("../src/plugin.ts")
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
