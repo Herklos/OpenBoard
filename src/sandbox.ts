@@ -2,7 +2,7 @@
 // config, data and state directories read-only (a plugin dropped there is code run by the unsandboxed server).
 // Nothing here imports opencode, so it is tested with Node alone.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, realpathSync } from "node:fs"
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
@@ -19,6 +19,45 @@ export function opencodeDirs(env: NodeJS.ProcessEnv): string[] {
   const home = env.HOME ?? "/nonexistent"
   const dir = (xdg: string | undefined, fallback: string) => join(xdg && isAbsolute(xdg) ? xdg : join(home, fallback), "opencode")
   return [dir(env.XDG_CONFIG_HOME, ".config"), dir(env.XDG_DATA_HOME, ".local/share"), dir(env.XDG_STATE_HOME, ".local/state")]
+}
+
+/**
+ * Paths an agent shell must not read. One list: opencode's directories (absolute XDG or the HOME default),
+ * ssh, gnupg, cloud and kube credentials, gh, docker, netrc, npm and pypi tokens, and macOS keychains.
+ */
+export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.platform): string[] {
+  const home = env.HOME ?? "/nonexistent"
+  const paths = [
+    ...opencodeDirs(env),
+    join(home, ".ssh"),
+    join(home, ".gnupg"),
+    join(home, ".aws"),
+    join(home, ".config", "gh"),
+    join(home, ".config", "gcloud"),
+    join(home, ".kube"),
+    join(home, ".docker", "config.json"),
+    join(home, ".netrc"),
+    join(home, ".npmrc"),
+    join(home, ".pypirc"),
+  ]
+  if (platform === "darwin") paths.push(join(home, "Library", "Keychains"))
+  return paths
+}
+
+const expandHome = (path: string, env: NodeJS.ProcessEnv) =>
+  path === "~" || path.startsWith("~/") ? join(env.HOME ?? "/nonexistent", path.slice(2)) : path
+
+/** Credential paths plus config extras, minus any list entry that an explicit allow_read sits on or under. */
+export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: string[] = [], platform = process.platform): { active: string[]; removed: string[] } {
+  const allowAbs = allow.map((p) => resolve(expandHome(p, env)))
+  const listed = [...credentialReadPaths(env, platform), ...extra.map((p) => resolve(expandHome(p, env)))]
+  const removed: string[] = []
+  const active = listed.filter((path) => {
+    const hit = allowAbs.some((a) => a === path || a.startsWith(path + sep))
+    if (hit) removed.push(path)
+    return !hit
+  })
+  return { active, removed }
 }
 
 /** Directories and files an agent's shell and file tools must not write. */
@@ -38,30 +77,94 @@ function realPath(path: string): string {
   }
 }
 
-export function seatbeltProfile(protectedPaths: string[]): string {
+function seatbeltPaths(paths: string[]): string[] {
   const literal = (path: string) => {
     if (/\p{Cc}/u.test(path)) throw new Error("Seatbelt path contains a control character")
     return JSON.stringify(path)
   }
-  const paths = new Set<string>()
-  for (const path of protectedPaths) {
-    paths.add(literal(path))
+  const out = new Set<string>()
+  for (const path of paths) {
+    out.add(literal(path))
     const absolute = resolve(path)
     const real = realPath(absolute)
-    if (real !== absolute || !path.startsWith("/")) paths.add(literal(real))
+    if (real !== absolute || !path.startsWith("/")) out.add(literal(real))
   }
-  return `(version 1)\n(allow default)\n(deny file-write*\n${[...paths].map((p) => `  (subpath ${p})\n`).join("")})\n`
+  return [...out]
+}
+
+export function seatbeltProfile(protectedPaths: string[], denyRead: string[] = []): string {
+  const writes = seatbeltPaths(protectedPaths).map((p) => `  (subpath ${p})\n`).join("")
+  const reads = seatbeltPaths(denyRead)
+  const readDeny = reads.length ? `(deny file-read*\n${reads.map((p) => `  (subpath ${p})\n`).join("")})\n` : ""
+  return `(version 1)\n(allow default)\n(deny file-write*\n${writes})\n${readDeny}`
 }
 
 /** POSIX unset of OPENCODE and OPENCODE_*. No apostrophe: one single-quoted script for bash, dash, zsh and fish. */
 const stripOpencode = `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); `
 
-/** The command to run instead: same shell and cwd, protected paths read-only. Varying parts are positional arguments, each quoted once. */
-export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform): string {
+function readMaskArgs(paths: string[]): string[] {
+  const args: string[] = []
+  for (const path of paths) {
+    if (!existsSync(path)) continue
+    let real = path
+    try { real = realpathSync(path) } catch { /* keep the path that exists */ }
+    let dir = false
+    try { dir = statSync(real).isDirectory() } catch { continue }
+    if (dir) args.push("--tmpfs", real)
+    else args.push("--ro-bind", "/dev/null", real)
+  }
+  return args
+}
+
+export const SB_PROFILE = "OB_SB_PROFILE"
+export const SB_ARGS = "OB_SB_ARGS"
+
+export function bwrapArgs(protectedDirs: string[], denyRead: string[]): string[] {
+  const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
+  const binds = protectedDirs.filter((p) => existsSync(p) && !hidden.has(p) && !hidden.has((() => { try { return realpathSync(p) } catch { return p } })())).flatMap((p) => ["--ro-bind", p, p])
+  const args = ["--dev-bind", "/", "/", ...binds, ...readMaskArgs(denyRead), "--unshare-pid", "--die-with-parent"]
+  if (args.some((a) => a.includes("\n") || a.includes("\0"))) throw new Error("bubblewrap argument contains a newline")
+  return args
+}
+
+export function sandboxEnv(protectedDirs: string[], platform = process.platform, denyRead: string[] = []): Record<string, string> {
+  if (platform === "darwin") return { [SB_PROFILE]: seatbeltProfile(protectedDirs, denyRead) }
+  return { [SB_ARGS]: bwrapArgs(protectedDirs, denyRead).join("\n") }
+}
+
+export function sandboxReadsCheck(active: string[], platform = process.platform): "ok" | "empty" | "incomplete" | "not verified" {
+  try { return sandboxReadsCheckUnchecked(active, platform) }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === "EPERM" || code === "EACCES") return "not verified"
+    throw e
+  }
+}
+
+function sandboxReadsCheckUnchecked(active: string[], platform: string): "ok" | "empty" | "incomplete" | "not verified" {
+  if (!active.length) return "empty"
+  if (platform === "darwin") {
+    const profile = seatbeltProfile([], active)
+    return active.every((p) => profile.includes(p)) ? "ok" : "incomplete"
+  }
+  if (platform === "linux") {
+    let args: string[]
+    try { args = bwrapArgs([], active) } catch { return "incomplete" }
+    const existing = active.filter((p) => existsSync(p))
+    if (!existing.length) return "not verified"
+    return existing.every((p) => {
+      let real = p
+      try { real = realpathSync(p) } catch { /* the path that exists */ }
+      return args.includes(real)
+    }) ? "ok" : "incomplete"
+  }
+  return "not verified"
+}
+
+export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = []): string {
   if (platform === "darwin")
-    return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -p "$1" "$2" -c "$3"' sh ${q(seatbeltProfile(protectedDirs))} ${q(shell)} ${q(command)}`
-  const binds = protectedDirs.filter((p) => existsSync(p)).flatMap((p) => ["--ro-bind", q(p), q(p)]).join(" ")
-  return `exec /bin/sh -c '${stripOpencode}exec bwrap --dev-bind / / "$@"' sh ${binds}${binds ? " " : ""}--unshare-pid --die-with-parent -- ${q(shell)} -c ${q(command)}`
+    return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
+  return `exec /bin/sh -c '${stripOpencode}shell=$1; cmd=$2; set -f; IFS=$(printf "\\n"); set -- $${SB_ARGS}; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {
@@ -87,11 +190,28 @@ export function shellEffect(rules: Rule[], command: string): Rule["effect"] | un
 
 const FILE_TOOLS = new Set(["edit", "write", "patch", "apply_patch", "multiedit"])
 
-/** True when a file tool call would write a protected path. */
-export function writesProtected(root: string, protectedDirs: string[], tool: string, input: unknown): boolean {
-  if (!FILE_TOOLS.has(tool)) return false
+function fileToolPaths(input: unknown): string[] {
   const o = (input ?? {}) as Record<string, unknown>
   const paths = [o.path, o.filePath, o.file_path].filter((v): v is string => typeof v === "string")
   for (const v of Object.values(o)) if (typeof v === "string") for (const m of v.matchAll(/^(?:\*\*\* \w+ File: |\+\+\+ b\/)(.+)$/gm)) paths.push(m[1]!)
-  return paths.some((p) => protectedDirs.some((d) => resolve(root, p) === d || resolve(root, p).startsWith(d + sep)))
+  return paths
+}
+
+/** True when a file tool call would write a protected path. */
+export function writesProtected(root: string, protectedDirs: string[], tool: string, input: unknown): boolean {
+  if (!FILE_TOOLS.has(tool)) return false
+  return fileToolPaths(input).some((p) => protectedDirs.some((d) => resolve(root, p) === d || resolve(root, p).startsWith(d + sep)))
+}
+
+/** True when a file tool would write outside the project root, after resolving symlinks. */
+export function outsideProject(root: string, tool: string, input: unknown): boolean {
+  if (!FILE_TOOLS.has(tool)) return false
+  let base = resolve(root)
+  try { base = realpathSync(base) } catch { /* the root itself is missing */ }
+  return fileToolPaths(input).some((p) => {
+    const abs = resolve(root, p)
+    let real = abs
+    try { real = realpathSync(abs) } catch { real = join(realPath(dirname(abs)), basename(abs)) }
+    return real !== base && !real.startsWith(base + sep)
+  })
 }

@@ -12,7 +12,7 @@ Stop by stopping that opencode process. The journal is append-only and fsynced p
 
 `openboard` itself is not a server. `openboard list`, `show`, `board`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
 
-The shell permission prompt shows the Seatbelt or bubblewrap profile. The command the agent typed is at the end of that text. opencode does not give the plugin a separate display string (`src/plugin.ts`, `README.md`). The rules are still evaluated on the agent's command, not on the wrapper.
+The shell permission prompt shows the wrapper, `sandbox-exec -p "$OB_SB_PROFILE"` on macOS or a split of `$OB_SB_ARGS` for bubblewrap, and the command the agent typed as the last quoted argument. opencode does not give the plugin a separate display string (`src/plugin.ts`, `README.md`). The rules are still evaluated on the agent's command, not on the wrapper.
 
 ## An existing board and the new spec workflow
 
@@ -91,7 +91,7 @@ An executor runs at most one session, even when `max_per_role` is higher, becaus
 
 A session that makes no progress until the idle stop is `outcome: "idle"` (`reason: "idle"`, with `idle_seconds` and `last_tool`). Hitting the step cap with no progress is `outcome: "limit"` (`reason: "step_limit"`, with `steps` and `limit`). Neither increments the three consecutive failures. Each still counts in `max_sessions_per_day`. Three idle or limit stops in a row, with no progress between them, suspend the role (`cause.kind` `idle` or `limit`) with the same waits as a failure. A step cap after a submit, verify or approval request is `advanced`. The next claim of that record carries `resumed_from` (previous session, steps, and a summary cut to 500 characters). The runner prompt says to read `git status` and `git diff` before starting over.
 
-A permission left at `ask` in a runner session stops it at once: `reason: "permission_pending"`, `cause.kind` `permission_pending`, with `tool`, `action` and `resource` cut to 300 characters. That is a failure. An interactive session is unchanged. This lot does not change the shell rules.
+A permission left at `ask` in a runner session stops it at once: `reason: "permission_pending"`, `cause.kind` `permission_pending`, with `tool`, `action` and `resource` cut to 300 characters. That is a failure. An interactive session is unchanged.
 
 The runner refuses to start when the sandbox is missing and when `OPENBOARD_UNSAFE_NO_SANDBOX` is set. Unattended sessions do not run without an enforced sandbox (`test/runner.test.ts`).
 
@@ -104,6 +104,56 @@ A runner session (not an interactive one) compares the agent model with the mode
 `runner_stopped` carries `claimMs` when the session claimed a record: milliseconds from `runner_started` to that first claim. There is no alert. `board_status` shows the same number.
 
 The writer notes `server_started` once per process (`pid`, `runner`, `why`, `command`, `require_configured_model`).
+
+## When a session is refused
+
+A runner session that stops on a refusal records `permission_denied` with the action and the resource. Three refusals of the same action and resource in one session stop it at once. Three such stops suspend the role. `BOARD.md` (Needs you), `openboard status`, `board_status` and `openboard tail` name the cause and a fix.
+
+The fix for `permission_denied` is to add the command to the shell rules of that agent in `.opencode/agents`, or to `sandbox.allow_read` when the refusal is a credential path the sandbox hides. Other causes use the same table (`causeHint` in `src/cause.ts`): quota means wait or change model, sandbox means `openboard doctor`. Resume with `board_runner_resume`, or wait until the time the line gives. The suspension steps are unchanged.
+
+`npm install` that reads a token from `~/.npmrc` fails inside the sandbox. Put the file back with `sandbox.allow_read` in `.board/config.yaml` (an absolute path, or `~/...`). That removal is logged on `server_started`. `git` in the project and `npm test` do not need those paths.
+
+## Permissions
+
+A builder that sits on a permission dialog, a role line that says `permission_denied`, or a suspended role are permission failures. Check them with `openboard doctor` and `openboard status`. Inside the sandbox, `/bin/ps` is denied (`spawnSync /bin/ps EPERM`). The board still opens. The lock stores `start: "unknown"` and compares the pid only, which is weaker if a pid is reused. `doctor` warns, and `server_started` records `lock_start: unknown`. `status` names the runner and the role, including a suspension and `permission_denied`.
+
+Shell rules live in the agent file the board installed, `.opencode/agents/<role>.md`, under `permissions`. opencode applies those keys itself. A `deny` that matches the wrapper text is final: opencode refuses it before the plugin runs. A `deny` that matches only the command the agent wrote, such as `git push *`, is applied by the plugin, and also in a runner session. The sandbox wrapper does not contain the protected paths, so a deny of `*.config/opencode*` or `*.ssh*` matches only a command that cites that path.
+
+Shell cannot write `.board/`, `.opencode/`, `opencode.json`, `opencode.jsonc`, or opencode's config, data and state directories (`$XDG_*` when set, else `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode`). The file tools refuse `.board/` and `.opencode/` (`protected_path`). The plugin matches the agent's shell rules against the command as written. A command with a substitution, backticks, a redirection, `&`, parentheses, a backslash or a newline is not matched that way, and opencode's own decision applies (usually a prompt, except in a runner session).
+
+Widen one command, and leave everything else asking:
+
+```yaml
+permissions:
+  - action: shell
+    resource: "*"
+    effect: ask
+  - action: shell
+    resource: "npm test*"
+    effect: allow
+```
+
+The installed builder already denies `opencode`, `opencode *`, `*/opencode` and `*/opencode *` (a builder never starts opencode, even for `--version`); these come after `npm test*`, so keep your own `allow` rules above them. Narrow it again by denying a command. The last matching rule wins:
+
+```yaml
+  - action: shell
+    resource: "git push *"
+    effect: deny
+```
+
+A runner session already runs shell without a prompt when the sandbox is on, unless a rule denies that command. Do not set `shell` `*` to `allow` for an interactive session. That skips the prompt for every command.
+
+Credential paths stay unreadable inside the sandbox whatever the shell rules say. Add one with `sandbox.deny_read`, or put one back with `sandbox.allow_read`, in `.board/config.yaml`:
+
+```yaml
+sandbox:
+  deny_read:
+    - ~/notes/private
+  allow_read:
+    - ~/.npmrc
+```
+
+`allow_read` only removes a path that is already on the denied list (or a file under it). Writes to `.board/` and `.opencode/`, and shell outside the sandbox, stay refused.
 
 ## The runner is not moving
 
@@ -122,34 +172,6 @@ For an emergency stop, create `.board/runner.stop`. The runner stops active sess
 `roadmap-planning` is refused with `workflow_unsupported`. It is a `file:` flow entry. The runner does not execute those (`test/pm.test.ts`).
 
 Resume after a stop file is removed, after `until` (backoff), after the config or model fingerprint changes, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
-
-## Permissions
-
-Symptoms:
-- A runner session stops with `reason: "permission_pending"`: a tool asked for a person and nobody answers unattended sessions.
-- A role is suspended after three failures, and `openboard tail --once` shows refused shell commands.
-- `npm test` in an agent shell on macOS failed with `spawnSync /bin/ps EPERM`. The Seatbelt profile denies `/bin/ps` (setuid). The journal lock now records `start: "unknown"` there and recognizes its holder by pid alone (`src/lock.ts`). A reused pid can keep a lock until that process ends. Nothing else is opened in the profile.
-
-Where permissions live: the `permissions` list in the front matter of each `.opencode/agents/<role>.md` that `openboard init` installs. Each entry has `action`, `resource` and `effect` (`allow`, `ask`, `deny`). The last matching entry wins. The plugin matches shell rules against the command as the agent wrote it, not against the sandbox wrapper (`shellEffect` in `src/sandbox.ts`). A command with `$`, backticks, redirections or `&` falls back to opencode's own match, on the wrapped command.
-
-To let a builder run any shell command without a prompt, add after the existing shell entries:
-
-```yaml
-  - action: shell
-    resource: "*"
-    effect: allow
-  - action: shell
-    resource: "git push *"
-    effect: deny
-```
-
-To widen less, allow command prefixes instead of `*`, for example `resource: "npm *"`, `resource: "node *"`, `resource: "git log *"`.
-
-Do not write a `deny` whose pattern names a protected path (`.board`, `.opencode`, `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode`). The wrapped command contains those paths, so such a rule refuses every shell command that falls back to opencode's match, and opencode does not ask the plugin about a configured `deny`.
-
-What stays denied whatever the rules say: shell writes to `.board/`, `.opencode/` and opencode's config directories (sandbox), file-tool writes to `.board/` and `.opencode/` (`protected_path`), and every agent shell when no sandbox is usable. Restart `opencode serve` after editing an agent file.
-
-Check: `openboard doctor` (sandbox line), `openboard status` (runner and role lines), `openboard tail --once` (the cause of the last stop).
 
 ## Gate
 

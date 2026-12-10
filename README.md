@@ -143,7 +143,7 @@ The server writes `.board/BOARD.md`, one Markdown file per record in `.board/rec
 
 ## What the sandbox imposes
 
-Agent shells run in bubblewrap on Linux or Seatbelt on macOS. `.board/`, `.opencode/`, `opencode.json` and `opencode.jsonc`, and opencode's config, data and state directories are read-only. `OPENCODE` and every `OPENCODE_*` variable are removed inside the wrapped command (`src/sandbox.ts`, `test/sandbox.test.ts`). On Linux the wrapper also uses a separate PID namespace. The permission dialog shows the Seatbelt or bubblewrap profile; the command is at the end of that text (`src/plugin.ts`).
+Agent shells run in bubblewrap on Linux or Seatbelt on macOS. `.board/`, `.opencode/`, `opencode.json` and `opencode.jsonc` are read-only. Credential paths are not readable: opencode's config, data and state directories, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.kube`, `~/.docker/config.json`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, and on macOS `~/Library/Keychains` (`src/sandbox.ts`, `test/sandbox.test.ts`). Add a path with `sandbox.deny_read`, or put it back with `sandbox.allow_read` when a command such as `npm install` needs a token in `~/.npmrc`. The rest of the home directory stays readable. The network is not limited. `OPENCODE` and every `OPENCODE_*` variable are removed inside the wrapped command. Any other environment variable is still visible. On Linux the wrapper also uses a separate PID namespace. Runner sessions may run shell, including a compound command, only inside that sandbox. A `deny` rule still wins. Other asks are refused. `edit` and `write` stay inside the project. An "always" reply on an interactive shell prompt is matched against the wrapper, so it can allow every shell (`docs/THREAT_MODEL.md`). `openboard doctor` warns about that.
 
 File tools are refused on those paths by a hook. Plugins and MCP servers run in the server, outside the sandbox. The server password is the owner boundary: RPC has no caller identity and no approve or decide method.
 
@@ -158,7 +158,7 @@ Without a usable sandbox, claims and agent shells are refused. `OPENBOARD_UNSAFE
 
 ## Further reading
 
-- `docs/OPERATING.md` — start, approve, backup, evidence, a bad journal, and Permissions (an agent stuck on a prompt, refused shell commands, how to change a role's rules).
+- `docs/OPERATING.md` — start, approve, backup, evidence, a bad journal, and the Permissions section when a shell prompt or `permission_denied` blocks a role.
 - `docs/THREAT_MODEL.md` — assets, actors, what is checked.
 - `docs/PLAN-STATUS.md` — each lot, its merge SHA, and the verdict.
 - `docs/DESIGN.md` — the design and the spike findings.

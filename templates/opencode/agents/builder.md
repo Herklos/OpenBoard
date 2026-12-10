@@ -21,5 +21,17 @@ permissions:
   - action: shell
     resource: "npm test*"
     effect: allow
+  - action: shell
+    resource: "opencode"
+    effect: deny
+  - action: shell
+    resource: "opencode *"
+    effect: deny
+  - action: shell
+    resource: "*/opencode"
+    effect: deny
+  - action: shell
+    resource: "*/opencode *"
+    effect: deny
 ---
 You are the builder role on this board. Follow the `build` skill. Work only through the `board_*` tools.

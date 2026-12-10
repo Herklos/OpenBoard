@@ -1,5 +1,5 @@
 // The `openboard` command: init, and read-only views of the board (list, show, verify, doctor). It never writes the journal.
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, watch } from "node:fs"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -9,9 +9,10 @@ import { projectionFacts, statusData, statusText } from "./status.ts"
 import { formatEvent } from "./tail.ts"
 import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
-import { processCommand, readLock } from "./lock.ts"
+import { processCommand, processStart, readLock } from "./lock.ts"
 import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./install.ts"
-import { sandboxUsable, opencodeDirs } from "./sandbox.ts"
+import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
+import { suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
@@ -171,8 +172,8 @@ Next:
                 if (parked) out(parked)
               }
             }
-            if (flag("--needs-you")) for (const { role, failures, ts } of board.suspendedRoles())
-              out(`runner:${role}  suspended after ${failures} failures (${ts}) — resume with board_runner_resume`)
+            if (flag("--needs-you")) for (const { role, failures, until, cause } of board.suspendedRoles())
+              out(suspensionLine(role, failures, until, cause))
             return 0
           }
           const id = rest[0]
@@ -343,15 +344,33 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     else line("FAIL", "sandbox", "bubblewrap (bwrap) is missing or not usable; claims and agent shell commands would be refused")
   } else if (process.platform === "darwin") {
     if (sandboxUsable()) line("ok", "sandbox", "macOS Seatbelt (sandbox-exec) works")
-    else line("FAIL", "sandbox", "sandbox-exec is not usable")
+    else {
+      const probe = spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], { encoding: "utf8" })
+      if (`${probe.stderr ?? ""}`.includes("sandbox_apply")) line("warn", "sandbox", "already confined; nested sandbox-exec is refused")
+      else line("FAIL", "sandbox", "sandbox-exec is not usable")
+    }
   } else line("FAIL", "sandbox", `${process.platform}: no sandbox is built`)
+
+  try {
+    const cfg = loadConfig(join(root, ".board"))
+    const plan = readDenies(process.env, cfg.sandbox?.deny_read ?? [], cfg.sandbox?.allow_read ?? [])
+    const applied = sandboxReadsCheck(plan.active)
+    if (plan.removed.length) line("warn", "sandbox reads", `allow_read removes ${plan.removed.join(", ")}`)
+    else if (applied === "ok") line("ok", "sandbox reads", `${plan.active.length} credential paths hidden`)
+    else if (applied === "not verified") line("warn", "sandbox reads", "not verified")
+    else if (applied === "empty") line("warn", "sandbox reads", "credential read list is empty")
+    else line("warn", "sandbox reads", "credential paths are missing from the generated sandbox arguments")
+  } catch { line("warn", "sandbox reads", "config could not be read") }
+  line("warn", "shell prompt", "an always reply is saved for the sandbox wrapper, not for the command the agent wrote, so it can allow every shell")
+  if (process.platform === "darwin" && processStart(process.pid) === "unknown")
+    line("warn", "lock", "process start time unavailable (ps denied); lock identity is pid only, which is weaker if a pid is reused")
 
   try {
     const cfg = loadConfig(join(root, ".board"))
     const runner = cfg.runner
     if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
     else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
-    else if (!runner.enabled) line("ok", "runner", "disabled (default)")
+    else if (!runner.enabled) line("ok", "runner", "disabled (default). OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it")
     else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
     if (!runner.error && runner.enabled) {
       for (const [name, role] of Object.entries(cfg.roles)) {
