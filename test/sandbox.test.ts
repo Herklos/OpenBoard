@@ -229,7 +229,9 @@ test("a sandboxed shell cannot read credential paths, and can still read the pro
     const marker = "SECRET_MARKER_ob21"
     const env = { HOME: home }
     mkdirSync(join(dir, ".board"), { recursive: true })
+    mkdirSync(join(dir, ".opencode"), { recursive: true })
     writeFileSync(join(dir, ".board", "visible.txt"), "board-visible")
+    writeFileSync(join(dir, ".opencode", "visible.txt"), "opencode-visible")
     writeFileSync(join(home, "visible.txt"), "home-visible")
     const paths = credentialReadPaths(env)
     for (const path of paths) {
@@ -238,18 +240,20 @@ test("a sandboxed shell cannot read credential paths, and can still read the pro
       else { mkdirSync(path, { recursive: true }); writeFileSync(join(path, "secret.txt"), marker) }
     }
     const denies = readDenies(env).active
+    const guarded = [join(dir, ".board"), join(dir, ".opencode")]
     const script = paths.map((p) => `echo PATH:${p}; cat ${JSON.stringify(p.endsWith(".json") || p.endsWith("rc") || p.includes("config.json") ? p : join(p, "secret.txt"))} 2>/dev/null || echo DENIED`).join("\n")
-      + `\nls "${home}"\ncat .board/visible.txt\n`
-    const r = spawnSync("bash", ["-c", wrapShell(script, "/bin/bash", [join(dir, ".board")], process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, PATH: process.env.PATH } })
+      + `\nls "${home}"\ncat .board/visible.txt\ncat .opencode/visible.txt\n`
+    const r = spawnSync("bash", ["-c", wrapShell(script, "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, PATH: process.env.PATH } })
     assert.equal(r.status === 0 || r.status === 1 || typeof r.status === "number", true)
     assert.ok(!`${r.stdout}`.includes(marker), r.stdout)
     assert.match(r.stdout, /home-visible|visible.txt/)
     assert.match(r.stdout, /board-visible/)
+    assert.match(r.stdout, /opencode-visible/)
     writeFileSync(join(dir, "f.txt"), "x\n")
     spawnSync("git", ["init"], { cwd: dir, stdio: "ignore" })
-    const git = spawnSync("bash", ["-c", wrapShell("git status --short", "/bin/bash", [join(dir, ".board")], process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } })
+    const git = spawnSync("bash", ["-c", wrapShell("git status --short", "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } })
     assert.equal(git.status, 0, git.stderr)
-    const node = spawnSync("bash", ["-c", wrapShell("node -e 'process.exit(0)'", "/bin/bash", [join(dir, ".board")], process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home } })
+    const node = spawnSync("bash", ["-c", wrapShell("node -e 'process.exit(0)'", "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home } })
     assert.equal(node.status, 0, node.stderr)
   } finally {
     rmSync(home, { recursive: true, force: true })
@@ -266,6 +270,15 @@ test("a runner file write outside the project is outside_project, and a write in
     assert.equal(outsideProject(dir, "edit", { filePath: join(dir, "src", "a.ts") }), false)
     assert.equal(outsideProject(dir, "write", { path: join(dir, "..", "nope") }), true)
     assert.equal(outsideProject(dir, "bash", { path: "/etc/passwd" }), false)
+    const outside = mkdtempSync(join(tmpdir(), "ob-link-"))
+    try {
+      writeFileSync(join(outside, "secret.txt"), "x")
+      symlinkSync(join(outside, "secret.txt"), join(dir, "src", "via-link"))
+      symlinkSync(outside, join(dir, "escape"))
+      assert.equal(outsideProject(dir, "edit", { path: "src/via-link" }), true)
+      assert.equal(outsideProject(dir, "write", { filePath: join(dir, "escape", "secret.txt") }), true)
+      assert.equal(outsideProject(dir, "apply_patch", { patch: "*** Update File: " + join(outside, "secret.txt") }), true)
+    } finally { rmSync(outside, { recursive: true, force: true }) }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

@@ -16,6 +16,17 @@ import { outsideProject, readDenies, sandboxUsable, protectedPaths, shellEffect,
 import { processCommand, processStart, readLock } from "./lock.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, runTool, view } from "./tools.ts"
 
+function writeResource(input: unknown): string {
+  const o = (input ?? {}) as Record<string, unknown>
+  for (const key of ["path", "filePath", "file_path"]) if (typeof o[key] === "string") return o[key]
+  for (const value of Object.values(o)) {
+    if (typeof value !== "string") continue
+    const hit = /^(?:\*\*\* \w+ File: |\+\+\+ b\/)(.+)$/m.exec(value)
+    if (hit) return hit[1]!
+  }
+  return ""
+}
+
 export async function independentFamilies(
   roles: Config["roles"],
   families: Config["families"],
@@ -293,11 +304,14 @@ export default {
     // ---- enforcement -------------------------------------------------------------------------------------------------
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     await ctx.tool.hook("execute.before", (e: any) => {
-      if (runner) try {
-        if (typeof e.tool === "string" && !e.tool.startsWith("board_")) runner.toolCalled(String(e.sessionID), e.tool, true)
-      } catch {}
-      if (runner?.owns(String(e.sessionID ?? "")) && outsideProject(root, e.tool, e.input))
+      const sid = String(e.sessionID ?? "")
+      if (runner?.owns(sid) && outsideProject(root, e.tool, e.input)) {
+        runner.noteDenial(sid, { action: String(e.tool ?? ""), resource: writeResource(e.input) })
         throw refusal("outside_project", "A runner session can write only inside the project.", "Write inside the project.")
+      }
+      if (runner) try {
+        if (typeof e.tool === "string" && !e.tool.startsWith("board_")) runner.toolCalled(sid, e.tool, true)
+      } catch {}
       if (writesProtected(root, guarded, e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
     })
     await ctx.shell.hook("create.before", (e: any) => {
@@ -314,14 +328,21 @@ export default {
       const sid = String(e.sessionID ?? "")
       const owned = !!runner?.owns(sid)
       const resources = Array.isArray(e.resources) ? e.resources as string[] : []
+      let noted = false
+      const deny = (action: string, resource: string, via: "plugin" | "client" = "plugin") => {
+        noted = true
+        runner!.noteDenial(sid, { action, resource }, via)
+      }
       if (e.action === "shell" && owned && sandbox === "on") {
-        const commands = resources.map((r) => original.get(String(r).trim()) ?? String(r))
+        const looked = resources.map((r) => original.get(String(r).trim()))
+        const known = looked.every((c) => c !== undefined)
+        const commands = looked.map((c, i) => c ?? String(resources[i]))
         const rules: Rule[] = (await ctx.agent.get({ agentID: e.agent }).catch(() => undefined))?.data.permissions ?? []
         const effects = commands.map((c) => shellEffect(rules, c))
-        if (effects.includes("deny")) {
+        if (effects.includes("deny") || !known) {
           e.effect = "deny"
           e.message = "denied by the agent's shell rules"
-          runner!.noteDenial(sid, { action: "shell", resource: commands[0] ?? "" })
+          deny("shell", commands[0] ?? "")
         } else e.effect = "allow"
       } else if (e.action === "shell") {
         const own = resources.map((r) => original.get(String(r).trim()))
@@ -333,15 +354,17 @@ export default {
             if (e.effect === "deny") e.message = "denied by the agent's shell rules"
           }
         }
-      } else if (owned && FILE.has(String(e.action)) && resources.some((r) => outsideProject(root, e.action, { path: String(r) }))) {
+      } else if (owned && FILE.has(String(e.action)) && (resources.some((r) => outsideProject(root, e.action, { path: String(r) })) || outsideProject(root, String(e.action), e.input))) {
         e.effect = "deny"
         e.message = "outside_project"
-        runner!.noteDenial(sid, { action: String(e.action), resource: String(resources[0] ?? "") })
+        const fromInput = writeResource(e.input)
+        deny(String(e.action), fromInput || String(resources[0] ?? ""))
       } else if (owned && e.effect === "ask") {
         e.effect = "deny"
         e.message = `not available to unattended sessions: ${e.action}`
-        runner!.noteDenial(sid, { action: String(e.action ?? ""), resource: String(resources[0] ?? "") })
+        deny(String(e.action ?? ""), String(resources[0] ?? ""))
       }
+      if (owned && e.effect === "deny" && !noted) deny(String(e.action ?? ""), String(resources[0] ?? ""), "client")
       if (e.effect === "ask" && owned) {
         const wrapped = String(resources[0] ?? "").trim()
         const resource = original.get(wrapped) ?? wrapped
