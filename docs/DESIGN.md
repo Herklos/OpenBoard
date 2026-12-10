@@ -31,7 +31,7 @@ Not verified: a real phone (apps, push, how forms render), a real second machine
 
 The person who owns the board files any kind through the owner agent (`/file`, `board_file` with actor `owner`). That is not a role in `.board/config.yaml`: the owner does not claim or verify. The filed record still starts at the workflow's first step (`src/store.ts`, `test/board.test.ts`, `conformance/owner-files-any-kind.json`).
 
-Owner gestures on a record that waits: approve continues it (a worker may claim it again), reject holds it, and requeue sends a `held` record, or an `awaiting_approval` with `gate: false`, back to the same step with a note (`board_requeue`, `/requeue`). A gate (`gate: true`) is decided with `/approve`. `done`, `failed` and `leased` are refused (`not_requeueable`). The note is data, at most 500 characters, and the next claim reads it as `resumed_from` (`the owner sent this back: …`). `openboard requeue` is not a function yet. It comes with OB18, through `.board/inbox/`.
+Owner gestures on a record that waits: approve continues it (a worker may claim it again), reject holds it, and requeue sends a `held` record, or an `awaiting_approval` with `gate: false`, back to the same step with a note (`board_requeue`, `/requeue`). A gate (`gate: true`) is decided with `/approve`. `done`, `failed` and `leased` are refused (`not_requeueable`). The note is data, at most 500 characters, and the next claim reads it as `resumed_from` (`the owner sent this back: …`). `openboard requeue` and `openboard approve` write `.board/inbox/` and the writing server applies them (`src/inbox.ts`).
 
 A code change runs as one path (`templates/domains/code/workflows/spec-change.yaml`, then `coding-task.yaml`):
 

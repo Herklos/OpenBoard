@@ -83,7 +83,7 @@ export function summaryOf(boardDir: string, board?: Board): InboxSummary {
   const rejected: InboxSummary["rejected"] = []
   try {
     for (const name of readdirSync(dir)) {
-      if (!name.endsWith(".json") || name.includes(".tmp")) continue
+      if (!NAME.test(name)) continue
       const path = join(dir, name)
       let st
       try { st = lstatSync(path) } catch { continue }

@@ -1,10 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, approvedSpecAndTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
-import { clearRejected, deposit, drainInbox, pendingHash, summaryOf, MAX_ITEM_BYTES } from "../src/inbox.ts"
+import { clearRejected, deposit, drainInbox, pendingHash, summaryOf, watchInbox, MAX_ITEM_BYTES } from "../src/inbox.ts"
+import { Presence } from "../src/presence.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { Runner } from "../src/runner.ts"
 import { parkLine, statusData, statusText, projectionFacts } from "../src/status.ts"
@@ -97,12 +98,135 @@ test("a huge item, bad JSON, a symlink and an unknown version are rejected and t
   writeFileSync(join(dir, "20260101T000000000Z-aaaaaaaaaaaaaaa3.json"), "x".repeat(MAX_ITEM_BYTES + 1))
   writeFileSync(join(dir, "target.txt"), "{\"secret\":true}\n")
   symlinkSync(join(dir, "target.txt"), join(dir, "20260101T000000000Z-aaaaaaaaaaaaaaa4.json"))
+  const base = { version: 1, created_at: "2026-01-01T00:00:00.000Z", by: { user: "u" }, action: "file", args: {} }
+  writeFileSync(join(dir, "20260101T000000000Z-aaaaaaaaaaaaaaa5.json"), JSON.stringify({ ...base, id: "aaaaaaaaaaaaaaa5", action: "explode" }))
+  writeFileSync(join(dir, "20260101T000000000Z-aaaaaaaaaaaaaaa6.json"), JSON.stringify({ ...base, id: "not-hex", action: "file" }))
+  writeFileSync(join(dir, "20260101T000000000Z-aaaaaaaaaaaaaaa7.json"), JSON.stringify({ ...base, id: "aaaaaaaaaaaaaaa7", extra: true }))
+  writeFileSync(join(dir, "notes.json"), "{}\n")
   deposit(boardDir, "file", { kind: "spec_row", title: "Still filed" })
   await drainInbox(t.board, boardDir)
   assert.equal(t.board.records().some((record) => record.title === "Still filed"), true)
   assert.equal(summaryOf(boardDir, t.board).waiting, 0)
-  assert.ok(summaryOf(boardDir, t.board).rejected.length >= 4)
+  assert.equal(existsSync(join(dir, "notes.json")), true)
+  const rejectedDir = join(dir, "rejected")
+  const codes = Object.fromEntries(readdirSync(rejectedDir).filter((name) => name.endsWith(".json")).map((name) => {
+    const body = JSON.parse(readFileSync(join(rejectedDir, name), "utf8"))
+    return [name, body.error.code]
+  }))
+  assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa5.json"], "unknown_action")
+  assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa6.json"], "invalid_id")
+  assert.equal(codes["20260101T000000000Z-aaaaaaaaaaaaaaa7.json"], "schema_invalid")
+  assert.ok(summaryOf(boardDir, t.board).rejected.length >= 7)
   assert.equal(readFileSync(join(dir, "target.txt"), "utf8").includes("secret"), true)
+})
+
+test("runner stop writes runner.stop once and runner resume is owner-only in the journal", async () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  const stop = deposit(boardDir, "runner_stop", {})
+  const stopPath = join(boardDir, "inbox", stop.name)
+  const raw = readFileSync(stopPath, "utf8")
+  assert.equal(JSON.parse(raw).action, "runner_stop")
+  assert.equal(readdirSync(join(boardDir, "inbox")).some((name) => name.endsWith(".tmp")), false)
+  await drainInbox(t.board, boardDir)
+  await drainInbox(t.board, boardDir)
+  assert.equal(existsSync(join(boardDir, "runner.stop")), true)
+  const stopped = t.board.events.filter((event) => event.type === "inbox_applied" && event.data.action === "runner_stop")
+  assert.equal(stopped.length, 1)
+  assert.equal(stopped[0]!.data.via, "cli")
+  assert.deepEqual(stopped[0]!.data.by, { role: "owner" })
+  assert.equal(readdirSync(join(boardDir, "inbox", "done")).filter((name) => name === stop.name).length, 1)
+  deposit(boardDir, "runner_resume", { role: "owner" })
+  await drainInbox(t.board, boardDir)
+  const ownerRefusal = JSON.parse(readFileSync(join(boardDir, "inbox", "rejected", readdirSync(join(boardDir, "inbox", "rejected")).find((name) => name.endsWith(".json"))!), "utf8"))
+  assert.equal(ownerRefusal.error.code, "not_suspended")
+  assert.equal(t.board.events.some((event) => event.type === "runner_resumed"), false)
+  t.board.note("runner_suspended", { role: "builder", failures: 3, until: "2099-01-01T00:00:00.000Z", level: 1, reason: "no_progress", cause: { kind: "no_progress", message: "stuck" } })
+  const resume = deposit(boardDir, "runner_resume", { role: "builder" })
+  await drainInbox(t.board, boardDir)
+  await drainInbox(t.board, boardDir)
+  const resumed = t.board.events.filter((event) => event.type === "inbox_applied" && event.data.action === "runner_resume")
+  assert.equal(resumed.length, 1)
+  assert.equal(resumed[0]!.data.via, "cli")
+  assert.deepEqual(resumed[0]!.data.by, { role: "owner" })
+  assert.equal(t.board.events.filter((event) => event.type === "runner_resumed").length, 1)
+  assert.equal(existsSync(join(boardDir, "inbox", "done", resume.name)), true)
+})
+
+async function until(ready: () => boolean, ms = 2000): Promise<boolean> {
+  const deadline = Date.now() + ms
+  while (!ready()) {
+    if (Date.now() > deadline) return false
+    await new Promise((resolve) => setTimeout(resolve, 15))
+  }
+  return true
+}
+
+test("a reader that does not hold the lock leaves the inbox item alone", async () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  t.board.close()
+  const config = loadConfig(boardDir)
+  const writer = await Presence.open({
+    logPath: t.logPath, config, eager: true,
+    onWriter: (board) => { board.note("server_started", { pid: process.pid, takeover: false }) },
+    onDemote: () => {},
+  })
+  const reader = await Presence.open({
+    logPath: t.logPath, config, eager: false,
+    onWriter: () => { throw new Error("the reader must not take the lock") },
+    onDemote: () => {},
+  })
+  let claims = 0
+  const watch = watchInbox({
+    boardDir, intervalMs: 20,
+    holding: () => reader.mode === "writer",
+    claim: async () => { claims++; await reader.claim() },
+    board: () => reader.board,
+    runner: () => undefined,
+  })
+  const filed = deposit(boardDir, "file", { kind: "spec_row", title: "One writer" })
+  assert.equal(await until(() => claims > 0), true)
+  assert.equal(existsSync(join(boardDir, "inbox", filed.name)), true)
+  assert.equal(existsSync(join(boardDir, "inbox", "done", filed.name)), false)
+  assert.equal(reader.mode, "reader")
+  await drainInbox(writer.board, boardDir)
+  const applied = writer.board.events.filter((event) => event.type === "inbox_applied")
+  assert.equal(applied.length, 1)
+  assert.equal(writer.board.events.filter((event) => event.type === "filed").length, 1)
+  assert.deepEqual(readdirSync(join(boardDir, "inbox", "done")).filter((name) => name.endsWith(".json")), [filed.name])
+  watch.close()
+  await reader.close()
+  await writer.close()
+})
+
+test("a lazy reader takes the lock and applies the inbox item once", async () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  t.board.close()
+  const config = loadConfig(boardDir)
+  const reader = await Presence.open({
+    logPath: t.logPath, config, eager: false,
+    onWriter: (board) => { board.note("server_started", { pid: process.pid, takeover: false }) },
+    onDemote: () => {},
+  })
+  assert.equal(reader.mode, "reader")
+  const watch = watchInbox({
+    boardDir, intervalMs: 20,
+    holding: () => reader.mode === "writer",
+    claim: () => reader.claim(),
+    board: () => reader.board,
+    runner: () => undefined,
+  })
+  const filed = deposit(boardDir, "file", { kind: "spec_row", title: "Lazy writer" })
+  assert.equal(await until(() => existsSync(join(boardDir, "inbox", "done", filed.name))), true)
+  assert.equal(reader.mode, "writer")
+  const applied = reader.board.events.filter((event) => event.type === "inbox_applied")
+  assert.equal(applied.length, 1)
+  assert.equal(reader.board.events.filter((event) => event.type === "filed").length, 1)
+  assert.deepEqual(readdirSync(join(boardDir, "inbox", "done")).filter((name) => name.endsWith(".json")), [filed.name])
+  watch.close()
+  await reader.close()
 })
 
 test("hostile title text stays data in the projection", async () => {
