@@ -7,6 +7,13 @@ import { performance } from "node:perf_hooks"
 type Owner = { pid: number; start: string; id: string }
 export type Lock = { owner: Owner; release(): void }
 
+/** Names the holder and the retry. `next` stays the read-only hint. */
+export function lockedMessage(owner: { pid: number; start: string } | undefined, command: string | undefined, retrySeconds: number): string {
+  const started = owner ? formatProcessStart(owner.start) : undefined
+  const who = owner ? `pid ${owner.pid} (${command ? `${command}, ` : ""}started ${started})` : "another process"
+  return `read-only: the journal is held by ${who}; the runner can only run there. Stop that process, then start opencode again. This server retries every ${retrySeconds} s and takes over when the holder exits.`
+}
+
 export class LockHeld extends Error {
   readonly code = "board_locked"
   readonly owner?: Owner

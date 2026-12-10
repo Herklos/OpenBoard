@@ -751,6 +751,7 @@ test("view and status RPC answer and do not write the journal", async () => {
       assert.equal((BoardRpc.methods.view.input.properties as { type?: { type: string } }).type?.type, "string")
       const viewed = await rpc.get("view")!({}) as { version?: number; now?: string; error?: string; agents?: { roles: { role: string; model: string; family: string; state: { detail: string } }[] } }
       const opened = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+      opened.sweep()
       try {
         const models: Record<string, string> = {}
         for (const role of Object.keys(opened.config.roles)) models[role] = role === "builder" ? "openai/gpt-6.2-sol" : "openai/other"
@@ -777,6 +778,7 @@ test("view and status RPC answer and do not write the journal", async () => {
       assert.equal(stopped.agents?.roles.every((role) => role.state.kind === "stopped" && role.state.detail === "stopped: stop file"), true)
       const activity = await rpc.get("view")!({ view: "activity", type: "runner_refused" }) as { now?: string; activity?: { events: { verb: string }[] } }
       const again = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+      again.sweep()
       try {
         const models: Record<string, string> = {}
         for (const role of Object.keys(again.config.roles)) models[role] = role === "builder" ? "openai/gpt-6.2-sol" : "openai/other"

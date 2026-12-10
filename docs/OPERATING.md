@@ -79,7 +79,15 @@ Screen paint and key handling are non vérifié. The 8-line checklist is in `doc
 
 After a restart, start opencode again in the same directory. The plugin replays the journal, drops a torn last line, re-issues approval forms, and sweeps expired leases. A lease that was only renewed in memory is gone, because renewals are not journaled. The record can be claimed again.
 
-If another live server holds the lock, this one opens read-only. Writes return `board_locked`. The message names the pid, its command line (cut at 200 characters) and its start time, and says to stop that process and start opencode again. This process does not take the lock. Reads (`board_list`, `board_get`, `board_status`) still work (`test/lock.test.ts`). The runner runs only in the process that holds the lock. The writer records its own command line on `server_started`, so `openboard status` can name it without taking the lock. This lot does not make a reader become the writer when the writer disappears.
+If another live server holds the lock, this one opens read-only. Writes return `board_locked`. The message names the pid, its command line (cut at 200 characters) and its start time, and says this server retries every N seconds and takes over when the holder exits. N is `server.lock_retry_seconds` in `.board/config.yaml` (default 5, clamped to 1..60), plus up to one second of jitter. Reads (`board_list`, `board_get`, `board_status`) still work and do not take the lock (`test/lock.test.ts`, `test/presence.test.ts`). A server with `runner.enabled` tries the lock at startup. A server without it stays a reader until the first write. When `openboard status` says `Server: read-only (held by pid …)`, wait for the holder to exit or stop that process. The next retry becomes the writer and prints `Server: writer since … (took over from pid …)`. `doctor` reports who holds the lock and that takeover is on. It does not take the lock.
+
+## Two clients on one project
+
+The first process that must write takes `.board/log/.lock`. A client that only lists or reads does not. A second server that finds the lock busy stays a reader and retries. After the holder exits (including `SIGKILL`), the reader opens a new `Board` and replays the journal. It does not keep the old read-only copy. One passage runs at a time. `test/presence.test.ts` kills the writer and checks `openboard verify` on the chain.
+
+## What happens at 60 minutes
+
+opencode unloads an idle project after about 60 minutes. That unload was not measured in this lot: no way to unload a project on demand was found, and waiting 60 minutes was not done (the takeover spike `t25` does run live servers, but it kills one, it does not unload). The plugin reconciles approval forms on each sweep and at each writer start: one form per record in `awaiting_approval`, and a form left open after a decision elsewhere is cancelled. A simulated second pass does not create a second form (`test/presence.test.ts`).
 
 ## Runner
 
@@ -110,6 +118,10 @@ A runner session (not an interactive one) compares the agent model with the mode
 `runner_stopped` carries `claimMs` when the session claimed a record: milliseconds from `runner_started` to that first claim. There is no alert. `board_status` shows the same number.
 
 The writer notes `server_started` once per process (`pid`, `runner`, `why`, `command`, `require_configured_model`).
+
+Sessions started by a server that has stopped do not survive that process. When this process becomes the writer, after its own `server_started` and before the runner is triggered, every `leased` record whose `claimed` sits after some other process's `server_started` is released at once. The journal gets `lease_released` with `reason: "server_restart"`, the session, and `previous` (pid and start of that earlier `server_started`) when those fields are known. The record is `queued` on the same step, the same way a `lease_expired` record is, and the next claim carries `resumed_from` with the summary `the previous server stopped`. A lease claimed after this process's own `server_started` stays leased. If no `server_started` precedes the `claimed` (an older journal), the lease is not released. It still expires on the 40 minute timer. The journal records `lease_release_skipped` with `reason: "ambiguous"` once for that record. Snapshot format stays 3: the new event reuses the existing resume field, and older events replay as before.
+
+On this Mac, with opencode 2.5.0, two `opencode serve` processes shared one test project (`spikes/tests/t25_lock_takeover.mjs`, `lock_retry_seconds: 1`). The first held the lock and a `leased` spec row. The second stayed read-only (`board_locked`). After `SIGKILL` of the first, and without `POST /api/location/reload`, the second became the writer on its retry and wrote `lease_released` (`reason: "server_restart"`, with `previous` pid and start) 1206 ms later. `openboard verify` was ok (6 events, intact chain). The killed server's session wrote nothing further. Unload of the project at 60 minutes: non mesure.
 
 ## When a session is refused
 

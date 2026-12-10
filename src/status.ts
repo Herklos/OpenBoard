@@ -7,7 +7,15 @@ import type { Board, BoardRecord } from "./store.ts"
 
 export type StatusFacts = {
   now: Date
-  server: { mode: "writer" | "reader" | "none"; pid?: number; since?: string; command?: string; holder?: { pid: number; since: string; command?: string } }
+  server: {
+    mode: "writer" | "reader" | "none"
+    pid?: number
+    since?: string
+    command?: string
+    holder?: { pid: number; since: string; command?: string }
+    retry?: { seconds: number; last?: string; next?: string }
+    tookOverFrom?: number
+  }
   runner: { state: "on" | "off" | "refused"; why: string }
   live?: { role: string; session: string; steps?: number; claimMs?: number }[]
   families?: Record<string, string | undefined>
@@ -226,20 +234,33 @@ function readyNotTriggered(board: Board, only?: string, readonly?: boolean): str
   return lines
 }
 
+function hms(iso: string | undefined): string {
+  const match = /T(\d{2}:\d{2}:\d{2})/.exec(iso ?? "")
+  return match ? `${match[1]} UTC` : "none"
+}
+
 function holderLine(server: StatusData["server"]): string {
   const pid = server.holder?.pid
   const command = server.holder?.command ?? (pid === undefined ? undefined : processCommand(pid))
   const started = formatProcessStart(server.holder?.since ?? "")
+  if (server.retry) {
+    const who = pid === undefined ? "lock free" : `held by pid ${pid}, started ${started}`
+    if (server.retry.last === undefined && server.retry.next === undefined)
+      return `read-only (${who}). Takes the lock on the first write, then retries every ${server.retry.seconds} s.`
+    return `read-only (${who}). Retrying every ${server.retry.seconds} s, last try ${hms(server.retry.last)}, next ${hms(server.retry.next)}.`
+  }
   const detail = command ? `${command}, started ${started}` : `started ${started}`
-  return `read-only: the journal is held by pid ${pid ?? "?"} (${detail}); the runner can only run there. Stop that process, then start opencode again. This process does not take the lock.`
+  return `read-only: the journal is held by pid ${pid ?? "?"} (${detail}); the runner can only run there. Stop that process, then start opencode again.`
 }
 
 export function statusText(data: StatusData): string {
   const server = data.server.mode === "reader"
     ? holderLine(data.server)
     : data.server.mode === "writer"
-      ? `writer pid ${data.server.pid} since ${data.server.since}${data.server.command ? ` (${data.server.command})` : ""}`
-      : "no writer"
+      ? data.server.tookOverFrom !== undefined
+        ? `writer since ${hms(data.server.since)} (took over from pid ${data.server.tookOverFrom}).`
+        : `writer pid ${data.server.pid} since ${data.server.since}${data.server.command ? ` (${data.server.command})` : ""}`
+      : "reader, lock free, takes the lock on the first write"
   const lines = [
     `Server: ${server}`,
     `Runner: ${data.runner.state} (${data.runner.why}). OPENBOARD_RUNNER=1 is ignored`,
@@ -287,14 +308,38 @@ export function projectionFacts(board: Board): StatusFacts {
       runner = { state: "refused", why: String(event.data.reason ?? "refused") }
       break
     }
+    if (event.type === "server_demoted") {
+      const holder = event.data.holder
+      const pid = holder && typeof holder === "object" && typeof (holder as { pid?: unknown }).pid === "number" ? (holder as { pid: number }).pid : undefined
+      const since = holder && typeof holder === "object" && typeof (holder as { start?: unknown }).start === "string" ? (holder as { start: string }).start : ""
+      const command = holder && typeof holder === "object" && typeof (holder as { command?: unknown }).command === "string" ? (holder as { command: string }).command : undefined
+      const seconds = typeof event.data.retry_seconds === "number" ? event.data.retry_seconds : undefined
+      server = {
+        mode: "reader",
+        ...(pid !== undefined ? { holder: { pid, since, ...(command ? { command } : {}) } } : {}),
+        ...(seconds !== undefined ? { retry: { seconds, last: typeof event.data.last_try === "string" ? event.data.last_try : undefined, next: typeof event.data.next_try === "string" ? event.data.next_try : undefined } } : {}),
+      }
+      for (let j = i - 1; j >= 0; j--) {
+        const older = board.events[j]!
+        if (older.type !== "server_started") continue
+        const why = typeof older.data.why === "string" ? older.data.why : "disabled in config"
+        runner = { state: older.data.runner === "on" ? "on" : "off", why }
+        break
+      }
+      break
+    }
     if (event.type === "server_started") {
       const why = typeof event.data.why === "string" ? event.data.why : "disabled in config"
       runner = { state: event.data.runner === "on" ? "on" : "off", why }
+      const previous = event.data.previous
+      const took = event.data.takeover === true && previous && typeof previous === "object" && typeof (previous as { pid?: unknown }).pid === "number"
+        ? (previous as { pid: number }).pid : undefined
       server = {
         mode: "writer",
         pid: typeof event.data.pid === "number" ? event.data.pid : undefined,
         since: event.ts,
         ...(typeof event.data.command === "string" ? { command: event.data.command } : {}),
+        ...(took !== undefined ? { tookOverFrom: took } : {}),
       }
       break
     }

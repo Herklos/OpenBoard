@@ -294,6 +294,37 @@ test("hot disable: a config change or .board/runner.stop stops running sessions 
   assert.equal(r.created.length, 2, "the file blocks new sessions")
 })
 
+test("halt(false) interrupts running sessions and writes nothing", async () => {
+  const r = rig()
+  readyTask(r.t)
+  await r.runner.trigger()
+  const n = r.t.board.events.length
+  await r.runner.halt(false)
+  assert.deepEqual(r.interrupted, ["ses-1"])
+  assert.equal(r.t.board.events.length, n)
+  assert.deepEqual(r.runner.live(), [])
+})
+
+test("demote is not a failure", async () => {
+  const r = rig()
+  readyTask(r.t)
+  for (let n = 1; n <= 2; n++) {
+    if (n === 2) r.setNow(new Date("2026-12-09T10:00:31Z"))
+    await r.runner.trigger()
+    r.end(`ses-${n}`)
+    await settle()
+  }
+  assert.equal(r.t.board.runner.failures.builder, 2)
+  r.setNow(new Date("2026-12-09T10:02:32Z"))
+  await r.runner.trigger()
+  await r.runner.halt(true)
+  const stopped = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.at(-1).reason, "demoted")
+  assert.equal(stopped.at(-1).outcome, "neutral")
+  assert.equal(r.t.board.runner.failures.builder, 2)
+  assert.deepEqual(Object.keys(r.t.board.runner.suspended), [])
+})
+
 test("an independent role waits until a submission of another family exists", async () => {
   const same = rig({}, { families: { reviewer: "openai" } })
   const id = readyTask(same.t)

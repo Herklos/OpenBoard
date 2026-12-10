@@ -191,6 +191,14 @@ export function parseRole(name: string, r: any): Role & { error?: string } {
   return { class: r.class, description: r.description, skill: r.skill, writes: r.writes ?? [], independent_of: r.independent_of, check: r.check, ...(runner ? { runner } : {}) }
 }
 
+/** `server.lock_retry_seconds`, default 5, clamped to 1..60. Anything else is the default. */
+export function retrySeconds(raw: unknown): number {
+  if (typeof raw !== "number" || !Number.isInteger(raw)) return 5
+  if (raw < 1) return 1
+  if (raw > 60) return 60
+  return raw
+}
+
 export type SandboxConfig = { deny_read: string[]; allow_read: string[] }
 
 export function parseSandbox(raw: unknown): SandboxConfig & { error?: string } {
@@ -216,6 +224,7 @@ export type Config = {
   sandbox: SandboxConfig
   domains: Record<string, Domain>
   runner: RunnerConfig
+  lockRetrySeconds: number
   leaseMinutes: number
   roles: Record<string, Role>
   families: { contains: string; family: string }[]
@@ -297,7 +306,9 @@ export function loadConfig(boardDir: string): Config {
   const sandbox = parseSandbox(raw.sandbox)
   if (sandbox.error && !runner.error) runner.error = sandbox.error
   const { error: _sandboxError, ...sandboxConfig } = sandbox
-  return { push: { enabled }, sandbox: sandboxConfig, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner }
+  const server = raw.server
+  const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
+  return { push: { enabled }, sandbox: sandboxConfig, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner, lockRetrySeconds }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */
