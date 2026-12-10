@@ -1,6 +1,9 @@
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
-export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "no_progress" | "unknown"
-export type Cause = { kind: CauseKind; message: string; status?: number; code?: string; configured?: string; actual?: string }
+export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "unknown"
+export type Cause = {
+  kind: CauseKind; message: string; status?: number; code?: string; configured?: string; actual?: string
+  tool?: string; action?: string; resource?: string
+}
 
 const QUOTA_CODES = new Set([
   "insufficient_quota", "rate_limit_exceeded", "billing_hard_limit_reached",
@@ -19,14 +22,14 @@ export function classifyCause(status?: number, code?: string): CauseKind {
   return "unknown"
 }
 
-export function sanitizeProviderText(raw: string): string {
+export function sanitizeProviderText(raw: string, max = 300): string {
   const clean = raw.replace(/[\u0000-\u001F\u007F]/g, "")
   const redacted = clean
     .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
     .replace(/\bsk-[A-Za-z0-9_\-]{4,}\b/g, "[redacted]")
     .replace(/\b[a-fA-F0-9]{32,}\b/g, "[redacted]")
     .replace(/\b[A-Za-z0-9+/]{40,}={0,2}\b/g, "[redacted]")
-  return redacted.length > 300 ? redacted.slice(0, 300) : redacted
+  return redacted.length > max ? redacted.slice(0, max) : redacted
 }
 
 export function makeCause(kind: CauseKind, message: string, status?: number, code?: string, models?: { configured?: string; actual?: string }): Cause {

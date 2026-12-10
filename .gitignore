@@ -3,6 +3,8 @@ node_modules/
 .board/records/
 .board/BOARD.md
 .board/log/*.tmp
+.board/runner.stop
+.board/log/.lock
 dist/
 .board/log/
 .board/install.json

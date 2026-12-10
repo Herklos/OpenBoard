@@ -3,14 +3,19 @@ import { readdirSync, readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
 
+export type RoleClass = "manager" | "executor" | "validator"
+export type RoleLimits = { max_steps_per_session: number; idle_stop_seconds: number }
 export type Role = {
-  class: "manager" | "executor" | "validator"
+  class: RoleClass
   description?: string
   skill?: string
   writes: string[]
   independent_of?: string
   check?: string
+  /** Wins over the global keys and the class defaults. */
+  runner?: Partial<RoleLimits>
 }
+export type Trigger = { kind?: string; status?: string; step?: string }
 export type FlowEntry =
   | { step: string; requires?: string[]; on_reject?: string; max_loops?: number; on_exhausted?: "human" | "fail" }
   | { gate: string; then?: { status?: string } }
@@ -37,30 +42,153 @@ export type RunnerConfig = {
   max_sessions_per_day: number
   max_steps_per_session: number
   idle_stop_seconds: number
+  /** True when that global key is written. A written global key beats the class default. */
+  global_steps: boolean
+  global_idle: boolean
+  class_limits: Record<RoleClass, RoleLimits>
+  triggers: Trigger[]
   /** When true, a runner session whose live model is not the agent model fails. Default true. */
   require_configured_model: boolean
   error?: string
+}
+
+export const CLASS_LIMITS: Record<RoleClass, RoleLimits> = {
+  manager: { max_steps_per_session: 60, idle_stop_seconds: 300 },
+  executor: { max_steps_per_session: 400, idle_stop_seconds: 600 },
+  validator: { max_steps_per_session: 60, idle_stop_seconds: 300 },
+}
+
+const TRIGGER_KINDS = ["task", "spec_row", "decision", "roadmap_phase", "epic", "release", "milestone", "risk", "idea"]
+
+const positive = (value: unknown, idle: boolean) =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 && (idle || Number.isInteger(value))
+
+export function limitsFor(cfg: RunnerConfig, role: Role | undefined): RoleLimits {
+  const base = cfg.class_limits[role?.class ?? "executor"]
+  return {
+    max_steps_per_session: role?.runner?.max_steps_per_session ?? (cfg.global_steps ? cfg.max_steps_per_session : base.max_steps_per_session),
+    idle_stop_seconds: role?.runner?.idle_stop_seconds ?? (cfg.global_idle ? cfg.idle_stop_seconds : base.idle_stop_seconds),
+  }
+}
+
+/** An eligible record starts on its own when `triggers` is empty, or when one trigger matches (AND inside a trigger, OR across them). */
+export function triggerMatches(record: { kind: string; status: string; flow: FlowEntry[]; run: { pos: number } }, triggers: Trigger[]): boolean {
+  if (triggers.length === 0) return true
+  const entry = record.flow[record.run.pos]
+  const step = entry && "step" in entry ? entry.step : undefined
+  return triggers.some((trigger) => {
+    if (trigger.kind && trigger.kind !== record.kind) return false
+    if (trigger.status && trigger.status !== record.status) return false
+    if (trigger.step && trigger.step !== step) return false
+    return true
+  })
+}
+
+function parseLimits(raw: unknown, base: Record<RoleClass, RoleLimits>): { limits: Record<RoleClass, RoleLimits>; error?: string } {
+  const limits = {
+    manager: { ...base.manager }, executor: { ...base.executor }, validator: { ...base.validator },
+  }
+  if (raw === undefined) return { limits }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { limits, error: "runner.limits must be an object" }
+  for (const [key, value] of Object.entries(raw)) {
+    if (key !== "manager" && key !== "executor" && key !== "validator") return { limits, error: `runner.limits.${key} must be a recognized class` }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { limits, error: `runner.limits.${key} must be an object` }
+    for (const [field, n] of Object.entries(value)) {
+      if (field !== "max_steps_per_session" && field !== "idle_stop_seconds") return { limits, error: `runner.limits.${key}.${field} must be a recognized key` }
+      if (!positive(n, field === "idle_stop_seconds")) return { limits, error: `runner.limits.${key}.${field} must be a positive ${field === "idle_stop_seconds" ? "number" : "integer"}` }
+      limits[key][field] = n as number
+    }
+  }
+  return { limits }
+}
+
+function parseTriggers(raw: unknown): { triggers: Trigger[]; error?: string } {
+  if (raw === undefined) return { triggers: [] }
+  if (!Array.isArray(raw)) return { triggers: [], error: "runner.triggers must be a list" }
+  const triggers: Trigger[] = []
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i]
+    if (!item || typeof item !== "object" || Array.isArray(item)) return { triggers, error: `runner.triggers[${i}] must be an object` }
+    const trigger: Trigger = {}
+    for (const [key, value] of Object.entries(item)) {
+      if (key !== "kind" && key !== "status" && key !== "step") return { triggers, error: `runner.triggers[${i}].${key} must be a recognized key` }
+      if (typeof value !== "string" || !value) return { triggers, error: `runner.triggers[${i}].${key} must be a string` }
+      trigger[key] = value
+    }
+    if (!trigger.kind && !trigger.status && !trigger.step) return { triggers, error: `runner.triggers[${i}] needs kind, status or step` }
+    if (trigger.kind && !TRIGGER_KINDS.includes(trigger.kind)) return { triggers, error: `runner.triggers[${i}].kind is unknown` }
+    if (trigger.step?.startsWith("owner.") || trigger.step === "owner") return { triggers, error: `runner.triggers[${i}].step is an owner step` }
+    triggers.push(trigger)
+  }
+  return { triggers }
 }
 
 export function parseRunner(raw: unknown): RunnerConfig {
   const defaults = {
     enabled: false, max_concurrent: 1, max_per_role: 1,
     max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120,
-    require_configured_model: true,
+    require_configured_model: true, global_steps: false, global_idle: false,
+    class_limits: {
+      manager: { ...CLASS_LIMITS.manager }, executor: { ...CLASS_LIMITS.executor }, validator: { ...CLASS_LIMITS.validator },
+    },
+    triggers: [] as Trigger[],
   }
   if (raw === undefined) return defaults
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...defaults, error: "runner must be an object" }
-  for (const [key, value] of Object.entries(raw)) {
-    if (!Object.hasOwn(defaults, key)) return { ...defaults, error: `runner.${key} must be a recognized key` }
+  const body = raw as Record<string, unknown>
+  for (const [key, value] of Object.entries(body)) {
+    if (key === "limits" || key === "triggers") continue
+    if (!Object.hasOwn(defaults, key) || key === "global_steps" || key === "global_idle" || key === "class_limits")
+      return { ...defaults, error: `runner.${key} must be a recognized key` }
     if (key === "enabled" || key === "require_configured_model") {
       if (typeof value !== "boolean") return { ...defaults, error: `runner.${key} must be a boolean` }
     } else {
       const idle = key === "idle_stop_seconds"
-      if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || (!idle && !Number.isInteger(value)))
+      if (!positive(value, idle))
         return { ...defaults, error: `runner.${key} must be a positive ${idle ? "number" : "integer"}` }
     }
   }
-  return { ...defaults, ...raw }
+  const limits = parseLimits(body.limits, defaults.class_limits)
+  if (limits.error) return { ...defaults, error: limits.error }
+  const triggers = parseTriggers(body.triggers)
+  if (triggers.error) return { ...defaults, error: triggers.error }
+  const out: RunnerConfig = { ...defaults, class_limits: limits.limits, triggers: triggers.triggers }
+  if (typeof body.enabled === "boolean") out.enabled = body.enabled
+  if (typeof body.require_configured_model === "boolean") out.require_configured_model = body.require_configured_model
+  if (typeof body.max_concurrent === "number") out.max_concurrent = body.max_concurrent
+  if (typeof body.max_per_role === "number") out.max_per_role = body.max_per_role
+  if (typeof body.max_sessions_per_day === "number") out.max_sessions_per_day = body.max_sessions_per_day
+  if (typeof body.max_steps_per_session === "number") out.max_steps_per_session = body.max_steps_per_session
+  if (typeof body.idle_stop_seconds === "number") out.idle_stop_seconds = body.idle_stop_seconds
+  out.global_steps = Object.hasOwn(body, "max_steps_per_session")
+  out.global_idle = Object.hasOwn(body, "idle_stop_seconds")
+  return out
+}
+
+const ROLE_KEYS = ["description", "skill", "independent_of", "check"] as const
+
+/** Role fields the board keeps. `isolation: worktree` is reserved and refuses the runner. */
+export function parseRole(name: string, r: any): Role & { error?: string } {
+  if (!r || !["manager", "executor", "validator"].includes(r.class))
+    return { class: "executor", writes: [], error: `invalid role ${name}` }
+  if (r.isolation !== undefined)
+    return { class: r.class, writes: [], error: r.isolation === "worktree" ? "isolation worktree is not available yet" : `roles.${name}.isolation is unknown` }
+  for (const key of ROLE_KEYS) if (r[key] !== undefined && typeof r[key] !== "string")
+    return { class: r.class, writes: [], error: `invalid role ${name}` }
+  let runner: Partial<RoleLimits> | undefined
+  if (r.runner !== undefined) {
+    if (!r.runner || typeof r.runner !== "object" || Array.isArray(r.runner))
+      return { class: r.class, writes: [], error: `roles.${name}.runner must be an object` }
+    runner = {}
+    for (const [key, value] of Object.entries(r.runner)) {
+      if (key !== "max_steps_per_session" && key !== "idle_stop_seconds")
+        return { class: r.class, writes: [], error: `roles.${name}.runner.${key} must be a recognized key` }
+      if (!positive(value, key === "idle_stop_seconds"))
+        return { class: r.class, writes: [], error: `roles.${name}.runner.${key} must be a positive ${key === "idle_stop_seconds" ? "number" : "integer"}` }
+      runner[key] = value as number
+    }
+  }
+  return { class: r.class, description: r.description, skill: r.skill, writes: r.writes ?? [], independent_of: r.independent_of, check: r.check, ...(runner ? { runner } : {}) }
 }
 
 export type Config = {
@@ -97,12 +225,12 @@ export function parseDomain(name: string, text: string): Domain {
     throw new Error(`Invalid domain metadata for ${name}.`)
   if (d.roles !== undefined && (!d.roles || typeof d.roles !== "object" || Array.isArray(d.roles)))
     throw new Error(`Invalid roles for ${name}.`)
-  for (const [role, r] of Object.entries<Role>(d.roles ?? {})) {
-    if (!r || !["manager", "executor", "validator"].includes(r.class)
-      || (r.writes !== undefined && !strings(r.writes))
-      || !["description", "skill", "independent_of", "check"].every((key) => r[key as keyof Role] === undefined || typeof r[key as keyof Role] === "string"))
+  for (const [role, raw] of Object.entries<Role>(d.roles ?? {})) {
+    const parsed = parseRole(role, raw)
+    if (parsed.error || (raw.writes !== undefined && !strings((raw as { writes?: unknown }).writes)))
       throw new Error(`Invalid role ${role} in ${name}.`)
-    r.writes ??= []
+    delete parsed.error
+    d.roles![role] = parsed
   }
   return { ...d, name, version, content }
 }
@@ -128,8 +256,12 @@ export function loadConfig(boardDir: string): Config {
     }
   }
   const roles: Record<string, Role> = Object.assign(Object.create(null), ...Object.values(domains).map((d) => d.roles))
+  let roleError: string | undefined
   for (const [name, r] of Object.entries<any>(raw.roles ?? {})) {
-    roles[name] = { class: r.class, description: r.description, skill: r.skill, writes: r.writes ?? [], independent_of: r.independent_of, check: r.check }
+    const parsed = parseRole(name, r)
+    if (parsed.error) roleError ??= parsed.error
+    const { error: _e, ...role } = parsed
+    roles[name] = role
   }
   const workflows: Record<string, Workflow> = Object.create(null)
   const wfDir = join(boardDir, "workflows")
@@ -139,7 +271,9 @@ export function loadConfig(boardDir: string): Config {
       workflows[w.name] = { name: w.name, applies_to: w.applies_to, flow: w.flow, trigger: w.trigger }
     }
   }
-  return { push: { enabled }, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner: parseRunner(raw.runner) }
+  const runner = parseRunner(raw.runner)
+  if (roleError && !runner.error) runner.error = roleError
+  return { push: { enabled }, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

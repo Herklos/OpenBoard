@@ -81,6 +81,10 @@ export type RunnerState = {
   level: Record<string, number>
   retryUntil: Record<string, string>
   probe: Record<string, string>
+  /** Consecutive idle or limit stops with no progress. Not the failure count. */
+  quiet: Record<string, number>
+  /** Handed to the next claim after an idle or step_limit stop. */
+  resume: Record<string, { session: string; steps: number; summary?: string }>
 }
 export type SnapshotState = { records: BoardRecord[]; history: Record<string, History>; logged: Record<string, Lease>; runner: RunnerState }
 type State = {
@@ -90,7 +94,7 @@ type State = {
   logged: Map<string, Lease>
   runner: RunnerState
 }
-const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {} })
+const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {}, quiet: {}, resume: {} })
 const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map(), runner: emptyRunner() })
 export const snapshotSum = (state: SnapshotState) => createHash("sha256").update(canonical(state)).digest("hex")
 export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entry.step : "gate" in entry ? entry.gate : undefined)
@@ -109,13 +113,17 @@ function validRunnerV2(value: unknown): boolean {
 function validCause(value: unknown): boolean {
   return value === undefined || (isObject(value) && typeof value.kind === "string" && typeof value.message === "string"
     && (value.status === undefined || typeof value.status === "number") && (value.code === undefined || typeof value.code === "string")
-    && (value.configured === undefined || typeof value.configured === "string") && (value.actual === undefined || typeof value.actual === "string"))
+    && (value.configured === undefined || typeof value.configured === "string") && (value.actual === undefined || typeof value.actual === "string")
+    && (value.tool === undefined || typeof value.tool === "string") && (value.action === undefined || typeof value.action === "string")
+    && (value.resource === undefined || typeof value.resource === "string"))
 }
 function validRunnerV3(value: unknown): value is RunnerState {
   return validRunnerV2(value) && isObject(value.level) && isObject(value.retryUntil) && isObject(value.probe)
     && Object.values(value.level).every(isCount)
     && Object.values(value.retryUntil).every((entry) => typeof entry === "string")
     && Object.values(value.probe).every((entry) => typeof entry === "string")
+    && (value.quiet === undefined || (isObject(value.quiet) && Object.values(value.quiet).every(isCount)))
+    && (value.resume === undefined || (isObject(value.resume) && Object.values(value.resume).every((entry) => isObject(entry) && typeof entry.session === "string" && isCount(entry.steps) && (entry.summary === undefined || typeof entry.summary === "string"))))
     && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.until === "string" && isCount(entry.level) && validCause(entry.cause)
       && (entry.fingerprint === undefined || (isObject(entry.fingerprint) && typeof entry.fingerprint.config === "string" && typeof entry.fingerprint.model === "string")))
 }
@@ -139,10 +147,22 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
         setRunnerValue(runner.failures, d.role, n)
         if (e.ts) setRunnerValue(runner.retryUntil, d.role, new Date(Date.parse(e.ts) + (n === 1 ? 30_000 : 120_000)).toISOString())
       }
+      if (d.outcome === "idle" || d.outcome === "limit") {
+        const n = countFor(runner.quiet, d.role) + 1
+        setRunnerValue(runner.quiet, d.role, n)
+        setRunnerValue(runner.failures, d.role, 0)
+        if (e.ts) setRunnerValue(runner.retryUntil, d.role, new Date(Date.parse(e.ts) + (n === 1 ? 30_000 : 120_000)).toISOString())
+      }
+      if (d.outcome === "advanced" || d.outcome === "failed") setRunnerValue(runner.quiet, d.role, 0)
       if (d.outcome === "advanced") {
         setRunnerValue(runner.failures, d.role, 0)
         delete runner.retryUntil[d.role]
         delete runner.level[d.role]
+      }
+      if (typeof d.resume_for === "string" && isObject(d.resume) && typeof d.resume.session === "string" && isCount(d.resume.steps)) {
+        const note: RunnerState["resume"][string] = { session: d.resume.session, steps: d.resume.steps }
+        if (typeof d.resume.summary === "string") note.summary = d.resume.summary
+        setRunnerValue(runner.resume, d.resume_for, note)
       }
       if (d.reason === "start_failed" && d.outcome === "failed" && (d.session === null || d.session === undefined) && e.ts) {
         const day = e.ts.slice(0, 10)
@@ -323,7 +343,11 @@ export class Board {
       state.runner = emptyRunner()
       for (const event of this.events.slice(0, seq)) applyRunner(state.runner, event)
       saved.runner = state.runner
-    } else state.runner = saved.runner
+    } else {
+      state.runner = saved.runner
+      if (!isObject(state.runner.quiet)) state.runner.quiet = {}
+      if (!isObject(state.runner.resume)) state.runner.resume = {}
+    }
     return { seq, state, saved }
   }
 
@@ -727,8 +751,10 @@ export class Board {
       session: who.session, role: roleName, agent: who.agent, model: who.model, family: familyOf(who.model, this.config.families),
       expiresAt: new Date(this.now().getTime() + this.config.leaseMinutes * 60_000).toISOString(),
     }
-    this.commit("claimed", { id: r.id, lease })
-    return { record: this.rec(r.id), verifies: this.isVerifyStage(r) }
+    const note = this.state.runner.resume[r.id]
+    this.commit("claimed", { id: r.id, lease, ...(note ? { resumed_from: note } : {}) })
+    delete this.state.runner.resume[r.id]
+    return { record: this.rec(r.id), verifies: this.isVerifyStage(r), ...(note ? { resumed_from: note } : {}) }
   }
 
   submit(session: string, id: string, input: { commit?: string; evidence?: unknown; summary?: string; fields?: Fields }): BoardRecord {

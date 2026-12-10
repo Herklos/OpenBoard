@@ -54,7 +54,17 @@ Off unless `.board/config.yaml` has `runner.enabled: true`. `OPENBOARD_RUNNER=1`
 
 With `opencode serve`, the plugin loads when a client first touches the project directory. Before that, the first RPC returns `rpc.unavailable` (HTTP 400) and the runner does not start. Open the directory from a client first (`location.get`, or a TUI pointed at the folder), then the RPC answers. `spikes/lib/h.mjs` `warm` does that. Checked on opencode 2.5.0: `spikes/tests/t17_runner.mjs` passed (`spikes/evidence/t17_runner-2.5.0.json`), and a serve started before any client touch returned HTTP 400 `rpc.unavailable`.
 
-Costs and limits (defaults in `templates/board/config.yaml`, the Runner section of README, and `src/config.ts`): one concurrent session, one per role, 20 starts per UTC day (`max_sessions_per_day`), 30 tool calls per session (`max_steps_per_session`), and an idle stop after 120 seconds. The day is UTC, from journal timestamps.
+Costs and limits (defaults in `templates/board/config.yaml` and `src/config.ts`): one concurrent session, one per role, 20 starts per UTC day (`max_sessions_per_day`). Steps and idle time depend on the role class unless you write a number. The day is UTC, from journal timestamps.
+
+Priority, first match wins: `roles.<name>.runner`, then a global `max_steps_per_session` or `idle_stop_seconds` when that key is written, then the class default. Class defaults: manager and validator 60 steps and 300 seconds, executor 400 steps and 600 seconds. `runner.limits.<class>` changes the class default.
+
+An executor runs at most one session, even when `max_per_role` is higher, because it edits the working tree. `openboard status` then says `limited to 1 session (it edits the working tree)`. `isolation: worktree` is refused (`isolation worktree is not available yet`). Manager and validator roles use `max_per_role`.
+
+`runner.triggers` (optional) chooses which already eligible steps start on their own. Each entry filters by `kind`, `status` and `step` (all optional, combined with AND, at least one of the three). A record starts if any entry matches. No list, or an empty list, starts every eligible record. A trigger does not file work, does not start `owner`, and does not pass `human.approve`. Eligible records that match nothing are listed as `ready, not started automatically (no trigger matches)`. Open a session with that role to claim them. `doctor` warns when a `step` is not in any installed workflow.
+
+A session that makes no progress until the idle stop is `outcome: "idle"` (`reason: "idle"`, with `idle_seconds` and `last_tool`). Hitting the step cap with no progress is `outcome: "limit"` (`reason: "step_limit"`, with `steps` and `limit`). Neither increments the three consecutive failures. Each still counts in `max_sessions_per_day`. Three idle or limit stops in a row, with no progress between them, suspend the role (`cause.kind` `idle` or `limit`) with the same waits as a failure. A step cap after a submit, verify or approval request is `advanced`. The next claim of that record carries `resumed_from` (previous session, steps, and a summary cut to 500 characters). The runner prompt says to read `git status` and `git diff` before starting over.
+
+A permission left at `ask` in a runner session stops it at once: `reason: "permission_pending"`, `cause.kind` `permission_pending`, with `tool`, `action` and `resource` cut to 300 characters. That is a failure. An interactive session is unchanged. This lot does not change the shell rules.
 
 The runner refuses to start when the sandbox is missing and when `OPENBOARD_UNSAFE_NO_SANDBOX` is set. Unattended sessions do not run without an enforced sandbox (`test/runner.test.ts`).
 
@@ -75,12 +85,20 @@ The writer notes `server_started` once per process (`pid`, `runner`, `why`, `com
 3. A suspension shows an absolute UTC time. Wait for it, change the config or the model, or resume as owner.
 4. `stopped: stop file` means `.board/runner.stop` is present. `disabled by OPENBOARD_RUNNER=0` means that variable is set.
 5. `openboard tail --once` shows the last journal lines, including the cause.
+6. `ready, not started automatically` means the record is eligible and no trigger matches. Claim it from a session of that role.
+7. `limited to 1 session` means the role edits the tree, so a second session is not started.
+8. `reason: "permission_pending"` means a tool is waiting for a person. The record is queued again.
+9. `reason: "idle"` or `reason: "step_limit"` means the session stopped without being a failure. The next claim includes `resumed_from`.
 
 For an emergency stop, create `.board/runner.stop`. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures resumes when `until` is reached, when the config or model fingerprint changes, or when the owner calls `board_runner_resume`.
 
 `roadmap-planning` is refused with `workflow_unsupported`. It is a `file:` flow entry. The runner does not execute those (`test/pm.test.ts`).
 
 Resume after a stop file is removed, after `until` (backoff), after the config or model fingerprint changes, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
+
+## Gate
+
+`scripts/gate.sh` runs `npm run typecheck`, `npm test`, `npm run conformance`, then `node --check` on every `.mjs` outside `node_modules` and `spikes/oc`. It stops at the first failure and does not use the network. There is no GitHub Actions workflow for this.
 
 ## Backup
 

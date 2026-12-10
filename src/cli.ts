@@ -39,7 +39,7 @@ const HELP = `openboard ${version}
   openboard verify                          check the journal's hash chain and projections
   openboard doctor                          check the install, the sandbox and the journal
 
-list, show, rebuild, export, verify and doctor never write .board/log/.
+list, show, status, tail, rebuild, export, verify and doctor never write .board/log/.
 `
 
 const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} (lease expired)` : r.run.phase)
@@ -282,12 +282,32 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   } else line("FAIL", "sandbox", `${process.platform}: no sandbox is built`)
 
   try {
-    const runner = loadConfig(join(root, ".board")).runner
+    const cfg = loadConfig(join(root, ".board"))
+    const runner = cfg.runner
     if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
     else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
     else if (!runner.enabled) line("ok", "runner", "disabled (default)")
-    else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day, ${runner.max_steps_per_session} steps per session, ${runner.idle_stop_seconds}s idle). OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
+    else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
+    if (!runner.error && runner.enabled) {
+      for (const [name, role] of Object.entries(cfg.roles)) {
+        if (role.class === "executor" && runner.max_per_role > 1)
+          line("warn", "runner limits", `${name}: limited to 1 session (it edits the working tree)`)
+      }
+      const steps = new Set<string>()
+      for (const workflow of Object.values(cfg.workflows))
+        for (const entry of workflow.flow) if ("step" in entry) steps.add(entry.step)
+      for (const trigger of runner.triggers) {
+        if (trigger.step && !steps.has(trigger.step))
+          line("warn", "runner", `trigger matches no workflow step (${trigger.step})`)
+      }
+    }
   } catch (e) { line("warn", "runner", `invalid: ${e instanceof Error ? e.message : String(e)}`) }
+
+  try {
+    const tracked = execFileSync("git", ["ls-files", "--", ".board/runner.stop", ".board/log/.lock"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+    for (const file of tracked.split("\n").filter(Boolean))
+      line("warn", "gitignore", `${file} is tracked; git rm --cached ${file}`)
+  } catch { /* not a git checkout, or git is missing */ }
 
   const ocDirs = opencodeDirs(process.env)
   const missingOc = ocDirs.filter((d) => !existsSync(d))

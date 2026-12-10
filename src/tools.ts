@@ -69,7 +69,7 @@ export const TOOLS: ToolDef[] = [
     input: obj({}),
     run: (b, who) => {
       const r = b.claim(who.agent ?? "", who)
-      return "none" in r ? { none: true } : { ...view(r.record), you_are_verifying: r.verifies }
+      return "none" in r ? { none: true } : { ...view(r.record), you_are_verifying: r.verifies, ...(r.resumed_from ? { resumed_from: r.resumed_from } : {}) }
     },
   },
   {

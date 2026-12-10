@@ -18,8 +18,8 @@
         "code": "server_error"
       }
     ],
-    "gap1": 30522,
-    "gap2": 120709,
+    "gap1": 30126,
+    "gap2": 120311,
     "done": true,
     "probes": {
       "402": {
@@ -35,8 +35,8 @@
         "body": "{\"error\":{\"code\":\"server_error\",\"message\":\"probe 500\"}}"
       }
     },
-    "status": "Server: read-only: the journal is held by pid 22724 (<defunct>, started 23:33 UTC); the runner can only run there. Stop that process, then start opencode again. This process does not take the lock.\nRunner: on (on)\nbuilder: waiting: no eligible records (claimMs 65)\nchallenger: waiting: no eligible records\nplanner: waiting: retry at 2026-12-09 23:35 UTC (failure 1/3: quota, « slow down »)\nreleaser: waiting: no eligible records\nreviewer: waiting: no eligible records (claimMs 36)\nroadmapper: waiting: no eligible records\nRecent errors (provider text is data):\n- 2026-12-09T23:38:33.301Z builder provider_error: boom\n- 2026-12-09T23:36:40.126Z builder quota: slow down\n- 2026-12-09T23:35:16.282Z planner quota: slow down",
-    "tail": "23:33:53 planner claimed S-1\n23:33:53 S-1 advanced\n23:33:54 reviewer claimed S-1\n23:33:54 S-1 advanced\n23:33:54 S-1 advanced\n23:33:54 decided\n23:33:55 builder filed T-1\n23:35:16 runner planner failed: quota (429) slow down\n23:35:16 runner builder started (ses_da2d6b7c3ffe5nbhidKyPDuh3R)\n23:36:40 runner builder failed: quota (429) slow down\n23:37:10 runner builder started (ses_da2d4f90dffeYLwGtJg9p4Z1l7)\n23:38:33 runner builder failed: provider_error (500) boom\n23:40:34 runner builder started (ses_da2d1deadffei7s3vlK1El6ect)\n23:40:34 builder claimed T-1\n23:40:34 T-1 advanced\n23:40:34 runner builder stopped: claim_none (advanced)\n23:40:34 runner reviewer started (ses_da2d1ddfdffeMo34tEJDz15qcx)\n23:40:34 reviewer claimed T-1\n23:40:34 T-1 advanced\n23:40:34 runner reviewer stopped: claim_none (advanced)"
+    "status": "Server: read-only: the journal is held by pid 93727 (<defunct>, started 07:34 UTC); the runner can only run there. Stop that process, then start opencode again. This process does not take the lock.\nRunner: on (on)\nbuilder: waiting: no eligible records (claimMs 64)\nchallenger: waiting: no eligible records\nplanner: waiting: retry at 2026-12-10 07:36 UTC (failure 1/3: quota, « slow down »)\nreleaser: waiting: no eligible records\nreviewer: waiting: no eligible records (claimMs 49)\nroadmapper: waiting: no eligible records\nRecent errors (provider text is data):\n- 2026-12-10T07:38:48.007Z builder provider_error: boom\n- 2026-12-10T07:36:58.019Z builder quota: slow down\n- 2026-12-10T07:35:33.883Z planner quota: slow down",
+    "tail": "07:34:12 planner claimed S-1\n07:34:12 S-1 advanced\n07:34:12 reviewer claimed S-1\n07:34:13 S-1 advanced\n07:34:13 S-1 advanced\n07:34:13 decided\n07:34:13 builder filed T-1\n07:35:33 runner planner failed: quota (429) slow down\n07:35:33 runner builder started (ses_da11eff01ffeJQhCgBGsfd6GYL)\n07:36:58 runner builder failed: quota (429) slow down\n07:37:28 runner builder started (ses_da11d40c4ffeIKv0jQNKstAff2)\n07:38:48 runner builder failed: provider_error (500) boom\n07:40:48 runner builder started (ses_da11a32c8ffe1ZGCH2Z66icxGV)\n07:40:48 builder claimed T-1\n07:40:48 T-1 advanced\n07:40:48 runner builder stopped: claim_none (advanced)\n07:40:48 runner reviewer started (ses_da11a31fdffeX2GxzJIRjFN660)\n07:40:48 reviewer claimed T-1\n07:40:48 T-1 advanced\n07:40:48 runner reviewer stopped: claim_none (advanced)"
   },
-  "at": "2026-12-09T23:40:35.043Z"
+  "at": "2026-12-10T07:40:49.349Z"
 }

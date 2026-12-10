@@ -47,7 +47,11 @@ families:
   - { contains: mistral, family: mistral }
 
 # runner.enabled: true is enough. OPENBOARD_RUNNER=0 stops the runner. OPENBOARD_RUNNER=1 is ignored.
-# A failed start counts toward max_sessions_per_day.
+# A failed start, an idle stop and a step-limit stop all count toward max_sessions_per_day.
+# Priority for steps and idle: roles.<name>.runner, then a global key when it is written, then the class default.
+# Class defaults: manager and validator 60 steps / 300s, executor 400 steps / 600s.
+# An executor never runs two sessions (it edits the working tree). isolation: worktree is refused.
+# triggers absent or empty: every eligible record starts. A trigger does not pass a gate.
 # runner:
 #   enabled: false
 #   max_concurrent: 1
@@ -56,3 +60,9 @@ families:
 #   max_steps_per_session: 30
 #   idle_stop_seconds: 120
 #   require_configured_model: true
+#   limits:
+#     manager: { max_steps_per_session: 60, idle_stop_seconds: 300 }
+#     executor: { max_steps_per_session: 400, idle_stop_seconds: 600 }
+#     validator: { max_steps_per_session: 60, idle_stop_seconds: 300 }
+#   triggers:
+#     - { kind: task, step: builder.implement }

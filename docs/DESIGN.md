@@ -64,11 +64,12 @@ The journal remains the source of truth. A format 3 snapshot caches a verified j
 
 ## Runner
 
-The writable plugin starts opencode sessions when `.board/config.yaml` has `runner.enabled: true`. No environment variable is required for that. `OPENBOARD_RUNNER=0` and `.board/runner.stop` keep it off. It starts a session for a role with eligible queued work.
-Limits cover total and per-role concurrency, starts per UTC day, tool calls per session,
-and idle time. The runner tracks tool activity separately from `touch()` because lease
+The writable plugin starts opencode sessions when `.board/config.yaml` has `runner.enabled: true`. No environment variable is required for that. `OPENBOARD_RUNNER=0` and `.board/runner.stop` keep it off. It starts a session for a role with eligible queued work that matches `runner.triggers` (every eligible record, when that list is absent or empty).
+Limits cover total concurrency, per-role concurrency, starts per UTC day, tool calls per session,
+and idle time. An executor is capped at one session until worktree isolation exists. Step and idle numbers come from the role, then a written global key, then the class default.
+The runner counts a tool call, and a message or message-part event, as activity. That is separate from `touch()` because lease
 renewal covers leased board work, while a session can use other tools or have no lease.
-It releases any remaining lease on finish.
+`idle` and `limit` are not failures. `permission_pending` is. It releases any remaining lease on finish.
 
 The runner refuses to start when the sandbox is unavailable or switched off (`OPENBOARD_UNSAFE_NO_SANDBOX`): unattended sessions never run without an enforced sandbox. A session whose first two claims return nothing counts as neutral, not failed, because the work may have gone to another session between the trigger and the claim; one that claimed and made no progress is a failure. The day for `max_sessions_per_day` is UTC. `board_runner_resume` is an owner-only tool that writes `runner_resumed`.
 

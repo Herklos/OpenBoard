@@ -1,6 +1,7 @@
 // One status calculation for board_status, BOARD.md, `openboard status` and later the desktop.
 // BOARD.md passes journal facts only, so a later `openboard verify` does not depend on the clock or the environment.
 import type { Cause } from "./cause.ts"
+import { triggerMatches } from "./config.ts"
 import { formatProcessStart, processCommand } from "./lock.ts"
 import type { Board, BoardRecord } from "./store.ts"
 
@@ -22,6 +23,8 @@ export type StatusData = {
   errors: StatusError[]
   attention: string[]
   requireConfiguredModel?: boolean
+  /** Eligible records the runner will not start. */
+  ready?: string[]
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -70,8 +73,9 @@ function roleLine(board: Board, role: string, facts: StatusFacts): string {
     if (blocked.length === queued.length) return `blocked: same family as the work (${family})`
   }
   const people = board.records().filter((record) => record.run.phase === "awaiting_approval" || record.run.phase === "held")
-  if (!queued.length && people.length) return `waiting: records need a person (${people.map((record) => record.id).join(", ")})`
-  return "waiting: no eligible records"
+  const limited = spec?.class === "executor" && board.config.runner.max_per_role > 1 ? "; limited to 1 session (it edits the working tree)" : ""
+  if (!queued.length && people.length) return `waiting: records need a person (${people.map((record) => record.id).join(", ")})${limited}`
+  return `waiting: no eligible records${limited}`
 }
 
 function withModel(board: Board, role: string, line: string): string {
@@ -155,13 +159,33 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   const roles = Object.keys(board.config.roles).filter((role) => role !== "owner").sort()
     .map((role) => {
       const claimMs = claimMsOf(board, role, facts)
-      const line = withModel(board, role, roleLine(board, role, facts))
+      const spec = board.config.roles[role]
+      const cap = spec?.class === "executor" && board.config.runner.max_per_role > 1 && !/limited to 1 session/.test(roleLine(board, role, facts))
+        ? "; limited to 1 session (it edits the working tree)" : ""
+      const line = withModel(board, role, roleLine(board, role, facts)) + cap
       return { role, line: claimMs === undefined ? line : `${line} (claimMs ${claimMs})`, ...(claimMs === undefined ? {} : { claimMs }) }
     })
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board), attention: specsWithoutTasks(board, facts.now),
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
+    ...(readyNotTriggered(board).length ? { ready: readyNotTriggered(board) } : {}),
   }
+}
+
+function readyNotTriggered(board: Board): string[] {
+  const triggers = board.config.runner.triggers
+  if (!triggers.length) return []
+  const lines: string[] = []
+  for (const role of Object.keys(board.config.roles)) {
+    if (role === "owner") continue
+    for (const record of board.eligible(role)) {
+      if (triggerMatches(record, triggers)) continue
+      const entry = record.flow[record.run.pos]
+      const step = entry && "step" in entry ? entry.step : role
+      lines.push(`${record.id} ${step}`)
+    }
+  }
+  return lines
 }
 
 function holderLine(server: StatusData["server"]): string {
@@ -183,6 +207,7 @@ export function statusText(data: StatusData): string {
     `Runner: ${data.runner.state} (${data.runner.why})`,
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
+    ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),
   ]
   if (data.attention.length) {
     lines.push("Needs attention:")

@@ -266,6 +266,14 @@ export default {
     })
 
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------
+    if (runner) void (async () => {
+      for await (const ev of ctx.event.subscribe({ types: ["message.updated", "message.part.updated"], signal: stop.signal })) {
+        const data = ev?.data as { sessionID?: string; info?: { sessionID?: string } } | undefined
+        const id = data?.sessionID ?? data?.info?.sessionID
+        if (typeof id === "string") runner.noteActivity(id)
+      }
+    })().catch(() => {})
+
     if (!readOnly) void (async () => {
       for await (const ev of ctx.event.subscribe({ types: ["form.replied"], signal: stop.signal })) {
         const d: any = ev.data
@@ -305,6 +313,10 @@ export default {
       if (effects.includes(undefined)) return
       e.effect = effects.includes("deny") ? "deny" : effects.includes("ask") ? "ask" : "allow"
       if (e.effect === "deny") e.message = "denied by the agent's shell rules"
+      if (e.effect === "ask" && runner?.owns(String(e.sessionID ?? ""))) {
+        const resource = Array.isArray(e.resources) ? String(e.resources[0] ?? "") : ""
+        runner.permissionPending(String(e.sessionID), { tool: "shell", action: String(e.action ?? ""), resource })
+      }
     })
 
     // ---- startup and timer ------------------------------------------------------------------------------------------

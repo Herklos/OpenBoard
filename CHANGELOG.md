@@ -3,6 +3,7 @@
 ## Unreleased
 
 - After `human.approve`, `spec-change` continues with `planner.split_tasks`. The spec stays `approved`. Submit is refused (`tasks_cite_spec`) until the planner files a task that cites it. `openboard status` and `BOARD.md` list an approved spec that no task cites. That line is not a `--needs-you` item. `doctor` warns when an installed `spec-change` has no `planner.split_tasks`.
+- A role starts another session only for eligible records no session of that role is holding. An executor stays at one session. `idle` and `limit` are not failures; three without progress suspend the role. A pending permission stops a runner session. `runner.triggers` chooses which eligible steps start. `scripts/gate.sh` is the local check. `.board/runner.stop` and `.board/log/.lock` are gitignored.
 - The runner starts when `runner.enabled` is true. `OPENBOARD_RUNNER=1` is ignored. `OPENBOARD_RUNNER=0` stops it.
 - A failed session records `cause` (kind, message, status, code). The message is untrusted data, cut and redacted.
 - Retries wait 30 seconds, then 2 minutes. A third failure suspends the role for 10 minutes, then 30 minutes, 1 hour, 3 hours, and at most 6 hours. The sweep resumes it. A config or model change resumes it early. Approval stays manual.

@@ -20,6 +20,7 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | Harness and test fixes on the base of this branch | — | `97b095a` | verified as the first-parent tip the branch starts from: client path printing and the spike `call()` prompt (`spikes/lib/h.mjs`). |
 | Runner starts from config, names the cause, backs off and resumes | OB11 | `ob11-runner-auto` | verified by `test/runner.test.ts`, `test/lock.test.ts` and `spikes/tests/t17_runner.mjs` plus `spikes/tests/t19_runner_failures.mjs` on opencode 2.5.0. A runner session on another model fails as `model_mismatch`. The lock message names the holding process. No auto-approval. The TUI and the desktop are OB12. |
 | Approved spec becomes tasks without a hand-filed T-1 | OB20 | `ob20-spec-to-tasks` | verified by `test/spec-tasks.test.ts`, `test/readme-flow.test.ts`, `conformance/split-tasks.json` (35 scenarios) and `spikes/tests/t24_spec_to_tasks.mjs` on opencode 2.5.0. `doctor` warns when `spec-change` has no `planner.split_tasks`. No auto-approval. |
+| Runner robustness: one executor, idle and limit, permission pending, triggers | OB11c | `ob11c-runner-robustness` | verified by `test/runner.test.ts`, `scripts/gate.sh` and `spikes/tests/t17_runner.mjs` plus `spikes/tests/t19_runner_failures.mjs` on opencode 2.5.0. No new version and no tag. |
 
 ## Non-goals
 

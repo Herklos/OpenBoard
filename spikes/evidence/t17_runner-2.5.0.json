@@ -21,9 +21,10 @@
       "runner_stopped:reviewer:advanced",
       "runner_started:builder",
       "runner_started:reviewer",
-      "runner_stopped:builder:advanced"
+      "runner_stopped:builder:advanced",
+      "runner_stopped:reviewer:advanced"
     ],
-    "verify": "writer: pid 77859 holds the journal (live)\njournal ok: 35 events, hash chain intact\nprojections ok"
+    "verify": "writer: pid 92756 holds the journal (live)\njournal ok: 35 events, hash chain intact\nprojections ok"
   },
-  "at": "2026-12-09T22:50:33.756Z"
+  "at": "2026-12-10T07:33:59.039Z"
 }
