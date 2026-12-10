@@ -497,3 +497,22 @@ test("a rejected inbox item stays in status, board_status and BOARD.md until it 
   assert.doesNotMatch(cleared.text, /rejected inbox /)
   board.close()
 })
+
+test("the approval hash changes when anything the person was shown changes", () => {
+  const record = {
+    title: "Retries are bounded",
+    flow: [{ step: "planner.draft_spec" }],
+    run: { pos: 0, phase: "awaiting_approval", pending: { gate: true, summary: "same summary" }, last: { summary: "draft", evidence: "tests pass" } },
+  } as never
+  const base = pendingHash(record)
+  const other = (patch: (copy: any) => void) => {
+    const copy = JSON.parse(JSON.stringify(record))
+    patch(copy)
+    return pendingHash(copy)
+  }
+  assert.equal(other(() => {}), base)
+  assert.notEqual(other((c) => { c.title = "Retries are unbounded" }), base)
+  assert.notEqual(other((c) => { c.run.last.evidence = "tests skipped" }), base)
+  assert.notEqual(other((c) => { c.run.last.summary = "another draft" }), base)
+  assert.notEqual(other((c) => { c.run.pending.summary = "different" }), base)
+})
