@@ -97,7 +97,7 @@ export function showMore(count: number): string {
 }
 
 export function waitingChip(id: string): string {
-  return `attend ${id}`
+  return `waits for ${id}`
 }
 
 export function progressLabel(done: number, total: number): string {

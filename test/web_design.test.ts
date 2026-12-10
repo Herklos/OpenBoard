@@ -23,7 +23,7 @@ test("a card keeps the title and the meta in separate elements", () => {
   assert.doesNotMatch(html, /<\/h3>\s*builder/)
   assert.match(html, new RegExp(`title="${title}"`))
   assert.match(css, /-webkit-line-clamp:\s*2/)
-  assert.match(html, /attend T-9/)
+  assert.match(html, /waits for T-9/)
 })
 
 test("an openable card contains a focusable control and no positive tabindex", () => {

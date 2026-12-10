@@ -10,7 +10,7 @@ const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "u
 const text = readFileSync(new URL("../src/web/text.ts", import.meta.url), "utf8")
 const server = readFileSync(new URL("../src/web/server.ts", import.meta.url), "utf8")
 
-const FRENCH = ["il y a", "Afficher", "Pour répondre", "Tâches", "Reconnexion", "Aucun", "Retour", "Copier", "Rien ne", "jeton", "Tous"]
+const FRENCH = ["il y a", "Afficher", "Pour répondre", "Tâches", "Reconnexion", "Aucun", "Retour", "Copier", "Rien ne", "jeton", "Tous", "attend", "en attente", "depuis", "chez"]
 const ACCENT = /[ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝàáâãäåæçèéêëìíîïðñòóôõöøùúûüýÿŒœ]/
 
 test("relative times are English and absolute titles say UTC", () => {
@@ -44,6 +44,12 @@ test("one text module owns visible copy, and rendered screens stay in English", 
     for (const word of FRENCH) assert.equal(html.includes(word), false, `${name} ${word}`)
     assert.equal(ACCENT.test(html), false, name)
   }
+  const blocked = renderBoard({
+    kind: "task",
+    columns: [{ id: "queued", cards: [{ id: "T-1", title: "One", openDependsOn: ["T-9"] }] }],
+  })
+  assert.match(blocked, /waits for T-9/)
+  assert.doesNotMatch(blocked, /attend/)
   assert.match(renderNeeds(views.needs), /Reply/)
   assert.match(renderNeeds(views.needs), /This page is read-only\. Run this in your terminal or in opencode:/)
   assert.doesNotMatch(renderNeeds(views.needs), /Read only\./)
