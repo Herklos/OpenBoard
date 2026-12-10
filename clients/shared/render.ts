@@ -1,7 +1,7 @@
 // Pure text of a views() JSON value. No color, no board access. Cells that do not fit end with ….
 const ELLIPSIS = "…"
 const VISIBLE = "\uFFFD"
-const COLUMN_LABELS: Record<string, string> = {
+export const COLUMN_LABELS: Record<string, string> = {
   queued: "Queued",
   in_progress: "In progress",
   in_review: "In review",

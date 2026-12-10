@@ -1,0 +1,264 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { ROOT } from "./helpers.ts"
+import plugin, { approveCommand, counterLine } from "../clients/tui/index.ts"
+import { COLUMN_LABELS } from "../clients/shared/render.ts"
+import { BoardRpc } from "../src/rpc.ts"
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+type Opt = { title: string; value: string; description?: string }
+type Select = { title: string; options: Opt[]; current?: string; placeholder?: string }
+
+function harness(opts: { slot?: boolean; form?: { id: string; sessionID: string; title: string } | null } = {}) {
+  const calls: { method: string; input: unknown }[] = []
+  const forbidden: string[] = []
+  const selects: { spec: Select; resolve: (value: unknown) => void; done: boolean }[] = []
+  const alerts: { title: string; message: string }[] = []
+  const toasts: { message: string; variant?: string }[] = []
+  const replies: unknown[] = []
+  const listeners: ((event: { data?: { id?: string; phase?: string } }) => void)[] = []
+  const counter = { text: "" }
+  let slot: { append?: string; render: () => unknown } | undefined
+  const forms = opts.form === undefined ? [] : opts.form ? [opts.form] : []
+  const view = async (input: { view?: string; id?: string }) => {
+    calls.push({ method: "view", input })
+    if (!input?.view) {
+      return {
+        needs: { items: [{ id: "S-1", title: "Decide", kind: "spec_row", ageSeconds: 4, decision: "please", summary: "the summary", evidence: { check: "npm test", exit_code: 0 }, submitter: { role: "builder", family: "openai" }, reply: approveCommand("S-1") }] },
+        agents: { roles: [{ role: "builder", state: { kind: "running", detail: "running (session s)" }, class: "executor", family: "openai", model: "openai/gpt", lastExit: null }] },
+      }
+    }
+    if (input.view === "needs") return { needs: { items: [{ id: "S-1", title: "Decide", kind: "spec_row", ageSeconds: 4, decision: "please", summary: "the summary", evidence: { check: "npm test" }, submitter: { role: "builder", family: "openai" }, reply: approveCommand("S-1") }] } }
+    if (input.view === "record") return { record: { id: input.id, title: "Decide", kind: "spec_row", status: "open", phase: "awaiting_approval", step: "1/2", body: "body", tags: [], links: [], cites: [] } }
+    if (input.view === "board") return { board: { kind: "task", columns: [{ id: "queued", cards: [{ id: "T-1", title: "Work", step: "1/2", role: "builder", tags: [], blocked: null, lease: null, openDependsOn: [] }] }, { id: "needs_you", cards: [] }] } }
+    if (input.view === "agents") return { agents: { roles: [{ role: "builder", class: "executor", family: "openai", model: "openai/gpt", state: { kind: "waiting", detail: "waiting: no eligible records" }, lastExit: null, consecutiveFailures: 0, startsToday: 0, dailyLimit: 20 }] } }
+    if (input.view === "failures") return { failures: { events: [{ ts: "2026-12-10T12:00:00.000Z", role: "builder", causeKind: "quota", message: "slow", record: "T-1" }], records: [] } }
+    if (input.view === "roadmap") return { roadmap: { nodes: [{ id: "P-1", title: "Phase", percent: 10, kind: "roadmap_phase", date: "non renseigné", children: [] }], risks: [], ideas: [] } }
+    if (input.view === "release") return { release: { releases: [{ id: "R-1", title: "Ship", status: "open", phase: "queued", blockers: [] }] } }
+    if (input.view === "activity") return { activity: { events: [{ ts: "2026-12-10T12:00:00.000Z", actor: "builder", verb: "claimed", record: "T-1", detail: "claimed" }] } }
+    return { error: "unknown_view", message: "Unknown view", next: "Use a known view." }
+  }
+  const state = {
+    status: async () => ({ runner: { state: "on", why: "" }, roles: [{ role: "builder", line: "running (session s)" }] as { role: string; line: string }[] }),
+  }
+  const status = async () => {
+    calls.push({ method: "status", input: {} })
+    return state.status()
+  }
+  const rpc = new Proxy({}, {
+    get(_target, prop) {
+      if (prop === "view") return view
+      if (prop === "status") return status
+      if (prop === "events") return { on: (_type: string, handler: (event: { data?: { id?: string; phase?: string } }) => void) => { listeners.push(handler); return () => {} } }
+      return (...args: unknown[]) => { forbidden.push(String(prop)); calls.push({ method: String(prop), input: args[0] }); throw new Error("write RPC " + String(prop)) }
+    },
+  })
+  const commands = new Map<string, () => Promise<void>>()
+  const ctx = {
+    app: { version: "2.5.1" },
+    location: { directory: "/tmp/openboard-tui" },
+    renderer: { width: 80 },
+    client: {
+      rpc: () => rpc,
+      location: { get: async () => ({}) },
+      form: { list: async () => ({ data: forms }) },
+      session: { form: { reply: async (input: unknown) => { replies.push(input) } } },
+    },
+    ui: {
+      toast: { show: (item: { message: string; variant?: string }) => { toasts.push(item) } },
+      dialog: {
+        select: (spec: Select) => new Promise((resolve) => {
+          const item = { spec, done: false, resolve: (value: unknown) => { item.done = true; resolve(value) } }
+          selects.push(item)
+        }),
+        alert: async (spec: { title: string; message: string }) => { alerts.push(spec) },
+        clear: () => { const pending = selects.filter((item) => !item.done).at(-1); pending?.resolve(undefined) },
+        confirm: async () => undefined,
+        prompt: async () => undefined,
+        show: () => {},
+        set: () => {},
+      },
+      slot: (claim: { append?: string; render: () => unknown }) => {
+        if (opts.slot === false) throw new Error("no slot")
+        slot = claim
+        return () => {}
+      },
+    },
+    keymap: { layer: (factory: () => { commands: { slash: { name: string }; run: () => Promise<void> }[] }) => {
+      for (const command of factory().commands) commands.set(command.slash.name, command.run)
+    } },
+    storage: { memory: () => [counter, (mutate: (draft: { text: string }) => void) => mutate(counter)] as const },
+  }
+  return { calls, forbidden, selects, alerts, toasts, replies, listeners, counter, commands, slot: () => slot, ctx, state }
+}
+
+async function untilSelect(h: ReturnType<typeof harness>, pred: (spec: Select) => boolean, label: string) {
+  for (let i = 0; i < 40; i++) {
+    const found = [...h.selects].reverse().find((item) => !item.done && pred(item.spec))
+    if (found) return found
+    await settle()
+  }
+  assert.fail("no select " + label + ": " + h.selects.map((item) => item.spec.title).join(", "))
+}
+
+async function finish(run: Promise<unknown>, h: ReturnType<typeof harness>) {
+  const done = run.then(() => true, () => true)
+  for (let i = 0; i < 20; i++) {
+    if (await Promise.race([done, settle().then(() => false)])) return
+    h.selects.filter((item) => !item.done).at(-1)?.resolve(undefined)
+  }
+  assert.fail("command did not finish")
+}
+
+test("counter line and approve command use the contract text", () => {
+  assert.equal(counterLine(2, 1, true), "OpenBoard: 2 need you · 1 running · runner on")
+  assert.equal(counterLine(0, 0, false), "OpenBoard: 0 need you · 0 running · runner off")
+  assert.equal(approveCommand("S-1"), "/approve S-1 approve|reject")
+  assert.deepEqual(COLUMN_LABELS, {
+    queued: "Queued", in_progress: "In progress", in_review: "In review", needs_you: "Needs you", done: "Done", held: "Held", failed: "Failed",
+  })
+  assert.deepEqual(Object.keys(BoardRpc.methods).sort(), ["get", "list", "status", "view"])
+  const src = readFileSync(join(ROOT, "clients/tui/index.ts"), "utf8")
+  assert.equal(src.includes(".board/"), false)
+  assert.equal(src.includes("readFile"), false)
+  assert.equal(src.includes("board.list"), false)
+  assert.equal(src.includes("board.get"), false)
+})
+
+test("/board opens the view menu with Needs me first; /needs-you opens Needs me via view", async () => {
+  const h = harness()
+  const close = await plugin.setup(h.ctx as never)
+  await wait(50)
+  assert.equal(h.slot()?.append, "home.footer.status")
+  assert.match(h.counter.text, /^OpenBoard: 1 need you · 1 running · runner on$/)
+  assert.equal(h.commands.has("board"), true)
+  assert.equal(h.commands.has("needs-you"), true)
+  const menu = h.commands.get("board")!()
+  const opened = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu")
+  assert.equal(opened.spec.current, "needs")
+  assert.deepEqual(opened.spec.options.map((option) => option.value), ["needs", "board", "agents", "failures", "roadmap", "release", "activity"])
+  assert.equal(opened.spec.options[0]!.title, "Needs me")
+  assert.match(opened.spec.placeholder ?? "", /r refresh/)
+  opened.resolve(undefined)
+  await finish(menu, h)
+  const needs = h.commands.get("needs-you")!()
+  const list = await untilSelect(h, (spec) => spec.title === "Needs me", "needs")
+  assert.ok(h.calls.some((call) => call.method === "view" && (call.input as { view?: string }).view === "needs"))
+  assert.match(list.spec.options[0]!.title, /S-1/)
+  list.resolve(undefined)
+  await finish(needs, h)
+  assert.deepEqual(h.forbidden, [])
+  close?.()
+})
+
+test("each view name is loaded with view, and a record uses view record", async () => {
+  const h = harness()
+  const close = await plugin.setup(h.ctx as never)
+  const names = ["board", "agents", "failures", "roadmap", "release", "activity"] as const
+  for (const name of names) {
+    const run = h.commands.get("board")!()
+    const menu = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu")
+    menu.resolve(name)
+    const screen = await untilSelect(h, (spec) => spec.title === (name === "board" ? "Board" : name[0]!.toUpperCase() + name.slice(1)), name)
+    assert.ok(h.calls.some((call) => call.method === "view" && (call.input as { view?: string }).view === name), name)
+    if (name === "board") assert.match(screen.spec.options[0]!.title, /Queued/)
+    screen.resolve(undefined)
+    await finish(run, h)
+  }
+  const run = h.commands.get("board")!()
+  const menu = await untilSelect(h, (spec) => spec.options.some((option) => option.value === "activity"), "menu")
+  menu.resolve("board")
+  const columns = await untilSelect(h, (spec) => spec.title === "Board", "board")
+  columns.resolve("queued")
+  const cards = await untilSelect(h, (spec) => spec.title === "Queued", "queued")
+  cards.resolve("T-1")
+  await wait(40)
+  assert.ok(h.calls.some((call) => call.method === "view" && (call.input as { view?: string }).view === "record" && (call.input as { id?: string }).id === "T-1"))
+  await finish(run, h)
+  assert.deepEqual(h.forbidden, [])
+  close?.()
+})
+
+test("an open view refreshes on changed after 200 ms and does not poll", async () => {
+  const h = harness()
+  const close = await plugin.setup(h.ctx as never)
+  const run = h.commands.get("needs-you")!()
+  await untilSelect(h, (spec) => spec.title === "Needs me", "needs")
+  const before = h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length
+  h.listeners[0]!({ data: { id: "T-9", phase: "leased" } })
+  await wait(120)
+  const mid = h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length
+  assert.equal(mid, before)
+  await wait(180)
+  const after = h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length
+  assert.ok(after > before)
+  await finish(run, h)
+  close?.()
+})
+
+test("awaiting_approval uses a form reply when a form exists, otherwise the exact approve command", async () => {
+  const withForm = harness({ form: { id: "f1", sessionID: "s1", title: "Approve S-1: Decide" } })
+  const close = await plugin.setup(withForm.ctx as never)
+  const run = withForm.commands.get("needs-you")!()
+  const list = await untilSelect(withForm, (spec) => spec.title === "Needs me", "needs")
+  list.resolve("S-1")
+  const reply = await untilSelect(withForm, (spec) => spec.title === "S-1", "reply")
+  assert.deepEqual(reply.spec.options.map((option) => option.value), ["approve", "reject"])
+  reply.resolve("approve")
+  await wait(40)
+  assert.deepEqual(withForm.replies, [{ sessionID: "s1", formID: "f1", answer: { approve: true } }])
+  assert.equal(withForm.alerts.some((alert) => alert.message === approveCommand("S-1")), false)
+  await finish(run, withForm)
+  close?.()
+
+  const bare = harness({ form: null })
+  const closeBare = await plugin.setup(bare.ctx as never)
+  const again = bare.commands.get("needs-you")!()
+  const items = await untilSelect(bare, (spec) => spec.title === "Needs me", "needs")
+  items.resolve("S-1")
+  await wait(80)
+  assert.ok(bare.alerts.some((alert) => alert.message === "/approve S-1 approve|reject"))
+  await finish(again, bare)
+  assert.deepEqual(bare.forbidden, [])
+  closeBare?.()
+})
+
+test("toast on awaiting_approval, held, and a new role suspension with its remedy", async () => {
+  const h = harness()
+  let suspended = false
+  h.state.status = async () => suspended
+    ? { runner: { state: "on", why: "" }, roles: [{ role: "builder", line: "suspended until 2026-12-10 12:02 UTC (level 0): quota. Fix: attendre ou changer de modèle" }] }
+    : { runner: { state: "off", why: "disabled" }, roles: [{ role: "builder", line: "waiting: no eligible records" }] }
+  const close = await plugin.setup(h.ctx as never)
+  await wait(40)
+  assert.equal(h.toasts.some((toast) => toast.message.includes("suspended")), false)
+  h.listeners[0]!({ data: { id: "S-1", phase: "awaiting_approval" } })
+  h.listeners[0]!({ data: { id: "T-2", phase: "held" } })
+  assert.equal(h.toasts.filter((toast) => toast.message === "OpenBoard: S-1 needs you").length, 1)
+  assert.equal(h.toasts.filter((toast) => toast.message === "OpenBoard: T-2 needs you").length, 1)
+  suspended = true
+  h.listeners[0]!({ data: { id: "T-3", phase: "leased" } })
+  await wait(280)
+  assert.ok(h.toasts.some((toast) => toast.message.includes("builder") && toast.message.includes("quota") && toast.message.includes("Fix:")))
+  close?.()
+})
+
+test("without a slot the open screen polls every 2s and nothing polls before it opens", async () => {
+  const h = harness({ slot: false })
+  const close = await plugin.setup(h.ctx as never)
+  await wait(40)
+  const before = h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length
+  await wait(2100)
+  assert.equal(h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length, before)
+  const run = h.commands.get("needs-you")!()
+  await untilSelect(h, (spec) => spec.title === "Needs me", "needs")
+  const opened = h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length
+  await wait(2100)
+  assert.ok(h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length > opened)
+  await finish(run, h)
+  close?.()
+})
