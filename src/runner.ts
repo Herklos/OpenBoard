@@ -84,6 +84,17 @@ export class Runner {
     return this.enqueue(() => this.run(this.config()))
   }
 
+  /** Stop sessions. `write` records `runner_stopped` while this process still owns the journal. */
+  halt(write: boolean): Promise<void> {
+    return this.enqueue(async () => {
+      if (!write) {
+        this.active.clear()
+        return
+      }
+      for (const [id, session] of [...this.active]) await this.stop(id, session, "demoted")
+    })
+  }
+
   private refuse(reason: string) {
     if (this.refused.has(reason)) return
     const kind = /sandbox/.test(reason) ? "sandbox" : /read-only|read_only/.test(reason) ? "read_only" : "unknown"

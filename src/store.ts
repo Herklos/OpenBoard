@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
-import { formatProcessStart, LockHeld, processCommand } from "./lock.ts"
+import { lockedMessage, LockHeld, processCommand } from "./lock.ts"
 import { sanitizeProviderText, type Cause } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
@@ -267,9 +267,7 @@ export class Board {
       if (!(e instanceof LockHeld)) throw e
       const owner = e.owner
       const command = owner ? processCommand(owner.pid) : undefined
-      const started = owner ? formatProcessStart(owner.start) : undefined
-      const who = owner ? `pid ${owner.pid} (${command ? `${command}, ` : ""}started ${started})` : "another process"
-      throw new BoardError("board_locked", `read-only: the journal is held by ${who}; the runner can only run there. Stop that process, then start opencode again. This process does not take the lock.`, "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.")
+      throw new BoardError("board_locked", lockedMessage(owner, command, config.lockRetrySeconds), "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.")
     }
     try { return new Board(log, config, now) }
     catch (e) { log.close(); throw e }
@@ -280,6 +278,7 @@ export class Board {
   get events(): readonly BoardEvent[] { return this.log.events }
 
   get writable(): boolean { return this.log.writable }
+  get lockOwner(): { pid: number; start: string; id: string } | undefined { return this.log.owner }
   get runner(): Readonly<RunnerState> { return this.state.runner }
 
   heldBy(session: string): string | undefined { return this.state.sessions.get(session) }

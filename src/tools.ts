@@ -38,6 +38,8 @@ const detailedView = (b: Board, r: BoardRecord) => {
   }
 }
 
+export const READ_TOOLS = new Set(["board_list", "board_get", "board_status"])
+
 export const TOOLS: ToolDef[] = [
   {
     name: "board_file",

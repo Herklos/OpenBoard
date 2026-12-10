@@ -137,6 +137,10 @@ export class Projections {
     }
   }
 
+  detach() {
+    this.board.onCommit = undefined
+  }
+
   regenerate() {
     try {
       for (const [path, text] of Object.entries(projectionFiles(this.board))) this.queue.set(path, text)

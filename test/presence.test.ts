@@ -1,0 +1,302 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { EventLog } from "../src/events.ts"
+import { reconcileForms } from "../src/forms.ts"
+import { processStart } from "../src/lock.ts"
+import { Presence, type Timer, type Timers } from "../src/presence.ts"
+import { loadConfig } from "../src/config.ts"
+import { tmp, tmpProject } from "./helpers.ts"
+
+function clock(start = "2026-12-10T12:00:00.000Z") {
+  let now = new Date(start)
+  const queue: { at: number; fn: () => void; dead: boolean }[] = []
+  const timers: Timers = {
+    delay(ms, fn): Timer {
+      const item = { at: now.getTime() + ms, fn, dead: false }
+      queue.push(item)
+      return { clear() { item.dead = true } }
+    },
+  }
+  return {
+    now: () => new Date(now),
+    timers,
+    random: () => 0,
+    advance(ms: number) { now = new Date(now.getTime() + ms) },
+    fire() {
+      const due = queue.filter((item) => !item.dead && item.at <= now.getTime()).sort((a, b) => a.at - b.at)
+      for (const item of due) {
+        item.dead = true
+        item.fn()
+      }
+      return due.length
+    },
+  }
+}
+
+function project() {
+  const dir = tmp()
+  mkdirSync(join(dir, "log"), { recursive: true })
+  const logPath = join(dir, "log", "events.ndjson")
+  const config = loadConfig(dir)
+  return { dir, logPath, config }
+}
+
+function hold(pid: number, start: string, id = "holder") {
+  return JSON.stringify({ pid, start, id })
+}
+
+test("a reader stays a reader while the holder is alive and takes over on the next interval", async (t) => {
+  const p = project()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
+  t.after(() => child.kill())
+  const start = processStart(child.pid!)
+  assert.ok(start)
+  writeFileSync(join(p.dir, "log", ".lock"), hold(child.pid!, start!))
+  const c = clock()
+  let noted = 0
+  const presence = await Presence.open({
+    logPath: p.logPath, config: p.config, now: c.now, timers: c.timers, random: c.random, eager: true,
+    onWriter: (board, info) => {
+      noted++
+      board.note("server_started", { takeover: info.takeover, previous: info.previous, pid: process.pid })
+    },
+    onDemote: () => {},
+  })
+  assert.equal(presence.mode, "reader")
+  assert.equal(noted, 0)
+  child.kill("SIGKILL")
+  await new Promise((r) => child.once("exit", r))
+  assert.equal(c.fire(), 0)
+  assert.equal(presence.mode, "reader")
+  c.advance(4999)
+  c.fire()
+  assert.equal(presence.mode, "reader")
+  c.advance(1)
+  c.fire()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(presence.mode, "writer")
+  assert.equal(noted, 1)
+  const started = EventLog.openReadOnly(p.logPath).events.find((e) => e.type === "server_started")
+  assert.equal(started?.data.takeover, true)
+  assert.equal((started?.data.previous as { pid: number }).pid, child.pid)
+  await presence.close()
+})
+
+test("two readers: one becomes the writer", async (t) => {
+  const p = project()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const c = clock()
+  const opts = {
+    logPath: p.logPath, config: p.config, now: c.now, timers: c.timers, random: () => 0, eager: true,
+    onWriter: (board: import("../src/store.ts").Board, info: { takeover: boolean }) => {
+      board.note("server_started", { takeover: info.takeover, pid: process.pid })
+    },
+    onDemote: () => {},
+  }
+  const [a, b] = await Promise.all([Presence.open(opts), Presence.open(opts)])
+  t.after(() => Promise.all([a.close(), b.close()]))
+  const modes = [a.mode, b.mode].sort()
+  assert.deepEqual(modes, ["reader", "writer"])
+  const starts = EventLog.openReadOnly(p.logPath).events.filter((e) => e.type === "server_started")
+  assert.equal(starts.length, 1)
+})
+
+test("a changed lock demotes the writer without a second writer", async (t) => {
+  const p = project()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const c = clock()
+  const presence = await Presence.open({
+    logPath: p.logPath, config: p.config, now: c.now, timers: c.timers, random: () => 0, eager: true, sweepMs: 1000,
+    onWriter: (board) => { board.note("server_started", { pid: process.pid, takeover: false }) },
+    onDemote: () => {},
+  })
+  const before = EventLog.openReadOnly(p.logPath).events.length
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
+  t.after(() => child.kill())
+  const start = processStart(child.pid!)
+  assert.ok(start)
+  writeFileSync(join(p.dir, "log", ".lock"), hold(child.pid!, start!, "other"))
+  await presence.sweepNow()
+  assert.equal(presence.mode, "reader")
+  assert.equal(EventLog.openReadOnly(p.logPath).events.length, before)
+  assert.equal(JSON.parse(readFileSync(join(p.dir, "log", ".lock"), "utf8")).id, "other")
+  await presence.close()
+})
+
+test("close during the passage does not finish as a writer", async (t) => {
+  const p = project()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const c = clock()
+  let release: () => void = () => {}
+  let presence!: Presence
+  const opened = Presence.open({
+    logPath: p.logPath, config: p.config, now: c.now, timers: c.timers, random: () => 0, eager: true,
+    ready: (value) => { presence = value },
+    onWriter: async (board) => {
+      await new Promise<void>((r) => { release = r })
+      board.note("server_started", { pid: process.pid })
+    },
+    onDemote: () => {},
+  })
+  await new Promise((r) => setImmediate(r))
+  const closing = presence.close()
+  release()
+  await closing
+  await opened
+  assert.equal(presence.mode, "reader")
+  assert.equal(EventLog.verify(p.logPath).ok, true)
+  const events = EventLog.openReadOnly(p.logPath).events
+  assert.equal(events.some((e) => e.type === "server_started"), false)
+})
+
+test("loading without the runner does not touch the log; a write takes the lock and a read does not", async (t) => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const logDir = join(p.dir, ".board", "log")
+  const before = new Map(exists(logDir) ? readdirSafe(logDir).map((name) => [name, readFileSync(join(logDir, name))] as const) : [])
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1" }
+  const registered = new Map<string, (input: unknown, ctx: unknown) => Promise<{ content: string }>>()
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform: (f: Function) => f({ add: (def: any) => registered.set(def.name, def.execute) }), hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) }, shell: { hook() {} }, permission: { hook() {} },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: { create: async () => ({ id: "s" }), get: async () => ({}), context: async () => [], form: { create: async () => ({ id: "f" }), cancel: async () => {} } },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: {} }) },
+  }
+  const close = await plugin.setup(ctx)
+  try {
+    const same = () => {
+      const names = exists(logDir) ? readdirSafe(logDir) : []
+      assert.deepEqual(names, [...before.keys()])
+      for (const name of names) assert.deepEqual(readFileSync(join(logDir, name)), before.get(name))
+    }
+    same()
+    await registered.get("board_list")!({}, { sessionID: "s", agent: "owner" })
+    same()
+    const filed = JSON.parse((await registered.get("board_file")!({ kind: "spec_row", title: "Lazy" }, { sessionID: "s", agent: "owner" })).content)
+    assert.equal(filed.id, "S-1")
+    assert.equal(EventLog.verify(p.log).ok, true)
+  } finally {
+    await close?.()
+    process.env = original
+  }
+})
+
+test("one form per waiting record, including a second pass", async () => {
+  const forms = new Map<string, { sessionID: string; formID: string }>()
+  const created: string[] = []
+  const cancelled: string[] = []
+  const create = async (id: string) => {
+    created.push(id)
+    return { sessionID: "s", formID: "f-" + id + "-" + created.length }
+  }
+  const cancel = async (open: { formID: string }) => { cancelled.push(open.formID) }
+  await reconcileForms(["S-1"], forms, create, cancel)
+  await reconcileForms(["S-1"], forms, create, cancel)
+  assert.deepEqual(created, ["S-1"])
+  assert.equal(forms.size, 1)
+  await reconcileForms([], forms, create, cancel)
+  assert.equal(forms.size, 0)
+  assert.equal(cancelled.length, 1)
+  await reconcileForms(["S-1", "S-1"], forms, create, cancel)
+  assert.equal(forms.size, 1)
+})
+
+test("the second process takes the journal after SIGKILL and verify accepts it", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  writeFileSync(join(p.dir, ".board", "config.yaml"), readFileSync(join(p.dir, ".board", "config.yaml"), "utf8") + "server:\n  lock_retry_seconds: 1\n")
+  const worker = `
+    import { Presence } from ${JSON.stringify(new URL("../src/presence.ts", import.meta.url).href)};
+    import { loadConfig } from ${JSON.stringify(new URL("../src/config.ts", import.meta.url).href)};
+    const root = process.argv[1];
+    const logPath = root + "/.board/log/events.ndjson";
+    const config = loadConfig(root + "/.board");
+    const presence = await Presence.open({
+      logPath, config, eager: true,
+      onWriter: (board, info) => {
+        board.note("server_started", { takeover: info.takeover === true, previous: info.previous, pid: process.pid });
+        board.note("tick", { pid: process.pid });
+        console.log("writer");
+      },
+      onDemote: () => {},
+    });
+    console.log(presence.mode);
+    setInterval(() => {}, 1000);
+  `
+  const spawnWorker = () => spawn(process.execPath, ["--input-type=module", "-e", worker, p.dir], { stdio: ["ignore", "pipe", "inherit"] })
+  const first = spawnWorker()
+  t.after(() => first.kill())
+  const lines = readLines(first)
+  assert.equal(await lines.next(), "writer")
+  const second = spawnWorker()
+  t.after(() => second.kill())
+  const secondLines = readLines(second)
+  assert.equal(await secondLines.next(), "reader")
+  first.kill("SIGKILL")
+  await new Promise((resolve) => first.once("exit", resolve))
+  const deadline = Date.now() + 8000
+  let took = false
+  while (Date.now() < deadline && !took) {
+    const line = await secondLines.next(deadline - Date.now())
+    if (line === "writer") took = true
+  }
+  assert.equal(took, true)
+  second.kill("SIGTERM")
+  await new Promise((r) => second.once("exit", r))
+  const verified = EventLog.verify(p.log)
+  assert.deepEqual(verified, { ok: true, events: verified.ok ? verified.events : 0, tornBytes: 0 })
+  const events = EventLog.openReadOnly(p.log).events
+  const seqs = events.map((e) => e.seq)
+  assert.deepEqual(seqs, seqs.map((_, i) => i + 1))
+  assert.ok(events.length >= 4, readFileSync(p.log, "utf8").slice(0, 800))
+  const ticks = events.filter((e) => e.type === "tick").map((e) => e.data.pid)
+  assert.equal(new Set(ticks).size, 2)
+  const takeover = events.filter((e) => e.type === "server_started" && e.data.takeover === true)
+  assert.equal(takeover.length, 1)
+})
+
+function exists(dir: string): boolean {
+  try { statSync(dir); return true } catch { return false }
+}
+
+function readdirSafe(dir: string): string[] {
+  return readdirSync(dir).filter((name) => name !== ".lock")
+}
+
+function readLines(child: ReturnType<typeof spawn>) {
+  let buf = ""
+  const lines: string[] = []
+  const waiters: ((line: string) => void)[] = []
+  const push = (line: string) => {
+    const waiter = waiters.shift()
+    if (waiter) waiter(line)
+    else lines.push(line)
+  }
+  child.stdout!.on("data", (chunk) => {
+    buf += chunk.toString()
+    let i
+    while ((i = buf.indexOf("\n")) >= 0) {
+      push(buf.slice(0, i).trim())
+      buf = buf.slice(i + 1)
+    }
+  })
+  return {
+    next: (ms = 3000) => new Promise<string>((resolve, reject) => {
+      const ready = lines.shift()
+      if (ready !== undefined) return resolve(ready)
+      const timer = setTimeout(() => reject(new Error("no line")), ms)
+      waiters.push((line) => { clearTimeout(timer); resolve(line) })
+    }),
+  }
+}
