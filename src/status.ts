@@ -22,6 +22,7 @@ export type StatusData = {
   roles: { role: string; line: string; claimMs?: number }[]
   errors: StatusError[]
   attention: string[]
+  parked?: string[]
   requireConfiguredModel?: boolean
   /** Eligible records the runner will not start. */
   ready?: string[]
@@ -156,6 +157,30 @@ export function specsWithoutTasks(board: Board, now?: Date): string[] {
   return lines
 }
 
+export function parkReason(record: BoardRecord): string {
+  const reason = record.run.reason ?? ""
+  if (reason.startsWith("blocked")) return "blocked"
+  if (reason.startsWith("rejected")) return "rejected"
+  if (reason.startsWith("loop_exhausted")) return "loop_exhausted"
+  if (record.run.phase === "awaiting_approval" && record.run.pending?.gate) return "human.approve"
+  return "no green check"
+}
+
+export function parkAction(record: BoardRecord): string {
+  if (record.run.phase === "awaiting_approval" && record.run.pending?.gate) return `/approve ${record.id} approve`
+  return `/requeue ${record.id} "…"`
+}
+
+/** One line for a record a person can send back or decide. */
+export function parkLine(board: Board, record: BoardRecord): string | undefined {
+  if (record.run.phase !== "held" && record.run.phase !== "awaiting_approval") return
+  const history = board.history(record.id)
+  const gate = record.run.phase === "awaiting_approval" && record.run.pending?.gate === true
+  const entry = [...history.entries].reverse().find((item) => gate ? item.event === "accepted" : item.event === "held" || item.event === "approval_requested")
+  const who = entry?.by?.role ?? (gate ? "workflow" : "owner")
+  return `${record.id} since ${clock(entry?.ts ?? history.updated)}: ${parkReason(record)}, parked by ${who}. ${parkAction(record)}`
+}
+
 export function statusData(board: Board, facts: StatusFacts): StatusData {
   const roles = Object.keys(board.config.roles).filter((role) => role !== "owner").sort()
     .map((role) => {
@@ -167,10 +192,15 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
       const line = withModel(board, role, base) + cap
       return { role, line: claimMs === undefined ? line : `${line} (claimMs ${claimMs})`, ...(claimMs === undefined ? {} : { claimMs }) }
     })
+  const parked = board.records().flatMap((record) => {
+    const line = parkLine(board, record)
+    return line ? [line] : []
+  })
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board), attention: specsWithoutTasks(board, facts.now),
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
     ...(readyNotTriggered(board).length ? { ready: readyNotTriggered(board) } : {}),
+    ...(parked.length ? { parked } : {}),
   }
 }
 
@@ -211,6 +241,10 @@ export function statusText(data: StatusData): string {
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
     ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),
   ]
+  if (data.parked?.length) {
+    lines.push("Parked:")
+    for (const line of data.parked) lines.push(`- ${line}`)
+  }
   if (data.attention.length) {
     lines.push("Needs attention:")
     for (const line of data.attention) lines.push(`- ${line}`)

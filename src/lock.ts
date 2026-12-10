@@ -59,6 +59,7 @@ export function formatProcessStart(start: string, procStat?: string, clk = 100):
   return clock ? `${clock[1]} UTC` : start.slice(0, 40)
 }
 
+/** `"unknown"` when the macOS sandbox denies `/bin/ps`: the holder is then matched by pid alone, which a reused pid can fool. */
 export function processStart(pid: number): string | undefined {
   if (process.platform === "linux") {
     const stat = read(`/proc/${pid}/stat`)
@@ -67,7 +68,7 @@ export function processStart(pid: number): string | undefined {
   if (process.platform === "darwin") {
     const ps = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 1000, env: { LC_ALL: "C", TZ: "UTC" } })
     if (ps.error) {
-      if ((ps.error as NodeJS.ErrnoException).code === "EPERM") return undefined
+      if (isError(ps.error, "EPERM")) return "unknown"
       throw ps.error
     }
     return ps.status === 0 ? ps.stdout.trim() || undefined : undefined
@@ -82,9 +83,7 @@ function live(content: string | undefined): Owner | undefined {
   try { process.kill(owner.pid, 0) }
   catch (e) { if (!isError(e, "EPERM")) return }
   const start = processStart(owner.pid)
-  // No start time (ps denied): pid only. Weaker if the pid is reused. Documented in doctor.
-  if (start === undefined || owner.start === "unknown") return owner
-  if (start === owner.start) return owner
+  if (start === owner.start || start === "unknown" || owner.start === "unknown") return owner
 }
 
 export function readLock(dir: string): Owner | undefined {

@@ -14,6 +14,7 @@ import { InitError, checkInstall, init, installClient, PLUGIN_PATH } from "./ins
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { suspensionLine } from "./cause.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
+import { parkLine } from "./status.ts"
 import { Board, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
@@ -162,6 +163,10 @@ Next:
             for (const r of board.list({ needsYou: flag("--needs-you"), status })) {
               const step = r.run.phase === "done" ? "done" : (stepLabel(r.flow[r.run.pos]) ?? "")
               out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r).padEnd(18)} ${step.padEnd(22)} ${r.title}`)
+              if (flag("--needs-you")) {
+                const parked = parkLine(board, r)
+                if (parked) out(parked)
+              }
             }
             if (flag("--needs-you")) for (const { role, failures, until, cause } of board.suspendedRoles())
               out(suspensionLine(role, failures, until, cause))
@@ -249,6 +254,7 @@ Next:
 }
 
 function historyText(e: HistoryEntry): string {
+  if (e.event === "requeued") return `${e.ts} requeued by owner${e.reason ? ` ${e.reason}` : ""}`
   const name = e.event === "filed" ? "filed" : e.event === "claimed" ? "claim" : e.event === "submitted" ? "submit" : e.event === "accepted" || e.event === "rejected" ? "verify" : e.event === "approved" ? "decision" : e.event
   return `${e.ts} ${name}${e.by?.role ? ` ${e.by.role}` : ""}${e.reason ? ` ${e.reason}` : ""}`
 }
@@ -297,7 +303,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     else line("warn", "sandbox reads", "credential paths are missing from the generated sandbox arguments")
   } catch { line("warn", "sandbox reads", "config could not be read") }
   line("warn", "shell prompt", "an always reply matches the sandbox wrapper, so it can allow every shell; the dialog does not show the original command")
-  if (process.platform === "darwin" && processStart(process.pid) === undefined)
+  if (process.platform === "darwin" && processStart(process.pid) === "unknown")
     line("warn", "lock", "process start time unavailable (ps denied); lock identity is pid only, which is weaker if a pid is reused")
 
   try {

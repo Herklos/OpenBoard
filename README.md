@@ -87,9 +87,9 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 4. Start the TUI with `opencode --standalone` in that directory. The spikes start `opencode serve` (`spikes/lib/h.mjs`). A plain `opencode` also starts a background service (`docs/OPERATING.md`, `docs/DESIGN.md`).
 5. In the owner agent, `/file spec_row Retry bound` (`templates/opencode/commands/file.md`, `test/readme-flow.test.ts`). The owner may file any kind (`src/store.ts`). `/needs-you` is empty: the row is queued for the planner (`test/readme-flow.test.ts`).
 6. In the planner agent, claim and submit `draft_spec`. `/needs-you` is still empty. In the reviewer agent (a different family), claim and `board_verify` accept. S-1 is `awaiting_approval` and `/needs-you` lists it (`test/readme-flow.test.ts`).
-7. In the owner agent, `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form (`docs/OPERATING.md`). There is no approve command outside the TUI: `openboard` does not decide (`src/cli.ts`).
+7. In the owner agent, `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form (`docs/OPERATING.md`). approve continues the record. reject holds it. `/requeue <id> [note]` sends a parked record back with a note (`templates/opencode/commands/requeue.md`). There is no approve command outside the TUI: `openboard` does not decide (`src/cli.ts`). `openboard requeue` comes with OB18, through `.board/inbox/`. It is not a command in this version.
 8. The planner claims `split_tasks`, files one task per unit of work that cites `S-1`, and submits. Nobody files `T-1` by hand. The spec stays `approved`. The builder claims and submits with `{check, exit_code: 0}` evidence. `/needs-you` stays empty. The reviewer (other family) verifies. The task is `done` (`test/readme-flow.test.ts`).
-9. `openboard list` and `openboard show T-1` read the board without writing the journal (`src/cli.ts`). `/file`, `/approve` and `/needs-you` run in the TUI. `opencode run "/file …"` sends that text to the `build` agent. Outside the TUI, `openboard list`, `openboard show <id>`, `openboard status` and `openboard tail` are the read commands.
+9. `openboard list` and `openboard show T-1` read the board without writing the journal (`src/cli.ts`). `/file`, `/approve`, `/requeue` and `/needs-you` run in the TUI. `opencode run "/file …"` sends that text to the `build` agent. Outside the TUI, `openboard list`, `openboard show <id>`, `openboard status` and `openboard tail` are the read commands.
 
 `/needs-you` is empty until a record is waiting for a person. After the reviewer accepts a spec row, it lists that row. It does not list work that still belongs to the planner, the builder or the reviewer (`test/readme-flow.test.ts`).
 
@@ -97,7 +97,8 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 | --- | --- |
 | `queued` on `planner.draft_spec` or `planner.split_tasks` | planner agent (`templates/domains/code/workflows/spec-change.yaml`) |
 | `queued` on `reviewer.critique` or a verification step | reviewer agent (`test/readme-flow.test.ts`) |
-| `awaiting_approval` | owner, `/approve` or the approval form (`docs/OPERATING.md`) |
+| `awaiting_approval` with a gate | owner, `/approve` or the approval form (`docs/OPERATING.md`) |
+| `held`, or `awaiting_approval` without a gate | owner, `/requeue <id> [note]` (`docs/OPERATING.md`). `openboard requeue` is OB18 |
 | `queued` on the builder step | builder agent (`templates/domains/code/workflows/coding-task.yaml`) |
 | `done` | nobody (`test/readme-flow.test.ts`) |
 

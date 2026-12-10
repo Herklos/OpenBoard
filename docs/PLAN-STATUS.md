@@ -22,6 +22,7 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | Approved spec becomes tasks without a hand-filed T-1 | OB20 | `ob20-spec-to-tasks` | verified by `test/spec-tasks.test.ts`, `test/readme-flow.test.ts`, `conformance/split-tasks.json` (35 scenarios) and `spikes/tests/t24_spec_to_tasks.mjs` on opencode 2.5.0. `doctor` warns when `spec-change` has no `planner.split_tasks`. No auto-approval. |
 | Runner robustness: one executor, idle and limit, permission pending, triggers | OB11c | `ob11c-runner-robustness` | verified by `test/runner.test.ts`, `scripts/gate.sh` and `spikes/tests/t17_runner.mjs` plus `spikes/tests/t19_runner_failures.mjs` on opencode 2.5.0. No new version and no tag. |
 | Unattended sandbox: hidden credential reads, runner shell under that sandbox, visible refusals, Seatbelt does not grant `/bin/ps` | OB21 | `ob21-unattended-sandbox` | verified by `test/sandbox.test.ts`, `test/runner.test.ts`, `test/lock.test.ts`, `test/owner-plugin.test.ts` and `scripts/gate.sh`. Seatbelt on this Mac. No new version and no tag. The wrapper does not embed denied paths. The `evaluate` hook cannot show the original command or set `save` (`docs/THREAT_MODEL.md`). |
+| Send a parked record back to the worker with a note | OB23 | `ob23-requeue` | verified by `test/requeue.test.ts`, `test/owner-plugin.test.ts` and `conformance/owner-requeue.json` (36 scenarios). No new version and no tag. `openboard requeue` is OB18. |
 
 ## Non-goals
 

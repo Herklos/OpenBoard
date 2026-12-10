@@ -60,6 +60,14 @@ test("take and release preserve the free file, and a live owner cannot be displa
   next.release()
 })
 
+test("a live holder whose start is unknown keeps the lock", (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: process.pid, start: "unknown", id: "abcdef" }))
+  assert.equal(readLock(dir)?.id, "abcdef")
+  assert.throws(() => acquireLock(dir), LockHeld)
+})
+
 const psDenied = () => {
   const ps = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(process.pid)], { encoding: "utf8", timeout: 1000 })
   return (ps.error as NodeJS.ErrnoException | undefined)?.code === "EPERM" || (process.platform === "darwin" && ps.status !== 0)

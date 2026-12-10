@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import { canonical } from "./events.ts"
 import { writeAtomic, type Write } from "./install.ts"
 import { suspensionLine } from "./cause.ts"
-import { projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
+import { parkLine, projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
 
 const SNAPSHOT = "state/snapshot.json"
@@ -42,12 +42,13 @@ function recordFile(r: BoardRecord, history: ReturnType<Board["history"]>, lease
   return lines.join("\n") + "\n"
 }
 
-function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>, suspended: ReturnType<Board["suspendedRoles"]>, runnerSection: string, attention: string[]): string {
+function boardFile(board: Board, seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>, suspended: ReturnType<Board["suspendedRoles"]>, runnerSection: string, attention: string[]): string {
   const lines = ["# Board", "", seq ? `Journal position: seq ${seq}, hash ${hash.slice(0, 12)}` : "empty journal", "", "## Needs you", ""]
   const waiting = records.filter(({ run }) => run.phase === "awaiting_approval" || run.phase === "held")
   if (!waiting.length && !suspended.length) lines.push("Nothing waits for you.")
-  for (const { id, title, run } of waiting) {
-    const detail = run.pending?.summary ?? run.reason
+  for (const record of waiting) {
+    const { id, title, run } = record
+    const detail = parkLine(board, record) ?? run.pending?.summary ?? run.reason
     lines.push(`- ${recordLink(id)} ${run.phase}: ${markdown(title)}${detail ? ` — ${markdown(detail)}` : ""}`)
   }
   for (const { role, failures, until, cause } of suspended)
@@ -81,7 +82,7 @@ function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Re
 
 function boardProjection(board: Board, seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>): string {
   const data = statusData(board, projectionFacts(board))
-  return boardFile(seq, hash, records, logged, board.suspendedRoles(), statusText({ ...data, attention: [] }), specsWithoutTasks(board))
+  return boardFile(board, seq, hash, records, logged, board.suspendedRoles(), statusText({ ...data, attention: [] }), specsWithoutTasks(board))
 }
 
 export function projectionFiles(board: Board): Record<string, string> {

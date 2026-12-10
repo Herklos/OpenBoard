@@ -1,7 +1,7 @@
 // The board tools as plain data plus handlers. The opencode glue (.opencode/plugins/board.ts) only adapts these,
 // so the behaviour is tested here without opencode. Errors carry a `next` hint, like HBoard's refusals.
 import { suspensionLine } from "./cause.ts"
-import { projectionFacts, statusData, statusText, type StatusFacts } from "./status.ts"
+import { parkLine, projectionFacts, statusData, statusText, type StatusFacts } from "./status.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 
 const statusFacts = new WeakMap<Board, () => StatusFacts>()
@@ -87,7 +87,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "board_request_approval",
-    description: "Ask the person to decide something, then stop work on this record. Quote the text to be approved.",
+    description: "Ask the person to decide something, then stop work on this record. Quote the text to be approved. approve = continue (the worker may claim it again); reject = hold it; /requeue = send it back with a note.",
     input: obj({ id: str("Record id"), summary: str("What needs a decision") }, ["id", "summary"]),
     run: (b, who, i) => view(b.requestApproval(who.session, i.id, i.summary)),
   },
@@ -102,7 +102,10 @@ export const TOOLS: ToolDef[] = [
     description: "List records. needs_you=true lists those waiting for a person.",
     input: obj({ needs_you: { type: "boolean" }, status: str("open | approved | done | held | failed"), tag: str("Tag label") }),
     run: (b, _who, i) => [
-      ...b.list({ needsYou: i.needs_you, status: i.status, tag: i.tag }).map(view),
+      ...b.list({ needsYou: i.needs_you, status: i.status, tag: i.tag }).map((r) => {
+        const parked = i.needs_you === true ? parkLine(b, r) : undefined
+        return parked ? { ...view(r), parked } : view(r)
+      }),
       ...(i.needs_you === true ? b.suspendedRoles().map(({ role, failures, until, cause, reason }) => ({
         id: `runner:${role}`, kind: "runner", title: suspensionLine(role, failures, until, cause),
         phase: "suspended", status: "held", reason, resume: "board_runner_resume",
@@ -146,9 +149,15 @@ export const OWNER_TOOLS: ToolDef[] = [
   },
   {
     name: "board_decide",
-    description: "Owner only: approve or reject a record that waits for a decision.",
+    description: "Owner only: approve or reject a record that waits for a decision. approve = continue (the worker may claim it again); reject = hold it; /requeue = send it back with a note.",
     input: obj({ id: str("Record id"), decision: { type: "string", enum: ["approve", "reject"] }, note: str("Why") }, ["id", "decision"]),
     run: (b, _who, i) => view(b.decide(i.id, i.decision, i.note)),
+  },
+  {
+    name: "board_requeue",
+    description: "Owner only: send a held record, or one waiting without a gate, back to the same step. The note is data for the next claim.",
+    input: obj({ id: str("Record id"), note: str("Why it is being sent back, at most 500 characters") }, ["id"]),
+    run: (b, _who, i) => view(b.requeue(i.id, i.note)),
   },
 ]
 
