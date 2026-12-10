@@ -283,7 +283,7 @@ export class Board {
       if (!(e instanceof LockHeld)) throw e
       const owner = e.owner
       const command = owner ? processCommand(owner.pid) : undefined
-      throw new BoardError("board_locked", lockedMessage(owner, command, config.lockRetrySeconds), "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.")
+      throw new BoardError("board_locked", lockedMessage(owner, command, config.lockRetrySeconds), "Stop that process, then start opencode again. Reads (openboard list, show, stats, verify, status, tail) do not need the lock.")
     }
     try { return new Board(log, config, now) }
     catch (e) { log.close(); throw e }

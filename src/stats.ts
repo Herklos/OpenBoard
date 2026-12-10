@@ -249,7 +249,7 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
         }
       }
       if (session.end === undefined) {
-        if (session.start <= last && (session.start >= sinceMs || session.start < sinceMs)) open = true
+        if (session.start <= last) open = true
         if (session.start <= last && session.start >= sinceMs) counted++
         continue
       }

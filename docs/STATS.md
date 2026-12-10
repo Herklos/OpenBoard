@@ -1,6 +1,6 @@
 # `openboard stats`
 
-`src/stats.ts` is the only place that calculates these figures. `openboard stats` prints them. `openboard stats --json` prints the same object as one JSON line. The function reads the journal the way `openboard list` does (`EventLog.openReadOnly`): no lock, no server, no snapshot write.
+`src/stats.ts` is the only place that calculates these figures. `openboard stats` prints them. `openboard stats --json` prints the same object as one JSON line. `openboard list` reads through `Board.openReadOnly`. `openboard stats` reads the raw journal (`EventLog.openReadOnly`): no lock, no server, no snapshot write.
 
 `--since <iso>` sets the start of the window. The end is the last event timestamp. Task durations still use that task's events from before the window. Rates, parallelism, occupancy and `requeued` use the window. `held` is the number of records whose phase is `held` at the end of the journal.
 
