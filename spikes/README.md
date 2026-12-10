@@ -23,6 +23,7 @@ Nothing touches `~/.config/opencode`, `~/.local`, or any running opencode proces
 | Test | What it shows |
 | --- | --- |
 | `t0_e2e` | the whole loop through live tools: spec, other-family critique, owner approval, build, other-family verify |
+| `t24_spec_to_tasks` | after approval the planner files the task (`split_tasks`, `tasks_cite_spec`); builder and reviewer finish it. No hand-filed task |
 | `t1_claim_race` | concurrent claims: one winner, intact hash chain |
 | `t23_guards` | no Done without a verifier (2); same-family verifier refused, family read from the message's model (3) |
 | `t4_bypass` | 15 attacks on the board, with the sandbox and with `OPENBOARD_UNSAFE_NO_SANDBOX=1` |

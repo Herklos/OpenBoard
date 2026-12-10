@@ -2,7 +2,7 @@
 
 These JSON files are calls against the OpenBoard board tools. An executor on another product can replay the same files. This suite does not change that product.
 
-Run them here with `npm run conformance`. That runs `conformance/run.ts`. Each file is one scenario on a fresh board. There are 33 scenario files. The process prints one line per scenario, then `N scenarios, P passed, F failed`. It exits 1 when any scenario fails.
+Run them here with `npm run conformance`. That runs `conformance/run.ts`. Each file is one scenario on a fresh board. There are 35 scenario files. The process prints one line per scenario, then `N scenarios, P passed, F failed`. It exits 1 when any scenario fails.
 
 ## Format
 
@@ -41,3 +41,4 @@ Some HBoard behaviours are not applicable to this suite:
 - Owner decisions over HTTP are not applicable. The owner acts here as the `owner` agent through `board_decide`.
 - SQLite storage is not applicable. OpenBoard stores the journal as a file.
 - Multi-project is not applicable. Each scenario uses one board.
+- The guard `tasks_cite_spec` and the `planner.split_tasks` step after `human.approve` are OpenBoard. They are not applicable to an HBoard replay until HBoard ships the same `spec-change` workflow. The scenario files still run here.

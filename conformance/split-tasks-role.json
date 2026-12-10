@@ -1,0 +1,66 @@
+{
+  "name": "only the planner claims split_tasks",
+  "description": "After approval, builder and reviewer claim nothing on the spec. The planner claims split_tasks.",
+  "tags": ["split_tasks"],
+  "steps": [
+    {
+      "as": { "agent": "planner", "session": "s-plan", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_file",
+      "input": { "kind": "spec_row", "title": "Retries are bounded" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-plan", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-plan", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_submit",
+      "input": { "id": "S-1", "summary": "draft" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "reviewer", "session": "s-crit", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "reviewer", "session": "s-crit", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_verify",
+      "input": { "id": "S-1", "verdict": "accept" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_decide",
+      "input": { "id": "S-1", "decision": "approve" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "builder", "session": "s-b", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true, "result": { "none": true } }
+    },
+    {
+      "as": { "agent": "reviewer", "session": "s-rev", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true, "result": { "none": true } }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-split", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true, "result": { "id": "S-1", "step": "planner.split_tasks" } }
+    }
+  ],
+  "final": {
+    "records": {
+      "S-1": { "status": "approved", "phase": "leased", "step": "planner.split_tasks" }
+    }
+  }
+}

@@ -13,7 +13,7 @@ roles:
     class: manager
     description: "Drafts specifications and plans for implementation."
     skill: plan
-    writes: [spec_row, decision]
+    writes: [spec_row, decision, task]
   builder:
     class: executor
     description: "Implements approved work and reports test evidence."

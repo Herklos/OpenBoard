@@ -1,0 +1,73 @@
+{
+  "name": "split tasks after approval",
+  "description": "An approved spec is claimed by the planner. Submit is refused until that role files a task that cites the spec. The spec stays approved.",
+  "tags": ["split_tasks", "tasks_cite_spec"],
+  "steps": [
+    {
+      "as": { "agent": "planner", "session": "s-plan", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_file",
+      "input": { "kind": "spec_row", "title": "Retries are bounded" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-plan", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-plan", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_submit",
+      "input": { "id": "S-1", "summary": "draft" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "reviewer", "session": "s-crit", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "reviewer", "session": "s-crit", "model": "openai/gpt-6.2-sol" },
+      "tool": "board_verify",
+      "input": { "id": "S-1", "verdict": "accept" },
+      "expect": { "ok": true }
+    },
+    {
+      "as": { "agent": "owner", "session": "s-owner", "model": "" },
+      "tool": "board_decide",
+      "input": { "id": "S-1", "decision": "approve" },
+      "expect": { "ok": true, "result": { "status": "approved" } }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-split", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_claim",
+      "input": {},
+      "expect": { "ok": true, "result": { "id": "S-1" } }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-split", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_submit",
+      "input": { "id": "S-1", "summary": "no task yet" },
+      "expect": { "error": "tasks_cite_spec" }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-split", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_file",
+      "input": { "kind": "task", "title": "Bound retries", "body": "A test fails when retries exceed 3.", "cites": ["S-1"] },
+      "expect": { "ok": true, "result": { "id": "T-1" } }
+    },
+    {
+      "as": { "agent": "planner", "session": "s-split", "model": "anthropic/claude-opus-5-5" },
+      "tool": "board_submit",
+      "input": { "id": "S-1", "summary": "one task" },
+      "expect": { "ok": true }
+    }
+  ],
+  "final": {
+    "records": {
+      "S-1": { "status": "approved", "phase": "done" },
+      "T-1": { "status": "open", "phase": "queued", "step": "builder.implement" }
+    }
+  }
+}

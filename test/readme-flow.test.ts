@@ -23,10 +23,17 @@ test("README first board: owner files, planner drafts, reviewer accepts, owner a
 
   t.board.decide(s.id, "approve")
   assert.equal(t.board.get(s.id).status, "approved")
+  assert.equal(t.board.get(s.id).run.phase, "queued")
   assert.deepEqual(needs(), [])
 
-  const task = t.board.file({ kind: "task", title: "Honor the bound", cites: [s.id] }, "owner")
+  t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  assert.throws(() => t.board.submit("s-split", s.id, { summary: "no tasks yet" }), (e: any) => e.code === "tasks_cite_spec")
+  const task = t.board.file({ kind: "task", title: "Honor the bound", body: "A test fails when the retry count exceeds the bound.", cites: [s.id] }, "planner")
   assert.equal(task.id, "T-1")
+  t.board.submit("s-split", s.id, { summary: "one task" })
+  assert.equal(t.board.get(s.id).status, "approved")
+  assert.equal(t.board.get(s.id).run.phase, "done")
+  assert.deepEqual(needs(), [])
   t.board.claim("builder", { session: "s-b", model: "openai/gpt-6.2-sol", agent: "builder" })
   t.board.submit("s-b", task.id, { evidence: PASS })
   assert.equal(t.board.get(task.id).run.phase, "queued")

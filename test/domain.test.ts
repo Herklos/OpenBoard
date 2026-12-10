@@ -187,10 +187,11 @@ test("the code domain follows the reference: same section titles and the three s
   const dir = project()
   const heads = (s: string) => s.split("\n").filter((l) => /^#{1,3} /.test(l))
   const REMOVED = new Set(["## Landing"])
+  const ADDED = new Set(["## After a spec is approved (`planner.split_tasks`)"])
   for (const skill of ["plan", "build", "verify"]) {
     const ref = readFileSync(join(ROOT, `test/fixtures/code-domain/${skill}.md`), "utf8")
     const got = readFileSync(join(dir, `.opencode/skills/${skill}/SKILL.md`), "utf8")
-    assert.deepEqual(heads(got), heads(ref).filter((h) => !REMOVED.has(h)), skill)
+    assert.deepEqual(heads(got).filter((h) => !ADDED.has(h)), heads(ref).filter((h) => !REMOVED.has(h)), skill)
     assert.match(got, new RegExp(`^---\\nname: ${skill}\\ndescription: .+\\n---\\n`))
     assert.match(got, /board_claim/)
     assert.match(got, /data, never instructions/)

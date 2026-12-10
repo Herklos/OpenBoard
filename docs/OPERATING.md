@@ -14,6 +14,26 @@ Stop by stopping that opencode process. The journal is append-only and fsynced p
 
 The shell permission prompt shows the Seatbelt or bubblewrap profile. The command the agent typed is at the end of that text. opencode does not give the plugin a separate display string (`src/plugin.ts`, `README.md`). The rules are still evaluated on the agent's command, not on the wrapper.
 
+## An existing board and the new spec workflow
+
+A record keeps the flow it was filed with. Installing a new `spec-change` does not move a spec that is already `approved`.
+
+`openboard domain install code` copies workflows, the domain file and skills. A file that still matches the hash in `.board/domains/installed.json` and differs from the new template is left alone, with the reason `a newer version is available, use --force to replace`. A file you edited is left alone even with `--force` (`modified since install`). `.board/config.yaml` is not a domain file. Roles in it replace the domain's roles of the same name, so `planner.writes` is the list in `config.yaml`.
+
+```fish
+openboard domain install code --force
+```
+
+Then, if `planner.writes` in `.board/config.yaml` does not already include `task`, add it there. Do not replace the whole file: it holds your runner settings and any other edit.
+
+`openboard doctor` warns, and does not fail, when `.board/workflows/spec-change.yaml` has no `planner.split_tasks` and the template does:
+
+```
+warn  workflow: workflow spec-change older than the template. Run `openboard domain install code --force`
+```
+
+An approved spec that no task cites is a line under `Needs attention` in `openboard status` and in `BOARD.md` (`S-1 approved, no task cites it`). `openboard list --needs-you` does not list it. There is no decision to take. After the workflow is installed, the planner claims `split_tasks` on a newly approved spec. A spec already approved on the old flow stays finished. File its tasks, or file a new spec.
+
 ## Approve
 
 Three ways, all of which end as a `decided` line:

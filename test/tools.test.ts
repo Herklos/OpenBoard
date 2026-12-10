@@ -32,7 +32,7 @@ test("end to end through the tools: spec, approval, build, independent verify", 
 
 test("refusals come back as {error, message, next}, not as exceptions", () => {
   const t = tmpBoard()
-  const r = call(t, "board_file", planner, { kind: "task", title: "x" })
+  const r = call(t, "board_file", reviewer, { kind: "task", title: "x" })
   assert.equal(r.ok, false)
   assert.equal(r.body.error, "role_cannot_write")
   assert.ok(r.body.next)

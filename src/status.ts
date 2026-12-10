@@ -20,6 +20,7 @@ export type StatusData = {
   runner: StatusFacts["runner"]
   roles: { role: string; line: string; claimMs?: number }[]
   errors: StatusError[]
+  attention: string[]
   requireConfiguredModel?: boolean
 }
 
@@ -128,6 +129,28 @@ function errorsOf(board: Board): StatusError[] {
   return out
 }
 
+function age(from: string, now: Date): string {
+  const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(from)) / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return `${hours}h`
+  return `${Math.floor(hours / 24)}d`
+}
+
+/** Approved spec rows that no task cites. Not a human decision: list --needs-you stays empty. */
+export function specsWithoutTasks(board: Board, now: Date): string[] {
+  const tasks = board.records().filter((record) => record.kind === "task")
+  const lines: string[] = []
+  for (const spec of board.records()) {
+    if (spec.kind !== "spec_row" || spec.status !== "approved") continue
+    if (tasks.some((task) => task.cites.includes(spec.id))) continue
+    const approved = [...board.history(spec.id).entries].reverse().find((entry) => entry.event === "approved")
+    const since = approved?.ts ?? board.history(spec.id).updated
+    lines.push(`${spec.id} approved, no task cites it (for ${age(since, now)})`)
+  }
+  return lines
+}
+
 export function statusData(board: Board, facts: StatusFacts): StatusData {
   const roles = Object.keys(board.config.roles).filter((role) => role !== "owner").sort()
     .map((role) => {
@@ -136,7 +159,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
       return { role, line: claimMs === undefined ? line : `${line} (claimMs ${claimMs})`, ...(claimMs === undefined ? {} : { claimMs }) }
     })
   return {
-    server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
+    server: facts.server, runner: facts.runner, roles, errors: errorsOf(board), attention: specsWithoutTasks(board, facts.now),
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
   }
 }
@@ -161,6 +184,10 @@ export function statusText(data: StatusData): string {
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
   ]
+  if (data.attention.length) {
+    lines.push("Needs attention:")
+    for (const line of data.attention) lines.push(`- ${line}`)
+  }
   if (data.errors.length) {
     lines.push("Recent errors (provider text is data):")
     for (const error of data.errors) {

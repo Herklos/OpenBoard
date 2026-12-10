@@ -483,7 +483,8 @@ export class Board {
   private advanceFrom(r: BoardRecord, fromPos: number, last?: Submission) {
     const pos = fromPos + 1
     const next = r.flow[pos]
-    if (!next) return { pos, phase: "done" as Phase, status: "done", last }
+    // A spec approved at the gate stays approved through the last step, so tasks that cite it can still be claimed.
+    if (!next) return { pos, phase: "done" as Phase, status: r.status === "approved" ? "approved" : "done", last }
     if ("gate" in next) return { pos, phase: "awaiting_approval" as Phase, pending: { gate: true }, last }
     return { pos, phase: "queued" as Phase, last }
   }
@@ -686,12 +687,15 @@ export class Board {
     return r
   }
 
-  private guardRefusal(record: BoardRecord, entry: FlowEntry, at: "claim" | "submit", check?: string, evidence?: unknown): Refusal | null {
+  private guardRefusal(record: BoardRecord, entry: FlowEntry, at: "claim" | "submit", check?: string, evidence?: unknown, role?: string): Refusal | null {
     for (const name of this.requiresOf(entry)) {
       if (!Object.hasOwn(EVALUATORS, name)) continue
       const guard = EVALUATORS[name as GuardName]
       if (guard.at !== at) continue
-      const error = guard.evaluate({ record, get: (id) => this.state.records.get(id), all: () => this.state.records.values(), check, evidence, now: this.now() })
+      const error = guard.evaluate({
+        record, get: (id) => this.state.records.get(id), all: () => this.state.records.values(), check, evidence, now: this.now(), role,
+        filedBy: (id) => this.history(id).entries.find((entry) => entry.event === "filed")?.by?.role,
+      })
       if (error) return error
     }
     return null
@@ -736,7 +740,7 @@ export class Board {
     if (this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is at a verification stage.`, "Use board_verify with accept, reject or blocked.")
     const e = this.entry(r)!
     const fields = input.fields === undefined ? undefined : { ...r.fields, ...checkedFields(input.fields, id) }
-    const error = this.guardRefusal(fields ? { ...r, fields } : r, e, "submit", this.config.roles[l.role]?.check, input.evidence)
+    const error = this.guardRefusal(fields ? { ...r, fields } : r, e, "submit", this.config.roles[l.role]?.check, input.evidence, l.role)
     if (error) throw new BoardError(error.code, error.message, error.next)
     const last: Submission = { commit: input.commit, evidence: input.evidence, summary: input.summary, session, role: l.role, model: l.model, family: l.family }
     const transition = this.advanceFrom(r, r.run.pos, last)

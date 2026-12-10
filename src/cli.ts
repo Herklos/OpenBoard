@@ -376,6 +376,13 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       else line("ok", "families", `${role}=${a} ${other}=${b}`)
     }
   } catch (e) { line("warn", "families", e instanceof Error ? e.message : String(e)) }
+  const installedFlow = join(root, ".board/workflows/spec-change.yaml")
+  const templateFlow = here("../templates/domains/code/workflows/spec-change.yaml")
+  if (existsSync(installedFlow) && existsSync(templateFlow)
+    && readFileSync(templateFlow, "utf8").includes("planner.split_tasks")
+    && !readFileSync(installedFlow, "utf8").includes("planner.split_tasks"))
+    line("warn", "workflow", "workflow spec-change older than the template. Run `openboard domain install code --force`")
+
   const providers = providerLine(root, process.env)
   line(providers.level, "providers", providers.detail)
   return failed ? 1 : 0

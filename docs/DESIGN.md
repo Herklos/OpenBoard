@@ -29,6 +29,17 @@ Not verified: a real phone (apps, push, how forms render), a real second machine
 
 The person who owns the board files any kind through the owner agent (`/file`, `board_file` with actor `owner`). That is not a role in `.board/config.yaml`: the owner does not claim or verify. The filed record still starts at the workflow's first step (`src/store.ts`, `test/board.test.ts`, `conformance/owner-files-any-kind.json`).
 
+A code change runs as one path (`templates/domains/code/workflows/spec-change.yaml`, then `coding-task.yaml`):
+
+1. The planner drafts the spec (`planner.draft_spec`).
+2. The reviewer critiques it (`reviewer.critique`). A different model family must accept.
+3. A person approves (`human.approve`). There is no auto-approval. The record becomes `approved` and moves to the next step.
+4. The planner files one task per unit of work (`planner.split_tasks`), each citing the spec. The spec stays `approved`, so a builder may claim a task while this step is open. The last step does not turn an already approved record into `done` (`src/store.ts`).
+5. The builder implements (`builder.implement`) and submits test evidence.
+6. The reviewer verifies (`reviewer.verify`). The task is `done`.
+
+`tasks_cite_spec` refuses `split_tasks` until a task filed by that role cites the spec (`src/guards.ts`). The flow pinned on an existing record is not rewritten when the template changes. `security` and `product` have no `spec-change`: `roadmap-change` and `product-change` approve their own kinds, and they do not file implementation tasks.
+
 ## Layout
 
 ```
@@ -114,7 +125,7 @@ A UI beyond the read-only TUI view is not verified. Push delivery to a real phon
 - **Symmetric `related_to`** is stored once. The reverse of an existing one is accepted while the record is unpublished (a proposal) and refused with `duplicate_link` when the record is published (a direct write), and again at the transition that would publish it (approved or done) if the other end is already published and links back. The invariant is enforced where a link becomes published, not where it is filed.
 - **Journal:** `linked`, `unlinked` and `tagged` events carry the resulting arrays, so replay never re-checks a rule and any rule change leaves old journals readable. A `filed` event carries `links` and `fields`; old `dependsOn` events still replay.
 - **Tags:** `board_tag` is an owner-only tool. The store refuses any other agent (`owner_only`); labels are trimmed, lowercased, `[a-z0-9._-]`, 1 to 32 characters, at most 12 per record (`invalid_tag`, `too_many_tags`). A role that puts `tags` in `fields` gets `tags_owner_only`. `board_list` filters on `tag`.
-- **Guards** live in `src/guards.ts`: a table of name to evaluator, tested so that a name without an evaluator fails the suite. A guard in a step's `requires` runs at the `submit` of that step (`spec_rows_approved` is a claim-time filter). `links_resolve`, `no_dependency_cycle`, `dates_ordered`, `epic_has_acceptance`, `release_content_done`, `schema_valid` refuse with a code and a `next`. `release_content_done` refuses a release with no content (no task `ships_in` it, no epic `targets` it) with `release_content_empty`, and unfinished content with `release_content_not_done`. `board_submit` may carry `fields`, merged and checked before the guards run. A guard name that is not in that table is ignored at run time (`src/store.ts`).
+- **Guards** live in `src/guards.ts`: a table of name to evaluator, tested so that a name without an evaluator fails the suite. A guard in a step's `requires` runs at the `submit` of that step (`spec_rows_approved` is a claim-time filter). `links_resolve`, `no_dependency_cycle`, `dates_ordered`, `epic_has_acceptance`, `release_content_done`, `schema_valid`, `tasks_cite_spec` refuse with a code and a `next`. `release_content_done` refuses a release with no content (no task `ships_in` it, no epic `targets` it) with `release_content_empty`, and unfinished content with `release_content_not_done`. `board_submit` may carry `fields`, merged and checked before the guards run. A guard name that is not in that table is ignored at run time (`src/store.ts`).
 - **Workflows:** the six project-management workflows and the `roadmapper`, `releaser`, `challenger` roles are templates. A kind with several workflows (`roadmap_phase`, `release`) needs `workflow` named at filing (`workflow_required`). A workflow with a `file:` entry (`roadmap-planning`) is refused with `workflow_unsupported` because the runner does not execute workflow file entries; `trigger:` is read and inert.
 - **Not covered:** no date check at link time (only the guard), a crash between the children's `filed` events and the parent's leaves orphan records.
 

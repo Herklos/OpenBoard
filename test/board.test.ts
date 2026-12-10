@@ -26,7 +26,8 @@ test("spec_row flow: draft, independent critique, human gate; only decide() appr
 
 test("a role may only file the kinds it writes", () => {
   const t = tmpBoard()
-  assert.equal(code(() => t.board.file({ kind: "task", title: "x" }, "planner")), "role_cannot_write")
+  assert.equal(code(() => t.board.file({ kind: "task", title: "x" }, "reviewer")), "role_cannot_write")
+  assert.equal(t.board.file({ kind: "task", title: "planned" }, "planner").kind, "task")
   try { t.board.file({ kind: "spec_row", title: "x" }, "builder") } catch (e) {
     assert.match((e as BoardError).next ?? "", /\/file in the owner agent/)
   }

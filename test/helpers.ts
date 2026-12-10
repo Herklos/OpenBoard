@@ -30,7 +30,9 @@ export function approvedSpecAndTask(t: ReturnType<typeof tmpBoard>) {
   t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
   t.board.verify("s-crit", s.id, { verdict: "accept" })
   t.board.decide(s.id, "approve")
-  const task = t.board.file({ kind: "task", title: "Bound retries", cites: [s.id] }, "builder")
+  t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  const task = t.board.file({ kind: "task", title: "Bound retries", cites: [s.id] }, "planner")
+  t.board.submit("s-split", s.id, { summary: "tasks" })
   return { s, task }
 }
 
@@ -77,7 +79,10 @@ export function readyTask(t: TB, title = "task") {
   t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
   t.board.verify("s-crit", s.id, { verdict: "accept" })
   t.board.decide(s.id, "approve")
-  return t.board.file({ kind: "task", title, cites: [s.id] }, "builder").id
+  t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  const task = t.board.file({ kind: "task", title, cites: [s.id] }, "planner")
+  t.board.submit("s-split", s.id, { summary: "tasks" })
+  return task.id
 }
 /** A task that went through coding-task and is done (accepted by another family). */
 export function doneTask(t: TB, title = "task") {

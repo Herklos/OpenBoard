@@ -1,7 +1,7 @@
 // Workflow guard evaluation.
 import type { BoardRecord } from "./store.ts"
 
-export const GUARD_NAMES = ["spec_rows_approved", "tests_pass", "links_resolve", "no_dependency_cycle", "dates_ordered", "epic_has_acceptance", "release_content_done", "schema_valid"] as const
+export const GUARD_NAMES = ["spec_rows_approved", "tests_pass", "links_resolve", "no_dependency_cycle", "dates_ordered", "epic_has_acceptance", "release_content_done", "schema_valid", "tasks_cite_spec"] as const
 export type GuardName = typeof GUARD_NAMES[number]
 export type Refusal = { code: string; message: string; next: string }
 type Lookup = (id: string) => BoardRecord | undefined
@@ -12,6 +12,10 @@ type Context = {
   check?: string
   evidence?: unknown
   now: Date
+  /** Role submitting the step. Set for submit-time guards. */
+  role?: string
+  /** Role recorded on the filed event, when the journal has one. */
+  filedBy?: (id: string) => string | undefined
 }
 
 export const published = (record?: BoardRecord) => record?.status === "approved" || record?.status === "done"
@@ -131,6 +135,18 @@ export const EVALUATORS: Record<GuardName, { at: "claim" | "submit"; evaluate(ct
       if (!hasContent) return { code: "release_content_empty", message: `${record.id} has no content.`, next: "Link the tasks or epics this release ships, then submit again." }
       if (!offending.size) return null
       return { code: "release_content_not_done", message: `${record.id} has unfinished content: ${[...offending].join(", ")}.`, next: "Accept the release content and its tasks, or remove their release links." }
+    },
+  },
+  tasks_cite_spec: {
+    at: "submit",
+    evaluate({ record, all, role, filedBy }) {
+      const cited = [...all()].some((other) => other.kind === "task" && other.cites.includes(record.id) && filedBy?.(other.id) === role)
+      if (cited) return null
+      return {
+        code: "tasks_cite_spec",
+        message: `${record.id}: no task filed by this role cites it.`,
+        next: "File one task per unit of work with board_file kind=task and cites=[S-n], then submit again.",
+      }
     },
   },
   schema_valid: {

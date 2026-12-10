@@ -154,7 +154,7 @@ test("list rejects an unknown status and an unknown flag; show names the step, t
   const row = p.cli(["list"])
   assert.match(row.out, /S-1\s+spec_row\s+open\s+awaiting_approval\s+human\.approve/)
   const show = p.cli(["show", "S-1"])
-  assert.match(show.out, /step: 3\/3/)
+  assert.match(show.out, /step: 3\/4/)
   assert.match(show.out, /last verify: accept by reviewer/)
   assert.match(show.out, /history:/)
   assert.match(show.out, /filed planner/)

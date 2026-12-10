@@ -35,7 +35,7 @@ const submitCheck = (t: TB, id: string, who: typeof RM | typeof REL = RM, fields
 test("every guard name has an evaluator, and every guard a shipped workflow requires is known", () => {
   assert.deepEqual(Object.keys(EVALUATORS).sort(), [...GUARD_NAMES].sort())
   for (const n of GUARD_NAMES) assert.equal(typeof EVALUATORS[n].evaluate, "function", n)
-  for (const n of ["links_resolve", "no_dependency_cycle", "dates_ordered", "epic_has_acceptance", "release_content_done", "schema_valid", "tests_pass", "spec_rows_approved"])
+  for (const n of ["links_resolve", "no_dependency_cycle", "dates_ordered", "epic_has_acceptance", "release_content_done", "schema_valid", "tests_pass", "spec_rows_approved", "tasks_cite_spec"])
     assert.ok((GUARD_NAMES as readonly string[]).includes(n), n)
   const cfg = loadConfig(join(ROOT, "templates/board"))
   for (const w of Object.values(cfg.workflows)) {

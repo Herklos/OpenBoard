@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- After `human.approve`, `spec-change` continues with `planner.split_tasks`. The spec stays `approved`. Submit is refused (`tasks_cite_spec`) until the planner files a task that cites it. `openboard status` and `BOARD.md` list an approved spec that no task cites. That line is not a `--needs-you` item. `doctor` warns when an installed `spec-change` has no `planner.split_tasks`.
 - The runner starts when `runner.enabled` is true. `OPENBOARD_RUNNER=1` is ignored. `OPENBOARD_RUNNER=0` stops it.
 - A failed session records `cause` (kind, message, status, code). The message is untrusted data, cut and redacted.
 - Retries wait 30 seconds, then 2 minutes. A third failure suspends the role for 10 minutes, then 30 minutes, 1 hour, 3 hours, and at most 6 hours. The sweep resumes it. A config or model change resumes it early. Approval stays manual.
