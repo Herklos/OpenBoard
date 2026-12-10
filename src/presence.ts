@@ -1,7 +1,7 @@
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import type { Config } from "./config.ts"
-import { readLock } from "./lock.ts"
+import { processCommand, readLock } from "./lock.ts"
 import { Board, BoardError } from "./store.ts"
 
 export type Timer = { clear(): void }
@@ -198,11 +198,17 @@ export class Presence {
     await this.opts.onDemote(board, write)
     if (write && board.writable) {
       try {
+        const owner = board.lockOwner
+        const command = owner ? processCommand(owner.pid) : undefined
+        const now = this.now()
+        const last = this.lastTry ?? now.toISOString()
+        const next = this.nextTry ?? new Date(now.getTime() + this.retrySeconds * 1000).toISOString()
         board.note("server_demoted", {
           pid: process.pid,
+          ...(owner ? { holder: { pid: owner.pid, start: owner.start, ...(command ? { command } : {}) } } : {}),
           retry_seconds: this.retrySeconds,
-          ...(this.lastTry ? { last_try: this.lastTry } : {}),
-          ...(this.nextTry ? { next_try: this.nextTry } : {}),
+          last_try: last,
+          next_try: next,
         })
       } catch { /* lost the journal while stopping */ }
     }

@@ -6,8 +6,11 @@ import { join } from "node:path"
 import { EventLog } from "../src/events.ts"
 import { reconcileForms } from "../src/forms.ts"
 import { processStart } from "../src/lock.ts"
+import { writeProjections } from "../src/projections.ts"
 import { Presence, type Timer, type Timers } from "../src/presence.ts"
 import { loadConfig } from "../src/config.ts"
+import { projectionFacts, statusData, statusText } from "../src/status.ts"
+import { Board } from "../src/store.ts"
 import { tmp, tmpProject } from "./helpers.ts"
 
 function clock(start = "2026-12-10T12:00:00.000Z") {
@@ -124,6 +127,33 @@ test("a changed lock demotes the writer without a second writer", async (t) => {
   assert.equal(presence.mode, "reader")
   assert.equal(EventLog.openReadOnly(p.logPath).events.length, before)
   assert.equal(JSON.parse(readFileSync(join(p.dir, "log", ".lock"), "utf8")).id, "other")
+  await presence.close()
+})
+
+test("server_demoted records the holder that status and BOARD.md read", async (t) => {
+  const p = project()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const c = clock()
+  const presence = await Presence.open({
+    logPath: p.logPath, config: p.config, now: c.now, timers: c.timers, random: () => 0, eager: true, sweepMs: 1000,
+    onWriter: (board) => { board.note("server_started", { pid: process.pid, takeover: false }) },
+    onDemote: () => {},
+  })
+  const owner = presence.board.lockOwner
+  assert.ok(owner)
+  writeFileSync(join(p.dir, "log", ".lock"), JSON.stringify({ pid: 2_147_483_646, start: "dead", id: "gone" }))
+  await presence.sweepNow()
+  const demoted = EventLog.openReadOnly(p.logPath).events.find((e) => e.type === "server_demoted")
+  const holder = demoted?.data.holder as { pid?: number; start?: string } | undefined
+  assert.equal(holder?.pid, owner.pid)
+  assert.equal(holder?.start, owner.start)
+  const board = Board.openReadOnly(p.logPath, p.config)
+  const text = statusText(statusData(board, projectionFacts(board)))
+  const started = owner.start === "unknown" ? "started unknown" : "started \\d{2}:\\d{2} UTC"
+  assert.match(text, new RegExp(`Server: read-only \\(held by pid ${owner.pid}, ${started}\\)\\. Retrying every \\d+ s, last try \\d{2}:\\d{2}:\\d{2} UTC, next \\d{2}:\\d{2}:\\d{2} UTC\\.`))
+  writeProjections(p.dir, board, { snapshot: false })
+  assert.match(readFileSync(join(p.dir, "BOARD.md"), "utf8"), new RegExp(`Server: read-only \\(held by pid ${owner.pid}, ${started}\\)`))
+  board.close()
   await presence.close()
 })
 
@@ -245,13 +275,17 @@ test("the second process takes the journal after SIGKILL and verify accepts it",
   assert.equal(await secondLines.next(), "reader")
   first.kill("SIGKILL")
   await new Promise((resolve) => first.once("exit", resolve))
-  const deadline = Date.now() + 8000
+  const intervalMs = 1000
+  const budgetMs = 2 * (intervalMs + 1000) + 1500
+  const startedAt = Date.now()
+  const deadline = startedAt + budgetMs
   let took = false
   while (Date.now() < deadline && !took) {
     const line = await secondLines.next(deadline - Date.now())
     if (line === "writer") took = true
   }
-  assert.equal(took, true)
+  assert.equal(took, true, `takeover took longer than ${budgetMs} ms (2 intervals of 1s plus 1s jitter, plus 1.5s)`)
+  assert.ok(Date.now() - startedAt <= budgetMs)
   second.kill("SIGTERM")
   await new Promise((r) => second.once("exit", r))
   const verified = EventLog.verify(p.log)
@@ -264,6 +298,11 @@ test("the second process takes the journal after SIGKILL and verify accepts it",
   assert.equal(new Set(ticks).size, 2)
   const takeover = events.filter((e) => e.type === "server_started" && e.data.takeover === true)
   assert.equal(takeover.length, 1)
+  const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+  try {
+    const text = statusText(statusData(board, projectionFacts(board)))
+    assert.match(text, /Server: writer since \d{2}:\d{2}:\d{2} UTC \(took over from pid \d+\)\./)
+  } finally { board.close() }
 })
 
 function exists(dir: string): boolean {
