@@ -7,24 +7,28 @@
     "stillQueued": true,
     "done": true,
     "first": [
+      "runner_started:planner",
       "runner_started:builder",
-      "runner_started:reviewer",
       "runner_stopped:builder:advanced",
-      "runner_stopped:reviewer:advanced"
+      "runner_started:reviewer",
+      "runner_stopped:reviewer:advanced",
+      "runner_stopped:planner:failed"
     ],
     "blocked": true,
     "lifted": true,
     "last": [
+      "runner_started:planner",
       "runner_started:builder",
-      "runner_started:reviewer",
       "runner_stopped:builder:advanced",
+      "runner_started:reviewer",
       "runner_stopped:reviewer:advanced",
+      "runner_stopped:planner:failed",
       "runner_started:builder",
       "runner_started:reviewer",
       "runner_stopped:builder:advanced",
       "runner_stopped:reviewer:advanced"
     ],
-    "verify": "writer: pid 92756 holds the journal (live)\njournal ok: 35 events, hash chain intact\nprojections ok"
+    "verify": "writer: pid 90198 holds the journal (live)\njournal ok: 40 events, hash chain intact\nprojections ok"
   },
-  "at": "2026-12-10T07:33:59.039Z"
+  "at": "2026-12-10T10:44:49.390Z"
 }
