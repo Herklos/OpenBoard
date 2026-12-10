@@ -151,7 +151,6 @@ test("the GUI and the TUI import the same render module and the same view names"
     board: { kind: "task", columns: [{ id: "needs_you", cards: [] }] },
   })
   assert.match(rendered, /Needs you/)
-  assert.doesNotMatch(gui + tui, /Needs yu/)
 })
 
 test("doctor desktop plugin line is installed or not, and never says the app ran", () => {

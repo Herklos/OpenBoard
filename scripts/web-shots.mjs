@@ -102,19 +102,11 @@ if (!match) {
   process.exit(1)
 }
 const page = `${match[0]}&debug=layout`
-function withoutToken(url) {
-  const hashAt = url.indexOf("#")
-  const base = hashAt === -1 ? url : url.slice(0, hashAt)
-  const params = new URLSearchParams(hashAt === -1 ? "" : url.slice(hashAt + 1))
-  params.delete("token")
-  const rest = params.toString()
-  return rest ? `${base}#${rest}` : base
-}
 function redactHref(href) {
   return href.replace(/([?#&])token=[^&#]*/g, "$1token=<redacted>")
 }
-const layoutUrl = withoutToken(page)
 let tokenStillInBar = false
+let initialTitleMissing = false
 const browser = findChrome()
 if (!browser) {
   console.log("no Chrome or Chromium found; screenshots skipped")
@@ -123,7 +115,7 @@ if (!browser) {
 }
 if (process.env.SHOTS) mkdirSync(shots, { recursive: true })
 const profile = mkdtempSync(join(tmpdir(), "ob-chrome-"))
-const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", page], { stdio: ["ignore", "ignore", "pipe"] })
+const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
 let debug = ""
 chrome.stderr.setEncoding("utf8")
 chrome.stderr.on("data", (chunk) => { debug += chunk })
@@ -164,10 +156,31 @@ const read = async (expression) => {
   const message = await send("Runtime.evaluate", { expression, returnByValue: true })
   return message.result?.result?.value
 }
+await send("Page.navigate", { url: page })
+const bootUntil = Date.now() + 8000
+let href = ""
+let bootHeading = ""
+while (Date.now() < bootUntil) {
+  href = String(await read("location.href") ?? "")
+  bootHeading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
+  if (bootHeading.includes("Needs me") && !href.includes("token=")) break
+  await new Promise((resolve) => setTimeout(resolve, 100))
+}
+console.log(`browser href ${redactHref(href)}`)
+console.log(`browser h1 ${bootHeading}`)
+if (!bootHeading.includes("Needs me")) {
+  console.log("initial title is not Needs me")
+  initialTitleMissing = true
+}
+if (/(?:^|[?#&])token=/.test(href)) {
+  console.log("token still in address bar")
+  tokenStillInBar = true
+}
 const results = []
+let shotFailed = false
 for (const [width, height] of sizes) {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
-    await send("Page.navigate", { url: layoutUrl })
+  await send("Page.reload", {})
   const sized = Date.now() + 8000
   let inner = 0
   while (Date.now() < sized) {
@@ -186,21 +199,7 @@ for (const [width, height] of sizes) {
       if (heading.includes(label) && inner === width) break
       await new Promise((resolve) => setTimeout(resolve, 150))
     }
-    if (name === "needs" && width === 390) {
-      const hrefUntil = Date.now() + 3000
-      let href = ""
-      while (Date.now() < hrefUntil) {
-        href = String(await read("location.href") ?? "")
-        if (!href.includes("#token=") && !href.includes("token=")) break
-        await new Promise((resolve) => setTimeout(resolve, 100))
-      }
-      console.log(`browser href ${redactHref(href)}`)
-      if (/(?:^|[?#&])token=/.test(href)) {
-        console.log("token still in address bar")
-        tokenStillInBar = true
-      }
-      console.log(`browser h1 ${heading}`)
-    }
+    if (!heading.includes(label)) shotFailed = true
     const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
     let probe = null
     try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
@@ -208,6 +207,7 @@ for (const [width, height] of sizes) {
     const file = join(shots, `${name}-${width}x${height}.png`)
     writeFileSync(file, Buffer.from(shot.result.data, "base64"))
     const verdict = !probe ? "non mesuré" : probe.innerWidth === width && probe.scrollWidth <= probe.innerWidth && probe.smallTargets.length === 0 && probe.overflowing.length === 0 ? "ok" : "fail"
+    if (verdict !== "ok") shotFailed = true
     results.push({ file, width, heading, verdict, probe })
     console.log(`${file} ${verdict} ${heading}`)
   }
@@ -217,4 +217,4 @@ ws.close()
 chrome.kill("SIGTERM")
 web.kill("SIGTERM")
 try { rmSync(profile, { recursive: true, force: true }) } catch { /* chrome may still be flushing the profile */ }
-if (tokenStillInBar) process.exit(1)
+if (tokenStillInBar || initialTitleMissing || shotFailed) process.exit(1)

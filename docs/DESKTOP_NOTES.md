@@ -24,7 +24,7 @@ Label: compiled and typed; never executed in OpenCode Desktop.
 | --- | --- | --- |
 | TUI | Plugin load and `view` read: `test/tui-plugin.test.ts`, `test/clients.test.ts`, `spikes/tests/t18_clients_push.mjs` on 2.5.1. Declared TUI surfaces: `spikes/tests/t27_tui_surfaces.mjs` (`docs/TUI_NOTES.md`). | Screen paint and key handling were not seen (OB15). |
 | Desktop (`clients/gui`) | Types and `registries.js` without the app: `spikes/tests/t28_desktop_surfaces.mjs`. Shared `VIEW_MENU` / `COLUMN_LABELS` and the `doctor` desktop line: `test/clients.test.ts`. | Never executed in OpenCode Desktop. |
-| Mobile (web view) | Headless Chrome: `test/web_browser.test.ts` (Needs me, `#token` leaves the address bar) and `node scripts/web-shots.mjs` (layout shots; the needs/390 step reads `location.href`). | A phone was not verified. A tunnel was not started. |
+| Mobile (web view) | Headless Chrome: `test/web_browser.test.ts` (Needs me, `#token` leaves the address bar). `node scripts/web-shots.mjs` loads once with the token (Needs me is up and the token leaves the address bar), then captures the screens at 390, 768 and 1280. | A phone was not verified. A tunnel was not started. |
 
 `openboard doctor` prints `desktop plugin`. The line is `not installed`, or `installed, bundle` plus the first 12 hex characters of the SHA-256 of `<client config>/openboard/gui.js`. It does not say the app works. `openboard init --clients` still copies only `tui.js`.
 
