@@ -18,6 +18,7 @@ import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { renderViews, viewsFromBoard } from "./views.ts"
+import { readAgentModels } from "./agent-models.ts"
 import { startWeb } from "./web/server.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
@@ -327,20 +328,6 @@ Next:
     err(`${x.message}${x.next ? ` ${x.next}` : ""}`)
     return 1
   }
-}
-
-export function readAgentModels(root: string, roles: string[]): Record<string, string | undefined> {
-  const models: Record<string, string | undefined> = {}
-  for (const role of roles) {
-    const file = join(root, ".opencode/agents", `${role}.md`)
-    if (!existsSync(file)) { models[role] = undefined; continue }
-    try {
-      const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, "utf8"))
-      const model = front ? parse(front[1]).model : undefined
-      models[role] = typeof model === "string" && model.includes("/") ? model : undefined
-    } catch { models[role] = undefined }
-  }
-  return models
 }
 
 function historyText(e: HistoryEntry): string {

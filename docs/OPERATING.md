@@ -63,7 +63,7 @@ openboard web --port 8787
 
 Open the printed URL on this machine. The page reads Needs me, the board, agents, failures, the roadmap, the release, activity and a record. It does not approve. Run the command it shows (`/approve`, or the approval form) in opencode.
 
-A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning. A real phone and a real browser were not used for this page (not verified).
+A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning that contains the words cleartext and tunnel. A real phone and a real browser were not used for this page (not verified). The one-column phone layout and keyboard navigation are not verified. `--token-file` inside `.board/` or a path that cannot be written exits 1 with one line on stderr. The file is created mode `0600`.
 
 ## A parked record
 

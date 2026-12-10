@@ -9,7 +9,7 @@ import { loadConfig } from "../src/config.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { esc, renderApp, renderBoard, renderNeeds } from "../src/web/render.ts"
+import { esc, renderActivity, renderAgents, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 import { built, tmp, tmpBoard, tmpProject, ROOT } from "./helpers.ts"
 
 built()
@@ -95,9 +95,26 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
     assert.equal(denied.headers["cache-control"], "no-store")
     assert.equal(denied.headers["x-content-type-options"], "nosniff")
     const fat = await call(web.port, "GET", "/api/snapshot", { ...auth(web.token), "content-length": "4" }, "nope")
-    assert.equal(fat.status, 400)
+    assert.equal(fat.status, 413)
+    const chunked = await call(web.port, "GET", "/api/snapshot", { ...auth(web.token), "transfer-encoding": "chunked" })
+    assert.equal(chunked.status, 413)
+    const head = await call(web.port, "HEAD", "/", auth(web.token))
+    assert.equal(head.status, 200)
+    assert.equal(head.body, "")
+    assert.match(String(head.headers["content-type"]), /text\/html/)
+    assert.ok(Number(head.headers["content-length"]) > 0)
     const long = await call(web.port, "GET", `/${"a".repeat(3000)}`, auth(web.token))
     assert.equal(long.status, 414)
+    for (const sample of [open, bad, host, fat, chunked, long, head]) {
+      assert.equal(sample.headers["cache-control"], "no-store")
+      assert.equal(sample.headers["x-content-type-options"], "nosniff")
+      assert.equal(sample.headers["referrer-policy"], "no-referrer")
+      assert.equal(sample.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+      assert.equal(sample.headers["access-control-allow-origin"], undefined)
+    }
+    const manifest = await call(web.port, "GET", "/manifest.webmanifest", auth(web.token))
+    assert.equal(manifest.status, 200)
+    assert.doesNotMatch(manifest.body, /serviceWorker|service-worker/)
     assert.doesNotMatch(JSON.stringify(denied.headers) + denied.body + page.body, /OPENCODE|sk-/)
   } finally { await web.close() }
 })
@@ -147,6 +164,7 @@ test("snapshot, one view, a record, stopped journal, stream changes, resume and 
     const snap = JSON.parse(first.body) as { version: number; seq: number; journal: string; views: Record<string, unknown> }
     assert.equal(snap.version, 1)
     assert.equal(snap.journal, "stopped")
+    assert.match((JSON.parse(first.body) as { generated_at: string }).generated_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
     for (const name of ["needs", "board", "agents", "failures", "roadmap", "release", "activity"]) assert.ok(name in snap.views, name)
     const board = Board.open(join(web.dir, ".board/log/events.ndjson"), loadConfig(join(web.dir, ".board")))
     const filed = board.file({ kind: "task", title: "Visible task" }, "owner")
@@ -205,6 +223,15 @@ test("snapshot, one view, a record, stopped journal, stream changes, resume and 
       req.end()
     })
     assert.match(reset, /event: reset/)
+    const afterGap = await new Promise<string>((resolve, reject) => {
+      const req = http.request({ hostname: "127.0.0.1", port: web.port, path: `/api/stream?after=${seq - 1}`, method: "GET", headers: { ...auth(web.token), host: `127.0.0.1:${web.port}`, "last-event-id": String(seq) } }, (res) => {
+        let buf = ""
+        res.on("data", (chunk) => { buf += chunk.toString("utf8"); if (buf.includes("event:")) { req.destroy(); resolve(buf) } })
+      })
+      req.on("error", reject)
+      req.end()
+    })
+    assert.match(afterGap, /event: reset/)
     const pingWeb = await startWeb({ root: web.dir, host: "127.0.0.1", port: 0, pingMs: 30 })
     try {
       const ping = await new Promise<string>((resolve, reject) => {
@@ -239,7 +266,8 @@ test("a broken journal sends a bounded error and does not crash", async () => {
       req.on("error", reject)
       req.end()
     })
-    assert.match(stream, /"message":"journal"/)
+    assert.match(stream, /"error":"journal"/)
+    assert.ok(Buffer.byteLength(stream.match(/data: (\{.*\})/)?.[1] ?? "") <= 200)
     noLeak(stream)
     const still = await call(web.port, "GET", "/", auth(web.token))
     assert.equal(still.status, 200)
@@ -283,6 +311,31 @@ test("the token is only the printed URL, and a token file keeps it", async () =>
   writeFileSync(loose, "abc\n", { mode: 0o644 })
   chmodSync(loose, 0o644)
   await assert.rejects(() => startWeb({ root: p.dir, host: "127.0.0.1", port: 0, tokenFile: loose }), /other users/)
+  const blocked = join(tmp(), "not-a-dir")
+  writeFileSync(blocked, "x")
+  const refused = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--token-file", join(blocked, "token")], { cwd: p.dir, env: process.env })
+  let err = ""
+  refused.stderr.setEncoding("utf8")
+  refused.stderr.on("data", (chunk) => { err += chunk })
+  const refusedCode = await new Promise<number | null>((resolve) => {
+    const timer = setTimeout(() => { refused.kill("SIGKILL"); resolve(null) }, 3000)
+    refused.on("exit", (code) => { clearTimeout(timer); resolve(code) })
+  })
+  assert.equal(refusedCode, 1)
+  const lines = err.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("("))
+  assert.deepEqual(lines, ["Cannot write the token file."])
+  const inside = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--token-file", join(p.dir, ".board/token")], { cwd: p.dir, env: process.env })
+  let insideErr = ""
+  inside.stderr.setEncoding("utf8")
+  inside.stderr.on("data", (chunk) => { insideErr += chunk })
+  const insideCode = await new Promise<number | null>((resolve) => {
+    const timer = setTimeout(() => { inside.kill("SIGKILL"); resolve(null) }, 3000)
+    inside.on("exit", (code) => { clearTimeout(timer); resolve(code) })
+  })
+  assert.equal(insideCode, 1)
+  const insideLines = insideErr.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("("))
+  assert.equal(insideLines.length, 1)
+  assert.match(insideLines[0]!, /\.board/)
 })
 
 test("web stops on SIGTERM", async () => {
@@ -327,6 +380,25 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   const board = many.board as { truncated?: boolean; columns?: { truncated?: boolean }[] }
   assert.equal(board.truncated || board.columns?.some((column) => column.truncated), true)
   assert.match(renderApp({ views: { board } }, "board"), /truncated/)
+  const views = viewsFromBoard(t.board, { now: new Date() })
+  const needsHtml = renderNeeds(views.needs as { items?: Record<string, unknown>[] })
+  const reply = (views.needs as { items?: { reply: string }[] }).items?.find((item) => item.reply)?.reply
+  if (reply) {
+    assert.doesNotMatch(reply, /openboard approve/)
+    assert.match(needsHtml, new RegExp(esc(reply).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  }
+  for (const name of SCREENS) {
+    const drawn = renderApp({ views, journal: "stopped" }, name)
+    assert.doesNotMatch(drawn, /<img|<script/)
+    assert.match(drawn, new RegExp(name === "needs" ? "Needs me" : name === "board" ? "Board" : name[0]!.toUpperCase() + name.slice(1)))
+  }
+  assert.match(renderAgents(views.agents as never), /planner|builder|\(none\)/)
+  assert.doesNotMatch(renderFailures(views.failures as never), /<script/)
+  assert.doesNotMatch(renderRoadmap(views.roadmap as never), /<script/)
+  assert.doesNotMatch(renderRelease(views.release as never), /<script/)
+  assert.doesNotMatch(renderActivity(views.activity as never), /<script/)
+  const detail = viewsFromBoard(t.board, { now: new Date(), view: "record", id: filed.id }).record as Record<string, unknown>
+  assert.doesNotMatch(renderRecord(detail), /<img|<script/)
   const client = readFileSync(join(ROOT, "src/web/client.ts"), "utf8")
   assert.doesNotMatch(client, /\beval\s*\(/)
   assert.doesNotMatch(client, /\son[a-z]+=/i)
@@ -335,4 +407,70 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   const server = readFileSync(join(ROOT, "src/web/server.ts"), "utf8")
   assert.doesNotMatch(server, /OPENCODE/)
   assert.equal(esc("a").includes("a"), true)
+  assert.match(client, /sessionStorage/)
+  assert.match(client, /history\.replaceState/)
+  assert.match(client, /#token=/)
+  assert.match(client, /reconnecting/)
+  assert.match(client, /journal stopped/)
+  assert.match(client, /token missing/)
+  assert.match(readFileSync(join(ROOT, "src/web/app.css"), "utf8"), /max-width: 700px/)
+})
+
+test("npm run build rewrites generated.ts with the same bytes", () => {
+  const path = join(ROOT, "src/web/generated.ts")
+  const before = readFileSync(path)
+  const builtPage = spawn(process.execPath, [join(ROOT, "scripts/build.mjs"), join(tmp(), "web-build")], { cwd: ROOT, stdio: "inherit" })
+  const code = spawnSyncCode(builtPage)
+  return code.then((status) => {
+    assert.equal(status, 0)
+    assert.equal(readFileSync(path).equals(before), true)
+    assert.doesNotMatch(readFileSync(path, "utf8"), /serviceWorker|service-worker/)
+  })
+})
+
+function spawnSyncCode(child: ReturnType<typeof spawn>): Promise<number | null> {
+  return new Promise((resolve) => child.on("exit", resolve))
+}
+
+test("openboard web serves snapshot and stream to fetch", async () => {
+  const p = tmpProject()
+  const init = p.cli(["init"])
+  assert.equal(init.code, 0, init.out)
+  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--port", "0"], { cwd: p.dir, env: process.env })
+  let out = ""
+  child.stdout.setEncoding("utf8")
+  child.stderr.setEncoding("utf8")
+  child.stdout.on("data", (chunk) => { out += chunk })
+  child.stderr.on("data", (chunk) => { out += chunk })
+  try {
+    const started = Date.now()
+    while (!/#token=/.test(out) && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
+    const match = out.match(/http:\/\/127\.0\.0\.1:(\d+)\/#token=([0-9a-f]{64})/)
+    assert.ok(match)
+    const port = match![1]
+    const token = match![2]!
+    const snapRes = await fetch(`http://127.0.0.1:${port}/api/snapshot`, { headers: { Authorization: `Bearer ${token}` } })
+    assert.equal(snapRes.status, 200)
+    const snap = await snapRes.json() as { version: number; journal: string; generated_at: string; views: Record<string, unknown> }
+    assert.equal(snap.version, 1)
+    assert.equal(snap.journal, "stopped")
+    assert.match(snap.generated_at, /Z$/)
+    assert.ok(snap.views.needs)
+    const streamRes = await fetch(`http://127.0.0.1:${port}/api/stream`, { headers: { Authorization: `Bearer ${token}` } })
+    assert.equal(streamRes.status, 200)
+    const reader = streamRes.body!.getReader()
+    const decoder = new TextDecoder()
+    let text = ""
+    const until = Date.now() + 4000
+    while (!text.includes("event: hello") && Date.now() < until) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      text += decoder.decode(chunk.value, { stream: true })
+    }
+    assert.match(text, /event: hello/)
+    await reader.cancel()
+  } finally {
+    child.kill("SIGTERM")
+    await new Promise((resolve) => child.on("exit", resolve))
+  }
 })

@@ -1,8 +1,8 @@
 import { timingSafeEqual, randomBytes } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync, chmodSync, type FSWatcher } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { dirname, join, resolve, sep } from "node:path"
-import { parse } from "yaml"
+import { readAgentModels } from "../agent-models.ts"
 import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
 import { readLock } from "../lock.ts"
@@ -15,7 +15,7 @@ const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release"
 export const PING_MS = 20_000
 export const MAX_STREAMS = 20
 const URL_MAX = 2048
-const IDLE_MS = 120_000
+const IDLE_MS = 30_000
 const DEBOUNCE_MS = 200
 const POLL_MS = 1000
 
@@ -54,24 +54,25 @@ function same(a: string, b: string): boolean {
   return timingSafeEqual(probe, right) && left.length === right.length
 }
 
-function readModels(root: string, roles: string[]): Record<string, string | undefined> {
-  const models: Record<string, string | undefined> = {}
-  for (const role of roles) {
-    const file = join(root, ".opencode/agents", `${role}.md`)
-    if (!existsSync(file)) { models[role] = undefined; continue }
-    try {
-      const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, "utf8"))
-      const model = front ? parse(front[1]).model : undefined
-      models[role] = typeof model === "string" && model.includes("/") ? model : undefined
-    } catch { models[role] = undefined }
+function canonical(path: string): string {
+  const abs = resolve(path)
+  let end = abs.length
+  const missing: string[] = []
+  while (end > 1 && !existsSync(abs.slice(0, end))) {
+    const slash = abs.lastIndexOf(sep, end - 1)
+    if (slash <= 0) break
+    missing.push(abs.slice(slash + 1, end))
+    end = slash
   }
-  return models
+  let base = abs.slice(0, end)
+  try { base = realpathSync(base) } catch { /* keep the path we have */ }
+  return [base, ...missing.reverse()].join(sep)
 }
 
 function loadToken(root: string, tokenFile: string | undefined): string {
   if (!tokenFile) return randomBytes(32).toString("hex")
-  const abs = resolve(root, tokenFile)
-  const board = resolve(root, ".board")
+  const abs = canonical(resolve(root, tokenFile))
+  const board = canonical(resolve(root, ".board"))
   if (abs === board || abs.startsWith(board + sep)) throw new Error("Refusing a token file inside .board/.")
   if (existsSync(abs)) {
     const mode = statSync(abs).mode & 0o777
@@ -79,9 +80,13 @@ function loadToken(root: string, tokenFile: string | undefined): string {
     return readFileSync(abs, "utf8").trim()
   }
   const token = randomBytes(32).toString("hex")
-  mkdirSync(dirname(abs), { recursive: true })
-  writeFileSync(abs, token + "\n", { mode: 0o600, flag: "wx" })
-  chmodSync(abs, 0o600)
+  try {
+    mkdirSync(dirname(abs), { recursive: true })
+    writeFileSync(abs, token + "\n", { mode: 0o600, flag: "wx" })
+    chmodSync(abs, 0o600)
+  } catch {
+    throw new Error("Cannot write the token file.")
+  }
   return token
 }
 
@@ -130,7 +135,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try {
       const opts = {
         now: new Date(),
-        models: readModels(root, Object.keys(board.config.roles)),
+        models: readAgentModels(root, Object.keys(board.config.roles)),
         stopFile: existsSync(join(boardDir, "runner.stop")),
         kind: filters?.kind,
         tag: filters?.tag,
@@ -161,15 +166,17 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   }
 
   const writeEvent = (res: ServerResponse, event: string, data: unknown, id?: number) => {
+    let payload = JSON.stringify(data)
+    if (event === "error" && Buffer.byteLength(payload) > 200) payload = JSON.stringify({ error: "error" })
     const head = id === undefined ? "" : `id: ${id}\n`
-    res.write(`${head}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    res.write(`${head}event: ${event}\ndata: ${payload}\n\n`)
   }
 
   const publish = () => {
     let snap: ReturnType<typeof snapshot>
     try { snap = snapshot() } catch { snap = { broken: true } }
     if ("broken" in snap) {
-      for (const res of clients) writeEvent(res, "error", { message: "journal" })
+      for (const res of clients) writeEvent(res, "error", { error: "journal" })
       return
     }
     const encoded = JSON.stringify(snap.views)
@@ -230,15 +237,16 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
       const length = req.headers["content-length"]
-      if ((length !== undefined && length !== "0") || req.headers["transfer-encoding"]) return fail(400)
+      const bytes = length === undefined ? 0 : Number(length)
+      const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
+      if (chunked || (Number.isFinite(bytes) && bytes > 0)) return fail(413)
       let decoded = path
       try { decoded = decodeURIComponent(path) } catch { return fail(404) }
       if (path.toLowerCase().includes("%2e%2e") || decoded.includes("..") || decoded.includes("\\")) return fail(404)
-      if (method === "GET" && pageAssets[path]) {
+      if ((method === "GET" || method === "HEAD") && pageAssets[path]) {
         const asset = pageAssets[path]!
         return send(res, 200, asset.body, asset.type)
       }
-      if (method === "HEAD" && pageAssets[path]) return send(res, 200, "", pageAssets[path]!.type)
       if (path === "/api/snapshot") {
         const snap = snapshot()
         if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
@@ -261,14 +269,21 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if (streams >= MAX_STREAMS) return fail(429)
         streams++
         clients.add(res)
+        req.socket?.setTimeout(IDLE_MS)
         res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream; charset=utf-8", "Connection": "keep-alive" })
         const done = () => { streams = Math.max(0, streams - 1); clients.delete(res) }
         req.on("close", done)
         const current = snapshot()
-        if ("broken" in current) { writeEvent(res, "error", { message: "journal" }); return }
-        const cursor = req.headers["last-event-id"] ?? search.get("after") ?? undefined
-        const cursorSeq = cursor === undefined || cursor === "" ? undefined : Number(cursor)
-        if (cursorSeq !== undefined && (!Number.isInteger(cursorSeq) || cursorSeq !== current.seq)) writeEvent(res, "reset", { seq: current.seq })
+        if ("broken" in current) { writeEvent(res, "error", { error: "journal" }); return }
+        const last = req.headers["last-event-id"]
+        const after = search.get("after")
+        const differs = (value: string | undefined) => {
+          if (value === undefined || value === "") return false
+          const n = Number(value)
+          return !Number.isInteger(n) || n !== current.seq
+        }
+        const asked = (typeof last === "string" && last !== "") || (after !== null && after !== "")
+        if (Array.isArray(last) || (asked && (differs(typeof last === "string" ? last : undefined) || differs(after ?? undefined)))) writeEvent(res, "reset", { seq: current.seq })
         else writeEvent(res, "hello", { seq: current.seq })
         lastSeq = current.seq
         previous = JSON.stringify(current.views)
@@ -280,6 +295,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
   })
   server.requestTimeout = IDLE_MS
+  server.timeout = IDLE_MS
   await new Promise<void>((resolveListen, reject) => {
     server.once("error", reject)
     server.listen(port, host, () => resolveListen())
@@ -294,7 +310,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   }, POLL_MS)
   poll.unref()
   beat = setInterval(() => {
-    for (const res of clients) res.write(`: ping\n\n`)
+    for (const res of clients) {
+      res.write(`: ping\n\n`)
+      res.socket?.setTimeout(IDLE_MS)
+    }
   }, pingMs)
   beat.unref()
   const bound = server.address()
