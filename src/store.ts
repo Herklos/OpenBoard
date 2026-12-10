@@ -391,7 +391,6 @@ export class Board {
         entry.event = d.phase === "awaiting_approval" ? "approval_requested" : d.phase === "failed" ? "failed" : "held"
         entry.reason = d.reason
         entry.summary = d.pending?.summary
-        if (!actor) actor = { role: "owner" }
         break
       case "requeued":
         entry.event = "requeued"
@@ -465,6 +464,7 @@ export class Board {
         r.run.phase = "queued"
         r.run.pending = undefined
         r.run.lease = undefined
+        r.run.reason = undefined
         if (typeof d.loops === "number") r.run.loops = d.loops
         if (isObject(d.resume) && typeof d.resume.session === "string" && isCount(d.resume.steps)) {
           const note: RunnerState["resume"][string] = { session: d.resume.session, steps: d.resume.steps }

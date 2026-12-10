@@ -1,14 +1,15 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, B, PASS, ROOT, approvedSpecAndTask, tmpBoard, tmpProject } from "./helpers.ts"
-import { Board } from "../src/store.ts"
+import { Board, snapshotSum } from "../src/store.ts"
 import { BoardError } from "../src/store.ts"
+import { canonical } from "../src/events.ts"
 import { loadConfig } from "../src/config.ts"
 import { TOOLS, runTool } from "../src/tools.ts"
 import { parkLine, projectionFacts, statusData, statusText } from "../src/status.ts"
-import { Projections, projectionFiles } from "../src/projections.ts"
+import { Projections, projectionFiles, writeProjections } from "../src/projections.ts"
 
 const code = (fn: () => unknown) => {
   try { fn() } catch (e) { return (e as BoardError).code }
@@ -121,5 +122,67 @@ test("parked records name since when, why, who, and the command", () => {
   assert.match(TOOLS.find((x) => x.name === "board_request_approval")!.description, /\/requeue/)
   const inst = JSON.parse(readFileSync(join(p.dir, ".board/install.json"), "utf8"))
   assert.equal(typeof inst.files[".opencode/commands/requeue.md"], "string")
+  t.board.close()
+})
+
+test("a reject journaled without by still matches the snapshot and verifies", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date("2026-01-01T00:00:00Z"))
+  const filed = approvedSpecAndTask({ board, dir: join(p.dir, ".board"), logPath: p.log, reopen: () => board })
+  board.claim("builder", A)
+  board.requestApproval(A.session, filed.task.id, "red")
+  board.decide(filed.task.id, "reject", "no")
+  writeProjections(join(p.dir, ".board"), board)
+  const snap = JSON.parse(readFileSync(join(p.dir, ".board/state/snapshot.json"), "utf8"))
+  for (const history of Object.values(snap.state.history) as { entries: { reason?: string; by?: unknown }[] }[]) {
+    for (const entry of history.entries) {
+      if (typeof entry.reason === "string" && entry.reason.startsWith("rejected:")) delete entry.by
+    }
+  }
+  snap.sum = snapshotSum(snap.state)
+  writeFileSync(join(p.dir, ".board/state/snapshot.json"), canonical(snap) + "\n")
+  board.close()
+  const again = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")), () => new Date("2026-01-01T00:00:00Z"), false)
+  const rejected = again.history(filed.task.id).entries.find((entry) => entry.reason?.startsWith("rejected:"))
+  assert.equal(rejected?.by, undefined)
+  assert.equal(again.matchesSnapshot(join(p.dir, ".board/state/snapshot.json")), true)
+  again.close()
+  const verify = p.cli(["verify"])
+  assert.equal(verify.code, 0, verify.out)
+  assert.match(verify.out, /projections ok/)
+})
+
+test("requeue clears the reject reason so show does not keep it on a queued record", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date("2026-01-01T00:00:00Z"))
+  const { task } = approvedSpecAndTask({ board, dir: join(p.dir, ".board"), logPath: p.log, reopen: () => board })
+  board.claim("builder", A)
+  board.requestApproval(A.session, task.id, "red")
+  board.decide(task.id, "reject", "not yet")
+  assert.match(board.get(task.id).run.reason!, /^rejected:/)
+  const back = board.requeue(task.id, "try again")
+  assert.equal(back.run.phase, "queued")
+  assert.equal(back.run.reason, undefined)
+  board.close()
+  const shown = p.cli(["show", task.id])
+  assert.equal(shown.code, 0, shown.out)
+  assert.match(shown.out, /phase: queued/)
+  assert.doesNotMatch(shown.out, /reason: rejected/)
+})
+
+test("awaiting_approval without a gate requeues to queued at the same step", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  const pos = t.board.get(task.id).run.pos
+  t.board.requestApproval(A.session, task.id, "the check is not green")
+  assert.equal(t.board.get(task.id).run.phase, "awaiting_approval")
+  assert.equal(t.board.get(task.id).run.pending?.gate, false)
+  const back = t.board.requeue(task.id, "continue here")
+  assert.equal(back.run.phase, "queued")
+  assert.equal(back.run.pos, pos)
+  assert.equal(back.run.pending, undefined)
   t.board.close()
 })

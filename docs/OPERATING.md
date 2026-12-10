@@ -36,8 +36,8 @@ An approved spec that no task cites is a line under `Needs attention` in `openbo
 
 ## A parked record
 
-A record is parked when it is `held`, or `awaiting_approval` without a gate, after `blocked`, `rejected`, `loop_exhausted`, or a builder with no green check.
-`openboard status`, `BOARD.md`, `board_list` with `needs_you`, and `openboard list --needs-you` say since when, the reason, who parked it, and the command (`/requeue T-1 "…"` or `/approve`).
+A record is parked when it is `held`, or `awaiting_approval` (a mid-step check with no gate, or a door with `gate: true`), after `blocked`, `rejected`, `loop_exhausted`, or a builder with no green check.
+`openboard status`, `BOARD.md`, `board_list` with `needs_you`, and `openboard list --needs-you` say since when, the reason, who parked it, and the command. A held record or a check with no gate shows `/requeue T-1 "…"`. A door with `gate: true` shows `/approve T-1 approve`.
 In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means continue (the worker may claim it again). reject means hold it. `/requeue` sends it back with a note the next claim reads (`the owner sent this back: …`).
 `openboard requeue` without a model is not in this version. It comes with OB18, through the same drop box `.board/inbox/`.
 
