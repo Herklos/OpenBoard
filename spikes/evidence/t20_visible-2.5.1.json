@@ -8,40 +8,12 @@
       "probeFile": null,
       "dirOnlyLoaded": true,
       "configOnlyLoaded": false,
-      "sessionTitles": {
-        "data": [
-          {
-            "id": "ses_da08b2a5cffe7N0eDuCzFl4K1Z",
-            "projectID": "5c5bee9f849aeffe0b0b0d2ac42c898601e20022",
-            "cost": 0,
-            "tokens": {
-              "input": 0,
-              "output": 0,
-              "reasoning": 0,
-              "cache": {
-                "read": 0,
-                "write": 0
-              }
-            },
-            "time": {
-              "created": 1796897822125,
-              "updated": 1796897822125
-            },
-            "title": "OpenBoard: runner off",
-            "subpath": "../../../../../../tmp/ob12/spikes-run/t20-2.5.1/proj",
-            "location": {
-              "directory": "/tmp/ob12/spikes-run/t20-2.5.1/proj"
-            }
-          }
-        ],
-        "cursor": {
-          "previous": "eyJhbmNob3IiOnsiaWQiOiJzZXNfZGEwOGIyYTVjZmZlN04wZUR1Q3pGbDRLMVoiLCJ0aW1lIjoxNzk2ODk3ODIyMTI1LCJkaXJlY3Rpb24iOiJwcmV2aW91cyJ9fQ",
-          "next": "eyJhbmNob3IiOnsiaWQiOiJzZXNfZGEwOGIyYTVjZmZlN04wZUR1Q3pGbDRLMVoiLCJ0aW1lIjoxNzk2ODk3ODIyMTI1LCJkaXJlY3Rpb24iOiJuZXh0In19"
-        }
-      },
-      "openBoardSession": false,
+      "sessionTitles": [
+        "OpenBoard: runner off: disabled in config"
+      ],
+      "openBoardSession": true,
       "created": {
-        "id": "ses_da08b2772ffejqrAeZQAPzSIaj",
+        "id": "ses_da066b955ffeK0ZgMmtj512s7K",
         "title": "OpenBoard probe"
       },
       "listedAfterCreate": true,
@@ -67,7 +39,7 @@
       "mockCallsAfterSynthetic": 1,
       "mockCallsAfterPrompt": 1,
       "synthetic": {
-        "id": "msg_25f74ddf4001Qv96BYLok1iQsh",
+        "id": "msg_25f994a3e0016KedLCELxJGuHD",
         "type": "synthetic",
         "payload": {
           "text": "OpenBoard ready: synthetic"
@@ -105,5 +77,5 @@
       "serveMentionsNoReply": false
     }
   },
-  "at": "2026-12-10T10:17:08.408Z"
+  "at": "2026-12-10T10:56:55.362Z"
 }

@@ -34,12 +34,11 @@ test("init records the new commands, and the docs list every verified opencode",
   const plan = readFileSync(join(ROOT, "docs/PLAN-STATUS.md"), "utf8")
   for (const version of VERIFIED_OPENCODE) {
     assert.ok(readme.includes(version), version)
-    assert.ok(plan.includes("2.5.1") || version !== "2.5.1")
+    assert.ok(plan.includes(version), version)
   }
   assert.match(readme, /\/board/)
   assert.match(readme, /\/runner/)
   assert.doesNotMatch(plan, /\bto do\b/i)
-  for (const version of VERIFIED_OPENCODE) assert.ok(plan.includes(version), version)
 })
 
 test("doctor and init --force track the board and runner commands", () => {

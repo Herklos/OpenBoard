@@ -8,16 +8,12 @@
       "probeFile": null,
       "dirOnlyLoaded": true,
       "configOnlyLoaded": false,
-      "sessionTitles": {
-        "data": [],
-        "cursor": {
-          "previous": null,
-          "next": null
-        }
-      },
-      "openBoardSession": false,
+      "sessionTitles": [
+        "OpenBoard: runner off: disabled in config"
+      ],
+      "openBoardSession": true,
       "created": {
-        "id": "ses_da08eacccffe7PBAW1fPbdNdFh",
+        "id": "ses_da0661045ffeEiYKP9xlJgP8qK",
         "title": "OpenBoard probe"
       },
       "listedAfterCreate": true,
@@ -43,7 +39,7 @@
       "mockCallsAfterSynthetic": 1,
       "mockCallsAfterPrompt": 1,
       "synthetic": {
-        "id": "msg_25f7157a60018Y478NPT8o0t5Y",
+        "id": "msg_25f99f343001eXcbNjWHWnBdk6",
         "type": "synthetic",
         "payload": {
           "text": "OpenBoard ready: synthetic"
@@ -81,5 +77,5 @@
       "serveMentionsNoReply": false
     }
   },
-  "at": "2026-12-10T10:13:17.377Z"
+  "at": "2026-12-10T10:57:38.576Z"
 }

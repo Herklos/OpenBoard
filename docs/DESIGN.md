@@ -151,19 +151,28 @@ A domain is `templates/domains/<name>/` (`domain.yaml`, `workflows/`, `skills/<s
 
 ## What the server can show (OB12)
 
-Checked with `spikes/tests/t20_visible.mjs` on opencode 2.5.1 (mock model, temporary HOME). The server plugin context has `session` and no `ui` or `toast`. A file dropped in `.opencode/plugins/` runs there. A `plugin` entry in the project `opencode.jsonc` pointing at a file outside that directory did not run. `session.list` after startup had no OpenBoard session.
+Checked with `spikes/tests/t20_visible.mjs` on opencode 2.5.0 and 2.5.1 (mock model, temporary HOME). The server plugin context has `session` and no `ui` or `toast`. A file dropped in `.opencode/plugins/` runs there. A `plugin` entry in the project `opencode.jsonc` pointing at a file outside that directory did not run. `session.list` on these versions returns `{ data: [...] }`. After startup that list contained one session titled `OpenBoard: runner off: disabled in config` on both 2.5.0 and 2.5.1 (`spikes/evidence/t20_visible-2.5.0.json`, `spikes/evidence/t20_visible-2.5.1.json`).
 
-| Surface | 2.5.1 | Calls a model |
-| --- | --- | --- |
-| `session.prompt`, including a `noReply` field the SDK does not send | the call returned, then the mock logged one request | yes |
-| `session.synthetic` | the call returned a message of type `synthetic` whose payload is the text, then the mock logged one request | yes |
-| toast from the server plugin | no `ui` on the server context | no |
-| approval form (`form.replied`) | already used for a person's decision (`docs/DESIGN.md`, Clients and push) | no |
-| HTTP project status | the paths tried without `/api` returned the desktop HTML shell, not a status field | not a status API |
+| Surface | 2.5.0 | 2.5.1 | TUI | desktop | Calls a model |
+| --- | --- | --- | --- | --- | --- |
+| session title (`session.create({ title })`, `session.update`) | listed after create, title changed, still listed after restart, mock stayed at 0 | same | non vérifié | non vérifié | no |
+| `session.prompt`, including a `noReply` field the SDK does not send | the call returned, then the mock logged one request | same | non vérifié | non vérifié | yes |
+| `session.synthetic` | the call returned a message of type `synthetic`, then the mock logged one request | same | non vérifié | non vérifié | yes |
+| toast from the server plugin | no `ui` on the server context | same | non vérifié | non vérifié | no |
+| approval form (`form.replied`) | already used for a person's decision (Clients and push) | same | non vérifié | non vérifié | no |
+| HTTP project status | the paths tried without `/api` returned the desktop HTML shell, not a status field | same | non vérifié | non vérifié | not a status API |
 
 The TUI and the desktop were not opened, so "visible there" is not verified. Preference order for a model-free view: a message in a session, then a toast, then the approval form. A message (`session.synthetic`, `session.prompt`) reached the mock model on 2.5.0 and 2.5.1. There is no toast on the server context. The approval form is a person's decision, not a status line.
 
-What did not call the model: `session.create({ title })` and `session.update` (`PATCH /api/session/:id`). The created session is in `session.list()`, the title can be changed, the mock stays at 0 calls, and the session with no message is still listed after the server restarts (`spikes/tests/t20_visible.mjs`, 2.5.0 and 2.5.1). That is the surface `src/notify.ts` uses. One session whose title starts with `OpenBoard:` or `OpenBoard (read-only):` (the approvals session, `OpenBoard approvals`, is left alone). The title is `status()` plus the record counts, at most 120 characters, with control characters removed. It is rewritten only when the text changes. A role cause is written at most once every 10 minutes. Session API errors are logged and do not stop the plugin. This code does not write `.board/`, so a read-only server can still set the title.
+What did not call the model: `session.create({ title })` and `session.update` (`PATCH /api/session/:id`). The created session is in `session.list()`, the title can be changed, the mock stays at 0 calls, and the session with no message is still listed after the server restarts (`spikes/tests/t20_visible.mjs`, 2.5.0 and 2.5.1). That is the surface `src/notify.ts` uses. A writer adopts any session whose title starts with `OpenBoard:` or `OpenBoard (read-only):`, including one a reader created. A reader adopts only a title that starts with `OpenBoard (read-only):` and creates one when none exists. It does not retitle a writer's session. The approvals session, `OpenBoard approvals`, is left alone. The title is `status()` plus the record counts. `runner off` and `runner refused` keep `status()`'s `why` (control characters removed, at most 120 characters). A suspended role names that role's cause. It is rewritten only when the text changes. A role cause is written at most once every 10 minutes. Session API errors are logged and do not stop the plugin. This code does not write `.board/`, so a read-only server can still set its own title.
+
+### Not verified
+
+The TUI and the desktop were not opened. Check both by hand:
+
+1. After `openboard init` and a server start, the session list shows one OpenBoard session whose title matches the board (record counts and runner on, or `runner off` / `runner refused` with the cause).
+2. Restart the server. There is still a single `OpenBoard:` session, not a second one.
+3. Stop the runner (`.board/runner.stop`, or suspend a role). The same session's title changes to say the runner is off or the role is suspended, and the cause is in the title.
 
 `/board` and `/runner` in `templates/opencode/commands/` are owner-agent commands. They call a model. `openboard status` does not. The client plugin and `init --clients` are unchanged (OB15). Whether the title is actually drawn in the TUI session list and in the desktop session list is not verified.
 

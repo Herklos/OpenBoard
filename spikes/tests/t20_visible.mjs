@@ -47,9 +47,10 @@ try {
   checks.dirOnlyLoaded = fs.existsSync(dirOnly)
   checks.configOnlyLoaded = fs.existsSync(cfgOnly)
   const sessions = await h.client.session.list().catch((e) => ({ error: String(e).slice(0, 200) }))
-  const titles = Array.isArray(sessions) ? sessions.map((s) => s.title) : sessions
-  checks.sessionTitles = titles
-  checks.openBoardSession = Array.isArray(sessions) && sessions.some((s) => /openboard/i.test(s.title || ""))
+  const sessionRows = (value) => Array.isArray(value) ? value : value && Array.isArray(value.data) ? value.data : null
+  const first = sessionRows(sessions)
+  checks.sessionTitles = first ? first.map((s) => s.title) : sessions
+  checks.openBoardSession = !!(first && first.some((s) => /openboard/i.test(s.title || "")))
 
   const before = mockLog()
   let created

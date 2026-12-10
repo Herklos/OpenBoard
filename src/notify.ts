@@ -8,8 +8,10 @@ export function sessionTitle(data: StatusData, counts: { records: number; needsY
   let text: string
   if (data.server.mode === "reader") {
     text = `OpenBoard (read-only): journal held by pid ${data.server.holder?.pid ?? "?"}`
+  } else if (data.runner.state === "refused") {
+    text = `OpenBoard: runner refused: ${data.runner.why}`
   } else if (data.runner.state === "off") {
-    text = "OpenBoard: runner off"
+    text = `OpenBoard: runner off: ${data.runner.why}`
   } else {
     const failing = data.roles.find((role) => role.line.startsWith("suspended") || role.line.includes("failure "))
     const error = failing && data.errors.find((item) => item.role === failing.role)
@@ -43,9 +45,14 @@ export function createSessionNotice(opts: {
   async function sync(kind: "start" | "cause" | "resume", role = ""): Promise<void> {
     try {
       if (kind === "cause" && causeAt.has(role) && opts.now() - causeAt.get(role)! < WINDOW_MS) return
-      const title = sessionTitle(opts.status(), opts.counts())
+      const data = opts.status()
+      const reader = data.server.mode === "reader"
+      const title = sessionTitle(data, opts.counts())
+      const accept = (row: Row) => reader ? (row.title ?? "").startsWith("OpenBoard (read-only):") : PREFIX.test(row.title ?? "")
+      const listed = rows(await opts.list())
+      if (id && !listed.some((row) => row.id === id && accept(row))) id = undefined
       if (!id) {
-        const found = rows(await opts.list()).find((row) => PREFIX.test(row.title ?? ""))
+        const found = listed.find((row) => accept(row))
         if (found) id = found.id
       }
       if (title === last && id) return
