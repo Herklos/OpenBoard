@@ -35,7 +35,7 @@ type Rpc = {
 }
 
 export function approveCommand(id: string): string {
-  return `/approve ${id} approve|reject`
+  return `/approve ${id} or openboard approve ${id} / openboard reject ${id} --note "…"`
 }
 
 export function counterLine(needs: number, running: number, runnerOn: boolean): string {

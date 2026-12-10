@@ -1,6 +1,7 @@
-// The `openboard` command: init, and read-only views of the board (list, show, verify, doctor). It never writes the journal.
+// The `openboard` command: init, read-only views (list, show, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
 import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, watch } from "node:fs"
+import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
@@ -17,6 +18,7 @@ import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
+import { cleanText, clearRejected, deposit, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
 import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
@@ -47,13 +49,23 @@ const HELP = `openboard ${version}
   openboard export <dir>                    export readable projections
   openboard verify                          check the journal's hash chain and projections
   openboard doctor                          check the install, the sandbox and the journal
+  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID]
+  openboard approve <id> [--note "…"] [--yes] [--wait <s>]
+  openboard reject <id> --note "…" [--wait <s>]
+  openboard requeue <id> [--note "…"] [--wait <s>]
+  openboard start <role> [<id>] [--wait <s>]
+  openboard runner stop [--wait <s>]
+  openboard runner resume <role> [--wait <s>]
+  openboard inbox [--clear-rejected]
   openboard web [--port n] [--host addr] [--allow-lan] [--token-file path]
                                         read-only board page; default port 0, host 127.0.0.1
 
-list, show, board, status, tail, rebuild, export, verify, doctor and web never write .board/log/.
+file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
+list, show, board, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/.
+inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
 `
 
-const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} (lease expired)` : r.run.phase)
+const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} lease expired (not yet recorded)` : r.run.phase)
 const projectError = "No OpenBoard project here: .board/config.yaml is missing. Run `openboard init` first."
 
 export async function run(argv: string[], cwd: string, out: (s: string) => void = (s) => process.stdout.write(s + "\n"), err: (s: string) => void = (s) => process.stderr.write(s + "\n")): Promise<number> {
@@ -135,6 +147,8 @@ Next:
           facts.server = holder
             ? { mode: "reader", holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand }, retry }
             : { mode: "none" }
+          board.sweep()
+          facts.inbox = summaryOf(boardDir, board)
           out(statusText(statusData(board, facts)))
           return 0
         } finally { board.close() }
@@ -260,6 +274,15 @@ Next:
       }
       case "doctor":
         return await doctor(root, out)
+      case "file":
+      case "approve":
+      case "reject":
+      case "requeue":
+      case "start":
+      case "inbox":
+      case "runner":
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        return await gesture(cmd, rest, root, boardDir, out, err)
       case "web": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         const known = new Set(["--port", "--host", "--allow-lan", "--token-file"])
@@ -307,6 +330,7 @@ Next:
         if (positional.length > (name === "record" ? 2 : 1)) throw new InitError("usage", `Usage: openboard board [view] [id]\n\n${HELP}`)
         const board = Board.openReadOnly(logPath, loadConfig(boardDir))
         try {
+          board.sweep()
           const result = viewsFromBoard(board, {
             now: new Date(),
             view: name,
@@ -357,6 +381,136 @@ function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
   }
 }
 
+function flagValue(rest: string[], name: string): string | undefined {
+  const i = rest.indexOf(name)
+  return i >= 0 ? rest[i + 1] : undefined
+}
+function flagValues(rest: string[], name: string): string[] {
+  const out: string[] = []
+  for (let i = 0; i < rest.length; i++) if (rest[i] === name) out.push(rest[i + 1] ?? "")
+  return out
+}
+function knownFlags(rest: string[], known: Set<string>) {
+  for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
+}
+function waitSeconds(rest: string[]): number {
+  if (!rest.includes("--wait")) return 10
+  const raw = flagValue(rest, "--wait")
+  if (!raw || !/^\d+$/.test(raw)) throw new InitError("usage", `Usage: --wait <seconds>\n\n${HELP}`)
+  return Number(raw)
+}
+async function confirmApprove(yes: boolean, preview: string, out: (s: string) => void): Promise<boolean> {
+  out(preview)
+  if (yes) return true
+  if (!process.stdin.isTTY) throw new InitError("usage", "approve needs --yes when there is no terminal.")
+  const rl = createInterface({ input: process.stdin, output: process.stderr })
+  const answer = await new Promise<string>((resolve) => rl.question("[y/N] ", resolve))
+  rl.close()
+  return /^y(es)?$/i.test(answer.trim())
+}
+function previewOf(record: BoardRecord): string {
+  const step = stepLabel(record.flow[record.run.pos]) ?? ""
+  const last = record.run.last
+  return [
+    record.title,
+    `step: ${step}`,
+    `summary: ${cleanText(record.run.pending?.summary ?? last?.summary ?? "")}`,
+    `evidence: ${cleanText(last?.evidence)}`,
+  ].join("\n")
+}
+async function gesture(cmd: string, rest: string[], root: string, boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {
+  const logPath = join(boardDir, "log", "events.ndjson")
+  if (cmd === "inbox") {
+    knownFlags(rest, new Set(["--clear-rejected"]))
+    if (rest.includes("--clear-rejected")) {
+      const n = clearRejected(boardDir)
+      out(`cleared ${n} rejected`)
+      return 0
+    }
+    const listed = listInbox(boardDir)
+    out(`waiting: ${listed.waiting.join(" ") || "none"}`)
+    out(`applied: ${listed.done.join(" ") || "none"}`)
+    out(`rejected: ${listed.rejected.join(" ") || "none"}`)
+    return 0
+  }
+  if (cmd === "runner") {
+    const sub = rest.find((arg) => !arg.startsWith("-"))
+    knownFlags(rest, new Set(["--wait", "--note"]))
+    const wait = waitSeconds(rest)
+    if (sub === "stop") {
+      const { name } = deposit(boardDir, "runner_stop", {})
+      return finish(boardDir, name, wait, out, err)
+    }
+    if (sub === "resume") {
+      const role = rest.filter((arg) => !arg.startsWith("-") && arg !== "resume" && arg !== flagValue(rest, "--wait") && arg !== flagValue(rest, "--note"))[0]
+      if (!role) throw new InitError("usage", `Usage: openboard runner resume <role>\n\n${HELP}`)
+      const { name } = deposit(boardDir, "runner_resume", { role })
+      return finish(boardDir, name, wait, out, err)
+    }
+    throw new InitError("usage", `Usage: openboard runner stop|resume <role>\n\n${HELP}`)
+  }
+  const wait = waitSeconds(rest)
+  if (cmd === "file") {
+    knownFlags(rest, new Set(["--kind", "--title", "--body", "--body-file", "--cites", "--tag", "--link", "--wait"]))
+    const kind = flagValue(rest, "--kind")
+    const title = flagValue(rest, "--title")
+    if (!kind || !title || kind.startsWith("-") || title.startsWith("-")) throw new InitError("usage", `Usage: openboard file --kind <k> --title "…"\n\n${HELP}`)
+    if (rest.includes("--body") && rest.includes("--body-file")) throw new InitError("usage", "Pass --body or --body-file, not both.")
+    let body = flagValue(rest, "--body")
+    const bodyFile = flagValue(rest, "--body-file")
+    if (bodyFile) body = readFileSync(resolve(root, bodyFile), "utf8")
+    const links = flagValues(rest, "--link").filter((link) => !link.startsWith("-")).map((link) => {
+      const cut = link.indexOf(":")
+      if (cut <= 0) throw new InitError("usage", `Link ${link} must be type:ID.`)
+      return { type: link.slice(0, cut), target: link.slice(cut + 1) }
+    })
+    const { name } = deposit(boardDir, "file", {
+      kind, title, ...(body !== undefined ? { body } : {}),
+      cites: flagValues(rest, "--cites").filter((id) => id && !id.startsWith("-")),
+      tags: flagValues(rest, "--tag").filter((tag) => tag && !tag.startsWith("-")),
+      ...(links.length ? { links } : {}),
+    })
+    return finish(boardDir, name, wait, out, err)
+  }
+  if (cmd === "start") {
+    knownFlags(rest, new Set(["--wait"]))
+    const positional = rest.filter((arg) => !arg.startsWith("-") && arg !== flagValue(rest, "--wait"))
+    const role = positional[0]
+    if (!role) throw new InitError("usage", `Usage: openboard start <role> [<id>]\n\n${HELP}`)
+    const { name } = deposit(boardDir, "start", { role, ...(positional[1] ? { id: positional[1] } : {}) })
+    return finish(boardDir, name, wait, out, err)
+  }
+  knownFlags(rest, new Set(["--note", "--yes", "--wait"]))
+  const positional = rest.filter((arg) => !arg.startsWith("-") && arg !== flagValue(rest, "--note") && arg !== flagValue(rest, "--wait"))
+  const id = positional[0]
+  if (!id) throw new InitError("usage", `Usage: openboard ${cmd} <id>\n\n${HELP}`)
+  const note = flagValue(rest, "--note")
+  if (cmd === "reject" && (!note || !note.trim())) throw new InitError("usage", "reject needs --note.")
+  let seen: { phase: string; step: string; pendingHash: string } | undefined
+  if (cmd === "approve" || cmd === "reject") {
+    const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+    try {
+      board.sweep()
+      const record = board.get(id)
+      const preview = previewOf(record)
+      if (cmd === "approve" && !await confirmApprove(rest.includes("--yes"), preview, out)) {
+        err("not approved")
+        return 1
+      }
+      if (cmd === "reject") out(preview)
+      seen = { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: pendingHash(record) }
+    } finally { board.close() }
+  }
+  const { name } = deposit(boardDir, cmd, { id, ...(note !== undefined ? { note } : {}) }, seen)
+  return finish(boardDir, name, wait, out, err)
+}
+async function finish(boardDir: string, name: string, wait: number, out: (s: string) => void, err: (s: string) => void): Promise<number> {
+  const result = await waitForItem(boardDir, name, wait)
+  if (result.code === 2) err(NO_SERVER)
+  else if (result.code === 0) out(result.text)
+  else err(result.text)
+  return result.code
+}
 async function doctor(root: string, out: (s: string) => void): Promise<number> {
   let failed = 0
   const line = (level: "ok" | "warn" | "FAIL", name: string, detail: string) => {
@@ -417,10 +571,15 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   } catch (e) { line("warn", "runner", `invalid: ${e instanceof Error ? e.message : String(e)}`) }
 
   try {
-    const tracked = execFileSync("git", ["ls-files", "--", ".board/runner.stop", ".board/log/.lock"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+    const tracked = execFileSync("git", ["ls-files", "--", ".board/runner.stop", ".board/log/.lock", ".board/inbox"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
     for (const file of tracked.split("\n").filter(Boolean))
       line("warn", "gitignore", `${file} is tracked; git rm --cached ${file}`)
   } catch { /* not a git checkout, or git is missing */ }
+  try {
+    const ignore = existsSync(join(root, ".gitignore")) ? readFileSync(join(root, ".gitignore"), "utf8") : ""
+    if (ignore.includes(".board/inbox/")) line("ok", "inbox", ".board/inbox/ is gitignored")
+    else line("warn", "inbox", ".board/inbox/ is not in .gitignore. Run openboard init or add the line.")
+  } catch { line("warn", "inbox", "could not read .gitignore") }
 
   const ocDirs = opencodeDirs(process.env)
   const missingOc = ocDirs.filter((d) => !existsSync(d))
