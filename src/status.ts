@@ -178,8 +178,9 @@ export function parkAction(record: BoardRecord): string {
 export function parkLine(board: Board, record: BoardRecord): string | undefined {
   if (record.run.phase !== "held" && record.run.phase !== "awaiting_approval") return
   const history = board.history(record.id)
-  const entry = [...history.entries].reverse().find((item) => item.event === "held" || item.event === "approval_requested")
-  const who = entry?.by?.role ?? "owner"
+  const gate = record.run.phase === "awaiting_approval" && record.run.pending?.gate === true
+  const entry = [...history.entries].reverse().find((item) => gate ? item.event === "accepted" : item.event === "held" || item.event === "approval_requested")
+  const who = entry?.by?.role ?? (gate ? "workflow" : "owner")
   return `${record.id} since ${clock(entry?.ts ?? history.updated)}: ${parkReason(record)}, parked by ${who}. ${parkAction(record)}`
 }
 

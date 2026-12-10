@@ -9,6 +9,7 @@ import { canonical } from "../src/events.ts"
 import { loadConfig } from "../src/config.ts"
 import { TOOLS, runTool } from "../src/tools.ts"
 import { parkLine, projectionFacts, statusData, statusText } from "../src/status.ts"
+import { sanitizeProviderText } from "../src/cause.ts"
 import { Projections, projectionFiles, writeProjections } from "../src/projections.ts"
 
 const code = (fn: () => unknown) => {
@@ -162,6 +163,45 @@ test("a gate shows human.approve and /approve on status, BOARD.md, board_list an
   assert.match(cli.out, /human\.approve/)
   assert.match(cli.out, new RegExp(`/approve ${filed.id} approve`))
   t.board.close()
+})
+
+test("a gate names the role that reached it, never the owner", () => {
+  const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
+  const gate = t.board.file({ kind: "spec_row", title: "Gate" }, "planner")
+  t.board.claim("planner", { session: "p", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  t.board.submit("p", gate.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "c", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.verify("c", gate.id, { verdict: "accept" })
+  const line = parkLine(t.board, t.board.get(gate.id))!
+  assert.match(line, /parked by reviewer/)
+  assert.doesNotMatch(line, /parked by owner/)
+  const unknown = parkLine({
+    history: () => ({ updated: "2026-01-01T00:00:00.000Z", entries: [{ event: "accepted", ts: "2026-01-01T00:00:00.000Z" }] }),
+  } as unknown as Board, { id: "S-9", run: { phase: "awaiting_approval", pending: { gate: true } } } as never)
+  assert.match(unknown!, /parked by workflow/)
+  assert.doesNotMatch(unknown!, /owner/)
+  const { t: held, task } = heldTask()
+  assert.match(parkLine(held.board, held.board.get(task.id))!, /parked by owner/)
+  held.board.close()
+  const mid = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
+  const { task: waiting } = approvedSpecAndTask(mid)
+  mid.board.claim("builder", A)
+  mid.board.requestApproval(A.session, waiting.id, "still red")
+  assert.equal(mid.board.get(waiting.id).run.pending?.gate, false)
+  assert.match(parkLine(mid.board, mid.board.get(waiting.id))!, /parked by builder/)
+  mid.board.close()
+  t.board.close()
+})
+
+test("applying requeued sanitizes resume.summary", () => {
+  const { t, task } = heldTask()
+  const raw = "Bearer super-secret-token sk-abc1234567890\u0001" + "z".repeat(600)
+  t.board.note("requeued", { id: task.id, resume: { session: "owner", steps: 0, summary: raw } })
+  assert.equal(t.board.runner.resume[task.id]!.summary, sanitizeProviderText(raw, 500))
+  t.board.close()
+  const again = t.reopen()
+  assert.equal(again.runner.resume[task.id]!.summary, sanitizeProviderText(raw, 500))
+  again.close()
 })
 
 test("blocked and loop_exhausted parked lines name /requeue", () => {

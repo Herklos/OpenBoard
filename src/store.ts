@@ -468,7 +468,7 @@ export class Board {
         if (typeof d.loops === "number") r.run.loops = d.loops
         if (isObject(d.resume) && typeof d.resume.session === "string" && isCount(d.resume.steps)) {
           const note: RunnerState["resume"][string] = { session: d.resume.session, steps: d.resume.steps }
-          if (typeof d.resume.summary === "string") note.summary = d.resume.summary
+          if (typeof d.resume.summary === "string") note.summary = sanitizeProviderText(d.resume.summary, 500)
           setRunnerValue(s.runner.resume, d.id, note)
         }
         break
