@@ -41,7 +41,7 @@ function recordFile(r: BoardRecord, history: ReturnType<Board["history"]>, lease
   return lines.join("\n") + "\n"
 }
 
-function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>, suspended: ReturnType<Board["suspendedRoles"]>, runnerSection: string): string {
+function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>, suspended: ReturnType<Board["suspendedRoles"]>, runnerSection: string, attention: string[]): string {
   const lines = ["# Board", "", seq ? `Journal position: seq ${seq}, hash ${hash.slice(0, 12)}` : "empty journal", "", "## Needs you", ""]
   const waiting = records.filter(({ run }) => run.phase === "awaiting_approval" || run.phase === "held")
   if (!waiting.length && !suspended.length) lines.push("Nothing waits for you.")
@@ -51,6 +51,10 @@ function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Re
   }
   for (const { role, failures, ts } of suspended)
     lines.push(`- runner suspended: role ${markdown(role)} after ${failures} failures (${ts}) — resume with board_runner_resume`)
+  if (attention.length) {
+    lines.push("", "## Needs attention", "")
+    for (const line of attention) lines.push(`- ${line}`)
+  }
   lines.push("", "## Leases", "")
   const leased = records.filter(({ id }) => Object.hasOwn(logged, id))
   if (!leased.length) lines.push("No active leases.")
@@ -74,11 +78,16 @@ function boardFile(seq: number, hash: string, records: BoardRecord[], logged: Re
   return lines.join("\n") + "\n"
 }
 
+function boardProjection(board: Board, seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>): string {
+  const data = statusData(board, projectionFacts(board))
+  return boardFile(seq, hash, records, logged, board.suspendedRoles(), statusText({ ...data, attention: [] }), data.attention)
+}
+
 export function projectionFiles(board: Board): Record<string, string> {
   const { seq, hash, state } = board.snapshotState()
   const records = state.records.sort((a, b) => a.seq - b.seq)
   return {
-    "BOARD.md": boardFile(seq, hash, records, state.logged, board.suspendedRoles(), statusText(statusData(board, projectionFacts(board)))),
+    "BOARD.md": boardProjection(board, seq, hash, records, state.logged),
     ...Object.fromEntries(records.map((r) => [recordPath(r.id), recordFile(r, state.history[r.id]!, state.logged[r.id])])),
   }
 }
@@ -120,7 +129,7 @@ export class Projections {
         const id = e.data.id
         const record = typeof id === "string" ? state.records.find((r) => r.id === id) : undefined
         if (record) this.queue.set(recordPath(record.id), recordFile(record, state.history[record.id]!, state.logged[record.id]))
-        this.queue.set("BOARD.md", boardFile(seq, hash, state.records.sort((a, b) => a.seq - b.seq), state.logged, this.board.suspendedRoles(), statusText(statusData(this.board, projectionFacts(this.board)))))
+        this.queue.set("BOARD.md", boardProjection(this.board, seq, hash, state.records.sort((a, b) => a.seq - b.seq), state.logged))
         this.queue.set(SNAPSHOT, snapshotText({ seq, hash, state }))
       } catch (e) { this.failed(e) }
       this.flush()

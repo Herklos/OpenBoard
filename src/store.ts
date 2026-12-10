@@ -483,7 +483,6 @@ export class Board {
   private advanceFrom(r: BoardRecord, fromPos: number, last?: Submission) {
     const pos = fromPos + 1
     const next = r.flow[pos]
-    // A spec approved at the gate stays approved through the last step, so tasks that cite it can still be claimed.
     if (!next) return { pos, phase: "done" as Phase, status: r.status === "approved" ? "approved" : "done", last }
     if ("gate" in next) return { pos, phase: "awaiting_approval" as Phase, pending: { gate: true }, last }
     return { pos, phase: "queued" as Phase, last }

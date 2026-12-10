@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, B, PASS, ROOT, tmpBoard, tmpProject } from "./helpers.ts"
+import { projectionFiles } from "../src/projections.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
 
 const PLAN = { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }
@@ -33,11 +34,12 @@ test("after approval the planner files the tasks, the spec stays approved, and a
   t.board.file({ kind: "task", title: "filed by the owner", cites: [id] }, "owner")
   assert.throws(() => t.board.submit(SPLIT.session, id, { summary: "not mine" }), (e: { code?: string; next?: string }) => e.code === "tasks_cite_spec" && e.next === NEXT)
   t.board.file({ kind: "task", title: "Bound retries", body: "A test fails when retries exceed 3.", cites: [id], dependsOn: [] }, "planner")
+  const claim = t.board.claim("builder", A)
+  assert.ok("record" in claim && claim.record.cites.includes(id))
+  assert.equal(t.board.get(id).run.phase, "leased")
   t.board.submit(SPLIT.session, id, { summary: "one task" })
   assert.equal(t.board.get(id).status, "approved")
   assert.equal(t.board.get(id).run.phase, "done")
-  const claim = t.board.claim("builder", A)
-  assert.ok("record" in claim && claim.record.cites.includes(id))
   t.board.submit(A.session, claim.record.id, { evidence: PASS })
   t.board.claim("reviewer", B)
   t.board.verify(B.session, claim.record.id, { verdict: "accept" })
@@ -51,7 +53,9 @@ test("status names an approved spec with no citing task; needs-you does not", ()
   const facts = { ...projectionFacts(t.board), now: new Date("2026-06-01T02:00:00Z") }
   const text = statusText(statusData(t.board, facts))
   assert.match(text, /Needs attention:\n- S-1 approved, no task cites it \(for 2h\)/)
-  assert.deepEqual(t.board.list({ needsYou: true }).map((r) => r.id), [])
+  const md = projectionFiles(t.board)["BOARD.md"]!
+  assert.match(md, /## Needs attention\n\n- S-1 approved, no task cites it \(for 0m\)/)
+  assert.equal(t.board.list({ needsYou: true }).length, 0)
   t.board.file({ kind: "task", title: "cites it", cites: [id] }, "owner")
   assert.doesNotMatch(statusText(statusData(t.board, facts)), /Needs attention/)
 })
