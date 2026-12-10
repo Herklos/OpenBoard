@@ -17,9 +17,15 @@
       },
       "openBoardSession": false,
       "created": {
-        "id": "ses_da09f23fcffeadujhdmdYtJL5v",
+        "id": "ses_da08eacccffe7PBAW1fPbdNdFh",
         "title": "OpenBoard probe"
       },
+      "listedAfterCreate": true,
+      "titleUpdated": true,
+      "updateResult": "ok",
+      "mockCallsForTitle": 0,
+      "persistedAfterRestart": true,
+      "mockCallsAfterRestart": 0,
       "promptAttempts": [
         {
           "via": "sdk synthetic",
@@ -37,7 +43,7 @@
       "mockCallsAfterSynthetic": 1,
       "mockCallsAfterPrompt": 1,
       "synthetic": {
-        "id": "msg_25f60dc07001U7zUpYe9fMmI4A",
+        "id": "msg_25f7157a60018Y478NPT8o0t5Y",
         "type": "synthetic",
         "payload": {
           "text": "OpenBoard ready: synthetic"
@@ -75,5 +81,5 @@
       "serveMentionsNoReply": false
     }
   },
-  "at": "2026-12-10T09:55:17.079Z"
+  "at": "2026-12-10T10:13:17.377Z"
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, tmpProject } from "./helpers.ts"
 import { VERIFIED_OPENCODE } from "../src/versions.ts"
@@ -39,4 +39,25 @@ test("init records the new commands, and the docs list every verified opencode",
   assert.match(readme, /\/board/)
   assert.match(readme, /\/runner/)
   assert.doesNotMatch(plan, /\bto do\b/i)
+  for (const version of VERIFIED_OPENCODE) assert.ok(plan.includes(version), version)
+})
+
+test("doctor and init --force track the board and runner commands", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = join(p.dir, ".opencode/commands/board.md")
+  const original = readFileSync(board, "utf8")
+  writeFileSync(board, "tampered\n")
+  const warned = p.cli(["doctor"])
+  assert.match(warned.out, /warn\s+install: \.opencode\/commands\/board\.md is modified/)
+  assert.doesNotMatch(warned.out, /FAIL\s+install: \.opencode\/commands\/board\.md/)
+  writeFileSync(board, original)
+  const again = p.cli(["init", "--force"])
+  assert.equal(again.code, 0)
+  const files = JSON.parse(readFileSync(join(p.dir, ".board/install.json"), "utf8")).files
+  assert.equal(typeof files[".opencode/commands/board.md"], "string")
+  assert.equal(typeof files[".opencode/commands/runner.md"], "string")
+  const clean = p.cli(["doctor"])
+  assert.match(clean.out, /ok\s+install:/)
+  assert.doesNotMatch(clean.out, /commands\/board\.md/)
 })

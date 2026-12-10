@@ -36,7 +36,7 @@ const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"))
 cfg.plugin = [outside]
 fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2))
 
-const h = await startHost({ runDir, proj, version, mockUrl: mock.url })
+let h = await startHost({ runDir, proj, version, mockUrl: mock.url })
 const checks = { version }
 const mockLog = () => {
   try { return fs.readFileSync(runDir + "/mockllm.ndjson", "utf8").split("\n").filter(Boolean).length } catch { return 0 }
@@ -55,7 +55,26 @@ try {
   let created
   try { created = await h.client.session.create({ title: "OpenBoard probe" }) } catch (e) { created = { error: String(e).slice(0, 300) } }
   checks.created = created && created.id ? { id: created.id, title: created.title } : created
+  const rows = (value) => Array.isArray(value) ? value : value && Array.isArray(value.data) ? value.data : null
   if (created && created.id) {
+    const beforeTitle = mockLog()
+    const listed = rows(await h.client.session.list().catch((e) => ({ error: String(e).slice(0, 200) })))
+    checks.listedAfterCreate = !!(listed && listed.some((s) => s.id === created.id && s.title === "OpenBoard probe"))
+    let updateResult
+    try {
+      await h.client.session.update({ sessionID: created.id, title: "OpenBoard probe renamed" })
+      updateResult = "ok"
+    } catch (e) { updateResult = { error: String(e).slice(0, 300) } }
+    const listedUpdated = rows(await h.client.session.list().catch((e) => ({ error: String(e).slice(0, 200) })))
+    checks.titleUpdated = updateResult === "ok" && !!(listedUpdated && listedUpdated.some((s) => s.id === created.id && s.title === "OpenBoard probe renamed"))
+    checks.updateResult = updateResult
+    checks.mockCallsForTitle = mockLog() - beforeTitle
+    h.stop()
+    await sleep(400)
+    h = await startHost({ runDir, proj, version, mockUrl: mock.url })
+    const listedRestart = rows(await h.client.session.list().catch((e) => ({ error: String(e).slice(0, 200) })))
+    checks.persistedAfterRestart = !!(listedRestart && listedRestart.some((s) => s.id === created.id && s.title === "OpenBoard probe renamed"))
+    checks.mockCallsAfterRestart = mockLog() - beforeTitle
     const attempts = []
     let synthetic
     try {

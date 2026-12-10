@@ -14,7 +14,8 @@ import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
 import { sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { processCommand, readLock } from "./lock.ts"
-import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, runTool, view } from "./tools.ts"
+import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
+import { createSessionNotice } from "./notify.ts"
 
 export async function independentFamilies(
   roles: Config["roles"],
@@ -150,6 +151,25 @@ export default {
         families,
       }
     })
+    const notice = createSessionNotice({
+      now: () => Date.now(),
+      log: (message) => console.error("openboard:", message),
+      status: () => currentStatus(board),
+      counts: () => ({ records: board.list().length, needsYou: board.list({ needsYou: true }).length }),
+      list: () => ctx.session.list(),
+      create: async (title) => (await ctx.session.create({ title })).id as string,
+      update: (id, title) => ctx.session.update({ sessionID: id, title }),
+    })
+    await notice.sync("start")
+    if (!readOnly) {
+      const note = board.note.bind(board)
+      board.note = (type, data) => {
+        note(type, data)
+        const role = typeof data.role === "string" ? data.role : ""
+        if (type === "runner_stopped" || type === "runner_refused") void notice.sync("cause", role)
+        else if (type === "runner_resumed") void notice.sync("resume")
+      }
+    }
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`
