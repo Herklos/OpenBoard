@@ -11,7 +11,7 @@ test("the build is deterministic: two builds are byte for byte identical", () =>
   const a = tmp(), b = tmp()
   build(a)
   build(b)
-  assert.deepEqual(readdirSync(a).sort(), ["cli.js", "plugin.js", "tui.js"])
+  assert.deepEqual(readdirSync(a).sort(), ["BUILD.json", "cli.js", "plugin.js", "tui.js"])
   for (const f of readdirSync(a)) assert.deepEqual(readFileSync(join(a, f)), readFileSync(join(b, f)), f)
 })
 

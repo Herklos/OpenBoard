@@ -620,7 +620,7 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   for (const name of SCREENS) {
     const drawn = renderApp({ views, journal: "stopped" }, name)
     assert.doesNotMatch(drawn, /<img|<script/)
-    assert.match(drawn, /<nav>/)
+    assert.match(drawn, /<nav[\s>]/)
     assert.match(drawn, new RegExp(name === "needs" ? "Needs me" : name === "board" ? "Board" : name[0]!.toUpperCase() + name.slice(1)))
   }
   assert.match(renderAgents(views.agents as never), /planner|builder|\(none\)/)

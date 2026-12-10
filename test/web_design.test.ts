@@ -1,0 +1,208 @@
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { doctorBuild, staleWarning, warnIfStale } from "../src/stamp.ts"
+import { STATE_TEXT, kindLabel, renderActivity, renderAgents, renderApp, renderBanner, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+
+const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
+const shell = readFileSync(new URL("../scripts/build.mjs", import.meta.url), "utf8")
+
+test("a card keeps the title and the meta in separate elements", () => {
+  const title = "A".repeat(300)
+  const html = renderBoard({
+    kind: "task",
+    counts: { task: 1 },
+    columns: [{ id: "queued", cards: [{ id: "T-1", title, step: "1/2", role: "builder", openDependsOn: ["T-9"], blocked: "waiting on T-9" }] }],
+  })
+  assert.match(html, /class="title"/)
+  assert.match(html, /class="meta"/)
+  assert.doesNotMatch(html, /class="title"[^>]*>[^<]*1\/2/)
+  assert.doesNotMatch(html, /<\/h3>\s*builder/)
+  assert.match(html, new RegExp(`title="${title}"`))
+  assert.match(css, /-webkit-line-clamp:\s*2/)
+  assert.match(html, /attend T-9/)
+})
+
+test("filters use readable labels and counts", () => {
+  const html = renderBoard({
+    kind: "task",
+    counts: { task: 6, spec_row: 1, weird_kind: 2 },
+    columns: [{ id: "queued", cards: [] }],
+  })
+  assert.match(html, /Tâches[\s\S]{0,80}6/)
+  assert.match(html, /Spec rows[\s\S]{0,80}1/)
+  assert.equal(kindLabel("weird_kind"), "Weird kind")
+  assert.match(html, /Weird kind[\s\S]{0,40}2/)
+  assert.equal(html.includes("spec_row"), false)
+  assert.equal(html.includes(">task<"), false)
+  assert.match(html, />Tous /)
+})
+
+test("empty states are sentences and empty columns stay compact", () => {
+  const html = renderBoard({ kind: "task", counts: { task: 0 }, columns: [{ id: "done", cards: [] }, { id: "queued", cards: [{ id: "T-1", title: "One", role: "builder", step: "1/2" }] }] })
+  assert.doesNotMatch(html, /\(none\)/)
+  assert.match(html, /col-empty/)
+  assert.match(html, /class="n">0</)
+  assert.doesNotMatch(html, /col-empty[\s\S]*?<ul/)
+  for (const name of SCREENS) {
+    const drawn = renderApp({ views: { [name]: name === "board" ? { columns: [] } : {} }, journal: "stopped" }, name)
+    assert.match(drawn, /class="empty"/)
+  }
+})
+
+test("the status banner explains each state and names a command", () => {
+  for (const state of ["live", "reconnecting", "journal stopped", "token missing"]) {
+    const html = renderBanner(state, "2 h 10")
+    assert.match(html, /role="status"/)
+    assert.match(html, /aria-live="polite"/)
+    assert.match(STATE_TEXT[state]!.text, /\S/)
+    if (state === "journal stopped") assert.equal(STATE_TEXT[state]!.command, "openboard status")
+    if (state === "token missing") assert.equal(STATE_TEXT[state]!.command, "openboard web")
+    if (STATE_TEXT[state]!.command) assert.match(html, new RegExp(STATE_TEXT[state]!.command.replace(" ", "\\s")))
+  }
+})
+
+function lin(channel: number): number {
+  const x = channel / 255
+  return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+}
+function lum(hex: string): number {
+  const n = Number.parseInt(hex.slice(1), 16)
+  const r = lin((n >> 16) & 255)
+  const g = lin((n >> 8) & 255)
+  const b = lin(n & 255)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+function ratio(a: string, b: string): number {
+  const left = lum(a)
+  const right = lum(b)
+  const hi = Math.max(left, right)
+  const lo = Math.min(left, right)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+test("declared text and control colors meet WCAG contrast", () => {
+  const blocks = [...css.matchAll(/:root\s*\{([^}]+)\}/g)].map((match) => match[1] ?? "")
+  assert.equal(blocks.length, 2)
+  const sets = blocks.map((body) => {
+    const vars: Record<string, string> = {}
+    for (const match of body.matchAll(/--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})/g)) vars[match[1]!] = match[2]!
+    return vars
+  })
+  const keys = Object.keys(sets[0]!).filter((name) => name.endsWith("-fg")).sort()
+  assert.deepEqual(Object.keys(sets[1]!).filter((name) => name.endsWith("-fg")).sort(), keys)
+  for (const vars of sets) {
+    for (const name of keys) {
+      const bg = vars[name.slice(0, -3) + "-bg"]
+      assert.ok(bg, name)
+      const min = /^(control|focus|line)/.test(name) ? 3 : 4.5
+      const score = ratio(vars[name]!, bg)
+      assert.ok(score >= min, `${name} ${vars[name]} on ${bg} = ${score.toFixed(2)}`)
+    }
+  }
+})
+
+test("touch targets and phone text are sized in CSS", () => {
+  assert.match(css, /nav button, \.chip, button, summary \{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;/)
+  assert.match(css, /@media \(max-width: 720px\) \{[\s\S]*font-size:\s*16px;/)
+})
+
+test("reduced motion removes animation and transitions", () => {
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\) \{[\s\S]*animation:\s*none[\s\S]*transition:\s*none/)
+})
+
+test("each screen has one heading, a labelled nav, the current tab and the needs count", () => {
+  const html = renderApp({ views: { needs: { items: [{ id: "T-1", title: "Wait", reply: "openboard status" }] } }, journal: "stopped" }, "needs")
+  assert.equal(html.match(/<h1>/g)?.length, 1)
+  assert.match(html, /<nav aria-label=/)
+  assert.match(html, /aria-current="page"/)
+  assert.match(html, /class="badge"/)
+  assert.match(shell, /class="skip" href="#content"/)
+  assert.match(shell, /Aller au contenu/)
+})
+
+test("hostile titles stay escaped, bounded and free of control characters", () => {
+  const samples = [`<img src=x onerror=alert(1)>`, `</script><script>`, "A".repeat(10000), "ok\u0000no"]
+  for (const title of samples) {
+    const views = {
+      needs: { items: [{ id: "T-1", title, reply: "openboard status", summary: title }] },
+      board: { kind: "task", columns: [{ id: "queued", cards: [{ id: "T-1", title }] }] },
+      agents: { roles: [{ role: "builder", state: { kind: "running", detail: title }, model: "m" }] },
+      failures: { events: [{ message: title, role: "builder", causeKind: "x", record: "T-1" }] },
+      roadmap: { nodes: [{ id: "P-1", title, counts: { done: 1, open: 1 }, children: [] }] },
+      release: { releases: [{ id: "R-1", title, blockers: [], checklist: [], ships: [] }] },
+      activity: { events: [{ ts: "2026-12-10T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: title }] },
+    }
+    for (const name of SCREENS) {
+      const html = renderApp({ views, journal: "stopped" }, name)
+      assert.doesNotMatch(html, /<img|<script|\u0000/)
+      assert.ok(html.length < 30000)
+      assert.equal(html.includes("A".repeat(3000)), false)
+    }
+    assert.doesNotMatch(renderRecord({ id: "T-1", title, history: [] }), /<img|<script|\u0000/)
+  }
+})
+
+test("the page shell and CSS stay inside the CSP", () => {
+  const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
+  for (const source of [css, shell, client]) {
+    assert.doesNotMatch(source, /style\s*=/)
+    assert.doesNotMatch(source, /<script(?![^>]*\ssrc=)/)
+    assert.doesNotMatch(source, /\son[a-z]+=/i)
+    assert.doesNotMatch(source, /@import|https?:/)
+  }
+})
+
+test("a stale dist warns once, and a release tree does not", () => {
+  const stale = mkdtempSync(join(tmpdir(), "ob-stale-"))
+  mkdirSync(join(stale, "src", "web"), { recursive: true })
+  mkdirSync(join(stale, "dist"))
+  const cli = join(stale, "dist", "cli.js")
+  const src = join(stale, "src", "web", "app.css")
+  writeFileSync(cli, "")
+  writeFileSync(src, "")
+  const old = new Date("2020-01-01T00:00:00Z")
+  const neu = new Date("2024-01-01T00:00:00Z")
+  utimesSync(cli, old, old)
+  utimesSync(src, neu, neu)
+  const message = staleWarning(stale)
+  assert.match(message ?? "", /warning: dist\/ is older than src\//)
+  assert.match(message ?? "", /npm run build/)
+  const lines: string[] = []
+  warnIfStale(stale, { write: (chunk) => lines.push(chunk) })
+  warnIfStale(stale, { write: (chunk) => lines.push(chunk) })
+  assert.equal(lines.length, 1)
+  const bare = mkdtempSync(join(tmpdir(), "ob-bare-"))
+  assert.equal(staleWarning(bare), undefined)
+  const started = Date.now()
+  staleWarning(stale)
+  assert.ok(Date.now() - started < 20)
+})
+
+test("BUILD.json is written by the build and doctor reads it", () => {
+  const out = mkdtempSync(join(tmpdir(), "ob-build-"))
+  const run = spawnSync(process.execPath, ["scripts/build.mjs", out], { cwd: new URL("..", import.meta.url).pathname, encoding: "utf8" })
+  assert.equal(run.status, 0, run.stderr)
+  const stamp = JSON.parse(readFileSync(join(out, "BUILD.json"), "utf8")) as { built_at: string; git_head: string; git_dirty: boolean; node: string }
+  assert.match(stamp.built_at, /^\d{4}-\d{2}-\d{2}T/)
+  assert.equal(typeof stamp.git_head, "string")
+  assert.equal(stamp.git_head.includes("/"), false)
+  assert.equal(typeof stamp.git_dirty, "boolean")
+  assert.match(stamp.node, /^v\d+/)
+  const root = mkdtempSync(join(tmpdir(), "ob-doc-"))
+  mkdirSync(join(root, "dist"))
+  writeFileSync(join(root, "dist", "cli.js"), "")
+  writeFileSync(join(root, "dist", "BUILD.json"), JSON.stringify({ built_at: "2026-01-01T00:00:00.000Z", git_head: "abcdef1234567890", git_dirty: false, node: "v24.0.0" }))
+  assert.equal(doctorBuild(root).detail, "ok (built 2026-01-01T00:00:00.000Z, abcdef123456)")
+  writeFileSync(join(root, "dist", "BUILD.json"), JSON.stringify({ built_at: "2026-01-01T00:00:00.000Z", git_head: "abc", git_dirty: true, node: "v24.0.0" }))
+  assert.equal(doctorBuild(root).detail, "built from a dirty tree")
+  mkdirSync(join(root, "src"))
+  writeFileSync(join(root, "src", "a.ts"), "")
+  utimesSync(join(root, "dist", "cli.js"), new Date("2020-01-01"), new Date("2020-01-01"))
+  utimesSync(join(root, "src", "a.ts"), new Date("2024-01-01"), new Date("2024-01-01"))
+  assert.match(doctorBuild(root).detail, /dist\/ older than src\//)
+  assert.equal(statSync(join(out, "BUILD.json")).isFile(), true)
+})

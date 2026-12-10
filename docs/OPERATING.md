@@ -61,7 +61,22 @@ openboard board --kind spec_row --json
 openboard web --port 8787
 ```
 
+In a checkout, run `npm run build` before `openboard web`. If `src/` is newer than `dist/cli.js`, the command prints one warning on stderr (`dist/ is older than src/`) and still starts. An installed archive has no `src/` and does not check. `openboard doctor` prints a `build` line: when the tree was built, when `dist/` is older than `src/`, or when the build came from a dirty tree.
+
 Open the printed URL on this machine. The page reads Needs me, the board, agents, failures, the roadmap, the release, activity and a record. It does not approve. Run the command it shows (`/approve`, or the approval form) in opencode.
+
+Checklist for a person, in a browser (a headless capture is not this list):
+
+1. Open the printed URL. The token leaves the address bar. The first screen is Needs me.
+2. A card shows its title on its own line and the meta (role, step, wait) under it.
+3. On Board, an empty column is a short header with 0, and Needs you is first when it has a card.
+4. Filters say Tâches and Spec rows with a count, not the raw kind names.
+5. Agents, Failures, Roadmap, Release and Activity each show a sentence when they are empty.
+6. Stop opencode. The banner says no server is writing and offers `openboard status` with Copier.
+7. Open a card. Wide window: a panel on the right. Narrow window: a full page. Retour and Escape close it.
+8. Keys 1 to 7 switch screens. ? opens the short help.
+9. Dark mode follows the system. Amber is only the needs state and the Needs me count.
+10. At a phone width, or through a tunnel, the tabs sit at the bottom and the page does not scroll sideways. A real phone was not used for this pass (not verified) until someone marks it seen.
 
 A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning that contains the words cleartext and tunnel. A real phone and a real browser were not used for this page (not verified). The one-column phone layout and keyboard navigation are not verified. `--token-file` inside `.board/` or a path that cannot be written exits 1 with one line on stderr. The file is created mode `0600`.
 
