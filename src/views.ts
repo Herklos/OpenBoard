@@ -18,7 +18,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   failed: "Failed",
 }
 export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply"] as const
-export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease"] as const
+export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
 export const BOUNDS = {
   needs: 50,
@@ -82,6 +82,7 @@ export type ViewsOpts = {
 }
 
 type LeaseView = { role: string; session: string; expiresAt: string }
+type WorkView = { branch: string | null; worktree: string | null; commit: string | null }
 type Card = {
   id: string
   title: string
@@ -91,6 +92,7 @@ type Card = {
   openDependsOn: string[]
   blocked: string | null
   lease: LeaseView | null
+  work: WorkView | null
   untrusted?: true
 }
 type NeedsItem = {
@@ -146,6 +148,14 @@ function openDepends(record: BoardRecord, byId: Map<string, BoardRecord>): strin
     if (!published(byId.get(link.target))) out.push(link.target)
   }
   return out
+}
+
+function workOf(record: BoardRecord, runner: RunnerState): WorkView | null {
+  const tree = runner.worktrees?.[record.id]
+  const raw = record.run.last?.commit
+  const commit = typeof raw === "string" && raw ? raw.slice(0, 7) : null
+  if (!tree && !commit) return null
+  return { branch: tree?.branch ?? null, worktree: tree?.path ?? null, commit }
 }
 
 function columnOf(record: BoardRecord, roles: Config["roles"], now: Date): ColumnId {
@@ -387,6 +397,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         openDependsOn: open,
         blocked: open.length ? `waiting on ${open.join(", ")}` : expired ? "lease expired" : (record.run.phase === "held" || record.run.phase === "failed") && record.run.reason ? record.run.reason : null,
         lease,
+        work: workOf(record, state.runner),
         untrusted: true,
       }
       const column = columnOf(record, state.config.roles, now)
@@ -829,7 +840,8 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
         const lease = card.lease ? `  lease ${card.lease.role} ${card.lease.session} until ${card.lease.expiresAt}` : ""
         const blocked = card.blocked ? `  ${card.blocked}` : ""
         const tags = card.tags.length ? `  ${card.tags.join(",")}` : ""
-        push(`    ${card.id}  ${card.step}  ${card.role ?? "-"}  ${card.title}${tags}${lease}${blocked}`)
+        const work = card.work?.branch ? `  work: ${card.work.branch}` : card.work?.commit ? `  work: commit ${card.work.commit}` : card.work?.worktree ? `  work: ${card.work.worktree}` : ""
+        push(`    ${card.id}  ${card.step}  ${card.role ?? "-"}  ${card.title}${tags}${lease}${blocked}${work}`)
       }
     }
   }

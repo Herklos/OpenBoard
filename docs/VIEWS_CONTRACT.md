@@ -18,7 +18,7 @@ Stable names. A test fails if this block and `NAME_LOCK` in `src/views.ts` disag
 views: needs, board, agents, failures, roadmap, release, activity, record
 columns: queued, in_progress, in_review, needs_you, done, held, failed
 needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply
-card: id, title, step, role, tags, openDependsOn, blocked, lease
+card: id, title, step, role, tags, openDependsOn, blocked, lease, work
 lease: role, session, expiresAt
 agent: role, class, family, model, state, held, lastExit, consecutiveFailures, startsToday, dailyLimit
 lastExit: outcome, ts
@@ -39,6 +39,8 @@ Column ids and the labels `openboard board` prints:
 | failed | Failed |
 
 `in_progress` is a leased step that is not a verification stage, with an active lease (`role`, `session`, `expiresAt`). `in_review` is a leased verification stage (the step role has `independent_of` and follows another step). An expired lease is Queued, with `blocked` set to `lease expired`. `needs_you` is `awaiting_approval`. `needs` lists `awaiting_approval` and `held`, oldest first.
+
+`work` on a board card is `null` when the journal has neither a recorded worktree (`runner.worktrees[id]`) nor a submitted commit (`run.last.commit`). Otherwise it is `{ branch, worktree, commit }`. `branch` and `worktree` come from that table (`null` when there is no row). `commit` is the first 7 characters of `run.last.commit`, or `null`. This field does not call git. `openboard board` appends `work: <branch>`, or `work: commit <sha>` when there is no branch, on the card line. The existing width cut still applies. `needs` items are not cards and do not carry `work`.
 
 `lastExit.outcome` is `advanced`, `failed` or `neutral`. It is the latest `runner_stopped` for that role, skipping `idle` and `limit`. No such event means `null`.
 
@@ -78,7 +80,7 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 `board` card:
 
 ```json
-{"id":"T-3","title":"Blocked work","step":"1/2","role":"builder","tags":[],"openDependsOn":["T-2"],"blocked":"waiting on T-2","lease":null}
+{"id":"T-3","title":"Blocked work","step":"1/2","role":"builder","tags":[],"openDependsOn":["T-2"],"blocked":"waiting on T-2","lease":null,"work":null}
 ```
 
 `agents` role:
