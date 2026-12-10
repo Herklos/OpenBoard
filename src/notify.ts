@@ -64,7 +64,9 @@ export function createSessionNotice(opts: {
       const listed = rows(await opts.list())
       const own = listed.find((row) => (row.title ?? "").startsWith(reader ? READER : WRITER))
       const found = own ?? (reader ? undefined : listed.find((row) => (row.title ?? "").startsWith(READER)))
-      id = found?.id
+      const still = id ? listed.find((row) => row.id === id) : undefined
+      const remembered = still && still.title === last ? id : undefined
+      id = found?.id ?? remembered
       if (title === last && id) return
       if (!id) id = await opts.create(title)
       else await opts.update(id, title)

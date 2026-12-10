@@ -243,6 +243,8 @@ function holderLine(server: StatusData["server"]): string {
   const started = formatProcessStart(server.holder?.since ?? "")
   if (server.retry) {
     const who = pid === undefined ? "lock free" : `held by pid ${pid}, started ${started}`
+    if (server.retry.last === undefined && server.retry.next === undefined)
+      return `read-only (${who}). Takes the lock on the first write, then retries every ${server.retry.seconds} s.`
     return `read-only (${who}). Retrying every ${server.retry.seconds} s, last try ${hms(server.retry.last)}, next ${hms(server.retry.next)}.`
   }
   const detail = command ? `${command}, started ${started}` : `started ${started}`

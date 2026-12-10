@@ -271,6 +271,7 @@ export default {
       })().catch(() => {})
       await flush()
       void runner?.trigger()
+      await notice.sync("resume")
     }
     presence = await Presence.open({
       logPath, config,
@@ -288,6 +289,11 @@ export default {
         runner = undefined
         projections = undefined
         void board
+        // presence flips to reader after onDemote returns; the new board is unbound until then.
+        setImmediate(() => {
+          bindStatus(presence.board, facts)
+          void notice.sync("resume")
+        })
       },
       onSweep: async () => { await flush(); await runner?.sweep() },
     })
