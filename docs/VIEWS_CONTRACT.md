@@ -4,7 +4,7 @@
 
 The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. Surfaces must escape them. Provider error messages are marked `untrusted: true`.
 
-A missing or unreadable agent model is the plain text `unreadable model`. A missing date, priority or failed-record reason is the plain text `non renseigne`. Those strings are not invented dates or priorities.
+A missing or unreadable agent model is the plain text `modèle illisible`. A missing date, priority or failed-record reason is the plain text `non renseigne`. Those strings are not invented dates or priorities.
 
 ## Names
 
@@ -53,11 +53,11 @@ Column ids and the labels `openboard board` prints:
 | detail | 120 |
 | jsonBytes | 524288 |
 
-A cut list sets `truncated: true` on that list. Any cut, including the JSON byte cap, sets top-level `truncated: true`. `JSON.stringify` of a `views()` result stays at or under 524288 bytes.
+A cut list sets `truncated: true` on that list. Any cut, including the JSON byte cap, sets top-level `truncated: true`. `JSON.stringify` of a `views()` result stays at or under 524288 bytes. A call with no view name is the overview (`needs`, `board`, `agents` only). Its `truncated` flag is set only when one of those three is cut, not when a list that the overview does not return would have been cut.
 
 An unknown view name throws `unknown_view` and lists the valid names. `record` for an unknown id throws `not_found`, as `openboard show` does.
 
-`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}`. `verb` is the event type. `record` is `data.id`, else `data.record`, else null. `actor` is `data.actor` when present, else `data.role`, else `runner` for `runner_*`, else `owner`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field.
+`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}` plus `untrusted: true` when `detail` was taken from `reason` or `summary` (provider text). `verb` is the event type. `record` is `data.id`, else `data.record`, else null. `actor` is `data.actor` when present, else `data.role`, else `runner` for `runner_*`, else `owner`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field.
 
 ## Examples
 
@@ -85,6 +85,6 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 
 `release` item: `{id, title, status, phase, ships, blockers, checklist}`. `checklist` steps are `done`, `current` or `pending`.
 
-`activity` event: `{ts, actor, verb, record, detail}`.
+`activity` event: `{ts, actor, verb, record, detail}` and `untrusted: true` when `detail` comes from `reason` or `summary`.
 
 `record`: the fields `openboard show` prints, plus `history` (at most 200 entries).

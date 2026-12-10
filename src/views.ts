@@ -30,7 +30,7 @@ export const BOUNDS = {
   detail: 120,
   jsonBytes: 524288,
 } as const
-export const UNREADABLE_MODEL = "unreadable model"
+export const UNREADABLE_MODEL = "modèle illisible"
 export const NOT_SET = "non renseigne"
 export const NAME_LOCK = {
   views: [...VIEW_NAMES],
@@ -66,7 +66,7 @@ export type ViewsOpts = {
   n?: number
   /** Activity event type. Not the board kind filter. */
   type?: string
-  /** Role -> "provider/id". Missing or unreadable becomes the plain text "unreadable model". */
+  /** Role -> "provider/id". Missing or unreadable becomes the plain text "modèle illisible". */
   models?: Record<string, string | undefined>
   stopFile?: boolean
 }
@@ -175,13 +175,13 @@ function modelOf(role: string, opts: ViewsOpts, families: Config["families"]): {
   return { model: raw, family: familyOf(raw, families) }
 }
 
-function firstText(data: Record<string, unknown>): string | undefined {
-  const keys = ["reason", "summary", "title", "message"]
-  const look = (value: unknown): string | undefined => {
+function providerText(data: Record<string, unknown>): { text: string; untrusted: boolean } | undefined {
+  const keys = ["reason", "summary", "title", "message"] as const
+  const look = (value: unknown): { text: string; untrusted: boolean } | undefined => {
     if (!isObject(value)) return
     for (const key of keys) {
       const item = value[key]
-      if (typeof item === "string" && item) return item
+      if (typeof item === "string" && item) return { text: item, untrusted: key === "reason" || key === "summary" }
     }
   }
   return look(data) ?? look(data.cause) ?? look(data.pending) ?? look(data.last) ?? look(data.resume)
@@ -373,7 +373,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     out.agents = { roles: agents }
   }
 
-  if (!want || want === "failures") {
+  if (want === "failures") {
     const events: Record<string, unknown>[] = []
     let skipped = 0
     for (let i = state.events.length - 1; i >= 0; i--) {
@@ -407,7 +407,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     out.failures = { events, records: failed, ...(skipped ? { truncated: true } : {}) }
   }
 
-  if (!want || want === "roadmap") {
+  if (want === "roadmap") {
     const linked = new Map<string, BoardRecord[]>()
     const addLinked = (id: string, record: BoardRecord) => {
       const list = linked.get(id) ?? []
@@ -478,7 +478,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     }
   }
 
-  if (!want || want === "release") {
+  if (want === "release") {
     const releases = state.records.filter((record) => record.kind === "release").map((record) => {
       const ships = state.records.filter((item) => item.links.some((link) => link.type === "ships_in" && link.target === record.id))
       const blockers = [
@@ -497,26 +497,27 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     out.release = { releases: capped.items, ...(capped.truncated ? { truncated: true } : {}) }
   }
 
-  if (!want || want === "activity") {
+  if (want === "activity") {
     const requested = opts.n === undefined ? BOUNDS.activityDefault : Math.min(Math.max(0, Math.floor(opts.n)), BOUNDS.activityMax)
     let detailCut = false
     const rows = []
     for (const event of state.events) {
       const data = event.data
-      const row = {
+      const record = recordOf(data)
+      if (opts.id && record !== opts.id) continue
+      if (opts.role && actorOf(event.type, data) !== opts.role && data.role !== opts.role) continue
+      if (opts.type && event.type !== opts.type) continue
+      const found = providerText(data)
+      const cutText = cutDetail(found?.text ?? "")
+      if (cutText.cut) detailCut = true
+      rows.push({
         ts: event.ts,
         actor: actorOf(event.type, data),
         verb: event.type,
-        record: recordOf(data),
-        detail: "",
-      }
-      if (opts.id && row.record !== opts.id) continue
-      if (opts.role && row.actor !== opts.role && data.role !== opts.role) continue
-      if (opts.type && row.verb !== opts.type) continue
-      const cutText = cutDetail(firstText(data) ?? "")
-      row.detail = cutText.detail
-      if (cutText.cut) detailCut = true
-      rows.push(row)
+        record,
+        detail: cutText.detail,
+        ...(found?.untrusted ? { untrusted: true as const } : {}),
+      })
     }
     const window = rows.slice(-requested)
     const activityCut = rows.length > requested || detailCut
@@ -560,28 +561,56 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
 }
 
 function fitJson(result: Record<string, unknown>): Record<string, unknown> {
-  if (JSON.stringify(result).length <= BOUNDS.jsonBytes) return result
+  const size = () => JSON.stringify(result).length
+  if (size() <= BOUNDS.jsonBytes) return result
   result.truncated = true
+  const listKeys = ["items", "cards", "events", "records", "releases", "risks", "ideas", "nodes", "history", "roles", "children", "ships", "blockers", "checklist"]
   const drop = (value: unknown): boolean => {
     if (!isObject(value)) return false
-    for (const key of ["items", "cards", "events", "records", "releases", "risks", "ideas", "nodes", "history", "roles", "children"]) {
+    for (const key of listKeys) {
       const list = value[key]
       if (Array.isArray(list) && list.length) {
-        list.splice(Math.floor(list.length / 2))
-        if (key === "cards" || key === "items" || key === "events" || key === "nodes") value.truncated = true
+        if (list.length === 1) list.pop()
+        else list.splice(Math.ceil(list.length / 2))
+        value.truncated = true
         return true
       }
     }
-    for (const child of Object.values(value)) if (drop(child)) return true
+    for (const child of Object.values(value)) {
+      if (Array.isArray(child)) {
+        for (const item of child) if (drop(item)) return true
+      } else if (drop(child)) return true
+    }
+    return false
+  }
+  const shrink = (value: unknown): boolean => {
+    if (!isObject(value)) return false
+    for (const [key, child] of Object.entries(value)) {
+      if (typeof child === "string" && child.length > 80) {
+        value[key] = child.slice(0, 80)
+        return true
+      }
+    }
+    for (const child of Object.values(value)) {
+      if (Array.isArray(child)) {
+        for (const item of child) if (shrink(item)) return true
+      } else if (shrink(child)) return true
+    }
     return false
   }
   let guard = 0
-  while (JSON.stringify(result).length > BOUNDS.jsonBytes && guard++ < 64) {
-    if (!drop(result)) break
+  while (size() > BOUNDS.jsonBytes && guard++ < 10000) {
+    if (drop(result)) continue
+    if (shrink(result)) continue
+    break
   }
-  if (JSON.stringify(result).length > BOUNDS.jsonBytes) {
+  if (size() > BOUNDS.jsonBytes) {
+    const version = result.version
+    const now = result.now
+    for (const key of Object.keys(result)) delete result[key]
+    result.version = version
+    result.now = now
     result.truncated = true
-    for (const name of VIEW_NAMES) delete result[name]
   }
   return result
 }

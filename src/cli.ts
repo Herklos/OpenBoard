@@ -265,18 +265,15 @@ Next:
             tag: value("--tag"),
             role: value("--role"),
             id: name === "record" ? positional[1] : undefined,
-            models: agentModels(root, Object.keys(board.config.roles)),
+            models: readAgentModels(root, Object.keys(board.config.roles)),
           })
-          const payload = name ? result : {
-            version: result.version, now: result.now, needs: result.needs, board: result.board, agents: result.agents,
-            ...(result.truncated ? { truncated: true } : {}),
-          }
-          if (flag("--json")) out(JSON.stringify(payload))
-          else out(renderViews(payload, process.stdout.columns && process.stdout.columns > 0 ? process.stdout.columns : 80))
+          if (flag("--json")) out(JSON.stringify(result))
+          else out(renderViews(result, process.stdout.columns && process.stdout.columns > 0 ? process.stdout.columns : 80))
           return 0
         } catch (e) {
           if (e instanceof BoardError) {
-            err(`${e.code}: ${e.message}${e.next ? ` ${e.next}` : ""}`)
+            if (e.code === "not_found") err(`${e.message} Use \`openboard list\`.`)
+            else err(`${e.code}: ${e.message}${e.next ? ` ${e.next}` : ""}`)
             return 1
           }
           throw e
@@ -293,7 +290,7 @@ Next:
   }
 }
 
-function agentModels(root: string, roles: string[]): Record<string, string | undefined> {
+export function readAgentModels(root: string, roles: string[]): Record<string, string | undefined> {
   const models: Record<string, string | undefined> = {}
   for (const role of roles) {
     const file = join(root, ".opencode/agents", `${role}.md`)

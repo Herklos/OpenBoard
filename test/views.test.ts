@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { approvedSpecAndTask, A, B, PASS, tmp, tmpBoard, tmpProject } from "./helpers.ts"
 import { BoardError, type BoardRecord } from "../src/store.ts"
 import { BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard } from "../src/views.ts"
-import { run } from "../src/cli.ts"
+import { readAgentModels, run } from "../src/cli.ts"
 
 const NOW = new Date("2026-12-10T12:00:00.000Z")
 
@@ -256,6 +256,156 @@ test("empty board, control characters, circular depends_on and bounds", () => {
   assert.equal(capped.truncated, true)
 })
 
+test("overview truncated ignores lists the overview does not return", () => {
+  const t = tmpBoard(() => NOW)
+  const ideas = Array.from({ length: 201 }, (_, i) => fake(`I-${String(i).padStart(3, "0")}`, { kind: "idea", seq: i }))
+  const overview = views({
+    records: ideas, history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW }) as any
+  assert.equal(overview.roadmap, undefined)
+  assert.equal(overview.truncated, undefined)
+  assert.deepEqual(Object.keys(overview).sort(), ["agents", "board", "needs", "now", "version"])
+  const road = views({
+    records: ideas, history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "roadmap" }) as any
+  assert.equal(road.roadmap.ideas.length, BOUNDS.roadmap)
+  assert.equal(road.roadmap.truncated, true)
+  assert.equal(road.truncated, true)
+})
+
+test("an expired lease is not held and sits in Queued", () => {
+  const start = new Date("2026-12-10T12:00:00.000Z")
+  const t = tmpBoard(() => start)
+  const { s, task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  const lease = t.board.get(task.id).run.lease!
+  const after = new Date(Date.parse(lease.expiresAt))
+  const result = viewsFromBoard(t.board, { now: after, models: { builder: "openai/gpt-6.2-sol" } }) as any
+  const builder = result.agents.roles.find((item: { role: string }) => item.role === "builder")
+  assert.equal(builder.held, null)
+  assert.equal(builder.model, "openai/gpt-6.2-sol")
+  assert.equal(builder.family, "openai")
+  const queued = result.board.columns.find((column: { id: string }) => column.id === "queued")
+  const card = queued.cards.find((item: { id: string }) => item.id === task.id)
+  assert.ok(card)
+  assert.equal(card.lease, null)
+  assert.equal(card.blocked, "lease expired")
+  assert.equal(result.board.columns.find((column: { id: string }) => column.id === "in_progress").cards.some((item: { id: string }) => item.id === task.id), false)
+  assert.ok(s.id)
+})
+
+test("roadmap follows part_of and targets", () => {
+  const t = tmpBoard(() => NOW)
+  const phase = fake("P", { kind: "roadmap_phase", title: "Phase", seq: 1 })
+  const byPart = fake("E1", { kind: "epic", title: "By part", seq: 2, links: [{ type: "part_of", target: "P" }] })
+  const byTarget = fake("E2", { kind: "epic", title: "By target", seq: 3, links: [{ type: "targets", target: "P" }] })
+  const stone = fake("M", { kind: "milestone", title: "Stone", seq: 4, links: [{ type: "targets", target: "E1" }] })
+  const done = fake("T", { kind: "task", title: "Done", status: "done", seq: 5, links: [{ type: "part_of", target: "M" }], run: { pos: 2, phase: "done", loops: 0 } })
+  const road = views({
+    records: [phase, byPart, byTarget, stone, done], history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "roadmap" }) as any
+  assert.deepEqual(road.roadmap.nodes.map((node: { id: string }) => node.id), ["P"])
+  assert.deepEqual(road.roadmap.nodes[0].children.map((node: { id: string }) => node.id), ["E1", "E2"])
+  assert.deepEqual(road.roadmap.nodes[0].children[0].children.map((node: { id: string }) => node.id), ["M"])
+  assert.equal(road.roadmap.nodes[0].children[0].children[0].percent, 100)
+  assert.equal(road.roadmap.nodes[0].date, "non renseigne")
+})
+
+test("five hundred records stay bounded", () => {
+  const t = tmpBoard(() => NOW)
+  const records = Array.from({ length: 500 }, (_, i) => fake(`R-${String(i).padStart(3, "0")}`, {
+    seq: i, kind: i % 2 === 0 ? "task" : "idea", title: `row ${i}`,
+  }))
+  const started = Date.now()
+  const result = views({
+    records, history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW }) as any
+  assert.ok(Date.now() - started < 2000)
+  const queued = result.board.columns.find((column: { id: string }) => column.id === "queued")
+  assert.equal(queued.cards.length, BOUNDS.boardColumn)
+  assert.equal(queued.truncated, true)
+  assert.equal(result.truncated, true)
+  assert.ok(JSON.stringify(result).length <= BOUNDS.jsonBytes)
+  const copy = structuredClone(records)
+  views({ records, history: () => undefined, events: [], runner: t.board.runner, config: t.board.config }, { now: NOW })
+  assert.deepEqual(records, copy)
+})
+
+test("text at a fixed clock is exact for each view", () => {
+  const t = tmpBoard(() => NOW)
+  const history = () => ({
+    created: "2026-12-10T11:00:00.000Z", updated: "2026-12-10T11:00:00.000Z",
+    entries: [{ seq: 1, ts: "2026-12-10T11:00:00.000Z", event: "held", reason: "pause" }],
+  })
+  const held = fake("H-1", {
+    title: "Held title", body: "Body text", seq: 1,
+    run: { pos: 0, phase: "held", loops: 0, reason: "pause" },
+  })
+  const input = { records: [held], history, events: [] as { ts: string; type: string; data: Record<string, unknown> }[], runner: t.board.runner, config: { ...t.board.config, roles: { builder: t.board.config.roles.builder! } } }
+  const models = { builder: "openai/gpt-6.2-sol" }
+  assert.equal(renderViews(views(input, { now: NOW, view: "needs" }), 200), [
+    "needs",
+    "  H-1  task  3600s  Held title",
+  ].join("\n"))
+  assert.equal(renderViews(views(input, { now: NOW, view: "board", models }), 200), [
+    "board task",
+    "  Queued",
+    "    (none)",
+    "  In progress",
+    "    (none)",
+    "  In review",
+    "    (none)",
+    "  Needs you",
+    "    (none)",
+    "  Done",
+    "    (none)",
+    "  Held",
+    "    H-1  1/2  builder  Held title  pause",
+    "  Failed",
+    "    (none)",
+  ].join("\n"))
+  assert.equal(renderViews(views(input, { now: NOW, view: "agents", models }), 200), [
+    "agents",
+    "  builder  executor  openai  openai/gpt-6.2-sol  waiting  no eligible records  exit none  failures 0  starts 0/20",
+  ].join("\n"))
+  const failed = fake("H-1", { title: "Held title", status: "failed", seq: 1, run: { pos: 0, phase: "failed", loops: 1, reason: "pause" } })
+  const failEvents = [{ ts: "2026-12-10T11:30:00.000Z", type: "runner_stopped", data: { role: "builder", id: "H-1", outcome: "failed", reason: "provider said no", cause: { kind: "provider_error", message: "provider said no" } } }]
+  const failedHistory = () => ({
+    created: "2026-12-10T11:00:00.000Z", updated: "2026-12-10T11:30:00.000Z",
+    entries: [{ seq: 2, ts: "2026-12-10T11:30:00.000Z", event: "failed", reason: "pause" }],
+  })
+  assert.equal(renderViews(views({ ...input, records: [failed], history: failedHistory, events: failEvents }, { now: NOW, view: "failures" }), 200), [
+    "failures",
+    "  2026-12-10T11:30:00.000Z  builder  provider_error  H-1  provider said no",
+    "  record H-1  pause",
+  ].join("\n"))
+  const phase = fake("P", { kind: "roadmap_phase", title: "Phase", seq: 1 })
+  const epic = fake("E", { kind: "epic", title: "Epic", seq: 2, links: [{ type: "part_of", target: "P" }] })
+  const risk = fake("R", { kind: "risk", title: "Risk", seq: 3 })
+  const idea = fake("I", { kind: "idea", title: "Idea", seq: 4 })
+  assert.equal(renderViews(views({ ...input, records: [phase, epic, risk, idea] }, { now: NOW, view: "roadmap" }), 200), [
+    "roadmap",
+    "  P  0%  Phase",
+    "    E  0%  Epic",
+    "  risk R  Risk",
+    "  idea I  Idea",
+  ].join("\n"))
+  const release = fake("REL", { kind: "release", title: "Ship", seq: 1, flow: [] })
+  assert.equal(renderViews(views({ ...input, records: [release] }, { now: NOW, view: "release" }), 200), [
+    "release",
+    "  REL  open  Ship  blockers 0",
+  ].join("\n"))
+  assert.equal(renderViews(views({ ...input, events: [{ ts: "2026-12-10T11:30:00.000Z", type: "runner_stopped", data: { role: "builder", id: "H-1", outcome: "advanced", reason: "shipped" } }] }, { now: NOW, view: "activity" }), 200), [
+    "activity",
+    "  2026-12-10T11:30:00.000Z  builder  runner_stopped  H-1  shipped",
+  ].join("\n"))
+  assert.equal(renderViews(views(input, { now: NOW, view: "record", id: "H-1" }), 200), [
+    "H-1  Held title",
+    "kind: task  status: open  phase: held  step: 1/2",
+    "Body text",
+  ].join("\n"))
+})
+
 test("view and column names are locked to the contract", () => {
   const contract = readFileSync(new URL("../docs/VIEWS_CONTRACT.md", import.meta.url), "utf8")
   const block = /```names\n([\s\S]*?)```/.exec(contract)
@@ -282,11 +432,11 @@ test("activity mapping, failures and a record view", () => {
     records: [failed],
     history: () => ({ created: events[0]!.ts, updated: events[1]!.ts, entries: [{ seq: 2, ts: events[1]!.ts, event: "failed", reason: "loop_exhausted: clause" }] }),
     events, runner: t.board.runner, config: t.board.config,
-  }, { now: NOW, n: 1 }) as any
+  }, { now: NOW, view: "activity", n: 1 }) as any
   assert.equal(result.activity.events.length, 1)
   assert.equal(result.activity.truncated, true)
   assert.deepEqual(result.activity.events[0], {
-    ts: "2026-12-10T12:02:00.000Z", actor: "builder", verb: "runner_suspended", record: null, detail: "3 failures",
+    ts: "2026-12-10T12:02:00.000Z", actor: "builder", verb: "runner_suspended", record: null, detail: "3 failures", untrusted: true,
   })
   const all = views({
     records: [failed],
@@ -297,6 +447,8 @@ test("activity mapping, failures and a record view", () => {
   assert.equal(all.activity.events[0].record, "T-1")
   assert.equal(all.activity.events[0].detail, "Hello")
   assert.equal(all.activity.events[1].detail, reason.slice(0, 120))
+  assert.equal(all.activity.events[1].untrusted, true)
+  assert.equal(all.activity.events[0].untrusted, undefined)
   assert.equal(all.activity.truncated, true)
   const failures = views({
     records: [failed],
@@ -304,6 +456,7 @@ test("activity mapping, failures and a record view", () => {
     events, runner: t.board.runner, config: t.board.config,
   }, { now: NOW, view: "failures" }) as any
   assert.equal(failures.failures.events.length, 2)
+  assert.equal(failures.failures.events.every((event: { untrusted: boolean }) => event.untrusted === true), true)
   assert.equal(failures.failures.events[1].untrusted, true)
   assert.equal(failures.failures.events[1].causeKind, "quota")
   assert.equal(failures.failures.records[0].reason, "loop_exhausted: clause")
@@ -351,14 +504,27 @@ test("view and status RPC answer and do not write the journal", async () => {
       storage: { get: async () => undefined, set: async () => {} },
       session: { create: async () => ({ id: "s-approvals" }), get: async () => ({}), context: async () => [], form: { create: async () => ({ id: "f1" }), cancel: async () => {} } },
       event: { subscribe: async function* () {} },
-      agent: { get: async () => ({ data: {} }) },
+      agent: { get: async ({ agentID }: { agentID: string }) => ({ data: { model: { providerID: "openai", id: agentID === "builder" ? "gpt-6.2-sol" : "other" } } }) },
     }
     let close: (() => void) | undefined
     try {
       close = await plugin.setup(ctx)
       const before = readFileSync(p.log)
       const hash = createHash("sha256").update(before).digest("hex")
-      const viewed = await rpc.get("view")!({ view: "agents" }) as { version?: number; error?: string }
+      const viewed = await rpc.get("view")!({}) as { version?: number; now?: string; error?: string; agents?: { roles: { role: string; model: string; family: string }[] } }
+      const opened = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+      try {
+        const models: Record<string, string> = {}
+        for (const role of Object.keys(opened.config.roles)) models[role] = role === "builder" ? "openai/gpt-6.2-sol" : "openai/other"
+        const expected = JSON.parse(JSON.stringify(viewsFromBoard(opened, { now: new Date(viewed.now!), models })))
+        assert.deepEqual(viewed, expected)
+      } finally { opened.close() }
+      const builder = viewed.agents?.roles.find((item) => item.role === "builder")
+      assert.equal(builder?.model, "openai/gpt-6.2-sol")
+      assert.equal(builder?.family, "openai")
+      const other = viewed.agents?.roles.find((item) => item.role === "reviewer")
+      assert.equal(other?.model, "openai/other")
+      assert.equal(other?.family, "unknown:openai")
       const status = await rpc.get("status")!({}) as { runner?: { state: string } }
       const after = readFileSync(p.log)
       assert.equal(after.length, before.length)
@@ -398,6 +564,23 @@ test("openboard board is read-only, refuses an unknown view and an unknown flag"
     const json = JSON.parse(overview.out)
     assert.equal(json.version, 1)
     assert.ok(json.needs && json.board && json.agents)
+    assert.equal(json.failures, undefined)
+    const { Board } = await import("../src/store.ts")
+    const { loadConfig } = await import("../src/config.ts")
+    const opened = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    try {
+      const again = JSON.parse(JSON.stringify(viewsFromBoard(opened, {
+        now: new Date(json.now), models: readAgentModels(p.dir, Object.keys(opened.config.roles)),
+      })))
+      assert.deepEqual(json, again)
+      const builder = json.agents.roles.find((item: { role: string }) => item.role === "builder")
+      assert.equal(builder.model, "openai/gpt-6.2-sol")
+      assert.equal(builder.family, "openai")
+    } finally { opened.close() }
+    const missingRecord = p.cli(["board", "record", "X-9"])
+    assert.equal(missingRecord.code, 1)
+    assert.equal(missingRecord.out, p.cli(["show", "X-9"]).out)
+    assert.match(missingRecord.out, /No record X-9/)
     const after = bytes(p.log)
     assert.equal(after.length, before.length)
     assert.equal(createHash("sha256").update(after).digest("hex"), hash)

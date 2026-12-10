@@ -269,9 +269,18 @@ export default {
       view: async (i: any) => {
         try {
           const fresh = currentBoard()
+          const models: Record<string, string | undefined> = {}
+          for (const role of Object.keys(fresh.config.roles)) {
+            try {
+              const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+              if (got && typeof got === "object" && typeof got.providerID === "string" && typeof got.id === "string" && got.providerID && got.id)
+                models[role] = `${got.providerID}/${got.id}`
+              else if (typeof got === "string" && got.includes("/")) models[role] = got
+            } catch {}
+          }
           return strict(viewsFromBoard(fresh, {
             now: new Date(), view: i?.view, kind: i?.kind, tag: i?.tag, role: i?.role, id: i?.id,
-            n: typeof i?.n === "number" ? i.n : undefined,
+            n: typeof i?.n === "number" ? i.n : undefined, models,
           }))
         } catch (e) {
           if (e instanceof BoardError) return strict({ error: e.code, message: e.message, next: e.next })
