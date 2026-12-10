@@ -2,9 +2,11 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { extractCause, makeCause, unknownCause, type Cause } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
-import { ensureWorktree } from "./worktree.ts"
+import { dependencies } from "./guards.ts"
+import { mergeWaits } from "./status.ts"
+import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
 import { sanitizeProviderText } from "./cause.ts"
-import type { Board } from "./store.ts"
+import type { Board, BoardRecord } from "./store.ts"
 
 export type SessionClient = {
   create(agent: string, title: string, directory?: string): Promise<string>
@@ -145,6 +147,7 @@ export class Runner {
         const cap = def.class === "executor" && def.isolation !== "worktree" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
         if (sessions.length >= cap) continue
         let eligible = board.eligible(role).filter((record) => triggerMatches(record, cfg.triggers))
+        if (def.isolation === "worktree") eligible = eligible.filter((record) => !this.dependencyWait(record, cfg))
         const unheld = sessions.filter(([id]) => !board.heldBy(id)).length
         if (eligible.length <= unheld) continue
         if (def.independent_of) {
@@ -199,8 +202,13 @@ export class Runner {
         return { ok: false, code: "not_found", message: `No record ${id}.`, next: "Use openboard list." }
       if (!eligible.some((record) => record.id === id))
         return { ok: false, code: "not_eligible", message: `${id} is not eligible for ${role}.`, next: "A guard, a dependency or a human gate still blocks it." }
-    } else if (!eligible.length) {
-      return { ok: false, code: "none", message: `No eligible record for ${role}.`, next: "File work, or clear the guard that blocks it." }
+      if (spec.isolation === "worktree") {
+        const wait = this.dependencyWait(eligible.find((record) => record.id === id)!, cfg)
+        if (wait) return { ok: false, code: "waiting", message: `${id} waits: merge ${wait.branch} into ${wait.base} first.`, next: "Merge that branch with git, then retry." }
+      }
+    } else {
+      if (spec.isolation === "worktree") eligible = eligible.filter((record) => !this.dependencyWait(record, cfg))
+      if (!eligible.length) return { ok: false, code: "none", message: `No eligible record for ${role}.`, next: "File work, or clear the guard that blocks it." }
     }
     const session = await this.start(role, spec.skill, undefined, id)
     if (!session) return { ok: false, code: "start_failed", message: "The session did not start.", next: "Read the runner cause, then retry openboard start." }
@@ -221,7 +229,7 @@ export class Runner {
     if (roleDef?.isolation === "worktree") {
       const cfg = this.config()
       const taken = new Set(this.reserved.values())
-      const pool = board.eligible(role).filter((record) => !taken.has(record.id))
+      const pool = board.eligible(role).filter((record) => !taken.has(record.id) && !this.dependencyWait(record, cfg))
       const card = preferId
         ? pool.find((record) => record.id === preferId)
         : pool.find((record) => triggerMatches(record, cfg.triggers))
@@ -268,6 +276,22 @@ export class Runner {
       else await this.stop(id, session, "start_failed", cause, undefined, probe !== undefined)
       return false
     }
+  }
+
+  /** Unmerged dependency work, journaled only when the wait appears, changes, or clears. */
+  private dependencyWait(record: BoardRecord, cfg: RunnerConfig): Unmerged | undefined {
+    const project = this.deps.project
+    const ids = dependencies(record)
+    if (!project || !ids.length) return
+    const existing = this.deps.board.worktree(record.id)
+    const base = cfg.base_branch || existing?.base || currentBranch(project)
+    const wait = unmergedDependency(project, base, ids.map((id) => ({ id, tree: this.deps.board.worktree(id) })))
+    const current = mergeWaits(this.deps.board).get(record.id)
+    if (wait) {
+      if (!current || current.target !== wait.target || current.branch !== wait.branch || current.base !== wait.base)
+        this.deps.board.note("worktree_waiting", { id: record.id, target: wait.target, branch: wait.branch, base: wait.base })
+    } else if (current) this.deps.board.note("worktree_unblocked", { id: record.id })
+    return wait
   }
 
   private ended(id: string, session: ActiveSession, value: unknown, rejected: boolean) {

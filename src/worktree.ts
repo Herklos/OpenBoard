@@ -50,6 +50,27 @@ export function headOf(dir: string): string | undefined {
   return head || undefined
 }
 
+export type Unmerged = { target: string; branch: string; base: string }
+
+/** First direct dependency whose recorded head, or live branch tip, is not in `base`. No tree counts as merged. An unresolvable base is not judged. */
+export function unmergedDependency(project: string, base: string | undefined, targets: { id: string; tree?: TreeRecord }[]): Unmerged | undefined {
+  if (!base) return
+  const resolved = git(project, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`])
+  if (resolved.status !== 0) return
+  const baseCommit = resolved.stdout.trim()
+  if (!baseCommit) return
+  for (const target of targets) {
+    const tree = target.tree
+    if (!tree) continue
+    const commits = [tree.head]
+    const tip = git(project, ["rev-parse", "--verify", "--quiet", "--end-of-options", `refs/heads/${tree.branch}`])
+    const tipCommit = tip.status === 0 ? tip.stdout.trim() : ""
+    if (tipCommit) commits.push(tipCommit)
+    const integrated = commits.every((commit) => git(project, ["merge-base", "--is-ancestor", commit, baseCommit]).status === 0)
+    if (!integrated) return { target: target.id, branch: tree.branch, base }
+  }
+}
+
 export type Ensured =
   | { ok: true; created: boolean; tree: TreeRecord }
   | { ok: false; message: string; remedy: string }

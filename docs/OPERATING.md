@@ -206,6 +206,16 @@ Sessions started by a server that has stopped do not survive that process. When 
 
 On this Mac, with opencode 2.5.0, two `opencode serve` processes shared one test project (`spikes/tests/t25_lock_takeover.mjs`, `lock_retry_seconds: 1`). The first held the lock and a `leased` spec row. The second stayed read-only (`board_locked`). After `SIGKILL` of the first, and without `POST /api/location/reload`, the second became the writer on its retry and wrote `lease_released` (`reason: "server_restart"`, with `previous` pid and start) 1206 ms later. `openboard verify` was ok (6 events, intact chain). The killed server's session wrote nothing further. Unload of the project at 60 minutes: non mesure.
 
+## Ordering
+
+`depends_on` orders claims only. A card stays unclaimable until each direct target is `done` or `approved`. It does not merge code.
+
+With `isolation: worktree`, the runner also refuses to start a card whose direct dependency still has a recorded worktree that is not in the card's base. Status and `BOARD.md` say `<id> waiting: merge <branch> into <base> first`. That is not a failure: no session, no `worktree_failed`, no counter, no suspension. Merge the branch with git. The next tick checks again and starts the card. Nothing has to be cleared by hand.
+
+The check uses the recorded head and, when `refs/heads/<branch>` still exists, the branch tip. Exit other than 0 from `git merge-base --is-ancestor` (missing object, or a timeout) counts as not merged. A target with no recorded worktree counts as merged. The check does not follow dependencies of the targets. Interactive sessions and `board_claim` outside the runner do not wait on this.
+
+The journal notes `worktree_waiting` when the wait appears or changes, and `worktree_unblocked` when it clears. Snapshot format stays 4.
+
 ## When a session is refused
 
 A runner session that stops on a refusal records `permission_denied` with the action and the resource. Three refusals of the same action and resource in one session stop it at once. Three such stops suspend the role. `BOARD.md` (Needs you), `openboard status`, `board_status` and `openboard tail` name the cause and a fix.
@@ -358,5 +368,7 @@ Procedure:
 ## Known limits
 
 Push: when a record is decided, the notification is not cleared. `push.clear` is not called (`src/push.ts` sends only). The TUI has no rejection note. Delivery to a real phone, how a phone renders the form, screen paint and key handling (non vérifié, `docs/TUI_NOTES.md`), and the desktop GUI are not verified (`docs/DESIGN.md`).
+
+A claim outside the runner (`board_claim`, an interactive session) does not wait for a dependency worktree to be merged. Only `isolation: worktree` starts do.
 
 Other limits, with the cause, are in `CHANGELOG.md` and `docs/DESIGN.md`: a file shared by two domains is never updated once both are installed; a relative `XDG_*_HOME` is ignored here and is used as-is by opencode; `board_get` and `board_list` do not renew a lease; the runner counts a UTC day and will not run without a sandbox.
