@@ -1,10 +1,13 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { rmSync } from "node:fs"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpProject, A, PASS } from "./helpers.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
+import { sandboxUsable } from "../src/sandbox.ts"
+
+const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)) }
 
 test("/file through the owner agent files a spec row", async () => {
   const { default: plugin } = await import("../src/plugin.ts")
@@ -75,4 +78,122 @@ test("board_status reports an unreadable family and the same family as the work"
   }
   assert.match(await boot(undefined), /blocked: the family of reviewer cannot be read/)
   assert.match(await boot({ providerID: "openai", id: "gpt-6.2-sol" }), /blocked: same family as the work \(openai\)/)
+})
+
+test("an ask permission other than shell stops the runner session", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const cfgPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8") + "runner:\n  enabled: true\n")
+  const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  const s = seeded.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
+  seeded.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  seeded.submit("s-plan", s.id, { summary: "draft" })
+  seeded.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  seeded.verify("s-crit", s.id, { verdict: "accept" })
+  seeded.decide(s.id, "approve")
+  seeded.file({ kind: "task", title: "Bound retries", cites: [s.id] }, "builder")
+  seeded.close()
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state") }
+  delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
+  const perms: ((e: any) => Promise<void>)[] = []
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform() {}, hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook() {} },
+    permission: { hook(_name: string, fn: (e: any) => Promise<void>) { perms.push(fn) } },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      create: async () => ({ id: "ses-runner" }),
+      prompt: async () => {},
+      wait: () => new Promise(() => {}),
+      interrupt: async () => {},
+      get: async () => ({}),
+      context: async () => [],
+      form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+    },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: { permissions: [] } }) },
+  }
+  let close: (() => void) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    await settle()
+    await perms[0]!({ action: "edit", effect: "ask", resources: ["src/app.ts"], sessionID: "ses-runner", agent: "builder" })
+    await settle()
+    const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
+    assert.equal(stopped?.data.reason, "permission_pending")
+    assert.equal(stopped?.data.cause.action, "edit")
+    board.close()
+  } finally {
+    close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
+test("a shell ask journals the agent command, not the sandbox wrapper", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const cfgPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8") + "runner:\n  enabled: true\n")
+  const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  const s = seeded.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
+  seeded.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  seeded.submit("s-plan", s.id, { summary: "draft" })
+  seeded.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  seeded.verify("s-crit", s.id, { verdict: "accept" })
+  seeded.decide(s.id, "approve")
+  seeded.file({ kind: "task", title: "Bound retries", cites: [s.id] }, "builder")
+  seeded.close()
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state") }
+  delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
+  const shells: ((e: any) => void)[] = []
+  const perms: ((e: any) => Promise<void>)[] = []
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform() {}, hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook(_name: string, fn: (e: any) => void) { shells.push(fn) } },
+    permission: { hook(_name: string, fn: (e: any) => Promise<void>) { perms.push(fn) } },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      create: async () => ({ id: "ses-runner" }),
+      prompt: async () => {},
+      wait: () => new Promise(() => {}),
+      interrupt: async () => {},
+      get: async () => ({}),
+      context: async () => [],
+      form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+    },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: { permissions: [] } }) },
+  }
+  let close: (() => void) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    await settle()
+    const command = "ls -la " + "n ".repeat(200)
+    const ev = { command, shell: "/bin/bash", env: {} as Record<string, string> }
+    shells[0]!(ev)
+    assert.notEqual(ev.command, command)
+    await perms[0]!({ action: "shell", resources: [ev.command], sessionID: "ses-runner", agent: "builder" })
+    await settle()
+    const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
+    assert.equal(stopped?.data.cause.resource, command.slice(0, 300))
+    assert.ok(!String(stopped?.data.cause.resource).includes("sandbox-exec"))
+    assert.ok(!String(stopped?.data.cause.resource).includes("bwrap"))
+    board.close()
+  } finally {
+    close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
 })

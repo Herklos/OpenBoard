@@ -59,10 +59,12 @@ function roleLine(board: Board, role: string, facts: StatusFacts): string {
   if (starts >= max) return `daily limit reached (${max} starts, UTC day)`
   const retryAt = runner.retryUntil[role]
   const failures = runner.failures[role] ?? 0
-  if (retryAt && failures > 0) {
+  const quiet = runner.quiet[role] ?? 0
+  if (retryAt && (failures > 0 || quiet > 0)) {
     const cause = lastCause(board, role)
     const detail = cause ? `${cause.kind}, ${quote(cause.message)}` : "unknown, « cause not available from opencode »"
-    return `waiting: retry at ${clock(retryAt)} (failure ${failures}/3: ${detail})`
+    const which = failures > 0 ? `failure ${failures}/3` : `quiet ${quiet}/3`
+    return `waiting: retry at ${clock(retryAt)} (${which}: ${detail})`
   }
   const queued = board.records().filter((record) => record.run.phase === "queued" && stepRole(record) === role)
   const spec = board.config.roles[role]

@@ -305,17 +305,19 @@ export default {
       if (original.size > 200) original.delete(original.keys().next().value!)
     })
     await ctx.permission.hook("evaluate", async (e: any) => {
-      if (e.action !== "shell") return
-      const own = (e.resources as string[]).map((r) => original.get(r.trim()))
-      if (own.some((o) => o === undefined)) return
-      const rules: Rule[] = (await ctx.agent.get({ agentID: e.agent }).catch(() => undefined))?.data.permissions ?? []
-      const effects = own.map((o) => shellEffect(rules, o!))
-      if (effects.includes(undefined)) return
-      e.effect = effects.includes("deny") ? "deny" : effects.includes("ask") ? "ask" : "allow"
-      if (e.effect === "deny") e.message = "denied by the agent's shell rules"
+      if (e.action === "shell") {
+        const own = (e.resources as string[]).map((r) => original.get(r.trim()))
+        if (own.some((o) => o === undefined)) return
+        const rules: Rule[] = (await ctx.agent.get({ agentID: e.agent }).catch(() => undefined))?.data.permissions ?? []
+        const effects = own.map((o) => shellEffect(rules, o!))
+        if (effects.includes(undefined)) return
+        e.effect = effects.includes("deny") ? "deny" : effects.includes("ask") ? "ask" : "allow"
+        if (e.effect === "deny") e.message = "denied by the agent's shell rules"
+      }
       if (e.effect === "ask" && runner?.owns(String(e.sessionID ?? ""))) {
-        const resource = Array.isArray(e.resources) ? String(e.resources[0] ?? "") : ""
-        runner.permissionPending(String(e.sessionID), { tool: "shell", action: String(e.action ?? ""), resource })
+        const wrapped = Array.isArray(e.resources) ? String(e.resources[0] ?? "").trim() : ""
+        const resource = original.get(wrapped) ?? wrapped
+        runner.permissionPending(String(e.sessionID), { tool: e.action === "shell" ? "shell" : String(e.action ?? ""), action: String(e.action ?? ""), resource })
       }
     })
 

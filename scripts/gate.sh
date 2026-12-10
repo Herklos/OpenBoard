@@ -3,19 +3,21 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-echo "gate: typecheck"
-npm run typecheck
+step() {
+  name=$1
+  shift
+  if out=$("$@" 2>&1); then
+    echo "gate: $name ok"
+  else
+    echo "gate: $name fail"
+    printf '%s\n' "$out"
+    exit 1
+  fi
+}
 
-echo "gate: test"
-npm test
-
-echo "gate: conformance"
-npm run conformance
-
-echo "gate: node --check"
-files=$(find . -name '*.mjs' -not -path './node_modules/*' -not -path './spikes/oc/*')
-for f in $files; do
-  node --check "$f"
-done
+step typecheck npm run typecheck
+step test npm test
+step conformance npm run conformance
+step node-check find . -name '*.mjs' -not -path './node_modules/*' -not -path './spikes/oc/*' -exec node --check {} \;
 
 echo "gate: ok"

@@ -119,7 +119,7 @@ export class Runner {
         if (role === "owner" || Object.hasOwn(board.runner.suspended, role)) continue
         const retryAt = board.runner.retryUntil[role]
         if (retryAt && Date.parse(retryAt) > now().getTime()) continue
-        const sessions = [...this.active.entries()].filter(([, session]) => session.role === role && !session.stopping)
+        const sessions = [...this.active.entries()].filter(([, session]) => session.role === role)
         const cap = def.class === "executor" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
         if (sessions.length >= cap) continue
         let eligible = board.eligible(role).filter((record) => triggerMatches(record, cfg.triggers))
@@ -356,10 +356,11 @@ export class Runner {
     // Nothing to claim from the start is a race with another session, not a failed one.
     const quietStop = (reason === "idle" || reason === "step_limit") && !progress
     const outcome = reason === "disabled" || reason === "stop_file" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
-      : progress && reason !== "permission_pending" ? "advanced"
+      : reason === "permission_pending" ? "failed"
+      : progress ? "advanced"
       : reason === "idle" ? "idle"
       : reason === "step_limit" ? "limit"
-      : reason === "start_failed" || !progress ? "failed" : "advanced"
+      : "failed"
     const cause = outcome === "failed"
       ? reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))
         : reason === "permission_pending" ? (fromSession ?? makeCause("permission_pending", "a permission is waiting"))

@@ -815,6 +815,66 @@ test("idle and step_limit are not failures, three without progress suspend, and 
   assert.ok((noted?.summary?.length ?? 0) <= 500)
 })
 
+test("permission_pending stays a failure when the session already made progress", async () => {
+  const r = rig()
+  const id = readyTask(r.t)
+  await r.runner.trigger()
+  r.t.board.claim("builder", { session: "ses-1", model: A.model, agent: "builder" })
+  r.runner.toolCalled("ses-1", "board_claim", true, false)
+  r.runner.toolCalled("ses-1", "board_submit", true)
+  r.runner.permissionPending("ses-1", { tool: "shell", action: "shell", resource: "ls" })
+  await settle()
+  const stopped = events(r.t.board, "runner_stopped")[0]
+  assert.equal(stopped.outcome, "failed")
+  assert.equal(stopped.reason, "permission_pending")
+  assert.equal(stopped.cause.kind, "permission_pending")
+  assert.equal(r.t.board.runner.failures.builder, 1)
+  assert.equal(r.t.board.get(id).run.phase, "queued")
+})
+
+test("a trigger queued while an executor is stopping does not start a second executor", async () => {
+  const r = rig({ max_concurrent: 5, max_per_role: 2 })
+  readyTask(r.t, "a")
+  readyTask(r.t, "b")
+  await r.runner.trigger()
+  assert.equal(r.created.length, 1)
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  ;(r.runner as unknown as { deps: { client: { interrupt: (id: string) => Promise<void> } } }).deps.client.interrupt = async (id: string) => {
+    r.interrupted.push(id)
+    await held
+  }
+  const queued = r.runner.trigger()
+  r.runner.permissionPending("ses-1", { tool: "shell", action: "shell", resource: "ls" })
+  await queued
+  await settle()
+  assert.equal(r.created.length, 1)
+  release()
+  await settle()
+})
+
+test("status shows the retry wait after an idle or step limit stop", async () => {
+  const idle = rig({ idle_stop_seconds: 30 })
+  readyTask(idle.t)
+  idle.setNow(new Date("2026-12-09T10:00:00Z"))
+  await idle.runner.trigger()
+  idle.runner.toolCalled("ses-1", "bash", true)
+  idle.setNow(new Date("2026-12-09T10:00:31Z"))
+  await idle.runner.sweep()
+  const text = statusText(statusData(idle.t.board, { ...projectionFacts(idle.t.board), now: idle.clock() }))
+  assert.match(text, /waiting: retry at 2026-12-09 10:01 UTC/)
+  assert.match(text, /idle/)
+
+  const limited = rig({ max_steps_per_session: 1 })
+  readyTask(limited.t)
+  await limited.runner.trigger()
+  limited.runner.toolCalled("ses-1", "bash", true)
+  await settle()
+  const again = statusText(statusData(limited.t.board, { ...projectionFacts(limited.t.board), now: limited.clock() }))
+  assert.match(again, /waiting: retry at/)
+  assert.match(again, /limit/)
+})
+
 test("a permission waiting in a runner session stops it; an interactive session is left alone", async () => {
   const r = rig()
   const id = readyTask(r.t)
@@ -925,6 +985,14 @@ test("a start_failed while creating the session after a resume still raises the 
   const again = events(r.t.board, "runner_suspended").at(-1)
   assert.equal(again.level, 1)
   assert.equal(events(r.t.board, "runner_started").length, 3, "the failed create never wrote runner_started")
+})
+
+test("doctor warns when a trigger matches no workflow step", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const path = join(p.dir, ".board/config.yaml")
+  writeFileSync(path, readFileSync(path, "utf8") + "runner:\n  enabled: true\n  triggers:\n    - step: builder.not_a_step\n")
+  assert.match(p.cli(["doctor"]).out, /trigger matches no workflow step \(builder\.not_a_step\)/)
 })
 
 test("doctor warns when the stop file or the lock is tracked", () => {
