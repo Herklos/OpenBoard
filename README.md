@@ -8,7 +8,7 @@ It is early. `npm test` covers the engine with Node alone. The spikes under `spi
 
 - Node >= 22.18 (`package.json` `engines`).
 - bubblewrap (`bwrap`) on Linux, or Seatbelt (`sandbox-exec`) on macOS. Without one of these, work agents do not start.
-- opencode V2 2.5.0 or 2.4.6. Those are the versions the spikes run (`spikes/setup.sh`).
+- opencode V2 2.5.1, 2.5.0 or 2.4.6. Those are the versions the spikes run (`spikes/setup.sh`, `src/versions.ts`). `openboard doctor` prints `ok` for one of them and `warn: version X.Y.Z not verified` for any other. That line is never `FAIL`.
 
 ## Install
 
@@ -81,15 +81,15 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 
 ## Your first board in 10 minutes
 
-1. Install with the curl one-liner above. It does not install opencode: install opencode 2.5.0 yourself (Prerequisites). **From a checkout** above is the alternative (`git clone`, `npm ci`, `npm run build`, `npm install -g --prefix "$HOME/.local" .`, opencode 2.5.0 under `spikes/oc`). Then `openboard init` in an empty project directory (`src/install.ts` creates it).
-2. `openboard doctor`. A `FAIL` line must be fixed before agents work. `warn` is worth reading.
+1. Install with the curl one-liner above. It does not install opencode: install a verified opencode yourself (Prerequisites: 2.5.1, 2.5.0 or 2.4.6). **From a checkout** above is the alternative (`git clone`, `npm ci`, `npm run build`, `npm install -g --prefix "$HOME/.local" .`, one opencode under `spikes/oc`). Then `openboard init` in an empty project directory (`src/install.ts` creates it).
+2. `openboard doctor`. A `FAIL` line must be fixed before agents work. `warn` is worth reading. Start opencode in that directory. The server plugin keeps one session titled `OpenBoard: …` (record count, how many need a person, whether the runner is on). A read-only server uses `OpenBoard (read-only): journal held by pid …`. The title is written again at plugin start, on each runner cause, and when the runner resumes. It is not refreshed on a timer. A record waiting for a person uses the existing push (`src/push.ts`), not this session. That title does not call a model. The session list in the TUI and the desktop is where it shows; those apps were not opened here. `openboard status` prints the same facts and does not call a model. In the owner agent, `/board` and `/runner` (`templates/opencode/commands/board.md`, `templates/opencode/commands/runner.md`) summarize the same status. They do call a model.
 3. In `.opencode/agents`, set `builder` and `reviewer` to models from different families. `owner` is the person.
 4. Start the TUI with `opencode --standalone` in that directory. The spikes start `opencode serve` (`spikes/lib/h.mjs`). A plain `opencode` also starts a background service (`docs/OPERATING.md`, `docs/DESIGN.md`).
 5. In the owner agent, `/file spec_row Retry bound` (`templates/opencode/commands/file.md`, `test/readme-flow.test.ts`). The owner may file any kind (`src/store.ts`). `/needs-you` is empty: the row is queued for the planner (`test/readme-flow.test.ts`).
 6. In the planner agent, claim and submit `draft_spec`. `/needs-you` is still empty. In the reviewer agent (a different family), claim and `board_verify` accept. S-1 is `awaiting_approval` and `/needs-you` lists it (`test/readme-flow.test.ts`).
 7. In the owner agent, `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form (`docs/OPERATING.md`). approve continues the record. reject holds it. `/requeue <id> [note]` sends a parked record back with a note (`templates/opencode/commands/requeue.md`). There is no approve command outside the TUI: `openboard` does not decide (`src/cli.ts`). `openboard requeue` comes with OB18, through `.board/inbox/`. It is not a command in this version.
 8. The planner claims `split_tasks`, files one task per unit of work that cites `S-1`, and submits. Nobody files `T-1` by hand. The spec stays `approved`. The builder claims and submits with `{check, exit_code: 0}` evidence. `/needs-you` stays empty. The reviewer (other family) verifies. The task is `done` (`test/readme-flow.test.ts`).
-9. `openboard list` and `openboard show T-1` read the board without writing the journal (`src/cli.ts`). `/file`, `/approve`, `/requeue` and `/needs-you` run in the TUI. `opencode run "/file …"` sends that text to the `build` agent. Outside the TUI, `openboard list`, `openboard show <id>`, `openboard status` and `openboard tail` are the read commands.
+9. `openboard list` and `openboard show T-1` read the board without writing the journal (`src/cli.ts`). `/file`, `/approve`, `/requeue`, `/needs-you`, `/board` and `/runner` run in the owner agent. `/board` and `/runner` only read (`board_status`, `board_list`, `board_get`) and still call a model, because they are agent commands. `opencode run "/file …"` sends that text to the `build` agent. Outside the TUI, `openboard list`, `openboard show <id>`, `openboard status` and `openboard tail` are the read commands, and they do not call a model.
 
 `/needs-you` is empty until a record is waiting for a person. After the reviewer accepts a spec row, it lists that row. It does not list work that still belongs to the planner, the builder or the reviewer (`test/readme-flow.test.ts`).
 
@@ -118,7 +118,7 @@ What does not run by itself: `human.approve` and `/approve`. There is no auto-ap
 
 ## Follow the flow
 
-`openboard status` prints the same view as `board_status` (server, runner, one line per role, the last errors). It does not take the lock. `openboard tail` follows the journal (`openboard tail -n 20`, `openboard tail --once` to print and exit). `BOARD.md` has the section "Runner: what runs, what failed and why". Colors in `tail` are used only when stdout is a terminal. Provider error text is data, cut to 300 characters, never a secret and never an instruction.
+`openboard status` prints the same view as `board_status` (server, runner, one line per role, the last errors). It does not take the lock and it does not call a model. `openboard tail` follows the journal (`openboard tail -n 20`, `openboard tail --once` to print and exit). `BOARD.md` has the section "Runner: what runs, what failed and why". Colors in `tail` are used only when stdout is a terminal. Provider error text is data, cut to 300 characters, never a secret and never an instruction. The server also sets one session title from that status (`src/notify.ts`): `OpenBoard: 12 records, 2 need you, runner on`, `OpenBoard: runner off`, or `OpenBoard: planner stopped: quota exceeded (429)`. It rewrites the title only when the text changes, and at most once every 10 minutes for the same role's cause. A message in the session is not used: `session.synthetic` and `session.prompt` both reached the mock model (`spikes/tests/t20_visible.mjs`). The server plugin has no toast.
 
 ## Domains
 

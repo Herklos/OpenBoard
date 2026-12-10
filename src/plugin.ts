@@ -1,5 +1,5 @@
 // OpenBoard server plugin for opencode V2. Thin glue around the engine, which holds every rule and is tested with
-// Node alone. Facts this file relies on were checked against a live opencode 2.5.0 and 2.4.6 (spikes/REPORT.md).
+// Node alone. Facts this file relies on were checked against a live opencode 2.5.1, 2.5.0 and 2.4.6 (spikes/REPORT.md, VERIFIED_OPENCODE in src/versions.ts).
 // It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
@@ -14,7 +14,8 @@ import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
 import { outsideProject, readDenies, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
-import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, runTool, view } from "./tools.ts"
+import { OWNER_ONLY, OWNER_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
+import { createSessionNotice } from "./notify.ts"
 
 function writeResource(input: unknown): string {
   const o = (input ?? {}) as Record<string, unknown>
@@ -164,6 +165,25 @@ export default {
         families,
       }
     })
+    const notice = createSessionNotice({
+      now: () => Date.now(),
+      log: (message) => console.error("openboard:", message),
+      status: () => currentStatus(board),
+      counts: () => ({ records: board.list().length, needsYou: board.list({ needsYou: true }).length }),
+      list: () => ctx.session.list(),
+      create: async (title) => (await ctx.session.create({ title })).id as string,
+      update: (id, title) => ctx.session.update({ sessionID: id, title }),
+    })
+    await notice.sync("start")
+    if (!readOnly) {
+      const note = board.note.bind(board)
+      board.note = (type, data) => {
+        note(type, data)
+        const role = typeof data.role === "string" ? data.role : ""
+        if (type === "runner_stopped" || type === "runner_refused" || type === "runner_suspended") void notice.sync("cause", role)
+        else if (type === "runner_resumed") void notice.sync("resume")
+      }
+    }
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`

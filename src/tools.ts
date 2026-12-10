@@ -6,6 +6,9 @@ import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.
 
 const statusFacts = new WeakMap<Board, () => StatusFacts>()
 export function bindStatus(board: Board, facts: () => StatusFacts) { statusFacts.set(board, facts) }
+export function currentStatus(board: Board) {
+  return statusData(board, statusFacts.get(board)?.() ?? projectionFacts(board))
+}
 
 export type ToolDef = {
   name: string
