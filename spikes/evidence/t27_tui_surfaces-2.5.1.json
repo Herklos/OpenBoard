@@ -1,0 +1,268 @@
+{
+  "test": "t27_tui_surfaces-2.5.1",
+  "verdict": "PASS",
+  "why": "surfaces recorded",
+  "data": {
+    "checks": {
+      "version": "2.5.1",
+      "bin": "/Users/user/.opencode/bin/opencode",
+      "run": "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.1-3wD5sK",
+      "types": {
+        "file": "/Users/user/Documents/dev/Perso/OpenBoard-ob15/spikes/oc/2.5.1/node_modules/@opencode/plugin/dist/tui/context.d.ts",
+        "present": false
+      },
+      "homeInsideTmp": true,
+      "projectOutsideRepo": true,
+      "userConfigBefore": {
+        "path": "/Users/user/.config/opencode",
+        "missing": "EPERM"
+      },
+      "versionCommand": {
+        "status": 0,
+        "stdout": "opencode v2.5.1",
+        "stderr": "",
+        "ms": 44
+      },
+      "port": 64794,
+      "fixedPortRefused": true,
+      "serveReady": true,
+      "serveLogTail": "on.directory=/private/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.1-3wD5sK/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-10T14:15:35.657Z level=INFO run=683e4a28 message=event event.id=evt_2604f3de8001plwnSfwTVyEm5n event.created=1796912135657 event.type=model.updated event.location.directory=/private/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.1-3wD5sK/proj event.location.workspaceID=undefined event.data={} http.span=950 role=server\n",
+      "tuiLogTail": "",
+      "ptyErr": "start\n",
+      "probePhases": [
+        "loaded",
+        "sync",
+        "done"
+      ],
+      "ptyBytes": 66012,
+      "ptyHasStart": true,
+      "ptyHasEnd": false,
+      "argv": [
+        [
+          "--version"
+        ],
+        [
+          "serve",
+          "--hostname",
+          "127.0.0.1",
+          "--port",
+          "64794",
+          "--print-logs"
+        ],
+        [
+          "--server",
+          "http://127.0.0.1:64794",
+          "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.1-3wD5sK/proj"
+        ]
+      ],
+      "userConfigAfter": {
+        "missing": "EPERM"
+      },
+      "loaded": true
+    },
+    "rows": {
+      "full-frame route/screen": {
+        "verdict": "non mesuré",
+        "proof": "2.5.1 router.register returned function; navigate left current() at {\"type\":\"home\"}; render string did not paint"
+      },
+      "side panel/slot": {
+        "verdict": "existe",
+        "proof": "2.5.1 ui.slot append home.footer.status returned function; panel.open outside a session returned false"
+      },
+      "dialogs (select, confirm, free text, full-screen)": {
+        "verdict": "existe",
+        "proof": "2.5.1 dialog.select/confirm/prompt settled after clear(); set size fullscreen was no-throw; DialogSize is unread",
+        "parts": {
+          "select": "existe",
+          "confirm": "existe",
+          "free text": "existe",
+          "full-screen": "n'existe pas"
+        }
+      },
+      "commands/keybinds": {
+        "verdict": "existe",
+        "proof": "2.5.1 keymap.layer registered ob15.probe, dispatch ran it, shortcuts [\"ctrl+g\"]"
+      },
+      "live component update": {
+        "verdict": "existe",
+        "proof": "2.5.1 home.footer.status render count 4 -> 5 after storage.memory mutation"
+      },
+      "long-text scroll": {
+        "verdict": "n'existe pas",
+        "proof": "2.5.1 dialog.alert painted OB15LINE00..13 of 40 and page-down/down/space/ctrl+n did not reveal the rest; ui.scroll and dialog.scroll are absent"
+      },
+      "terminal width": {
+        "verdict": "existe",
+        "proof": "2.5.1 context.renderer.width is 80 (pty 80x24)"
+      },
+      "theme": {
+        "verdict": "existe",
+        "proof": "2.5.1 themeMode dark, theme keys background,border,categorical,decrease,diff,find,hue,increase"
+      }
+    },
+    "probe": [
+      {
+        "t": 1796912136245,
+        "phase": "loaded",
+        "version": "2.5.1",
+        "channel": "latest",
+        "keys": [
+          "app",
+          "attention",
+          "client",
+          "data",
+          "keymap",
+          "location",
+          "markdown",
+          "options",
+          "renderer",
+          "storage",
+          "theme",
+          "themeMode",
+          "ui"
+        ],
+        "ui": [
+          "dialog",
+          "format",
+          "model",
+          "panel",
+          "router",
+          "slot",
+          "tabs",
+          "toast"
+        ],
+        "dialog": [
+          "alert",
+          "clear",
+          "confirm",
+          "prompt",
+          "select",
+          "set",
+          "show"
+        ],
+        "keymap": [
+          "active",
+          "commands",
+          "dispatch",
+          "layer",
+          "mode",
+          "pending",
+          "shortcuts"
+        ]
+      },
+      {
+        "t": 1796912136246,
+        "phase": "sync",
+        "dialog": {
+          "show": "function",
+          "set": "function",
+          "clear": "function",
+          "alert": "function",
+          "confirm": "function",
+          "prompt": "function",
+          "select": "function"
+        },
+        "router": {
+          "register": "function",
+          "navigate": "function",
+          "current": "function"
+        },
+        "panel": {
+          "open": "function",
+          "close": "function",
+          "current": "function"
+        },
+        "slot": "function",
+        "keymap": {
+          "layer": "function",
+          "dispatch": "function",
+          "shortcuts": "function",
+          "commands": "function"
+        },
+        "storage": {
+          "memory": "function",
+          "store": "function"
+        },
+        "themeMode": "dark",
+        "themeKeys": [
+          "background",
+          "border",
+          "categorical",
+          "decrease",
+          "diff",
+          "find",
+          "hue",
+          "increase",
+          "markdown",
+          "scrollbar",
+          "source",
+          "surface",
+          "syntax",
+          "text"
+        ],
+        "rendererWidth": 80,
+        "rendererHeight": 24,
+        "uiScroll": "undefined",
+        "dialogScroll": "undefined",
+        "memory": "function",
+        "slotStop": "function",
+        "setState": "function",
+        "stateN": 0,
+        "routeDispose": "function",
+        "routeCurrent": {
+          "type": "home"
+        },
+        "commandListed": true,
+        "shortcuts": [
+          "ctrl+g"
+        ],
+        "commandRan": true,
+        "panelOpen": false,
+        "panelCurrent": null
+      },
+      {
+        "t": 1796912138246,
+        "phase": "done",
+        "renders": 2,
+        "tracked": 0,
+        "routeBefore": {
+          "type": "home"
+        },
+        "routeMid": {
+          "type": "home"
+        },
+        "routeMidId": {
+          "type": "home"
+        },
+        "routeHome": {
+          "type": "home"
+        },
+        "rendersBefore": 4,
+        "rendersAfter": 5,
+        "trackedAfter": 1,
+        "dialog_select": {
+          "name": "select",
+          "fn": "function",
+          "settled": true,
+          "value": null
+        },
+        "dialog_confirm": {
+          "name": "confirm",
+          "fn": "function",
+          "settled": true,
+          "value": null
+        },
+        "dialog_prompt": {
+          "name": "prompt",
+          "fn": "function",
+          "settled": true,
+          "value": null
+        },
+        "dialogFullscreenSet": "no-throw",
+        "dialogXlargeSet": "no-throw",
+        "longArmed": true
+      }
+    ]
+  },
+  "at": "2026-12-10T14:15:40.929Z"
+}

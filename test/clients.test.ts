@@ -1,9 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
+import { fishClientInit, tuiPluginStatus } from "../src/install.ts"
 import { opencodeDirs } from "../src/sandbox.ts"
 import { approvalHowTo, groupBoard, recordDetail, recordLine } from "../clients/shared/board.ts"
 
@@ -63,6 +65,60 @@ test("init --clients needs an explicit --client-config, installs only the TUI pa
   assert.deepEqual(readdirSync(p.dir), [])
   assert.equal(p.cli(["init", "--clients", "--client-config", dest]).code, 0)
   assert.equal(p.cli(["init", "--clients", "--client-config", join(dest, "missing")]).code, 1)
+})
+
+test("init prints the fish command, leaves client config alone, and a second init changes nothing", () => {
+  const p = tmpProject()
+  const marker = join(p.dir, "cli.json")
+  writeFileSync(marker, "{\"plugins\":[\"keep\"]}\n")
+  const fish = fishClientInit({ HOME: "/tmp/ob", XDG_CONFIG_HOME: "" })
+  assert.equal(fish, 'openboard init --clients --client-config "$HOME/.config/opencode"')
+  assert.equal(fishClientInit({ XDG_CONFIG_HOME: "/abs/cfg" }), 'openboard init --clients --client-config "$XDG_CONFIG_HOME/opencode"')
+  const first = p.cli(["init", p.dir], { HOME: tmp(), XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "" })
+  assert.equal(first.code, 0, first.out)
+  assert.ok(first.out.includes(fish), first.out)
+  assert.equal(existsSync(join(p.dir, ".opencode/plugins/openboard/tui.js")), false)
+  assert.equal(readFileSync(marker, "utf8"), "{\"plugins\":[\"keep\"]}\n")
+  const hash = (dir: string) => createHash("sha256").update(readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort()
+    .map((f) => f + "\0" + readFileSync(f).toString("hex")).join("\n")).digest("hex")
+  const before = hash(p.dir)
+  const second = p.cli(["init", p.dir], { HOME: tmp(), XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "" })
+  assert.equal(second.code, 0, second.out)
+  assert.ok(second.out.includes(fish), second.out)
+  assert.match(second.out, /0 created/)
+  assert.equal(hash(p.dir), before)
+  assert.equal(readFileSync(marker, "utf8"), "{\"plugins\":[\"keep\"]}\n")
+})
+
+test("doctor tui plugin line is not installed, installed, or a stale bundle", () => {
+  const bundle = join(built(), "tui.js")
+  const home = tmp()
+  const installed = join(home, ".config", "opencode", "openboard", "tui.js")
+  assert.equal(tuiPluginStatus(bundle, installed), "not installed")
+  const p = tmpProject()
+  const missing = p.cli(["doctor"], { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "", PATH: "/usr/bin:/bin" })
+  assert.match(missing.out, /warn\s+tui plugin: not installed/)
+  const dest = join(home, ".config", "opencode")
+  mkdirSync(dest, { recursive: true })
+  const placed = p.cli(["init", "--clients", "--client-config", dest], { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "" })
+  assert.equal(placed.code, 0, placed.out)
+  assert.equal(tuiPluginStatus(bundle, installed), "installed")
+  const ok = p.cli(["doctor"], { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "", PATH: "/usr/bin:/bin" })
+  assert.match(ok.out, /ok\s+tui plugin: installed/)
+  writeFileSync(installed, readFileSync(installed, "utf8") + "\n")
+  assert.equal(tuiPluginStatus(bundle, installed), "bundle version/hash differs from the package")
+  const stale = p.cli(["doctor"], { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "", PATH: "/usr/bin:/bin" })
+  assert.match(stale.out, /warn\s+tui plugin: bundle version\/hash differs from the package/)
+  assert.equal(p.cli(["init", "--clients", "--client-config", dest]).code, 0)
+  assert.equal(readFileSync(installed, "utf8"), readFileSync(bundle, "utf8"))
+})
+
+test("the release archive keeps dist/tui.js and install.sh deposits it", () => {
+  assert.match(readFileSync(join(ROOT, "scripts/build.mjs"), "utf8"), /tui:/)
+  assert.match(readFileSync(join(ROOT, "scripts/release.sh"), "utf8"), /dist\/tui\.js/)
+  assert.match(readFileSync(join(ROOT, "install.sh"), "utf8"), /dist\/tui\.js/)
+  assert.ok(existsSync(join(built(), "tui.js")))
 })
 
 test("/needs-you and /approve rely on board_list and the approval form or the owner agent", () => {
