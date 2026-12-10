@@ -18,6 +18,8 @@ import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { renderViews, viewsFromBoard } from "./views.ts"
+import { readAgentModels } from "./agent-models.ts"
+import { startWeb } from "./web/server.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
 import { boardRoot, gitBin, gitEnv } from "./root.ts"
@@ -48,8 +50,10 @@ const HELP = `openboard ${version}
   openboard doctor                          check the install, the sandbox and the journal
   openboard worktree list|show <id>|remove <id>
                                         card branch, diffstat, and the merge command. remove deletes the worktree only when the card is done. The journal is not written.
+  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path]
+                                        read-only board page; default port 0, host 127.0.0.1
 
-list, show, board, status, tail, rebuild, export, verify and doctor never write .board/log/.
+list, show, board, status, tail, rebuild, export, verify, doctor and web never write .board/log/.
 `
 
 const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} (lease expired)` : r.run.phase)
@@ -260,6 +264,34 @@ Next:
         return worktreeCommand(root, rest, out, err)
       case "doctor":
         return await doctor(root, out)
+      case "web": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const known = new Set(["--port", "--host", "--allow-lan", "--token-file"])
+        for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
+        for (const name of ["--port", "--host", "--token-file"]) {
+          if (rest.includes(name) && (!value(name) || value(name)!.startsWith("-")))
+            throw new InitError("usage", `Missing value for ${name}.\n\n${HELP}`)
+        }
+        const portText = value("--port")
+        if (portText !== undefined && !/^\d+$/.test(portText)) throw new InitError("usage", `Port must be an integer.\n\n${HELP}`)
+        const port = portText === undefined ? 0 : Number(portText)
+        if (port > 65535) throw new InitError("usage", `Port must be 0-65535.\n\n${HELP}`)
+        const started = await startWeb({
+          root,
+          host: value("--host") ?? "127.0.0.1",
+          port,
+          allowLan: flag("--allow-lan"),
+          tokenFile: value("--token-file"),
+          warn: err,
+        })
+        out(started.url)
+        await new Promise<void>((resolveStop) => {
+          const stop = () => { void started.close().then(() => resolveStop()) }
+          process.once("SIGINT", stop)
+          process.once("SIGTERM", stop)
+        })
+        return 0
+      }
       case "board": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         const known = new Set(["--kind", "--tag", "--role", "--json"])
@@ -311,20 +343,6 @@ Next:
     err(`${x.message}${x.next ? ` ${x.next}` : ""}`)
     return 1
   }
-}
-
-export function readAgentModels(root: string, roles: string[]): Record<string, string | undefined> {
-  const models: Record<string, string | undefined> = {}
-  for (const role of roles) {
-    const file = join(root, ".opencode/agents", `${role}.md`)
-    if (!existsSync(file)) { models[role] = undefined; continue }
-    try {
-      const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, "utf8"))
-      const model = front ? parse(front[1]).model : undefined
-      models[role] = typeof model === "string" && model.includes("/") ? model : undefined
-    } catch { models[role] = undefined }
-  }
-  return models
 }
 
 function historyText(e: HistoryEntry): string {
