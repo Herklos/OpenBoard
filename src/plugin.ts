@@ -281,6 +281,7 @@ export default {
       eager: config.runner.enabled && process.env.OPENBOARD_RUNNER !== "0",
       sweepMs: Number(process.env.OPENBOARD_SWEEP_MS) || 30_000,
       readerStatePath: join(boardDir, "state", "reader.json"),
+      ready: (p) => { presence = p },
       onWriter: armWriter,
       onDemote: async (board, write) => {
         writerStop.abort()

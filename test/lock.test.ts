@@ -308,10 +308,10 @@ test("the plugin serves current reads and refuses writes while another writer ho
     const status = JSON.parse((await call("board_status")).content)
     assert.match(status.text, new RegExp(`Server: read-only \\(held by pid ${process.pid}, started .+\\)\\. Retrying every 5 s, last try \\d{2}:\\d{2}:\\d{2} UTC, next \\d{2}:\\d{2}:\\d{2} UTC\\.`))
     assert.deepEqual(EventLog.verify(p.log), { ok: true, events: 1, tornBytes: 0 })
-    close()
+    await close()
     close = undefined
     b.close()
     await assert.rejects(plugin.setup({ ...ctx, tool: { transform() { throw new Error("setup failed") } } }), /setup failed/)
     assert.equal(readLock(join(p.dir, ".board/log")), undefined)
-  } finally { close?.(); b.close(); process.env = original }
+  } finally { await close?.(); b.close(); process.env = original }
 })
