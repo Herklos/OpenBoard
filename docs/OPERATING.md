@@ -78,6 +78,8 @@ Checklist for a person, in a browser (a headless capture is not this list):
 9. Dark mode follows the system. Amber is only the needs state and the Needs me count.
 10. At a phone width the tabs sit on one line at the bottom and the page does not scroll sideways. Headless Chrome captures were seen at 390, 768 and 1280. Not seen: a real phone, a tunnel, the journal-stopped banner after stopping opencode, and the keyboard in a real browser.
 
+The real browser check in `npm test` (`test/web_browser.test.ts`) does not run inside an agent sandbox (`OB_SB_PROFILE` or `OB_SB_ARGS` set): Chrome cannot open loopback there. Outside that sandbox it runs when Chrome is installed and skips with `no Chrome` when it is not.
+
 A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning that contains the words cleartext and tunnel. `--token-file` inside `.board/` or a path that cannot be written exits 1 with one line on stderr. The file is created mode `0600`. The printed URL is text. There is no QR picture and no `--qr` flag: a QR image would need a library this lot does not add.
 
 ## Suivre le board depuis un téléphone

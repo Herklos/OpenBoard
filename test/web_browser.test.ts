@@ -7,8 +7,22 @@ import { join } from "node:path"
 import { test } from "node:test"
 import vm from "node:vm"
 import { tmpProject } from "./helpers.ts"
+import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
+
+function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "inside the agent sandbox: Chrome cannot open loopback"
+  if (!chrome) return "no Chrome"
+  return false
+}
+
+test("chromeBrowserSkip runs only when Chrome exists and the shell is not sandboxed", () => {
+  assert.equal(chromeBrowserSkip("/usr/bin/chromium", {}), false)
+  assert.equal(chromeBrowserSkip(undefined, {}), "no Chrome")
+  assert.equal(chromeBrowserSkip("/usr/bin/chromium", { [SB_PROFILE]: "(version 1)" }), "inside the agent sandbox: Chrome cannot open loopback")
+  assert.equal(chromeBrowserSkip("/usr/bin/chromium", { [SB_ARGS]: "--unshare-pid" }), "inside the agent sandbox: Chrome cannot open loopback")
+})
 
 type Res = { status: number; headers: http.IncomingHttpHeaders; body: string }
 
@@ -176,7 +190,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
   }
 })
 
-test("headless Chrome loads Needs me and drops the token from the address bar", { skip: findChrome() ? false : "no Chrome" }, async () => {
+test("headless Chrome loads Needs me and drops the token from the address bar", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
