@@ -1,6 +1,6 @@
 # OpenBoard design
 
-OpenBoard is an HBoard-style board on opencode V2 with state in plain files. Target: the V2 plugin API (`@opencode/plugin` 2.5.0 when read, 2026-12-09). Status: the engine in `src/` is tested with Node (`npm test`); the glue in `src/plugin.ts` (installed as `.opencode/plugins/openboard.js`) runs against a live opencode 2.5.0 and 2.4.6 with a scripted mock LLM and two model families (`spikes/run_all.sh`, results in `spikes/REPORT.md`). It has not run with a real model, a real phone or a real second machine.
+OpenBoard is an HBoard-style board on opencode V2 with state in plain files. Target: the V2 plugin API (`@opencode/plugin` 2.5.0 when read, 2026-12-09; 2.5.1 is in `src/versions.ts`). Status: the engine in `src/` is tested with Node (`npm test`); the glue in `src/plugin.ts` (installed as `.opencode/plugins/openboard.js`) runs against a live opencode 2.5.0 and 2.4.6 with a scripted mock LLM and two model families (`spikes/run_all.sh`, results in `spikes/REPORT.md`). On 2.5.1 this lot ran `t1`, `t5`, `t10`, `t17`, `t18` and `t20` (`spikes/tests/t20_visible.mjs`). `t1`, `t5` and `t10` passed. `t17` reached `done` on the first task; the daily-cap window did not hold still on either run. `t18` approved by form and delivered the push; the TUI trace stayed empty, and the same TUI trace stayed empty on 2.5.0 in this environment. It has not run with a real model, a real phone or a real second machine.
 
 ## Spike results (2026-12-09, opencode V2 2.5.0, 2.4.6, 2.3.2)
 
@@ -148,6 +148,20 @@ A domain is `templates/domains/<name>/` (`domain.yaml`, `workflows/`, `skills/<s
 - **Push** (`src/push.ts`): each record that starts to wait for a person (the `needsYou` list: approval requested, held; the runner's suspension joins it with OB6) is sent once through `ctx.experimental.push.send` as `<id> <title> (approval requested | held)`, never the body, summary, reason or evidence. At most one per record, phase and step; records already waiting at server start are not announced again; a failed send is retried at the next change. Silent with no API or no device. `push: {enabled: false}` in `config.yaml` turns it off (default true; a non-boolean is refused). The notification opens the OpenBoard approvals session.
 - **Verified** by `t18_clients_push` (2.5.0 and 2.4.6, loopback): a device registered on the host with a local HTTPS sink got the plugin's push, decrypted with the phone-side key, and the TUI plugin saw the record and its change. **Not verified:** delivery to a real phone, any phone app's rendering of the form, a real second machine over a real network (t7 was not rerun), the TUI dialogs driven by a person (the spike loads the plugin and checks its RPC reads; the dialogs are only type-checked).
 - **Not done:** the push is not cleared when the record is decided; the TUI offers no reject note; the GUI has no panel.
+
+## What the server can show (OB12)
+
+Checked with `spikes/tests/t20_visible.mjs` on opencode 2.5.1 (mock model, temporary HOME). The server plugin context has `session` and no `ui` or `toast`. A file dropped in `.opencode/plugins/` runs there. A `plugin` entry in the project `opencode.jsonc` pointing at a file outside that directory did not run. `session.list` after startup had no OpenBoard session.
+
+| Surface | 2.5.1 | Calls a model |
+| --- | --- | --- |
+| `session.prompt`, including a `noReply` field the SDK does not send | the call returned, then the mock logged one request | yes |
+| `session.synthetic` | the call returned a message of type `synthetic` whose payload is the text, then the mock logged one request | yes |
+| toast from the server plugin | no `ui` on the server context | no |
+| approval form (`form.replied`) | already used for a person's decision (`docs/DESIGN.md`, Clients and push) | no |
+| HTTP project status | the paths tried without `/api` returned the desktop HTML shell, not a status field | not a status API |
+
+The TUI and the desktop were not opened, so "visible there" is not verified. Because every session write that showed the text also called the model, the server does not post a status line. `/board` and `/runner` in `templates/opencode/commands/` are owner-agent commands. They call a model. `openboard status` does not. The client plugin and `init --clients` are unchanged (OB15).
 
 ## Known limits after OB1 (review notes)
 

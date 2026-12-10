@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- opencode 2.5.1 is a verified version (`src/versions.ts`). `openboard doctor` prints `ok` for a verified version and `warn: version X.Y.Z not verified` for any other. That line is never `FAIL`. `/board` and `/runner` are owner commands that read `board_status`. They call a model. A status line in a session was not added: on 2.5.1 both `session.prompt` and `session.synthetic` reached the mock model (`spikes/tests/t20_visible.mjs`).
 - After `human.approve`, `spec-change` continues with `planner.split_tasks`. The spec stays `approved`. Submit is refused (`tasks_cite_spec`) until the planner files a task that cites it. `openboard status` and `BOARD.md` list an approved spec that no task cites. That line is not a `--needs-you` item. `doctor` warns when an installed `spec-change` has no `planner.split_tasks`.
 - A role starts another session only for eligible records no session of that role is holding. An executor stays at one session. `idle` and `limit` are not failures; three without progress suspend the role. A pending permission stops a runner session. `runner.triggers` chooses which eligible steps start. `scripts/gate.sh` is the local check. `.board/runner.stop` and `.board/log/.lock` are gitignored.
 - The runner starts when `runner.enabled` is true. `OPENBOARD_RUNNER=1` is ignored. `OPENBOARD_RUNNER=0` stops it.

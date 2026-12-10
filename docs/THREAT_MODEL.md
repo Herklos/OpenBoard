@@ -24,6 +24,7 @@ Scope: one owner, one opencode server, agent sessions on that machine. The board
 - Tier 3 is limited to the shell tool. `edit` and `write` rely on permission rules and the `execute.before` hook. The wrapper is bubblewrap on Linux or Seatbelt on macOS (`src/sandbox.ts`).
 - Plugins and MCP servers run in the server, outside the sandbox (`docs/DESIGN.md`).
 - The RPC has no caller identity and no approve or decide method. It exposes reads and a `changed` event (`src/rpc.ts`).
+- `/board` and `/runner` send `board_status` text, including provider error lines, to the owner agent. That text is data. Those commands call a model. The server does not post a status session: on opencode 2.5.1, `session.synthetic` still reached the mock model (`spikes/tests/t20_visible.mjs`).
 
 ## Threats
 
