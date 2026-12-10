@@ -21,6 +21,7 @@ import { gitWriteRoots } from "./worktree.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
 import { reconcileForms } from "./forms.ts"
 import { Presence } from "./presence.ts"
+import { drainInbox, summaryOf, watchInbox } from "./inbox.ts"
 import { OWNER_ONLY, OWNER_TOOLS, READ_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
 import { createSessionNotice } from "./notify.ts"
 
@@ -93,6 +94,7 @@ export default {
     const stop = new AbortController()
     let writerStop = new AbortController()
     let presence: Presence | undefined
+    let inboxWatch: { close(): void } | undefined
     try {
     const forms = new Map<string, { sessionID: string; formID: string }>()
     let runner: Runner | undefined
@@ -125,6 +127,7 @@ export default {
         live: runner?.live(),
         stopFile: existsSync(join(boardDir, "runner.stop")),
         families,
+        inbox: summaryOf(boardDir, presence?.board),
       }
     }
     const currentBoard = () => {
@@ -286,6 +289,7 @@ export default {
       await flush()
       void runner?.trigger()
       await notice.sync("resume")
+      await drainInbox(board, boardDir, { runner }).catch(() => {})
     }
     presence = await Presence.open({
       logPath, config,
@@ -315,6 +319,13 @@ export default {
     })
     bindStatus(presence.board, facts)
     if (isPrincipal) publishPrincipal(principal, async () => { await presence.claim(); return presence.board })
+    inboxWatch = watchInbox({
+      boardDir,
+      holding: () => presence.mode === "writer",
+      claim: () => presence.claim(),
+      board: () => presence.board,
+      runner: () => runner,
+    })
     await notice.sync("start")
 
     // ---- tools -------------------------------------------------------------------------------------------------------
@@ -526,11 +537,13 @@ export default {
     return async () => {
       stop.abort()
       writerStop.abort()
+      inboxWatch.close()
       await presence.close()
     }
     } catch (e) {
       stop.abort()
       writerStop.abort()
+      inboxWatch?.close()
       await presence?.close()
       throw e
     }

@@ -9,7 +9,7 @@ export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
 const DEV_ENTRY = ".opencode/plugins/board.ts"
 const INSTALL = ".board/install.json"
-const IGNORE = [".board/state/", ".board/records/", ".board/BOARD.md", ".board/log/*.tmp", ".board/runner.stop", ".board/log/.lock"]
+const IGNORE = [".board/state/", ".board/records/", ".board/BOARD.md", ".board/log/*.tmp", ".board/runner.stop", ".board/log/.lock", ".board/inbox/"]
 
 export class InitError extends Error {
   readonly code: string

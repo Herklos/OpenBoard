@@ -74,7 +74,7 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 `needs` item:
 
 ```json
-{"id":"T-4","title":"Needs a person","kind":"task","sinceUtc":"2026-12-10T12:00:30.000Z","ageSeconds":30,"decision":"please decide","summary":"please decide","evidence":{"check":"npm test","exit_code":0},"submitter":{"role":"builder","family":"openai"},"reply":"Answer the approval form, or /approve T-4 approve|reject","untrusted":true}
+{"id":"T-4","title":"Needs a person","kind":"task","sinceUtc":"2026-12-10T12:00:30.000Z","ageSeconds":30,"decision":"please decide","summary":"please decide","evidence":{"check":"npm test","exit_code":0},"submitter":{"role":"builder","family":"openai"},"reply":"Answer the approval form, or /approve T-4 or openboard approve T-4 / openboard reject T-4 --note \"…\"","untrusted":true}
 ```
 
 `board` card:

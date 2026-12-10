@@ -5,6 +5,7 @@ node_modules/
 .board/log/*.tmp
 .board/runner.stop
 .board/log/.lock
+.board/inbox/
 dist/
 .board/log/
 .board/install.json

@@ -164,7 +164,50 @@ export class Runner {
     }
   }
 
-  private async start(role: string, skill?: string, probe?: string): Promise<boolean> {
+  /**
+   * Start a role now, ignoring triggers. Guards, the human gate, the sandbox, an independent family,
+   * the daily cap, a suspension and the owner role still apply.
+   */
+  async forceStart(role: string, id?: string): Promise<{ ok: true; session: string } | { ok: false; code: string; message: string; next: string }> {
+    if (role === "owner") return { ok: false, code: "owner_only", message: "The owner role is never started.", next: "Choose a work role." }
+    const cfg = this.config()
+    const gate = this.gate(cfg)
+    if (gate.runner !== "on") {
+      const message = gate.refused ?? gate.why
+      return { ok: false, code: "runner_refused", message, next: gate.stop === "stop_file" ? "Remove .board/runner.stop, then retry openboard start." : "Fix the runner gate, then retry openboard start." }
+    }
+    const { board, now } = this.deps
+    const suspended = board.runner.suspended[role]
+    if (suspended) return { ok: false, code: "suspended", message: `Role ${role} is suspended until ${suspended.until}.`, next: `Resume with openboard runner resume ${role}.` }
+    const spec = board.config.roles[role]
+    if (!spec) return { ok: false, code: "unknown_role", message: `Unknown role ${role}.`, next: "Use a role from .board/config.yaml." }
+    const day = now().toISOString().slice(0, 10)
+    if ((board.runner.days[day] ?? 0) >= cfg.max_sessions_per_day)
+      return { ok: false, code: "daily_limit", message: "The daily session cap is reached.", next: "Wait until the next UTC day." }
+    const sessions = [...this.active.values()].filter((session) => session.role === role && !session.stopping)
+    const cap = spec.class === "executor" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
+    if (sessions.length >= cap) return { ok: false, code: "role_busy", message: `Role ${role} is already at its session cap.`, next: "Wait for the current session to finish." }
+    if (this.active.size >= cfg.max_concurrent) return { ok: false, code: "busy", message: "The runner is at max_concurrent.", next: "Wait for a session to finish." }
+    let eligible = board.eligible(role)
+    if (spec.independent_of) {
+      const family = await this.deps.familyOfAgent(role).catch(() => undefined)
+      if (family === undefined) return { ok: false, code: "family_unknown", message: `Role ${role} has no readable model family.`, next: "Set the agent model, then retry openboard start." }
+      eligible = eligible.filter(({ run }) => run.last && run.last.family !== family)
+    }
+    if (id) {
+      if (!board.records().some((record) => record.id === id))
+        return { ok: false, code: "not_found", message: `No record ${id}.`, next: "Use openboard list." }
+      if (!eligible.some((record) => record.id === id))
+        return { ok: false, code: "not_eligible", message: `${id} is not eligible for ${role}.`, next: "A guard, a dependency or a human gate still blocks it." }
+    } else if (!eligible.length) {
+      return { ok: false, code: "none", message: `No eligible record for ${role}.`, next: "File work, or clear the guard that blocks it." }
+    }
+    const session = await this.start(role, spec.skill, undefined, id)
+    if (!session) return { ok: false, code: "start_failed", message: "The session did not start.", next: "Read the runner cause, then retry openboard start." }
+    return { ok: true, session }
+  }
+
+  private async start(role: string, skill?: string, probe?: string, preferId?: string): Promise<string | false> {
     const { board, client, now } = this.deps
     const startedAt = now().getTime()
     const bounds = limitsFor(this.config(), board.config.roles[role])
@@ -201,14 +244,21 @@ export class Runner {
       if (session.card) this.reserved.set(id, session.card)
       this.active.set(id, session)
       board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}) })
+      if (preferId) {
+        const claimed = board.claim(role, { session: id, model: "cli", agent: role }, preferId)
+        if ("none" in claimed) throw new Error(`${preferId} is not eligible for ${role}.`)
+      }
       const instruction = skill ? ` Follow the ${skill} skill.` : ""
-      await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction} Call board_claim, work the record it returns, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again. Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.`)
+      const take = preferId
+        ? ` You already hold ${preferId}. Work that record, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again.`
+        : " Call board_claim, work the record it returns, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again."
+      await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction}${take} Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.`)
       const sessionID = id
       void Promise.resolve().then(() => client.wait(sessionID)).then(
         (value) => this.ended(sessionID, session, value, false),
         (error) => this.ended(sessionID, session, error, true),
       )
-      return true
+      return id
     } catch (error) {
       const cause = makeCause("start_failed", error instanceof Error ? error.message : "the session did not start")
       if (id === undefined) await this.finish(null, session, "start_failed", cause, undefined, probe !== undefined)

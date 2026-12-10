@@ -93,7 +93,7 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 4. Start the TUI with `opencode --standalone` in that directory. The spikes start `opencode serve` (`spikes/lib/h.mjs`). A plain `opencode` also starts a background service (`docs/OPERATING.md`, `docs/DESIGN.md`).
 5. In the owner agent, `/file spec_row Retry bound` (`templates/opencode/commands/file.md`, `test/readme-flow.test.ts`). The owner may file any kind (`src/store.ts`). `/needs-you` is empty: the row is queued for the planner (`test/readme-flow.test.ts`).
 6. In the planner agent, claim and submit `draft_spec`. `/needs-you` is still empty. In the reviewer agent (a different family), claim and `board_verify` accept. S-1 is `awaiting_approval` and `/needs-you` lists it (`test/readme-flow.test.ts`).
-7. In the owner agent, `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form (`docs/OPERATING.md`). approve continues the record. reject holds it. `/requeue <id> [note]` sends a parked record back with a note (`templates/opencode/commands/requeue.md`). There is no approve command outside the TUI: `openboard` does not decide (`src/cli.ts`). `openboard requeue` comes with OB18, through `.board/inbox/`. It is not a command in this version.
+7. In the owner agent, `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form (`docs/OPERATING.md`). The same decision from the shell is `openboard approve S-1 --yes` (`src/cli.ts`, `.board/inbox/`). approve continues the record. reject holds it. `/requeue <id> [note]` and `openboard requeue <id>` send a parked record back with a note.
 8. The planner claims `split_tasks`, files one task per unit of work that cites `S-1`, and submits. Nobody files `T-1` by hand. The spec stays `approved`. The builder claims and submits with `{check, exit_code: 0}` evidence. `/needs-you` stays empty. The reviewer (other family) verifies. The task is `done` (`test/readme-flow.test.ts`).
 9. `openboard list` and `openboard show T-1` read the board without writing the journal (`src/cli.ts`). `/file`, `/approve`, `/requeue`, `/needs-you`, `/board` and `/runner` run in the owner agent. `/board` and `/runner` only read (`board_status`, `board_list`, `board_get`) and still call a model, because they are agent commands. `opencode run "/file …"` sends that text to the `build` agent. Outside the TUI, `openboard list`, `openboard show <id>`, `openboard status` and `openboard tail` are the read commands, and they do not call a model.
 
@@ -104,13 +104,28 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 | `queued` on `planner.draft_spec` or `planner.split_tasks` | planner agent (`templates/domains/code/workflows/spec-change.yaml`) |
 | `queued` on `reviewer.critique` or a verification step | reviewer agent (`test/readme-flow.test.ts`) |
 | `awaiting_approval` with a gate | owner, `/approve` or the approval form (`docs/OPERATING.md`) |
-| `held`, or `awaiting_approval` without a gate | owner, `/requeue <id> [note]` (`docs/OPERATING.md`). `openboard requeue` is OB18 |
+| `held`, or `awaiting_approval` without a gate | owner, `/requeue <id> [note]` or `openboard requeue <id>` (`docs/OPERATING.md`) |
 | `queued` on the builder step | builder agent (`templates/domains/code/workflows/coding-task.yaml`) |
 | `done` | nobody (`test/readme-flow.test.ts`) |
 
 Slash commands are TUI-only. The Seatbelt or bubblewrap profile is what the permission prompt shows; the command you typed is at the end of that line (`src/plugin.ts`). Same-family review is refused at `board_verify` (`same_family`), not at claim. The lease lasts `lease_minutes` until then (`templates/board/config.yaml`, `src/store.ts`). `openboard doctor` warns when the two families match, when a family is `unknown:<provider>`, or when an agent has no model (`src/cli.ts`).
 
 Command names are the ones in `src/cli.ts` and `templates/opencode/commands`.
+
+## What you do by hand
+
+These commands write one file in `.board/inbox/` and do not call a model. The process that holds the journal applies it. `openboard inbox` only reads.
+
+| Gesture | Command | No server |
+| --- | --- | --- |
+| File a record | `openboard file --kind spec_row --title "…"` | exit 2, the file stays queued |
+| Approve what you were shown | `openboard approve S-1 --yes` | exit 2, the record is not decided |
+| Reject | `openboard reject S-1 --note "…"` | exit 2, the record is not decided |
+| Send back | `openboard requeue T-1` | exit 2, the record stays parked |
+| Start a role now | `openboard start builder` | exit 2, nothing starts |
+| Stop or resume the runner | `openboard runner stop`, `openboard runner resume builder` | exit 2, the signal stays queued |
+
+Exit 2 prints `no server holds the board: the request is queued in .board/inbox and will be applied when opencode starts here`. A reader (`reader.json`) is waited on like a writer. `--wait 0` does not wait. With a terminal, `approve` asks `[y/N]` unless you pass `--yes`.
 
 ## Runner
 

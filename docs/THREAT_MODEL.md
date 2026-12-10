@@ -59,6 +59,14 @@ Scope: one owner, one opencode server, agent sessions on that machine. The board
 | 26 | The page turns record text into HTML or script | Titles, summaries and provider errors are rendered by `esc` in `src/web/render.ts`. The client assigns `innerHTML` only from those render functions. No `eval`, no `on*` attributes. Needs me shows the view `reply` field as data. | `test/web.test.ts` | Rendering in a real browser is not verified. Phone layout and keyboard navigation are not verified. |
 | 27 | `--allow-lan` exposes the board on a shared network | A non-loopback host is refused unless `--allow-lan`. With that flag the command warns that HTTP is cleartext and names a tunnel (SSH or Tailscale). The token still only allows reads. | `test/web.test.ts` | A real phone, a tunnel and a LAN client are not verified. The warning is checked when a non-loopback bind fails. A successful LAN listen was not tested. |
 
+## Inbox
+
+Someone who can write `.board/` can drop a file in `.board/inbox/`. The writing server applies it as the owner (`via: "cli"`). Agents cannot: `.board/` is a sandbox write-protected path, so a sandboxed shell that writes `.board/inbox/` fails (`test/sandbox.test.ts`). That is the same trust as `openboard rebuild` and the `serve` password: the person who owns the machine.
+
+The inbox adds no port, no token and no remote API. It does add this: any person or process outside the sandbox that can write `.board/inbox/` can decide. A shell with no sandbox, including `OPENBOARD_UNSAFE_NO_SANDBOX=1`, has the same rights as the owner. The journal stays the truth. `done/` and `rejected/` are convenience copies.
+
+Web, mobile and the TUI stay read-only. `/approve` on the owner agent and the approval form stay.
+
 ## Known limits
 
 - The sandbox covers the shell tool only. Plugins and MCP are outside it (`docs/DESIGN.md`).

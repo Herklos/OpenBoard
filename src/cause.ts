@@ -10,7 +10,7 @@ const HINTS: Record<CauseKind, string> = {
   model_mismatch: "aligne le modèle de l'agent sur celui qui est configuré, ou mets runner.require_configured_model à false",
   sandbox: "openboard doctor",
   read_only: "un autre processus tient le journal: arrête-le, puis relance opencode",
-  start_failed: "relis la cause, puis relance avec board_runner_resume",
+  start_failed: "relis la cause, puis relance avec openboard runner resume ou board_runner_resume",
   worktree_failed: "libère le chemin ou la branche, puis relance: la fiche reste éligible",
   no_progress: "la session n'a pas avancé de record: corrige la tâche ou le skill",
   idle: "la session n'a rien produit: augmente idle_stop_seconds ou réduis le travail d'une étape",
@@ -34,7 +34,7 @@ export function causeDetail(cause?: Pick<Cause, "kind" | "action" | "resource" |
 export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
   const clock = /T(\d{2}:\d{2})/.exec(until)
   const when = clock ? `${clock[1]} UTC` : until
-  return `runner suspended: role ${role} after ${failures} failures (${causeDetail(cause)}), resume at ${when} or with board_runner_resume. Fix: ${causeHint(cause?.kind ?? "unknown")}`
+  return `runner suspended: role ${role} after ${failures} failures (${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown")}`
 }
 export type Cause = {
   kind: CauseKind; message: string; status?: number; code?: string; configured?: string; actual?: string

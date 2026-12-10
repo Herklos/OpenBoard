@@ -23,6 +23,7 @@ export type StatusFacts = {
   requireConfiguredModel?: boolean
   /** Skip lease sweep. Views and the view/status RPC set this. board_status does not. */
   readonly?: boolean
+  inbox?: { waiting: number; lastApplied?: string; rejected: { name: string; message: string }[] }
 }
 
 export type StatusError = { ts: string; role: string; kind: string; message: string; record?: string; untrusted: true }
@@ -33,6 +34,8 @@ export type StatusData = {
   errors: StatusError[]
   attention: string[]
   parked?: string[]
+  behind?: string[]
+  inbox?: StatusFacts["inbox"]
   requireConfiguredModel?: boolean
   /** Eligible records the runner will not start. */
   ready?: string[]
@@ -181,8 +184,9 @@ export function parkReason(record: BoardRecord): string {
 }
 
 export function parkAction(record: BoardRecord): string {
-  if (record.run.phase === "awaiting_approval" && record.run.pending?.gate) return `/approve ${record.id} approve`
-  return `/requeue ${record.id} "…"`
+  if (record.run.phase === "awaiting_approval" && record.run.pending?.gate) return `/approve ${record.id} approve (or \`openboard approve ${record.id}\`)`
+  if (record.run.phase === "awaiting_approval") return `/requeue ${record.id} "…" (or \`openboard requeue ${record.id}\`)`
+  return `/requeue ${record.id} "…" (or \`openboard requeue ${record.id}\`)`
 }
 
 /** One line for a record a person can send back or decide. */
@@ -210,11 +214,17 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     const line = parkLine(board, record)
     return line ? [line] : []
   })
+  const behind = waitingBehind(board)
+  const leases = board.records().filter((record) => record.run.leaseExpired).map((record) => `${record.id} lease expired (not yet recorded)`)
+  const rejected = (facts.inbox?.rejected ?? []).map((item) => `rejected inbox ${item.name}: ${item.message}`)
   return {
-    server: facts.server, runner: facts.runner, roles, errors: errorsOf(board), attention: specsWithoutTasks(board, facts.now),
+    server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
+    attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected],
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
     ...(readyNotTriggered(board, undefined, facts.readonly).length ? { ready: readyNotTriggered(board, undefined, facts.readonly) } : {}),
     ...(parked.length ? { parked } : {}),
+    ...(behind.length ? { behind } : {}),
+    ...(facts.inbox && (facts.inbox.waiting > 0 || facts.inbox.rejected.length > 0) ? { inbox: facts.inbox } : {}),
   }
 }
 
@@ -223,6 +233,22 @@ function capNote(spec: { class: string; isolation?: string } | undefined, max: n
   if (spec.isolation === "worktree") return `; isolation worktree, cap ${max}`
   if (max > 1) return "; limited to 1 session (it edits the working tree)"
   return ""
+}
+
+function waitingBehind(board: Board): string[] {
+  const lines: string[] = []
+  for (const record of board.records()) {
+    if (record.run.phase !== "held" && record.run.phase !== "awaiting_approval") continue
+    const waiting = board.records().filter((other) => other.kind === "task" && other.id !== record.id
+      && other.status !== "done" && other.status !== "approved"
+      && other.links.some((link) => link.type === "depends_on" && link.target === record.id))
+    if (!waiting.length) continue
+    const parked = record.run.phase === "held" || !record.run.pending?.gate
+    const why = parked ? "parked" : "awaiting a person"
+    const cmd = parked ? `openboard requeue ${record.id}` : `openboard approve ${record.id}`
+    lines.push(`${waiting.length} tasks wait behind ${record.id} (${why}): ${cmd}`)
+  }
+  return lines
 }
 
 function readyNotTriggered(board: Board, only?: string, readonly?: boolean): string[] {
@@ -274,6 +300,8 @@ export function statusText(data: StatusData): string {
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
     ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),
+    ...(data.inbox ? [`Inbox: ${data.inbox.waiting} waiting, last applied ${data.inbox.lastApplied ?? "none"}`] : []),
+    ...(data.behind ?? []),
   ]
   if (data.parked?.length) {
     lines.push("Parked:")

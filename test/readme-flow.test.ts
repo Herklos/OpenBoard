@@ -1,6 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { PASS, tmpBoard } from "./helpers.ts"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { PASS, tmpBoard, tmpProject, ROOT } from "./helpers.ts"
 
 test("README first board: owner files, planner drafts, reviewer accepts, owner approves, builder and reviewer finish the task", () => {
   const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
@@ -41,4 +43,16 @@ test("README first board: owner files, planner drafts, reviewer accepts, owner a
   t.board.verify("s-rev2", task.id, { verdict: "accept" })
   assert.equal(t.board.get(task.id).status, "done")
   assert.deepEqual(needs(), [])
+})
+
+test("README hand gestures are the CLI and queue when no server is writing", () => {
+  const readme = readFileSync(join(ROOT, "README.md"), "utf8")
+  assert.match(readme, /openboard approve S-1 --yes/)
+  assert.match(readme, /openboard file --kind spec_row/)
+  assert.match(readme, /No server/)
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const filed = p.cli(["file", "--kind", "spec_row", "--title", "Retry bound", "--wait", "0"])
+  assert.equal(filed.code, 2, filed.out)
+  assert.match(filed.out, /no server holds the board/)
 })
