@@ -3,6 +3,7 @@
 ## Unreleased
 
 - opencode 2.5.1 is a verified version (`src/versions.ts`). `openboard doctor` prints `ok` for a verified version and `warn: version X.Y.Z not verified` for any other. That line is never `FAIL`. `/board` and `/runner` are owner commands that read `board_status`. They call a model. The server sets one session title from `status()` (`src/notify.ts`). On 2.5.0 and 2.5.1, `session.create({ title })` and `session.update` did not call the mock. `session.prompt` and `session.synthetic` did (`spikes/tests/t20_visible.mjs`).
+- On macOS, the journal lock works inside the Seatbelt sandbox, so `npm test` runs in an agent shell. When `/bin/ps` is denied, the lock records `start: "unknown"` and matches its holder by pid alone. `docs/OPERATING.md` has a Permissions section.
 - The owner can send a parked record back with `board_requeue` and `/requeue`. The note is given to the next claim. approve continues, reject holds, requeue sends it back with a note. A gate is still `/approve`. `openboard requeue` comes with OB18.
 - `openboard status` role lines say `waiting: N ready, not started automatically (no trigger matches)` instead of `no eligible records` when triggers hold ready records back. `BOARD.md` shows the approval time of a spec with no task (`approved <date> UTC`) instead of a relative age; `status` keeps the age.
 - `doctor` warns when the planner role cannot write `task` records.
