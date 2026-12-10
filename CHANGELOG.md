@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A server without `runner.enabled` does not take the journal lock until the first write. A reader retries every `server.lock_retry_seconds` (default 5) and becomes the writer after the holder exits, including after `SIGKILL`. `board_locked`, `openboard status`, `board_status` and the BOARD.md runner section name the holder and the retry. Approval forms are reconciled so a waiting record has one form.
+- On macOS, the journal lock works inside the Seatbelt sandbox, so `npm test` runs in an agent shell. When `/bin/ps` is denied, the lock records `start: "unknown"` and matches its holder by pid alone. `docs/OPERATING.md` has a Permissions section.
 - The owner can send a parked record back with `board_requeue` and `/requeue`. The note is given to the next claim. approve continues, reject holds, requeue sends it back with a note. A gate is still `/approve`. `openboard requeue` comes with OB18.
 - `openboard status` role lines say `waiting: N ready, not started automatically (no trigger matches)` instead of `no eligible records` when triggers hold ready records back. `BOARD.md` shows the approval time of a spec with no task (`approved <date> UTC`) instead of a relative age; `status` keeps the age.
 - `doctor` warns when the planner role cannot write `task` records.
