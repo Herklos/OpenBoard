@@ -280,6 +280,16 @@ test("a deny of opencode config matches the command that cites it, not the sandb
   assert.equal(shellEffect(rules, cat), "deny")
 })
 
+test("a sandboxed shell cannot write .board/inbox", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-inbox-"))
+  mkdirSync(join(dir, ".board", "inbox"), { recursive: true })
+  const guarded = [join(dir, ".board")]
+  const script = "echo x > .board/inbox/item.json"
+  const r = spawnSync("bash", ["-c", wrapShell(script, "/bin/bash", guarded)], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: dir, ...sandboxEnv(guarded) } })
+  assert.notEqual(r.status, 0, r.stderr)
+  assert.equal(existsSync(join(dir, ".board/inbox/item.json")), false)
+})
+
 test("a sandboxed shell cannot read credential paths, and can still read the project and list HOME", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
   const home = mkdtempSync(join(tmpdir(), "ob-cred-"))
   const dir = mkdtempSync(join(tmpdir(), "ob-work-"))

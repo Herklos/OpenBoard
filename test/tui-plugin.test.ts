@@ -126,7 +126,8 @@ async function finish(run: Promise<unknown>, h: ReturnType<typeof harness>) {
 test("counter line and approve command use the contract text", () => {
   assert.equal(counterLine(2, 1, true), "OpenBoard: 2 need you · 1 running · runner on")
   assert.equal(counterLine(0, 0, false), "OpenBoard: 0 need you · 0 running · runner off")
-  assert.equal(approveCommand("S-1"), "/approve S-1 approve|reject")
+  assert.equal(approveCommand("S-1"), `/approve S-1 or openboard approve S-1 / openboard reject S-1 --note "…"`)
+  assert.ok([...approveCommand("S-1")].length <= 80)
   assert.deepEqual(COLUMN_LABELS, {
     queued: "Queued", in_progress: "In progress", in_review: "In review", needs_you: "Needs you", done: "Done", held: "Held", failed: "Failed",
   })
@@ -230,7 +231,7 @@ test("awaiting_approval uses a form reply when a form exists, otherwise the exac
   const items = await untilSelect(bare, (spec) => spec.title === "Needs me", "needs")
   items.resolve("S-1")
   await wait(80)
-  assert.ok(bare.alerts.some((alert) => alert.message === "/approve S-1 approve|reject"))
+  assert.ok(bare.alerts.some((alert) => alert.message === approveCommand("S-1")))
   await finish(again, bare)
   assert.deepEqual(bare.forbidden, [])
   closeBare?.()
