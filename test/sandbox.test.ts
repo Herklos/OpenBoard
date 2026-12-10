@@ -345,3 +345,16 @@ test("evaluate cannot set save: the hook type has no save field", () => {
   const saveMissing: "save" extends keyof Eval ? true : false = false
   assert.equal(saveMissing, false)
 })
+
+test("the builder template refuses opencode itself and still allows reading .opencode and running tests", async () => {
+  const { parse } = await import("yaml")
+  const md = readFileSync(new URL("../templates/opencode/agents/builder.md", import.meta.url), "utf8")
+  const permissions = (parse(md.split("---")[1]!) as { permissions: Rule[] }).permissions
+  {
+    const rule = permissions
+    for (const command of ["opencode --version", "/Users/x/.opencode/bin/opencode serve", "ls && ~/.opencode/bin/opencode models", "cd p && opencode auth list"])
+      assert.equal(shellEffect(rule, command), "deny", command)
+    for (const command of ["cat .opencode/agents/builder.md", "ls .opencode", "npm test", "git status"])
+      assert.notEqual(shellEffect(rule, command), "deny", command)
+  }
+})

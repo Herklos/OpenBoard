@@ -1,6 +1,6 @@
 // One status calculation for board_status, BOARD.md, `openboard status` and later the desktop.
 // BOARD.md passes journal facts only, so a later `openboard verify` does not depend on the clock or the environment.
-import { suspensionLine, type Cause } from "./cause.ts"
+import { causeDetail, causeHint, type Cause } from "./cause.ts"
 import { triggerMatches } from "./config.ts"
 import { formatProcessStart, processCommand } from "./lock.ts"
 import type { Board, BoardRecord } from "./store.ts"
@@ -51,7 +51,11 @@ function roleLine(board: Board, role: string, facts: StatusFacts): string {
   const starts = runner.days[day] ?? 0
   const max = board.config.runner.max_sessions_per_day
   if (facts.stopFile) return "stopped: stop file"
-  if (suspended) return suspensionLine(role, suspended.failures, suspended.until, suspended.cause)
+  if (suspended) {
+    const kind = suspended.cause?.kind ?? "unknown"
+    const detail = causeDetail(suspended.cause)
+    return `suspended until ${clock(suspended.until)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${causeHint(kind)}`
+  }
   const active = live ?? runningFromJournal(board).find((item) => item.role === role)
   if (active) return active.steps === undefined ? `running (session ${active.session})` : `running (session ${active.session}, étape ${active.steps})`
   if (starts >= max) return `daily limit reached (${max} starts, UTC day)`

@@ -116,7 +116,7 @@ permissions:
     effect: allow
 ```
 
-Narrow it again by denying a command. The last matching rule wins:
+The installed builder already denies `opencode`, `opencode *`, `*/opencode` and `*/opencode *` (a builder never starts opencode, even for `--version`); these come after `npm test*`, so keep your own `allow` rules above them. Narrow it again by denying a command. The last matching rule wins:
 
 ```yaml
   - action: shell

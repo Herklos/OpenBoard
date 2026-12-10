@@ -999,11 +999,7 @@ test("a permission_denied suspension names the cause and the fix", async () => {
   const suspended = events(r.t.board, "runner_suspended")[0]
   assert.equal(suspended.cause.kind, "permission_denied")
   const text = statusText(statusData(r.t.board, { ...projectionFacts(r.t.board), now: new Date(at) }))
-  const line = suspensionLine("builder", suspended.failures, suspended.until, suspended.cause)
-  assert.match(text, /permission_denied: shell «git push origin main»/)
-  assert.match(text, /board_runner_resume/)
-  assert.match(text, /sandbox\.allow_read/)
-  assert.ok(text.includes(line))
+  assert.match(text, /suspended until \d{2}:\d{2} UTC \(level \d+\): permission_denied \(shell «git push origin main»\)\. Fix: .*sandbox\.allow_read/)
   const p = new Projections(join(r.t.dir, "b"), r.t.board)
   p.regenerate()
   const md = projectionFiles(r.t.board)["BOARD.md"]!

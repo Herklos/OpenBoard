@@ -23,14 +23,17 @@ export function causeHint(kind: CauseKind): string {
 }
 
 /** One sentence for Needs you, status, board_status and tail. */
-export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
+export function causeDetail(cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
   const kind = cause?.kind ?? "unknown"
-  const clock = /T(\d{2}:\d{2})/.exec(until)
-  const when = clock ? `${clock[1]} UTC` : until
   const resource = cause?.resource ? sanitizeProviderText(cause.resource, 80) : cause?.message ? sanitizeProviderText(cause.message, 80) : ""
   const action = cause?.action ? sanitizeProviderText(cause.action, 40) : ""
-  const detail = action ? `${kind}: ${action}${resource ? ` «${resource}»` : ""}` : kind
-  return `runner suspended: role ${role} after ${failures} failures (${detail}), resume at ${when} or with board_runner_resume. Fix: ${causeHint(kind)}`
+  return action ? `${kind}: ${action}${resource ? ` «${resource}»` : ""}` : kind
+}
+
+export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
+  const clock = /T(\d{2}:\d{2})/.exec(until)
+  const when = clock ? `${clock[1]} UTC` : until
+  return `runner suspended: role ${role} after ${failures} failures (${causeDetail(cause)}), resume at ${when} or with board_runner_resume. Fix: ${causeHint(cause?.kind ?? "unknown")}`
 }
 export type Cause = {
   kind: CauseKind; message: string; status?: number; code?: string; configured?: string; actual?: string
