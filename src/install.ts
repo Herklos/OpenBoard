@@ -1,7 +1,7 @@
 // `openboard init`: copies the plugin bundle and the templates into a project. Nothing here imports opencode.
 import { createHash } from "node:crypto"
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
-import { dirname, join, sep } from "node:path"
+import { dirname, isAbsolute, join, sep } from "node:path"
 import { planDomain } from "./domain.ts"
 
 export const LOG_FORMAT = 1
@@ -58,6 +58,23 @@ function templateFiles(templates: string): Record<string, Buffer> {
 export function readInstall(dir: string): Installed | undefined {
   const p = join(dir, INSTALL)
   return existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as Installed) : undefined
+}
+
+export type TuiPluginDetail = "installed" | "not installed" | "bundle version/hash differs from the package"
+
+/** Read-only. Compares the client copy with the package bundle by SHA-256. */
+export function tuiPluginStatus(packageBundle: string, installedBundle: string): TuiPluginDetail {
+  if (!existsSync(installedBundle)) return "not installed"
+  if (!existsSync(packageBundle) || sha(readFileSync(packageBundle)) !== sha(readFileSync(installedBundle)))
+    return "bundle version/hash differs from the package"
+  return "installed"
+}
+
+/** Fish command for the client install. Project init does not run it. */
+export function fishClientInit(env: NodeJS.ProcessEnv): string {
+  const xdg = env.XDG_CONFIG_HOME
+  const dir = xdg && isAbsolute(xdg) ? '"$XDG_CONFIG_HOME/opencode"' : '"$HOME/.config/opencode"'
+  return `openboard init --clients --client-config ${dir}`
 }
 
 export function installClient(target: string, bundle: string): string {
