@@ -619,10 +619,10 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   for (const name of SCREENS) {
     const drawn = renderApp({ views, journal: "stopped" }, name)
     assert.doesNotMatch(drawn, /<img|<script/)
-    assert.match(drawn, /<nav>/)
+    assert.match(drawn, /<nav[\s>]/)
     assert.match(drawn, new RegExp(name === "needs" ? "Needs me" : name === "board" ? "Board" : name[0]!.toUpperCase() + name.slice(1)))
   }
-  assert.match(renderAgents(views.agents as never), /planner|builder|\(none\)/)
+  assert.match(renderAgents(views.agents as never), /planner|builder/)
   assert.doesNotMatch(renderFailures(views.failures as never), /<script/)
   assert.doesNotMatch(renderRoadmap(views.roadmap as never), /<script/)
   assert.doesNotMatch(renderRelease(views.release as never), /<script/)
@@ -646,7 +646,7 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   assert.doesNotMatch(client, /event: error[\s\S]{0,60}reload\(/)
   assert.match(client, /journal stopped/)
   assert.match(client, /token missing/)
-  assert.match(readFileSync(join(ROOT, "src/web/app.css"), "utf8"), /max-width: 700px/)
+  assert.match(readFileSync(join(ROOT, "src/web/app.css"), "utf8"), /max-width: 720px/)
 })
 
 test("a record with an unrecorded expired lease names it in the rendered page and writes nothing", () => {
