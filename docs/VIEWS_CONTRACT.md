@@ -2,7 +2,7 @@
 
 `src/views.ts` is the only place that calculates a board view. `openboard board` and the `view` RPC return this JSON. Web, TUI and GUI surfaces draw it. They do not recompute it.
 
-The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Returned values are copies (`structuredClone`): `evidence`, `record.history`, and any other object taken from board state are not aliases. Mutating a `views()` result does not change the board, including when the JSON stays under the byte cap. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. `renderViews` replaces terminal escape sequences and control characters (including carriage return) in titles, details and messages with U+FFFD. Surfaces must still escape them before HTML.
+The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Returned values are copies (`structuredClone`): `evidence`, `record.history`, and any other object taken from board state are not aliases. Mutating a `views()` result does not change the board, including when the JSON stays under the byte cap. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. `renderViews` replaces each terminal escape sequence, and every other control character (C0, including TAB U+0009, LF U+000A and CR, DEL U+007F, and C1 U+0080–U+009F), in titles, details and messages with U+FFFD. A line feed inside a value does not add a line. Surfaces must still escape them before HTML.
 
 `untrusted: true` marks text that may come from a provider or from a record a provider wrote. It is set on: every `needs` item (`title`, `decision`, `summary`); every `board` card (`title`, `blocked`); every `failures` event (`message`) and every failed-record row (`title`, `reason`); an `activity` event when `detail` was taken from `reason` or `summary`. `activity` detail taken from `title` or `message` is not marked.
 
@@ -93,4 +93,4 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 
 `activity` event: `{ts, actor, verb, record, detail}` and `untrusted: true` when `detail` comes from `reason` or `summary`.
 
-`record`: the fields `openboard show` prints, plus `history` (at most 200 entries).
+`record`: the fields `openboard show` prints, plus `history` (at most 200 entries in JSON). The text of `openboard board record` shows the step, cites, lease, pending summary, last verdict, reason and history. History text is the last 20 lines; a longer history prints `…` on its own line before those 20.

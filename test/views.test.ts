@@ -548,7 +548,10 @@ test("text at a fixed clock is exact for each view", () => {
   assert.equal(renderViews(views(input, { now: NOW, view: "record", id: "H-1" }), 200), [
     "H-1  Held title",
     "kind: task  status: open  phase: held  step: 1/2",
+    "reason: pause",
     "Body text",
+    "history:",
+    "  2026-12-10T11:00:00.000Z held pause",
   ].join("\n"))
 })
 
@@ -837,6 +840,95 @@ test("mutating a views result does not change board state under the JSON bound",
   assert.equal(entry.reason, "no")
   assert.equal((entry.evidence as { blob: string }).blob, "x")
   assert.equal(evidence.note, "keep")
+})
+
+test("renderViews replaces LF, TAB and ESC in a title, a detail and a message", () => {
+  const t = tmpBoard(() => NOW)
+  const dirty = "Good\n\t\u001b[31mboard failed"
+  const clean = "Good\uFFFD\uFFFD\uFFFDboard failed"
+  const title = renderViews(views({
+    records: [fake("H", { title: dirty, seq: 1 })],
+    history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "board" }), 200)
+  assert.equal(title, [
+    "board task",
+    "  Queued",
+    `    H  1/2  builder  ${clean}`,
+    "  In progress",
+    "    (none)",
+    "  In review",
+    "    (none)",
+    "  Needs you",
+    "    (none)",
+    "  Done",
+    "    (none)",
+    "  Held",
+    "    (none)",
+    "  Failed",
+    "    (none)",
+  ].join("\n"))
+  const detail = renderViews(views({
+    records: [], history: () => undefined,
+    events: [{ ts: "2026-12-10T11:30:00.000Z", type: "runner_stopped", data: { role: "builder", outcome: "advanced", reason: dirty } }],
+    runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "activity" }), 200)
+  assert.equal(detail, [
+    "activity",
+    `  2026-12-10T11:30:00.000Z  builder  runner_stopped  -  ${clean}`,
+  ].join("\n"))
+  const message = renderViews(views({
+    records: [], history: () => undefined,
+    events: [{ ts: "2026-12-10T11:30:00.000Z", type: "runner_stopped", data: { role: "builder", outcome: "failed", cause: { kind: "provider_error", message: dirty } } }],
+    runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "failures" }), 200)
+  assert.equal(message, [
+    "failures",
+    `  2026-12-10T11:30:00.000Z  builder  provider_error  -  ${clean}`,
+  ].join("\n"))
+  const extra = "A\u007f\u0085B"
+  const marked = renderViews(views({
+    records: [fake("H", { title: extra, seq: 1 })],
+    history: () => undefined, events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "board" }), 200)
+  assert.match(marked, /A\uFFFD\uFFFDB/)
+})
+
+test("board record text shows step, cites, lease, pending, verdict, reason and at most 20 history lines", () => {
+  const t = tmpBoard(() => NOW)
+  const entries = Array.from({ length: 21 }, (_, i) => ({
+    seq: i + 1,
+    ts: `2026-12-10T11:${String(i).padStart(2, "0")}:00.000Z`,
+    event: i === 20 ? "rejected" : "submitted",
+    by: { role: "reviewer" },
+    reason: "nope",
+  }))
+  const record = fake("R-1", {
+    title: "Detail", body: "Body", cites: ["S-1"], seq: 1,
+    run: {
+      pos: 0, phase: "leased", loops: 0, reason: "because",
+      pending: { gate: true, summary: "please decide" },
+      lease: { role: "builder", session: "s-1", model: "openai/gpt", family: "openai", expiresAt: "2026-12-10T13:00:00.000Z" },
+    },
+  })
+  const text = renderViews(views({
+    records: [record],
+    history: () => ({ created: entries[0]!.ts, updated: entries[20]!.ts, entries }),
+    events: [], runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "record", id: "R-1" }), 200)
+  const history = entries.slice(1).map((entry) => `  ${entry.ts} ${entry.event === "rejected" ? "verify" : "submit"} reviewer nope`)
+  assert.equal(text, [
+    "R-1  Detail",
+    "kind: task  status: open  phase: leased  step: 1/2",
+    "cites: S-1",
+    "lease: builder s-1 until 2026-12-10T13:00:00.000Z",
+    "reason: because",
+    "pending: please decide",
+    "last verdict: reject by reviewer — nope",
+    "Body",
+    "history:",
+    "  …",
+    ...history,
+  ].join("\n"))
 })
 
 test("renderViews replaces control characters and terminal escapes", () => {

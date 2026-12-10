@@ -685,7 +685,13 @@ const VISIBLE = "\uFFFD"
 function neutralize(text: string): string {
   return text
     .replace(/\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, VISIBLE)
-    .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, VISIBLE)
+    .replace(/[\u0000-\u001F\u007F\u0080-\u009F]/g, VISIBLE)
+}
+
+function historyLine(entry: HistoryEntry): string {
+  if (entry.event === "requeued") return `${entry.ts} requeued by owner${entry.reason ? ` ${entry.reason}` : ""}`
+  const name = entry.event === "filed" ? "filed" : entry.event === "claimed" ? "claim" : entry.event === "submitted" ? "submit" : entry.event === "accepted" || entry.event === "rejected" ? "verify" : entry.event === "approved" ? "decision" : entry.event
+  return `${entry.ts} ${name}${entry.by?.role ? ` ${entry.by.role}` : ""}${entry.reason ? ` ${entry.reason}` : ""}`
 }
 
 function fitWidth(text: string, width: number): string {
@@ -765,12 +771,31 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
     for (const event of activity.events ?? []) push(`  ${event.ts}  ${event.actor}  ${event.verb}  ${event.record ?? "-"}  ${event.detail}`)
   }
   if (result.record && typeof result.record === "object") {
-    const record = result.record as { id: string; title: string; kind: string; status: string; phase: string; step: string; body: string; tags: string[]; links: { type: string; target: string }[] }
+    const record = result.record as {
+      id: string; title: string; kind: string; status: string; phase: string; step: string; body: string
+      tags: string[]; links: { type: string; target: string }[]; cites?: string[]
+      lease?: { role: string; session: string; expiresAt: string } | null
+      reason?: string | null; pending?: string | null
+      lastVerdict?: { verdict: string; role: string | null; reason: string | null } | null
+      history?: HistoryEntry[]
+    }
     push(`${record.id}  ${record.title}`)
     push(`kind: ${record.kind}  status: ${record.status}  phase: ${record.phase}  step: ${record.step}`)
+    if (record.cites?.length) push(`cites: ${record.cites.join(", ")}`)
     if (record.tags.length) push(`tags: ${record.tags.join(", ")}`)
     for (const link of record.links) push(`${link.type}: ${link.target}`)
+    if (record.lease) push(`lease: ${record.lease.role} ${record.lease.session} until ${record.lease.expiresAt}`)
+    if (record.reason) push(`reason: ${record.reason}`)
+    if (record.pending) push(`pending: ${record.pending}`)
+    if (record.lastVerdict) push(`last verdict: ${record.lastVerdict.verdict} by ${record.lastVerdict.role ?? "unknown"}${record.lastVerdict.reason ? ` — ${record.lastVerdict.reason}` : ""}`)
     if (record.body) push(record.body)
+    const history = record.history ?? []
+    if (history.length) {
+      push("history:")
+      const shown = history.length > 20 ? history.slice(-20) : history
+      if (history.length > 20) push(`  ${ELLIPSIS}`)
+      for (const entry of shown) push(`  ${historyLine(entry)}`)
+    }
   }
   if (result.truncated === true) push("(truncated)")
   return lines.join("\n")
