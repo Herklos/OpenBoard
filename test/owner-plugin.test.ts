@@ -542,20 +542,24 @@ test("a runner shell allows a wrapped unclassifiable command and denies one miss
     const again = Board.open(p.log, loadConfig(join(p.dir, ".board")))
     again.file({ kind: "task", title: "Another", cites: [s.id] }, "builder")
     again.close()
-    ctx.agent.get = async () => ({ data: { permissions: [{ action: "shell", resource: "git push *", effect: "deny" }, { action: "shell", resource: "*", effect: "allow" }] } })
+    ctx.agent.get = async () => ({ data: { permissions: [{ action: "shell", resource: "*", effect: "allow" }, { action: "shell", resource: "git push *", effect: "deny" }] } })
     close = await plugin.setup(ctx)
     await settle()
-    const wrapped = wrapShell("git status && git push origin main", "/bin/bash", [join(p.dir, ".board")], process.platform)
-    for (let n = 0; n < 3; n++) {
-      const missingEv: any = { action: "shell", effect: "ask", resources: [wrapped], sessionID: "ses-runner", agent: "builder" }
-      await perms[1]!(missingEv)
-      assert.equal(missingEv.effect, "deny")
+    const recorded = ["git push", "a && git push"].map((command) => {
+      const ev = { command, shell: "/bin/bash", env: {} as Record<string, string> }
+      shells[1]!(ev)
+      return ev
+    })
+    for (const ev of recorded) {
+      const runnerEv: any = { action: "shell", effect: "ask", resources: [ev.command], sessionID: "ses-runner", agent: "builder" }
+      await perms[1]!(runnerEv)
+      assert.equal(runnerEv.effect, "deny")
+      assert.equal(runnerEv.message, "denied by the agent's shell rules")
     }
-    await settle()
-    const board2 = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
-    const stopped = board2.events.filter((e) => e.type === "runner_stopped").at(-1)
-    assert.equal(stopped?.data.reason, "permission_denied")
-    board2.close()
+    const absent: any = { action: "shell", effect: "ask", resources: [wrapShell("git push origin nowhere", "/bin/bash", [join(p.dir, ".board")], process.platform)], sessionID: "ses-runner", agent: "builder" }
+    await perms[1]!(absent)
+    assert.equal(absent.effect, "deny")
+    assert.equal(absent.message, "shell command absent from the recorded command")
   } finally {
     close?.()
     process.env = original

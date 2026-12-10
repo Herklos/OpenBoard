@@ -340,9 +340,9 @@ export default {
         const commands = looked.map((c, i) => c ?? String(resources[i]))
         const rules: Rule[] = (await ctx.agent.get({ agentID: e.agent }).catch(() => undefined))?.data.permissions ?? []
         const effects = commands.map((c) => shellEffect(rules, c))
-        if (effects.includes("deny") || !known) {
+        if (!known || effects.includes("deny")) {
           e.effect = "deny"
-          e.message = "denied by the agent's shell rules"
+          e.message = known ? "denied by the agent's shell rules" : "shell command absent from the recorded command"
           deny("shell", looked.find((c) => c !== undefined) ?? String(resources[0] ?? ""))
         } else e.effect = "allow"
       } else if (e.action === "shell") {
