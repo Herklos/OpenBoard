@@ -70,7 +70,8 @@ export type HistoryEntry = {
 }
 export type OwnerNote = {
   at: string
-  via: "owner_agent" | "form" | "cli"
+  /** Absent when the history entry has no via. Never invented. */
+  via?: "owner_agent" | "form" | "cli"
   decision: "requeue" | "approve" | "reject"
   note: string
 }
@@ -362,7 +363,7 @@ export class Board {
       if (!decision || !raw) continue
       const note = sanitizeProviderText(raw, Board.NOTE_MAX)
       if (!note) continue
-      notes.push({ at: entry.ts, via: entry.via ?? "owner_agent", decision, note })
+      notes.push({ at: entry.ts, ...(entry.via ? { via: entry.via } : {}), decision, note })
     }
     return notes.slice(-5)
   }

@@ -128,7 +128,7 @@ Checklist for a person, in OpenCode Desktop (this lot did not open the app):
 
 A record is parked when it is `held`, or `awaiting_approval` (a mid-step check with no gate, or a door with `gate: true`), after `blocked`, `rejected`, `loop_exhausted`, or a builder with no green check.
 `openboard status`, `BOARD.md`, `board_list` with `needs_you`, and `openboard list --needs-you` say since when, the reason, who parked it, and the command. A held record or a check with no gate shows `/requeue T-1 "…"` and `openboard requeue T-1`. A door with `gate: true` shows `/approve T-1 approve` and `openboard approve T-1`.
-In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means continue (the worker may claim it again). reject means hold it. `/requeue` sends it back with a note the next claim reads (`the owner sent this back: …`). The builder reads at most 500 characters of that message, prefix included.
+In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means continue (the worker may claim it again). reject means hold it. `/requeue` sends it back with a note. `board_get` and `board_claim` return `owner_notes` for every role: the last 5 notes, each cut to 500 characters. `resumed_from` on the next claim stays the resume of the previous session (steps, and a summary cut to 500 characters). After a requeue that summary is still `the owner sent this back: …`.
 `openboard requeue <id> [--note]` writes the same request into `.board/inbox/` and does not call a model. The writing server applies `Board.requeue`. See Inbox below.
 
 ## Inbox

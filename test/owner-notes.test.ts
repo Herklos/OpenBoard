@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { A, B, PASS, approvedSpecAndTask, tmpBoard } from "./helpers.ts"
 import { snapshotSum } from "../src/store.ts"
 import { canonical } from "../src/events.ts"
-import { pendingHash } from "../src/inbox.ts"
+import { deposit, drainInbox, pendingHash } from "../src/inbox.ts"
 import { sanitizeProviderText } from "../src/cause.ts"
 import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
 
@@ -27,12 +27,14 @@ function specAtGate(t: ReturnType<typeof tmpBoard>) {
   return spec
 }
 
-test("a requeue note is on the reviewer's claim, not only the next builder claim", () => {
+test("a CLI requeue note is on the reviewer's claim, not only the next builder claim", async () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)
   t.board.claim("builder", A)
   t.board.requestApproval(A.session, task.id, "stuck")
-  t.board.runStamped({ via: "cli" }, () => t.board.requeue(task.id, "look at the index"))
+  const boardDir = join(t.dir, "b")
+  deposit(boardDir, "requeue", { id: task.id, note: "look at the index" })
+  await drainInbox(t.board, boardDir)
   t.board.claim("builder", { ...A, session: "b2" })
   t.board.submit("b2", task.id, { evidence: PASS })
   const claimed = call(t, "board_claim", reviewer)
@@ -88,15 +90,20 @@ test("owner_notes keeps the last five, cuts a note at 500, and strips control te
   t.board.close()
 })
 
-test("a format 4 snapshot yields the same owner_notes as a full replay", () => {
+test("an old format 4 snapshot without via matches a replay of a journal without via", () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)
   t.board.claim("builder", A)
   t.board.requestApproval(A.session, task.id, "q")
-  t.board.runStamped({ via: "cli" }, () => t.board.decide(task.id, "reject", "hold"))
+  t.board.decide(task.id, "reject", "hold")
   t.board.requeue(task.id, "once more")
   const live = t.board.ownerNotes(task.id)
+  assert.equal(live.length, 2)
+  assert.equal(live.every((item) => !Object.hasOwn(item, "via")), true)
   const snap = t.board.snapshotState()
+  for (const history of Object.values(snap.state.history)) {
+    for (const entry of history.entries) delete entry.via
+  }
   mkdirSync(join(t.dir, "state"), { recursive: true })
   writeFileSync(join(t.dir, "state/snapshot.json"), canonical({ format: 4, seq: snap.seq, hash: snap.hash, sum: snapshotSum(snap.state), state: snap.state }) + "\n")
   t.board.close()
@@ -111,15 +118,22 @@ test("a format 4 snapshot yields the same owner_notes as a full replay", () => {
   replayed.close()
 })
 
-test("pendingHash does not depend on an approve note", () => {
+test("pendingHash of the same card is unchanged by an approve note", () => {
   const t = tmpBoard()
-  const spec = specAtGate(t)
-  const waiting = t.board.get(spec.id)
-  const hash = pendingHash(waiting)
-  const withNote = { ...waiting, note: "no Minors" } as typeof waiting
-  assert.equal(pendingHash(withNote), hash)
-  t.board.decide(spec.id, "approve", "no Minors")
-  assert.equal(t.board.get(spec.id).run.phase === "awaiting_approval", false)
+  const { task } = approvedSpecAndTask(t)
+  const ask = (session: string) => {
+    t.board.claim("builder", { ...A, session })
+    t.board.requestApproval(session, task.id, "check")
+    return pendingHash(t.board.get(task.id))
+  }
+  const without = ask("b1")
+  t.board.decide(task.id, "approve")
+  const beforeNote = ask("b2")
+  assert.equal(beforeNote, without)
+  t.board.decide(task.id, "approve", "no Minors")
+  assert.equal(t.board.ownerNotes(task.id).at(-1)?.note, "no Minors")
+  const afterNote = ask("b3")
+  assert.equal(afterNote, without)
   t.board.close()
 })
 
