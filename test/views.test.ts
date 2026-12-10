@@ -9,7 +9,8 @@ import { renderViews as sharedRender } from "../clients/shared/render.ts"
 import { BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard, viewsStatusFacts } from "../src/views.ts"
 import { statusData } from "../src/status.ts"
 import { BoardRpc } from "../src/rpc.ts"
-import { readAgentModels, run } from "../src/cli.ts"
+import { readAgentModels } from "../src/agent-models.ts"
+import { run } from "../src/cli.ts"
 
 const NOW = new Date("2026-12-10T12:00:00.000Z")
 
