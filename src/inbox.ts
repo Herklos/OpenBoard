@@ -38,6 +38,10 @@ export function pendingHash(record: BoardRecord): string {
     phase: record.run.phase,
     step,
     summary: record.run.pending?.summary ?? "",
+    // Everything `openboard approve` shows is covered: a change to any of it makes the approval stale.
+    title: record.title,
+    last_summary: record.run.last?.summary ?? "",
+    evidence: record.run.last?.evidence ?? "",
   })).digest("hex")
 }
 
