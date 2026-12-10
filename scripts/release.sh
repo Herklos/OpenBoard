@@ -17,6 +17,7 @@ trap cleanup EXIT
 
 cd "$ROOT"
 npm run build
+test -f dist/tui.js
 
 mkdir -p "$STAGE/$NAME"
 cp -a bin dist templates docs LICENSE package.json README.md CHANGELOG.md "$STAGE/$NAME/"
