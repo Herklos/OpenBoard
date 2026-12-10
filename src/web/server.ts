@@ -1,5 +1,5 @@
 import { timingSafeEqual, randomBytes } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { dirname, join, resolve, sep } from "node:path"
 import { readAgentModels } from "../agent-models.ts"
@@ -127,8 +127,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let previous = ""
   let lastSeq = 0
   let lastJournal: "live" | "stopped" = "stopped"
-  let announcedHash = ""
-  const knownHash = new Map<number, string>()
+  let seenSeq = -1
+  let seenHash = ""
   const clients = new Set<ServerResponse>()
 
   const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string }): Snap | { missing: true } | { broken: true } => {
@@ -185,15 +185,15 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const encoded = JSON.stringify(snap.views)
     const seq = snap.seq
     const hash = snap.hash
-    if (knownHash.has(seq) && knownHash.get(seq) !== hash) {
-      if (announcedHash !== hash) {
-        announcedHash = hash
-        for (const res of clients) {
-          try { writeEvent(res, "reset", { seq }) } catch { clients.delete(res) }
-        }
-      }
+    if (seenSeq === seq && seenHash !== hash) {
+      seenSeq = seq
+      seenHash = hash
       previous = encoded
+      lastSeq = seq
       lastJournal = snap.journal
+      for (const res of clients) {
+        try { writeEvent(res, "reset", { seq }) } catch { clients.delete(res) }
+      }
       return
     }
     if (seq === lastSeq && snap.journal === lastJournal) { previous = encoded; return }
@@ -216,7 +216,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     previous = encoded
     lastSeq = seq
     lastJournal = snap.journal
-    if (!knownHash.has(seq)) knownHash.set(seq, hash)
+    seenSeq = seq
+    seenHash = hash
     if (!clients.size) return
     const payload = journalOnly ? { seq, ids: [] as string[], views: [] as string[], journal: snap.journal } : { seq, ids, views: touched, journal: snap.journal }
     for (const res of clients) {
@@ -285,6 +286,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         return send(res, 200, JSON.stringify(snap.views.record), "application/json; charset=utf-8")
       }
       if (path === "/api/stream") {
+        if (method === "HEAD") {
+          res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream; charset=utf-8", "Connection": "keep-alive", "Content-Length": "0" })
+          res.end()
+          return
+        }
         if (streams >= MAX_STREAMS) return fail(429)
         streams++
         clients.add(res)
@@ -303,7 +309,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         }
         const asked = (typeof last === "string" && last !== "") || (after !== null && after !== "")
         const lastId = typeof last === "string" ? last : undefined
-        const sameSeq = lastId !== undefined && lastId !== "" && Number(lastId) === current.seq && knownHash.has(current.seq) && knownHash.get(current.seq) !== current.hash
+        const sameSeq = lastId !== undefined && lastId !== "" && Number(lastId) === current.seq && seenSeq === current.seq && seenHash !== current.hash
         if (Array.isArray(last) || sameSeq || (asked && (differs(lastId) || differs(after ?? undefined)))) writeEvent(res, "reset", { seq: current.seq })
         else writeEvent(res, "hello", { seq: current.seq })
         return
@@ -324,14 +330,20 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     lastSeq = boot.seq
     lastJournal = boot.journal
     previous = JSON.stringify(boot.views)
-    knownHash.set(boot.seq, boot.hash)
+    seenSeq = boot.seq
+    seenHash = boot.hash
   }
   try { watcher = watch(logDir, () => schedule()); watcher.unref() } catch { /* poll covers a missing watch */ }
   const stamp = (): string => {
-    const size = existsSync(logPath) ? statSync(logPath).size : -1
-    let lock = -1
-    try { lock = statSync(join(logDir, ".lock")).mtimeMs } catch { lock = -1 }
-    return `${size}:${lock}`
+    let names: string[] = []
+    try { names = readdirSync(logDir) } catch { names = [] }
+    const bits = names.map((name) => {
+      try {
+        const st = statSync(join(logDir, name))
+        return `${name}:${st.size}:${st.mtimeMs}:${st.ino}`
+      } catch { return `${name}:gone` }
+    })
+    return bits.sort().join("|")
   }
   const pollState = { key: stamp() }
   poll = setInterval(() => {

@@ -83,7 +83,8 @@ async function stream() {
     const parts = buf.split("\n\n")
     buf = parts.pop() ?? ""
     for (const part of parts) {
-      if (part.includes("event: reset") || part.includes("event: changed")) await reload()
+      if (part.includes("event: error")) setStatus("reconnecting")
+      else if (part.includes("event: reset") || part.includes("event: changed")) await reload()
     }
   }
 }

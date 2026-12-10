@@ -339,6 +339,112 @@ test("lock acquire and release each emit changed with journal", async () => {
   } finally { await web.close() }
 })
 
+test("HEAD /api/stream is empty, sends no body and does not take a stream slot", async () => {
+  const web = await project()
+  const streams: http.ClientRequest[] = []
+  try {
+    const head = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string; ended: boolean; close: () => void }>((resolve, reject) => {
+      const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/stream", method: "HEAD", headers: { ...auth(web.token), host: `127.0.0.1:${web.port}` } }, (res) => {
+        const chunks: Buffer[] = []
+        res.on("data", (chunk) => chunks.push(chunk))
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8"), ended: res.complete, close: () => req.destroy() })
+        }
+        res.on("end", finish)
+        setTimeout(finish, 400)
+      })
+      req.on("error", reject)
+      req.end()
+    })
+    head.close()
+    assert.equal(head.status, 200)
+    assert.equal(head.body, "")
+    assert.equal(head.ended, true)
+    assert.match(String(head.headers["content-type"]), /text\/event-stream/)
+    const opened = await Promise.all(Array.from({ length: 20 }, () => new Promise<number>((resolve, reject) => {
+      const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/stream", method: "GET", headers: { ...auth(web.token), host: `127.0.0.1:${web.port}` } }, (res) => {
+        res.on("data", () => {})
+        resolve(res.statusCode ?? 0)
+      })
+      req.on("error", reject)
+      req.end()
+      streams.push(req)
+    })))
+    assert.deepEqual(opened, Array.from({ length: 20 }, () => 200))
+  } finally {
+    for (const req of streams) req.destroy()
+    await web.close()
+  }
+})
+
+function prepareSwap(dir: string): () => void {
+  const log = join(dir, ".board/log/events.ndjson")
+  const other = tmpProject()
+  assert.equal(other.cli(["init"]).code, 0)
+  const alt = join(other.dir, ".board/log/events.ndjson")
+  const left = Board.open(log, loadConfig(join(dir, ".board")))
+  left.file({ kind: "task", title: "AAAAAAAA" }, "owner")
+  left.close()
+  const right = Board.open(alt, loadConfig(join(other.dir, ".board")))
+  right.file({ kind: "task", title: "BBBBBBBB" }, "owner")
+  right.close()
+  assert.equal(statSync(alt).size, statSync(log).size)
+  return () => {
+    const size = statSync(log).size
+    copyFileSync(alt, log)
+    assert.equal(statSync(log).size, size)
+  }
+}
+
+test("a same-size journal rewrite resets an open stream from the poll alone", async () => {
+  const web = await project()
+  try {
+    const stream = await openStream(web.port, web.token)
+    const hello = Date.now()
+    while (!stream.text().includes("event: hello") && Date.now() - hello < 2000) await new Promise((r) => setTimeout(r, 20))
+    assert.match(stream.text(), /event: hello/)
+    const swap = prepareSwap(web.dir)
+    while (!stream.text().includes("event: changed") && Date.now() - hello < 8000) await new Promise((r) => setTimeout(r, 50))
+    assert.match(stream.text(), /event: changed/)
+    swap()
+    const started = Date.now()
+    let text = ""
+    while (!text.includes("event: reset") && Date.now() - started < 3000) {
+      await new Promise((r) => setTimeout(r, 50))
+      text = stream.text()
+    }
+    assert.match(text, /event: reset/)
+    stream.req.destroy()
+  } finally { await web.close() }
+})
+
+test("after a hash reset, taking the lock emits changed with journal", async () => {
+  const web = await project()
+  try {
+    const stream = await openStream(web.port, web.token)
+    const until = async (needle: string, budget: number) => {
+      const started = Date.now()
+      while (!stream.text().includes(needle) && Date.now() - started < budget) await new Promise((r) => setTimeout(r, 50))
+      return stream.text()
+    }
+    await until("event: hello", 2000)
+    const swap = prepareSwap(web.dir)
+    await until("event: changed", 8000)
+    swap()
+    await until("event: reset", 3000)
+    const mark = stream.text().length
+    const live = acquireLock(join(web.dir, ".board/log"))
+    const held = await until('"journal":"live"', 8000)
+    assert.match(held.slice(mark), /event: changed/)
+    assert.match(held.slice(mark), /"journal":"live"/)
+    live.release()
+    stream.req.destroy()
+  } finally { await web.close() }
+})
+
 test("resume at the current seq resets when the chain hash changed", async () => {
   const web = await project()
   try {
@@ -536,7 +642,9 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   assert.match(client, /sessionStorage/)
   assert.match(client, /history\.replaceState/)
   assert.match(client, /#token=/)
+  assert.match(client, /event: error/)
   assert.match(client, /reconnecting/)
+  assert.doesNotMatch(client, /event: error[\s\S]{0,60}reload\(/)
   assert.match(client, /journal stopped/)
   assert.match(client, /token missing/)
   assert.match(readFileSync(join(ROOT, "src/web/app.css"), "utf8"), /max-width: 700px/)
