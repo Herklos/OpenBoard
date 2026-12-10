@@ -3,11 +3,13 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, realpathSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
-import { fishClientInit, tuiPluginStatus } from "../src/install.ts"
+import { desktopPluginStatus, fishClientInit, tuiPluginStatus } from "../src/install.ts"
 import { opencodeDirs } from "../src/sandbox.ts"
 import { approvalHowTo, groupBoard, recordDetail, recordLine } from "../clients/shared/board.ts"
+import { COLUMN_LABELS, renderViews, VIEW_MENU } from "../clients/shared/render.ts"
+import { COLUMN_LABELS as viewColumns } from "../src/views.ts"
 
 const r = (id: string, status: string, phase: string, title = "Title " + id) => ({ id, kind: "task", title, status, phase, body: "details of " + id })
 
@@ -130,6 +132,42 @@ test("/needs-you and /approve rely on board_list and the approval form or the ow
   assert.match(approve, /board_list/)
   assert.match(approve, /board_decide/)
   assert.match(approve, /approval form/i)
+})
+
+test("the GUI and the TUI import the same render module and the same view names", () => {
+  const gui = readFileSync(join(ROOT, "clients/gui/index.ts"), "utf8")
+  const tui = readFileSync(join(ROOT, "clients/tui/index.ts"), "utf8")
+  for (const src of [gui, tui]) {
+    assert.match(src, /from "\.\.\/shared\/render\.ts"/)
+    assert.match(src, /\bVIEW_MENU\b/)
+    assert.match(src, /\brenderViews\b/)
+    assert.doesNotMatch(src, /queued:\s*"Queued"/)
+  }
+  assert.match(tui, /\bCOLUMN_LABELS\b/)
+  assert.deepEqual(COLUMN_LABELS, viewColumns)
+  assert.deepEqual(VIEW_MENU.map(([id]) => id), ["needs", "board", "agents", "failures", "roadmap", "release", "activity"])
+  assert.equal(COLUMN_LABELS.needs_you, "Needs you")
+  const rendered = renderViews({
+    board: { kind: "task", columns: [{ id: "needs_you", cards: [] }] },
+  })
+  assert.match(rendered, /Needs you/)
+})
+
+test("doctor desktop plugin line is installed or not, and never says the app ran", () => {
+  const home = tmp()
+  const installed = join(home, ".config", "opencode", "openboard", "gui.js")
+  assert.equal(desktopPluginStatus(installed), "not installed")
+  const p = tmpProject()
+  const missing = p.cli(["doctor"], { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "", PATH: "/usr/bin:/bin" })
+  assert.match(missing.out, /warn\s+desktop plugin: not installed/)
+  assert.doesNotMatch(missing.out, /desktop plugin:.*(?:works|fonctionne)/i)
+  mkdirSync(dirname(installed), { recursive: true })
+  writeFileSync(installed, "bundle-bytes")
+  const detail = desktopPluginStatus(installed)
+  assert.match(detail, /^installed, bundle [0-9a-f]{12}$/)
+  const ok = p.cli(["doctor"], { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "", PATH: "/usr/bin:/bin" })
+  assert.match(ok.out, /ok\s+desktop plugin: installed, bundle [0-9a-f]{12}/)
+  assert.doesNotMatch(ok.out, /desktop plugin:.*(?:works|fonctionne)/i)
 })
 
 test("the clients type-check, and the GUI part compiles to a bundle", async () => {

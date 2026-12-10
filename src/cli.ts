@@ -11,7 +11,7 @@ import { formatEvent } from "./tail.ts"
 import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
-import { InitError, checkInstall, fishClientInit, init, installClient, PLUGIN_PATH, tuiPluginStatus } from "./install.ts"
+import { InitError, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, PLUGIN_PATH, tuiPluginStatus } from "./install.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
@@ -672,6 +672,8 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
 
   const tuiDetail = tuiPluginStatus(here("../dist/tui.js"), join(ocDirs[0]!, "openboard", "tui.js"))
   line(tuiDetail === "installed" ? "ok" : "warn", "tui plugin", tuiDetail)
+  const desktopDetail = desktopPluginStatus(join(ocDirs[0]!, "openboard", "gui.js"))
+  line(desktopDetail.startsWith("installed") ? "ok" : "warn", "desktop plugin", desktopDetail)
 
   const files = checkInstall(root)
   if (!files) line("FAIL", "install", "no .board/install.json here; run `openboard init`")

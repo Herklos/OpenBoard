@@ -1,7 +1,8 @@
 // Shows OpenBoard's waiting records in the desktop command and title bar.
-import { Command, createLatest, Plugin, TitlebarItem } from "@opencode/plugin/gui"
+import { Command, createLatest, Panel, Plugin, TitlebarItem } from "@opencode/plugin/gui"
 import { BoardRpc } from "../../src/rpc.ts"
 import type { ViewRecord } from "../shared/board.ts"
+import { renderViews, VIEW_MENU, type SharedView } from "../shared/render.ts"
 
 export default Plugin.define({
   setup(ctx) {
@@ -36,6 +37,27 @@ export default Plugin.define({
     ctx.add(TitlebarItem, () => {
       if (!current() || waiting.loading || !waiting.latest || waiting.error) return
       return { id: "needs-you", label: `OpenBoard: ${waiting.latest.length} need you` }
+    })
+    const overview = createLatest(current, async (session, signal) => {
+      const client = ctx.servers.get(session.server.id)?.client
+      const location = session.location
+      if (!client || !location) return
+      return await client.rpc(BoardRpc).view({}, { location, signal }) as Record<string, unknown>
+    })
+    const screens: readonly SharedView[] = VIEW_MENU.map(([id]) => id)
+    ctx.add(Panel, {
+      id: "board",
+      region: "side",
+      mobile: { title: "OpenBoard", order: 40, kind: "tab" },
+      list() {
+        return VIEW_MENU.map(([id, title]) => ({ id, title }))
+      },
+      render(props) {
+        const id = screens.includes(props.tab.id as SharedView) ? props.tab.id : "needs"
+        if (overview.loading || overview.error || !overview.latest) return "OpenBoard: board unavailable"
+        const one: Record<string, unknown> = { [id]: overview.latest[id] }
+        return renderViews(one, 80)
+      },
     })
   },
 })

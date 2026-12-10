@@ -1,6 +1,18 @@
 // Pure text of a views() JSON value. No color, no board access. Cells that do not fit end with ….
 const ELLIPSIS = "…"
 const VISIBLE = "\uFFFD"
+export const VIEW_MENU = [
+  ["needs", "Needs me"],
+  ["board", "Board"],
+  ["agents", "Agents"],
+  ["failures", "Failures"],
+  ["roadmap", "Roadmap"],
+  ["release", "Release"],
+  ["activity", "Activity"],
+] as const
+
+export type SharedView = (typeof VIEW_MENU)[number][0]
+
 export const COLUMN_LABELS: Record<string, string> = {
   queued: "Queued",
   in_progress: "In progress",
