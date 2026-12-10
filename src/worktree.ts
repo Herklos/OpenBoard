@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, symlinkSync } from "node:fs"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, dirname, join, resolve, sep } from "node:path"
 import { gitBin, gitCommonDir, gitEnv } from "./root.ts"
 
 export type TreeRecord = { path: string; branch: string; base: string; head: string }
@@ -14,9 +14,21 @@ export function branchName(id: string, title: string): string {
   return `board/${id}-${cardSlug(title)}`
 }
 
-export function worktreesDir(project: string, configured?: string): string {
-  if (configured) return resolve(project, configured)
-  return join(dirname(project), `${basename(project)}.worktrees`)
+function insideCheckout(project: string, dir: string): boolean {
+  let base = resolve(project)
+  try { base = realpathSync(base) } catch { /* the checkout path is missing */ }
+  const abs = resolve(dir)
+  const parent = existsSync(abs) ? abs : dirname(abs)
+  let real = parent
+  try { real = realpathSync(parent) } catch { /* keep the unresolved parent */ }
+  const target = existsSync(abs) ? real : join(real, basename(abs))
+  return target === base || target.startsWith(base + sep)
+}
+
+export function worktreesDir(project: string, configured?: string): string | undefined {
+  const dir = configured ? resolve(project, configured) : join(dirname(project), `${basename(project)}.worktrees`)
+  if (insideCheckout(project, dir)) return undefined
+  return dir
 }
 
 function git(cwd: string, args: string[]): { status: number; stdout: string; stderr: string } {
@@ -55,6 +67,7 @@ export function ensureWorktree(opts: {
   const base = opts.baseBranch || opts.existing?.base || currentBranch(project)
   if (!base) return { ok: false, message: "git could not read the base branch", remedy: "Run the server from a git checkout with a current branch." }
   const dir = worktreesDir(project, opts.configuredDir)
+  if (!dir) return { ok: false, message: "worktrees_dir is inside the checkout", remedy: "Set runner.worktrees_dir to a path outside the repository." }
   const path = opts.existing?.path ?? join(dir, opts.id)
   if (opts.existing) {
     if (existsSync(path)) {
@@ -135,13 +148,11 @@ export function cardIdFromBranch(dir: string): string | undefined {
   return match?.[1]
 }
 
-export function gitWriteRoots(worktree: string, cardId?: string): string[] {
+export function gitWriteRoots(worktree: string): string[] {
   const common = gitCommonDir(worktree)
   if (!common) return [worktree]
   const name = basename(worktree)
-  const roots = [worktree, join(common, "objects"), join(common, "logs"), join(common, "worktrees", name), join(common, "refs", "heads", "board")]
-  if (cardId) roots.push(join(common, "refs", "heads", "board"))
-  return roots
+  return [worktree, join(common, "objects"), join(common, "logs"), join(common, "worktrees", name), join(common, "refs", "heads", "board")]
 }
 
 export function readlinkTarget(path: string): string | undefined {

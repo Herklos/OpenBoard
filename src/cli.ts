@@ -381,19 +381,29 @@ function worktreeCommand(root: string, rest: string[], out: (s: string) => void,
     if (sub === "list") {
       if (!trees.length) { out("(none)"); return 0 }
       for (const tree of trees) {
-        const view = branchView(root, tree)
-        out(`${tree.id} ${view.name} ${view.head.slice(0, 12)} ${tree.path}`)
-        out(`  ahead ${view.ahead} merged ${view.merged ? "yes" : "no"}`)
-        out(`  ${view.command}`)
+        const onDisk = existsSync(tree.path)
+        const view = onDisk ? branchView(root, tree) : undefined
+        out(`${tree.id} ${tree.branch} ${onDisk ? view!.head.slice(0, 12) : tree.head.slice(0, 12)} ${tree.path}`)
+        out(`  ahead ${view?.ahead ?? 0} merged ${view?.merged ? "yes" : "no"}`)
+        out(`  ${view?.command ?? `git merge --no-ff ${tree.branch}`}`)
+        out(`  on disk: ${onDisk ? "yes" : "no"}`)
       }
       return 0
     }
     const tree = trees.find((item) => item.id === id)
     if (!tree) { err(`no worktree for ${id}`); return 1 }
     if (sub === "show") {
-      const view = branchView(root, tree)
-      out(`${tree.id} ${view.name}`)
+      const onDisk = existsSync(tree.path)
+      out(`${tree.id} ${tree.branch}`)
       out(`path: ${tree.path}`)
+      out(`on disk: ${onDisk ? "yes" : "no"}`)
+      if (!onDisk) {
+        out(`head: ${tree.head}`)
+        out(`base: ${tree.base}`)
+        out("The journal is not updated from this command. The server may hold the lock.")
+        return 0
+      }
+      const view = branchView(root, tree)
       out(`head: ${view.head}`)
       out(`base: ${tree.base}`)
       out(`ahead: ${view.ahead}`)
@@ -544,7 +554,9 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     const board = Board.openReadOnly(join(root, ".board/log/events.ndjson"), loadConfig(join(root, ".board")))
     const trees = board.worktreeList()
     board.close()
-    line(trees.length ? "ok" : "ok", "worktrees", trees.length ? trees.map((t) => t.id).join(", ") : "none")
+    const missing = trees.filter((t) => !existsSync(t.path))
+    line(missing.length ? "warn" : "ok", "worktrees", trees.length ? trees.map((t) => `${t.id}${existsSync(t.path) ? "" : " missing"}`).join(", ") : "none")
+    for (const tree of missing) line("warn", "worktrees", `${tree.id} is recorded but not on disk`)
     const principalLog = join(root, ".board/log/events.ndjson")
     let principalMtime = 0
     try { principalMtime = statSync(principalLog).mtimeMs } catch { /* empty journal */ }

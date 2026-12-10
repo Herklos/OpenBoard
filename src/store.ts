@@ -23,7 +23,7 @@ export class BoardError extends Error {
 }
 
 export type Phase = "queued" | "leased" | "awaiting_approval" | "done" | "held" | "failed"
-export type Actor = { session: string; model: string; agent?: string }
+export type Actor = { session: string; model: string; agent?: string; card?: string }
 export type Lease = { session: string; role: string; agent?: string; model: string; family: string; expiresAt: string }
 export type Submission = { commit?: string; evidence?: unknown; summary?: string; session: string; role: string; model: string; family: string }
 export type Run = {
@@ -839,7 +839,12 @@ export class Board {
     this.role(roleName)
     if (this.state.sessions.has(who.session))
       throw new BoardError("already_leased", `Session already holds ${this.state.sessions.get(who.session)}.`, "Submit, verify or release it first.")
-    const r = this.claimable(roleName).next().value
+    let r: BoardRecord | undefined
+    for (const candidate of this.claimable(roleName)) {
+      if (who.card && candidate.id !== who.card) continue
+      r = candidate
+      break
+    }
     if (!r) return { none: true }
     const lease: Lease = {
       session: who.session, role: roleName, agent: who.agent, model: who.model, family: familyOf(who.model, this.config.families),

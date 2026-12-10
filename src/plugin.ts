@@ -5,7 +5,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { statusData } from "./status.ts"
-import { Board, BoardError } from "./store.ts"
+import { Board, BoardError, type Actor } from "./store.ts"
 import { viewsFromBoard } from "./views.ts"
 import { familyOf, loadConfig, type Config } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
@@ -17,7 +17,7 @@ import { createPush } from "./push.ts"
 import { outsideProject, readDenies, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, writerFor } from "./process-board.ts"
-import { cardIdFromBranch, gitWriteRoots } from "./worktree.ts"
+import { gitWriteRoots } from "./worktree.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
 import { reconcileForms } from "./forms.ts"
 import { Presence } from "./presence.ts"
@@ -369,7 +369,12 @@ export default {
               if (!model && !watch) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
             }
             const writing = !READ_TOOLS.has(def.name)
-            const r = runTool(def, toolBoard, { session: sessionID, agent: String(c.agent), model }, input)
+            const who: Actor = { session: sessionID, agent: String(c.agent), model }
+            if (def.name === "board_claim") {
+              const card = runner?.cardOf(sessionID)
+              if (card) who.card = card
+            }
+            const r = runTool(def, toolBoard, who, input)
             if (runner && watch) {
               if (r.ok && def.name === "board_claim") {
                 try { if (JSON.parse(r.text).none !== true) runner.noteClaim(sessionID) } catch {}
@@ -432,28 +437,37 @@ export default {
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------
     // ---- enforcement -------------------------------------------------------------------------------------------------
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
+    const fileRoot = (sid: string) => runner?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
+    const guardsFor = (sid: string) => {
+      const base = fileRoot(sid)
+      if (base === root || base === principal) return guarded
+      return [...guarded, join(base, ".board"), join(base, ".opencode")]
+    }
     await ctx.tool.hook("execute.before", (e: any) => {
       const sid = String(e.sessionID ?? "")
-      if (!isPrincipal && outsideProject(locationDir, e.tool, e.input)) {
+      const base = fileRoot(sid)
+      if (!isPrincipal && outsideProject(base, e.tool, e.input)) {
         throw refusal("outside_project", "A worktree session can write only inside its worktree.", "Write inside the worktree. The journal is the main checkout's.")
       }
-      if (runner?.owns(sid) && outsideProject(root, e.tool, e.input)) {
+      if (runner?.owns(sid) && outsideProject(base, e.tool, e.input)) {
         runner.noteDenial(sid, { action: String(e.tool ?? ""), resource: writeResource(e.input) })
-        throw refusal("outside_project", "A runner session can write only inside the project.", "Write inside the project.")
+        throw refusal("outside_project", "A runner session can write only inside its worktree.", "Write inside the worktree.")
       }
       if (runner) try {
         if (typeof e.tool === "string" && !e.tool.startsWith("board_")) runner.toolCalled(sid, e.tool, true)
       } catch {}
-      if (writesProtected(root, guarded, e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
+      if (writesProtected(base, guardsFor(sid), e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
     })
     await ctx.shell.hook("create.before", (e: any) => {
       if (sandbox === "unavailable") throw noSandbox()
       if (sandbox === "off") return
       for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
-      const boxed = isPrincipal
-        ? sandboxEnv(guarded, process.platform, reads.active)
-        : worktreeSandboxEnv(principal, gitWriteRoots(locationDir, cardIdFromBranch(locationDir)), guarded, process.platform, reads.active)
+      const sid = String(e.sessionID ?? "")
+      const tree = runner?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
+      const boxed = tree
+        ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active)
+        : sandboxEnv(guarded, process.platform, reads.active)
       for (const [k, v] of Object.entries(boxed)) e.env[k] = v
       e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active)
       original.set(e.command, command)
@@ -490,7 +504,7 @@ export default {
             if (e.effect === "deny") e.message = "denied by the agent's shell rules"
           }
         }
-      } else if (owned && FILE.has(String(e.action)) && (resources.some((r) => outsideProject(root, e.action, { path: String(r) })) || outsideProject(root, String(e.action), e.input))) {
+      } else if (owned && FILE.has(String(e.action)) && (resources.some((r) => outsideProject(fileRoot(sid), e.action, { path: String(r) })) || outsideProject(fileRoot(sid), String(e.action), e.input) || writesProtected(fileRoot(sid), guardsFor(sid), String(e.action), e.input))) {
         e.effect = "deny"
         e.message = "outside_project"
         const fromInput = writeResource(e.input)

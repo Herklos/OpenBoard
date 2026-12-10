@@ -137,11 +137,18 @@ export function sandboxEnv(protectedDirs: string[], platform = process.platform,
  * The main checkout is read-only except those git paths. Seatbelt keeps the last matching rule.
  * `refs/heads/board` is one directory: a session can write another card's `board/*` ref. Seatbelt has no per-file prefix.
  */
+function underAny(path: string, roots: string[]): boolean {
+  const abs = resolve(path)
+  return roots.some((root) => abs === resolve(root) || abs.startsWith(resolve(root) + sep))
+}
+
 export function worktreeSandboxEnv(principal: string, allowWrite: string[], protectedDirs: string[], platform = process.platform, denyRead: string[] = []): Record<string, string> {
+  const locked = protectedDirs.filter((path) => underAny(path, allowWrite))
   if (platform === "darwin") {
     const deny = seatbeltPaths([principal]).map((p) => `  (subpath ${p})\n`).join("")
     const allow = seatbeltPaths(allowWrite).map((p) => `  (subpath ${p})\n`).join("")
-    const profile = seatbeltProfile(protectedDirs, denyRead) + `(deny file-write*\n${deny})\n(allow file-write*\n${allow})\n`
+    const again = seatbeltPaths(locked).map((p) => `  (subpath ${p})\n`).join("")
+    const profile = seatbeltProfile(protectedDirs, denyRead) + `(deny file-write*\n${deny})\n(allow file-write*\n${allow})\n` + (again ? `(deny file-write*\n${again})\n` : "")
     return { [SB_PROFILE]: profile }
   }
   const args = ["--dev-bind", "/", "/", "--ro-bind", principal, principal]
@@ -152,7 +159,7 @@ export function worktreeSandboxEnv(principal: string, allowWrite: string[], prot
     let real = path
     try { real = realpathSync(path) } catch { /* keep */ }
     if (hidden.has(real)) continue
-    if (real.startsWith(principal + sep) || real === principal) continue
+    if ((real.startsWith(principal + sep) || real === principal) && !underAny(real, allowWrite)) continue
     args.push("--ro-bind", path, path)
   }
   args.push(...readMaskArgs(denyRead), "--unshare-pid", "--die-with-parent")

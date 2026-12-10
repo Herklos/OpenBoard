@@ -248,6 +248,18 @@ export class Runner {
     return !!session && !session.stopping
   }
 
+  cardOf(id: string): string | undefined {
+    const session = this.active.get(id)
+    if (!session || session.stopping) return
+    return session.card
+  }
+
+  directoryOf(id: string): string | undefined {
+    const card = this.cardOf(id)
+    if (!card) return
+    return this.deps.board.worktree(card)?.path
+  }
+
   /** Milliseconds from runner_started to the first claim. Later claims do not move it. */
   noteClaim(id: string): void {
     const session = this.active.get(id)

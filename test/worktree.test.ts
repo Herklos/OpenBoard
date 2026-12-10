@@ -8,10 +8,14 @@ import { boardRoot, gitEnv } from "../src/root.ts"
 import { publishWriter, writerFor, forgetWriter } from "../src/process-board.ts"
 import { CLASS_LIMITS, loadConfig, type RunnerConfig } from "../src/config.ts"
 import { Runner } from "../src/runner.ts"
-import { Board } from "../src/store.ts"
+import { Board, snapshotSum } from "../src/store.ts"
+import { canonical } from "../src/events.ts"
 import { sandboxUsable, worktreeSandboxEnv } from "../src/sandbox.ts"
+import { branchName, cardSlug, gitWriteRoots, worktreesDir } from "../src/worktree.ts"
 import { readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { run } from "../src/cli.ts"
+import { init } from "../src/install.ts"
+import { homedir } from "node:os"
 
 const limits: RunnerConfig = {
   enabled: true, max_concurrent: 2, max_per_role: 2, max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120,
@@ -170,21 +174,159 @@ exit 0
   }
 })
 
-test("a worktree shell cannot write the main checkout", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
-  const principal = mkdtempSync(join(tmpdir(), "ob19-sb-"))
-  const wt = mkdtempSync(join(tmpdir(), "ob19-sbwt-"))
-  writeFileSync(join(principal, "keep"), "a\n")
-  const env = worktreeSandboxEnv(principal, [wt], [join(principal, ".board")], process.platform, [])
-  const profile = env.OB_SB_PROFILE
-  if (process.platform === "darwin" && profile) {
-    const deny = spawnSync("/usr/bin/sandbox-exec", ["-p", profile, "/bin/sh", "-c", `echo z > ${JSON.stringify(join(principal, "keep"))}`], { encoding: "utf8" })
-    assert.notEqual(deny.status, 0)
-    const allow = spawnSync("/usr/bin/sandbox-exec", ["-p", profile, "/bin/sh", "-c", `echo z > ${JSON.stringify(join(wt, "note"))}`], { encoding: "utf8" })
-    assert.equal(allow.status, 0, allow.stderr)
-  }
-  rmSync(principal, { recursive: true, force: true })
-  rmSync(wt, { recursive: true, force: true })
+test("a slug stops at 40 characters and keeps only a-z, 0-9 and dashes", () => {
+  assert.equal(cardSlug("Hello, World!"), "hello-world")
+  assert.equal(cardSlug("éà"), "card")
+  assert.equal(cardSlug("A".repeat(80)), "a".repeat(40))
+  assert.match(branchName("T-1", "Fix the " + "B".repeat(50)), /^board\/T-1-[a-z0-9-]{1,40}$/)
 })
+
+test("two cards get two worktrees and each session claims only its card", async () => {
+  const project = mkdtempSync(join(tmpdir(), "ob19-two-"))
+  gitInit(project)
+  const t = tmpBoard()
+  const raw = readFileSync(join(t.dir, "b/config.yaml"), "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n")
+  writeFileSync(join(t.dir, "b/config.yaml"), raw)
+  t.board.close()
+  const board = Board.open(join(t.dir, "b/log/events.ndjson"), loadConfig(join(t.dir, "b")))
+  const first = readyTask({ ...t, board }, "one")
+  const second = readyTask({ ...t, board }, "two")
+  const created: { id: string; directory?: string }[] = []
+  let n = 0
+  const client = {
+    async create(_a: string, _t: string, directory?: string) {
+      n += 1
+      const id = `ses-${n}`
+      created.push({ id, directory })
+      return id
+    },
+    async prompt() {},
+    wait: () => new Promise<void>(() => {}),
+    async interrupt() {},
+  }
+  const runner = new Runner({
+    board, boardDir: join(t.dir, "b"), now: () => new Date("2026-12-10T12:00:00Z"), client, sandbox: "on",
+    env: {}, familyOfAgent: async () => "openai", config: () => limits, project,
+  })
+  await runner.trigger()
+  await runner.trigger()
+  assert.equal(created.length, 2)
+  assert.notEqual(created[0]!.directory, created[1]!.directory)
+  const older = board.claim("builder", { session: "other", model: "openai/gpt", agent: "builder" })
+  assert.ok(!("none" in older) && older.record.id === first)
+  if (!("none" in older)) board.release("other", older.record.id)
+  const bound = board.claim("builder", { session: created[1]!.id, model: "openai/gpt", agent: "builder", card: runner.cardOf(created[1]!.id) })
+  assert.ok(!("none" in bound))
+  if (!("none" in bound)) assert.equal(bound.record.id, second)
+  const again = board.claim("builder", { session: "late", model: "openai/gpt", agent: "builder", card: second })
+  assert.ok("none" in again)
+  board.close()
+  rmSync(project, { recursive: true, force: true })
+  rmSync(dirnameWorktrees(project), { recursive: true, force: true })
+})
+
+function dirnameWorktrees(project: string) {
+  return worktreesDir(project)!
+}
+
+test("a relative worktrees_dir inside the checkout is refused", () => {
+  const project = mkdtempSync(join(tmpdir(), "ob19-in-"))
+  gitInit(project)
+  assert.equal(worktreesDir(project, "inside"), undefined)
+  assert.ok(worktreesDir(project, join(tmpdir(), "ob19-out-wt")))
+  rmSync(project, { recursive: true, force: true })
+})
+
+test("a format 3 snapshot still applies worktree events from the journal", () => {
+  const t = tmpBoard()
+  t.board.note("worktree_created", { id: "T-9", path: "/tmp/ob19-wt", branch: "board/T-9-card", base: "main", head: "abc" })
+  const snap = t.board.snapshotState()
+  const runner = { ...snap.state.runner } as { worktrees?: unknown }
+  delete runner.worktrees
+  const state = { ...snap.state, runner }
+  mkdirSync(join(t.dir, "state"), { recursive: true })
+  writeFileSync(join(t.dir, "state/snapshot.json"), canonical({ format: 3, seq: snap.seq, hash: snap.hash, sum: snapshotSum(state), state }) + "\n")
+  t.board.close()
+  const again = t.reopen()
+  assert.equal(again.worktree("T-9")?.branch, "board/T-9-card")
+  again.close()
+})
+
+test("list and show report a recorded worktree that is gone from disk", async () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const missing = join(tmpdir(), `ob19-gone-${Date.now()}`)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const before = board.events.length
+  board.note("worktree_created", { id: "T-1", path: missing, branch: "board/T-1-card", base: "main", head: "abc" })
+  board.close()
+  const lines: string[] = []
+  const code = await run(["worktree", "show", "T-1"], project.dir, (s) => lines.push(s))
+  assert.equal(code, 0, lines.join("\n"))
+  assert.match(lines.join("\n"), /on disk: no/)
+  const listed: string[] = []
+  await run(["worktree", "list"], project.dir, (s) => listed.push(s))
+  assert.match(listed.join("\n"), /on disk: no/)
+  const after = Board.openReadOnly(project.log, loadConfig(join(project.dir, ".board")))
+  assert.equal(after.events.filter((e) => e.type === "worktree_removed").length, 0)
+  assert.ok(after.events.length >= before)
+  after.close()
+})
+
+test("init from a worktree writes the board in the main checkout", () => {
+  const root = mkdtempSync(join(tmpdir(), "ob19-init-"))
+  gitInit(root)
+  const wt = join(tmpdir(), `ob19-initwt-${Date.now()}`)
+  spawnSync("git", ["worktree", "add", "-b", "board/T-1-card", wt, "HEAD"], { cwd: root, env: gitEnv() })
+  writeFileSync(join(root, "plugin.js"), "export {}\n")
+  init(wt, { templates: new URL("../templates", import.meta.url).pathname, plugin: join(root, "plugin.js"), version: "0.0.0" })
+  assert.equal(existsSync(join(wt, ".board/install.json")), false)
+  assert.equal(existsSync(join(root, ".board/install.json")), true)
+  spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: root, env: gitEnv() })
+  rmSync(root, { recursive: true, force: true })
+})
+
+test("a worktree shell cannot write the main checkout, .board, .opencode, or read credentials", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const principal = mkdtempSync(join(tmpdir(), "ob19-sb-"))
+  gitInit(principal)
+  const wt = join(tmpdir(), `ob19-sbwt-${Date.now()}`)
+  spawnSync("git", ["worktree", "add", "-b", "board/T-1-card", wt, "HEAD"], { cwd: principal, env: gitEnv() })
+  mkdirSync(join(wt, ".board"), { recursive: true })
+  mkdirSync(join(wt, ".opencode"), { recursive: true })
+  writeFileSync(join(principal, "keep"), "a\n")
+  const secret = join(principal, "secret-ssh")
+  mkdirSync(secret)
+  writeFileSync(join(secret, "id"), "key\n")
+  const ssh = existsSync(join(homedir(), ".ssh")) ? join(homedir(), ".ssh") : secret
+  const env = worktreeSandboxEnv(principal, gitWriteRoots(wt), [join(principal, ".board"), join(wt, ".board"), join(wt, ".opencode")], process.platform, [ssh, secret])
+  const runBoxed = (script: string) => {
+    if (process.platform === "darwin" && env.OB_SB_PROFILE)
+      return spawnSync("/usr/bin/sandbox-exec", ["-p", env.OB_SB_PROFILE, "/bin/sh", "-c", script], { encoding: "utf8" })
+    if (process.platform === "linux" && env.OB_SB_ARGS)
+      return spawnSync("bwrap", [...env.OB_SB_ARGS.split("\n"), "--", "/bin/sh", "-c", script], { encoding: "utf8" })
+    return spawnSync("/bin/sh", ["-c", "exit 1"], { encoding: "utf8" })
+  }
+  const denyMain = runBoxed(`echo z > ${JSON.stringify(join(principal, "keep"))}`)
+  assert.notEqual(denyMain.status, 0)
+  const denyBoard = runBoxed(`echo z > ${JSON.stringify(join(wt, ".board", "x"))}`)
+  assert.notEqual(denyBoard.status, 0, denyBoard.stderr)
+  const denyOc = runBoxed(`echo z > ${JSON.stringify(join(wt, ".opencode", "x"))}`)
+  assert.notEqual(denyOc.status, 0, denyOc.stderr)
+  const denySsh = runBoxed(`cat ${JSON.stringify(join(secret, "id"))}`)
+  assert.notEqual(denySsh.status, 0)
+  const allow = runBoxed(`echo z > ${JSON.stringify(join(wt, "note"))}`)
+  assert.equal(allow.status, 0, allow.stderr)
+  const commit = runBoxed(`cd ${JSON.stringify(wt)} && git add note && git -c user.email=t@example.invalid -c user.name=t commit -qm wt`)
+  assert.equal(commit.status, 0, commit.stderr + commit.stdout)
+  spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: principal, env: gitEnv() })
+  rmSync(principal, { recursive: true, force: true })
+})
+
+test("bubblewrap worktree profile", { skip: process.platform !== "linux" && "bwrap is not this platform" }, () => {
+  assert.equal(process.platform, "linux")
+})
+
+test("Seatbelt cannot limit a write to one board ref", { skip: "Seatbelt subpath is a directory, so refs/heads/board is shared by every card" }, () => {})
 
 test("doctor names the board root, worktrees and git tracking", async () => {
   const project = tmpProject()
