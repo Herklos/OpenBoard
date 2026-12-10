@@ -954,6 +954,15 @@ test("triggers choose which eligible steps start, and a gate still waits for a p
   readyTask(approved.t)
   await approved.runner.trigger()
   assert.equal(approved.created.length, 0, "a task at builder.implement does not match planner.split_tasks")
+  const approvedSpec = approved.t.board.file({ kind: "spec_row", title: "approved split" }, "planner")
+  approved.t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  approved.t.board.submit("s-plan", approvedSpec.id, { summary: "draft" })
+  approved.t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  approved.t.board.verify("s-crit", approvedSpec.id, { verdict: "accept" })
+  approved.t.board.decide(approvedSpec.id, "approve")
+  assert.equal(approved.t.board.get(approvedSpec.id).status, "approved")
+  await approved.runner.trigger()
+  assert.deepEqual(approved.created.map((c) => c.agent), ["planner"])
 
   assert.match(parseRunner({ triggers: [{}] }).error ?? "", /needs kind, status or step/)
   assert.match(parseRunner({ triggers: [{ kind: "nope" }] }).error ?? "", /unknown/)
@@ -982,6 +991,19 @@ test("triggers choose which eligible steps start, and a gate still waits for a p
   await settle()
   await day.runner.trigger()
   assert.equal(day.created.length, 1, "the daily cap still applies to a triggered start")
+
+  const suspended = rig({ max_concurrent: 5, triggers: [{ kind: "task", step: "builder.implement" }] })
+  readyTask(suspended.t)
+  for (let n = 1; n <= 3; n++) {
+    if (n === 2) suspended.setNow(new Date("2026-12-09T10:00:31Z"))
+    if (n === 3) suspended.setNow(new Date("2026-12-09T10:02:32Z"))
+    await suspended.runner.trigger()
+    suspended.end(`ses-${n}`)
+    await settle()
+  }
+  assert.deepEqual(Object.keys(suspended.t.board.runner.suspended), ["builder"])
+  await suspended.runner.trigger()
+  assert.equal(suspended.created.length, 3, "a suspension still blocks a triggered start")
 })
 
 test("class defaults, a written global key and a per-role key apply in that order", () => {
@@ -1023,6 +1045,16 @@ test("a start_failed while creating the session after a resume still raises the 
   const again = events(r.t.board, "runner_suspended").at(-1)
   assert.equal(again.level, 1)
   assert.equal(events(r.t.board, "runner_started").length, 3, "the failed create never wrote runner_started")
+})
+
+test("doctor warns when an executor would be allowed more than one session", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const path = join(p.dir, ".board/config.yaml")
+  writeFileSync(path, readFileSync(path, "utf8") + "runner:\n  enabled: true\n  max_per_role: 2\n")
+  const out = p.cli(["doctor"]).out
+  assert.match(out, /runner limits/)
+  assert.match(out, /builder: limited to 1 session/)
 })
 
 test("doctor warns when a trigger matches no workflow step", () => {

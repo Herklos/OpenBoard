@@ -198,6 +198,86 @@ test("a shell ask journals the agent command, not the sandbox wrapper", { skip: 
   }
 })
 
+test("a shell ask stops a runner session when the command is not classifiable or missing from the map", { skip: !sandboxUsable() && "sandbox not usable" }, async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const cfgPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8") + "runner:\n  enabled: true\n")
+  const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  const s = seeded.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
+  seeded.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  seeded.submit("s-plan", s.id, { summary: "draft" })
+  seeded.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  seeded.verify("s-crit", s.id, { verdict: "accept" })
+  seeded.decide(s.id, "approve")
+  seeded.file({ kind: "task", title: "Bound retries", cites: [s.id] }, "builder")
+  seeded.close()
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state") }
+  delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
+  const shells: ((e: any) => void)[] = []
+  const perms: ((e: any) => Promise<void>)[] = []
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform() {}, hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook(_name: string, fn: (e: any) => void) { shells.push(fn) } },
+    permission: { hook(_name: string, fn: (e: any) => Promise<void>) { perms.push(fn) } },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      create: async () => ({ id: "ses-runner" }),
+      prompt: async () => {},
+      wait: () => new Promise(() => {}),
+      interrupt: async () => {},
+      get: async () => ({}),
+      context: async () => [],
+      form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+    },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: { permissions: [{ action: "shell", resource: "*", effect: "allow" }] } }) },
+  }
+  let close: (() => void) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    await settle()
+    const command = "echo $HOME && cat `echo x` > out"
+    const ev = { command, shell: "/bin/bash", env: {} as Record<string, string> }
+    shells[0]!(ev)
+    await perms[0]!({ action: "shell", effect: "ask", resources: [ev.command], sessionID: "person", agent: "builder" })
+    await settle()
+    const quiet = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    assert.equal(quiet.events.filter((e) => e.type === "runner_stopped").length, 0)
+    quiet.close()
+    await perms[0]!({ action: "shell", effect: "ask", resources: [ev.command], sessionID: "ses-runner", agent: "builder" })
+    await settle()
+    const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    const stopped = board.events.filter((e) => e.type === "runner_stopped").at(-1)
+    assert.equal(stopped?.data.reason, "permission_pending")
+    assert.equal(stopped?.data.cause.resource, command)
+    board.close()
+
+    close?.()
+    close = undefined
+    const again = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+    again.file({ kind: "task", title: "Another", cites: [s.id] }, "builder")
+    again.close()
+    close = await plugin.setup(ctx)
+    await settle()
+    await perms[1]!({ action: "shell", effect: "ask", resources: ["rm -rf /tmp/not-in-map"], sessionID: "ses-runner", agent: "builder" })
+    await settle()
+    const board2 = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    const missing = board2.events.filter((e) => e.type === "runner_stopped").at(-1)
+    assert.equal(missing?.data.reason, "permission_pending")
+    assert.equal(missing?.data.cause.resource, "rm -rf /tmp/not-in-map")
+    board2.close()
+  } finally {
+    close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
 test("a message update with no tool call pushes the runner idle stop back", async () => {
   const { default: plugin } = await import("../src/plugin.ts")
   const p = tmpProject()

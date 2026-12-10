@@ -306,13 +306,15 @@ export default {
     })
     await ctx.permission.hook("evaluate", async (e: any) => {
       if (e.action === "shell") {
-        const own = (e.resources as string[]).map((r) => original.get(r.trim()))
-        if (own.some((o) => o === undefined)) return
-        const rules: Rule[] = (await ctx.agent.get({ agentID: e.agent }).catch(() => undefined))?.data.permissions ?? []
-        const effects = own.map((o) => shellEffect(rules, o!))
-        if (effects.includes(undefined)) return
-        e.effect = effects.includes("deny") ? "deny" : effects.includes("ask") ? "ask" : "allow"
-        if (e.effect === "deny") e.message = "denied by the agent's shell rules"
+        const own = (Array.isArray(e.resources) ? e.resources as string[] : []).map((r) => original.get(String(r).trim()))
+        if (own.every((o) => o !== undefined)) {
+          const rules: Rule[] = (await ctx.agent.get({ agentID: e.agent }).catch(() => undefined))?.data.permissions ?? []
+          const effects = own.map((o) => shellEffect(rules, o!))
+          if (!effects.includes(undefined)) {
+            e.effect = effects.includes("deny") ? "deny" : effects.includes("ask") ? "ask" : "allow"
+            if (e.effect === "deny") e.message = "denied by the agent's shell rules"
+          }
+        }
       }
       if (e.effect === "ask" && runner?.owns(String(e.sessionID ?? ""))) {
         const wrapped = Array.isArray(e.resources) ? String(e.resources[0] ?? "").trim() : ""
