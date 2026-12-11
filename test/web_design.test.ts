@@ -127,6 +127,17 @@ test("empty states are sentences and empty columns stay compact", () => {
   }
 })
 
+test("the status banner keeps a compact command row", () => {
+  assert.match(css, /\.banner \.copy,[^{]*\{[^}]*display:\s*inline-flex/)
+  assert.match(css, /\.banner\.is-stopped,\s*\.banner\.is-missing \{[^}]*border-radius:\s*var\(--r-control\)/)
+  assert.doesNotMatch(css, /\.banner\.is-stopped,\s*\.banner\.is-missing \{[^}]*999px/)
+})
+
+test("evidence entries and the actions row stay visually separated", () => {
+  assert.match(css, /\.evidence \.dot \+ \.bit \{[^}]*margin-left/)
+  assert.match(css, /\.actions \.ghost \{[^}]*border-color/)
+})
+
 test("the status banner explains each state and names a command", () => {
   for (const state of ["live", "reconnecting", "journal stopped", "token missing"]) {
     const html = renderBanner(state, "2 h 10")

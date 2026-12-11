@@ -195,7 +195,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const root = options.root
   const host = options.host ?? "127.0.0.1"
   const port = options.port ?? 0
-  if (options.write && !loopback(host)) throw new Error("Refusing --write on a non-loopback host; --write is loopback only.")
+  if (options.write && !loopback(host)) throw new Error("Pass --read-only to serve a non-loopback host; write mode is loopback only.")
   if (!loopback(host) && !options.allowLan) throw new Error(`Refusing to listen on ${host} without --allow-lan.`)
   if (!loopback(host) && options.allowLan) options.warn?.("warning: HTTP is cleartext. Use a tunnel (SSH or Tailscale) for a phone.")
   const boardDir = join(root, ".board")

@@ -64,11 +64,11 @@ const HELP = `openboard ${version}
   openboard runner stop [--wait <s>]
   openboard runner resume <role> [--wait <s>]
   openboard inbox [--clear-rejected]
-  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--write]
-                                        read-only board page unless --write (loopback hosts only), which only queues inbox items; default port 0, host 127.0.0.1
+  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only]
+                                        board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; default port 0, host 127.0.0.1
 
 file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
-list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. web --write only queues .board/inbox/.
+list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
 doctor only reads; doctor --fix writes only the files listed in its plan.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
 `
@@ -318,8 +318,9 @@ Next:
         return await gesture(cmd, rest, root, boardDir, out, err)
       case "web": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-        const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write"])
+        const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write", "--read-only"])
         for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
+        if (flag("--write") && flag("--read-only")) throw new InitError("usage", "--write and --read-only cannot be combined.\n\n" + HELP)
         for (const name of ["--port", "--host", "--token-file"]) {
           if (rest.includes(name) && (!value(name) || value(name)!.startsWith("-")))
             throw new InitError("usage", `Missing value for ${name}.\n\n${HELP}`)
@@ -334,7 +335,7 @@ Next:
           port,
           allowLan: flag("--allow-lan"),
           tokenFile: value("--token-file"),
-          write: flag("--write"),
+          write: !flag("--read-only"),
           warn: err,
         })
         await new Promise<void>((resolveStop) => {
