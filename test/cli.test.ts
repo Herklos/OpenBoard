@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, tmp, tmpProject } from "./helpers.ts"
 import { Board } from "../src/store.ts"
@@ -323,4 +323,18 @@ test("bin/openboard runs the bundle", () => {
   const r = spawnSync(join(ROOT, "bin/openboard"), ["list"], { cwd: p.dir, encoding: "utf8" })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /S-1/)
+})
+
+test("approve without a terminal refuses without --yes and queues the approval with --yes", () => {
+  const p = project()
+  const refused = p.cli(["approve", p.spec, "--wait", "0"])
+  assert.equal(refused.code, 1)
+  assert.match(refused.out, /approve needs --yes when there is no terminal/)
+  assert.equal(existsSync(join(p.dir, ".board/inbox")) ? readdirSync(join(p.dir, ".board/inbox")).filter((f) => f.endsWith(".json")).length : 0, 0)
+  const queued = p.cli(["approve", p.spec, "--yes", "--wait", "0"])
+  assert.match(queued.out, /Retries are bounded/)
+  assert.doesNotMatch(queued.out, /needs --yes/)
+  const files = readdirSync(join(p.dir, ".board/inbox")).filter((f) => f.endsWith(".json"))
+  assert.equal(files.length, 1)
+  assert.equal(JSON.parse(readFileSync(join(p.dir, ".board/inbox", files[0]!), "utf8")).action, "approve")
 })

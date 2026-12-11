@@ -107,6 +107,7 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
           return 0
         }
         const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
+        if (target === root && root !== realpathSync(cwd)) out(`installing into the main checkout ${root}`)
         const existed = existsSync(target)
         const r = init(target, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, force: flag("--force") })
         if (!existed) out(`created ${target}`)

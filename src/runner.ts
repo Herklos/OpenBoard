@@ -62,7 +62,10 @@ type ActiveSession = {
   denials: Map<string, number>
   lastDenial?: { action: string; resource: string }
   card?: string
+  waited?: { value: unknown }
 }
+
+type StartResult = { ok: true; session: string } | { ok: false; code: string; message: string; next: string }
 
 export class Runner {
   readonly deps: RunnerDeps
@@ -171,7 +174,13 @@ export class Runner {
    * Start a role now, ignoring triggers. Guards, the human gate, the sandbox, an independent family,
    * the daily cap, a suspension and the owner role still apply.
    */
-  async forceStart(role: string, id?: string): Promise<{ ok: true; session: string } | { ok: false; code: string; message: string; next: string }> {
+  forceStart(role: string, id?: string): Promise<StartResult> {
+    return new Promise((resolve, reject) => {
+      void this.enqueue(() => this.forceStartNow(role, id).then(resolve, reject))
+    })
+  }
+
+  private async forceStartNow(role: string, id?: string): Promise<StartResult> {
     if (role === "owner") return { ok: false, code: "owner_only", message: "The owner role is never started.", next: "Choose a work role." }
     const cfg = this.config()
     const gate = this.gate(cfg)
@@ -298,13 +307,24 @@ export class Runner {
     if (this.active.get(id) === session && !session.stopping) {
       void this.enqueue(async () => {
         if (this.active.get(id) === session && !session.stopping) {
-          let cause = this.causeOf(value, rejected)
-          if (!session.progress && session.lastDenial && (!cause || cause.kind === "unknown"))
-            cause = denialCause(session.lastDenial)
-          await this.finish(id, session, cause?.kind === "permission_denied" ? "permission_denied" : "ended", cause)
+          if (!rejected && !this.causeOf(value, rejected) && !session.progress && session.lastActivity > session.startedAt) {
+            const idle = limitsFor(this.config(), this.deps.board.config.roles[session.role]).idle_stop_seconds
+            if (this.deps.now().getTime() - session.lastActivity <= idle * 1000) {
+              session.waited = { value }
+              return
+            }
+          }
+          await this.finishEnded(id, session, value, rejected)
         }
       })
     }
+  }
+
+  private async finishEnded(id: string, session: ActiveSession, value: unknown, rejected: boolean) {
+    let cause = this.causeOf(value, rejected)
+    if (!session.progress && session.lastDenial && (!cause || cause.kind === "unknown"))
+      cause = denialCause(session.lastDenial)
+    await this.finish(id, session, cause?.kind === "permission_denied" ? "permission_denied" : "ended", cause)
   }
 
   private causeOf(value: unknown, rejected: boolean): Cause | undefined {
@@ -442,8 +462,11 @@ export class Runner {
       for (const [id, session] of this.active) {
         const idle = limitsFor(cfg, this.deps.board.config.roles[session.role]).idle_stop_seconds
         if (!session.stopping && now - session.lastActivity > idle * 1000) {
-          session.idleMs = now - session.lastActivity
-          await this.stop(id, session, "idle")
+          if (session.waited) await this.finishEnded(id, session, session.waited.value, false)
+          else {
+            session.idleMs = now - session.lastActivity
+            await this.stop(id, session, "idle")
+          }
         }
       }
       await this.run(cfg)

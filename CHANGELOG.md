@@ -6,6 +6,12 @@
 
 - `openboard doctor --fix [--dry-run]` applies an `init --force` plan, keeps files you edited, and adds `task` to `roles.planner.writes` after writing `.board/config.yaml.bak-<version>`. `--dry-run` prints the plan and writes nothing. The TUI plugin, providers and tracked state files stay report-only.
 
+### Fixed
+
+- A rebuild writes each output file in a staging directory inside `out` and renames it into place, so a concurrent build never exposes a half-written file.
+- Lock advice for a live opencode holder says to check that pid, leave it running, and use `openboard file`, `approve`, `reject` or `requeue`. Any other holder is still "Stop that process, then start opencode again."
+- `openboard init` in a git worktree prints that it installs into the main checkout.
+
 ## 0.2.0 - 2026-12-11
 
 ### Added
@@ -63,15 +69,13 @@
 - D26-OB19-3: two executor sessions on one tree were not reproduced. The OB19 journal shows `runner_stopped` for builder `ses_d9f6f86…` at 15:54:32.600Z and the next `runner_started` (`ses_d9f56295…`) at 15:54:33.042Z, with no event of the old session after the stop and no double lease. No guard was added; `test/runner.test.ts` keeps the one-session invariant.
 - D26-OB19-5: fixed. A card is claimable only when every `depends_on` target is `approved` or `done`. Limits: the dependencies of a target are not followed, and the planner is not forced to declare `depends_on`.
 - `model: "cli"` is a placeholder on a forced start. The lease and the views can show it instead of the agent's model.
-- D26-OB22-1: `openboard init` inside a git worktree installs into the main checkout and does not say so. Run init in the main checkout or a clone.
+- D26-OB22-1: fixed. `openboard init` inside a git worktree installs into the main checkout and prints that it does.
 - While the runner is off, an approval form is not reissued after a server restart until that process is the writer (the first write). Workaround: any write, or `openboard runner resume`.
 - TUI select `value` and `current` are not length-bounded and do not strip LF (`clients/tui/index.ts`). Titles and alerts are bounded.
 - `formsFor` matches `Approve ${id}:` after `plain()` on the id, so a hostile id can miss the form and fall through to `/approve`.
 - `openboard doctor` warns when a card worktree has a `.board/log` newer than the main journal; that branch has no dedicated test (`src/cli.ts`).
 - `openboard verify` after two runner sessions in parallel on two worktrees has no dedicated test; the parallel runner path is covered without `verify` (`test/worktree.test.ts`) and two live sessions were not run (see Not verified).
-- `openboard approve` without a TTY requires `--yes`. The README says so. There is no dedicated test of that refusal.
 - An empty column header is still the mark plus the label (`✓ Done · 0`). The compact `Done · 0` label was not applied. `src/web/` is out of this prep.
-- `board_locked` and the reader message still say "Stop that process" when another process holds the lock. If that process is a healthy writer, use `openboard file`, `approve`, `reject` or `requeue` instead: the writing server applies them.
 - Seatbelt cannot limit a card session's writes to `refs/heads/board/<id>*`: `refs/heads/board/*` and `objects/` are shared by all card sessions (`docs/THREAT_MODEL.md`).
 
 ### Not verified

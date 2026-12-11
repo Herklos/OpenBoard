@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp } from "./helpers.ts"
 
@@ -42,4 +42,14 @@ test("the bundled plugin is a plain opencode V2 plugin object", async () => {
   const p = (await import(join(built(), "plugin.js"))).default
   assert.equal(p.id, "openboard")
   assert.equal(typeof p.setup, "function")
+})
+
+test("a rebuild replaces each output file instead of rewriting it in place", () => {
+  const out = tmp()
+  const inodes = () => readdirSync(out).sort().map((f) => [f, statSync(join(out, f)).ino])
+  build(out)
+  const first = inodes()
+  build(out)
+  assert.deepEqual(first.map(([f]) => f), ["BUILD.json", "cli.js", "plugin.js", "tui.js"])
+  for (const [i, [f, ino]] of inodes().entries()) assert.notEqual(ino, first[i]![1], f)
 })

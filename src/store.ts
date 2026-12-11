@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
-import { lockedMessage, LockHeld, processCommand } from "./lock.ts"
+import { holderAdvice, lockedMessage, LockHeld, processCommand } from "./lock.ts"
 import { sanitizeProviderText, type Cause } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
@@ -298,7 +298,7 @@ export class Board {
       if (!(e instanceof LockHeld)) throw e
       const owner = e.owner
       const command = owner ? processCommand(owner.pid) : undefined
-      throw new BoardError("board_locked", lockedMessage(owner, command, config.lockRetrySeconds), "Stop that process, then start opencode again. Reads (openboard list, show, stats, verify, status, tail) do not need the lock.")
+      throw new BoardError("board_locked", lockedMessage(owner, command, config.lockRetrySeconds), `${holderAdvice(command)} Reads (openboard list, show, stats, verify, status, tail) do not need the lock.`)
     }
     try { return new Board(log, config, now) }
     catch (e) { log.close(); throw e }
@@ -737,7 +737,7 @@ export class Board {
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
     if (inputs.length > 30 || inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length > 10)
-      throw new BoardError("too_large", "A record can be filed with up to 30 links and 10 new linked records.", "File linked records separately.")
+      throw new BoardError("too_large", "A record can be filed with up to 30 links and 10 new linked records.", parent.kind === "task" ? "Call board_file again with the remaining tasks, each citing the spec; do not redraft the spec." : "File linked records separately.")
     const counts = new Map<string, number>()
     for (const r of this.state.records.values()) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1)
     const nextId = (kind: string) => {
