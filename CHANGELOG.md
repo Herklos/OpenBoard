@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `openboard doctor --fix [--dry-run]` applies an `init --force` plan, keeps files you edited, and adds `task` to `roles.planner.writes` after writing `.board/config.yaml.bak-<version>`. `--dry-run` prints the plan and writes nothing. The TUI plugin, providers and tracked state files stay report-only.
+
 ### Fixed
 
 - A card that depends on a card whose worktree branch was deleted before merge keeps waiting until the commit that card submitted is in the base branch.

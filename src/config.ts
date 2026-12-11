@@ -1,7 +1,7 @@
 // Config loading. The workflow and role YAML shapes are HBoard's, so definitions can be shared.
 import { readdirSync, readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
-import { parse } from "yaml"
+import { isSeq, parse, parseDocument } from "yaml"
 
 export type RoleClass = "manager" | "executor" | "validator"
 export type RoleLimits = { max_steps_per_session: number; idle_stop_seconds: number }
@@ -282,6 +282,35 @@ export function parseDomain(name: string, text: string): Domain {
     d.roles![role] = parsed
   }
   return { ...d, name, version, content }
+}
+
+export function splitsTasks(text: string): boolean {
+  return /^\s*-\s*step:\s*planner\.split_tasks\b/m.test(text)
+}
+
+export function addPlannerTaskWrite(yamlText: string): string | undefined {
+  let doc
+  try { doc = parseDocument(yamlText) } catch { return undefined }
+  if (doc.errors.length) return undefined
+  const writes = doc.getIn(["roles", "planner", "writes"], true)
+  if (!isSeq(writes) || !writes.range) return undefined
+  const values = writes.toJSON()
+  if (!Array.isArray(values) || values.includes("task")) return undefined
+  const [start, valueEnd] = writes.range
+  if (writes.flow) {
+    const last = (writes.items.at(-1) as { range?: number[] } | undefined)?.range
+    if (last) {
+      const comma = /^\s*,/.exec(yamlText.slice(last[1]))
+      if (comma) return yamlText.slice(0, last[1] + comma[0].length) + " task" + yamlText.slice(last[1] + comma[0].length)
+      return yamlText.slice(0, last[1]) + ", task" + yamlText.slice(last[1])
+    }
+    const close = yamlText.indexOf("]", start)
+    return close < 0 ? undefined : yamlText.slice(0, start + 1) + "task" + yamlText.slice(close)
+  }
+  const eol = yamlText.includes("\r\n") ? "\r\n" : "\n"
+  const indent = " ".repeat(start - yamlText.lastIndexOf("\n", start - 1) - 1)
+  const pad = yamlText[valueEnd - 1] === "\n" ? "" : eol
+  return yamlText.slice(0, valueEnd) + pad + `${indent}- task${eol}` + yamlText.slice(valueEnd)
 }
 
 /** Only the runner block, so a trigger does not reparse every domain and workflow. */
