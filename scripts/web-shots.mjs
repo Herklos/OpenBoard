@@ -7,24 +7,17 @@ import { loadConfig } from "../src/config.ts"
 import { deposit, pendingHash } from "../src/inbox.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board, stepLabel } from "../src/store.ts"
+import { SHOT_NEED_STATES, SHOT_OVERLAYS, SHOT_SCREENS, SHOT_SIZES, SHOT_THEMES } from "../src/web/shot-plan.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const shots = process.env.SHOTS || mkdtempSync(join(tmpdir(), "ob-web-shots-"))
 console.log(shots)
-const sizes = [[390, 844], [768, 1024], [1280, 800]]
-const schemes = ["light", "dark"]
+const sizes = SHOT_SIZES.map((row) => [...row])
+const schemes = [...SHOT_THEMES]
 const probeSize = [360, 780]
-const screens = [
-  ["needs", "Needs me"],
-  ["board", "Board"],
-  ["agents", "Agents"],
-  ["failures", "Failures"],
-  ["roadmap", "Roadmap"],
-  ["release", "Release"],
-  ["activity", "Activity"],
-  ["stats", "Stats"],
-]
-const needStates = ["queued", "stalled", "refused", "reject-validation"]
+const screens = SHOT_SCREENS.map((row) => [...row])
+const needStates = [...SHOT_NEED_STATES]
+const overlays = [...SHOT_OVERLAYS]
 
 function findChrome() {
   const candidates = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter(Boolean)
@@ -379,11 +372,11 @@ for (const scheme of schemes) {
       const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
       let probe = null
       try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
-      const file = await capturePng("drawer", width, height, scheme)
+      const file = await capturePng(overlays[0], width, height, scheme)
       const verdict = verdictOf(probe, width)
       if (verdict !== "ok") shotFailed = true
-      results.push({ file, width, scheme, heading: "drawer", verdict, probe })
-      console.log(`${file} ${verdict} drawer`)
+      results.push({ file, width, scheme, heading: overlays[0], verdict, probe })
+      console.log(`${file} ${verdict} ${overlays[0]}`)
     }
     await closeOverlays()
 
@@ -401,11 +394,11 @@ for (const scheme of schemes) {
       const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
       let probe = null
       try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
-      const file = await capturePng("composer", width, height, scheme)
+      const file = await capturePng(overlays[1], width, height, scheme)
       const verdict = verdictOf(probe, width)
       if (verdict !== "ok") shotFailed = true
-      results.push({ file, width, scheme, heading: "composer", verdict, probe })
-      console.log(`${file} ${verdict} composer`)
+      results.push({ file, width, scheme, heading: overlays[1], verdict, probe })
+      console.log(`${file} ${verdict} ${overlays[1]}`)
     }
     await closeOverlays()
   }

@@ -66,6 +66,9 @@ nav .icon,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  border-left: 1px solid var(--border);
+  padding-left: var(--space-2);
+  margin-left: var(--space-1);
 }
 
 #project:empty { display: none; }
@@ -81,14 +84,6 @@ nav .icon,
   min-height: 44px;
   margin-left: 0;
   padding: 0;
-  position: relative;
-}
-[data-theme-toggle] span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 
 .stage {
@@ -141,8 +136,8 @@ button[aria-pressed="true"] {
 }
 
 .badge {
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: var(--accent-soft);
+  color: var(--accent);
   border-radius: var(--r-pill);
   padding: 0 var(--space-2);
   font: 600 var(--t-micro) var(--font-sans);
@@ -300,6 +295,7 @@ p .copy button { margin: calc(var(--space-3) * -1) 0; }
   overflow: hidden;
 }
 
+.nav-phone { display: none; }
 nav .more { position: relative; }
 
 nav .more-panel {
@@ -372,7 +368,13 @@ nav .more-panel {
     border-left: 1px solid var(--border);
     padding-left: var(--space-4);
   }
-  .rail > summary { display: none; }
+  .rail > summary {
+    display: inline-flex;
+    width: 100%;
+    justify-content: space-between;
+    margin-bottom: var(--space-2);
+  }
+  .rail[open] > summary .icon { transform: rotate(180deg); }
 }
 
 @media (max-width: 720px) {
@@ -419,6 +421,8 @@ nav .more-panel {
   nav > button, nav > .more { flex: 1 1 0; min-width: 0; }
   nav > button:first-child { flex-grow: 1.6; }
   nav > .more { display: flex; }
+  nav > .nav-desk { display: none; }
+  .nav-phone { display: flex; }
   nav .more-panel { top: auto; bottom: 100%; left: auto; right: 0; }
 
   nav > button,

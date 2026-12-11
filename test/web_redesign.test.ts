@@ -141,12 +141,14 @@ test("stats is a screen with throughput, parallelism, occupancy and task duratio
   assert.equal(duration("n/a (x)"), "n/a (x)")
 })
 
-test("the nav keeps five screens in the phone bar and More holds the other three", () => {
+test("the nav keeps four screens plus More on the phone bar; Stats is desktop-main and mobile-More", () => {
   const html = renderApp({ views: { needs: { items: [need] } } }, "stats")
   const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>") + 6)
-  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]), ["needs", "board", "agents", "activity", "stats", "failures", "roadmap", "release"])
-  assert.match(nav, /data-screen="stats" aria-current="page"/)
+  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]), ["needs", "board", "agents", "activity", "stats", "stats", "failures", "roadmap", "release"])
+  assert.match(nav, /class="nav-desk"[^>]*data-screen="stats" aria-current="page"/)
+  assert.match(nav, /class="nav-phone"[^>]*data-screen="stats" aria-current="page"/)
   assert.equal(nav.slice(0, nav.indexOf("<details")).match(/<button/g)?.length, 5)
+  assert.match(pageAssets["/app.css"]!.body, /nav > \.nav-desk\s*\{\s*display:\s*none/)
 })
 
 test("the server serves the stats view", async () => {

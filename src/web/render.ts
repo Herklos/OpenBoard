@@ -1,5 +1,5 @@
 import {
-  ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_MAIN, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityFailures, activityYou, allLabel, approvalType, blockedType,
+  ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityFailures, activityYou, allLabel, approvalType, blockedType,
   blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerSpecHint, composerSpecLabel, composerSubmit, composerTaskHint, composerTaskLabel, composerTitle, composerTitleError, copyLabel, countText, decideHint, doneStep, driftBanner, duration, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
   moreCaret, moreLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, railSummary, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, runnerTitle, screensLabel, showMore, showMoreLabel,
   stalledNoWriter, startRole, statsParallel, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
@@ -45,6 +45,18 @@ export function rejectSubmission(note: string): { post: false; error: string } |
   return { post: true }
 }
 
+export function decideShortcut(selected: string | null | undefined, note: string):
+  | { kind: "hint" }
+  | { kind: "error"; error: string }
+  | { kind: "action"; action: string } {
+  if (!selected) return { kind: "hint" }
+  if (selected === "reject") {
+    const decision = rejectSubmission(note)
+    if (!decision.post) return { kind: "error", error: decision.error }
+  }
+  return { kind: "action", action: selected }
+}
+
 export function refreshRelativeLabels(
   nodes: Iterable<{ getAttribute: (name: string) => string | null; textContent: string | null }>,
   now: number,
@@ -85,7 +97,7 @@ const NAV_ICON: Record<string, string> = {
 }
 
 export const SCREENS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats"] as const
-export const KEY_SCREENS = [...NAV_MAIN, ...NAV_MORE] as const
+export const KEY_SCREENS = ["needs", "board", "agents", "activity", "stats", "failures", "roadmap", "release"] as const
 
 export type KeyAction =
   | { screen: (typeof KEY_SCREENS)[number] }
@@ -148,19 +160,20 @@ function row(label: string, value: unknown, prose = false): string {
   return `<p${prose ? ' class="summary"' : ""}><span class="k">${esc(label)}</span> ${prose ? escapeProse(value) : esc(value)}</p>`
 }
 
-function evidenceLine(value: unknown): string {
+function evidenceLine(value: unknown, recordId = ""): string {
   if (value === null || value === undefined || value === "") return ""
+  const open = recordId ? ` data-id="${esc(recordId)}" data-open-tab="evidence"` : ""
   if (typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>).slice(0, 12)
     const bits = entries.map(([key, val]) => {
       const label = typeof val === "string" || typeof val === "number" || typeof val === "boolean"
         ? `${String(key).replaceAll("_", " ")} ${val}`
         : String(key).replaceAll("_", " ")
-      return `<button type="button" class="chip">${esc(label)}</button>`
+      return `<button type="button" class="chip"${open}>${esc(label)}</button>`
     })
     return `<p class="evidence">${bits.join("")}</p>`
   }
-  return `<p class="evidence"><button type="button" class="chip">${esc(value)}</button></p>`
+  return `<p class="evidence"><button type="button" class="chip"${open}>${esc(value)}</button></p>`
 }
 
 function flag(view: { truncated?: boolean } | undefined): string {
@@ -476,7 +489,7 @@ ${banner}
 <p class="idline"><span class="id">${esc(item.id)}</span>${needTypePill(item)}<span class="age">${age}</span></p>
 <h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>
 ${questionBlock(item.summary)}
-${evidenceLine(item.evidence)}
+${evidenceLine(item.evidence, id)}
 ${reply}
 </article>`
   }).join("")
@@ -570,7 +583,7 @@ export function renderRail(view: { roles?: Record<string, unknown>[] } | undefin
   const roles = view?.roles ?? []
   const stop = write ? stopControl() : ""
   const rows = roles.map((role) => roleRow(role, write)).join("")
-  return `<details class="rail"><summary>${esc(railSummary)} <span class="caret">${esc(moreCaret)}</span></summary><section class="rail-runner"><div class="section-head"><h2>${esc(runnerTitle)}</h2>${stop}</div>${rows}</section></details>`
+  return `<details class="rail"><summary>${esc(railSummary)} ${iconMarkup("chevron")}</summary><section class="rail-runner"><div class="section-head"><h2>${esc(runnerTitle)}</h2>${stop}</div>${rows}</section></details>`
 }
 
 export function renderToast(action: string, id: string, outcome: string, role = ""): string {
@@ -692,9 +705,17 @@ function actorBadge(actor: unknown): string {
   return `<span class="actor${you ? " is-you" : ""}" aria-hidden="true">${esc(initial.toUpperCase())}</span>`
 }
 
-export function renderActivity(view: { events?: Record<string, unknown>[]; truncated?: boolean } | undefined, now = 0): string {
-  const events = [...(view?.events ?? [])].sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
-  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}"><button type="button" data-activity-filter="all" aria-pressed="true">${esc(allLabel)}</button><button type="button" data-activity-filter="you">${esc(activityYou)}</button><button type="button" data-activity-filter="agents">${esc(activityAgents)}</button><button type="button" data-activity-filter="failures">${esc(activityFailures)}</button></div>`
+export function renderActivity(view: { events?: Record<string, unknown>[]; truncated?: boolean } | undefined, now = 0, filter = "all"): string {
+  const events = [...(view?.events ?? [])].filter((event) => {
+    if (filter === "all") return true
+    const actor = String(event.actor ?? "").toLowerCase()
+    const you = actor === "you" || actor === "owner"
+    if (filter === "you") return you
+    if (filter === "agents") return !you
+    return /fail|error|reject/i.test(String(event.verb ?? event.detail ?? ""))
+  }).sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
+  const chip = (id: string, label: string) => `<button type="button" data-activity-filter="${id}" aria-pressed="${filter === id ? "true" : "false"}">${esc(label)}</button>`
+  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("failures", activityFailures)}</div>`
   if (!events.length) return `${filters}${empty("activity")}${flag(view)}`
   const groups = new Map<string, { heading: string; title: string; list: Record<string, unknown>[] }>()
   const order: string[] = []
@@ -830,18 +851,20 @@ const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: numbe
   release: renderRelease,
 }
 
-function navButton(name: (typeof SCREENS)[number], current: string, needsCount: number): string {
+function navButton(name: (typeof SCREENS)[number], current: string, needsCount: number, cls = ""): string {
   const badge = name === "needs" && needsCount > 0 ? `<span class="badge">${needsCount}</span>` : ""
   const icon = NAV_ICON[name] ? `<span class="nav-ic">${iconMarkup(NAV_ICON[name]!)}</span>` : ""
-  return `<button type="button" data-screen="${name}"${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${SCREEN_LABEL[name]}</span>${badge}</button>`
+  const klass = cls ? ` class="${cls}"` : ""
+  return `<button type="button"${klass} data-screen="${name}"${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${SCREEN_LABEL[name]}</span>${badge}</button>`
 }
 
 export function renderNav(current: string, needsCount = 0): string {
-  const main = NAV_MAIN.map((name) => navButton(name, current, needsCount)).join("")
-  const moreActive = (NAV_MORE as readonly string[]).includes(current)
-  const more = NAV_MORE.map((name) => navButton(name, current, needsCount)).join("")
+  const bar = NAV_BAR.map((name) => navButton(name, current, needsCount)).join("")
+  const deskStats = navButton("stats", current, needsCount, "nav-desk")
+  const moreActive = current === "stats" || (NAV_MORE as readonly string[]).includes(current)
+  const more = `${navButton("stats", current, needsCount, "nav-phone")}${NAV_MORE.map((name) => navButton(name, current, needsCount)).join("")}`
   const sheet = `<details class="more"><summary${moreActive ? ` aria-current="page"` : ""}><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
-  return `<nav aria-label="${esc(screensLabel)}">${main}${sheet}</nav>`
+  return `<nav aria-label="${esc(screensLabel)}">${bar}${deskStats}${sheet}</nav>`
 }
 
 export function renderApp(
@@ -852,6 +875,7 @@ export function renderApp(
   overlay?: InboxOverlay | null,
   refused: Record<string, string> = {},
   dismissedRefused: ReadonlySet<string> = new Set(),
+  activityFilter = "all",
 ): string {
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : "needs"
   const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
@@ -859,7 +883,7 @@ export function renderApp(
   const counts = needsCounts(items, overlay)
   const view = model.views?.[name] as never
   const body = name === "agents" ? renderAgents(view, now, write)
-    : name === "activity" ? renderActivity(view, now)
+    : name === "activity" ? renderActivity(view, now, activityFilter)
     : name === "needs" ? renderNeeds(view, write, overlay, now, refused, dismissedRefused)
     : name === "stats" ? renderStats(view as Record<string, unknown> | undefined)
     : name === "board" ? renderBoard(view, now)

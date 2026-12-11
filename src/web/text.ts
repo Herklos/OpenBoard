@@ -11,7 +11,7 @@ export const SCREEN_LABEL: Record<ScreenName, string> = {
   stats: "Stats",
 }
 
-export const NAV_MAIN = ["needs", "board", "agents", "activity", "stats"] as const
+export const NAV_BAR = ["needs", "board", "agents", "activity"] as const
 export const NAV_MORE = ["failures", "roadmap", "release"] as const
 
 export const KIND_LABEL: Record<string, string> = {
@@ -109,10 +109,6 @@ export const SCHEME_KEY = "openboard-scheme"
 export const schemeToLight = "Switch to light theme"
 export const schemeToDark = "Switch to dark theme"
 export const schemeToSystem = "Use system theme"
-export const schemeLightWord = "Light"
-export const schemeDarkWord = "Dark"
-export const schemeSystemWord = "System"
-export const schemeGlyph = "◐"
 export const moreCaret = "▾"
 export const railSummary = "Runner"
 export const runnerTitle = "Runner"
@@ -150,12 +146,9 @@ export const kpiRate = "Tasks / hour"
 export const kpiHeld = "Held"
 export const kpiRequeued = "Requeued"
 export const kpiWindow = "Window"
-export const doctorFix = "openboard doctor --fix"
 export const statusLive = "Live"
 export const statusOffline = "Offline"
 export const statusStopped = "Runner stopped"
-export const statusDrift = "Plugin drift"
-export const statusRejected = (n: number) => `${n} rejected`
 
 export function composerKindLabel(kind: string): string {
   return kind === "task" ? composerTaskLabel : composerSpecLabel
@@ -168,7 +161,6 @@ export function composerQueuedLine(kind: string, title: string): string {
 export function composerOpenId(id: string): string {
   return `Open ${id}`
 }
-export const detailsLabel = "Details"
 export const parallelTitle = "Parallelism"
 export const occupancyTitle = "Occupancy"
 export const latestTitle = "Latest tasks"

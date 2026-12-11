@@ -322,9 +322,9 @@ test("rejectSubmission blocks empty notes before any request and client uses it"
   assert.deepEqual(rejectSubmission(""), { post: false, error: noteRequired })
   assert.deepEqual(rejectSubmission(" \n\t"), { post: false, error: noteRequired })
   assert.deepEqual(rejectSubmission("needs work"), { post: true })
-  assert.match(client, /rejectSubmission\(/)
-  assert.match(client, /!decision\.post/)
-  assert.ok(client.indexOf("rejectSubmission(") < client.indexOf("postAction(payload)"))
+  assert.match(client, /decideShortcut\(/)
+  assert.match(client, /decision\.kind === "error"/)
+  assert.ok(client.indexOf("decideShortcut(") < client.indexOf("postAction(payload)"))
 })
 
 test("queued status data-ts stays on depositedAt across later paints", () => {

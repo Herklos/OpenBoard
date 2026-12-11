@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
-import { KEY_SCREENS, keyAction, renderNeeds } from "../src/web/render.ts"
-import { ACTION_TEXT, noteRequired } from "../src/web/text.ts"
+import { decideShortcut, KEY_SCREENS, keyAction, renderNeeds } from "../src/web/render.ts"
+import { ACTION_TEXT, decideHint, noteRequired } from "../src/web/text.ts"
 
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 const css = pageAssets["/app.css"]!.body
@@ -54,14 +54,17 @@ test("keyAction does nothing while typing or (except Esc) while a modal is open"
 
 test("Note Cmd/Ctrl+Enter runs only the selected segmented action", () => {
   const html = renderNeeds({ items: [need] }, true)
-  assert.match(html, /name="decide-action"|data-decide-action|segment.*approve|Approve/)
+  assert.match(html, /name="decide-action-T-4"/)
+  assert.match(client, /decideShortcut/)
   assert.match(client, /metaKey \|\| event\.ctrlKey/)
-  assert.match(client, /Enter/)
-  assert.ok(
-    /decide-action|selectedAction|data-decide-action|segment.*Reject|no selection|pick an action|select an action/i.test(client + html + text),
-    "selected action required; never approve by default",
-  )
-  assert.doesNotMatch(client, /action:\s*["']approve["']\s*,?\s*\/\/\s*default/)
+  assert.deepEqual(decideShortcut(null, ""), { kind: "hint" })
+  assert.deepEqual(decideShortcut("", "note"), { kind: "hint" })
+  assert.deepEqual(decideShortcut("reject", ""), { kind: "error", error: noteRequired })
+  assert.deepEqual(decideShortcut("reject", "   "), { kind: "error", error: noteRequired })
+  assert.deepEqual(decideShortcut("approve", ""), { kind: "action", action: "approve" })
+  assert.deepEqual(decideShortcut("requeue", ""), { kind: "action", action: "requeue" })
+  assert.deepEqual(decideShortcut("reject", "fix it"), { kind: "action", action: "reject" })
+  assert.match(html, new RegExp(decideHint.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
 })
 
 test("visible focus ring is 2px accent with 2px offset", () => {

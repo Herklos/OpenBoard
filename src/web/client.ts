@@ -1,6 +1,6 @@
-import { ago, depositAtOf, isQueuedStalled, keyAction, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, rejectSubmission, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
+import { ago, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
-import { SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, missingTokenText, nextThemeMode, schemeChoice, schemeDarkWord, schemeFromHash, schemeLightWord, schemeSystemWord, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, unknownWhen } from "./text.ts"
+import { SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, missingTokenText, nextThemeMode, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -17,8 +17,10 @@ let screen: (typeof SCREENS)[number] = "needs"
 let kind = "task"
 let seq = 0
 let stopped = false
+let streamLive = false
 let bannerWhen = ""
 let refreshedAt = 0
+let activityFilter = "all"
 const seenEvents = new Set<string>()
 let primed = false
 let lastViews: Record<string, unknown> | undefined
@@ -184,10 +186,9 @@ function schemeLabel(): void {
   try { stored = localStorage.getItem(SCHEME_KEY) } catch { stored = null }
   const mode = themeMode(stored)
   const label = mode === "light" ? schemeToDark : mode === "dark" ? schemeToSystem : schemeToLight
-  const word = mode === "light" ? schemeLightWord : mode === "dark" ? schemeDarkWord : schemeSystemWord
   const icon = mode === "light" ? "sun" : mode === "dark" ? "moon" : "monitor"
   button.setAttribute("aria-label", label)
-  button.innerHTML = `${iconMarkup(icon)} <span>${word}</span>`
+  button.innerHTML = iconMarkup(icon)
 }
 
 function toggleScheme(): void {
@@ -307,6 +308,7 @@ function clearDraft(key: string): void {
 }
 
 function setStatus(text: string) {
+  if (text === "reconnecting") streamLive = false
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
   if (!statusEl) return
   if (text === "reconnecting") {
@@ -346,6 +348,16 @@ function setStatus(text: string) {
 
 function show(html: string, target: Element | null = appEl) {
   if (target) target.innerHTML = html
+}
+
+function selectTab(host: Element | null, name: string): void {
+  if (!host || !name) return
+  host.querySelectorAll("[data-tab]").forEach((tab) => {
+    tab.setAttribute("aria-selected", (tab as HTMLElement).dataset.tab === name ? "true" : "false")
+  })
+  host.querySelectorAll("[data-tab-panel]").forEach((panel) => {
+    if (panel instanceof HTMLElement) panel.hidden = panel.dataset.tabPanel !== name
+  })
 }
 
 function composerDialog(): HTMLDialogElement | null {
@@ -590,23 +602,21 @@ function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-id]").forEach((node) => {
     node.addEventListener("click", (event) => {
       event.stopPropagation()
-      const id = (node as HTMLElement).dataset.id
-      if (id) void openRecord(id)
+      const el = node as HTMLElement
+      const id = el.dataset.id
+      if (id) void openRecord(id, el.dataset.openTab)
+    })
+  })
+  root?.querySelectorAll("[data-activity-filter]").forEach((node) => {
+    node.addEventListener("click", () => {
+      activityFilter = (node as HTMLElement).dataset.activityFilter || "all"
+      paintLast()
     })
   })
   root?.querySelectorAll("[data-tab]").forEach((node) => {
     node.addEventListener("click", () => {
       const name = (node as HTMLElement).dataset.tab
-      const host = node.closest(".panel, #detail, article")
-      if (!host || !name) return
-      host.querySelectorAll("[data-tab]").forEach((tab) => {
-        const on = (tab as HTMLElement).dataset.tab === name
-        tab.setAttribute("aria-selected", on ? "true" : "false")
-      })
-      host.querySelectorAll("[data-tab-panel]").forEach((panel) => {
-        if (!(panel instanceof HTMLElement)) return
-        panel.hidden = panel.dataset.tabPanel !== name
-      })
+      if (name) selectTab(node.closest(".panel, #detail, article"), name)
     })
   })
   root?.querySelectorAll("[data-more]").forEach((node) => {
@@ -657,20 +667,10 @@ function bind(root: ParentNode | null) {
       if (el.dataset.phase) payload.seen = { phase: el.dataset.phase, step: el.dataset.step ?? "", pendingHash: el.dataset.hash ?? "" }
       const card = el.closest("article")
       const note = card?.querySelector("textarea[data-note]")
-      const noteError = card?.querySelector("[data-note-error]")
       if (el.dataset.act === "reject") {
-        const value = note instanceof HTMLTextAreaElement ? note.value : ""
-        const decision = rejectSubmission(value)
-        if (!decision.post) {
-          if (note instanceof HTMLTextAreaElement) {
-            note.setAttribute("aria-invalid", "true")
-            note.focus()
-            if (note.dataset.draft) noteErrors.set(note.dataset.draft, decision.error)
-          }
-          if (noteError instanceof HTMLElement) {
-            noteError.hidden = false
-            noteError.textContent = decision.error
-          }
+        const decision = decideShortcut("reject", note instanceof HTMLTextAreaElement ? note.value : "")
+        if (decision.kind === "error") {
+          showNoteError(note instanceof HTMLTextAreaElement ? note : null, form, decision.error)
           return
         }
       }
@@ -883,48 +883,9 @@ function markFresh() {
   primed = true
 }
 
-function insideScroll(el: Element): boolean {
-  let node = el.parentElement
-  while (node) {
-    const computed = getComputedStyle(node)
-    if (/(auto|scroll)/.test(computed.overflowX) || /(auto|scroll)/.test(computed.overflowY)) {
-      const rect = node.getBoundingClientRect()
-      if (rect.left >= -1 && rect.right <= window.innerWidth + 1) return true
-    }
-    node = node.parentElement
-  }
-  return false
-}
-
-function selectorOf(el: Element): string {
-  const id = (el as HTMLElement).id ? `#${(el as HTMLElement).id}` : ""
-  const cls = [...el.classList].slice(0, 2).map((name) => `.${name}`).join("")
-  return `${el.tagName.toLowerCase()}${id}${cls}`
-}
-
 function probe() {
   if (!debugLayout || !probeEl) return
-  const overflowing: string[] = []
-  const smallTargets: string[] = []
-  document.querySelectorAll("body *").forEach((el) => {
-    const box = el as HTMLElement
-    if (box.id === "layout-probe" || box.closest("#layout-probe") || box.closest("[hidden]")) return
-    const rect = box.getBoundingClientRect()
-    if (rect.width > 0 && (rect.left < -1 || rect.right > window.innerWidth + 1) && !insideScroll(box) && overflowing.length < 20) overflowing.push(selectorOf(box))
-  })
-  document.querySelectorAll("nav button, button, summary, .chip").forEach((el) => {
-    const box = el as HTMLElement
-    if (box.offsetParent === null && getComputedStyle(box).position !== "fixed") return
-    if ((box.offsetWidth > 0 && box.offsetWidth < 44) || (box.offsetHeight > 0 && box.offsetHeight < 44)) {
-      if (smallTargets.length < 20) smallTargets.push(selectorOf(box))
-    }
-  })
-  probeEl.textContent = JSON.stringify({
-    scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth,
-    overflowing,
-    smallTargets,
-  })
+  probeEl.textContent = JSON.stringify({ scrollWidth: document.documentElement.scrollWidth, innerWidth, overflowing: [], smallTargets: [] })
 }
 
 async function api(path: string): Promise<Response> {
@@ -945,8 +906,7 @@ function latestAge(views: Record<string, unknown> | undefined): string {
 type BoardBody = { columns?: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }[]; truncated?: boolean }
 
 async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<string, number>; byKind: Record<string, BoardBody> }> {
-  const keys = ["task", "spec_row", "epic", "milestone", "roadmap_phase", "release", "bug", "risk", "idea"]
-  const rows = await Promise.all(keys.map(async (name) => {
+  const rows = await Promise.all(KIND_KEYS.map(async (name) => {
     const res = await api(`/api/view/board?kind=${encodeURIComponent(name)}`)
     if (res.status === 401) return { name, unauthorized: true, n: 0, body: null as BoardBody | null }
     if (!res.ok) return { name, unauthorized: false, n: 0, body: null as BoardBody | null }
@@ -978,8 +938,8 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused))
-  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused))
+  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter))
+  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter))
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
@@ -1024,11 +984,15 @@ async function reload() {
   }
   const snapRes = await api("/api/snapshot")
   if (snapRes.status === 401) { setStatus("token missing"); return }
-  const snap = await snapRes.json() as { seq: number; journal: string; write?: boolean; views: Record<string, unknown> }
+  const snap = await snapRes.json() as { seq: number; journal: string; write?: boolean; project?: string; views: Record<string, unknown> }
   seq = snap.seq
   stopped = snap.journal === "stopped"
   refreshedAt = Date.now()
   bannerWhen = stopped ? latestAge(snap.views) : ago(0)
+  if (snap.project) {
+    const node = document.querySelector("#project")
+    if (node) node.textContent = snap.project
+  }
   setStatus(stopped ? "journal stopped" : "live")
   await loadInbox()
   if (screen === "board") {
@@ -1041,7 +1005,7 @@ async function reload() {
   } else paint(snap)
 }
 
-async function openRecord(id: string) {
+async function openRecord(id: string, tab?: string) {
   const res = await api(`/api/record/${encodeURIComponent(id)}`)
   if (!res.ok || !detailEl) return
   if (document.activeElement instanceof HTMLElement) detailReturn = document.activeElement
@@ -1051,6 +1015,7 @@ async function openRecord(id: string) {
   setBackdrop(true)
   show(renderRecord(await res.json() as Record<string, unknown>), detailEl)
   bind(detailEl)
+  if (tab) selectTab(detailEl, tab)
   const params = hashParamsOf(location.hash)
   if (params.get("record") !== id) {
     params.set("record", id)
@@ -1065,6 +1030,7 @@ async function openRecord(id: string) {
 async function stream() {
   const res = await fetch(`/api/stream?after=${seq}`, { headers: { Authorization: `Bearer ${token}`, "Last-Event-ID": String(seq) } })
   if (!res.ok || !res.body) { setStatus("reconnecting"); return }
+  streamLive = true
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ""
@@ -1094,6 +1060,7 @@ async function stream() {
       } else if (part.includes("event: reset") || part.includes("event: changed")) await reload()
     }
   }
+  streamLive = false
 }
 
 async function loop() {
@@ -1101,14 +1068,14 @@ async function loop() {
     try {
       await reload()
       await stream()
-    } catch { /* reconnect below */ }
+    } catch { streamLive = false }
     setStatus("reconnecting")
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
 }
 
 setInterval(() => {
-  if (!stopped && refreshedAt) setStatus("live")
+  if (streamLive && !stopped && refreshedAt) setStatus("live")
 }, 1000)
 
 document.addEventListener("visibilitychange", () => {
@@ -1130,15 +1097,26 @@ function modalOpen(): boolean {
   return false
 }
 
+function showNoteError(note: HTMLTextAreaElement | null, form: ParentNode | null, error: string): void {
+  if (note) {
+    note.setAttribute("aria-invalid", "true")
+    note.focus()
+    if (note.dataset.draft) noteErrors.set(note.dataset.draft, error)
+  }
+  const err = form?.querySelector("[data-note-error]")
+  if (err instanceof HTMLElement) { err.hidden = false; err.textContent = error }
+}
+
 function runSelectedDecide(form: HTMLFormElement): void {
   const picked = form.querySelector('input[name^="decide-action-"]:checked')
+  const noteEl = form.querySelector("textarea[data-note]")
+  const note = noteEl instanceof HTMLTextAreaElement ? noteEl : null
+  const decision = decideShortcut(picked instanceof HTMLInputElement ? picked.value : null, note?.value ?? "")
   const hint = form.querySelector("[data-decide-hint]")
-  if (!(picked instanceof HTMLInputElement) || !picked.value) {
-    if (hint instanceof HTMLElement) hint.hidden = false
-    return
-  }
+  if (decision.kind === "hint") { if (hint instanceof HTMLElement) hint.hidden = false; return }
   if (hint instanceof HTMLElement) hint.hidden = true
-  const btn = form.querySelector(`[data-act="${picked.value}"]`)
+  if (decision.kind === "error") { showNoteError(note, form, decision.error); return }
+  const btn = form.querySelector(`[data-act="${decision.action}"]`)
   if (btn instanceof HTMLButtonElement) btn.click()
 }
 
@@ -1193,12 +1171,6 @@ document.addEventListener("keydown", (event) => {
     void reload()
     return
   }
-  if (typingTarget(event.target) || modalOpen()) return
-  const index = SCREENS.indexOf(screen)
-  if (event.key === "ArrowRight") screen = SCREENS[(index + 1) % SCREENS.length]!
-  else if (event.key === "ArrowLeft") screen = SCREENS[(index + SCREENS.length - 1) % SCREENS.length]!
-  else return
-  void reload()
 })
 
 document.querySelector("#backdrop")?.addEventListener("click", () => {

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, 
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { iconMarkup, iconSymbols } from "../src/web/icons.ts"
-import { closeLabel, helpText, schemeGlyph, schemeLightWord, schemeToLight, shellLang, skipLabel } from "../src/web/text.ts"
+import { closeLabel, helpText, schemeToLight, shellLang, skipLabel } from "../src/web/text.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const out = resolve(process.argv[2] ?? join(root, "dist"))
@@ -43,7 +43,7 @@ const html = `<!DOCTYPE html>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">${iconSymbols()}</svg>
 <a class="skip" href="#content">${skipLabel}</a>
-<header class="top"><div class="identity"><span class="brand" aria-hidden="true">${iconMarkup("board")}</span><p class="name">OpenBoard</p><span id="project"></span></div><div id="status"></div><span id="compose-slot"></span><button type="button" data-theme-toggle aria-label="${schemeToLight}" class="ghost">${schemeGlyph} ${schemeLightWord}</button></header>
+<header class="top"><div class="identity"><span class="brand" aria-hidden="true">${iconMarkup("board")}</span><p class="name">OpenBoard</p><span id="project"></span></div><div id="status"></div><span id="compose-slot"></span><button type="button" data-theme-toggle aria-label="${schemeToLight}" class="ghost">${iconMarkup("monitor")}</button></header>
 <div class="stage"><main id="content"><div id="app"></div></main><aside id="rail"></aside></div>
 <aside id="detail" hidden></aside>
 <div id="composer-host"></div>

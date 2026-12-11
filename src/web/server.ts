@@ -1,7 +1,7 @@
 import { timingSafeEqual, randomBytes } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { dirname, join, resolve, sep } from "node:path"
+import { basename, dirname, join, resolve, sep } from "node:path"
 import { readAgentModels } from "../agent-models.ts"
 import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
@@ -188,6 +188,7 @@ type Snap = {
   generated_at: string
   journal: "live" | "stopped"
   write: boolean
+  project: string
   views: Record<string, unknown>
   error?: string
 }
@@ -246,7 +247,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (filters?.view === "record") {
         try {
           const part = viewsFromBoard(board, { ...opts, view: "record" })
-          return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, views: { record: part.record } }
+          return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), views: { record: part.record } }
         } catch (e) {
           if (e instanceof BoardError && e.code === "not_found") return { missing: true }
           throw e
@@ -264,7 +265,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const part = viewsFromBoard(board, { ...opts, view: name })
         views[name] = part[name]
       }
-      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, views }
+      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), views }
     } finally { board.close() }
   }
 

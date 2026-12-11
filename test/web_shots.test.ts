@@ -1,10 +1,17 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { ROOT } from "./helpers.ts"
+import {
+  SHOT_NEED_STATES,
+  SHOT_OVERLAYS,
+  SHOT_SCREENS,
+  SHOT_SIZES,
+  SHOT_THEMES,
+} from "../src/web/shot-plan.ts"
 
 test("web-shots exits 1 when chrome publishes no debug port", { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "ob-fake-chrome-"))
@@ -23,11 +30,15 @@ test("web-shots exits 1 when chrome publishes no debug port", { timeout: 60_000 
   assert.match(err, /chrome started without a debug port/)
 })
 
-test("web-shots source covers drawer, composer, and queued Needs me states", () => {
-  const source = readFileSync(join(ROOT, "scripts/web-shots.mjs"), "utf8")
-  assert.match(source, /drawer/)
-  assert.match(source, /composer/)
-  assert.match(source, /queued/)
-  assert.match(source, /dataset\.theme/)
-  assert.doesNotMatch(source, /dataset\.scheme/)
+test("shot plan covers 8 screens, drawer, composer, sizes, themes and Needs me states", () => {
+  assert.equal(SHOT_SCREENS.length, 8)
+  assert.deepEqual(SHOT_SCREENS.map(([id]) => id), [
+    "needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats",
+  ])
+  assert.deepEqual([...SHOT_OVERLAYS], ["drawer", "composer"])
+  assert.deepEqual(SHOT_SIZES.map((row) => row.join("x")), ["390x844", "768x1024", "1280x800"])
+  assert.deepEqual([...SHOT_THEMES], ["light", "dark"])
+  assert.deepEqual([...SHOT_NEED_STATES], ["queued", "stalled", "refused", "reject-validation"])
+  const matrix = SHOT_SCREENS.length + SHOT_OVERLAYS.length
+  assert.equal(matrix * SHOT_SIZES.length * SHOT_THEMES.length, 60)
 })
