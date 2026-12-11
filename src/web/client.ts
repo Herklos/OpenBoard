@@ -1,4 +1,4 @@
-import { ago, depositAtOf, isQueuedStalled, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderToast, SCREENS, type InboxOverlay } from "./render.ts"
+import { ago, depositAtOf, isQueuedStalled, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, rejectSubmission, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
 import { SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, missingTokenText, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, staleApprovalReason, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
@@ -64,19 +64,46 @@ let toastTimer = 0
 let relativeTimer = 0
 let inboxOverlay: InboxOverlay | null = null
 let overlayReceivedAt = 0
+const depositedAtByRequestId = new Map<string, number>()
 const refusedById = new Map<string, string>()
 const dismissedRefused = new Set<string>()
 const optimisticQueued = new Map<string, { requestId: string; action: string; at: number }>()
 const needOpen = new Map<string, boolean>()
 const drafts = new Map<string, { value: string; start: number | null; end: number | null; focus: boolean }>()
 
+function rememberDepositedAt(items: OverlayItem[], receiptNow: number): void {
+  for (const item of items) {
+    if (item.state !== "queued" || !item.requestId) continue
+    if (!depositedAtByRequestId.has(item.requestId)) {
+      depositedAtByRequestId.set(item.requestId, depositAtOf(item.ageMs, receiptNow))
+    }
+  }
+}
+
+function pruneDepositedAt(items: OverlayItem[]): void {
+  const live = new Set<string>()
+  for (const item of items) {
+    if (item.state === "queued" && item.requestId) live.add(item.requestId)
+  }
+  for (const row of optimisticQueued.values()) live.add(row.requestId)
+  for (const id of depositedAtByRequestId.keys()) {
+    if (!live.has(id)) depositedAtByRequestId.delete(id)
+  }
+}
+
 function overlayForPaint(): InboxOverlay | null {
   if (!inboxOverlay && !optimisticQueued.size) return inboxOverlay
   const base: InboxOverlay = inboxOverlay ?? { writer: { alive: true }, items: [] }
   const now = Date.now()
   const items = base.items.map((item) => {
-    if (item.state !== "queued" || !overlayReceivedAt) return item
-    return { ...item, ageMs: Math.max(0, now - depositAtOf(item.ageMs, overlayReceivedAt)) }
+    if (item.state !== "queued") return item
+    let depositedAt = depositedAtByRequestId.get(item.requestId)
+    if (depositedAt === undefined && overlayReceivedAt) {
+      depositedAt = depositAtOf(item.ageMs, overlayReceivedAt)
+      if (item.requestId) depositedAtByRequestId.set(item.requestId, depositedAt)
+    }
+    if (depositedAt === undefined) return item
+    return { ...item, depositedAt, ageMs: Math.max(0, now - depositedAt) }
   })
   for (const [targetId, row] of optimisticQueued) {
     if (items.some((item) => item.state === "queued" && item.targetId === targetId)) continue
@@ -85,6 +112,7 @@ function overlayForPaint(): InboxOverlay | null {
       action: row.action,
       targetId,
       state: "queued",
+      depositedAt: row.at,
       ageMs: Math.max(0, now - row.at),
     })
   }
@@ -107,7 +135,12 @@ function scheduleRelative(): void {
   const result = refreshRelativeLabels(nodes, now)
   const overlay = overlayForPaint()
   const writerAlive = overlay?.writer.alive !== false
-  const due = (overlay?.items ?? []).some((item) => item.state === "queued" && isQueuedStalled(now - item.ageMs, now, writerAlive))
+  const due = (overlay?.items ?? []).some((item) => {
+    if (item.state !== "queued") return false
+    const depositAt = item.depositedAt ?? (now - item.ageMs)
+    const clock = item.depositedAt != null ? item.depositedAt + item.ageMs : now
+    return isQueuedStalled(depositAt, clock, writerAlive)
+  })
   if (due && document.querySelector(".card.is-queued") && !document.querySelector(".card.is-stalled")) {
     paintLast()
     return
@@ -499,15 +532,15 @@ function bind(root: ParentNode | null) {
       const noteError = card?.querySelector("[data-note-error]")
       if (el.dataset.act === "reject") {
         const value = note instanceof HTMLTextAreaElement ? note.value : ""
-        const message = rejectNoteError(value)
-        if (message) {
+        const decision = rejectSubmission(value)
+        if (!decision.post) {
           if (note instanceof HTMLTextAreaElement) {
             note.setAttribute("aria-invalid", "true")
             note.focus()
           }
           if (noteError instanceof HTMLElement) {
             noteError.hidden = false
-            noteError.textContent = message
+            noteError.textContent = decision.error
           }
           return
         }
@@ -573,7 +606,9 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
   if (res.status === 202 || (res.status === 200 && body.duplicate === true)) {
     outcome = "queued"
     if (id && (action === "approve" || action === "reject" || action === "requeue")) {
-      optimisticQueued.set(id, { requestId: requestId || "optimistic", action, at: Date.now() })
+      const at = Date.now()
+      optimisticQueued.set(id, { requestId: requestId || "optimistic", action, at })
+      if (requestId && !depositedAtByRequestId.has(requestId)) depositedAtByRequestId.set(requestId, at)
       refusedById.delete(id)
     }
   } else {
@@ -641,6 +676,8 @@ async function loadInbox(): Promise<void> {
     if (!res.ok) return
     inboxOverlay = await res.json() as InboxOverlay
     overlayReceivedAt = Date.now()
+    rememberDepositedAt(inboxOverlay.items, overlayReceivedAt)
+    pruneDepositedAt(inboxOverlay.items)
     syncOptimisticFromOverlay()
     for (const item of inboxOverlay.items) {
       if (item.state === "refused" && item.targetId && item.error?.message) {
@@ -849,6 +886,8 @@ async function stream() {
           try {
             inboxOverlay = JSON.parse(dataLine.slice(6)) as InboxOverlay
             overlayReceivedAt = Date.now()
+            rememberDepositedAt(inboxOverlay.items, overlayReceivedAt)
+            pruneDepositedAt(inboxOverlay.items)
             syncOptimisticFromOverlay()
             paintLast()
           } catch { await loadInbox(); paintLast() }

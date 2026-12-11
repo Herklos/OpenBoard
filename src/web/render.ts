@@ -11,6 +11,7 @@ export type OverlayItem = {
   targetId?: string
   state: "queued" | "refused" | "done" | "unreadable"
   ageMs: number
+  depositedAt?: number
   seenHash8?: string
   error?: { code?: string; message?: string; next?: string }
   file?: string
@@ -35,6 +36,12 @@ export function isQueuedStalled(depositAt: number, now: number, writerAlive: boo
 export function rejectNoteError(note: string, serverError?: string): string | null {
   if (serverError === "note_required" || !note.trim()) return noteRequired
   return null
+}
+
+export function rejectSubmission(note: string): { post: false; error: string } | { post: true } {
+  const error = rejectNoteError(note)
+  if (error) return { post: false, error }
+  return { post: true }
 }
 
 export function refreshRelativeLabels(
@@ -254,13 +261,14 @@ function decisionForm(item: Record<string, unknown>): string {
 
 function queuedRow(item: OverlayItem, id: string, writerAlive: boolean, now: number): string {
   const verb = actionVerb(item.action)
-  const depositAt = now - item.ageMs
-  const started = now ? depositAt : 0
+  const depositAt = item.depositedAt ?? (now - item.ageMs)
+  const clock = item.depositedAt != null ? item.depositedAt + item.ageMs : now
+  const started = item.depositedAt ?? (now ? depositAt : 0)
   const ageLabel = ago(item.ageMs / 1000)
   const age = started
     ? `<time data-ts="${started}" title="${esc(formatUtc(started))}">${esc(ageLabel)}</time>`
     : esc(ageLabel)
-  const stalled = isQueuedStalled(depositAt, now, writerAlive)
+  const stalled = isQueuedStalled(depositAt, clock, writerAlive)
   let extra = ""
   if (!writerAlive) {
     extra = `<p class="queued-hint">${esc(stalledNoWriter(verb, String(id)))}</p>${copyBlock(upCommand)}`
@@ -339,7 +347,9 @@ export function renderNeeds(
     const localReason = refused[id]
     const reason = localReason
       ?? (overlayRefused?.error?.message ? String(overlayRefused.error.message) : "")
-    const stalled = Boolean(queued && isQueuedStalled(now - queued.ageMs, now, writerAlive))
+    const depositAt = queued ? (queued.depositedAt ?? (now - queued.ageMs)) : 0
+    const clock = queued?.depositedAt != null ? queued.depositedAt + queued.ageMs : now
+    const stalled = Boolean(queued && isQueuedStalled(depositAt, clock, writerAlive))
     const classes = ["card", "is-needs_you", queued ? "is-queued" : "", stalled ? "is-stalled" : ""].filter(Boolean).join(" ")
     const age = typeof item.ageSeconds === "number" ? ageTime(item.ageSeconds, now) : ""
     const reply = queued

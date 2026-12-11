@@ -8,6 +8,7 @@ import {
   refreshRelativeLabels,
   relativeFromTs,
   rejectNoteError,
+  rejectSubmission,
   renderActivity,
   renderApp,
   renderNeeds,
@@ -313,6 +314,36 @@ test("empty or whitespace Reject is blocked and note_required shows the same err
   assert.match(form, /aria-describedby="note-error-T-4"/)
   assert.match(form, /data-note-error/)
   assert.match(form, /id="note-error-T-4"/)
+})
+
+test("rejectSubmission blocks empty notes before any request and client uses it", () => {
+  assert.deepEqual(rejectSubmission(""), { post: false, error: noteRequired })
+  assert.deepEqual(rejectSubmission(" \n\t"), { post: false, error: noteRequired })
+  assert.deepEqual(rejectSubmission("needs work"), { post: true })
+  assert.match(client, /rejectSubmission\(/)
+  assert.match(client, /!decision\.post/)
+  assert.ok(client.indexOf("rejectSubmission(") < client.indexOf("postAction(payload)"))
+})
+
+test("queued status data-ts stays on depositedAt across later paints", () => {
+  const depositedAt = Date.parse("2026-12-11T12:00:00.000Z")
+  const paint = (ageMs: number, now: number) => renderNeeds(
+    { items: [need] },
+    true,
+    {
+      writer: { alive: true as const, since: "2026-12-11T10:00:00.000Z" },
+      items: [{ ...overlayQueued.items[0]!, depositedAt, ageMs }],
+    },
+    now,
+  )
+  const early = paint(12_000, depositedAt + 12_000)
+  const late = paint(45_000, depositedAt + 100_000)
+  assert.match(early, new RegExp(`data-ts="${depositedAt}"`))
+  assert.match(late, new RegExp(`data-ts="${depositedAt}"`))
+  assert.match(early, new RegExp(ago(12).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  assert.match(late, new RegExp(ago(45).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  assert.match(client, /depositedAtByRequestId/)
+  assert.match(client, /rememberDepositedAt/)
 })
 
 test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot", () => {
