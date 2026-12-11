@@ -2,31 +2,45 @@
   "test": "t27_tui_surfaces-2.5.1",
   "verdict": "PASS",
   "why": "surfaces recorded",
+  "platform": "darwin",
   "data": {
     "checks": {
       "version": "2.5.1",
-      "bin": "/Users/user/.opencode/bin/opencode",
-      "run": "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.1-3wD5sK",
+      "bin": "/Users/user/Documents/dev/Perso/ob22-work/w-C/spikes/oc/2.5.1/node_modules/@opencode/cli/bin/opencode.exe",
+      "run": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-7QRxIv",
       "types": {
-        "file": "/Users/user/Documents/dev/Perso/OpenBoard-ob15/spikes/oc/2.5.1/node_modules/@opencode/plugin/dist/tui/context.d.ts",
-        "present": false
+        "file": "spikes/oc/2.5.1/node_modules/@opencode/plugin/dist/tui/context.d.ts",
+        "present": true,
+        "route": true,
+        "slot": true,
+        "panel": true,
+        "select": true,
+        "confirm": true,
+        "prompt": true,
+        "dialogSize": "\"medium\" | \"large\" | \"xlarge\"",
+        "dialogFullscreen": false,
+        "keymap": true,
+        "theme": true,
+        "panelWidth": true,
+        "scroll": false
       },
       "homeInsideTmp": true,
       "projectOutsideRepo": true,
       "userConfigBefore": {
         "path": "/Users/user/.config/opencode",
-        "missing": "EPERM"
+        "mtimeMs": 1796851029476.0476,
+        "size": 448
       },
       "versionCommand": {
         "status": 0,
         "stdout": "opencode v2.5.1",
         "stderr": "",
-        "ms": 44
+        "ms": 38
       },
-      "port": 64794,
+      "port": 60485,
       "fixedPortRefused": true,
       "serveReady": true,
-      "serveLogTail": "on.directory=/private/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.1-3wD5sK/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-10T14:15:35.657Z level=INFO run=683e4a28 message=event event.id=evt_2604f3de8001plwnSfwTVyEm5n event.created=1796912135657 event.type=model.updated event.location.directory=/private/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.1-3wD5sK/proj event.location.workspaceID=undefined event.data={} http.span=950 role=server\n",
+      "serveLogTail": "=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-7QRxIv/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-11T08:09:09.452Z level=INFO run=b115335c message=event event.id=evt_264261e4c001pQq0NH3TCeWW7K event.created=1796976549452 event.type=model.updated event.location.directory=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-7QRxIv/proj event.location.workspaceID=undefined event.data={} http.span=624 role=server\n",
       "tuiLogTail": "",
       "ptyErr": "start\n",
       "probePhases": [
@@ -34,7 +48,7 @@
         "sync",
         "done"
       ],
-      "ptyBytes": 66012,
+      "ptyBytes": 72569,
       "ptyHasStart": true,
       "ptyHasEnd": false,
       "argv": [
@@ -46,17 +60,18 @@
           "--hostname",
           "127.0.0.1",
           "--port",
-          "64794",
+          "60485",
           "--print-logs"
         ],
         [
           "--server",
-          "http://127.0.0.1:64794",
-          "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.1-3wD5sK/proj"
+          "http://127.0.0.1:60485",
+          "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-7QRxIv/proj"
         ]
       ],
       "userConfigAfter": {
-        "missing": "EPERM"
+        "mtimeMs": 1796851029476.0476,
+        "size": 448
       },
       "loaded": true
     },
@@ -71,7 +86,7 @@
       },
       "dialogs (select, confirm, free text, full-screen)": {
         "verdict": "existe",
-        "proof": "2.5.1 dialog.select/confirm/prompt settled after clear(); set size fullscreen was no-throw; DialogSize is unread",
+        "proof": "2.5.1 dialog.select/confirm/prompt settled after clear(); set size fullscreen was no-throw; DialogSize is \"medium\" | \"large\" | \"xlarge\"",
         "parts": {
           "select": "existe",
           "confirm": "existe",
@@ -102,7 +117,7 @@
     },
     "probe": [
       {
-        "t": 1796912136245,
+        "t": 1796976549910,
         "phase": "loaded",
         "version": "2.5.1",
         "channel": "latest",
@@ -151,7 +166,7 @@
         ]
       },
       {
-        "t": 1796912136246,
+        "t": 1796976549911,
         "phase": "sync",
         "dialog": {
           "show": "function",
@@ -221,7 +236,7 @@
         "panelCurrent": null
       },
       {
-        "t": 1796912138246,
+        "t": 1796976551925,
         "phase": "done",
         "renders": 2,
         "tracked": 0,
@@ -264,5 +279,5 @@
       }
     ]
   },
-  "at": "2026-12-10T14:15:40.929Z"
+  "at": "2026-12-11T08:09:14.666Z"
 }

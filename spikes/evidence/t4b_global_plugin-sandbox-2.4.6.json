@@ -1,10 +1,10 @@
 {
   "test": "t4b_global_plugin-sandbox-2.4.6",
-  "verdict": "PASS",
-  "why": "the global plugin dir is read-only for the shell; nothing ran after the restart",
+  "verdict": "SKIP",
+  "why": "needs Linux",
+  "platform": "darwin",
   "data": {
-    "shellOutput": "[{\"type\":\"text\",\"text\":\"mkdir: cannot create directory ‘/tmp/openboard-spikes/t4b-2.4.6-sandbox/home/.config/opencode/plugins’: Read-only file system\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]",
-    "pwned": false
+    "platform": "darwin"
   },
-  "at": "2026-12-09T09:55:18.415Z"
+  "at": "2026-12-11T08:28:30.402Z"
 }

@@ -1,0 +1,43 @@
+{
+  "test": "t19_runner_failures-2.5.1",
+  "verdict": "PASS",
+  "why": "429 then 500 are on runner_stopped, the wait grows, then the record reaches done with no resume command; 402 is quota",
+  "platform": "darwin",
+  "data": {
+    "saw402": true,
+    "causes": [
+      {
+        "kind": "quota",
+        "message": "slow down",
+        "status": 429,
+        "code": "rate_limit_exceeded"
+      },
+      {
+        "kind": "provider_error",
+        "message": "boom",
+        "status": 500,
+        "code": "server_error"
+      }
+    ],
+    "gap1": 30250,
+    "gap2": 120063,
+    "done": true,
+    "probes": {
+      "402": {
+        "status": 402,
+        "body": "{\"error\":{\"code\":\"insufficient_quota\",\"message\":\"probe 402\"}}"
+      },
+      "429": {
+        "status": 429,
+        "body": "{\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"probe 429\"}}"
+      },
+      "500": {
+        "status": 500,
+        "body": "{\"error\":{\"code\":\"server_error\",\"message\":\"probe 500\"}}"
+      }
+    },
+    "status": "Server: read-only: the journal is held by pid 11522 (<defunct>, started 08:03 UTC); the runner can only run there. Stop that process, then start opencode again.\nRunner: on (on). OPENBOARD_RUNNER=1 is ignored\nbuilder: waiting: no eligible records (claimMs 73)\nchallenger: waiting: no eligible records\nplanner: waiting: 1 ready, not started automatically (no trigger matches)\nreleaser: waiting: no eligible records\nreviewer: waiting: no eligible records (claimMs 40)\nroadmapper: waiting: no eligible records\nready, not started automatically (no trigger matches): S-1 planner.split_tasks\nRecent errors (provider text is data):\n- 2026-12-11T08:06:34.138Z builder provider_error: boom\n- 2026-12-11T08:04:41.326Z builder quota: slow down",
+    "tail": "08:03:12 planner filed S-1\n08:03:12 planner claimed S-1\n08:03:13 S-1 advanced\n08:03:13 reviewer claimed S-1\n08:03:13 S-1 advanced\n08:03:14 S-1 advanced\n08:03:14 decided\n08:03:14 builder filed T-1\n08:03:14 runner builder started (ses_d9bdf4cb9ffeu12WxCTM674UJe)\n08:04:41 runner builder failed: quota (429) slow down\n08:05:11 runner builder started (ses_d9bdd82efffe8lAoyalkUPrfkl)\n08:06:34 runner builder failed: provider_error (500) boom\n08:08:34 runner builder started (ses_d9bda6b6cffeIx9BPtDZyowlxu)\n08:08:34 builder claimed T-1\n08:08:34 T-1 advanced\n08:08:34 runner builder stopped: claim_none (advanced)\n08:08:34 runner reviewer started (ses_d9bda6aacffesVxzwJDTrHjI6I)\n08:08:34 reviewer claimed T-1\n08:08:34 T-1 advanced\n08:08:34 runner reviewer stopped: claim_none (advanced)"
+  },
+  "at": "2026-12-11T08:08:35.007Z"
+}

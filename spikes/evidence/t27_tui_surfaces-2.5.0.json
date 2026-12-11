@@ -2,11 +2,12 @@
   "test": "t27_tui_surfaces-2.5.0",
   "verdict": "PASS",
   "why": "surfaces recorded",
+  "platform": "darwin",
   "data": {
     "checks": {
       "version": "2.5.0",
-      "bin": "/private/tmp/ob15/oc250/node_modules/@opencode/cli/bin/opencode.exe",
-      "run": "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.0-RHCKWE",
+      "bin": "/Users/user/Documents/dev/Perso/ob22-work/w-C/spikes/oc/2.5.0/node_modules/@opencode/cli/bin/opencode.exe",
+      "run": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.0-TeZrZp",
       "types": {
         "file": "spikes/oc/2.5.0/node_modules/@opencode/plugin/dist/tui/context.d.ts",
         "present": true,
@@ -27,18 +28,19 @@
       "projectOutsideRepo": true,
       "userConfigBefore": {
         "path": "/Users/user/.config/opencode",
-        "missing": "EPERM"
+        "mtimeMs": 1796851029476.0476,
+        "size": 448
       },
       "versionCommand": {
         "status": 0,
         "stdout": "opencode v2.5.0",
         "stderr": "",
-        "ms": 138
+        "ms": 115
       },
-      "port": 64863,
+      "port": 62978,
       "fixedPortRefused": true,
       "serveReady": true,
-      "serveLogTail": "on.directory=/private/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.0-RHCKWE/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-10T14:15:42.327Z level=INFO run=1ec3f746 message=event event.id=evt_2604f57f7001LGfYb7tgE9UnNi event.created=1796912142327 event.type=model.updated event.location.directory=/private/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.0-RHCKWE/proj event.location.workspaceID=undefined event.data={} http.span=850 role=server\n",
+      "serveLogTail": "so/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.0-TeZrZp/proj event.location.workspaceID=undefined event.data={} http.span=1362 role=server\ntimestamp=2026-12-11T08:18:08.299Z level=INFO run=b3402a9a message=event event.id=evt_2642e572b001024lNTQYYvwTLD event.created=1796977088299 event.type=command.updated event.location.directory=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.0-TeZrZp/proj event.location.workspaceID=undefined event.data={} http.span=1370 role=server\n",
       "tuiLogTail": "",
       "ptyErr": "start\n",
       "probePhases": [
@@ -46,7 +48,7 @@
         "sync",
         "done"
       ],
-      "ptyBytes": 65726,
+      "ptyBytes": 73574,
       "ptyHasStart": true,
       "ptyHasEnd": false,
       "argv": [
@@ -58,17 +60,18 @@
           "--hostname",
           "127.0.0.1",
           "--port",
-          "64863",
+          "62978",
           "--print-logs"
         ],
         [
           "--server",
-          "http://127.0.0.1:64863",
-          "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.0-RHCKWE/proj"
+          "http://127.0.0.1:62978",
+          "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.0-TeZrZp/proj"
         ]
       ],
       "userConfigAfter": {
-        "missing": "EPERM"
+        "mtimeMs": 1796851029476.0476,
+        "size": 448
       },
       "loaded": true
     },
@@ -114,7 +117,7 @@
     },
     "probe": [
       {
-        "t": 1796912142768,
+        "t": 1796977088332,
         "phase": "loaded",
         "version": "2.5.0",
         "channel": "latest",
@@ -163,7 +166,7 @@
         ]
       },
       {
-        "t": 1796912142769,
+        "t": 1796977088348,
         "phase": "sync",
         "dialog": {
           "show": "function",
@@ -233,7 +236,7 @@
         "panelCurrent": null
       },
       {
-        "t": 1796912144756,
+        "t": 1796977090353,
         "phase": "done",
         "renders": 2,
         "tracked": 0,
@@ -276,5 +279,5 @@
       }
     ]
   },
-  "at": "2026-12-10T14:15:47.296Z"
+  "at": "2026-12-11T08:18:12.991Z"
 }

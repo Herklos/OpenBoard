@@ -21,7 +21,7 @@ let guiEntry
 try {
   guiEntry = require.resolve("@opencode/plugin/gui")
 } catch (error) {
-  result(name, "SKIP", "OpenCode Desktop is not launchable from this spike (gui entry missing: " + (error instanceof Error ? error.message.split("\n")[0] : String(error)) + ")", { app: app ?? null })
+  result(name, "SKIP", "OpenCode Desktop is not launchable from this spike (gui entry missing)", { app: app ?? null, detail: error instanceof Error ? error.message.split("\n")[0] : String(error) })
   process.exit(0)
 }
 const pkgDir = join(dirname(guiEntry), "..", "..")

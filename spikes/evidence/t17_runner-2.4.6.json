@@ -1,29 +1,34 @@
 {
   "test": "t17_runner-2.4.6",
   "verdict": "PASS",
-  "why": "with OPENBOARD_RUNNER unset nothing started although the config enables the runner; with it, the runner started a builder (family alpha) and then a reviewer (family beta) and the filed task reached done with nobody driving; max_sessions_per_day read hot from config.yaml blocked the next record until it was raised, and verify reports no projection difference",
+  "why": "with OPENBOARD_RUNNER=0 nothing started although the config enables the runner; with the variable unset, the runner started a builder (family alpha) and then a reviewer (family beta) and the filed task reached done with nobody driving; max_sessions_per_day read hot from config.yaml blocked the next record until it was raised, and verify reports no projection difference",
+  "platform": "darwin",
   "data": {
     "offAudit": [],
     "stillQueued": true,
     "done": true,
     "first": [
+      "runner_started:planner",
       "runner_started:builder",
-      "runner_started:reviewer",
       "runner_stopped:builder:advanced",
-      "runner_stopped:reviewer:advanced"
+      "runner_started:reviewer",
+      "runner_stopped:reviewer:advanced",
+      "runner_stopped:planner:failed"
     ],
     "blocked": true,
     "lifted": true,
     "last": [
+      "runner_started:planner",
       "runner_started:builder",
-      "runner_started:reviewer",
       "runner_stopped:builder:advanced",
+      "runner_started:reviewer",
       "runner_stopped:reviewer:advanced",
+      "runner_stopped:planner:failed",
       "runner_started:builder",
       "runner_started:reviewer",
       "runner_stopped:builder:advanced"
     ],
-    "verify": "writer: pid 2967609 holds the journal (live)\njournal ok: 33 events, hash chain intact\nprojections ok"
+    "verify": "writer: pid 19057 holds the journal (live)\njournal ok: 40 events, hash chain intact\nprojections ok"
   },
-  "at": "2026-12-09T12:53:25.655Z"
+  "at": "2026-12-11T08:21:12.534Z"
 }

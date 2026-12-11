@@ -1,0 +1,10 @@
+{
+  "test": "t7_second_machine-2.4.6-client2.5.0",
+  "verdict": "SKIP",
+  "why": "needs Linux",
+  "platform": "darwin",
+  "data": {
+    "platform": "darwin"
+  },
+  "at": "2026-12-11T08:28:42.901Z"
+}

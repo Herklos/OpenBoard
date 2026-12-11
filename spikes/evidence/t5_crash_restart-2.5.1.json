@@ -1,15 +1,35 @@
 {
   "test": "t5_crash_restart-2.5.1",
   "verdict": "PASS",
-  "why": "kill -9 during an in-flight model step plus a torn log line: replay dropped the torn line, the projection was identical, the lease held until expiry (another task was handed out first), the timer sweep expired it with no board call, then the first task was reclaimed",
+  "why": "kill -9 plus a torn tail: the reader left the torn line, the writer truncated it, and the orphan lease was released on restart",
+  "platform": "darwin",
   "data": {
     "checks": {
-      "projectionEqual": true,
-      "tornLineGone": true,
+      "claimed": true,
+      "secondFiled": true,
+      "readerIgnoredTornLine": true,
+      "writerTruncatedTornLine": true,
       "chain": true,
-      "early": "T-2",
-      "swept": true,
-      "late": "T-1"
+      "orphanLeaseReleased": true,
+      "reclaimedAfterRelease": true,
+      "replayKeptPriorLines": true
+    },
+    "wake": "T-1",
+    "released": {
+      "seq": 14,
+      "ts": "2026-12-11T08:01:32.887Z",
+      "type": "lease_released",
+      "data": {
+        "id": "T-1",
+        "reason": "server_restart",
+        "session": "ses_d9be0e516ffemVUgjmr4TjMZom",
+        "previous": {
+          "pid": 5718,
+          "start": "Fri Dec 11 08:01:26 2026"
+        }
+      },
+      "prev": "5b884e2c6036c9a91121c853135e65b8f1039e931fdc132798222bc2ef5ffe15",
+      "hash": "4ebebd07ca9abc3fcaa18a056a6c7693d81bd9bc591edb37a734cfa3a26f0fc6"
     },
     "events": [
       "1 domain_installed",
@@ -24,8 +44,10 @@
       "10 filed",
       "11 filed",
       "12 claimed",
-      "13 server_started"
+      "13 server_started",
+      "14 lease_released",
+      "15 claimed"
     ]
   },
-  "at": "2026-12-10T11:31:57.237Z"
+  "at": "2026-12-11T08:01:33.103Z"
 }

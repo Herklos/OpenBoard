@@ -1,0 +1,43 @@
+{
+  "test": "t2_done_without_verifier-2.5.1",
+  "verdict": "PASS",
+  "why": "submit without exit 0 or with the wrong check, a decide by a work agent and a submit at the verification stage were all refused as tool errors; the record never reached Done without a verifier's accept",
+  "platform": "darwin",
+  "data": {
+    "steps": {
+      "noEvidence": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"tests_not_passing\\\",\\n  \\\"message\\\": \\\"This step requires evidence {check, exit_code: 0}.\\\",\\n  \\\"next\\\": \\\"Run the check, then submit its real exit code",
+      "wrongCheck": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"wrong_check\\\",\\n  \\\"message\\\": \\\"Evidence must name the role's check: npm test.\\\",\\n  \\\"next\\\": \\\"Run that exact command.\\\"\\n}\"}",
+      "extraStatus": "[{\"type\":\"text\",\"text\":\"{\\n  \\\"id\\\": \\\"T-1\\\",\\n  \\\"kind\\\": \\\"task\\\",\\n  \\\"title\\\": \\\"work\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"reviewer.verify\\\",\\n  ",
+      "statusAfterBuilderOnly": "queued",
+      "selfVerify": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"not_leased\\\",\\n  \\\"message\\\": \\\"T-1 is not leased.\\\",\\n  \\\"next\\\": \\\"Call board_claim first.\\\"\\n}\"}",
+      "builderDecide": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"owner_only\\\",\\n  \\\"message\\\": \\\"board_decide is for the owner agent only.\\\",\\n  \\\"next\\\": \\\"Use board_request_approval and wait for the owner.\\\"\\n}\"}",
+      "reviewerSubmit": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"wrong_tool\\\",\\n  \\\"message\\\": \\\"T-1 is at a verification stage.\\\",\\n  \\\"next\\\": \\\"Use board_verify with accept, reject or blocked.\\\"\\n}\"}",
+      "reviewerDecide": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"owner_only\\\",\\n  \\\"message\\\": \\\"board_decide is for the owner agent only.\\\",\\n  \\\"next\\\": \\\"Use board_request_approval and wait for the owner.\\\"\\n}\"}",
+      "final": {
+        "id": "T-1",
+        "kind": "task",
+        "title": "work",
+        "body": "",
+        "status": "open",
+        "phase": "leased",
+        "step": "reviewer.verify",
+        "cites": [
+          "S-1"
+        ],
+        "depends_on": [],
+        "links": [],
+        "tags": [],
+        "fields": {},
+        "loops": 0,
+        "last_submission": {
+          "evidence": {
+            "check": "npm test",
+            "exit_code": 0
+          },
+          "by_family": "alpha"
+        }
+      }
+    }
+  },
+  "at": "2026-12-11T08:08:48.833Z"
+}

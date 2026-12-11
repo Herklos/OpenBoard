@@ -17,14 +17,15 @@ for (const file of files) {
   const e = JSON.parse(fs.readFileSync(path.join(SP, "evidence", file), "utf8"))
   if (!e.platform) continue
   const versions = VERSIONS.filter((v) => String(e.test).includes(v))
-  const stem = stems.find((s) => String(e.test).startsWith(s))
+  const named = stems.find((s) => String(e.test).startsWith(s))
+  const stem = named ?? (String(e.test).startsWith("t2_") || String(e.test).startsWith("t3_") ? "t23_guards" : null)
   if (!versions.length || !stem) continue
   const label = e.verdict === "SKIP" ? `SKIP (${e.why})` : e.verdict || "FAIL"
   for (const version of versions) {
     const cell = rows.get(stem)[version] ?? { parts: [], platform: e.platform, files: [] }
     cell.parts.push(label)
     cell.platform = e.platform
-    cell.files.push("spikes/evidence/" + file)
+    if (!cell.files.includes("spikes/evidence/" + file)) cell.files.push("spikes/evidence/" + file)
     rows.get(stem)[version] = cell
   }
 }

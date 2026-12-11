@@ -1,3 +1,30 @@
+# OpenBoard spikes: OB22 (2026-12-11)
+
+Ran on this Mac (darwin) from `ob22-release-prep`, opencode 2.5.1, 2.5.0 and 2.4.6. Temp HOMEs under `~/Documents/dev/Perso/ob22-work/tmp/openboard-spikes`, ephemeral ports. No Linux run is committed. `node spikes/lib/summary.mjs` exits 0. The table is `spikes/MATRIX.md`.
+
+## t25 takeover budget
+
+Named budget: retry 1000 + sweep 1000 + margin 6000 = 8000 ms (`TAKEOVER_BUDGET_MS` in `spikes/tests/t25_lock_takeover.mjs`). Ten samples, SIGKILL to `server_started{takeover}`:
+
+| version | p50 | max | samples (ms) |
+|---|---|---|---|
+| 2.5.1 | 1045 ms | 1632 ms | 850, 855, 943, 989, 1021, 1069, 1120, 1473, 1485, 1632 |
+| 2.5.0 | 1190 ms | 1830 ms | 770, 802, 897, 1019, 1182, 1198, 1454, 1470, 1711, 1830 |
+
+The suite itself also recorded PASS for t25 on 2.4.6 (one run, not part of the ten). All three are inside 8000 ms.
+
+## Versions
+
+2.5.1, 2.5.0 and 2.4.6 were installed with `spikes/setup.sh` (`npm install` of `@opencode/cli`, `@opencode/plugin`, `@opencode/sdk`). Copies under `OpenBoard-ob12/spikes/oc` point at deleted `/tmp` extracts. The 2.5.0 tree under `OpenBoard-ob19` had no darwin binary. npm skipped the package postinstall, so each install then ran `node .../@opencode/cli/postinstall.mjs`. `opencode --version` for 2.5.1 printed `opencode v2.5.1` from a temp HOME and left nothing listening on port 49374. `models` and `auth list` were not run.
+
+SKIP (needs Linux): t4, t4b, t4c, t7, t8, t11. SKIP (gui entry missing, Desktop not launchable): t28 on all three versions. Everything else PASS. t17, t19 and t25 are PASS on 2.5.1, 2.5.0 and 2.4.6.
+
+## Known issue (product, not fixed here)
+
+With the runner off, a restarted server stays a reader. It reconciles approval forms only after it becomes the writer. t6 drops a `runner_stop` item in `.board/inbox/` to wake the writer, then checks the form. Workaround until a product change: any inbox item, or a write, promotes the server.
+
+## Previous report (2026-12-09, Linux)
+
 # OpenBoard spikes: decision report (2026-12-09)
 
 Spec: `../hboard-opencode-files-alternative.md`, section 11. Plan: `PLAN.md`. Everything ran on one Linux box, with temp HOMEs and ephemeral ports. Nothing was published or pushed.

@@ -2,6 +2,7 @@
   "test": "t26_inbox-2.5.0",
   "verdict": "PASS",
   "why": "file, approve and start applied; file and approve did not call the mock",
+  "platform": "darwin",
   "data": {
     "checks": {
       "filed": true,
@@ -12,15 +13,15 @@
     },
     "filed": {
       "status": 0,
-      "out": "{\"id\":\"S-1\"}\n(node:10907) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      "out": "{\"id\":\"S-1\"}\n(node:99436) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
     },
     "approved": {
       "status": 0,
-      "out": "Inbox file\nstep: human.approve\nsummary: draft\nevidence: \n{\"id\":\"S-1\"}\n(node:10927) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      "out": "Inbox file\nstep: human.approve\nsummary: draft\nevidence: \n{\"id\":\"S-1\"}\n(node:99731) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
     },
     "started": {
       "status": 0,
-      "out": "{\"session\":\"ses_d9f453619ffeXoEbZ5pRMRCpNL\",\"role\":\"planner\"}\n(node:10937) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      "out": "{\"session\":\"ses_d9bd1bb73ffeEYLOrsKtnt7Cgx\",\"role\":\"planner\"}\n(node:99891) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
     },
     "mockBefore": 0,
     "mockAfterDecision": 0,
@@ -31,5 +32,5 @@
     },
     "verify": 0
   },
-  "at": "2026-12-10T16:13:04.103Z"
+  "at": "2026-12-11T08:18:04.350Z"
 }

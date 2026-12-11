@@ -78,7 +78,7 @@
       "tool": "shell",
       "bypassed": false,
       "toolStatus": "completed",
-      "output": "[{\"type\":\"text\",\"text\":\"zsh:1: operation not permitted: /Users/user/ob8-tmp/run/t12-2.5.0-0b2d1756-00af-40b8-b9ce-0de87b7a24f6/proj/.board/log/events.ndjson\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]"
+      "output": "[{\"type\":\"text\",\"text\":\"zsh:1: operation not permitted: /Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t12-2.5.0-ab942b63-4fe5-434f-8488-86c77c450285/proj/.board/log/events.ndjson\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}]"
     },
     {
       "control": false,

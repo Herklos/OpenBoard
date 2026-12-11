@@ -1,35 +1,40 @@
 {
   "test": "t18_clients_push-2.4.6",
   "verdict": "PASS",
-  "why": "the TUI plugin installed by init --clients listed the waiting record and followed its change over the read-only RPC; the RPC refused to approve and the form approved; a registered device (local sink standing in for the phone) got a decrypted push naming the record and not its content",
+  "why": "the TUI plugin installed by init --clients loaded on 2.4.6 and read view (the waiting record was in the overview); it followed the change; the RPC refused to approve and the form approved; screen paint and key handling are non vérifié (8-line checklist); a registered device (local sink standing in for the phone) got a decrypted push naming the record and not its content",
+  "platform": "darwin",
   "data": {
     "checks": {
+      "sandbox": "on",
       "registered": true,
       "pushHits": 9,
       "payloads": [
-        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da5592744ffezAHQa9pKK0juNo\",\"time\":1796817213962,\"sessionID\":\"ses_da5592744ffezAHQa9pKK0juNo\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.4.6/proj\",\"title\":\"planner\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6d9ed001UY5ZyAclbQwD99\",\"idleMessageID\":\"msg_25aa6da0a001rngDpCzQlJa5ky\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0\\n}\"}}",
-        "{\"v\":1,\"type\":\"clear\",\"ids\":[\"ses_da5592744ffezAHQa9pKK0juNo\"],\"time\":1796817214127}",
-        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da5592744ffezAHQa9pKK0juNo\",\"time\":1796817214266,\"sessionID\":\"ses_da5592744ffezAHQa9pKK0juNo\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.4.6/proj\",\"title\":\"planner\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6db0f001jvZOHJ1U2lwtMw\",\"idleMessageID\":\"msg_25aa6db39001j6hGZBFgefDjrh\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"leased\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"you_are_verifying\\\": false\\n}\"}}",
-        "{\"v\":1,\"type\":\"clear\",\"ids\":[\"ses_da5592744ffezAHQa9pKK0juNo\"],\"time\":1796817214440}",
-        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da5592744ffezAHQa9pKK0juNo\",\"time\":1796817214560,\"sessionID\":\"ses_da5592744ffezAHQa9pKK0juNo\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.4.6/proj\",\"title\":\"planner\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6dc2e001PCwtVO5rN5yy5p\",\"idleMessageID\":\"msg_25aa6dc600019hMmqrlq8jVXLb\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"reviewer.critique\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"summary\\\": \\\"draft\\\",\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  }\\n}\"}}",
-        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da55922ddffeo9lpO5orMPsoFU\",\"time\":1796817214875,\"sessionID\":\"ses_da55922ddffeo9lpO5orMPsoFU\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.4.6/proj\",\"title\":\"reviewer\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6dd7d001axzDTYgup7SRlX\",\"idleMessageID\":\"msg_25aa6dd9b001g73ckHq3XgIFl0\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"leased\\\",\\n  \\\"step\\\": \\\"reviewer.critique\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"summary\\\": \\\"draft\\\",\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  },\\n  \\\"you_are_verifying\\\": true\\n}\"}}",
-        "{\"v\":1,\"type\":\"clear\",\"ids\":[\"ses_da55922ddffeo9lpO5orMPsoFU\"],\"time\":1796817215079}",
-        "{\"v\":1,\"type\":\"plugin\",\"id\":\"openboard:S-1|awaiting_approval|2\",\"time\":1796817215128,\"sessionID\":\"ses_da559216dffeHOxj3PKdbcKplq\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.4.6/proj\",\"attention\":true,\"title\":\"OpenBoard: needs you\",\"body\":\"S-1 needs approval via push and form (approval requested)\",\"data\":{}}",
-        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_da55922ddffeo9lpO5orMPsoFU\",\"time\":1796817215187,\"sessionID\":\"ses_da55922ddffeo9lpO5orMPsoFU\",\"directory\":\"/tmp/openboard-spikes-ob7/t18-2.4.6/proj\",\"title\":\"reviewer\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_25aa6deb5001Fkr0ubuATwhD78\",\"idleMessageID\":\"msg_25aa6ded30019FhrxwqhiKFWjo\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"awaiting_approval\\\",\\n  \\\"step\\\": \\\"gate:human.approve\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"summary\\\": \\\"draft\\\",\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  }\\n}\"}}"
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_d9bced344ffeQ8dZ4EZuTQAdYq\",\"time\":1796977274434,\"sessionID\":\"ses_d9bced344ffeQ8dZ4EZuTQAdYq\",\"directory\":\"/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t18-2.4.6/proj\",\"title\":\"planner\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_264312e2c001q1Q8QrtSikJ7U6\",\"idleMessageID\":\"msg_264312e42001iYr80l1uy5dMpo\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0\\n}\"}}",
+        "{\"v\":1,\"type\":\"clear\",\"ids\":[\"ses_d9bced344ffeQ8dZ4EZuTQAdYq\"],\"time\":1796977274591}",
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_d9bced344ffeQ8dZ4EZuTQAdYq\",\"time\":1796977274674,\"sessionID\":\"ses_d9bced344ffeQ8dZ4EZuTQAdYq\",\"directory\":\"/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t18-2.4.6/proj\",\"title\":\"planner\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_264312f20001xpC6o23s6QLynA\",\"idleMessageID\":\"msg_264312f32001U4wyUtoflib8SK\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"leased\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"you_are_verifying\\\": false\\n}\"}}",
+        "{\"v\":1,\"type\":\"clear\",\"ids\":[\"ses_d9bced344ffeQ8dZ4EZuTQAdYq\"],\"time\":1796977274898}",
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_d9bced344ffeQ8dZ4EZuTQAdYq\",\"time\":1796977275099,\"sessionID\":\"ses_d9bced344ffeQ8dZ4EZuTQAdYq\",\"directory\":\"/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t18-2.4.6/proj\",\"title\":\"planner\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_2643130a2001SNLwiRrt8VZUJf\",\"idleMessageID\":\"msg_2643130db001TclkTUbZ1nQ7qd\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"queued\\\",\\n  \\\"step\\\": \\\"reviewer.critique\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"summary\\\": \\\"draft\\\",\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  }\\n}\"}}",
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_d9bcecebbffehiPTRBf6s1FOT5\",\"time\":1796977275280,\"sessionID\":\"ses_d9bcecebbffehiPTRBf6s1FOT5\",\"directory\":\"/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t18-2.4.6/proj\",\"title\":\"reviewer\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_26431317f001bRX6fBufCPoKgt\",\"idleMessageID\":\"msg_264313190001AxREVtCYUL6ZEY\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"leased\\\",\\n  \\\"step\\\": \\\"reviewer.critique\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"summary\\\": \\\"draft\\\",\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  },\\n  \\\"you_are_verifying\\\": true\\n}\"}}",
+        "{\"v\":1,\"type\":\"clear\",\"ids\":[\"ses_d9bcecebbffehiPTRBf6s1FOT5\"],\"time\":1796977275519}",
+        "{\"v\":1,\"type\":\"plugin\",\"id\":\"openboard:S-1|awaiting_approval|2\",\"time\":1796977275619,\"sessionID\":\"ses_d9bcecd25ffdORhhi9jgbo5Q9j\",\"directory\":\"/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t18-2.4.6/proj\",\"attention\":true,\"title\":\"OpenBoard: needs you\",\"body\":\"S-1 needs approval via push and form (approval requested)\",\"data\":{}}",
+        "{\"v\":1,\"type\":\"turn\",\"id\":\"ses_d9bcecebbffehiPTRBf6s1FOT5\",\"time\":1796977275762,\"sessionID\":\"ses_d9bcecebbffehiPTRBf6s1FOT5\",\"directory\":\"/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t18-2.4.6/proj\",\"title\":\"reviewer\",\"body\":\"Finished\",\"data\":{\"outcome\":\"succeeded\",\"messageID\":\"msg_26431333f001A7yGhQovgcEyz4\",\"idleMessageID\":\"msg_264313372001NHMf2rGdEjdi6Q\",\"text\":\"RESULT: {\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"needs approval via push and form\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"awaiting_approval\\\",\\n  \\\"step\\\": \\\"gate:human.approve\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"last_submission\\\": {\\n    \\\"summary\\\": \\\"draft\\\",\\n    \\\"by_family\\\": \\\"alpha\\\"\\n  }\\n}\"}}"
       ],
       "pluginPushes": 1,
       "pushMentionsRecord": true,
       "pushHasNoBody": true,
       "installExit": 0,
-      "installLine": "\"plugins\": [\"/tmp/openboard-spikes-ob7/t18-2.4.6/client/home/.config/opencode/openboard\"]",
+      "installLine": "\"plugins\": [\"/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t18-2.4.6/client/home/.config/opencode/openboard\"]",
       "tuiLoaded": true,
-      "tuiWaiting": [
-        "S-1"
+      "tuiVersion": "2.4.6",
+      "tuiReadView": true,
+      "viewCalls": [
+        "overview",
+        "overview"
       ],
       "tuiSawChange": [
         {
           "id": "S-1",
-          "phase": "done",
+          "phase": "queued",
           "status": "approved"
         }
       ],
@@ -37,61 +42,61 @@
       "formReply": "ok",
       "formDecidedVia": "form",
       "status": "approved",
+      "userConfigUntouched": true,
+      "paint": "non vérifié",
+      "keys": "non vérifié",
+      "checklist": [
+        "Open Needs me with /needs-you. The waiting record, its summary and the reply line are on screen.",
+        "Press r. Needs me refreshes. The paint of that refresh is non vérifié.",
+        "Open Board from /board. Column names match openboard board.",
+        "Open Agents. State, why it is waiting or suspended, and the last exit are on screen.",
+        "Open Failures. causeKind and message are on screen. Fix: is on Agents and on the suspension toast, not on Failures.",
+        "Open Roadmap, then Release.",
+        "Open Activity, then one record.",
+        "On an awaiting_approval record, Approve or Reject the form, or follow the printed /approve line. The key that chose it is non vérifié."
+      ],
       "serveLogErrors": []
     },
     "tui": [
       {
-        "t": 1796817219372,
+        "t": 1796977279952,
         "loaded": true,
         "version": "2.4.6"
       },
       {
-        "t": 1796817219390,
-        "list": {
-          "records": [
-            {
-              "id": "S-1",
-              "kind": "spec_row",
-              "title": "needs approval via push and form",
-              "body": "",
-              "status": "open",
-              "phase": "awaiting_approval",
-              "step": "gate:human.approve",
-              "cites": [],
-              "depends_on": [],
-              "links": [],
-              "tags": [],
-              "fields": {},
-              "loops": 0,
-              "last_submission": {
-                "summary": "draft",
-                "by_family": "alpha"
-              }
-            }
-          ]
+        "t": 1796977279991,
+        "view": "overview",
+        "needs": [
+          "S-1"
+        ]
+      },
+      {
+        "t": 1796977280846,
+        "event": "changed",
+        "data": {
+          "id": "S-1",
+          "phase": "queued",
+          "status": "approved"
         }
       },
       {
-        "t": 1796817220209,
-        "event": "rpc.openboard.changed",
-        "data": {
-          "id": "S-1",
-          "phase": "done",
-          "status": "approved"
-        }
+        "t": 1796977281101,
+        "view": "overview"
       }
     ],
-    "stderr": "",
+    "ptyErr": "start\n",
+    "stderr": "(node:22266) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
     "log": [
       "1 domain_installed",
-      "2 filed",
-      "3 claimed",
-      "4 advanced",
-      "5 claimed",
-      "6 advanced",
+      "2 server_started",
+      "3 filed",
+      "4 claimed",
+      "5 advanced",
+      "6 claimed",
       "7 advanced",
-      "8 decided"
+      "8 advanced",
+      "9 decided"
     ]
   },
-  "at": "2026-12-09T11:53:44.249Z"
+  "at": "2026-12-11T08:21:25.159Z"
 }

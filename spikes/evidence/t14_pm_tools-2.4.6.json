@@ -2,6 +2,7 @@
   "test": "t14_pm_tools-2.4.6",
   "verdict": "PASS",
   "why": "board_link (add, missing target, self link, incoming view), owner-only board_tag, tag filter and links on board_file through live opencode tools",
+  "platform": "darwin",
   "data": {
     "steps": {
       "draft": {
@@ -239,19 +240,20 @@
     "events": [
       "1 domain_installed",
       "2 domain_installed",
-      "3 filed",
-      "4 claimed",
-      "5 advanced",
-      "6 claimed",
-      "7 advanced",
-      "8 claimed",
-      "9 advanced",
+      "3 server_started",
+      "4 filed",
+      "5 claimed",
+      "6 advanced",
+      "7 claimed",
+      "8 advanced",
+      "9 claimed",
       "10 advanced",
-      "11 decided",
-      "12 filed",
+      "11 advanced",
+      "12 decided",
       "13 filed",
-      "14 linked",
-      "15 tagged"
+      "14 filed",
+      "15 linked",
+      "16 tagged"
     ],
     "recs": [
       "E-1 approved done",
@@ -259,5 +261,5 @@
       "I-2 open queued"
     ]
   },
-  "at": "2026-12-09T10:57:19.196Z"
+  "at": "2026-12-11T08:20:46.340Z"
 }

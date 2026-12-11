@@ -1,0 +1,10 @@
+{
+  "test": "t4b_global_plugin-sandbox-2.5.1",
+  "verdict": "SKIP",
+  "why": "needs Linux",
+  "platform": "darwin",
+  "data": {
+    "platform": "darwin"
+  },
+  "at": "2026-12-11T08:09:23.351Z"
+}

@@ -1,18 +1,10 @@
 {
   "test": "t8_upgrade-2.4.6-to-2.5.0",
-  "verdict": "PASS",
-  "why": "same plugin source loaded on 2.4.6 and 2.5.0; board, session and the in-progress claim carried over; the waiting approval got its form again; the pre-upgrade session submitted and a verifier finished it",
+  "verdict": "SKIP",
+  "why": "needs Linux",
+  "platform": "darwin",
   "data": {
-    "checks": {
-      "versions": [
-        "2.4.6",
-        "2.5.0"
-      ],
-      "boardCarriedOver": true,
-      "sessionCarriedOver": true,
-      "formReissued": true,
-      "claimHeldByOldSessionCompleted": true
-    }
+    "platform": "darwin"
   },
-  "at": "2026-12-09T09:59:20.285Z"
+  "at": "2026-12-11T08:28:42.933Z"
 }

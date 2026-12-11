@@ -2,6 +2,7 @@
   "test": "t0_e2e-2.4.6",
   "verdict": "PASS",
   "why": "spec row, other-family critique, owner approval, task claim, submit with evidence, other-family verify to done, all through live opencode tools",
+  "platform": "darwin",
   "data": {
     "claim": {
       "id": "T-1",
@@ -76,24 +77,25 @@
       }
     },
     "recs": [
-      "S-1 approved done",
+      "S-1 approved queued",
       "T-1 done done"
     ],
     "events": [
       "1 domain_installed",
-      "2 filed",
-      "3 claimed",
-      "4 advanced",
-      "5 claimed",
-      "6 advanced",
+      "2 server_started",
+      "3 filed",
+      "4 claimed",
+      "5 advanced",
+      "6 claimed",
       "7 advanced",
-      "8 decided",
-      "9 filed",
-      "10 claimed",
-      "11 advanced",
-      "12 claimed",
-      "13 advanced"
+      "8 advanced",
+      "9 decided",
+      "10 filed",
+      "11 claimed",
+      "12 advanced",
+      "13 claimed",
+      "14 advanced"
     ]
   },
-  "at": "2026-12-09T11:34:19.009Z"
+  "at": "2026-12-11T08:19:03.271Z"
 }
