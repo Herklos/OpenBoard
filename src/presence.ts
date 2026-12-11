@@ -1,7 +1,7 @@
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import type { Config } from "./config.ts"
-import { acquireLock, lockedMessage, processCommand, readLock, type Lock } from "./lock.ts"
+import { acquireLock, holderAdvice, lockedMessage, processCommand, readLock, type Lock } from "./lock.ts"
 import { Board, BoardError } from "./store.ts"
 
 export type Timer = { clear(): void }
@@ -94,7 +94,7 @@ export class Presence {
       throw this.failure ?? new BoardError(
         "board_locked",
         "The journal lock is busy",
-        "Stop that process, then start opencode again. Reads (openboard list, show, stats, verify, status, tail) do not need the lock.",
+        `${holderAdvice(undefined)} Reads (openboard list, show, stats, verify, status, tail) do not need the lock.`,
       )
     }
   }
@@ -105,7 +105,7 @@ export class Presence {
     return new BoardError(
       "board_locked",
       lockedMessage(owner, command, this.retrySeconds),
-      "Stop that process, then start opencode again. Reads (openboard list, show, stats, verify, status, tail) do not need the lock.",
+      `${holderAdvice(command)} Reads (openboard list, show, stats, verify, status, tail) do not need the lock.`,
     )
   }
 

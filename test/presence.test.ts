@@ -621,3 +621,19 @@ function readLines(child: ReturnType<typeof spawn>) {
     }),
   }
 }
+
+test("claim does not tell the caller to stop a live opencode holder", async (t) => {
+  const p = project()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)", "opencode"])
+  t.after(() => child.kill())
+  writeFileSync(join(p.dir, "log", ".lock"), hold(child.pid!, processStart(child.pid!)!, "oc"))
+  const presence = await Presence.open({ logPath: p.logPath, config: p.config, random: () => 0, eager: false, sweepMs: 1000 })
+  await assert.rejects(presence.claim(), (e: unknown) => {
+    assert.ok(e instanceof BoardError)
+    assert.doesNotMatch(e.message + e.next, /Stop that process/)
+    assert.match(e.next!, /openboard (file|approve)/)
+    return true
+  })
+  await presence.close()
+})

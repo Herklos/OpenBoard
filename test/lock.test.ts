@@ -6,7 +6,7 @@ import { once } from "node:events"
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { acquireLock, formatProcessStart, processStart, readLock, LockHeld } from "../src/lock.ts"
+import { acquireLock, formatProcessStart, lockedMessage, processStart, readLock, LockHeld } from "../src/lock.ts"
 import { EventLog } from "../src/events.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
@@ -339,4 +339,23 @@ test("the plugin serves current reads and refuses writes while another writer ho
     await assert.rejects(plugin.setup({ ...ctx, tool: { transform() { throw new Error("setup failed") } } }), /setup failed/)
     assert.equal(readLock(join(p.dir, ".board/log")), undefined)
   } finally { await close?.(); b.close(); process.env = original }
+})
+
+test("a live opencode holder is never told to be stopped; any other holder is", async (t) => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)", "opencode"])
+  t.after(() => child.kill())
+  const start = processStart(child.pid!)!
+  mkdirSync(join(p.dir, ".board/log"), { recursive: true })
+  writeFileSync(join(p.dir, ".board/log/.lock"), JSON.stringify({ pid: child.pid, start, id: "oc" }))
+  assert.throws(() => Board.open(p.log, loadConfig(join(p.dir, ".board"))), (e: { message: string; next?: string }) => {
+    for (const text of [e.message, e.next!]) {
+      assert.doesNotMatch(text, /Stop that process/)
+      assert.match(text, /openboard (file|approve)/)
+    }
+    return true
+  })
+  assert.match(lockedMessage({ pid: 1, start: "x" }, "node scripts/other.js", 5), /Stop that process/)
 })

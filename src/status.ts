@@ -2,7 +2,7 @@
 // BOARD.md passes journal facts only, so a later `openboard verify` does not depend on the clock or the environment.
 import { causeDetail, causeHint, type Cause } from "./cause.ts"
 import { triggerMatches } from "./config.ts"
-import { formatProcessStart, processCommand } from "./lock.ts"
+import { formatProcessStart, holderAdvice, processCommand } from "./lock.ts"
 import type { Board, BoardRecord } from "./store.ts"
 
 export type StatusFacts = {
@@ -324,9 +324,7 @@ function holderLine(server: StatusData["server"]): string {
     return `read-only (${who}). Retrying every ${server.retry.seconds} s, last try ${hms(server.retry.last)}, next ${hms(server.retry.next)}.`
   }
   const detail = command ? `${command}, started ${started}` : `started ${started}`
-  const opencode = command !== undefined && /(^|[/\s])opencode(\s|$)/.test(command)
-  const advice = opencode ? "Check that pid" : "Stop that process"
-  return `read-only: the journal is held by pid ${pid ?? "?"} (${detail}); the runner can only run there. ${advice}, then start opencode again.`
+  return `read-only: the journal is held by pid ${pid ?? "?"} (${detail}); the runner can only run there. ${holderAdvice(command)}`
 }
 
 export function statusText(data: StatusData): string {
