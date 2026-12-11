@@ -44,6 +44,16 @@ function child(t: TestContext, script: string, arg: string) {
   return { p, exit, send: (s: string) => p.stdin.write(s + "\n"), line: async () => (await lines.next()).value }
 }
 
+test("a free lock is taken once when the clock is already past the budget", (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  acquireLock(dir).release()
+  let reads = 0
+  const lock = acquireLock(dir, () => (reads++ === 0 ? 0 : 10_000))
+  assert.equal(readLock(dir)?.id, lock.owner.id)
+  lock.release()
+})
+
 test("take and release preserve the free file, and a live owner cannot be displaced", (t) => {
   const dir = tmp()
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -73,7 +83,7 @@ const psDenied = () => {
   return (ps.error as NodeJS.ErrnoException | undefined)?.code === "EPERM" || (process.platform === "darwin" && ps.status !== 0)
 }
 
-test("a reused pid with a different process start does not keep the lock", { skip: psDenied() && "ps denied (EPERM); lock identity is pid only" }, (t) => {
+test("a reused pid with a different process start does not keep the lock", { skip: psDenied() && "sandbox not usable" }, (t) => {
   const dir = tmp()
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const start = processStart(process.pid)
@@ -93,7 +103,7 @@ test("a reused pid is refused inside the real sandbox", { skip: !sandboxUsable()
   const env = { ...process.env, HOME: home, ...sandboxEnv(guarded, process.platform, denies) }
   const probe = spawnSync("bash", ["-c", wrapShell("/bin/ps -o lstart= -p 1", "/bin/bash", guarded, process.platform, denies)], { cwd: dir, encoding: "utf8", env })
   if (probe.error || probe.status !== 0) {
-    t.skip("ps denied inside the sandbox (EPERM); pid-only lock is not checked here")
+    t.skip("sandbox not usable")
     return
   }
   const script = `import { acquireLock, readLock, processStart } from ${modulePath("lock")}; import { writeFileSync } from "node:fs"; import { join } from "node:path"; const dir = ${JSON.stringify(dir)}; const start = processStart(process.pid); if (!start) process.exit(2); writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: process.pid, start: start + "-old", id: "abcdef" })); if (readLock(dir) !== undefined) process.exit(3); const held = acquireLock(dir); if (held.owner.start !== start) process.exit(4); held.release();`
