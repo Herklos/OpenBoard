@@ -19,6 +19,7 @@ function text(command: string | undefined): string {
 test("status tells you to check a live opencode lock holder, not to stop it", () => {
   const held = text("/usr/local/bin/opencode serve --port 49152")
   assert.match(held, /Check that pid/)
+  assert.match(held, /openboard (file|approve)/)
   assert.doesNotMatch(held, /Stop that process/)
   assert.match(text("node scripts/other.js"), /Stop that process/)
 })

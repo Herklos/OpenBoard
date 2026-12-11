@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { build } from "esbuild"
-import { readFileSync, writeFileSync, renameSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { closeLabel, helpText, shellLang, skipLabel } from "../src/web/text.ts"
@@ -53,19 +53,6 @@ const scratch = `${generatedPath}.${process.pid}.tmp`
 writeFileSync(scratch, generated)
 renameSync(scratch, generatedPath)
 
-await build({
-  entryPoints: { plugin: join(root, "src/plugin.ts"), cli: join(root, "src/main.ts"), tui: join(root, "clients/tui/index.ts") },
-  outdir: out,
-  bundle: true,
-  platform: "node",
-  format: "esm",
-  target: "node22",
-  legalComments: "none",
-  banner: { js: "import { createRequire as __cr } from \"node:module\"; const require = __cr(import.meta.url);" },
-  define: { OPENBOARD_VERSION: JSON.stringify(version) },
-  logLevel: "warning",
-})
-
 const git = (args) => {
   const run = spawnSync("git", args, { cwd: root, encoding: "utf8" })
   return run.status === 0 ? run.stdout.trim().slice(0, 40) : ""
@@ -79,4 +66,23 @@ const stamp = {
   git_dirty: dirtyRun.status === 0 && dirtyRun.stdout.trim() !== "",
   node: process.version,
 }
-writeFileSync(join(out, "BUILD.json"), `${JSON.stringify(stamp)}\n`)
+mkdirSync(out, { recursive: true })
+const stage = mkdtempSync(join(out, ".stage-"))
+try {
+  await build({
+    entryPoints: { plugin: join(root, "src/plugin.ts"), cli: join(root, "src/main.ts"), tui: join(root, "clients/tui/index.ts") },
+    outdir: stage,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    legalComments: "none",
+    banner: { js: "import { createRequire as __cr } from \"node:module\"; const require = __cr(import.meta.url);" },
+    define: { OPENBOARD_VERSION: JSON.stringify(version) },
+    logLevel: "warning",
+  })
+  writeFileSync(join(stage, "BUILD.json"), `${JSON.stringify(stamp)}\n`)
+  for (const name of readdirSync(stage)) renameSync(join(stage, name), join(out, name))
+} finally {
+  rmSync(stage, { recursive: true, force: true })
+}

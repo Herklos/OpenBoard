@@ -15,7 +15,7 @@ import { projectionFacts, statusData, statusText } from "../src/status.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { branchName, branchView, cardSlug, ensureWorktree, gitWriteRoots, worktreesDir } from "../src/worktree.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { readyTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { built, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { run } from "../src/cli.ts"
 import { init } from "../src/install.ts"
 import { homedir } from "node:os"
@@ -349,6 +349,26 @@ test("init from a worktree writes the board in the main checkout", () => {
   init(wt, { templates: new URL("../templates", import.meta.url).pathname, plugin: join(root, "plugin.js"), version: "0.0.0" })
   assert.equal(existsSync(join(wt, ".board/install.json")), false)
   assert.equal(existsSync(join(root, ".board/install.json")), true)
+  spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: root, env: gitEnv() })
+  rmSync(root, { recursive: true, force: true })
+})
+
+test("openboard init in a worktree says it installs into the main checkout and does so", async () => {
+  built()
+  const root = mkdtempSync(join(tmpdir(), "ob27-init-"))
+  gitInit(root)
+  const wt = join(tmpdir(), `ob27-initwt-${Date.now()}`)
+  spawnSync("git", ["worktree", "add", "-b", "board/T-1-card", wt, "HEAD"], { cwd: root, env: gitEnv() })
+  const lines: string[] = []
+  const code = await run(["init"], wt, (s) => lines.push(s))
+  const text = lines.join("\n")
+  assert.equal(code, 0, text)
+  assert.ok(text.includes(`installing into the main checkout ${realpathSync(root)}`), text)
+  assert.equal(existsSync(join(root, ".board/install.json")), true)
+  assert.equal(existsSync(join(wt, ".board")), false)
+  const plain: string[] = []
+  await run(["init"], root, (s) => plain.push(s))
+  assert.doesNotMatch(plain.join("\n"), /installing into the main checkout/)
   spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: root, env: gitEnv() })
   rmSync(root, { recursive: true, force: true })
 })
