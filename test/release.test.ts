@@ -80,7 +80,7 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   assert.match(r.stdout, /sha256: [0-9a-f]{64}/)
   assert.match(r.stdout, /doctor ok/)
   const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.1.0.tar.gz")], { encoding: "utf8" })
-  for (const p of ["dist/cli.js", "dist/plugin.js", "dist/tui.js", "templates/board/config.yaml", "bin/openboard", "docs/OPERATING.md", "docs/RELEASE.md", "docs/DESKTOP_NOTES.md", "docs/VIEWS_CONTRACT.md", "LICENSE"]) assert.ok(names.includes(p), p)
+  for (const p of ["dist/cli.js", "dist/plugin.js", "dist/tui.js", "templates/board/config.yaml", "bin/openboard", "docs/OPERATING.md", "docs/RELEASE.md", "docs/DESKTOP_NOTES.md", "docs/VIEWS_CONTRACT.md", "test/fixtures/snapshots/format-4/snapshot.json", "LICENSE"]) assert.ok(names.includes(p), p)
   assert.doesNotMatch(names, /node_modules|\.board\/log|spikes\//)
   assert.equal(refs(), before)
   rmSync(out, { recursive: true, force: true })

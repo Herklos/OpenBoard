@@ -172,7 +172,7 @@ Without a usable sandbox, claims and agent shells are refused. `OPENBOARD_UNSAFE
 
 ## What it enforces
 
-- A task is claimable only when the spec rows it cites are approved and its dependencies are done.
+- A task is claimable only when the spec rows it cites are approved and each `depends_on` target is `approved` or `done`.
 - A submit needs `{check, exit_code: 0}` evidence for the role's check.
 - The verifier's model family must differ from the author's, and a session cannot verify its own work.
 - Three rejected rounds hand the record to a person. Only the owner agent calls `board_decide`. Decisions do not go over RPC.

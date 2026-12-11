@@ -31,7 +31,7 @@
 
 - A card whose dependency's worktree branch is not merged into its base now waits (`waiting: merge <branch> into <base> first`) instead of starting on a base without that code. A squash or rebase merge keeps the card waiting until that branch is deleted.
 - A free lock is taken even when the 2 second budget has elapsed (`test/lock.test.ts`).
-- `openboard status` says to check the pid of a live opencode process, not to stop it (`test/runner.test.ts`).
+- `openboard status` says to check the pid of a live opencode process, not to stop it (`test/status_advice.test.ts`).
 - `openboard web` installs its shutdown handlers before it prints the URL.
 - `scripts/web-shots.mjs` exits 1 when Chrome starts without a DevTools port or a page target (`test/web_shots.test.ts`).
 - The torn-journal, phone-form and domain-install spikes wait until the server is the writer.
@@ -56,7 +56,7 @@
 - D26-OB18-1: a `no_progress` stop can be declared while the session is still alive and can suspend a role. Workaround: `openboard runner resume`.
 - D26-OB19-4: the reviewer leaves temporary git worktrees. Remove them with git after review.
 - D26-OB16-1: `/approve` by the owner agent is mediated by a model. Use the form or `openboard approve --yes` (`docs/THREAT_MODEL.md`).
-- D26-OB19-3: two executor sessions on one tree were not reproduced. No guard was added.
+- D26-OB19-3: two executor sessions on one tree were not reproduced. The OB19 journal shows `runner_stopped` for builder `ses_d9f6f86…` at 15:54:32.600Z and the next `runner_started` (`ses_d9f56295…`) at 15:54:33.042Z, with no event of the old session after the stop and no double lease. No guard was added; `test/runner.test.ts` keeps the one-session invariant.
 - D26-OB19-5: fixed. A card is claimable only when every `depends_on` target is `approved` or `done`.
 - `model: "cli"` is a placeholder on a forced start. The lease and the views can show it instead of the agent's model.
 - D26-OB22-1: `openboard init` inside a git worktree installs into the main checkout and does not say so. Run init in the main checkout or a clone.
@@ -64,6 +64,7 @@
 - TUI select `value` and `current` are not length-bounded and do not strip LF (`clients/tui/index.ts`). Titles and alerts are bounded.
 - `toastLine` cuts on the first `Fix:`, so a cause that already contains `Fix:` can hide the real remedy.
 - `formsFor` matches `Approve ${id}:` after `plain()` on the id, so a hostile id can miss the form and fall through to `/approve`.
+- `openboard doctor` warns when a card worktree has a `.board/log` newer than the main journal; that branch has no dedicated test (`src/cli.ts`).
 - `pendingHash` covers phase, step and summary, not the evidence shown in the approve preview.
 - `openboard approve` without a TTY requires `--yes`. The README says so. There is no dedicated test of that refusal.
 - An empty column header is still the mark plus the label (`✓ Done · 0`). The compact `Done · 0` label was not applied. `src/web/` is out of this prep.

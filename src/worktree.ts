@@ -224,11 +224,6 @@ function changedUnder(tree: TreeRecord, prefix: string): string[] {
   return dirty.stdout.split("\n").map((l) => l.trim()).filter((l) => l === prefix.replace(/\/$/, "") || l.startsWith(prefix.endsWith("/") ? prefix : prefix + "/"))
 }
 
-export function cardIdFromBranch(dir: string): string | undefined {
-  const run = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])
-  const match = /^board\/([A-Za-z]+-\d+)/.exec(run.stdout.trim())
-  return match?.[1]
-}
 
 export function gitWriteRoots(worktree: string): string[] {
   try {

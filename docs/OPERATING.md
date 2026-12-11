@@ -205,7 +205,7 @@ roles:
 
 `2` is an example, not a recommendation. Each extra session multiplies token spend and the chance the provider returns `resource_exhausted`. The numbers are Paul's choice.
 
-It also needs OB24.0 (that lot is not done) and cards that are actually independent. A card worktree is created from `runner.base_branch`, or from the checkout's current branch. It does not contain unmerged commits from a card it `depends_on`. Two executor sessions at once were not run in OB19. Use this only for cards that do not need each other's unmerged work.
+It relies on the dependent-card wait (see Ordering) and on cards that are actually independent. A card worktree is created from `runner.base_branch`, or from the checkout's current branch. It does not contain unmerged commits from a card it `depends_on`. Two executor sessions at once were not run in OB19. Use this only for cards that do not need each other's unmerged work.
 
 `runner.triggers` (optional) chooses which already eligible steps start on their own. Each entry filters by `kind`, `status` and `step` (all optional, combined with AND, at least one of the three). A record starts if any entry matches. No list, or an empty list, starts every eligible record. A trigger does not file work, does not start `owner`, and does not pass `human.approve`. Eligible records that match nothing are listed as `ready, not started automatically (no trigger matches)`. Open a session with that role to claim them. `doctor` warns when a `step` is not in any installed workflow.
 
