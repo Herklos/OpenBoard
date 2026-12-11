@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.3.2 - 2026-12-11
+
+### Added
+
+- `openboard up` starts `opencode serve` in the project and `openboard web` together, prints one status block, and stops both on Ctrl+C. It reuses an opencode that already holds the board and never signals a process it did not start.
+- Web: a `+ New` button in the header (key `N`) opens a New record dialog with a Spec / Task switch, field counters, inline validation and a queued state.
+
+### Changed
+
+- New boards ship `runner.enabled: true`. Boards without a runner block stay off; `openboard doctor` warns and `doctor --fix` adds it. An explicit `enabled: false` is never changed.
+- `openboard web` prints a short URL with one token (`#t=…`). In write mode that token also authorizes the inbox-only actions; `--read-only` still refuses writes. Existing `--token-file` files keep working.
+
+### Fixed
+
+- The opencode server takes the journal lock at startup even when the runner is off, so `openboard status` and `openboard web` no longer say no server is writing while opencode runs. `openboard status` names the writer, or says that no server holds the board.
+
 ## 0.3.1 - 2026-12-11
 
 ### Changed
