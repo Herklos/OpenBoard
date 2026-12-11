@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { A, B, PASS, approvedSpecAndTask, tmpBoard } from "./helpers.ts"
+import { A, PASS, approvedSpecAndTask, tmpBoard } from "./helpers.ts"
 import { snapshotSum } from "../src/store.ts"
 import { canonical } from "../src/events.ts"
 import { deposit, drainInbox, pendingHash } from "../src/inbox.ts"
@@ -90,28 +90,34 @@ test("owner_notes keeps the last five, cuts a note at 500, and strips control te
   t.board.close()
 })
 
-test("an old format 4 snapshot without via matches a replay of a journal without via", () => {
+test("a format 4 snapshot without via matches a journal that has a CLI requeue", async () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)
   t.board.claim("builder", A)
-  t.board.requestApproval(A.session, task.id, "q")
-  t.board.decide(task.id, "reject", "hold")
-  t.board.requeue(task.id, "once more")
+  t.board.requestApproval(A.session, task.id, "stuck")
+  const boardDir = join(t.dir, "b")
+  deposit(boardDir, "requeue", { id: task.id, note: "look at the index" })
+  await drainInbox(t.board, boardDir)
+  const requeued = t.board.events.filter((event) => event.type === "requeued" && event.data.id === task.id)
+  assert.equal(requeued.length, 1)
+  assert.equal(requeued[0]!.data.via, "cli")
   const live = t.board.ownerNotes(task.id)
-  assert.equal(live.length, 2)
-  assert.equal(live.every((item) => !Object.hasOwn(item, "via")), true)
   const snap = t.board.snapshotState()
   for (const history of Object.values(snap.state.history)) {
-    for (const entry of history.entries) delete entry.via
+    for (const entry of history.entries) {
+      assert.equal(Object.hasOwn(entry, "via"), false)
+      assert.equal(Object.hasOwn(entry, "note"), false)
+    }
   }
+  const path = join(t.dir, "state/snapshot.json")
   mkdirSync(join(t.dir, "state"), { recursive: true })
-  writeFileSync(join(t.dir, "state/snapshot.json"), canonical({ format: 4, seq: snap.seq, hash: snap.hash, sum: snapshotSum(snap.state), state: snap.state }) + "\n")
+  writeFileSync(path, canonical({ format: 4, seq: snap.seq, hash: snap.hash, sum: snapshotSum(snap.state), state: snap.state }) + "\n")
   t.board.close()
   const fromSnapshot = t.reopen()
-  assert.equal(fromSnapshot.fromSnapshot, snap.seq)
+  assert.equal(fromSnapshot.matchesSnapshot(path), true)
   assert.deepEqual(fromSnapshot.ownerNotes(task.id), live)
   fromSnapshot.close()
-  rmSync(join(t.dir, "state/snapshot.json"))
+  rmSync(path)
   const replayed = t.reopen()
   assert.equal(replayed.fromSnapshot, 0)
   assert.deepEqual(replayed.ownerNotes(task.id), live)
