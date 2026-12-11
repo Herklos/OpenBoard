@@ -53,7 +53,7 @@ function titleAttr(value: unknown): string {
 
 function row(label: string, value: unknown, prose = false): string {
   if (value === null || value === undefined || value === "") return ""
-  return `<p><span class="k">${esc(label)}</span> ${prose ? escapeProse(value) : esc(value)}</p>`
+  return `<p${prose ? ' class="summary"' : ""}><span class="k">${esc(label)}</span> ${prose ? escapeProse(value) : esc(value)}</p>`
 }
 
 function evidenceLine(value: unknown): string {
@@ -82,7 +82,7 @@ function copyBlock(command: string): string {
 }
 
 function commandList(item: Record<string, unknown>): string[] {
-  if (Array.isArray(item.commands) && item.commands.every((part) => typeof part === "string")) return item.commands
+  if (Array.isArray(item.commands) && item.commands.length && item.commands.every((part) => typeof part === "string")) return item.commands
   if (typeof item.reply === "string" && item.reply !== "") return [item.reply]
   return []
 }

@@ -749,3 +749,10 @@ test("needs card renders each command in its own full Copy block and the lead as
   assert.ok(html.includes(`data-copy="${long.replaceAll('"', "&quot;")}"`))
   assert.doesNotMatch(html, /Answer the approval form/)
 })
+
+test("record pending keeps paragraphs, the reply falls back when commands is empty, and the stylesheet shows line feeds", () => {
+  const html = renderRecord({ id: "T-1", title: "t", pending: "one\n\ntwo", reply: "openboard status", commands: [] })
+  assert.match(html, /<p class="summary"><span class="k">pending<\/span> one\n\ntwo<\/p>/)
+  assert.match(html, /data-copy="openboard status"/)
+  assert.match(readFileSync(join(ROOT, "src/web/app.css"), "utf8"), /\.summary \{[^}]*white-space: pre-line/)
+})
