@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSyn
 import { join } from "node:path"
 import { A, approvedSpecAndTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
-import { clearRejected, deposit, drainInbox, pendingHash, summaryOf, watchInbox, MAX_ITEM_BYTES } from "../src/inbox.ts"
+import { clearRejected, deposit, drainInbox, inboxOverlay, pendingHash, summaryOf, watchInbox, MAX_ITEM_BYTES } from "../src/inbox.ts"
 import { Presence } from "../src/presence.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { Runner } from "../src/runner.ts"
@@ -516,4 +516,41 @@ test("the approval hash changes when anything the person was shown changes", () 
   assert.notEqual(other((c) => { c.run.last.evidence = "tests skipped" }), base)
   assert.notEqual(other((c) => { c.run.last.summary = "another draft" }), base)
   assert.notEqual(other((c) => { c.run.pending.summary = "different" }), base)
+})
+
+test("inboxOverlay lists queued, refused, done and unreadable items with writer and ages", () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  const now = new Date("2026-06-01T12:00:00.000Z")
+  const filed = deposit(boardDir, "file", { kind: "spec_row", title: "queued one" }, undefined, new Date("2026-06-01T11:59:00.000Z"))
+  mkdirSync(join(boardDir, "inbox", "rejected"), { recursive: true })
+  mkdirSync(join(boardDir, "inbox", "done"), { recursive: true })
+  const refusedName = "20260601T115800000Z-aaaaaaaaaaaaaaaa.json"
+  writeFileSync(join(boardDir, "inbox", "rejected", refusedName), JSON.stringify({
+    version: 1, id: "aaaaaaaaaaaaaaaa", created_at: "2026-06-01T11:58:00.000Z", by: { user: "u" },
+    action: "approve", args: { id: "S-1" }, error: { code: "stale_approval", message: "changed after it was shown" },
+  }) + "\n")
+  const doneName = "20260601T115700000Z-bbbbbbbbbbbbbbbb.json"
+  writeFileSync(join(boardDir, "inbox", "done", doneName), JSON.stringify({
+    version: 1, id: "bbbbbbbbbbbbbbbb", created_at: "2026-06-01T11:57:00.000Z", by: { user: "u" },
+    action: "requeue", args: { id: "S-2" }, result: { id: "S-2" },
+  }) + "\n")
+  writeFileSync(join(boardDir, "inbox", "20260601T115900000Z-cccccccccccccccc.json"), "{not json\n")
+  const overlay = inboxOverlay(boardDir, now)
+  assert.equal(overlay.writer.alive, false)
+  assert.equal(overlay.writer.since, undefined)
+  const queued = overlay.items.find((i) => i.state === "queued")
+  assert.ok(queued)
+  assert.equal(queued.requestId, filed.item.id)
+  assert.equal(queued.action, "file")
+  assert.equal(queued.ageMs, 60_000)
+  const refused = overlay.items.find((i) => i.state === "refused")
+  assert.ok(refused)
+  assert.equal(refused.error?.message, "changed after it was shown")
+  const done = overlay.items.find((i) => i.state === "done")
+  assert.ok(done)
+  assert.equal(done.requestId, "bbbbbbbbbbbbbbbb")
+  const bad = overlay.items.find((i) => i.state === "unreadable")
+  assert.ok(bad)
+  assert.equal(bad.file, "20260601T115900000Z-cccccccccccccccc.json")
 })

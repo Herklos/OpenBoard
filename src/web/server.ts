@@ -6,7 +6,8 @@ import { readAgentModels } from "../agent-models.ts"
 import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
 import { readLock } from "../lock.ts"
-import { deposit, pendingHash } from "../inbox.ts"
+import { cancelInboxItem, deposit, inboxOverlay, inboxSignature, pendingHash, waitingItems } from "../inbox.ts"
+import { pluginDrift } from "../install.ts"
 import { Board, BoardError, stepLabel } from "../store.ts"
 import { boardStats, verifierRoles } from "../stats.ts"
 import { viewsFromBoard } from "../views.ts"
@@ -45,6 +46,8 @@ export type WebOptions = {
   write?: boolean
   pingMs?: number
   warn?: (line: string) => void
+  version?: string
+  plugin?: Buffer
 }
 
 export const ACTION_MAX = 8192
@@ -90,7 +93,7 @@ export function actionFrom(body: unknown): WebAction | { error: string } {
     const seen = seenOf()
     if (seen === null) return { error: "invalid" }
     if ((action === "approve" || action === "reject") && !seen) return { error: "invalid" }
-    if (action === "reject" && !note) return { error: "invalid" }
+    if (action === "reject" && !note) return { error: "note_required" }
     if (note && note.length > Board.NOTE_MAX) return { error: "too_large" }
     const args: Record<string, unknown> = { id }
     if (note) args.note = note
@@ -330,6 +333,20 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let watcher: FSWatcher | undefined
   let poll: ReturnType<typeof setInterval> | undefined
   let beat: ReturnType<typeof setInterval> | undefined
+  let inboxWatcher: FSWatcher | undefined
+  let inboxPoll: ReturnType<typeof setInterval> | undefined
+  let inboxDebounce: ReturnType<typeof setTimeout> | undefined
+  const INBOX_POLL_MS = 2000
+  const publishInbox = () => {
+    const payload = inboxPayload()
+    for (const res of clients) {
+      try { writeEvent(res, "inbox", payload) } catch { clients.delete(res) }
+    }
+  }
+  const scheduleInbox = () => {
+    if (inboxDebounce) return
+    inboxDebounce = setTimeout(() => { inboxDebounce = undefined; publishInbox() }, DEBOUNCE_MS)
+  }
 
   const allowedHost = (value: string | undefined, bound: number): boolean => {
     if (!value) return false
@@ -403,8 +420,57 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           return json(res, 409, { error: "stale_approval" })
       } finally { board.close() }
     }
+    if (action.action === "approve" || action.action === "reject" || action.action === "requeue") {
+      const targetId = typeof action.args.id === "string" ? action.args.id : undefined
+      const wantHash = action.seen?.pendingHash
+      for (const waiting of waitingItems(boardDir)) {
+        const otherId = typeof waiting.item.args.id === "string" ? waiting.item.args.id : undefined
+        if (targetId !== undefined && otherId === targetId && waiting.item.action !== action.action)
+          return json(res, 409, { error: "already_queued", action: waiting.item.action, requestId: waiting.item.id })
+        if (waiting.item.via !== "web") continue
+        if (waiting.item.action !== action.action) continue
+        if (otherId !== targetId) continue
+        const haveHash = waiting.item.seen?.pendingHash
+        if (haveHash !== wantHash) continue
+        return json(res, 200, { duplicate: true, requestId: waiting.item.id })
+      }
+    }
     const queued = deposit(boardDir, action.action, action.args, action.seen, new Date(), "web")
-    return json(res, 202, { queued: queued.name })
+    return json(res, 202, { queued: queued.name, requestId: queued.item.id })
+  }
+
+  const writeChecks = (req: IncomingMessage, res: ServerResponse): boolean => {
+    const header = req.headers.authorization ?? ""
+    if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
+    const origin = req.headers.origin
+    if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) { empty(res, 403); return false }
+    const site = req.headers["sec-fetch-site"]
+    if (site !== undefined && site !== "same-origin") { empty(res, 403); return false }
+    const now = Date.now()
+    while (accepted.length && now - accepted[0]! >= ACTION_WINDOW_MS) accepted.shift()
+    if (accepted.length >= ACTION_LIMIT) { empty(res, 429); return false }
+    accepted.push(now)
+    return true
+  }
+
+  const handleCancel = (req: IncomingMessage, res: ServerResponse, requestId: string) => {
+    if (!writeChecks(req, res)) return
+    const result = cancelInboxItem(boardDir, requestId)
+    if (result === "bad_id") return json(res, 400, { error: "invalid" })
+    if (result === "not_found") return json(res, 404, { error: "not_found" })
+    if (result === "not_cancellable") return json(res, 409, { error: "not_cancellable" })
+    return json(res, 200, { cancelled: true })
+  }
+
+  const inboxPayload = () => {
+    const overlay = inboxOverlay(boardDir, new Date())
+    const drift = options.version !== undefined && options.plugin
+      ? pluginDrift(root, { version: options.version, plugin: options.plugin })
+      : undefined
+    return {
+      ...overlay,
+      ...(drift ? { drift: { installed: drift.installed, current: drift.current } } : {}),
+    }
   }
 
   const server = createServer((req, res) => {
@@ -424,6 +490,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         void handleAction(req, res).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
+      const cancel = write ? /^\/api\/inbox\/([^/]+)$/.exec(path) : null
+      if (write && method === "DELETE" && cancel) {
+        handleCancel(req, res, cancel[1]!)
+        return
+      }
       if (method !== "GET" && method !== "HEAD") return fail(405, { Allow: "GET, HEAD" })
       let decoded = path
       try { decoded = decodeURIComponent(path) } catch { return fail(404) }
@@ -438,6 +509,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       }
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
+      if (path === "/api/inbox") {
+        return send(res, 200, JSON.stringify(inboxPayload()), "application/json; charset=utf-8")
+      }
       if (path === "/api/snapshot") {
         const snap = snapshot()
         if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
@@ -524,6 +598,21 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     } catch { /* next poll */ }
   }, POLL_MS)
   poll.unref()
+  mkdirSync(join(boardDir, "inbox"), { recursive: true })
+  const inboxState = { key: inboxSignature(boardDir) }
+  const onInboxChange = () => {
+    try {
+      const key = inboxSignature(boardDir)
+      if (key === inboxState.key) return
+      inboxState.key = key
+      scheduleInbox()
+    } catch { /* next tick */ }
+  }
+  try { inboxWatcher = watch(join(boardDir, "inbox"), { recursive: true }, () => onInboxChange()); inboxWatcher.unref() } catch {
+    try { inboxWatcher = watch(join(boardDir, "inbox"), () => onInboxChange()); inboxWatcher.unref() } catch { /* poll covers it */ }
+  }
+  inboxPoll = setInterval(onInboxChange, INBOX_POLL_MS)
+  inboxPoll.unref()
   beat = setInterval(() => {
     for (const res of clients) {
       res.write(`: ping\n\n`)
@@ -542,9 +631,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     url,
     async close() {
       if (poll) clearInterval(poll)
+      if (inboxPoll) clearInterval(inboxPoll)
       if (beat) clearInterval(beat)
       if (debounce) clearTimeout(debounce)
+      if (inboxDebounce) clearTimeout(inboxDebounce)
       watcher?.close()
+      inboxWatcher?.close()
       for (const res of clients) res.end()
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
     },

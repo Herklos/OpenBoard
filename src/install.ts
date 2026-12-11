@@ -192,3 +192,19 @@ export function checkInstall(dir: string): InstallCheck[] | undefined {
     return { path, state: !existsSync(full) ? "missing" : sha(readFileSync(full)) === h ? "ok" : "modified" }
   })
 }
+
+export type PluginDrift = { installed: string; current: string; reason: string }
+
+/** Compares install.json's recorded version and plugin hash with the running CLI package. undefined when in sync. */
+export function pluginDrift(root: string, current: { version: string; plugin: Buffer }): PluginDrift | undefined {
+  const inst = readInstall(root)
+  if (!inst) return undefined
+  const recorded = inst.files[PLUGIN_PATH]
+  const versionDiff = inst.version !== current.version
+  const hashDiff = recorded !== undefined && recorded !== sha(current.plugin)
+  if (!versionDiff && !hashDiff) return undefined
+  const reason = versionDiff && hashDiff ? "version and plugin hash differ"
+    : versionDiff ? "version differs"
+    : "plugin hash differs"
+  return { installed: inst.version, current: current.version, reason }
+}

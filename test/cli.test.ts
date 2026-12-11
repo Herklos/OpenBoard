@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, tmp, tmpProject } from "./helpers.ts"
@@ -337,4 +337,37 @@ test("approve without a terminal refuses without --yes and queues the approval w
   const files = readdirSync(join(p.dir, ".board/inbox")).filter((f) => f.endsWith(".json"))
   assert.equal(files.length, 1)
   assert.equal(JSON.parse(readFileSync(join(p.dir, ".board/inbox", files[0]!), "utf8")).action, "approve")
+})
+
+test("doctor reports plugin version drift with doctor --fix remedy", { skip: !withSandbox && "sandbox not usable" }, () => {
+  const p = project()
+  const e = { ...env(tmp()), PATH: "/usr/bin:/bin" }
+  const installPath = join(p.dir, ".board/install.json")
+  const install = JSON.parse(readFileSync(installPath, "utf8"))
+  install.version = "0.0.1"
+  writeFileSync(installPath, JSON.stringify(install, null, 2) + "\n")
+  const r = p.cli(["doctor"], e)
+  assert.equal(r.code, 1, r.out)
+  assert.match(r.out, /FAIL\s+install:.*(?:drift|plugin|version)/i)
+  assert.match(r.out, /openboard doctor --fix/)
+})
+
+test("openboard web prints a plugin drift warning and keeps serving", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const installPath = join(p.dir, ".board/install.json")
+  const install = JSON.parse(readFileSync(installPath, "utf8"))
+  install.version = "0.0.1"
+  writeFileSync(installPath, JSON.stringify(install, null, 2) + "\n")
+  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--port", "0"], { cwd: p.dir, stdio: ["ignore", "pipe", "pipe"] })
+  let out = ""
+  child.stdout?.setEncoding("utf8")
+  child.stderr?.setEncoding("utf8")
+  child.stdout?.on("data", (c) => { out += c })
+  child.stderr?.on("data", (c) => { out += c })
+  const started = Date.now()
+  while (!/http:\/\/\S+/.test(out) && Date.now() - started < 15_000) await new Promise((r) => setTimeout(r, 50))
+  assert.match(out, /warning: this project's OpenBoard plugin is 0\.0\.1, the CLI is .+\. Run openboard doctor --fix, then restart openboard up\./)
+  child.kill("SIGTERM")
+  await new Promise((r) => child.once("exit", r))
 })

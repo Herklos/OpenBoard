@@ -11,7 +11,7 @@ import { formatEvent } from "./tail.ts"
 import { checkDomainFiles, domainCommand } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
-import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, PLUGIN_PATH, tuiPluginStatus } from "./install.ts"
+import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, PLUGIN_PATH, pluginDrift, tuiPluginStatus } from "./install.ts"
 import { planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { suspensionLine } from "./cause.ts"
@@ -79,6 +79,12 @@ inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
 
 const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} lease expired (not yet recorded)` : r.run.phase)
 const projectError = "No OpenBoard project here: .board/config.yaml is missing. Run `openboard init` first."
+
+function warnPluginDrift(root: string, currentVersion: string, plugin: Buffer, err: (s: string) => void) {
+  const drift = pluginDrift(root, { version: currentVersion, plugin })
+  if (!drift) return
+  err(`warning: this project's OpenBoard plugin is ${drift.installed}, the CLI is ${drift.current}. Run openboard doctor --fix, then restart openboard up.`)
+}
 
 export async function run(argv: string[], cwd: string, out: (s: string) => void = (s) => process.stdout.write(s + "\n"), err: (s: string) => void = (s) => process.stderr.write(s + "\n")): Promise<number> {
   const [cmd, ...rest] = argv
@@ -325,6 +331,8 @@ Next:
       case "web": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         const webFlags = parseWebFlags(rest, flag, value)
+        const pluginBuf = readFileSync(here("../dist/plugin.js"))
+        warnPluginDrift(root, version, pluginBuf, err)
         const started = await startWeb({
           root,
           host: webFlags.host,
@@ -333,6 +341,8 @@ Next:
           tokenFile: webFlags.tokenFile,
           write: webFlags.write,
           warn: err,
+          version,
+          plugin: pluginBuf,
         })
         await new Promise<void>((resolveStop) => {
           const stop = () => { void started.close().then(() => resolveStop()) }
@@ -351,6 +361,8 @@ Next:
           throw new InitError("usage", `Missing value for --opencode-port.\n\n${HELP}`)
         const opencodePort = ocPortText === undefined ? undefined : Number(ocPortText)
         if (opencodePort !== undefined && opencodePort > 65535) throw new InitError("usage", `Port must be 0-65535.\n\n${HELP}`)
+        const pluginBuf = readFileSync(here("../dist/plugin.js"))
+        warnPluginDrift(root, version, pluginBuf, err)
         return await runUp({
           root,
           logDir,
@@ -364,6 +376,8 @@ Next:
           out,
           err,
           warn: err,
+          version,
+          plugin: pluginBuf,
         })
       }
       case "board": {
@@ -753,13 +767,18 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   const files = checkInstall(root)
   if (!files) line("FAIL", "install", "no .board/install.json here; run `openboard init`")
   else {
+    let plugin: Buffer | undefined
+    try { plugin = readFileSync(here("../dist/plugin.js")) } catch { /* missing bundle */ }
+    const drift = plugin ? pluginDrift(root, { version, plugin }) : undefined
+    if (drift) line("FAIL", "install", `plugin drift: project ${drift.installed}, CLI ${drift.current} (${drift.reason}); run openboard doctor --fix`)
     const expectedEdit = (path: string) => path === ".board/config.yaml" || path.startsWith(".opencode/agents/")
     const issues = files.filter((f) => f.state !== "ok" && !(f.state === "modified" && expectedEdit(f.path)))
     for (const f of issues) {
       const critical = f.state === "missing" || f.path === PLUGIN_PATH
-      line(critical ? "FAIL" : "warn", "install", `${f.path} is ${f.state}${f.state === "modified" && !critical ? " (yours; kept on upgrade)" : ""}`)
+      const driftHint = critical && f.path === PLUGIN_PATH ? "; run openboard doctor --fix" : ""
+      line(critical ? "FAIL" : "warn", "install", `${f.path} is ${f.state}${f.state === "modified" && !critical ? " (yours; kept on upgrade)" : ""}${driftHint}`)
     }
-    if (issues.length === 0) line("ok", "install", `${files.length} files match install.json`)
+    if (!drift && issues.length === 0) line("ok", "install", `${files.length} files match install.json`)
   }
 
   const domains = checkDomainFiles(root)
