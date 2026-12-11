@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "
 import { join } from "node:path"
 import { tmpProject } from "./helpers.ts"
 import { Board } from "../src/store.ts"
-import { addPlannerTaskWrite, loadConfig } from "../src/config.ts"
+import { addPlannerTaskWrite, enableRunnerInConfig, loadConfig } from "../src/config.ts"
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex")
 const OLD_PLUGIN = "// plugin 0.1.0\n"
@@ -143,4 +143,31 @@ test("doctor --fix never writes the backup outside .board, whatever install.json
   assert.match(r.out, /fix \.board\/config\.yaml: updated/)
   assert.ok(existsSync(p.at(".board/config.yaml.bak-unknown")))
   assert.ok(!existsSync(join(p.dir, "..", "escaped")))
+})
+
+test("enableRunnerInConfig adds runner.enabled only when the key is absent", () => {
+  assert.equal(enableRunnerInConfig("lease_minutes: 40\n"), "lease_minutes: 40\nrunner:\n  enabled: true\n")
+  assert.equal(enableRunnerInConfig("runner:\n  enabled: false\n"), undefined)
+  assert.equal(enableRunnerInConfig("runner:\n  enabled: true\n"), undefined)
+})
+
+test("doctor --fix adds runner.enabled when the runner key is missing and leaves an explicit false alone", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const at = (path: string) => join(p.dir, path)
+  const withRunner = readFileSync(at(".board/config.yaml"), "utf8")
+  const without = withRunner.replace(/\nrunner:\n(?:  .*\n)+/, "\n")
+  assert.doesNotMatch(without, /^runner:/m)
+  writeFileSync(at(".board/config.yaml"), without)
+  const warned = p.cli(["doctor"])
+  assert.match(warned.out, /warn\s+runner: not configured; new boards enable it/)
+  const fixed = p.cli(["doctor", "--fix"])
+  assert.match(fixed.out, /fix \.board\/config\.yaml: updated/)
+  assert.match(readFileSync(at(".board/config.yaml"), "utf8"), /^runner:\n  enabled: true$/m)
+  writeFileSync(at(".board/config.yaml"), without + "runner:\n  enabled: false\n")
+  const disabled = p.cli(["doctor"])
+  assert.match(disabled.out, /ok\s+runner: disabled in config \(runner\.enabled: false\)/)
+  const again = p.cli(["doctor", "--fix"])
+  assert.match(again.out, /nothing to fix/)
+  assert.match(readFileSync(at(".board/config.yaml"), "utf8"), /^runner:\n  enabled: false$/m)
 })

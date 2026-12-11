@@ -85,10 +85,14 @@ families:
 
 Then set the model of each agent in `.opencode/agents` (builder and reviewer from different families) and start opencode in the project.
 
+## One command
+
+After `openboard init`, `openboard up` starts `opencode serve` in this directory and the web page together. Ctrl+C stops both when this command started opencode.
+
 ## Your first board in 10 minutes
 
 1. Install with the curl one-liner above. It does not install opencode: install a verified opencode yourself (Prerequisites: 2.5.1, 2.5.0 or 2.4.6). **From a checkout** above is the alternative (`git clone`, `npm ci`, `npm run build`, `npm install -g --prefix "$HOME/.local" .`, one opencode under `spikes/oc`). Then `openboard init` in an empty project directory (`src/install.ts` creates it).
-2. `openboard doctor`. A `FAIL` line must be fixed before agents work. `warn` is worth reading. Start opencode in that directory. The server plugin keeps one session titled `OpenBoard: …` (record count, how many need a person, whether the runner is on). A read-only server uses `OpenBoard (read-only): journal held by pid …`. The title is written again at plugin start, on each runner cause, and when the runner resumes. It is not refreshed on a timer. A record waiting for a person uses the existing push (`src/push.ts`), not this session. That title does not call a model. The session list in the TUI and the desktop is where it shows; those apps were not opened here. `openboard status` prints the same facts and does not call a model. In the owner agent, `/board` and `/runner` (`templates/opencode/commands/board.md`, `templates/opencode/commands/runner.md`) summarize the same status. They do call a model.
+2. `openboard doctor`. A `FAIL` line must be fixed before agents work. `warn` is worth reading. Start opencode in that directory (`openboard up`, or `opencode --standalone`). The server plugin keeps one session titled `OpenBoard: …` (record count, how many need a person, whether the runner is on). A read-only server uses `OpenBoard (read-only): journal held by pid …`. The title is written again at plugin start, on each runner cause, and when the runner resumes. It is not refreshed on a timer. A record waiting for a person uses the existing push (`src/push.ts`), not this session. That title does not call a model. The session list in the TUI and the desktop is where it shows; those apps were not opened here. `openboard status` prints the same facts and does not call a model. In the owner agent, `/board` and `/runner` (`templates/opencode/commands/board.md`, `templates/opencode/commands/runner.md`) summarize the same status. They do call a model.
 3. In `.opencode/agents`, set `builder` and `reviewer` to models from different families. `owner` is the person.
 4. Start the TUI with `opencode --standalone` in that directory. The spikes start `opencode serve` (`spikes/lib/h.mjs`). A plain `opencode` also starts a background service (`docs/OPERATING.md`, `docs/DESIGN.md`).
 5. In the owner agent, `/file spec_row Retry bound` (`templates/opencode/commands/file.md`, `test/readme-flow.test.ts`). The owner may file any kind (`src/store.ts`). `/needs-you` is empty: the row is queued for the planner (`test/readme-flow.test.ts`).
@@ -136,7 +140,7 @@ A reader (`reader.json`) is waited on like a writer. `--wait 0` does not wait. W
 
 ## Runner
 
-`runner.enabled: true` in `.board/config.yaml` is enough. The desktop app does not set `OPENBOARD_RUNNER`. That variable set to `1` is ignored. Set `OPENBOARD_RUNNER=0` to stop the runner. A file `.board/runner.stop` stops it too. The default template leaves `enabled: false`.
+`runner.enabled: true` in `.board/config.yaml` is enough. New boards ship with the runner on. The desktop app does not set `OPENBOARD_RUNNER`. That variable set to `1` is ignored. Set `OPENBOARD_RUNNER=0` or `runner.enabled: false` to stop the runner. A file `.board/runner.stop` stops it too.
 
 Defaults: one session at a time, one per role, 20 starts per UTC day, 30 tool calls per session, 120 seconds idle. A session that claims nothing is not a failure. A session that claimed and then stopped without submitting, verifying or asking for approval is one. `roadmap-planning` stays `workflow_unsupported` because `file:` workflow entries are outside the runner.
 

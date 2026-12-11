@@ -313,6 +313,16 @@ export function addPlannerTaskWrite(yamlText: string): string | undefined {
   return yamlText.slice(0, valueEnd) + pad + `${indent}- task${eol}` + yamlText.slice(valueEnd)
 }
 
+export function enableRunnerInConfig(yamlText: string): string | undefined {
+  let doc
+  try { doc = parseDocument(yamlText) } catch { return undefined }
+  if (doc.errors.length) return undefined
+  if (doc.has("runner")) return undefined
+  const eol = yamlText.includes("\r\n") ? "\r\n" : "\n"
+  const pad = yamlText.endsWith("\n") ? "" : eol
+  return `${yamlText}${pad}runner:${eol}  enabled: true${eol}`
+}
+
 /** Only the runner block, so a trigger does not reparse every domain and workflow. */
 export function loadRunnerConfig(boardDir: string): RunnerConfig {
   const cfgPath = join(boardDir, "config.yaml")

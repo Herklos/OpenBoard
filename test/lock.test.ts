@@ -227,7 +227,8 @@ test("status does not claim a first write when a live holder has no reader state
   writeFileSync(join(logDir, ".lock"), JSON.stringify({ pid: holder.pid, start, id: "other" }))
   const status = p.cli(["status"]).out
   assert.doesNotMatch(status, /first write/)
-  assert.match(status, new RegExp(`held by pid ${holder.pid}`))
+  assert.doesNotMatch(status, /Retrying every/)
+  assert.match(status, new RegExp(`Server: writer pid ${holder.pid}`))
 })
 
 test("linux start ticks display as a UTC clock and the raw field stays the identity", () => {

@@ -333,8 +333,8 @@ export function statusText(data: StatusData): string {
     : data.server.mode === "writer"
       ? data.server.tookOverFrom !== undefined
         ? `writer since ${hms(data.server.since)} (took over from pid ${data.server.tookOverFrom}).`
-        : `writer pid ${data.server.pid} since ${data.server.since}${data.server.command ? ` (${data.server.command})` : ""}`
-      : "reader, lock free, takes the lock on the first write"
+        : `writer pid ${data.server.pid}${data.server.command ? ` (${data.server.command})` : ""}, started ${formatProcessStart(data.server.since ?? "")}`
+      : "none: no opencode server holds this board. Start one here: openboard up (or opencode --standalone)"
   const lines = [
     `Server: ${server}`,
     `Runner: ${data.runner.state} (${data.runner.why}). OPENBOARD_RUNNER=1 is ignored`,

@@ -60,7 +60,7 @@ test("the runner block of config.yaml is disabled by default and validated witho
   for (const bad of [{ enabled: "yes" }, { require_configured_model: "yes" }, { max_concurrent: 0 }, { max_per_role: 1.5 }, { max_sessions_per_day: -1 }, { max_steps_per_session: "30" }, { idle_stop_seconds: 0 }, { max_concurent: 2 }, "on", []])
     assert.match(parseRunner(bad).error ?? "", /runner/, JSON.stringify(bad))
   const t = tmpBoard()
-  writeFileSync(join(t.dir, "b/config.yaml"), readFileSync(join(t.dir, "b/config.yaml"), "utf8") + "runner:\n  enabled: true\n  max_concurrent: 0\n")
+  writeFileSync(join(t.dir, "b/config.yaml"), readFileSync(join(t.dir, "b/config.yaml"), "utf8").replace(/max_concurrent:\s*\d+/, "max_concurrent: 0"))
   const cfg = loadConfig(join(t.dir, "b"))
   assert.match(cfg.runner.error ?? "", /max_concurrent/)
   assert.ok(cfg.roles.builder)
@@ -399,7 +399,7 @@ test("verify stays at zero differences after runner events, and doctor reports t
   assert.equal(v.code, 0, v.out)
   assert.match(v.out, /projections ok/)
   assert.match(readFileSync(join(p.dir, ".board/BOARD.md"), "utf8"), /runner suspended/)
-  assert.match(p.cli(["doctor"]).out, /runner: .*disabled/)
+  assert.match(p.cli(["doctor"]).out, /runner: .*enabled by config/)
   assert.match(p.cli(["list", "--needs-you"]).out, /runner suspended: role builder/)
 })
 
@@ -1185,7 +1185,13 @@ test("class defaults, a written global key and a per-role key apply in that orde
   assert.equal(limitsFor(global, { class: "validator", writes: [], runner: { max_steps_per_session: 7 } }).idle_stop_seconds, 15)
   const t = tmpBoard()
   const path = join(t.dir, "b/config.yaml")
-  writeFileSync(path, readFileSync(path, "utf8") + "runner:\n  enabled: true\n  limits:\n    executor:\n      max_steps_per_session: 50\n")
+  writeFileSync(path, readFileSync(path, "utf8")
+    .replace(/^  max_steps_per_session: \d+$/m, "  # max_steps_per_session omitted so class limits apply")
+    .replace(/^  idle_stop_seconds: \d+$/m, "  # idle_stop_seconds omitted so class limits apply")
+    .replace(
+      /executor: \{ max_steps_per_session: 400, idle_stop_seconds: 600 \}/,
+      "executor: { max_steps_per_session: 50, idle_stop_seconds: 600 }",
+    ))
   const loaded = loadConfig(join(t.dir, "b"))
   assert.equal(loaded.runner.class_limits.executor.max_steps_per_session, 50)
   assert.equal(limitsFor(loaded.runner, loaded.roles.builder).max_steps_per_session, 50)
@@ -1220,7 +1226,7 @@ test("doctor warns when an executor would be allowed more than one session", () 
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const path = join(p.dir, ".board/config.yaml")
-  writeFileSync(path, readFileSync(path, "utf8") + "runner:\n  enabled: true\n  max_per_role: 2\n")
+  writeFileSync(path, readFileSync(path, "utf8").replace(/max_per_role:\s*\d+/, "max_per_role: 2"))
   const out = p.cli(["doctor"]).out
   assert.match(out, /runner limits/)
   assert.match(out, /builder: limited to 1 session/)
@@ -1230,7 +1236,10 @@ test("doctor warns when a trigger matches no workflow step", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const path = join(p.dir, ".board/config.yaml")
-  writeFileSync(path, readFileSync(path, "utf8") + "runner:\n  enabled: true\n  triggers:\n    - step: builder.not_a_step\n")
+  writeFileSync(path, readFileSync(path, "utf8").replace(
+    /require_configured_model: true\n/,
+    "require_configured_model: true\n  triggers:\n    - step: builder.not_a_step\n",
+  ))
   assert.match(p.cli(["doctor"]).out, /trigger matches no workflow step \(builder\.not_a_step\)/)
 })
 
