@@ -7,31 +7,53 @@ import {
 
 const MAX = 240
 const TITLE_MAX = 2000
+const PROSE_MAX = 2000
 const SHOW = 50
+const ANSI = /\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g
 
 export const SCREENS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity"] as const
 
 export { KIND_KEYS, STATE_TEXT, kindLabel, ago }
 
 export function esc(value: unknown): string {
-  return escapeText(value, MAX)
+  return escapeText(value, MAX, false)
 }
 
-function escapeText(value: unknown, max: number): string {
-  const raw = value === null || value === undefined ? "" : typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : JSON.stringify(value)
-  const clean = raw.replace(/[\u0000-\u001F\u007F]/g, "\uFFFD")
+function escapeProse(value: unknown): string {
+  return escapeText(value, PROSE_MAX, true)
+}
+
+function asText(value: unknown): string {
+  if (value === null || value === undefined) return ""
+  if (typeof value === "string") return value
+  if (typeof value === "number" || typeof value === "boolean") return String(value)
+  return JSON.stringify(value)
+}
+
+function neutralize(raw: string, prose: boolean): string {
+  const text = prose ? raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n") : raw
+  const marked = text.replace(ANSI, "\uFFFD")
+  return prose ? marked.replace(/[\u0000-\u0009\u000B-\u001F\u007F\u0080-\u009F]/g, "\uFFFD") : marked.replace(/[\u0000-\u001F\u007F\u0080-\u009F]/g, "\uFFFD")
+}
+
+function htmlEscape(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
+}
+
+function escapeText(value: unknown, max: number, prose: boolean): string {
+  const clean = neutralize(asText(value), prose)
   const chars = [...clean]
   const shown = chars.length > max ? chars.slice(0, max - 1).join("") + "…" : clean
-  return shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
+  return htmlEscape(shown)
 }
 
 function titleAttr(value: unknown): string {
-  return escapeText(value, TITLE_MAX)
+  return escapeText(value, TITLE_MAX, false)
 }
 
-function row(label: string, value: unknown): string {
+function row(label: string, value: unknown, prose = false): string {
   if (value === null || value === undefined || value === "") return ""
-  return `<p><span class="k">${esc(label)}</span> ${esc(value)}</p>`
+  return `<p><span class="k">${esc(label)}</span> ${prose ? escapeProse(value) : esc(value)}</p>`
 }
 
 function evidenceLine(value: unknown): string {
@@ -55,11 +77,19 @@ function empty(screen: (typeof SCREENS)[number]): string {
 
 function copyBlock(command: string): string {
   if (!command) return ""
-  return `<span class="copy"><code class="cmd">${esc(command)}</code><button type="button" data-copy="${esc(command)}">${esc(copyLabel)}</button></span>`
+  const shown = htmlEscape(neutralize(command, false))
+  return `<span class="copy"><code class="cmd">${shown}</code><button type="button" data-copy="${shown}">${esc(copyLabel)}</button></span>`
 }
 
-function replyBlock(command: string): string {
-  return `<section class="reply"><h4>${esc(replyTitle)}</h4><p>${esc(replyLead)} ${copyBlock(command)}</p></section>`
+function commandList(item: Record<string, unknown>): string[] {
+  if (Array.isArray(item.commands) && item.commands.every((part) => typeof part === "string")) return item.commands
+  if (typeof item.reply === "string" && item.reply !== "") return [item.reply]
+  return []
+}
+
+function replyBlock(commands: string[]): string {
+  if (!commands.length) return ""
+  return `<section class="reply"><h4>${esc(replyTitle)}</h4><p>${esc(replyLead)}</p>${commands.map((command) => copyBlock(command)).join("")}</section>`
 }
 
 export function renderBanner(state: string, when = ""): string {
@@ -149,9 +179,9 @@ export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated
 <p class="idline"><span class="id">${esc(item.id)}</span>${pill("needs_you", COLUMN_LABEL.needs_you!.mark, COLUMN_LABEL.needs_you!.label)}</p>
 <h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>
 ${metaLine([item.kind ? esc(kindLabel(String(item.kind))) : "", typeof item.ageSeconds === "number" ? esc(ago(item.ageSeconds)) : ""])}
-${item.summary ? `<p class="summary">${esc(item.summary)}</p>` : ""}
+${item.summary ? `<p class="summary">${escapeProse(item.summary)}</p>` : ""}
 ${evidenceLine(item.evidence)}
-${replyBlock(String(item.reply ?? ""))}
+${replyBlock(commandList(item))}
 </article>`).join("")
   return cards + flag(view)
 }
@@ -323,8 +353,7 @@ export function renderRecord(record: Record<string, unknown> | undefined): strin
     const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
     return `<li><time title="${esc(title)}">${shown}</time> ${esc(entry.event)} ${esc(entry.reason ?? "")}</li>`
   }).join("")
-  const reply = typeof record.reply === "string" ? record.reply : ""
-  return `<article class="panel card"><button type="button" data-back>${esc(backLabel)}</button><p class="idline">${esc(record.id)}</p><h2 class="title" title="${titleAttr(record.title)}">${esc(record.title)}</h2>${row("kind", record.kind)}${row("status", record.status)}${row("phase", record.phase)}${row("step", record.step)}${row("reason", record.reason)}${row("pending", record.pending)}<section><h2>${esc(historyTitle)}</h2><ol>${lines}</ol></section>${reply ? replyBlock(reply) : ""}${record.truncated ? `<p class="cut">${esc(listCut)}</p>` : ""}</article>`
+  return `<article class="panel card"><button type="button" data-back>${esc(backLabel)}</button><p class="idline">${esc(record.id)}</p><h2 class="title" title="${titleAttr(record.title)}">${esc(record.title)}</h2>${row("kind", record.kind)}${row("status", record.status)}${row("phase", record.phase)}${row("step", record.step)}${row("reason", record.reason)}${row("pending", record.pending, true)}<section><h2>${esc(historyTitle)}</h2><ol>${lines}</ol></section>${replyBlock(commandList(record))}${record.truncated ? `<p class="cut">${esc(listCut)}</p>` : ""}</article>`
 }
 
 const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never) => string>> = {

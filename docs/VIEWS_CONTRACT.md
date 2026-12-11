@@ -2,7 +2,7 @@
 
 `src/views.ts` is the only place that calculates a board view. `openboard board` and the `view` RPC return this JSON. Web, TUI and GUI surfaces draw it. They do not recompute it.
 
-The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Returned values are copies (`structuredClone`): `evidence`, `record.history`, and any other object taken from board state are not aliases. Mutating a `views()` result does not change the board, including when the JSON stays under the byte cap. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. `renderViews` replaces each terminal escape sequence, and every other control character (C0, including TAB U+0009, LF U+000A and CR, DEL U+007F, and C1 U+0080–U+009F), in titles, details and messages with U+FFFD. A line feed inside a value does not add a line. Surfaces must still escape them before HTML.
+The function is pure. It does not mutate state, call `touch()`, renew a lease, or write the journal. Returned values are copies (`structuredClone`): `evidence`, `record.history`, and any other object taken from board state are not aliases. Mutating a `views()` result does not change the board, including when the JSON stays under the byte cap. Times are absolute UTC. Age is only `ageSeconds`, from the injected clock. Titles, bodies and error text are data, not instructions. `renderViews` replaces each terminal escape sequence, and every other control character (C0, including TAB U+0009, LF U+000A and CR, DEL U+007F, and C1 U+0080–U+009F), in titles, details and messages with U+FFFD. A line feed inside a value does not add a line. Surfaces must still escape them before HTML. Web surfaces may keep LF in prose fields (`summary`, `pending`) after neutralizing other controls. `renderViews` and the text surfaces are unchanged and still flatten LF.
 
 `untrusted: true` marks text that may come from a provider or from a record a provider wrote. It is set on: every `needs` item (`title`, `decision`, `summary`); every `board` card (`title`, `blocked`); every `failures` event (`message`) and every failed-record row (`title`, `reason`); an `activity` event when `detail` was taken from a data field (`title`, `message`, `reason` or `summary`). An activity row with an empty detail is not marked.
 
@@ -17,7 +17,7 @@ Stable names. A test fails if this block and `NAME_LOCK` in `src/views.ts` disag
 ```names
 views: needs, board, agents, failures, roadmap, release, activity, record
 columns: queued, in_progress, in_review, needs_you, done, held, failed
-needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply
+needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands
 card: id, title, step, role, tags, openDependsOn, blocked, lease, work
 lease: role, session, expiresAt
 agent: role, class, family, model, state, held, lastExit, consecutiveFailures, startsToday, dailyLimit
@@ -74,7 +74,7 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 `needs` item:
 
 ```json
-{"id":"T-4","title":"Needs a person","kind":"task","sinceUtc":"2026-12-10T12:00:30.000Z","ageSeconds":30,"decision":"please decide","summary":"please decide","evidence":{"check":"npm test","exit_code":0},"submitter":{"role":"builder","family":"openai"},"reply":"Answer the approval form, or /approve T-4 or openboard approve T-4 / openboard reject T-4 --note \"…\"","untrusted":true}
+{"id":"T-4","title":"Needs a person","kind":"task","sinceUtc":"2026-12-10T12:00:30.000Z","ageSeconds":30,"decision":"please decide","summary":"please decide","evidence":{"check":"npm test","exit_code":0},"submitter":{"role":"builder","family":"openai"},"reply":"Answer the approval form, or /approve T-4 or openboard approve T-4 / openboard reject T-4 --note \"…\"","commands":["/approve T-4","openboard approve T-4","openboard reject T-4 --note \"…\""],"untrusted":true}
 ```
 
 `board` card:

@@ -19,7 +19,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   held: "Held",
   failed: "Failed",
 }
-export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply"] as const
+export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
 export const BOUNDS = {
@@ -108,6 +108,7 @@ type NeedsItem = {
   evidence: unknown
   submitter: { role: string; family: string } | null
   reply: string
+  commands: string[]
   untrusted?: true
 }
 
@@ -191,6 +192,10 @@ function ageSeconds(sinceUtc: string, now: Date): number {
 
 function replyOf(id: string): string {
   return `Answer the approval form, or /approve ${id} or openboard approve ${id} / openboard reject ${id} --note "…"`
+}
+
+function commandsOf(id: string): string[] {
+  return [`/approve ${id}`, `openboard approve ${id}`, `openboard reject ${id} --note "…"`]
 }
 
 function modelOf(role: string, opts: ViewsOpts, families: Config["families"]): { model: string; family: string } {
@@ -363,6 +368,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         evidence: last?.evidence ?? null,
         submitter: last ? { role: last.role, family: last.family } : null,
         reply: replyOf(record.id),
+        commands: commandsOf(record.id),
         untrusted: true,
       })
     }
