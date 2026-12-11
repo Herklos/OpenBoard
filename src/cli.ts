@@ -68,7 +68,7 @@ const HELP = `openboard ${version}
                                         board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; default port 0, host 127.0.0.1
 
 file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
-list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. web only queues .board/inbox/ (never .board/log/).
+list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
 doctor only reads; doctor --fix writes only the files listed in its plan.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
 `

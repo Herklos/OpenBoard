@@ -77,7 +77,10 @@ test("write mode is refused on a non-loopback host unless --read-only is passed"
   const cli = p.cli(["web", "--host", "192.0.2.1", "--allow-lan"])
   assert.notEqual(cli.code, 0)
   assert.match(cli.out, /--read-only.*non-loopback/)
-  assert.doesNotMatch(p.cli(["web", "--read-only", "--host", "192.0.2.1", "--allow-lan"]).out, /non-loopback/)
+  await assert.rejects(() => startWeb({ root: p.dir, host: "0.0.0.0", port: 0, allowLan: true, write: true }), /--read-only/)
+  const lan = await startWeb({ root: p.dir, host: "0.0.0.0", port: 0, allowLan: true, write: false })
+  assert.equal(lan.writeToken, undefined)
+  await lan.close()
 })
 
 async function webUrl(dir: string, args: string[]): Promise<string> {
