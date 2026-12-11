@@ -388,6 +388,9 @@ test("the composer ignores n while open and repeated submits, and shows the reop
     assert.ok(await until(`/open the URL printed by openboard web again/.test(document.querySelector("[data-compose-error]").textContent)`), "expired hint")
     assert.equal(await read(`document.querySelector("[data-compose-error]").textContent`), "session expired: open the URL printed by openboard web again")
     assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
+    await read(`(() => { window.fetch = (url) => url === "/api/action" ? Promise.reject(new TypeError("offline")) : Promise.resolve(new Response("{}", { status: 500 })); document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })) })()`)
+    assert.ok(await until(`document.querySelector("[data-compose-error]").textContent === "network error"`), "network error shown")
+    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
   } finally {
     await page.close()
     await web.close()

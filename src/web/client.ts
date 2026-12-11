@@ -330,7 +330,9 @@ async function submitComposer(form: HTMLFormElement): Promise<void> {
   const titleValue = title.value
   const before = collectRecordKeys()
   filing = true
-  const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value }, { toast: false }).finally(() => { filing = false })
+  const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value }, { toast: false })
+    .catch(() => ({ status: 0, outcome: "network error", queued: "" }))
+    .finally(() => { filing = false })
   if (res.status === 202) {
     const queued = res.queued ?? ""
     const cleanTitle = titleValue.replace(/\p{Cc}+/gu, " ").trim()
