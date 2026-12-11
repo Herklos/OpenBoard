@@ -75,7 +75,7 @@ export const allLabel = "All"
 export const moreLabel = "More"
 export const replyTitle = "Reply"
 export const replyLead = "This page is read-only. Run this in your terminal or in opencode:"
-export const replyWriteLead = "Add a note if you like, then choose an action."
+export const replyWriteLead = "A note is optional for Approve and Requeue and required for Reject."
 export const commandsLabel = "CLI commands"
 export const commandsLead = "Run one of these in your terminal or in opencode:"
 export const remedyTitle = "Remedy"
@@ -95,6 +95,14 @@ export const todoStep = "To do"
 export const skipLabel = "Skip to content"
 export const helpText = "Keys 1 to 8: screens. ?: this help. Escape: close the detail."
 export const closeLabel = "Close"
+export const cancelLabel = "Cancel"
+export const noteRequired = "Add a note so the next agent knows what to change."
+export const takingLonger = "Taking longer than expected."
+export const upCommand = "openboard up"
+export const clearRejectedHint = "openboard inbox --clear-rejected"
+export const todayLabel = "Today"
+export const yesterdayLabel = "Yesterday"
+export const oldestWaitingLabel = "Oldest waiting"
 export const shellLang = "en"
 export const SCHEME_KEY = "openboard-scheme"
 export const schemeToLight = "Switch to light theme"
@@ -249,11 +257,81 @@ export function toastQueued(verb: string, id: string, role = ""): string {
   if (!id && verb === ACTION_TEXT.file) return "Filed: queued."
   if (!id && role) return `${verb} ${role} queued.`
   if (!id) return `${verb} queued.`
-  return `${verb} queued for ${id}. The board applies it in a moment.`
+  return `${verb} queued for ${id}. Waiting for the board server.`
 }
 
 export function toastRefused(verb: string, id: string, reason: string): string {
   return `${verb} refused for ${id}: ${reason}.`
+}
+
+export function stalledNoWriter(verb: string, id: string): string {
+  return `${verb} queued, but no board server is running. It applies when opencode starts, and only if ${id} is unchanged.`
+}
+
+export function refusedLine(reason: string): string {
+  return `Not applied: ${reason}`
+}
+
+export function staleApprovalReason(id: string): string {
+  return `${id} changed since you looked. Review it again.`
+}
+
+export function alreadyQueuedLine(id: string, verb: string): string {
+  return `${id} already has ${verb} queued.`
+}
+
+export function unreadableLine(file: string): string {
+  return `Could not read ${file} in .board/inbox/.`
+}
+
+export function queuedCountLabel(count: number): string {
+  return `· ${count} queued`
+}
+
+export function oldestWaitingLine(age: string): string {
+  return `${oldestWaitingLabel} · ${age}`
+}
+
+export function driftBanner(installed: string, current: string): string {
+  return `This project's plugin is ${installed}, the CLI is ${current}. Run openboard doctor --fix, then restart openboard up.`
+}
+
+export function rejectedStatusLine(count: number, reason: string): string {
+  return `${count} rejected · ${reason}`
+}
+
+export function localDayKey(ms: number): string {
+  const d = new Date(ms)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}-${m}-${day}`
+}
+
+export function localDayHeading(ms: number, now: number): string {
+  const day = localDayKey(ms)
+  const today = localDayKey(now)
+  if (day === today) return todayLabel
+  const yest = new Date(now)
+  yest.setHours(0, 0, 0, 0)
+  yest.setDate(yest.getDate() - 1)
+  if (day === localDayKey(yest.getTime())) return yesterdayLabel
+  const d = new Date(ms)
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]!
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]!
+  return `${weekday} ${d.getDate()} ${month}`
+}
+
+export function localDayTitle(ms: number): string {
+  const d = new Date(ms)
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} local`
+  return `${local} · ${formatUtc(ms)}`
+}
+
+export function relativeFromTs(dataTs: string, now: number): string | null {
+  const ms = Number(dataTs)
+  if (!Number.isFinite(ms)) return null
+  return ago((now - ms) / 1000)
 }
 
 export function statsThroughput(rate: string, held: string, requeued: string, window: string): string {

@@ -2,28 +2,23 @@
 
 ## Unreleased
 
-### Added
-
-- Web: `GET /api/inbox` returns writer liveness, optional plugin drift, and queued / refused / done / unreadable inbox items; `/api/stream` emits `event: inbox` when the inbox tree changes.
-- Web: `DELETE /api/inbox/<requestId>` cancels a waiting web-deposited item (same Origin / Sec-Fetch-Site / token / rate checks as `POST /api/action`).
-- `openboard up` and `openboard web` warn when `.board/install.json` drifts from the running CLI package; `openboard doctor` reports the drift with `openboard doctor --fix`.
-
-### Changed
-
-- `POST /api/action` dedupes approve / reject / requeue against waiting web items (200 `duplicate`, or 409 `already_queued` for a different action on the same target) and returns `requestId` on 202.
-- Reject with an empty or whitespace-only note is 400 `note_required`.
-
 ## 0.3.2 - 2026-12-11
 
 ### Added
 
 - `openboard up` starts `opencode serve` in the project and `openboard web` together, prints one status block, and stops both on Ctrl+C. It reuses an opencode that already holds the board and never signals a process it did not start.
 - Web: a `+ New` button in the header (key `N`) opens a New record dialog with a Spec / Task switch, field counters, inline validation and a queued state.
+- Web: `GET /api/inbox` returns writer liveness, optional plugin drift, and queued / refused / done / unreadable inbox items; `/api/stream` emits `event: inbox` when the inbox tree changes.
+- Web: `DELETE /api/inbox/<requestId>` cancels a waiting web-deposited item (same Origin / Sec-Fetch-Site / token / rate checks as `POST /api/action`).
+- Web: Needs me shows server-driven queued, stalled and refused states, cancels a queued web item, and keeps relative times live; Activity is newest-first with local day headings; Reject requires a note before it posts.
+- `openboard up` and `openboard web` warn when `.board/install.json` drifts from the running CLI package; `openboard doctor` reports the drift with `openboard doctor --fix`.
 
 ### Changed
 
 - New boards ship `runner.enabled: true`. Boards without a runner block stay off; `openboard doctor` warns and `doctor --fix` adds it. An explicit `enabled: false` is never changed.
 - `openboard web` prints a short URL with one token (`#t=…`). In write mode that token also authorizes the inbox-only actions; `--read-only` still refuses writes. Existing `--token-file` files keep working.
+- `POST /api/action` dedupes approve / reject / requeue against waiting web items (200 `duplicate`, or 409 `already_queued` for a different action on the same target) and returns `requestId` on 202.
+- Reject with an empty or whitespace-only note is 400 `note_required`.
 
 ### Fixed
 
