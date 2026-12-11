@@ -128,6 +128,7 @@ test("needs, board and agents match the fixture", () => {
   assert.deepEqual(waiting.submitter, { role: "builder", family: "openai" })
   assert.equal(waiting.reply, `Answer the approval form, or /approve ${fx.waiting.id} or openboard approve ${fx.waiting.id} / openboard reject ${fx.waiting.id} --note "…"`)
   assert.ok([...waiting.reply].length <= BOUNDS.detail, waiting.reply)
+  assert.deepEqual(waiting.commands, [`/approve ${fx.waiting.id}`, `openboard approve ${fx.waiting.id}`, `openboard reject ${fx.waiting.id} --note "…"`])
   assert.equal(waiting.ageSeconds, Math.floor((fx.viewedAt.getTime() - Date.parse(waiting.sinceUtc)) / 1000))
   assert.ok(waiting.sinceUtc < held.sinceUtc)
   assert.equal(held.title, "Held work")
