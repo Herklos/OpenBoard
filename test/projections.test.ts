@@ -188,7 +188,7 @@ test("a failing projection write never fails the board, is counted, and the next
   assert.equal(status.failures, counted)
 })
 
-test("a read-only projection folder does not break claim or submit", { skip: process.getuid?.() === 0 }, () => {
+test("a read-only projection folder does not break claim or submit", { skip: process.getuid?.() === 0 && "needs a non-root user" }, () => {
   const t = tmpBoard()
   const p = new Projections(t.dir, t.board)
   p.attach()

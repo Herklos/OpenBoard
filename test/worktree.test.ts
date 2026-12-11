@@ -480,8 +480,6 @@ test("bubblewrap worktree profile", () => {
   rmSync(trees, { recursive: true, force: true })
 })
 
-test("Seatbelt cannot limit a write to one board ref", { skip: "Seatbelt subpath is a directory, so refs/heads/board is shared by every card" }, () => {})
-
 test("status and BOARD.md name worktree isolation and its cap", () => {
   const t = tmpBoard()
   const path = join(t.dir, "b/config.yaml")

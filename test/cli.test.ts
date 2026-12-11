@@ -98,7 +98,7 @@ test("doctor: a healthy project passes, exit 0, no secret and no OPENCODE_ varia
   assert.doesNotMatch(r.out, /FAIL/)
 })
 
-test("doctor: no bwrap is a blocking failure; opencode is only asked for its version when it is on the PATH", { skip: process.platform !== "linux" }, () => {
+test("doctor: no bwrap is a blocking failure; opencode is only asked for its version when it is on the PATH", { skip: process.platform !== "linux" && "sandbox not usable" }, () => {
   const p = project()
   const bin = tmp()
   const trace = join(bin, "trace")
