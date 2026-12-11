@@ -128,7 +128,7 @@ Checklist for a person, in OpenCode Desktop (this lot did not open the app):
 
 A record is parked when it is `held`, or `awaiting_approval` (a mid-step check with no gate, or a door with `gate: true`), after `blocked`, `rejected`, `loop_exhausted`, or a builder with no green check.
 `openboard status`, `BOARD.md`, `board_list` with `needs_you`, and `openboard list --needs-you` say since when, the reason, who parked it, and the command. A held record or a check with no gate shows `/requeue T-1 "…"` and `openboard requeue T-1`. A door with `gate: true` shows `/approve T-1 approve` and `openboard approve T-1`.
-In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means continue (the worker may claim it again). reject means hold it. `/requeue` sends it back with a note the next claim reads (`the owner sent this back: …`). The builder reads at most 500 characters of that message, prefix included.
+In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means continue (the worker may claim it again). reject means hold it. `/requeue` sends it back with a note. `board_get` and `board_claim` return `owner_notes` for every role: the last 5 notes, each cut to 500 characters. `resumed_from` on the next claim stays the resume of the previous session (steps, and a summary cut to 500 characters). After a requeue that summary is still `the owner sent this back: …`.
 `openboard requeue <id> [--note]` writes the same request into `.board/inbox/` and does not call a model. The writing server applies `Board.requeue`. See Inbox below.
 
 ## Inbox
@@ -183,6 +183,27 @@ Priority, first match wins: `roles.<name>.runner`, then a global `max_steps_per_
 An executor runs at most one session, even when `max_per_role` is higher, because it edits the working tree. `openboard status` and `BOARD.md` then say `limited to 1 session (it edits the working tree)`. With `isolation: worktree` they say `isolation worktree, cap <max_per_role>`. Manager and validator roles use `max_per_role`.
 
 `roles.<executor>.isolation: worktree` lifts that ceiling. The runner creates `<project>.worktrees/<id>` (or `runner.worktrees_dir`, which must sit outside the repository) and a branch `board/<id>-<slug>` from `runner.base_branch`, or from the main checkout's current branch, and records that base. A later session for the same card reuses the worktree. OpenBoard does not merge, push, rebase or checkout the main tree. `openboard worktree show <id>` prints the branch, the head, the diffstat and `git merge --no-ff board/<id>-…`. Remove the worktree yourself with `openboard worktree remove <id>` after the card is `done`. That command does not write the journal: the server may hold the lock. `worktree list`, `worktree show` and `doctor` say whether the recorded path is still on disk. A card branch must not change `.board/` or `.opencode/`. `worktree show` names those files. A merge that brings either along should be refused. `doctor` warns when a worktree contains its own `.board/` (empty or with a journal). A tracked `.opencode` directory in the worktree is left as it is. `doctor` warns when `.opencode` is missing, or is a symlink that does not point at the main checkout. The runner creates that symlink only when the directory is absent, and excludes it from that worktree's git index so a later `git add -A` does not record it. That exclude writes `extensions.worktreeConfig` once into the shared git config. That write is the only effect outside the worktree.
+
+## Parallel profile
+
+This profile is off unless you write it. The installed defaults stay `runner.max_concurrent: 1`, `runner.max_per_role: 1`, and no `isolation` (`src/config.ts`, `parseRunner`). Nothing in `openboard init` turns it on.
+
+An executor edits one working tree, so a second executor session needs `isolation: worktree` (`roles.<executor>.isolation`). Manager and validator roles already follow `max_per_role`. Keep the builder fields already in the file (`description`, `skill`, `writes`, `check`). The lines that change, using only keys `parseRunner` and `parseRole` accept:
+
+```yaml
+runner:
+  enabled: true
+  max_concurrent: 2
+  max_per_role: 2
+roles:
+  builder:
+    class: executor
+    isolation: worktree
+```
+
+`2` is an example, not a recommendation. Each extra session multiplies token spend and the chance the provider returns `resource_exhausted`. The numbers are Paul's choice.
+
+It also needs OB24.0 (that lot is not done) and cards that are actually independent. A card worktree is created from `runner.base_branch`, or from the checkout's current branch. It does not contain unmerged commits from a card it `depends_on`. Two executor sessions at once were not run in OB19. Use this only for cards that do not need each other's unmerged work.
 
 `runner.triggers` (optional) chooses which already eligible steps start on their own. Each entry filters by `kind`, `status` and `step` (all optional, combined with AND, at least one of the three). A record starts if any entry matches. No list, or an empty list, starts every eligible record. A trigger does not file work, does not start `owner`, and does not pass `human.approve`. Eligible records that match nothing are listed as `ready, not started automatically (no trigger matches)`. Open a session with that role to claim them. `doctor` warns when a `step` is not in any installed workflow.
 

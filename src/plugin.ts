@@ -280,7 +280,10 @@ export default {
           if (!hit) continue
           try {
             await presence.claim()
-            presence.board.decide(hit[0], d.answer?.approve === true ? "approve" : "reject", "form reply")
+            const approve = d.answer?.approve === true
+            presence.board.runStamped({ via: "form" }, () => {
+              presence.board.decide(hit[0], approve ? "approve" : "reject", approve ? undefined : "form reply")
+            })
             presence.board.note("decided", { id: hit[0], via: "form" })
           } catch {}
           await flush()
@@ -384,7 +387,9 @@ export default {
               const card = runner?.cardOf(sessionID)
               if (card) who.card = card
             }
-            const r = runTool(def, toolBoard, who, input)
+            const r = def.name === "board_decide" || def.name === "board_requeue"
+              ? toolBoard.runStamped({ via: "owner_agent" }, () => runTool(def, toolBoard, who, input))
+              : runTool(def, toolBoard, who, input)
             if (runner && watch) {
               if (r.ok && def.name === "board_claim") {
                 try { if (JSON.parse(r.text).none !== true) runner.noteClaim(sessionID) } catch {}

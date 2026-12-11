@@ -94,7 +94,7 @@ export class Presence {
       throw this.failure ?? new BoardError(
         "board_locked",
         "The journal lock is busy",
-        "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.",
+        "Stop that process, then start opencode again. Reads (openboard list, show, stats, verify, status, tail) do not need the lock.",
       )
     }
   }
@@ -105,7 +105,7 @@ export class Presence {
     return new BoardError(
       "board_locked",
       lockedMessage(owner, command, this.retrySeconds),
-      "Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.",
+      "Stop that process, then start opencode again. Reads (openboard list, show, stats, verify, status, tail) do not need the lock.",
     )
   }
 

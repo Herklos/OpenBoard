@@ -1,0 +1,339 @@
+// Journal timings. Pure: no lock, no server, no snapshot write. Missing endpoints are "n/a (<reason>)", never 0.
+import type { BoardEvent } from "./events.ts"
+
+export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "roles"] as const
+export const TASK_KEYS = ["id", "waitMs", "buildMs", "reviewWaitMs", "reviewMs", "totalMs", "humanMs"] as const
+export const ROLE_KEYS = ["sessions", "occupied", "idle", "limit", "failures"] as const
+export const PARALLEL_KEYS = ["max", "average"] as const
+
+export type StatValue = number | string
+export type TaskStats = {
+  id: string
+  waitMs: StatValue
+  buildMs: StatValue
+  reviewWaitMs: StatValue
+  reviewMs: StatValue
+  totalMs: StatValue
+  humanMs: StatValue
+}
+export type RoleStats = {
+  sessions: number
+  occupied: StatValue
+  idle: number
+  limit: number
+  failures: Record<string, number>
+}
+export type Parallel = { max: number; average: number }
+export type BoardStats = {
+  window: { since: string; until: string } | string
+  tasksPerHour: StatValue
+  parallelism: Record<string, Parallel | string> | string
+  held: StatValue
+  requeued: StatValue
+  tasks: TaskStats[]
+  roles: Record<string, RoleStats> | string
+}
+
+const na = (reason: string): string => `n/a (${reason})`
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
+const msOf = (ts: unknown): number | undefined => {
+  if (typeof ts !== "string") return
+  const n = Date.parse(ts)
+  return Number.isFinite(n) ? n : undefined
+}
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6
+const empty = (reason: string): BoardStats => ({
+  window: na(reason), tasksPerHour: na(reason), parallelism: na(reason), held: na(reason), requeued: na(reason), tasks: [], roles: na(reason),
+})
+
+const PHASE_EVENTS = new Set(["advanced", "held", "requeued", "released", "lease_expired", "lease_released"])
+
+type TaskAcc = {
+  id: string
+  filed?: number
+  firstClaim?: number
+  submit?: number
+  reviewClaim?: number
+  reviewEnd?: number
+  done?: number
+  human: [number, number][]
+  humanOpen?: number
+}
+
+function overlap(start: number, end: number, intervals: [number, number][]): number {
+  let n = 0
+  for (const [a, b] of intervals) {
+    const s = Math.max(start, a)
+    const e = Math.min(end, b)
+    if (e > s) n += e - s
+  }
+  return n
+}
+
+function span(start: number | undefined, end: number | undefined, human: [number, number][], missing: string): StatValue {
+  if (start === undefined || end === undefined || end < start) return na(missing)
+  return end - start - overlap(start, end, human)
+}
+
+/** A role is a verifier when the config says so: class validator, or `independent_of` is set. */
+export function verifierRoles(roles: Record<string, { class?: string; independent_of?: string }>): Set<string> {
+  const names = new Set<string>()
+  for (const [name, role] of Object.entries(roles)) {
+    if (role.class === "validator" || role.independent_of) names.add(name)
+  }
+  return names
+}
+
+function finishTask(task: TaskAcc): TaskStats {
+  const open = task.humanOpen !== undefined
+  const humanMs: StatValue = open ? na("awaiting_approval open") : task.human.reduce((sum, [a, b]) => sum + (b - a), 0)
+  const human = open ? [] : task.human
+  const noClaim = task.firstClaim === undefined
+  let waitMs: StatValue
+  let buildMs: StatValue
+  let reviewWaitMs: StatValue
+  let reviewMs: StatValue
+  let totalMs: StatValue
+  if (noClaim) {
+    waitMs = buildMs = reviewWaitMs = reviewMs = totalMs = na("no claim")
+  } else {
+    waitMs = task.filed === undefined ? na("no filed") : span(task.filed, task.firstClaim, human, "bad timestamp")
+    if (task.submit === undefined) {
+      buildMs = reviewWaitMs = reviewMs = na("no submission")
+    } else {
+      buildMs = span(task.firstClaim, task.submit, human, "bad timestamp")
+      if (task.reviewClaim === undefined) {
+        reviewWaitMs = reviewMs = na("no verifier claim")
+      } else {
+        reviewWaitMs = span(task.submit, task.reviewClaim, human, "bad timestamp")
+        reviewMs = task.reviewEnd === undefined ? na("no verification") : span(task.reviewClaim, task.reviewEnd, human, "bad timestamp")
+      }
+    }
+    if (open) totalMs = na("awaiting_approval open")
+    else if (task.filed === undefined || task.done === undefined) totalMs = na("no filed")
+    else totalMs = span(task.filed, task.done, human, "bad timestamp")
+  }
+  return { id: task.id, waitMs, buildMs, reviewWaitMs, reviewMs, totalMs, humanMs }
+}
+
+type Session = { role: string; session: string; start: number; end?: number; outcome?: string; cause?: string; stopMs?: number }
+
+/**
+ * Timings from journal events, the same events `openboard list` replays.
+ * `since` limits the window (rates, parallelism, requeued). Task durations still use that task's earlier events.
+ * Human wait is time in `awaiting_approval`. It is subtracted from machine spans and reported as `humanMs`.
+ */
+export function boardStats(events: BoardEvent[], opts: { since?: string; verifiers: ReadonlySet<string> }): BoardStats {
+  const stamps: number[] = []
+  for (const event of events) {
+    const t = msOf(event.ts)
+    if (t !== undefined) stamps.push(t)
+  }
+  if (!stamps.length) return empty("no events")
+  const first = Math.min(...stamps)
+  const last = Math.max(...stamps)
+  let sinceMs = first
+  if (opts.since !== undefined) {
+    const n = Date.parse(opts.since)
+    if (!Number.isFinite(n)) throw new Error("stats: --since must be an ISO time")
+    sinceMs = n
+  }
+  const windowMs = last - sinceMs
+  const emptyWindow = windowMs <= 0
+
+  const tasks = new Map<string, TaskAcc>()
+  const phase = new Map<string, string>()
+  const requeued = new Set<string>()
+  const sessions: Session[] = []
+  const openSession = new Map<string, Session>()
+  let sawRunner = false
+
+  const leaveApproval = (event: BoardEvent) => {
+    if (!PHASE_EVENTS.has(event.type)) return false
+    return event.data.phase !== "awaiting_approval"
+  }
+
+  for (const event of events) {
+    const t = msOf(event.ts)
+    const data = event.data
+    const id = typeof data.id === "string" ? data.id : undefined
+    if (event.type === "runner_started" || event.type === "runner_stopped") {
+      const role = typeof data.role === "string" ? data.role : undefined
+      const session = typeof data.session === "string" ? data.session : undefined
+      if (role && session && t !== undefined) {
+        sawRunner = true
+        const key = `${role}\0${session}`
+        if (event.type === "runner_started") {
+          const prev = openSession.get(key)
+          if (prev) sessions.push(prev)
+          openSession.set(key, { role, session, start: t })
+        } else {
+          const prev = openSession.get(key)
+          const cause = isObject(data.cause) && typeof data.cause.kind === "string" ? data.cause.kind : undefined
+          const outcome = typeof data.outcome === "string" ? data.outcome : undefined
+          if (prev) {
+            prev.end = t
+            prev.outcome = outcome
+            prev.cause = cause
+            prev.stopMs = t
+            sessions.push(prev)
+            openSession.delete(key)
+          } else {
+            sessions.push({ role, session, start: t, end: t, outcome, cause, stopMs: t })
+          }
+        }
+      }
+    }
+    if (!id || t === undefined) continue
+    if (event.type === "filed" && typeof data.kind === "string") {
+      phase.set(id, "queued")
+      if (data.kind === "task") tasks.set(id, { id, filed: t, human: [] })
+    }
+    const task = tasks.get(id)
+    if (event.type === "claimed") {
+      phase.set(id, "leased")
+      const lease = data.lease
+      const role = isObject(lease) && typeof lease.role === "string" ? lease.role : undefined
+      if (task && role) {
+        if (task.firstClaim === undefined) task.firstClaim = t
+        if (task.submit !== undefined && task.reviewClaim === undefined && opts.verifiers.has(role)) task.reviewClaim = t
+      }
+    } else if (event.type === "requeued") {
+      phase.set(id, "queued")
+      if (t >= sinceMs && t <= last) requeued.add(id)
+    } else if (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released") {
+      phase.set(id, "queued")
+    } else if (event.type === "advanced" || event.type === "held") {
+      if (typeof data.phase === "string") phase.set(id, data.phase)
+      if (task && event.type === "advanced" && isObject(data.last) && task.submit === undefined) task.submit = t
+      if (task && (data.phase === "done" || data.status === "done")) task.done = t
+    }
+    if (task && task.reviewClaim !== undefined && task.reviewEnd === undefined && leaveApproval(event) && t >= task.reviewClaim) task.reviewEnd = t
+    if (task && task.humanOpen !== undefined && leaveApproval(event)) {
+      task.human.push([task.humanOpen, t])
+      task.humanOpen = undefined
+    }
+    if (task && (event.type === "advanced" || event.type === "held") && data.phase === "awaiting_approval") task.humanOpen = t
+  }
+  for (const session of openSession.values()) sessions.push(session)
+
+  const finished = [...tasks.values()].filter((task) => task.done !== undefined && task.done >= sinceMs && task.done <= last)
+  finished.sort((a, b) => a.done! - b.done! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  let held = 0
+  for (const value of phase.values()) if (value === "held") held++
+
+  const byRole = new Map<string, Session[]>()
+  for (const session of sessions) {
+    const list = byRole.get(session.role)
+    if (list) list.push(session)
+    else byRole.set(session.role, [session])
+  }
+  const roleNames = [...byRole.keys()].sort()
+  const roles: Record<string, RoleStats> = {}
+  const parallelism: Record<string, Parallel | string> = {}
+  for (const role of roleNames) {
+    const list = byRole.get(role)!
+    let idle = 0
+    let limit = 0
+    const failures: Record<string, number> = {}
+    const intervals: [number, number][] = []
+    let open = false
+    let counted = 0
+    for (const session of list) {
+      if (session.stopMs !== undefined && session.stopMs >= sinceMs && session.stopMs <= last) {
+        if (session.outcome === "idle") idle++
+        else if (session.outcome === "limit") limit++
+        else if (session.outcome === "failed") {
+          const key = session.cause ?? "n/a (cause absent)"
+          failures[key] = (failures[key] ?? 0) + 1
+        }
+      }
+      if (session.end === undefined) {
+        if (session.start <= last) open = true
+        if (session.start <= last && session.start >= sinceMs) counted++
+        continue
+      }
+      const s = Math.max(session.start, sinceMs)
+      const e = Math.min(session.end, last)
+      if (e > s) {
+        intervals.push([s, e])
+        counted++
+      }
+    }
+    const sortedFails: Record<string, number> = {}
+    for (const key of Object.keys(failures).sort()) sortedFails[key] = failures[key]!
+    if (counted === 0 && idle === 0 && limit === 0 && Object.keys(sortedFails).length === 0 && !open) continue
+    if (emptyWindow || open) {
+      roles[role] = { sessions: counted, occupied: na(emptyWindow ? "empty window" : "no runner_stopped"), idle, limit, failures: sortedFails }
+      parallelism[role] = na(emptyWindow ? "empty window" : "no runner_stopped")
+      continue
+    }
+    const points: { t: number; d: number }[] = []
+    for (const [s, e] of intervals) {
+      points.push({ t: s, d: 1 }, { t: e, d: -1 })
+    }
+    points.sort((a, b) => a.t - b.t || a.d - b.d)
+    let cur = 0
+    let max = 0
+    let integral = 0
+    let busy = 0
+    let prev = sinceMs
+    for (const point of points) {
+      if (point.t > last) break
+      if (point.t > prev) {
+        integral += cur * (point.t - prev)
+        if (cur > 0) busy += point.t - prev
+        prev = point.t
+      }
+      cur += point.d
+      if (cur > max) max = cur
+    }
+    if (last > prev) {
+      integral += cur * (last - prev)
+      if (cur > 0) busy += last - prev
+    }
+    const share = windowMs > 0 ? round6(busy / windowMs) : 0
+    roles[role] = { sessions: counted, occupied: share, idle, limit, failures: sortedFails }
+    parallelism[role] = { max, average: windowMs > 0 ? round6(integral / windowMs) : 0 }
+  }
+
+  const window = emptyWindow ? na("empty window") : { since: new Date(sinceMs).toISOString(), until: new Date(last).toISOString() }
+  return {
+    window,
+    tasksPerHour: emptyWindow ? na("empty window") : round6(finished.length * 3_600_000 / windowMs),
+    parallelism: sawRunner && !emptyWindow ? parallelism : na(emptyWindow ? "empty window" : "no runner_started"),
+    held,
+    requeued: requeued.size,
+    tasks: finished.map(finishTask),
+    roles: sawRunner && !emptyWindow ? roles : na(emptyWindow ? "empty window" : "no runner_started"),
+  }
+}
+
+export function formatStats(stats: BoardStats): string {
+  const lines: string[] = []
+  lines.push(typeof stats.window === "string" ? `window: ${stats.window}` : `window: ${stats.window.since} .. ${stats.window.until}`)
+  lines.push(`tasks/h: ${stats.tasksPerHour}`)
+  lines.push(`held: ${stats.held}`)
+  lines.push(`requeued: ${stats.requeued}`)
+  lines.push("parallelism:")
+  if (typeof stats.parallelism === "string") lines.push(`  ${stats.parallelism}`)
+  else {
+    for (const [role, value] of Object.entries(stats.parallelism)) {
+      lines.push(typeof value === "string" ? `  ${role}: ${value}` : `  ${role}: max ${value.max}, average ${value.average}`)
+    }
+  }
+  lines.push("tasks:")
+  if (!stats.tasks.length) lines.push("  none")
+  for (const task of stats.tasks) {
+    lines.push(`  ${task.id}: wait ${task.waitMs}, build ${task.buildMs}, review_wait ${task.reviewWaitMs}, review ${task.reviewMs}, total ${task.totalMs}, human ${task.humanMs}`)
+  }
+  lines.push("roles:")
+  if (typeof stats.roles === "string") lines.push(`  ${stats.roles}`)
+  else {
+    for (const [role, row] of Object.entries(stats.roles)) {
+      const failures = Object.entries(row.failures).map(([kind, n]) => `${kind} ${n}`).join(", ") || "none"
+      lines.push(`  ${role}: sessions ${row.sessions}, occupied ${row.occupied}, idle ${row.idle}, limit ${row.limit}, failures ${failures}`)
+    }
+  }
+  return lines.join("\n")
+}

@@ -1,4 +1,4 @@
-// The `openboard` command: init, read-only views (list, show, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
+// The `openboard` command: init, read-only views (list, show, stats, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
 import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
 import { createInterface } from "node:readline"
@@ -27,6 +27,7 @@ import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
 import { boardRoot, gitBin, gitEnv } from "./root.ts"
 import { branchView, opencodeLinkOk } from "./worktree.ts"
+import { boardStats, formatStats, verifierRoles } from "./stats.ts"
 
 declare const OPENBOARD_VERSION: string
 const version = typeof OPENBOARD_VERSION === "string" ? OPENBOARD_VERSION : "dev"
@@ -42,6 +43,7 @@ const HELP = `openboard ${version}
   openboard domain install <name> [--force]  install a domain
   openboard domain remove <name>            remove an installed domain
   openboard list [--needs-you] [--status s] records, one per line
+  openboard stats [--json] [--since <iso>]   durations, occupancy and parallelism from the journal
   openboard show <id>                       one record in full
   openboard board [view] [id] [--kind k] [--tag t] [--role r] [--json]
                                         needs, board, agents, failures, roadmap, release, activity, or record <id>
@@ -65,7 +67,7 @@ const HELP = `openboard ${version}
                                         read-only board page; default port 0, host 127.0.0.1
 
 file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
-list, show, board, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/.
+list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
 `
 
@@ -184,6 +186,17 @@ Next:
           const stop = () => { if (closed) return; closed = true; watcher.close(); resolve(0) }
           process.once("SIGINT", stop)
         })
+      }
+      case "stats": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const known = new Set(["--json", "--since"])
+        for (const a of rest) if (a.startsWith("-") && !known.has(a)) throw new InitError("usage", `Unknown flag ${a}.\n\n${HELP}`)
+        const since = value("--since")
+        if (rest.includes("--since") && (!since || since.startsWith("-"))) throw new InitError("usage", `Usage: openboard stats [--json] [--since <iso>]\n\n${HELP}`)
+        const events = EventLog.openReadOnly(logPath).events
+        const stats = boardStats(events, { since, verifiers: verifierRoles(loadConfig(boardDir).roles) })
+        out(flag("--json") ? JSON.stringify(stats) : formatStats(stats))
+        return 0
       }
       case "list": case "show": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
