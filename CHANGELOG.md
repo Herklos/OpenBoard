@@ -2,19 +2,27 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-11
+
 ### Added
 
-- Web: graphite and paper themes, a stats ledger, a runner rail, expandable Needs me cards, and action toasts.
+- Web: dark and light themes, a stats ledger, a runner rail, expandable Needs me cards, and persistent action toasts.
+- Web: record text keeps its line breaks, and each approval command has its own Copy block.
 - `openboard web --write` (loopback only) prints a separate write token. The page keeps it in `sessionStorage` for 30 minutes and can approve, reject or requeue a Needs me item, file a spec row or task, and start, stop or resume the runner. `POST /api/action` only queues a `.board/inbox/` item; the writing server applies it with `via: "web"`. A stale approval is refused.
 - `openboard doctor --fix [--dry-run]` applies an `init --force` plan, keeps files you edited, and adds `task` to `roles.planner.writes` after writing `.board/config.yaml.bak-<version>`. `--dry-run` prints the plan and writes nothing. The TUI plugin, providers and tracked state files stay report-only.
+- `npm run test:tear` runs `@anomaly/tear` model tests for the lease, the journal writer, runner limits, the inbox and the dependency gate.
 
 ### Fixed
 
+- The planner files all the tasks of an approved spec, in as many `board_file` calls as it needs, and no longer asks for a split after approval.
+- Forced runner starts are serialised, so overlapping ones cannot exceed the session cap, and a live session that stopped waiting gets its idle window before a `no_progress` stop.
 - Overlapping inbox drains no longer apply the same item twice.
 - A card that depends on a card whose worktree branch was deleted before merge keeps waiting until the commit that card submitted is in the base branch.
 - A rebuild writes each output file in a staging directory inside `out` and renames it into place, so a concurrent build never exposes a half-written file.
 - Lock advice for a live opencode holder says to check that pid, leave it running, and use `openboard file`, `approve`, `reject` or `requeue`. Any other holder is still "Stop that process, then start opencode again."
+- An inbox request that no opencode server applies says why and how to apply it.
 - `openboard init` in a git worktree prints that it installs into the main checkout.
+- The config template says `isolation: worktree` is supported.
 
 ## 0.2.0 - 2026-12-11
 
@@ -67,7 +75,6 @@
 
 ### Known issues
 
-- D26-OB18-1: a `no_progress` stop can be declared while the session is still alive and can suspend a role. Workaround: `openboard runner resume`.
 - D26-OB19-4: the reviewer leaves temporary git worktrees. Remove them with git after review.
 - D26-OB16-1: `/approve` by the owner agent is mediated by a model. Use the form or `openboard approve --yes` (`docs/THREAT_MODEL.md`).
 - D26-OB19-3: two executor sessions on one tree were not reproduced. The OB19 journal shows `runner_stopped` for builder `ses_d9f6f86…` at 15:54:32.600Z and the next `runner_started` (`ses_d9f56295…`) at 15:54:33.042Z, with no event of the old session after the stop and no double lease. No guard was added; `test/runner.test.ts` keeps the one-session invariant.

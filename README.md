@@ -206,6 +206,4 @@ npm run conformance
 
 `/approve` from the owner agent goes through a model. The deterministic paths are the approval form and `openboard approve --yes` (`docs/THREAT_MODEL.md`).
 
-A `no_progress` stop can be declared while the session is still alive, and that can suspend a role. `openboard runner resume` clears it.
-
 MIT licensed. See `LICENSE`.
