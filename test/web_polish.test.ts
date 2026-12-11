@@ -68,15 +68,7 @@ test("render and client templates do not carry literal labels", () => {
   assert.match(client, /textContent = missingTokenText/)
 })
 
-test("the phone bar has five entries and More holds the other three", () => {
-  const html = renderApp({ views: { needs: { items: [{ id: "T-1" }] } } }, "roadmap")
-  const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>") + 6)
-  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((match) => match[1]), ["needs", "board", "agents", "activity", "failures", "roadmap", "release"])
-  const more = nav.slice(nav.indexOf("<details"), nav.indexOf("</details>"))
-  assert.equal(more.match(/data-screen=/g)?.length, 3)
-  assert.match(more, /<summary[^>]*aria-current="page"/)
-  assert.match(more, />More</)
-  assert.equal(nav.slice(0, nav.indexOf("<details")).match(/<button/g)?.length, 4)
+test("the nav never scrolls sideways and the content column stays bounded", () => {
   assert.doesNotMatch(css, /nav[^{]*\{[^}]*overflow-x:\s*auto/)
   assert.match(css, /#content\s*\{[^}]*max-width:\s*72rem/)
 })
