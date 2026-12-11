@@ -19,7 +19,7 @@ test("the New button renders only in write mode and the shell keeps a compose sl
 
 test("the composer dialog has Spec|Task segments, counters, hints and no rail filing", () => {
   const html = renderComposer()
-  assert.match(html, /<dialog[\s\S]*role="dialog"|<dialog/)
+  assert.match(html, /<dialog\b[^>]*aria-labelledby="[^"]+"/)
   assert.match(html, /New record/)
   assert.match(html, /type="radio"[^>]*name="kind"[^>]*value="spec_row"|name="kind"[^>]*value="spec_row"[^>]*type="radio"/)
   assert.match(html, /value="task"/)

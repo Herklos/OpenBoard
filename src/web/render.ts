@@ -304,7 +304,7 @@ export function renderRail(view: { roles?: Record<string, unknown>[] } | undefin
 
 export function renderToast(action: string, id: string, outcome: string, role = ""): string {
   const verb = actionVerb(action)
-  const sentence = outcome === "queued" ? toastQueued(verb, id, role) : outcome === "write token expired" || outcome === "session expired" ? toastExpired : toastRefused(verb, id, outcome)
+  const sentence = outcome === "queued" ? toastQueued(verb, id, role) : outcome === "session expired" ? toastExpired : toastRefused(verb, id, outcome)
   return `<p>${esc(sentence)}</p><button type="button" data-toast-close>${esc(closeLabel)}</button>`
 }
 

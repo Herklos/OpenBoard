@@ -1,5 +1,5 @@
 import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderToast, SCREENS } from "./render.ts"
-import { SCHEME_KEY, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, missingTokenText, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, unknownWhen } from "./text.ts"
+import { SCHEME_KEY, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, missingTokenText, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -342,7 +342,7 @@ async function submitComposer(form: HTMLFormElement): Promise<void> {
   if (submit instanceof HTMLButtonElement) { submit.disabled = false; submit.textContent = composerSubmit }
   if (err instanceof HTMLElement) {
     err.hidden = false
-    err.textContent = res.outcome
+    err.textContent = res.outcome === "session expired" ? toastExpired : res.outcome
   }
 }
 
