@@ -304,15 +304,18 @@ test("without a slot the open screen polls every 2s and nothing polls before it 
   const close = await plugin.setup(h.ctx as never)
   await wait(40)
   const before = h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length
+  // Fixed sample, not a ceiling: one 2 s poll period plus 100 ms, so the count below covers exactly one poll window.
   await wait(2100)
   assert.equal(h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length, before)
   const run = h.commands.get("needs-you")!()
   await untilSelect(h, (spec) => spec.title === "Needs me", "needs")
   const opened = h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length
+  // Fixed sample, not a ceiling: one 2 s poll period plus 100 ms, so the count below covers exactly one poll window.
   await wait(2100)
   assert.ok(h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length > opened)
   await finish(run, h)
   const closed = h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length
+  // Fixed sample, not a ceiling: one 2 s poll period plus 100 ms, so the count below covers exactly one poll window.
   await wait(2100)
   assert.equal(h.calls.filter((call) => call.method === "view" && (call.input as { view?: string }).view === "needs").length, closed)
   close?.()
