@@ -23,6 +23,9 @@
 - opencode 2.5.1 is a verified version (`src/versions.ts`). `openboard doctor` prints `ok` for a verified version and a warning for any other. That line is never `FAIL`.
 - The sandbox hides credential paths from agent shells. `sandbox.allow_read` puts one back and is logged on `server_started`.
 - Seatbelt does not grant `/bin/ps`. When that call is denied the lock stores `start: "unknown"` and compares the pid only.
+- `openboard stats [--json] [--since <iso>]` reads the journal without the lock: finished task timings, human wait kept apart from machine time, sessions per role, and real parallelism (`test/stats.test.ts`).
+- A `parallel` profile is documented in `docs/OPERATING.md` (Parallel profile). It is off by default.
+- `board_get` and `board_claim` return `owner_notes` (requeue, reject and approve notes) for every role. They are read from the journal, so snapshot format 4 does not change. `approve` keeps its note on the transition event (`test/owner-notes.test.ts`).
 
 ### Changed
 
@@ -30,6 +33,7 @@
 - A free lock is taken even when the 2 second budget has elapsed (`test/lock.test.ts`).
 - `openboard status` says to check the pid of a live opencode process, not to stop it (`test/runner.test.ts`).
 - `openboard web` installs its shutdown handlers before it prints the URL.
+- `scripts/web-shots.mjs` exits 1 when Chrome starts without a DevTools port or a page target (`test/web_shots.test.ts`).
 - The torn-journal, phone-form and domain-install spikes wait until the server is the writer.
 - A server without `runner.enabled` does not take the journal lock until the first write. A reader retries and becomes the writer after the holder exits, including after `SIGKILL`.
 - The runner starts when `runner.enabled` is true. `OPENBOARD_RUNNER=1` is ignored. `OPENBOARD_RUNNER=0` stops it.
@@ -63,7 +67,6 @@
 - `pendingHash` covers phase, step and summary, not the evidence shown in the approve preview.
 - `openboard approve` without a TTY requires `--yes`. The README says so. There is no dedicated test of that refusal.
 - An empty column header is still the mark plus the label (`✓ Done · 0`). The compact `Done · 0` label was not applied. `src/web/` is out of this prep.
-- `scripts/web-shots.mjs` can still exit 0 when Chrome starts without a CDP port or a target.
 
 ### Not verified
 
