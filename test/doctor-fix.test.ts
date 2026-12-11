@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpProject } from "./helpers.ts"
 import { Board } from "../src/store.ts"
@@ -98,9 +98,21 @@ test("addPlannerTaskWrite edits only the planner writes list, in flow or block s
     ["roles:\n  planner:\n    writes: [spec_row] # keep\n  builder:\n    writes: [task]\n", "roles:\n  planner:\n    writes: [spec_row, task] # keep\n  builder:\n    writes: [task]\n"],
     ["roles:\n  planner:\n    writes: []\n", "roles:\n  planner:\n    writes: [task]\n"],
     ["roles:\n  planner:\n    writes:\n      - spec_row # one\n    skill: plan\n", "roles:\n  planner:\n    writes:\n      - spec_row # one\n      - task\n    skill: plan\n"],
+    ["roles:\n  planner:\n    writes: [\n      spec_row,\n      decision, # last\n    ]\n", "roles:\n  planner:\n    writes: [\n      spec_row,\n      decision, task, # last\n    ]\n"],
+    ["roles:\r\n  planner:\r\n    writes:\r\n      - spec_row\r\n", "roles:\r\n  planner:\r\n    writes:\r\n      - spec_row\r\n      - task\r\n"],
     ["roles:\n  planner:\n    writes: [spec_row, task]\n", undefined],
     ["roles:\n  builder:\n    writes: []\n", undefined],
     ["roles: [", undefined],
   ]
   for (const [input, want] of cases) assert.equal(addPlannerTaskWrite(input), want, input)
+})
+
+test("doctor --fix never writes the backup outside .board, whatever install.json says", () => {
+  const p = oldProject()
+  const install = JSON.parse(readFileSync(p.at(".board/install.json"), "utf8"))
+  install.version = "x/../../../escaped"
+  writeFileSync(p.at(".board/install.json"), JSON.stringify(install))
+  p.cli(["doctor", "--fix"])
+  assert.ok(existsSync(p.at(".board/config.yaml.bak-unknown")))
+  assert.ok(!existsSync(join(p.dir, "..", "escaped")))
 })

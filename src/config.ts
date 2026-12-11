@@ -293,22 +293,16 @@ export function addPlannerTaskWrite(yamlText: string): string | undefined {
   const values = writes.toJSON()
   if (!Array.isArray(values) || values.includes("task")) return undefined
   const [start, valueEnd] = writes.range
-  const body = yamlText.slice(start, valueEnd)
-  let next: string
   if (writes.flow) {
-    const open = body.indexOf("[")
-    const close = body.lastIndexOf("]")
-    if (open < 0 || close < open) return undefined
-    const inner = body.slice(open + 1, close)
-    next = inner.trim() === ""
-      ? body.slice(0, open) + "[task]" + body.slice(close + 1)
-      : body.slice(0, close) + ", task" + body.slice(close)
-  } else {
-    const indent = " ".repeat(start - yamlText.lastIndexOf("\n", start - 1) - 1)
-    const pad = yamlText[valueEnd - 1] === "\n" ? "" : "\n"
-    return yamlText.slice(0, valueEnd) + pad + `${indent}- task\n` + yamlText.slice(valueEnd)
+    const last = (writes.items.at(-1) as { range?: number[] } | undefined)?.range
+    if (last) return yamlText.slice(0, last[1]) + ", task" + yamlText.slice(last[1])
+    const close = yamlText.indexOf("]", start)
+    return close < 0 ? undefined : yamlText.slice(0, start + 1) + "task" + yamlText.slice(close)
   }
-  return yamlText.slice(0, start) + next + yamlText.slice(valueEnd)
+  const eol = yamlText.includes("\r\n") ? "\r\n" : "\n"
+  const indent = " ".repeat(start - yamlText.lastIndexOf("\n", start - 1) - 1)
+  const pad = yamlText[valueEnd - 1] === "\n" ? "" : eol
+  return yamlText.slice(0, valueEnd) + pad + `${indent}- task${eol}` + yamlText.slice(valueEnd)
 }
 
 /** Only the runner block, so a trigger does not reparse every domain and workflow. */

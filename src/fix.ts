@@ -17,7 +17,8 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
     const original = readFileSync(configPath, "utf8")
     const next = addPlannerTaskWrite(original)
     if (next !== undefined) {
-      const bak = `${CONFIG}.bak-${readInstall(root)?.version ?? "unknown"}`
+      const version = readInstall(root)?.version
+      const bak = `${CONFIG}.bak-${version && /^[\w.+-]+$/.test(version) ? version : "unknown"}`
       if (existsSync(join(root, bak))) kept.push({ path: CONFIG, reason: "backup already exists" })
       else {
         plan.push({ path: bak, data: original })
