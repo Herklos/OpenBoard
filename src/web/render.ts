@@ -1,7 +1,7 @@
 import {
   ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, KIND_LABEL, NAV_MAIN, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, allLabel, backLabel,
-  blockersTitle, closeLabel, copyLabel, countText, detailsLabel, doneStep, duration, fileTitle, filtersLabel, formatUtc, historyTitle, kindLabel, latestTitle, listCut, modelLabel,
-  moreCaret, moreLabel, noDetail, occupancyTitle, parallelTitle, percentText, progressLabel, railSummary, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, commandsLabel, commandsLead, resumeRole, runnerTitle, screensLabel, showMore,
+  blockersTitle, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerSpecHint, composerSubmit, composerTaskHint, composerTitle, composerTitleError, copyLabel, countText, detailsLabel, doneStep, duration, filtersLabel, formatUtc, historyTitle, kindLabel, latestTitle, listCut, modelLabel,
+  moreCaret, moreLabel, newLabel, noDetail, occupancyTitle, parallelTitle, percentText, progressLabel, railSummary, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, commandsLabel, commandsLead, resumeRole, runnerTitle, screensLabel, showMore,
   startRole, statsParallel, statsRoleMeta, statsSpan, statsThroughput, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, waitingChip, STATE_TEXT,
 } from "./text.ts"
 
@@ -191,8 +191,13 @@ function decisionForm(item: Record<string, unknown>): string {
   return `<form data-decide><label>${ACTION_TEXT.note} <textarea data-note data-draft="note:${esc(item.id)}" rows="3"></textarea></label><div class="actions">${decide}${requeue}</div></form>`
 }
 
-function fileForm(): string {
-  return `<form data-file><label>${ACTION_TEXT.kind} <select name="kind" data-draft="file:kind"><option value="spec_row">${KIND_LABEL.spec_row}</option><option value="task">${KIND_LABEL.task}</option></select></label><label>${ACTION_TEXT.title} <input name="title" data-draft="file:title" required maxlength="240"></label><label>${ACTION_TEXT.body} <textarea name="body" data-draft="file:body" maxlength="4000"></textarea></label><button type="submit" class="primary">${ACTION_TEXT.file}</button></form>`
+export function renderNewButton(write = false): string {
+  if (!write) return ""
+  return `<button type="button" class="primary" data-compose-open>${esc(newLabel)}</button>`
+}
+
+export function renderComposer(): string {
+  return `<dialog id="composer" class="composer" aria-labelledby="composer-title"><form data-file method="dialog" class="composer-card" novalidate><div class="composer-head"><h2 id="composer-title">${esc(composerTitle)}</h2><button type="button" class="ghost" data-compose-close aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><div class="composer-body"><fieldset class="segment"><legend class="sr">${esc(ACTION_TEXT.kind)}</legend><label class="segment-item"><input type="radio" name="kind" value="spec_row" data-draft="file:kind" checked> Spec</label><label class="segment-item"><input type="radio" name="kind" value="task" data-draft="file:kind"> Task</label></fieldset><p class="composer-hint" data-compose-hint="spec_row">${esc(composerSpecHint)}</p><p class="composer-hint" data-compose-hint="task" hidden>${esc(composerTaskHint)}</p><label class="field">${esc(ACTION_TEXT.title)} <input name="title" data-draft="file:title" required maxlength="240" aria-describedby="title-count title-error"><span class="count" id="title-count" data-count="title">0/240</span></label><p class="field-error" id="title-error" data-compose-title-error hidden>${esc(composerTitleError)}</p><label class="field">${esc(ACTION_TEXT.body)} <textarea name="body" data-draft="file:body" rows="6" maxlength="4000" aria-describedby="body-count body-hint"></textarea><span class="count" id="body-count" data-count="body">0/4000</span></label><p class="composer-hint" id="body-hint">${esc(composerBodyHint)}</p><p class="field-error" data-compose-error hidden></p></div><div class="composer-success" data-compose-success hidden><p>${esc(composerQueued)}</p><p class="quiet" data-compose-queued-name></p><div class="actions"><button type="button" class="primary" data-compose-open-id hidden></button><button type="button" class="ghost" data-compose-another>${esc(composerFileAnother)}</button><button type="button" class="ghost" data-compose-close>${esc(closeLabel)}</button></div></div><div class="composer-actions" data-compose-actions><button type="submit" class="primary" data-compose-submit>${esc(composerSubmit)}</button></div></form></dialog>`
 }
 
 export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated?: boolean } | undefined, write = false): string {
@@ -293,14 +298,13 @@ function stopControl(): string {
 export function renderRail(view: { roles?: Record<string, unknown>[] } | undefined, write = false): string {
   const roles = view?.roles ?? []
   const stop = write ? stopControl() : ""
-  const file = write ? `<section class="rail-file"><h2>${esc(fileTitle)}</h2>${fileForm()}</section>` : ""
   const rows = roles.map((role) => roleRow(role, write)).join("")
-  return `<details class="rail"><summary>${esc(railSummary)} <span class="caret">${esc(moreCaret)}</span></summary><section class="rail-runner"><div class="section-head"><h2>${esc(runnerTitle)}</h2>${stop}</div>${rows}</section>${file}</details>`
+  return `<details class="rail"><summary>${esc(railSummary)} <span class="caret">${esc(moreCaret)}</span></summary><section class="rail-runner"><div class="section-head"><h2>${esc(runnerTitle)}</h2>${stop}</div>${rows}</section></details>`
 }
 
 export function renderToast(action: string, id: string, outcome: string, role = ""): string {
   const verb = actionVerb(action)
-  const sentence = outcome === "queued" ? toastQueued(verb, id, role) : outcome === "write token expired" ? toastExpired : toastRefused(verb, id, outcome)
+  const sentence = outcome === "queued" ? toastQueued(verb, id, role) : outcome === "write token expired" || outcome === "session expired" ? toastExpired : toastRefused(verb, id, outcome)
   return `<p>${esc(sentence)}</p><button type="button" data-toast-close>${esc(closeLabel)}</button>`
 }
 

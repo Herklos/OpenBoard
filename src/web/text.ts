@@ -103,15 +103,29 @@ export const schemeLightWord = "Light"
 export const schemeDarkWord = "Dark"
 export const schemeGlyph = "◐"
 export const moreCaret = "▾"
-export const railSummary = "Runner and filing"
+export const railSummary = "Runner"
 export const runnerTitle = "Runner"
 export const fileTitle = "File a spec"
+export const newLabel = "+ New"
+export const composerTitle = "New record"
+export const composerSpecHint = "A spec row goes to the planner, then waits for your approval."
+export const composerTaskHint = "A task goes straight to the builder, then the reviewer."
+export const composerBodyHint = "Plain text; new lines become spaces."
+export const composerTitleError = "Enter a title."
+export const composerQueuing = "Queuing…"
+export const composerQueued = "Queued for the board"
+export const composerFileAnother = "File another"
+export const composerSubmit = "Queue"
+
+export function composerOpenId(id: string): string {
+  return `Open ${id}`
+}
 export const detailsLabel = "Details"
 export const parallelTitle = "Parallelism"
 export const occupancyTitle = "Occupancy"
 export const latestTitle = "Latest tasks"
 export const taskIdLabel = "Task"
-export const toastExpired = "The write token expired. Reopen the URL printed by openboard web."
+export const toastExpired = "session expired: open the URL printed by openboard web again"
 
 export const STAT_COL = {
   wait: "Wait",
@@ -188,29 +202,11 @@ export const ACTION_TEXT = {
   requeue: "Requeue",
   kind: "Kind",
   title: "Title",
-  body: "Body",
+  body: "Description",
   file: "File it",
   stop: "Stop runner",
   start: "Start",
   resume: "Resume",
-}
-
-export const WRITE_TTL_MS = 30 * 60 * 1000
-
-export function storeWriteToken(token: string, now: number): string {
-  return JSON.stringify({ token, expires: now + WRITE_TTL_MS })
-}
-
-export function readWriteToken(raw: string | null, now: number): string {
-  if (!raw) return ""
-  try {
-    const parsed = JSON.parse(raw) as { token?: unknown; expires?: unknown }
-    if (!parsed || typeof parsed.token !== "string" || typeof parsed.expires !== "number") return ""
-    if (!(now < parsed.expires)) return ""
-    return parsed.token
-  } catch {
-    return ""
-  }
 }
 
 export function schemeChoice(stored: string | null, prefersLight: boolean): "light" | "dark" {

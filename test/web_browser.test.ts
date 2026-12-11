@@ -135,7 +135,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
       ["#help", element("help")],
       ["#layout-probe", element("layout-probe")],
     ])
-    const location = { href: `${base}#token=${web.token}`, pathname: "/", search: "", hash: `#token=${web.token}` }
+    const location = { href: `${base}#t=${web.token}`, pathname: "/", search: "", hash: `#t=${web.token}` }
     const store = new Map<string, string>()
     const replaced: string[] = []
     const listeners = new Map<string, Array<() => void>>()
@@ -196,7 +196,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
     assert.ok(replaced.length > 0)
-    assert.equal(replaced.some((url) => url.includes("#token") || url.includes("token=")), false)
+    assert.equal(replaced.some((url) => /[#&]t=|[#&]token=/.test(url)), false)
     assert.equal(location.hash.includes(web.token), false)
     assert.equal(store.get("openboard-token"), web.token)
     assert.match(app.innerHTML, /<h1>Needs me<\/h1>/)
@@ -276,11 +276,12 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
     while (Date.now() < until) {
       href = String(await read("location.href") ?? "")
       heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
-      if (heading.includes("Needs me") && !href.includes("token=")) break
+      if (heading.includes("Needs me") && !href.includes("token=") && !/#t=/.test(href)) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     const seen = `h1 ${heading} href ${publicHref(href)}`
     assert.equal(href.includes("token="), false, seen)
+    assert.equal(/#t=/.test(href), false, seen)
     assert.equal(href.includes(web.token), false, seen)
     assert.match(heading, /Needs me/, seen)
     const later = "cd".repeat(32)

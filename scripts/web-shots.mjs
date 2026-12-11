@@ -98,7 +98,7 @@ web.stdout.on("data", (chunk) => { out += chunk })
 web.stderr.on("data", (chunk) => { out += chunk })
 const started = Date.now()
 while (!/#token=/.test(out) && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
-const match = out.match(/http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{64}&write=[0-9a-f]{64}/)
+const match = out.match(/http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}/)
 if (!match) {
   console.error(out)
   web.kill("SIGTERM")
