@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.1 - 2026-12-11
+
 ### Changed
 
 - `openboard web` is now writable by default on loopback; `--read-only` opts out and is required on a non-loopback host; `--write` is a no-op alias; and in write mode the CLI commands of a Needs me card are folded under a "CLI commands" disclosure below the action buttons.
