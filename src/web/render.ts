@@ -1,9 +1,49 @@
 import {
   ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, KIND_LABEL, NAV_MAIN, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, allLabel, backLabel,
-  blockersTitle, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerSpecHint, composerSubmit, composerTaskHint, composerTitle, composerTitleError, copyLabel, countText, detailsLabel, doneStep, duration, filtersLabel, formatUtc, historyTitle, kindLabel, latestTitle, listCut, modelLabel,
-  moreCaret, moreLabel, newLabel, noDetail, occupancyTitle, parallelTitle, percentText, progressLabel, railSummary, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, commandsLabel, commandsLead, resumeRole, runnerTitle, screensLabel, showMore,
-  startRole, statsParallel, statsRoleMeta, statsSpan, statsThroughput, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, waitingChip, STATE_TEXT,
+  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerSpecHint, composerSubmit, composerTaskHint, composerTitle, composerTitleError, copyLabel, countText, detailsLabel, doneStep, driftBanner, duration, filtersLabel, formatUtc, historyTitle, kindLabel, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
+  moreCaret, moreLabel, newLabel, noDetail, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, queuedCountLabel, railSummary, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, runnerTitle, screensLabel, showMore,
+  stalledNoWriter, startRole, statsParallel, statsRoleMeta, statsSpan, statsThroughput, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
+
+export type OverlayItem = {
+  requestId: string
+  action: string
+  targetId?: string
+  state: "queued" | "refused" | "done" | "unreadable"
+  ageMs: number
+  seenHash8?: string
+  error?: { code?: string; message?: string; next?: string }
+  file?: string
+}
+
+export type InboxOverlay = {
+  writer: { alive: boolean; since?: string }
+  drift?: { installed: string; current: string }
+  items: OverlayItem[]
+}
+
+export { relativeFromTs }
+
+export function refreshRelativeLabels(
+  nodes: Iterable<{ getAttribute: (name: string) => string | null; textContent: string | null }>,
+  now: number,
+): { updated: number; anyUnder60s: boolean } {
+  let updated = 0
+  let anyUnder60s = false
+  for (const node of nodes) {
+    const raw = node.getAttribute("data-ts")
+    if (raw === null) continue
+    const label = relativeFromTs(raw, now)
+    if (label === null) continue
+    const ms = Number(raw)
+    if (Number.isFinite(ms) && (now - ms) < 60_000) anyUnder60s = true
+    if (node.textContent !== label) {
+      node.textContent = label
+      updated++
+    }
+  }
+  return { updated, anyUnder60s }
+}
 
 const MAX = 240
 const TITLE_MAX = 2000
@@ -152,10 +192,17 @@ function dependBits(card: Record<string, unknown>): string {
   return all.map((id) => `<button type="button" class="chip" data-id="${esc(id)}">${esc(waitingChip(id))}</button>`).join("")
 }
 
-function cardArticle(card: Record<string, unknown>, column: string, hidden: boolean): string {
+function ageTime(ageSeconds: number, now: number): string {
+  const ts = now ? now - ageSeconds * 1000 : 0
+  const label = esc(ago(ageSeconds))
+  if (!ts) return label
+  return `<time data-ts="${ts}" title="${esc(formatUtc(ts))}">${label}</time>`
+}
+
+function cardArticle(card: Record<string, unknown>, column: string, hidden: boolean, now = 0): string {
   const spec = columnMeta(column)
   const reason = typeof card.blocked === "string" && !card.blocked.startsWith("waiting on ") ? esc(card.blocked) : ""
-  const age = typeof card.ageSeconds === "number" ? esc(ago(card.ageSeconds)) : ""
+  const age = typeof card.ageSeconds === "number" ? ageTime(card.ageSeconds, now) : ""
   return `<article class="card is-${esc(column)}"${hidden ? " hidden" : ""}>
 <p class="idline"><span class="id">${esc(card.id)}</span>${pill(column, spec.mark, spec.label)}</p>
 <h3 class="title" title="${titleAttr(card.title)}">${openButton(card.id, card.title)}</h3>
@@ -168,12 +215,12 @@ function columnHead(id: string, count: number): string {
   return `${esc(spec.mark)} ${esc(spec.label)} · <span class="n">${count}</span>`
 }
 
-function columnBlock(column: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }): string {
+function columnBlock(column: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }, now = 0): string {
   const cards = column.cards ?? []
   const n = cards.length
   const head = columnHead(column.id, n)
   if (!n) return `<details class="col col-empty is-${esc(column.id)}"><summary>${head}</summary></details>`
-  const shown = cards.map((card, index) => cardArticle(card, column.id, index >= SHOW)).join("")
+  const shown = cards.map((card, index) => cardArticle(card, column.id, index >= SHOW, now)).join("")
   const rest = Math.max(0, n - SHOW)
   const more = rest ? `<button type="button" data-more="${rest}">${esc(showMore(rest))}</button>` : ""
   const cut = column.truncated ? `<p class="cut">${esc(listCut)}</p>` : ""
@@ -186,9 +233,32 @@ function decisionForm(item: Record<string, unknown>): string {
   if (!seen && item.requeueable !== true) return ""
   const target = `data-target="${esc(item.id)}"`
   const attrs = seen ? `${target} data-phase="${esc(seen.phase)}" data-step="${esc(seen.step)}" data-hash="${esc(seen.pendingHash)}"` : target
+  const noteId = `note-error-${esc(item.id)}`
   const decide = seen ? `<button type="button" class="primary" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button><button type="button" class="ghost" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button>` : ""
   const requeue = item.requeueable === true ? `<button type="button" class="ghost" data-act="requeue" ${target}>${ACTION_TEXT.requeue}</button>` : ""
-  return `<form data-decide><label>${ACTION_TEXT.note} <textarea data-note data-draft="note:${esc(item.id)}" rows="3"></textarea></label><div class="actions">${decide}${requeue}</div></form>`
+  return `<form data-decide><label>${ACTION_TEXT.note} <textarea data-note data-draft="note:${esc(item.id)}" rows="3" aria-describedby="${noteId}"></textarea></label><p class="field-error" id="${noteId}" data-note-error hidden></p><div class="actions">${decide}${requeue}</div></form>`
+}
+
+function queuedRow(item: OverlayItem, id: string, writerAlive: boolean, now: number): string {
+  const verb = actionVerb(item.action)
+  const started = now ? now - item.ageMs : 0
+  const ageLabel = ago(item.ageMs / 1000)
+  const age = started
+    ? `<time data-ts="${started}" title="${esc(formatUtc(started))}">${esc(ageLabel)}</time>`
+    : esc(ageLabel)
+  const stalled = !writerAlive || item.ageMs > 30_000
+  let extra = ""
+  if (!writerAlive) {
+    extra = `<p class="queued-hint">${esc(stalledNoWriter(verb, String(id)))}</p>${copyBlock(upCommand)}`
+  } else if (item.ageMs > 30_000) {
+    extra = `<p class="queued-hint">${esc(takingLonger)}</p>${copyBlock(upCommand)}`
+  }
+  const line = `<span class="spinner" aria-hidden="true"></span><span>${esc(`${verb} queued · `)}${age}</span><button type="button" class="ghost" data-cancel="${esc(item.requestId)}">${esc(cancelLabel)}</button>`
+  return `<div class="queued-status${stalled ? " is-stalled-row" : ""}">${line}${extra}</div>`
+}
+
+function refusedBanner(reason: string, id: unknown): string {
+  return `<div class="refused" role="alert"><p>${esc(refusedLine(reason))}</p><button type="button" class="ghost" data-refused-dismiss="${esc(id)}">${esc(closeLabel)}</button></div>`
 }
 
 export function renderNewButton(write = false): string {
@@ -200,20 +270,74 @@ export function renderComposer(): string {
   return `<dialog id="composer" class="composer" aria-labelledby="composer-title"><form data-file method="dialog" class="composer-card" novalidate><div class="composer-head"><h2 id="composer-title">${esc(composerTitle)}</h2><button type="button" class="ghost" data-compose-close aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><div class="composer-body"><fieldset class="segment"><legend class="sr">${esc(ACTION_TEXT.kind)}</legend><label class="segment-item"><input type="radio" name="kind" value="spec_row" data-draft="file:kind" checked> Spec</label><label class="segment-item"><input type="radio" name="kind" value="task" data-draft="file:kind"> Task</label></fieldset><p class="composer-hint" data-compose-hint="spec_row">${esc(composerSpecHint)}</p><p class="composer-hint" data-compose-hint="task" hidden>${esc(composerTaskHint)}</p><label class="field">${esc(ACTION_TEXT.title)} <input name="title" data-draft="file:title" required maxlength="240" aria-describedby="title-count title-error"><span class="count" id="title-count" data-count="title">0/240</span></label><p class="field-error" id="title-error" data-compose-title-error hidden>${esc(composerTitleError)}</p><label class="field">${esc(ACTION_TEXT.body)} <textarea name="body" data-draft="file:body" rows="6" maxlength="4000" aria-describedby="body-count body-hint"></textarea><span class="count" id="body-count" data-count="body">0/4000</span></label><p class="composer-hint" id="body-hint">${esc(composerBodyHint)}</p><p class="field-error" data-compose-error hidden></p></div><div class="composer-success" data-compose-success hidden><p>${esc(composerQueued)}</p><p data-compose-queued-line></p><p class="quiet" data-compose-queued-name></p><div class="actions"><button type="button" class="primary" data-compose-open-id hidden></button><button type="button" class="ghost" data-compose-another>${esc(composerFileAnother)}</button><button type="button" class="ghost" data-compose-close>${esc(closeLabel)}</button></div></div><div class="composer-actions" data-compose-actions><button type="submit" class="primary" data-compose-submit>${esc(composerSubmit)}</button></div></form></dialog>`
 }
 
-export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated?: boolean } | undefined, write = false): string {
+export function needsCounts(items: Record<string, unknown>[], overlay?: InboxOverlay | null): { active: number; queued: number; oldestAgeSeconds?: number } {
+  const queuedIds = new Set(
+    (overlay?.items ?? [])
+      .filter((row) => row.state === "queued" && row.targetId)
+      .map((row) => row.targetId!),
+  )
+  let active = 0
+  let oldestAgeSeconds: number | undefined
+  for (const item of items) {
+    const id = String(item.id ?? "")
+    if (queuedIds.has(id)) continue
+    active++
+    const age = typeof item.ageSeconds === "number" ? item.ageSeconds : undefined
+    if (age !== undefined && (oldestAgeSeconds === undefined || age > oldestAgeSeconds)) oldestAgeSeconds = age
+  }
+  return { active, queued: queuedIds.size, ...(oldestAgeSeconds !== undefined ? { oldestAgeSeconds } : {}) }
+}
+
+export function renderNeeds(
+  view: { items?: Record<string, unknown>[]; truncated?: boolean } | undefined,
+  write = false,
+  overlay?: InboxOverlay | null,
+  now = 0,
+  refused: Record<string, string> = {},
+): string {
   const items = view?.items ?? []
-  if (!items.length) return `${empty("needs")}${flag(view)}`
-  const cards = [...items].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => `<article class="card is-needs_you">
+  const unreadable = (overlay?.items ?? []).filter((row) => row.state === "unreadable" && row.file)
+  const notices = unreadable.map((row) => `<p class="notice">${esc(unreadableLine(String(row.file)))}</p>`).join("")
+  const drift = overlay?.drift
+    ? `<p class="notice warn">${esc(driftBanner(overlay.drift.installed, overlay.drift.current))}</p>`
+    : ""
+  const refusedItems = (overlay?.items ?? []).filter((row) => row.state === "refused")
+  const rejected = refusedItems.length
+    ? `<p class="notice">${esc(rejectedStatusLine(refusedItems.length, refusedItems[refusedItems.length - 1]?.error?.message ?? ""))} ${copyBlock(clearRejectedHint)}</p>`
+    : ""
+  if (!items.length) return `${drift}${rejected}${notices}${empty("needs")}${flag(view)}`
+  const byTarget = new Map<string, OverlayItem>()
+  for (const row of overlay?.items ?? []) {
+    if (row.targetId && (row.state === "queued" || row.state === "refused")) byTarget.set(row.targetId, row)
+  }
+  const writerAlive = overlay?.writer.alive !== false
+  const cards = [...items].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => {
+    const id = String(item.id ?? "")
+    const queued = byTarget.get(id)?.state === "queued" ? byTarget.get(id)! : undefined
+    const overlayRefused = byTarget.get(id)?.state === "refused" ? byTarget.get(id)! : undefined
+    const localReason = refused[id]
+    const reason = localReason
+      ?? (overlayRefused?.error?.message ? String(overlayRefused.error.message) : "")
+    const stalled = Boolean(queued && (!writerAlive || queued.ageMs > 30_000))
+    const classes = ["card", "is-needs_you", queued ? "is-queued" : "", stalled ? "is-stalled" : ""].filter(Boolean).join(" ")
+    const age = typeof item.ageSeconds === "number" ? ageTime(item.ageSeconds, now) : ""
+    const reply = queued
+      ? queuedRow(queued, id, writerAlive, now)
+      : write && (item.seen || item.requeueable === true) ? writeReply(item) : replyBlock(commandList(item))
+    const banner = !queued && reason ? refusedBanner(reason, id) : ""
+    return `<article class="${classes}">
+${banner}
 <p class="idline"><span class="id">${esc(item.id)}</span>${pill("needs_you", COLUMN_LABEL.needs_you!.mark, COLUMN_LABEL.needs_you!.label)}</p>
 <h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>
-${metaLine([item.kind ? esc(kindLabel(String(item.kind))) : "", typeof item.ageSeconds === "number" ? esc(ago(item.ageSeconds)) : ""])}
+${metaLine([item.kind ? esc(kindLabel(String(item.kind))) : "", age])}
 ${item.summary ? `<p class="summary">${escapeProse(item.summary)}</p>` : ""}
 <details class="need-detail" data-need="${esc(item.id)}" open><summary>${esc(detailsLabel)}</summary>
 ${evidenceLine(item.evidence)}
-${write && (item.seen || item.requeueable === true) ? writeReply(item) : replyBlock(commandList(item))}
+${reply}
 </details>
-</article>`).join("")
-  return cards + flag(view)
+</article>`
+  }).join("")
+  return drift + rejected + notices + cards + flag(view)
 }
 
 export function mergeBoardColumns(views: { columns?: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }[]; truncated?: boolean }[]): { kind: string; columns: { id: string; cards: Record<string, unknown>[]; truncated: boolean }[]; truncated: boolean } {
@@ -236,7 +360,7 @@ export function mergeBoardColumns(views: { columns?: { id: string; cards?: Recor
   return { kind: "all", truncated, columns: order.map((id) => byId.get(id)!) }
 }
 
-export function renderBoard(view: { kind?: string; counts?: Record<string, number>; columns?: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }[]; truncated?: boolean } | undefined): string {
+export function renderBoard(view: { kind?: string; counts?: Record<string, number>; columns?: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }[]; truncated?: boolean } | undefined, now = 0): string {
   const counts = view?.counts ?? {}
   const active = view?.kind || "task"
   const extras = Object.keys(counts).filter((key) => !KIND_KEYS.includes(key))
@@ -263,8 +387,8 @@ export function renderBoard(view: { kind?: string; counts?: Record<string, numbe
     ordered.splice(ordered.indexOf(needs), 1)
     ordered.unshift(needs)
   }
-  const filled = ordered.filter((column) => (column.cards?.length ?? 0) > 0).map(columnBlock).join("")
-  const blank = ordered.filter((column) => (column.cards?.length ?? 0) === 0).map(columnBlock).join("")
+  const filled = ordered.filter((column) => (column.cards?.length ?? 0) > 0).map((column) => columnBlock(column, now)).join("")
+  const blank = ordered.filter((column) => (column.cards?.length ?? 0) === 0).map((column) => columnBlock(column, now)).join("")
   const body = filled || blank ? `<div class="cols">${filled}</div><div class="rest">${blank}</div>` : empty("board")
   return `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${buttons.join("")}</div>${body}${flag(view)}`
 }
@@ -304,7 +428,10 @@ export function renderRail(view: { roles?: Record<string, unknown>[] } | undefin
 
 export function renderToast(action: string, id: string, outcome: string, role = ""): string {
   const verb = actionVerb(action)
-  const sentence = outcome === "queued" ? toastQueued(verb, id, role) : outcome === "session expired" ? toastExpired : toastRefused(verb, id, outcome)
+  const sentence = outcome === "queued" ? toastQueued(verb, id, role)
+    : outcome === "session expired" ? toastExpired
+    : / already has |changed since you looked/.test(outcome) ? outcome
+    : toastRefused(verb, id, outcome)
   return `<p>${esc(sentence)}</p><button type="button" data-toast-close>${esc(closeLabel)}</button>`
 }
 
@@ -317,7 +444,7 @@ export function renderAgents(view: { roles?: Record<string, unknown>[]; truncate
     const parsed = exit?.ts ? Date.parse(exit.ts) : NaN
     const when = Number.isFinite(parsed) ? esc(ago((now - parsed) / 1000)) : ""
     const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
-    const extra = `${row(modelLabel, role.model)}${when ? `<p class="meta"><time title="${esc(title)}">${when}</time></p>` : ""}`
+    const extra = `${row(modelLabel, role.model)}${when ? `<p class="meta"><time data-ts="${parsed}" title="${esc(title)}">${when}</time></p>` : ""}`
     return roleRow(role, write, extra)
   }).join("")
   return `${stop}<div class="role-list">${rows}</div>${flag(view)}`
@@ -380,29 +507,38 @@ export function renderRelease(view: { releases?: Record<string, unknown>[]; trun
   }).join("") + flag(view)
 }
 
-function dayOf(ts: string): string {
-  const parsed = Date.parse(ts)
-  if (!Number.isFinite(parsed)) return unknownDate
-  return new Date(parsed).toISOString().slice(0, 10)
-}
-
 export function renderActivity(view: { events?: Record<string, unknown>[]; truncated?: boolean } | undefined, now = 0): string {
-  const events = view?.events ?? []
+  const events = [...(view?.events ?? [])].sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
   if (!events.length) return `${empty("activity")}${flag(view)}`
-  const groups = new Map<string, Record<string, unknown>[]>()
+  const groups = new Map<string, { heading: string; title: string; list: Record<string, unknown>[] }>()
+  const order: string[] = []
   for (const event of events) {
-    const day = dayOf(String(event.ts ?? ""))
-    const list = groups.get(day) ?? []
-    list.push(event)
-    groups.set(day, list)
-  }
-  const body = [...groups].map(([day, list]) => `<section><h2>${esc(day)}</h2>${list.map((event) => {
     const ts = String(event.ts ?? "")
     const parsed = Date.parse(ts)
-    const when = Number.isFinite(parsed) ? esc(ago((now - parsed) / 1000)) : esc(ts)
-    const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
-    return `<article class="card" data-event="${esc(`${ts}|${event.verb}|${event.record}`)}"><time title="${esc(title)}">${when}</time><p class="title">${openButton(event.record, `${event.actor} · ${event.verb}`)}</p><p>${esc(event.detail)}</p></article>`
-  }).join("")}</section>`).join("")
+    const key = Number.isFinite(parsed) ? localDayKey(parsed) : unknownDate
+    let group = groups.get(key)
+    if (!group) {
+      group = {
+        heading: Number.isFinite(parsed) ? localDayHeading(parsed, now || parsed) : unknownDate,
+        title: Number.isFinite(parsed) ? localDayTitle(parsed) : "",
+        list: [],
+      }
+      groups.set(key, group)
+      order.push(key)
+    }
+    group.list.push(event)
+  }
+  const body = order.map((key) => {
+    const group = groups.get(key)!
+    return `<section><h2 title="${esc(group.title)}">${esc(group.heading)}</h2>${group.list.map((event) => {
+      const ts = String(event.ts ?? "")
+      const parsed = Date.parse(ts)
+      const when = Number.isFinite(parsed) ? esc(ago((now - parsed) / 1000)) : esc(ts)
+      const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
+      const dataTs = Number.isFinite(parsed) ? ` data-ts="${parsed}"` : ""
+      return `<article class="card" data-event="${esc(`${ts}|${event.verb}|${event.record}`)}"><time${dataTs} title="${esc(title)}">${when}</time><p class="title">${openButton(event.record, `${event.actor} · ${event.verb}`)}</p><p>${esc(event.detail)}</p></article>`
+    }).join("")}</section>`
+  }).join("")
   return body + flag(view)
 }
 
@@ -470,8 +606,7 @@ function renderStats(view: Record<string, unknown> | undefined): string {
   return `${lead}<section><h2>${esc(parallelTitle)}</h2>${parallelBody}</section><section><h2>${esc(occupancyTitle)}</h2>${roleBody}</section><section>${table}</section>`
 }
 
-const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never) => string>> = {
-  needs: renderNeeds,
+const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: number) => string>> = {
   board: renderBoard,
   failures: renderFailures,
   roadmap: renderRoadmap,
@@ -491,11 +626,31 @@ export function renderNav(current: string, needsCount = 0): string {
   return `<nav aria-label="${esc(screensLabel)}">${main}${sheet}</nav>`
 }
 
-export function renderApp(model: { views?: Record<string, unknown>; journal?: string }, screen: string, now = 0, write = false): string {
+export function renderApp(
+  model: { views?: Record<string, unknown>; journal?: string },
+  screen: string,
+  now = 0,
+  write = false,
+  overlay?: InboxOverlay | null,
+  refused: Record<string, string> = {},
+): string {
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : "needs"
-  const needs = model.views?.needs as { items?: unknown[] } | undefined
-  const count = Array.isArray(needs?.items) ? needs.items.length : 0
+  const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
+  const items = Array.isArray(needsView?.items) ? needsView.items : []
+  const counts = needsCounts(items, overlay)
   const view = model.views?.[name] as never
-  const body = name === "agents" ? renderAgents(view, now, write) : name === "activity" ? renderActivity(view, now) : name === "needs" ? renderNeeds(view, write) : name === "stats" ? renderStats(view as Record<string, unknown> | undefined) : RENDER[name]!(view)
-  return `${renderNav(name, count)}<div class="screen"><h1>${SCREEN_LABEL[name]}</h1>${body}</div>`
+  const body = name === "agents" ? renderAgents(view, now, write)
+    : name === "activity" ? renderActivity(view, now)
+    : name === "needs" ? renderNeeds(view, write, overlay, now, refused)
+    : name === "stats" ? renderStats(view as Record<string, unknown> | undefined)
+    : name === "board" ? renderBoard(view, now)
+    : RENDER[name]!(view, now)
+  const queued = counts.queued > 0 ? ` <span class="quiet">${esc(queuedCountLabel(counts.queued))}</span>` : ""
+  const countMark = name === "needs" && (counts.active > 0 || counts.queued > 0)
+    ? ` <span class="n">${counts.active}</span>${queued}`
+    : ""
+  const oldest = name === "needs" && counts.oldestAgeSeconds !== undefined
+    ? `<p class="lead">${esc(oldestWaitingLine(ago(counts.oldestAgeSeconds)))}</p>`
+    : ""
+  return `${renderNav(name, counts.active)}<div class="screen"><h1>${SCREEN_LABEL[name]}${countMark}</h1>${oldest}${body}</div>`
 }

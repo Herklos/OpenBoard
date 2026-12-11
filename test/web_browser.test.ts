@@ -192,14 +192,14 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
     const context = vm.createContext(sandbox)
     new vm.Script(script.body, { filename: "app.js" }).runInContext(context)
     const until = Date.now() + STATE_CEILING_MS
-    while (Date.now() < until && !app.innerHTML.includes("<h1>Needs me</h1>")) {
+    while (Date.now() < until && !app.innerHTML.includes("<h1>Needs me")) {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
     assert.ok(replaced.length > 0)
     assert.equal(replaced.some((url) => /[#&]t=|[#&]token=/.test(url)), false)
     assert.equal(location.hash.includes(web.token), false)
     assert.equal(store.get("openboard-token"), web.token)
-    assert.match(app.innerHTML, /<h1>Needs me<\/h1>/)
+    assert.match(app.innerHTML, /<h1>Needs me/)
     const later = "ab".repeat(32)
     location.hash = `#token=${later}`
     location.href = `${base}#token=${later}`

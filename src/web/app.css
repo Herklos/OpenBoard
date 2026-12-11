@@ -251,6 +251,36 @@ button:disabled { background: var(--held-bg); color: var(--held-fg); }
 .col summary::-webkit-details-marker { display: none; }
 .col summary h2 { font-size: var(--t15); margin: 0; }
 .card { position: relative; display: block; width: 100%; min-width: 0; text-align: left; margin: 0; padding: var(--space-3) 0; border: 0; border-bottom: 1px solid var(--control-fg); border-radius: 0; background: transparent; color: var(--text-fg); box-shadow: none; overflow-wrap: anywhere; }
+.card.is-queued { opacity: 0.74; }
+.card.is-stalled { border-left: 3px solid var(--reconnecting-fg); padding-left: var(--space-3); }
+.queued-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.queued-hint { margin: var(--space-2) 0 0; width: 100%; color: var(--reconnecting-fg); }
+.spinner {
+  display: inline-block;
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: 999px;
+  background: var(--progress-fg);
+  flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: queued-spin 0.9s linear infinite; background: transparent; border: 2px solid var(--control-fg); border-top-color: var(--progress-fg); }
+}
+@keyframes queued-spin { to { transform: rotate(360deg); } }
+.refused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-control);
+  background: var(--failed-bg);
+  color: var(--failed-fg);
+}
+.refused p { margin: 0; flex: 1 1 12rem; }
+.notice { margin: 0 0 var(--space-3); font-size: var(--t13); color: var(--muted-fg); }
+.notice.warn { color: var(--reconnecting-fg); }
 .card:has(.card-open) { min-height: 44px; }
 .card-open {
   display: block;

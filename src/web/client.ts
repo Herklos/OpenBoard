@@ -1,5 +1,5 @@
-import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderToast, SCREENS } from "./render.ts"
-import { SCHEME_KEY, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, missingTokenText, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, unknownWhen } from "./text.ts"
+import { ago, kindFromCode, mergeBoardColumns, refreshRelativeLabels, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderToast, SCREENS, type InboxOverlay } from "./render.ts"
+import { SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, missingTokenText, noteRequired, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, staleApprovalReason, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -61,8 +61,48 @@ const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
 let started = false
 let railOpen: boolean | null = null
 let toastTimer = 0
+let relativeTimer = 0
+let inboxOverlay: InboxOverlay | null = null
+const refusedById = new Map<string, string>()
+const optimisticQueued = new Map<string, { requestId: string; action: string; at: number }>()
 const needOpen = new Map<string, boolean>()
 const drafts = new Map<string, { value: string; start: number | null; end: number | null; focus: boolean }>()
+
+function overlayForPaint(): InboxOverlay | null {
+  if (!inboxOverlay && !optimisticQueued.size) return inboxOverlay
+  const base: InboxOverlay = inboxOverlay ?? { writer: { alive: true }, items: [] }
+  if (!optimisticQueued.size) return base
+  const items = [...base.items]
+  for (const [targetId, row] of optimisticQueued) {
+    if (items.some((item) => item.state === "queued" && item.targetId === targetId)) continue
+    items.push({
+      requestId: row.requestId,
+      action: row.action,
+      targetId,
+      state: "queued",
+      ageMs: Math.max(0, Date.now() - row.at),
+    })
+  }
+  return { ...base, items }
+}
+
+function syncOptimisticFromOverlay(): void {
+  if (!inboxOverlay) return
+  for (const [targetId] of optimisticQueued) {
+    const hit = inboxOverlay.items.find((item) => item.targetId === targetId && (item.state === "queued" || item.state === "refused" || item.state === "done"))
+    if (hit) optimisticQueued.delete(targetId)
+  }
+}
+
+function scheduleRelative(): void {
+  window.clearTimeout(relativeTimer)
+  if (document.hidden) return
+  const now = Date.now()
+  const nodes = document.querySelectorAll("time[data-ts]")
+  const result = refreshRelativeLabels(nodes, now)
+  const delay = result.anyUnder60s ? 1000 : 30_000
+  relativeTimer = window.setTimeout(() => scheduleRelative(), delay)
+}
 
 function schemeLabel(): void {
   const button = document.querySelector("[data-scheme-toggle]")
@@ -437,13 +477,57 @@ function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-act]").forEach((node) => {
     node.addEventListener("click", () => {
       const el = node as HTMLElement
+      if (el instanceof HTMLButtonElement && el.disabled) return
       const payload: Record<string, unknown> = { action: el.dataset.act }
       if (el.dataset.target) payload.id = el.dataset.target
       if (el.dataset.role) payload.role = el.dataset.role
       if (el.dataset.phase) payload.seen = { phase: el.dataset.phase, step: el.dataset.step ?? "", pendingHash: el.dataset.hash ?? "" }
-      const note = el.closest("article")?.querySelector("textarea[data-note]")
+      const card = el.closest("article")
+      const note = card?.querySelector("textarea[data-note]")
+      const noteError = card?.querySelector("[data-note-error]")
+      if (el.dataset.act === "reject") {
+        const value = note instanceof HTMLTextAreaElement ? note.value : ""
+        if (!value.trim()) {
+          if (note instanceof HTMLTextAreaElement) {
+            note.setAttribute("aria-invalid", "true")
+            note.focus()
+          }
+          if (noteError instanceof HTMLElement) {
+            noteError.hidden = false
+            noteError.textContent = noteRequired
+          }
+          return
+        }
+      }
       if (note instanceof HTMLTextAreaElement && note.value) payload.note = note.value
-      void postAction(payload)
+      const buttons = card?.querySelectorAll("[data-act]") ?? []
+      buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = true })
+      void postAction(payload).finally(() => {
+        buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = false })
+      })
+    })
+  })
+  root?.querySelectorAll("textarea[data-note]").forEach((node) => {
+    node.addEventListener("input", () => {
+      if (!(node instanceof HTMLTextAreaElement)) return
+      node.removeAttribute("aria-invalid")
+      const err = node.closest("form")?.querySelector("[data-note-error]")
+      if (err instanceof HTMLElement) { err.hidden = true; err.textContent = "" }
+    })
+  })
+  root?.querySelectorAll("[data-cancel]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const id = (node as HTMLElement).dataset.cancel ?? ""
+      if (id) void cancelInbox(id)
+    })
+  })
+  root?.querySelectorAll("[data-refused-dismiss]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const id = (node as HTMLElement).dataset.refusedDismiss ?? ""
+      if (id) {
+        refusedById.delete(id)
+        paintLast()
+      }
     })
   })
   root?.querySelectorAll("form[data-decide]").forEach((node) => {
@@ -466,21 +550,47 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
   })
   let outcome = "queued"
   let queued = ""
-  if (res.status !== 202) {
-    let code = String(res.status)
-    try {
-      const body = await res.json() as { error?: unknown }
-      if (typeof body.error === "string") code = body.error
-    } catch { /* status only */ }
-    outcome = res.status === 401 ? "session expired" : code
+  let requestId = ""
+  let body: { queued?: unknown; requestId?: unknown; error?: unknown; action?: unknown; duplicate?: unknown } = {}
+  try { body = await res.json() as typeof body } catch { /* status only */ }
+  if (typeof body.queued === "string") queued = body.queued
+  if (typeof body.requestId === "string") requestId = body.requestId
+  if (res.status === 202 || (res.status === 200 && body.duplicate === true)) {
+    outcome = "queued"
+    if (id && (action === "approve" || action === "reject" || action === "requeue")) {
+      optimisticQueued.set(id, { requestId: requestId || "optimistic", action, at: Date.now() })
+      refusedById.delete(id)
+    }
   } else {
-    try {
-      const body = await res.json() as { queued?: unknown }
-      if (typeof body.queued === "string") queued = body.queued
-    } catch { /* ignore */ }
+    const code = typeof body.error === "string" ? body.error : String(res.status)
+    if (res.status === 401) outcome = "session expired"
+    else if (code === "note_required") {
+      outcome = code
+      const note = id ? document.querySelector(`textarea[data-draft="note:${id}"]`) : null
+      const noteError = note?.closest("form")?.querySelector("[data-note-error]")
+      if (note instanceof HTMLTextAreaElement) {
+        note.setAttribute("aria-invalid", "true")
+        note.focus()
+      }
+      if (noteError instanceof HTMLElement) {
+        noteError.hidden = false
+        noteError.textContent = noteRequired
+      }
+    } else if (code === "already_queued") {
+      const other = typeof body.action === "string" ? body.action : action
+      outcome = alreadyQueuedLine(id, actionVerb(other))
+    } else if (code === "stale_approval") {
+      outcome = staleApprovalReason(id)
+      if (id) refusedById.set(id, outcome)
+    } else outcome = code
   }
-  await reload()
-  if (res.status === 202) {
+  if (outcome !== "note_required") {
+    try {
+      await loadInbox()
+      await reload()
+    } catch { /* keep the action outcome */ }
+  }
+  if (res.status === 202 || (res.status === 200 && body.duplicate === true)) {
     if (action === "file") {
       clearDraft("file:kind")
       clearDraft("file:title")
@@ -488,8 +598,39 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
     }
     if (id && (action === "approve" || action === "reject" || action === "requeue")) clearDraft(`note:${id}`)
   }
-  if (opts.toast !== false) showToast(action, id, outcome, role)
+  if (opts.toast !== false && outcome !== "note_required") showToast(action, id, outcome, role)
   return { status: res.status, outcome, queued }
+}
+
+async function cancelInbox(requestId: string): Promise<void> {
+  if (!token) {
+    showToast("cancel", "", "session expired")
+    return
+  }
+  await fetch(`/api/inbox/${encodeURIComponent(requestId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  for (const [targetId, row] of optimisticQueued) {
+    if (row.requestId === requestId) optimisticQueued.delete(targetId)
+  }
+  await loadInbox()
+  await reload()
+}
+
+async function loadInbox(): Promise<void> {
+  if (!token) return
+  try {
+    const res = await api("/api/inbox")
+    if (!res.ok) return
+    inboxOverlay = await res.json() as InboxOverlay
+    syncOptimisticFromOverlay()
+    for (const item of inboxOverlay.items) {
+      if (item.state === "refused" && item.targetId && item.error?.message) {
+        if (!refusedById.has(item.targetId)) refusedById.set(item.targetId, item.error.message)
+      }
+    }
+  } catch { /* keep last overlay */ }
 }
 
 function closeDetail() {
@@ -588,16 +729,23 @@ async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<str
   }
 }
 
+let lastModel: { views?: Record<string, unknown>; journal?: string; write?: boolean } | undefined
+let lastBoard: unknown
+
 function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean }, board?: unknown): void {
+  lastModel = model
+  lastBoard = board
   lastViews = model.views
   captureDrafts(appEl)
   captureDrafts(railEl)
   captureDrafts(composerHost)
   captureNeeds(appEl)
   const write = Boolean(model.write)
+  const overlay = overlayForPaint()
+  const refused = Object.fromEntries(refusedById)
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write))
-  else show(renderApp(model, screen, refreshedAt, write))
+  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused))
+  else show(renderApp(model, screen, refreshedAt, write, overlay, refused))
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
@@ -622,7 +770,12 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     }
   }
   markFresh()
+  scheduleRelative()
   probe()
+}
+
+function paintLast(): void {
+  if (lastModel) paint(lastModel, lastBoard)
 }
 
 async function reload() {
@@ -638,6 +791,7 @@ async function reload() {
   refreshedAt = Date.now()
   bannerWhen = stopped ? latestAge(snap.views) : ago(0)
   setStatus(stopped ? "journal stopped" : "live")
+  await loadInbox()
   if (screen === "board") {
     const loaded = await kindBoards()
     if (loaded.unauthorized) { setStatus("token missing"); return }
@@ -671,7 +825,19 @@ async function stream() {
     buf = parts.pop() ?? ""
     for (const part of parts) {
       if (part.includes("event: error")) setStatus("reconnecting")
-      else if (part.includes("event: reset") || part.includes("event: changed")) await reload()
+      else if (part.includes("event: inbox")) {
+        const dataLine = part.split("\n").find((line) => line.startsWith("data: "))
+        if (dataLine) {
+          try {
+            inboxOverlay = JSON.parse(dataLine.slice(6)) as InboxOverlay
+            syncOptimisticFromOverlay()
+            paintLast()
+          } catch { await loadInbox(); paintLast() }
+        } else {
+          await loadInbox()
+          paintLast()
+        }
+      } else if (part.includes("event: reset") || part.includes("event: changed")) await reload()
     }
   }
 }
@@ -690,6 +856,11 @@ async function loop() {
 setInterval(() => {
   if (!stopped && refreshedAt) setStatus("live")
 }, 1000)
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) scheduleRelative()
+  else window.clearTimeout(relativeTimer)
+})
 
 function typingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -764,5 +935,5 @@ if (!token) {
   probe()
 } else {
   started = true
-  void loop()
+  void loadInbox().then(() => loop())
 }
