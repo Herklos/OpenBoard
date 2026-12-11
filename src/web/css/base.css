@@ -135,6 +135,15 @@ button, summary, .chip {
   padding: var(--space-2) var(--space-3);
 }
 
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+  padding: var(--space-1) var(--space-2);
+}
+.chip .icon { width: 14px; height: 14px; }
+
 button.primary {
   background: var(--accent);
   color: var(--accent-ink);

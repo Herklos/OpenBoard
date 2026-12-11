@@ -628,6 +628,14 @@ function bind(root: ParentNode | null) {
     node.addEventListener("click", () => {
       const el = node as HTMLElement
       if (el instanceof HTMLButtonElement && el.disabled) return
+      const form = el.closest("form[data-decide]")
+      if (form && el.dataset.act) {
+        const radio = form.querySelector<HTMLInputElement>(`input[name^="decide-action-"][value="${el.dataset.act}"]`)
+        if (radio) radio.checked = true
+        form.querySelectorAll("[data-act]").forEach((btn) => {
+          if (btn instanceof HTMLButtonElement) btn.setAttribute("aria-pressed", btn === el ? "true" : "false")
+        })
+      }
       const payload: Record<string, unknown> = { action: el.dataset.act }
       if (el.dataset.target) payload.id = el.dataset.target
       if (el.dataset.role) payload.role = el.dataset.role
@@ -664,6 +672,19 @@ function bind(root: ParentNode | null) {
       node.removeAttribute("aria-invalid")
       const err = node.closest("form")?.querySelector("[data-note-error]")
       if (err instanceof HTMLElement) { err.hidden = true; err.textContent = "" }
+    })
+  })
+  root?.querySelectorAll('input[name^="decide-action-"]').forEach((node) => {
+    node.addEventListener("change", () => {
+      if (!(node instanceof HTMLInputElement) || !node.checked) return
+      const form = node.closest("form[data-decide]")
+      form?.querySelectorAll("[data-act]").forEach((btn) => {
+        if (btn instanceof HTMLButtonElement) {
+          btn.setAttribute("aria-pressed", btn.dataset.act === node.value ? "true" : "false")
+        }
+      })
+      const hint = form?.querySelector("[data-decide-hint]")
+      if (hint instanceof HTMLElement) hint.hidden = true
     })
   })
   root?.querySelectorAll("[data-cancel]").forEach((node) => {

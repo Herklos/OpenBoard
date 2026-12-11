@@ -11,7 +11,18 @@
 }
 
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
-.icon { display: block; width: 100%; height: 100%; }
+.icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: middle;
+}
+.pill .icon { width: 14px; height: 14px; }
+nav .icon,
+[data-theme-toggle] .icon,
+[data-compose-open] .icon { width: 20px; height: 20px; }
+.brand .icon { width: 14px; height: 14px; }
 
 .identity {
   display: flex;
@@ -51,7 +62,25 @@
 #project:empty { display: none; }
 #status { flex: 1 1 12rem; min-width: 0; }
 #compose-slot { margin-left: auto; display: flex; align-items: center; }
-[data-theme-toggle] { margin-left: 0; }
+[data-theme-toggle] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: 0;
+  padding: 0;
+  position: relative;
+}
+[data-theme-toggle] span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 
 .stage {
   display: flex;
@@ -67,15 +96,20 @@ nav {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
-  align-items: flex-end;
+  align-items: center;
   margin-bottom: var(--space-4);
 }
 
 nav button, nav summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
   background: transparent;
   border-color: transparent;
   color: var(--ink-3);
   box-shadow: none;
+  white-space: nowrap;
 }
 
 nav .more > summary { list-style: none; }
@@ -106,13 +140,16 @@ button[aria-pressed="true"] {
 }
 
 .banner, .status-pill {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   width: fit-content;
   max-width: 100%;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--r-pill);
   line-height: 1.5;
 }
+.banner.is-live, .status-pill { white-space: nowrap; }
 
 .status-pill > summary {
   display: inline-flex;
@@ -125,6 +162,7 @@ button[aria-pressed="true"] {
   box-shadow: none;
   padding: 0;
   min-height: 44px;
+  white-space: nowrap;
 }
 
 .status-pill > summary::-webkit-details-marker { display: none; }
@@ -141,8 +179,10 @@ button[aria-pressed="true"] {
 .banner.is-reconnecting,
 .banner.is-stopped,
 .banner.is-missing {
+  display: block;
   border-radius: var(--r-sm);
   padding: var(--space-2) var(--space-3);
+  white-space: normal;
 }
 
 .banner .mark { margin-right: var(--space-2); }
@@ -222,13 +262,19 @@ p .copy button { margin: calc(var(--space-3) * -1) 0; }
 #rail .role-main .quiet { display: none; }
 .role-actions { margin-left: auto; display: flex; flex: none; gap: var(--space-1); }
 
+.role-row > .quiet,
+.role-row > .clamp {
+  margin: var(--space-1) 0 0;
+  font: 450 var(--t-meta) var(--font-sans);
+  color: var(--ink-3);
+}
+
 .clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
-  margin: var(--space-1) 0 0;
 }
 
 nav .more { position: relative; }
@@ -324,7 +370,6 @@ nav .more-panel {
     padding: var(--space-2);
   }
   [data-compose-open] .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  [data-theme-toggle] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .name { font-size: var(--t-body); }
 
   nav {
@@ -353,18 +398,21 @@ nav .more-panel {
   nav > button,
   nav > .more > summary {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     width: 100%;
+    min-height: 0;
     font-size: 12px;
     line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
     text-align: center;
     padding: var(--space-1) calc(var(--space-1) / 2);
-    gap: calc(var(--space-1) / 2);
+    gap: var(--space-1);
     border: 0;
   }
+  nav .icon { width: 20px; height: 20px; }
 
   nav button[aria-current="page"],
   nav summary[aria-current="page"] {

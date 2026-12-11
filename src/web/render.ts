@@ -329,19 +329,19 @@ function decisionForm(item: Record<string, unknown>): string {
   const radios: string[] = []
   const buttons: string[] = []
   if (seen) {
-    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="approve"> ${ACTION_TEXT.approve}</label>`)
-    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="reject"> ${ACTION_TEXT.reject}</label>`)
+    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="approve" data-decide-action="approve"> ${ACTION_TEXT.approve}</label>`)
+    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="reject" data-decide-action="reject"> ${ACTION_TEXT.reject}</label>`)
     buttons.push(`<button type="button" class="primary" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button>`)
     buttons.push(`<button type="button" class="ghost danger" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button>`)
   }
   if (item.requeueable === true) {
-    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="requeue"> ${ACTION_TEXT.requeue}</label>`)
+    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="requeue" data-decide-action="requeue"> ${ACTION_TEXT.requeue}</label>`)
     buttons.push(`<button type="button" class="ghost" data-act="requeue" ${target}>${ACTION_TEXT.requeue}</button>`)
   }
   const segment = radios.length
-    ? `<fieldset class="segment decide-segment"><legend class="sr">${esc(decideHint)}</legend>${radios.join("")}</fieldset>`
+    ? `<fieldset class="segment decide-segment" aria-label="${esc(decideHint)}"><legend class="sr">${esc(decideHint)}</legend>${radios.join("")}</fieldset>`
     : ""
-  return `<form data-decide><label class="field">${ACTION_TEXT.note} <textarea data-note data-draft="note:${esc(item.id)}" rows="3" aria-describedby="${noteId}"></textarea></label><p class="field-error" id="${noteId}" data-note-error hidden></p><p class="field-error" data-decide-hint hidden>${esc(decideHint)}</p>${segment}<div class="actions">${buttons.join("")}</div></form>`
+  return `<form data-decide><div class="field"><div class="note-head"><span class="note-label">${ACTION_TEXT.note}</span>${segment}</div><textarea data-note data-draft="note:${esc(item.id)}" rows="3" aria-label="${esc(ACTION_TEXT.note)}" aria-describedby="${noteId}"></textarea></div><p class="field-error" id="${noteId}" data-note-error hidden></p><p class="field-error" data-decide-hint hidden>${esc(decideHint)}</p><div class="actions">${buttons.join("")}</div></form>`
 }
 
 function queuedRow(item: OverlayItem, id: string, writerAlive: boolean, now: number): string {
@@ -850,7 +850,7 @@ export function renderApp(
     ? ` <span class="n">${counts.active}</span>${queued}`
     : ""
   const oldest = name === "needs" && counts.oldestAgeSeconds !== undefined
-    ? `<p class="lead">${esc(oldestWaitingLine(ago(counts.oldestAgeSeconds)))}</p>`
+    ? `<p class="oldest-meta">${esc(oldestWaitingLine(ago(counts.oldestAgeSeconds)))}</p>`
     : ""
-  return `${renderNav(name, counts.active)}<div class="screen"><h1>${SCREEN_LABEL[name]}${countMark}</h1>${oldest}${body}</div>`
+  return `${renderNav(name, counts.active)}<div class="screen"><div class="screen-head"><h1>${SCREEN_LABEL[name]}${countMark}</h1>${oldest}</div>${body}</div>`
 }

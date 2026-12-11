@@ -112,7 +112,15 @@
 .idline .age { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .owner-note { color: var(--accent); font-weight: 600; }
 .evidence { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 0; }
-.decide-segment { margin: var(--space-3) 0; grid-template-columns: repeat(3, 1fr); }
+.note-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+}
+.note-head .note-label { font: 450 var(--t-body) var(--font-sans); }
+
 
 .card {
   position: relative;
@@ -190,6 +198,8 @@
   min-height: 0;
   min-width: 0;
   font: 450 var(--t-meta) var(--font-sans);
+  white-space: nowrap;
+  flex: none;
 }
 
 .pill.is-queued { background: var(--info-soft); color: var(--info); }
@@ -326,8 +336,7 @@
 
 .num { text-align: right; }
 
-.kpi,
-.screen > .lead {
+.kpi {
   display: grid;
   gap: var(--space-2);
   padding: var(--space-4);
@@ -340,8 +349,18 @@
   letter-spacing: -0.02em;
 }
 
-.screen > .lead {
-  font: 450 var(--t-body) var(--font-sans);
+.screen-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+.screen-head h1 { margin: 0; }
+.oldest-meta {
+  margin: 0;
+  font: 450 var(--t-meta) var(--font-sans);
+  color: var(--ink-3);
 }
 
 .screen > section > h2 {

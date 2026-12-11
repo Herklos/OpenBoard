@@ -212,6 +212,32 @@ body:has(.composer[open]) #backdrop {
   box-sizing: border-box;
 }
 
+.segment.decide-segment {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  margin: 0;
+  padding: var(--space-1);
+  height: var(--space-7);
+  min-height: var(--space-7);
+  border-radius: var(--r-pill);
+  grid-template-columns: none;
+  width: auto;
+  max-width: 100%;
+}
+
+.segment.decide-segment .segment-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  height: calc(var(--space-7) - var(--space-2));
+  padding: 0 var(--space-2);
+  border-radius: var(--r-pill);
+  font: 600 var(--t-micro) var(--font-sans);
+  white-space: nowrap;
+}
+
 .composer-hint {
   margin: 0;
   font: 450 var(--t-meta) var(--font-sans);
