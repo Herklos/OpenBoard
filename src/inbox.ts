@@ -1,8 +1,8 @@
 // Durable requests from the CLI. The writing server applies them. The journal is the truth.
 import { createHash, randomBytes } from "node:crypto"
-import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
 import { userInfo } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { canonical } from "./events.ts"
 import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
@@ -11,7 +11,7 @@ import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
 const ACTIONS = new Set(["file", "approve", "reject", "requeue", "start", "runner_stop", "runner_resume"])
-const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen"])
+const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
 
@@ -24,6 +24,7 @@ export type InboxItem = {
   action: string
   args: Record<string, unknown>
   seen?: { phase: string; step: string; pendingHash: string }
+  via?: "web"
   result?: unknown
   error?: InboxError
 }
@@ -63,7 +64,7 @@ export function appliedItemIds(board: Board): Set<string> {
   return ids
 }
 
-export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date()): { name: string; item: InboxItem } {
+export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date(), via?: "web"): { name: string; item: InboxItem } {
   const dir = inboxDir(boardDir)
   mkdirSync(dir, { recursive: true })
   const id = randomBytes(8).toString("hex")
@@ -72,7 +73,7 @@ export function deposit(boardDir: string, action: string, args: Record<string, u
   const compact = `${stamp.slice(0, 15)}${stamp.slice(15)}`
   const name = `${compact}-${id}.json`
   const item: InboxItem = {
-    version: 1, id, created_at, by: { user: userInfo().username }, action, args, ...(seen ? { seen } : {}),
+    version: 1, id, created_at, by: { user: userInfo().username }, action, args, ...(seen ? { seen } : {}), ...(via ? { via } : {}),
   }
   const file = join(dir, name)
   const tmp = join(dir, `.${name}.${process.pid}.tmp`)
@@ -144,7 +145,7 @@ export function parseItem(raw: string, size: number): InboxItem {
   try { parsed = JSON.parse(raw) } catch { invalid("invalid_json", "The inbox item is not JSON.", "Write a version 1 object.") }
   if (!isObject(parsed)) invalid("schema_invalid", "The inbox item must be an object.", "Write a version 1 object.")
   for (const key of Object.keys(parsed)) {
-    if (!KEYS.has(key)) invalid("schema_invalid", `Unexpected field ${key}.`, "Use version, id, created_at, by, action, args and seen.")
+    if (!KEYS.has(key)) invalid("schema_invalid", `Unexpected field ${key}.`, "Use version, id, created_at, by, action, args, seen and via.")
   }
   if (parsed.version !== 1) invalid("unknown_version", `Unknown inbox version ${String(parsed.version)}.`, "Use version 1.")
   if (typeof parsed.id !== "string" || !HEX.test(parsed.id)) invalid("invalid_id", "The item id must be 16 hex characters.", "Let the CLI choose the id.")
@@ -161,9 +162,14 @@ export function parseItem(raw: string, size: number): InboxItem {
       invalid("schema_invalid", "seen must be { phase, step, pendingHash }.", "Approve from the CLI so it records what you saw.")
     seen = { phase: parsed.seen.phase, step: parsed.seen.step, pendingHash: parsed.seen.pendingHash }
   }
+  let via: "web" | undefined
+  if (parsed.via !== undefined) {
+    if (parsed.via !== "web") invalid("schema_invalid", "via must be web.", "Omit via, or set it to web.")
+    via = "web"
+  }
   return {
     version: 1, id: parsed.id, created_at: parsed.created_at, by: { user: parsed.by.user },
-    action: parsed.action, args: parsed.args, ...(seen ? { seen } : {}),
+    action: parsed.action, args: parsed.args, ...(seen ? { seen } : {}), ...(via ? { via } : {}),
   }
 }
 
@@ -212,7 +218,7 @@ export type DrainHooks = {
 }
 
 export function applyItem(board: Board, item: InboxItem): unknown {
-  const stamp = { via: "cli", item: item.id, by: OWNER }
+  const stamp = { via: item.via ?? "cli", item: item.id, by: OWNER }
   return board.runStamped(stamp, () => {
     let result: unknown
     switch (item.action) {
@@ -236,7 +242,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
       case "runner_resume": {
         const role = item.args.role
         if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
-        board.runnerResume(role, "cli")
+        board.runnerResume(role, item.via ?? "cli")
         result = { resumed: role }
         break
       }
@@ -249,7 +255,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
 }
 
 export async function applyItemAsync(board: Board, item: InboxItem, hooks: DrainHooks & { boardDir: string }): Promise<unknown> {
-  const stamp = { via: "cli", item: item.id, by: OWNER }
+  const stamp = { via: item.via ?? "cli", item: item.id, by: OWNER }
   const run = async () => {
     if (item.action === "start") {
       const role = item.args.role
@@ -290,7 +296,21 @@ function place(dir: string, name: string, body: unknown, bucket: "done" | "rejec
   }
 }
 
-export async function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<void> {
+const drains = new Map<string, Promise<void>>()
+
+export function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<void> {
+  let key = resolve(boardDir)
+  try { key = realpathSync(key) } catch { /* not created yet */ }
+  const previous = drains.get(key) ?? Promise.resolve()
+  const run = previous.then(() => drainInboxBody(board, boardDir, hooks), () => drainInboxBody(board, boardDir, hooks))
+  const tail = run.then(() => undefined, () => undefined)
+  drains.set(key, tail)
+  return run.finally(() => {
+    if (drains.get(key) === tail) drains.delete(key)
+  })
+}
+
+async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<void> {
   const dir = inboxDir(boardDir)
   let names: string[]
   try { names = readdirSync(dir) } catch { return }

@@ -73,6 +73,7 @@ export const allLabel = "All"
 export const moreLabel = "More"
 export const replyTitle = "Reply"
 export const replyLead = "This page is read-only. Run this in your terminal or in opencode:"
+export const replyWriteLead = "Use the buttons below, or run this in your terminal or in opencode:"
 export const remedyTitle = "Remedy"
 export const remedyLead = "Read the cause, then run"
 export const filtersLabel = "Filters"
@@ -131,6 +132,38 @@ export function kindLabel(kind: string): string {
   const clean = kind.replace(/[^\p{L}\p{N}]+/gu, " ").trim()
   if (!clean) return otherKind
   return clean.charAt(0).toUpperCase() + clean.slice(1)
+}
+
+export const ACTION_TEXT = {
+  note: "Note",
+  approve: "Approve",
+  reject: "Reject",
+  requeue: "Requeue",
+  kind: "Kind",
+  title: "Title",
+  body: "Body",
+  file: "File",
+  stop: "Stop runner",
+  start: "Start",
+  resume: "Resume",
+}
+
+export const WRITE_TTL_MS = 30 * 60 * 1000
+
+export function storeWriteToken(token: string, now: number): string {
+  return JSON.stringify({ token, expires: now + WRITE_TTL_MS })
+}
+
+export function readWriteToken(raw: string | null, now: number): string {
+  if (!raw) return ""
+  try {
+    const parsed = JSON.parse(raw) as { token?: unknown; expires?: unknown }
+    if (!parsed || typeof parsed.token !== "string" || typeof parsed.expires !== "number") return ""
+    if (!(now < parsed.expires)) return ""
+    return parsed.token
+  } catch {
+    return ""
+  }
 }
 
 export function schemeFromHash(hash: string): "" | "light" | "dark" {

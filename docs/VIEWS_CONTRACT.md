@@ -17,7 +17,7 @@ Stable names. A test fails if this block and `NAME_LOCK` in `src/views.ts` disag
 ```names
 views: needs, board, agents, failures, roadmap, release, activity, record
 columns: queued, in_progress, in_review, needs_you, done, held, failed
-needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands
+needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands, seen, requeueable
 card: id, title, step, role, tags, openDependsOn, blocked, lease, work
 lease: role, session, expiresAt
 agent: role, class, family, model, state, held, lastExit, consecutiveFailures, startsToday, dailyLimit
@@ -25,6 +25,8 @@ lastExit: outcome, ts
 submitter: role, family
 state: kind, detail, until
 ```
+
+`seen` on a needs item is `{ phase, step, pendingHash }` only while the record is `awaiting_approval` and has `run.pending`; otherwise it is `null`. `step` is the current step label and `pendingHash` is the approval hash from `src/inbox.ts`. `requeueable` is true for a `held` record or an `awaiting_approval` record whose pending step is not a gate, the records `openboard requeue` accepts.
 
 Column ids and the labels `openboard board` prints:
 

@@ -4,10 +4,12 @@
 
 ### Added
 
+- `openboard web --write` (loopback only) prints a separate write token. The page keeps it in `sessionStorage` for 30 minutes and can approve, reject or requeue a Needs me item, file a spec row or task, and start, stop or resume the runner. `POST /api/action` only queues a `.board/inbox/` item; the writing server applies it with `via: "web"`. A stale approval is refused.
 - `openboard doctor --fix [--dry-run]` applies an `init --force` plan, keeps files you edited, and adds `task` to `roles.planner.writes` after writing `.board/config.yaml.bak-<version>`. `--dry-run` prints the plan and writes nothing. The TUI plugin, providers and tracked state files stay report-only.
 
 ### Fixed
 
+- Overlapping inbox drains no longer apply the same item twice.
 - A card that depends on a card whose worktree branch was deleted before merge keeps waiting until the commit that card submitted is in the base branch.
 - A rebuild writes each output file in a staging directory inside `out` and renames it into place, so a concurrent build never exposes a half-written file.
 - Lock advice for a live opencode holder says to check that pid, leave it running, and use `openboard file`, `approve`, `reject` or `requeue`. Any other holder is still "Stop that process, then start opencode again."
