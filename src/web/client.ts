@@ -480,8 +480,7 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
       if (typeof body.queued === "string") queued = body.queued
     } catch { /* ignore */ }
   }
-  if (action !== "file") await reload()
-  else await reload()
+  await reload()
   if (res.status === 202) {
     if (action === "file") {
       clearDraft("file:kind")
