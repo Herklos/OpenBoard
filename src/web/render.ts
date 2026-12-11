@@ -294,6 +294,7 @@ export function renderNeeds(
   overlay?: InboxOverlay | null,
   now = 0,
   refused: Record<string, string> = {},
+  dismissedRefused: ReadonlySet<string> = new Set(),
 ): string {
   const items = view?.items ?? []
   const unreadable = (overlay?.items ?? []).filter((row) => row.state === "unreadable" && row.file)
@@ -308,6 +309,7 @@ export function renderNeeds(
   if (!items.length) return `${drift}${rejected}${notices}${empty("needs")}${flag(view)}`
   const byTarget = new Map<string, OverlayItem>()
   for (const row of overlay?.items ?? []) {
+    if (row.state === "refused" && dismissedRefused.has(row.requestId)) continue
     if (row.targetId && (row.state === "queued" || row.state === "refused")) byTarget.set(row.targetId, row)
   }
   const writerAlive = overlay?.writer.alive !== false
@@ -633,6 +635,7 @@ export function renderApp(
   write = false,
   overlay?: InboxOverlay | null,
   refused: Record<string, string> = {},
+  dismissedRefused: ReadonlySet<string> = new Set(),
 ): string {
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : "needs"
   const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
@@ -641,7 +644,7 @@ export function renderApp(
   const view = model.views?.[name] as never
   const body = name === "agents" ? renderAgents(view, now, write)
     : name === "activity" ? renderActivity(view, now)
-    : name === "needs" ? renderNeeds(view, write, overlay, now, refused)
+    : name === "needs" ? renderNeeds(view, write, overlay, now, refused, dismissedRefused)
     : name === "stats" ? renderStats(view as Record<string, unknown> | undefined)
     : name === "board" ? renderBoard(view, now)
     : RENDER[name]!(view, now)

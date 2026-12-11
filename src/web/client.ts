@@ -64,6 +64,7 @@ let toastTimer = 0
 let relativeTimer = 0
 let inboxOverlay: InboxOverlay | null = null
 const refusedById = new Map<string, string>()
+const dismissedRefused = new Set<string>()
 const optimisticQueued = new Map<string, { requestId: string; action: string; at: number }>()
 const needOpen = new Map<string, boolean>()
 const drafts = new Map<string, { value: string; start: number | null; end: number | null; focus: boolean }>()
@@ -525,6 +526,8 @@ function bind(root: ParentNode | null) {
     node.addEventListener("click", () => {
       const id = (node as HTMLElement).dataset.refusedDismiss ?? ""
       if (id) {
+        const hit = inboxOverlay?.items.find((item) => item.targetId === id && item.state === "refused")
+        if (hit?.requestId) dismissedRefused.add(hit.requestId)
         refusedById.delete(id)
         paintLast()
       }
@@ -627,6 +630,7 @@ async function loadInbox(): Promise<void> {
     syncOptimisticFromOverlay()
     for (const item of inboxOverlay.items) {
       if (item.state === "refused" && item.targetId && item.error?.message) {
+        if (dismissedRefused.has(item.requestId)) continue
         if (!refusedById.has(item.targetId)) refusedById.set(item.targetId, item.error.message)
       }
     }
@@ -744,8 +748,8 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused))
-  else show(renderApp(model, screen, refreshedAt, write, overlay, refused))
+  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused))
+  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused))
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)

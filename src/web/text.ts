@@ -264,10 +264,6 @@ export function toastRefused(verb: string, id: string, reason: string): string {
   return `${verb} refused for ${id}: ${reason}.`
 }
 
-export function queuedStatusLine(verb: string, age: string): string {
-  return `${verb} queued · ${age}`
-}
-
 export function stalledNoWriter(verb: string, id: string): string {
   return `${verb} queued, but no board server is running. It applies when opencode starts, and only if ${id} is unchanged.`
 }

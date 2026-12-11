@@ -110,6 +110,32 @@ test("refused overlay item keeps live buttons and shows a sticky alert banner", 
   assert.doesNotMatch(html, /is-queued/)
 })
 
+test("dismissed refused requestId hides sticky banner while overlay still has that item", () => {
+  const refusedItem = {
+    requestId: "fedcba9876543210",
+    action: "approve",
+    targetId: "T-4",
+    state: "refused" as const,
+    ageMs: 1_000,
+    error: { code: "stale_approval", message: "too late" },
+  }
+  const overlay = { writer: { alive: true as const }, items: [refusedItem] }
+  const dismissed = new Set(["fedcba9876543210"])
+  const hidden = renderNeeds({ items: [need] }, true, overlay, Date.now(), {}, dismissed)
+  assert.doesNotMatch(hidden, /class="refused"|Not applied: too late/)
+  assert.match(hidden, /data-act="approve"/)
+  const other = renderNeeds(
+    { items: [need] },
+    true,
+    { writer: { alive: true as const }, items: [{ ...refusedItem, requestId: "aaaaaaaaaaaaaaaa" }] },
+    Date.now(),
+    {},
+    dismissed,
+  )
+  assert.match(other, /Not applied: too late/)
+  assert.match(client, /dismissedRefused/)
+})
+
 test("stale_approval refused reason uses the review-again copy when passed as local refused", () => {
   const html = renderNeeds({ items: [need] }, true, { writer: { alive: true }, items: [] }, Date.now(), {
     "T-4": "T-4 changed since you looked. Review it again.",
