@@ -1,6 +1,6 @@
 {
   "name": "openboard",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "An HBoard-style board (records, workflows, claims, independent verification, approvals) on opencode V2 and plain files in .board/.",
