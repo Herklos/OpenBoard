@@ -55,7 +55,7 @@ openboard board --kind spec_row --json
 
 ## Web page
 
-`openboard web` serves a page from the journal. Write mode is the default on loopback and only queues `.board/inbox/` items. It does not take the lock and it does not use the opencode server. `--read-only` opts out: no write token is printed, and `POST /api/action` is refused. `--read-only` is required on a non-loopback host (with `--allow-lan`). The default port is ephemeral (`0`). Pass `--port` to choose one. The default host is `127.0.0.1`. The token is printed once, in the fragment of the URL, with a write token beside it unless `--read-only`. It changes on each start unless you pass `--token-file` (mode `0600`, not inside `.board/`).
+`openboard web` serves a page from the journal. Write mode is the default on loopback and only queues `.board/inbox/` items. It does not take the lock and it does not use the opencode server. `--read-only` opts out: the same token cannot write, and `POST /api/action` is refused. `--read-only` is required on a non-loopback host (with `--allow-lan`). The default port is ephemeral (`0`). Pass `--port` to choose one. The default host is `127.0.0.1`. One 128-bit token is printed once in the URL fragment (`#t=…`). It authorizes reads and, in write mode, inbox-only writes. It changes on each start unless you pass `--token-file` (mode `0600`, not inside `.board/`; an existing file is kept when its trimmed content matches `/^[A-Za-z0-9_-]{22,128}$/`). The command prints `OpenBoard web: <url>` then `write mode (loopback) · Ctrl+C stops` or `read-only · Ctrl+C stops`.
 
 ```fish
 openboard web --port 8787
@@ -84,11 +84,11 @@ A phone reaches the page through a tunnel you start yourself (SSH or Tailscale),
 
 ## Follow the board from a phone
 
-The phone path is the web page above. There is no OpenBoard phone app. A phone over a non-loopback host must use `--read-only`: that token lets you read the board and does not approve, reject, or requeue. Over an SSH tunnel to loopback the write token works. HTTP on the LAN is cleartext. These three recipes were not tried on a phone in this lot: **not verified on a phone**.
+The phone path is the web page above. There is no OpenBoard phone app. A phone over a non-loopback host must use `--read-only`: that token lets you read the board and does not approve, reject, or requeue. Over an SSH tunnel to loopback write mode works. HTTP on the LAN is cleartext. These three recipes were not tried on a phone in this lot: **not verified on a phone**.
 
 `openboard web` runs on the machine that holds the repository. The SSH forward runs on the client machine (the phone, or a computer you use to reach the phone). A phone with no shell needs an SSH app or Tailscale. The page itself was not verified on a phone.
 
-1. SSH tunnel. On the repository machine, bind loopback only (write mode is the default; the write token works because the host is loopback). On the client machine, forward that port and open that machine's own `127.0.0.1`, with the same fragment `openboard web` printed.
+1. SSH tunnel. On the repository machine, bind loopback only (write mode is the default; the token can write because the host is loopback). On the client machine, forward that port and open that machine's own `127.0.0.1`, with the same fragment `openboard web` printed.
 
 ```fish
 # repository machine
@@ -97,7 +97,7 @@ openboard web --port 8787
 ssh -N -L 8787:127.0.0.1:8787 user@the-repository-machine
 ```
 
-Then open `http://127.0.0.1:8787/#token=…` in the browser on the client machine. The fragment is the one `openboard web` printed. not verified on a phone.
+Then open `http://127.0.0.1:8787/#t=…` in the browser on the client machine. The fragment is the one `openboard web` printed. not verified on a phone.
 
 2. Tailscale, or the same kind of tunnel interface. Bind that interface, pass `--allow-lan`, and pass `--read-only` (write mode is refused on a non-loopback host). The command warns that the traffic is cleartext.
 

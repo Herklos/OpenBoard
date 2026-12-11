@@ -41,9 +41,10 @@ const html = `<!DOCTYPE html>
 </head>
 <body>
 <a class="skip" href="#content">${skipLabel}</a>
-<header class="top"><p class="name">OpenBoard</p><div id="status"></div><button type="button" data-scheme-toggle aria-label="${schemeToLight}" class="ghost">${schemeGlyph} ${schemeLightWord}</button></header>
+<header class="top"><p class="name">OpenBoard</p><div id="status"></div><span id="compose-slot"></span><button type="button" data-scheme-toggle aria-label="${schemeToLight}" class="ghost">${schemeGlyph} ${schemeLightWord}</button></header>
 <div class="stage"><aside id="rail"></aside><main id="content"><div id="app"></div></main></div>
 <aside id="detail" hidden></aside>
+<div id="composer-host"></div>
 <div id="help" hidden><p>${helpText}</p><button type="button">${closeLabel}</button></div>
 <div id="layout-probe" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>

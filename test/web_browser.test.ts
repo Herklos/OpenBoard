@@ -135,7 +135,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
       ["#help", element("help")],
       ["#layout-probe", element("layout-probe")],
     ])
-    const location = { href: `${base}#token=${web.token}`, pathname: "/", search: "", hash: `#token=${web.token}` }
+    const location = { href: `${base}#t=${web.token}`, pathname: "/", search: "", hash: `#t=${web.token}` }
     const store = new Map<string, string>()
     const replaced: string[] = []
     const listeners = new Map<string, Array<() => void>>()
@@ -196,7 +196,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
     assert.ok(replaced.length > 0)
-    assert.equal(replaced.some((url) => url.includes("#token") || url.includes("token=")), false)
+    assert.equal(replaced.some((url) => /[#&]t=|[#&]token=/.test(url)), false)
     assert.equal(location.hash.includes(web.token), false)
     assert.equal(store.get("openboard-token"), web.token)
     assert.match(app.innerHTML, /<h1>Needs me<\/h1>/)
@@ -276,11 +276,12 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
     while (Date.now() < until) {
       href = String(await read("location.href") ?? "")
       heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
-      if (heading.includes("Needs me") && !href.includes("token=")) break
+      if (heading.includes("Needs me") && !href.includes("token=") && !/#t=/.test(href)) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     const seen = `h1 ${heading} href ${publicHref(href)}`
     assert.equal(href.includes("token="), false, seen)
+    assert.equal(/#t=/.test(href), false, seen)
     assert.equal(href.includes(web.token), false, seen)
     assert.match(heading, /Needs me/, seen)
     const later = "cd".repeat(32)
@@ -339,6 +340,101 @@ test("in write mode a note draft survives a re-render, the action toast outlasts
     assert.equal(await read(`localStorage.getItem("openboard-scheme")`), chosen)
     await send("Page.reload", {})
     assert.ok(await until(`document.readyState === "complete" && document.documentElement.dataset.scheme === ${JSON.stringify(chosen)}`), "scheme persisted")
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})
+
+test("the composer ignores n while open and repeated submits, and shows the reopen hint on a 401", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("[data-compose-open]")`), "New button")
+    await read(`(() => {
+      window.errors = []
+      window.calls = 0
+      window.shown = 0
+      window.addEventListener("error", (event) => window.errors.push(event.message))
+      const show = HTMLDialogElement.prototype.showModal
+      HTMLDialogElement.prototype.showModal = function () { window.shown++; return show.call(this) }
+      const real = window.fetch
+      window.fetch = (url, init) => {
+        if (url !== "/api/action") return real(url, init)
+        window.calls++
+        return new Promise((resolve) => { window.release = () => resolve(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })) })
+      }
+      document.querySelector("[data-compose-open]").click()
+    })()`)
+    assert.equal(await read(`document.querySelector("#composer").open`), true)
+    await read(`document.querySelector("#composer").dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }))`)
+    assert.deepEqual(await read(`window.errors`), [])
+    assert.equal(await read(`window.shown`), 1)
+    assert.equal(await read(`document.querySelector("#composer").open`), true)
+    await read(`(() => {
+      const form = document.querySelector("#composer form")
+      form.querySelector('input[name="title"]').value = "Once"
+      for (let i = 0; i < 2; i++) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
+    })()`)
+    assert.equal(await read(`window.calls`), 1)
+    await read(`window.release()`)
+    assert.ok(await until(`/open the URL printed by openboard web again/.test(document.querySelector("[data-compose-error]").textContent)`), "expired hint")
+    assert.equal(await read(`document.querySelector("[data-compose-error]").textContent`), "session expired: open the URL printed by openboard web again")
+    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
+    await read(`(() => { window.fetch = (url) => url === "/api/action" ? Promise.reject(new TypeError("offline")) : Promise.resolve(new Response("{}", { status: 500 })); document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })) })()`)
+    assert.ok(await until(`document.querySelector("[data-compose-error]").textContent === "network error"`), "network error shown")
+    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("Open <ID> after filing binds to the new record of the filed kind, not an older or other-kind one with the same title", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  board.file({ kind: "task", title: "Same title" }, "planner")
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  const queueSame = async (kind: string) => {
+    await read(`(() => {
+      document.querySelector("[data-compose-another]")?.click()
+      document.querySelector("[data-compose-open]").click()
+      document.querySelector('#composer input[value="${kind}"]').click()
+      document.querySelector('#composer input[name="title"]').value = "Same title"
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
+    })()`)
+    assert.ok(await until(`!document.querySelector("[data-compose-success]").hidden`), "queued state")
+  }
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("[data-compose-open]")`), "New button")
+    await read(`(() => {
+      const real = window.fetch
+      window.fetch = (url, init) => url === "/api/action" ? Promise.resolve(new Response(JSON.stringify({ queued: "x" }), { status: 202 })) : real(url, init)
+    })()`)
+    await queueSame("spec_row")
+    const spec = board.file({ kind: "spec_row", title: "Same title" }, "planner")
+    board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
+    board.submit("s-plan", spec.id, { summary: "draft" })
+    board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
+    board.verify("s-rev", spec.id, { verdict: "accept" })
+    assert.ok(await until(`document.querySelector("[data-compose-open-id]").dataset.id === ${JSON.stringify(spec.id)}`), "spec row bound")
+    await queueSame("task")
+    const task = board.file({ kind: "task", title: "Same title" }, "planner")
+    assert.ok(await until(`document.querySelector("[data-compose-open-id]").dataset.id === ${JSON.stringify(task.id)}`), "new task bound")
   } finally {
     await page.close()
     await web.close()

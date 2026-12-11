@@ -31,7 +31,7 @@ const SECURITY = {
 export type WebHandle = {
   port: number
   token: string
-  writeToken?: string
+  write: boolean
   url: string
   close: () => Promise<void>
 }
@@ -149,17 +149,25 @@ function canonical(path: string): string {
   return [base, ...missing.reverse()].join(sep)
 }
 
+const TOKEN_RE = /^[A-Za-z0-9_-]{22,128}$/
+
+function freshToken(): string {
+  return randomBytes(16).toString("base64url")
+}
+
 function loadToken(root: string, tokenFile: string | undefined): string {
-  if (!tokenFile) return randomBytes(32).toString("hex")
+  if (!tokenFile) return freshToken()
   const abs = canonical(resolve(root, tokenFile))
   const board = canonical(resolve(root, ".board"))
   if (abs === board || abs.startsWith(board + sep)) throw new Error("Refusing a token file inside .board/.")
   if (existsSync(abs)) {
     const mode = statSync(abs).mode & 0o777
     if (mode & 0o077) throw new Error("Refusing a token file that other users can read.")
-    return readFileSync(abs, "utf8").trim()
+    const value = readFileSync(abs, "utf8").trim()
+    if (!TOKEN_RE.test(value)) throw new Error("Refusing a token file with an invalid token.")
+    return value
   }
-  const token = randomBytes(32).toString("hex")
+  const token = freshToken()
   try {
     mkdirSync(dirname(abs), { recursive: true })
     writeFileSync(abs, token + "\n", { mode: 0o600, flag: "wx" })
@@ -176,6 +184,7 @@ type Snap = {
   hash: string
   generated_at: string
   journal: "live" | "stopped"
+  write: boolean
   views: Record<string, unknown>
   error?: string
 }
@@ -203,7 +212,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const logPath = join(logDir, "events.ndjson")
   const config = loadConfig(boardDir)
   const token = loadToken(root, options.tokenFile)
-  const writeToken = options.write ? randomBytes(32).toString("hex") : undefined
+  const write = Boolean(options.write)
   const accepted: number[] = []
   const pingMs = options.pingMs ?? PING_MS
   let streams = 0
@@ -234,7 +243,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (filters?.view === "record") {
         try {
           const part = viewsFromBoard(board, { ...opts, view: "record" })
-          return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, views: { record: part.record } }
+          return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, views: { record: part.record } }
         } catch (e) {
           if (e instanceof BoardError && e.code === "not_found") return { missing: true }
           throw e
@@ -252,7 +261,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const part = viewsFromBoard(board, { ...opts, view: name })
         views[name] = part[name]
       }
-      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, views }
+      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, views }
     } finally { board.close() }
   }
 
@@ -355,9 +364,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const handleAction = async (req: IncomingMessage, res: ServerResponse) => {
     const fail = (status: number) => empty(res, status)
     const header = req.headers.authorization ?? ""
-    const asWrite = same(header, `Bearer ${writeToken}`)
-    const asRead = same(header, `Bearer ${token}`)
-    if (!asWrite) return fail(asRead ? 403 : 401)
+    if (!same(header, `Bearer ${token}`)) return fail(401)
     const origin = req.headers.origin
     if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) return fail(403)
     const site = req.headers["sec-fetch-site"]
@@ -412,8 +419,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const path = q === -1 ? url : url.slice(0, q)
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
       if (url.length > URL_MAX) return fail(414)
-      if (search.has("token") || /(?:^|[?&])token=/.test(url)) return fail(401)
-      if (options.write && method === "POST" && path === "/api/action") {
+      if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
+      if (write && method === "POST" && path === "/api/action") {
         void handleAction(req, res).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
@@ -527,13 +534,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const bound = server.address()
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
-  const url = writeToken
-    ? `http://${shownHost}:${actual}/#token=${token}&write=${writeToken}`
-    : `http://${shownHost}:${actual}/#token=${token}`
+  const url = `http://${shownHost}:${actual}/#t=${token}`
   return {
     port: actual,
     token,
-    ...(writeToken ? { writeToken } : {}),
+    write,
     url,
     async close() {
       if (poll) clearInterval(poll)

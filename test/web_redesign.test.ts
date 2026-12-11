@@ -94,15 +94,12 @@ test("the rail shows runner state everywhere and controls only in write mode", (
   assert.match(view, /<details class="rail"/)
   assert.match(view, /builder/)
   assert.match(view, /&lt;img src=x&gt;/)
-  assert.doesNotMatch(view, /<img|data-act|<form/)
+  assert.doesNotMatch(view, /<img|data-act|<form|rail-file/)
   const live = renderRail(agents, true)
   for (const act of ["runner_stop", "start", "runner_resume"]) assert.match(live, new RegExp(`data-act="${act}"`))
   assert.match(live, /data-role="builder"/)
-  const form = live.slice(live.indexOf("<form"), live.indexOf("</form>"))
-  assert.match(form, /data-file/)
-  assert.deepEqual([...form.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]), ["spec_row", "task"])
-  for (const field of ["kind", "title", "body"]) assert.match(form, new RegExp(`name="${field}"[^>]*data-draft="file:${field}"|data-draft="file:${field}"[^>]*name="${field}"`))
-  assert.doesNotMatch(renderApp({ views: { needs: { items: [need] }, agents } }, "needs", 0, true), /data-file/)
+  assert.doesNotMatch(live, /rail-file|data-file/)
+  assert.doesNotMatch(renderApp({ views: { needs: { items: [need] }, agents } }, "needs", 0, true), /data-file|rail-file/)
 })
 
 test("stats is a screen with throughput, parallelism, occupancy and task durations", () => {

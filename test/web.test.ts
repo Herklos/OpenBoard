@@ -77,6 +77,9 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
     const queryPage = await call(web.port, "GET", "/?token=x")
     assert.equal(queryPage.status, 401)
     assert.equal(queryPage.body, "")
+    const queryT = await call(web.port, "GET", "/?t=x")
+    assert.equal(queryT.status, 401)
+    assert.equal(queryT.body, "")
     for (const path of ["/", "/app.js", "/app.css", "/theme.js", "/manifest.webmanifest"]) {
       const res = await call(web.port, "GET", path)
       assert.equal(res.status, 200, path)
@@ -100,6 +103,8 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
     assert.equal(bad.body, "")
     const query = await call(web.port, "GET", `/api/snapshot?token=${web.token}`, auth(web.token))
     assert.equal(query.status, 401)
+    const queryShort = await call(web.port, "GET", `/api/snapshot?t=${web.token}`, auth(web.token))
+    assert.equal(queryShort.status, 401)
     const host = await call(web.port, "GET", "/api/snapshot", { ...auth(web.token), host: "evil.example" })
     assert.equal(host.status, 403)
     for (const method of ["POST", "PUT", "DELETE"]) {
@@ -158,7 +163,7 @@ test("a non-loopback host is refused unless --allow-lan, which warns about clear
   assert.match(warnings.join("\n"), /cleartext/)
   assert.match(warnings.join("\n"), /tunnel/)
   assert.match(warnings.join("\n"), /Tailscale/)
-  assert.doesNotMatch(warnings.join("\n"), /#token=/)
+  assert.doesNotMatch(warnings.join("\n"), /#t=/)
 })
 
 test("the 21st stream is 429 and a full session writes nothing and takes no lock", async () => {
@@ -519,7 +524,7 @@ test("the token is only the printed URL, and a token file keeps it", async () =>
   child.stdout.on("data", (chunk) => { out += chunk })
   child.stderr.on("data", (chunk) => { out += chunk })
   const started = Date.now()
-  while (!out.includes("#token=") && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 20))
+  while (!out.includes("#t=") && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 20))
   assert.match(out, /no_project|config\.yaml/)
   assert.doesNotMatch(out, /pw-should-not-appear/)
   child.kill("SIGTERM")
@@ -531,14 +536,23 @@ test("the token is only the printed URL, and a token file keeps it", async () =>
   const second = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, tokenFile: file })
   try {
     assert.equal(first.token, second.token)
+    assert.match(first.token, /^[A-Za-z0-9_-]{22}$/)
     assert.equal(statSync(file).mode & 0o777, 0o600)
     assert.equal(out.includes(first.token), false)
-    assert.match(first.url, /#token=/)
+    assert.match(first.url, /#t=/)
     assert.equal(warnings.length, 0)
   } finally {
     await first.close()
     await second.close()
   }
+  const legacy = join(tmp(), "legacy-token")
+  writeFileSync(legacy, `${"ab".repeat(32)}\n`, { mode: 0o600 })
+  chmodSync(legacy, 0o600)
+  const kept = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, tokenFile: legacy })
+  try {
+    assert.equal(kept.token, "ab".repeat(32))
+    assert.match(kept.url, new RegExp(`#t=${kept.token}$`))
+  } finally { await kept.close() }
   await assert.rejects(() => startWeb({ root: p.dir, host: "127.0.0.1", port: 0, tokenFile: join(p.dir, ".board/token") }), /\.board/)
   const loose = join(tmp(), "loose")
   writeFileSync(loose, "abc\n", { mode: 0o644 })
@@ -582,8 +596,8 @@ test("web stops on SIGTERM", async () => {
   child.stdout.setEncoding("utf8")
   child.stdout.on("data", (chunk) => { out += chunk })
   const started = Date.now()
-  while (!out.includes("#token=") && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
-  assert.match(out, /^http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{64}\n$/)
+  while (!out.includes("#t=") && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.match(out, /^OpenBoard web: http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}\nread-only · Ctrl\+C stops\n$/)
   child.kill("SIGTERM")
   const code = await new Promise<number | null>((resolve) => child.on("exit", resolve))
   assert.equal(code, 0)
@@ -643,6 +657,7 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   assert.equal(esc("<img>").includes("<img"), false)
   assert.match(client, /sessionStorage/)
   assert.match(client, /history\.replaceState/)
+  assert.match(client, /#t=/)
   assert.match(client, /#token=/)
   assert.match(client, /event: error/)
   assert.match(client, /reconnecting/)
@@ -701,8 +716,8 @@ test("openboard web serves snapshot and stream to fetch", async () => {
   child.stderr.on("data", (chunk) => { out += chunk })
   try {
     const started = Date.now()
-    while (!/#token=/.test(out) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
-    const match = out.match(/http:\/\/127\.0\.0\.1:(\d+)\/#token=([0-9a-f]{64})/)
+    while (!/#t=/.test(out) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
+    const match = out.match(/http:\/\/127\.0\.0\.1:(\d+)\/#t=([A-Za-z0-9_-]{22})/)
     assert.ok(match)
     const port = match![1]
     const token = match![2]!

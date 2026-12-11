@@ -97,8 +97,8 @@ web.stderr.setEncoding("utf8")
 web.stdout.on("data", (chunk) => { out += chunk })
 web.stderr.on("data", (chunk) => { out += chunk })
 const started = Date.now()
-while (!/#token=/.test(out) && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
-const match = out.match(/http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{64}&write=[0-9a-f]{64}/)
+while (!/#t=/.test(out) && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
+const match = out.match(/http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}/)
 if (!match) {
   console.error(out)
   web.kill("SIGTERM")
@@ -106,7 +106,7 @@ if (!match) {
 }
 const page = `${match[0]}&debug=layout&scheme=light`
 function redactHref(href) {
-  return href.replace(/([?#&])token=[^&#]*/g, "$1token=<redacted>")
+  return href.replace(/([?#&])(t|token)=[^&#]*/g, "$1$2=<redacted>")
 }
 let tokenStillInBar = false
 let initialTitleMissing = false
@@ -166,7 +166,7 @@ let bootHeading = ""
 while (Date.now() < bootUntil) {
   href = String(await read("location.href") ?? "")
   bootHeading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
-  if (bootHeading.includes("Needs me") && !href.includes("token=")) break
+  if (bootHeading.includes("Needs me") && !href.includes("token=") && !/#t=/.test(href)) break
   await new Promise((resolve) => setTimeout(resolve, 100))
 }
 console.log(`browser href ${redactHref(href)}`)
@@ -175,7 +175,7 @@ if (!bootHeading.includes("Needs me")) {
   console.log("initial title is not Needs me")
   initialTitleMissing = true
 }
-if (/(?:^|[?#&])token=/.test(href)) {
+if (/(?:^|[?#&])(?:t|token)=/.test(href)) {
   console.log("token still in address bar")
   tokenStillInBar = true
 }

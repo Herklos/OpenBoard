@@ -1,5 +1,5 @@
-import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderRail, renderRecord, renderToast, SCREENS } from "./render.ts"
-import { SCHEME_KEY, missingTokenText, readWriteToken, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, storeWriteToken, unknownWhen } from "./text.ts"
+import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderToast, SCREENS } from "./render.ts"
+import { SCHEME_KEY, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, missingTokenText, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -8,7 +8,10 @@ const detailEl = document.querySelector("#detail")
 const helpEl = document.querySelector("#help")
 const probeEl = document.querySelector("#layout-probe")
 const toastEl = document.querySelector("#toast")
+const composeSlot = document.querySelector("#compose-slot")
+const composerHost = document.querySelector("#composer-host")
 let token = sessionStorage.getItem("openboard-token") ?? ""
+let writeMode = false
 let screen: (typeof SCREENS)[number] = "needs"
 let kind = "task"
 let seq = 0
@@ -17,33 +20,31 @@ let bannerWhen = ""
 let refreshedAt = 0
 const seenEvents = new Set<string>()
 let primed = false
+let lastViews: Record<string, unknown> | undefined
+let pendingOpen: { kind: string; title: string; before: Set<string> } | null = null
 
 function hashParamsOf(hash: string): URLSearchParams {
   return new URLSearchParams(hash.replace(/^#/, ""))
 }
 
-function writeToken(): string {
-  const raw = sessionStorage.getItem("openboard-write")
-  const value = readWriteToken(raw, Date.now())
-  if (raw && !value) sessionStorage.removeItem("openboard-write")
-  return value
-}
-
 function consumeHash(): void {
   const hashParams = hashParamsOf(location.hash)
   const scheme = schemeFromHash(location.hash)
-  const tokenMatch = /^#token=([^&]*)/.exec(location.hash)
-  const hashToken = tokenMatch?.[1] ? decodeURIComponent(tokenMatch[1]) : hashParams.get("token")
+  const compactMatch = /^#t=([^&]*)/.exec(location.hash)
+  const legacyMatch = /^#token=([^&]*)/.exec(location.hash)
+  const hashToken = (compactMatch?.[1] ? decodeURIComponent(compactMatch[1]) : "")
+    || (legacyMatch?.[1] ? decodeURIComponent(legacyMatch[1]) : "")
+    || hashParams.get("t")
+    || hashParams.get("token")
   let dirty = false
   if (hashToken) {
     token = hashToken
     sessionStorage.setItem("openboard-token", token)
+    hashParams.delete("t")
     hashParams.delete("token")
     dirty = true
   }
-  const hashWrite = hashParams.get("write")
-  if (hashWrite) {
-    sessionStorage.setItem("openboard-write", storeWriteToken(hashWrite, Date.now()))
+  if (hashParams.has("write")) {
     hashParams.delete("write")
     dirty = true
   }
@@ -91,6 +92,10 @@ function captureDrafts(root: ParentNode | null): void {
   root?.querySelectorAll("[data-draft]").forEach((node) => {
     if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement)) return
     const key = node.dataset.draft ?? ""
+    if (node instanceof HTMLInputElement && node.type === "radio") {
+      if (node.checked) drafts.set(key, { value: node.value, start: null, end: null, focus: node === active })
+      return
+    }
     const field = fieldValue(node)
     drafts.set(key, { ...field, focus: node === active })
   })
@@ -101,6 +106,11 @@ function restoreDrafts(root: ParentNode | null): void {
     if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement)) return
     const saved = drafts.get(node.dataset.draft ?? "")
     if (!saved) return
+    if (node instanceof HTMLInputElement && node.type === "radio") {
+      node.checked = node.value === saved.value
+      if (saved.focus && node.checked) node.focus()
+      return
+    }
     node.value = saved.value
     if (!saved.focus) return
     node.focus()
@@ -140,9 +150,14 @@ function showToast(action: string, id: string, outcome: string, role = ""): void
 
 function clearDraft(key: string): void {
   drafts.delete(key)
-  const node = document.querySelector(`[data-draft="${key}"]`)
-  if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) node.value = ""
-  if (node instanceof HTMLSelectElement) node.selectedIndex = 0
+  document.querySelectorAll(`[data-draft="${key}"]`).forEach((node) => {
+    if (node instanceof HTMLInputElement && node.type === "radio") {
+      node.checked = node.value === "spec_row"
+      return
+    }
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) node.value = ""
+    if (node instanceof HTMLSelectElement) node.selectedIndex = 0
+  })
 }
 
 function setStatus(text: string) {
@@ -152,6 +167,218 @@ function setStatus(text: string) {
 
 function show(html: string, target: Element | null = appEl) {
   if (target) target.innerHTML = html
+}
+
+function composerDialog(): HTMLDialogElement | null {
+  const node = document.querySelector("#composer")
+  if (!node || node.tagName !== "DIALOG") return null
+  return node as HTMLDialogElement
+}
+
+function selectedKind(form: HTMLFormElement): string {
+  const picked = form.querySelector('input[name="kind"]:checked')
+  return picked instanceof HTMLInputElement ? picked.value : "spec_row"
+}
+
+function updateComposerHint(form: HTMLFormElement): void {
+  const kind = selectedKind(form)
+  form.querySelectorAll("[data-compose-hint]").forEach((node) => {
+    if (!(node instanceof HTMLElement)) return
+    node.hidden = node.dataset.composeHint !== kind
+  })
+}
+
+function updateCounts(form: HTMLFormElement): void {
+  const title = form.querySelector('input[name="title"]')
+  const body = form.querySelector('textarea[name="body"]')
+  const titleCount = form.querySelector('[data-count="title"]')
+  const bodyCount = form.querySelector('[data-count="body"]')
+  if (title instanceof HTMLInputElement && titleCount) titleCount.textContent = `${[...title.value].length}/240`
+  if (body instanceof HTMLTextAreaElement && bodyCount) bodyCount.textContent = `${[...body.value].length}/4000`
+}
+
+function setComposerMode(form: HTMLFormElement, mode: "edit" | "success"): void {
+  const body = form.querySelector(".composer-body")
+  const success = form.querySelector("[data-compose-success]")
+  const actions = form.querySelector("[data-compose-actions]")
+  if (body instanceof HTMLElement) body.hidden = mode === "success"
+  if (success instanceof HTMLElement) success.hidden = mode !== "success"
+  if (actions instanceof HTMLElement) actions.hidden = mode === "success"
+}
+
+function resetComposer(form: HTMLFormElement): void {
+  clearDraft("file:kind")
+  clearDraft("file:title")
+  clearDraft("file:body")
+  const title = form.querySelector('input[name="title"]')
+  const body = form.querySelector('textarea[name="body"]')
+  const err = form.querySelector("[data-compose-error]")
+  const titleErr = form.querySelector("[data-compose-title-error]")
+  if (title instanceof HTMLInputElement) {
+    title.value = ""
+    title.removeAttribute("aria-invalid")
+  }
+  if (body instanceof HTMLTextAreaElement) body.value = ""
+  form.querySelectorAll('input[name="kind"]').forEach((node) => {
+    if (node instanceof HTMLInputElement) node.checked = node.value === "spec_row"
+  })
+  if (err instanceof HTMLElement) { err.hidden = true; err.textContent = "" }
+  if (titleErr instanceof HTMLElement) titleErr.hidden = true
+  const openBtn = form.querySelector("[data-compose-open-id]")
+  if (openBtn instanceof HTMLButtonElement) { openBtn.hidden = true; openBtn.textContent = ""; delete openBtn.dataset.id }
+  const queuedName = form.querySelector("[data-compose-queued-name]")
+  if (queuedName) queuedName.textContent = ""
+  const queuedLine = form.querySelector("[data-compose-queued-line]")
+  if (queuedLine) queuedLine.textContent = ""
+  const submit = form.querySelector("[data-compose-submit]")
+  if (submit instanceof HTMLButtonElement) { submit.disabled = false; submit.textContent = composerSubmit }
+  setComposerMode(form, "edit")
+  updateComposerHint(form)
+  updateCounts(form)
+  pendingOpen = null
+}
+
+function openComposer(): void {
+  if (!writeMode) return
+  ensureComposer()
+  const dialog = composerDialog()
+  const form = dialog?.querySelector("form[data-file]")
+  if (!(dialog && form instanceof HTMLFormElement) || dialog.open) return
+  setComposerMode(form, "edit")
+  if (typeof dialog.showModal === "function") dialog.showModal()
+  else dialog.setAttribute("open", "")
+  const title = form.querySelector('input[name="title"]')
+  if (title instanceof HTMLInputElement) title.focus()
+}
+
+function closeComposer(): void {
+  const dialog = composerDialog()
+  if (!dialog) return
+  if (typeof dialog.close === "function") dialog.close()
+  else dialog.removeAttribute("open")
+}
+
+function ensureComposer(): void {
+  if (!composerHost) return
+  if (!composerHost.querySelector("#composer")) {
+    composerHost.innerHTML = renderComposer()
+    bindComposer(composerHost)
+  }
+}
+
+function bindComposer(root: ParentNode): void {
+  const form = root.querySelector("form[data-file]")
+  if (!(form instanceof HTMLFormElement)) return
+  updateComposerHint(form)
+  updateCounts(form)
+  form.querySelectorAll('input[name="kind"]').forEach((node) => {
+    node.addEventListener("change", () => updateComposerHint(form))
+  })
+  form.querySelector('input[name="title"]')?.addEventListener("input", () => {
+    updateCounts(form)
+    const title = form.querySelector('input[name="title"]')
+    const titleErr = form.querySelector("[data-compose-title-error]")
+    if (title instanceof HTMLInputElement && title.value.trim()) {
+      title.removeAttribute("aria-invalid")
+      if (titleErr instanceof HTMLElement) titleErr.hidden = true
+    }
+  })
+  form.querySelector('textarea[name="body"]')?.addEventListener("input", () => updateCounts(form))
+  root.querySelectorAll("[data-compose-close]").forEach((node) => {
+    node.addEventListener("click", () => closeComposer())
+  })
+  root.querySelector("[data-compose-another]")?.addEventListener("click", () => {
+    resetComposer(form)
+    const title = form.querySelector('input[name="title"]')
+    if (title instanceof HTMLInputElement) title.focus()
+  })
+  root.querySelector("[data-compose-open-id]")?.addEventListener("click", () => {
+    const btn = root.querySelector("[data-compose-open-id]")
+    const id = btn instanceof HTMLElement ? btn.dataset.id : ""
+    if (id) {
+      closeComposer()
+      void openRecord(id)
+    }
+  })
+  form.addEventListener("submit", (event) => {
+    event.preventDefault()
+    void submitComposer(form)
+  })
+}
+
+let filing = false
+
+async function submitComposer(form: HTMLFormElement): Promise<void> {
+  if (filing) return
+  const title = form.querySelector('input[name="title"]')
+  const body = form.querySelector('textarea[name="body"]')
+  const titleErr = form.querySelector("[data-compose-title-error]")
+  const err = form.querySelector("[data-compose-error]")
+  const submit = form.querySelector("[data-compose-submit]")
+  if (!(title instanceof HTMLInputElement) || !(body instanceof HTMLTextAreaElement)) return
+  if (!title.value.trim()) {
+    title.setAttribute("aria-invalid", "true")
+    if (titleErr instanceof HTMLElement) {
+      titleErr.hidden = false
+      titleErr.textContent = composerTitleError
+    }
+    title.focus()
+    return
+  }
+  if (err instanceof HTMLElement) { err.hidden = true; err.textContent = "" }
+  if (submit instanceof HTMLButtonElement) { submit.disabled = true; submit.textContent = composerQueuing }
+  const kindValue = selectedKind(form)
+  const titleValue = title.value
+  const before = new Set(listedRecords(lastViews).map((item) => item.id ?? ""))
+  filing = true
+  const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value }, { toast: false })
+    .catch(() => ({ status: 0, outcome: "network error", queued: "" }))
+    .finally(() => { filing = false })
+  if (res.status === 202) {
+    const queued = res.queued ?? ""
+    const cleanTitle = titleValue.replace(/\p{Cc}+/gu, " ").trim()
+    const queuedName = form.querySelector("[data-compose-queued-name]")
+    if (queuedName) queuedName.textContent = queued
+    const queuedLine = form.querySelector("[data-compose-queued-line]")
+    if (queuedLine) queuedLine.textContent = composerQueuedLine(kindValue, cleanTitle)
+    pendingOpen = { kind: kindValue, title: cleanTitle, before }
+    setComposerMode(form, "success")
+    if (submit instanceof HTMLButtonElement) { submit.disabled = false; submit.textContent = composerSubmit }
+    return
+  }
+  if (submit instanceof HTMLButtonElement) { submit.disabled = false; submit.textContent = composerSubmit }
+  if (err instanceof HTMLElement) {
+    err.hidden = false
+    err.textContent = res.outcome === "session expired" ? toastExpired : res.outcome
+  }
+}
+
+type Listed = { id?: string; title?: string; kind?: string }
+
+function listedRecords(views: Record<string, unknown> | undefined): Listed[] {
+  const board = views?.board as { kind?: string; columns?: { cards?: Listed[] }[] } | undefined
+  const needs = views?.needs as { items?: Listed[] } | undefined
+  return [
+    ...(board?.columns ?? []).flatMap((column) => column.cards ?? []).map((card) => ({ ...card, kind: board?.kind })),
+    ...(needs?.items ?? []),
+  ]
+}
+
+function findQueuedRecord(views: Record<string, unknown> | undefined): string {
+  if (!pendingOpen) return ""
+  const { kind, title, before } = pendingOpen
+  return listedRecords(views).find((item) => item.id && item.kind === kind && item.title === title && !before.has(item.id))?.id ?? ""
+}
+
+function paintCompose(write: boolean): void {
+  writeMode = write
+  if (composeSlot) composeSlot.innerHTML = renderNewButton(write)
+  composeSlot?.querySelector("[data-compose-open]")?.addEventListener("click", () => openComposer())
+  if (write) ensureComposer()
+  else {
+    closeComposer()
+    if (composerHost) composerHost.innerHTML = ""
+  }
 }
 
 function bind(root: ParentNode | null) {
@@ -222,34 +449,35 @@ function bind(root: ParentNode | null) {
   root?.querySelectorAll("form[data-decide]").forEach((node) => {
     node.addEventListener("submit", (event) => event.preventDefault())
   })
-  root?.querySelectorAll("form[data-file]").forEach((node) => {
-    node.addEventListener("submit", (event) => {
-      event.preventDefault()
-      const data = new FormData(node as HTMLFormElement)
-      void postAction({ action: "file", kind: String(data.get("kind") ?? ""), title: String(data.get("title") ?? ""), body: String(data.get("body") ?? "") })
-    })
-  })
 }
 
-async function postAction(payload: Record<string, unknown>) {
+async function postAction(payload: Record<string, unknown>, opts: { toast?: boolean } = {}): Promise<{ status: number; outcome: string; queued?: string }> {
   const action = String(payload.action ?? "")
   const id = String(payload.id ?? "")
   const role = String(payload.role ?? "")
-  const write = writeToken()
-  if (!write) { showToast(action, id, "write token expired", role); return }
+  if (!token) {
+    if (opts.toast !== false) showToast(action, id, "session expired", role)
+    return { status: 401, outcome: "session expired" }
+  }
   const res = await fetch("/api/action", {
     method: "POST",
-    headers: { Authorization: `Bearer ${write}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   })
   let outcome = "queued"
+  let queued = ""
   if (res.status !== 202) {
     let code = String(res.status)
     try {
       const body = await res.json() as { error?: unknown }
       if (typeof body.error === "string") code = body.error
     } catch { /* status only */ }
-    outcome = res.status === 401 ? "write token expired" : code
+    outcome = res.status === 401 ? "session expired" : code
+  } else {
+    try {
+      const body = await res.json() as { queued?: unknown }
+      if (typeof body.queued === "string") queued = body.queued
+    } catch { /* ignore */ }
   }
   await reload()
   if (res.status === 202) {
@@ -260,7 +488,8 @@ async function postAction(payload: Record<string, unknown>) {
     }
     if (id && (action === "approve" || action === "reject" || action === "requeue")) clearDraft(`note:${id}`)
   }
-  showToast(action, id, outcome, role)
+  if (opts.toast !== false) showToast(action, id, outcome, role)
+  return { status: res.status, outcome, queued }
 }
 
 function closeDetail() {
@@ -359,16 +588,20 @@ async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<str
   }
 }
 
-function paint(model: { views?: Record<string, unknown>; journal?: string }, board?: unknown): void {
+function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean }, board?: unknown): void {
+  lastViews = model.views
   captureDrafts(appEl)
   captureDrafts(railEl)
+  captureDrafts(composerHost)
   captureNeeds(appEl)
-  const write = Boolean(writeToken())
+  const write = Boolean(model.write)
+  paintCompose(write)
   if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write))
   else show(renderApp(model, screen, refreshedAt, write))
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
+  restoreDrafts(composerHost)
   applyNeeds(appEl)
   applyRail()
   if (window.matchMedia("(min-width: 721px)").matches) {
@@ -376,6 +609,18 @@ function paint(model: { views?: Record<string, unknown>; journal?: string }, boa
   }
   bind(appEl)
   bind(railEl)
+  if (pendingOpen) {
+    const id = findQueuedRecord(model.views)
+    if (id) {
+      const form = composerDialog()?.querySelector("form[data-file]")
+      const openBtn = form?.querySelector("[data-compose-open-id]")
+      if (openBtn instanceof HTMLButtonElement) {
+        openBtn.hidden = false
+        openBtn.dataset.id = id
+        openBtn.textContent = composerOpenId(id)
+      }
+    }
+  }
   markFresh()
   probe()
 }
@@ -387,7 +632,7 @@ async function reload() {
   }
   const snapRes = await api("/api/snapshot")
   if (snapRes.status === 401) { setStatus("token missing"); return }
-  const snap = await snapRes.json() as { seq: number; journal: string; views: Record<string, unknown> }
+  const snap = await snapRes.json() as { seq: number; journal: string; write?: boolean; views: Record<string, unknown> }
   seq = snap.seq
   stopped = snap.journal === "stopped"
   refreshedAt = Date.now()
@@ -446,12 +691,38 @@ setInterval(() => {
   if (!stopped && refreshedAt) setStatus("live")
 }, 1000)
 
+function typingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable
+}
+
 document.addEventListener("keydown", (event) => {
-  const tag = (event.target as HTMLElement | null)?.tagName
-  if (tag === "INPUT" || tag === "TEXTAREA") return
   if (event.key === "Escape") {
+    const dialog = composerDialog()
+    if (dialog?.open) {
+      closeComposer()
+      return
+    }
     closeDetail()
     helpEl?.setAttribute("hidden", "")
+    return
+  }
+  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+    const dialog = composerDialog()
+    const form = dialog?.querySelector("form[data-file]")
+    if (dialog?.open && form instanceof HTMLFormElement) {
+      event.preventDefault()
+      void submitComposer(form)
+    }
+    return
+  }
+  if (typingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
+  if (event.key === "n" || event.key === "N") {
+    if (writeMode) {
+      event.preventDefault()
+      openComposer()
+    }
     return
   }
   if (event.key === "?") {
@@ -460,7 +731,7 @@ document.addEventListener("keydown", (event) => {
     else helpEl.setAttribute("hidden", "")
     return
   }
-  if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key >= "1" && event.key <= "8") {
+  if (event.key >= "1" && event.key <= "8") {
     screen = SCREENS[Number(event.key) - 1]!
     closeDetail()
     void reload()

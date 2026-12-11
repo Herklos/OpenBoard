@@ -338,7 +338,8 @@ Next:
           const stop = () => { void started.close().then(() => resolveStop()) }
           process.once("SIGINT", stop)
           process.once("SIGTERM", stop)
-          out(started.url)
+          out(`OpenBoard web: ${started.url}`)
+          out(started.write ? "write mode (loopback) · Ctrl+C stops" : "read-only · Ctrl+C stops")
         })
         return 0
       }

@@ -9,7 +9,6 @@ import { deposit, drainInbox, parseItem, pendingHash } from "../src/inbox.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { renderApp, renderBanner, renderNeeds } from "../src/web/render.ts"
-import { readWriteToken, storeWriteToken, WRITE_TTL_MS } from "../src/web/text.ts"
 import { A, B, ROOT, tmpBoard, tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -48,7 +47,7 @@ async function writable(write = true) {
   const origin = `http://127.0.0.1:${web.port}`
   const post = (payload: unknown, headers: Record<string, string> = {}) => {
     const body = typeof payload === "string" ? payload : JSON.stringify(payload)
-    return call(web.port, "POST", "/api/action", { authorization: `Bearer ${web.writeToken ?? web.token}`, origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers }, body)
+    return call(web.port, "POST", "/api/action", { authorization: `Bearer ${web.token}`, origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers }, body)
   }
   const inbox = () => { try { return readdirSync(join(fixture.boardDir, "inbox")).filter((name) => name.endsWith(".json")) } catch { return [] } }
   const item = (name: string) => JSON.parse(readFileSync(join(fixture.boardDir, "inbox", name), "utf8"))
@@ -59,13 +58,13 @@ async function writable(write = true) {
   return { ...fixture, web, origin, post, inbox, item, seen, dir: p.dir }
 }
 
-test("in read-only mode POST /api/action is refused, no write token is issued and nothing is queued", async () => {
+test("in read-only mode POST /api/action is refused, write is false and nothing is queued", async () => {
   const w = await writable(false)
   try {
-    assert.equal(w.web.writeToken, undefined)
-    assert.doesNotMatch(w.web.url, /write=/)
+    assert.equal(w.web.write, false)
+    assert.match(w.web.url, /^http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}$/)
     const res = await w.post({ action: "approve", id: w.id, seen: await w.seen() })
-    assert.ok(res.status === 404 || res.status === 405 || res.status === 403, String(res.status))
+    assert.equal(res.status, 405)
     assert.deepEqual(w.inbox(), [])
   } finally { await w.web.close(); w.board.close() }
 })
@@ -79,7 +78,7 @@ test("write mode is refused on a non-loopback host unless --read-only is passed"
   assert.match(cli.out, /--read-only.*non-loopback/)
   await assert.rejects(() => startWeb({ root: p.dir, host: "0.0.0.0", port: 0, allowLan: true, write: true }), /--read-only/)
   const lan = await startWeb({ root: p.dir, host: "0.0.0.0", port: 0, allowLan: true, write: false })
-  assert.equal(lan.writeToken, undefined)
+  assert.equal(lan.write, false)
   await lan.close()
 })
 
@@ -98,28 +97,37 @@ async function webUrl(dir: string, args: string[]): Promise<string> {
 test("openboard web is writable by default, --read-only opts out and --write stays a no-op alias", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
-  assert.match(await webUrl(p.dir, []), /#token=[0-9a-f]{64}&write=[0-9a-f]{64}$/)
-  assert.match(await webUrl(p.dir, ["--write"]), /&write=/)
-  assert.doesNotMatch(await webUrl(p.dir, ["--read-only"]), /write=/)
+  assert.match(await webUrl(p.dir, []), /^http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}$/)
+  assert.match(await webUrl(p.dir, ["--write"]), /^http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}$/)
+  assert.match(await webUrl(p.dir, ["--read-only"]), /^http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}$/)
   const both = p.cli(["web", "--write", "--read-only"])
   assert.notEqual(both.code, 0)
   assert.match(both.out, /--write.*--read-only/)
 })
 
-test("write mode issues a separate write token and refuses bad tokens, origins, hosts, types, sizes, bodies and stale approvals", async () => {
+test("one token authorizes reads and writes; bad tokens, origins, hosts, types, sizes, bodies and stale approvals are refused", async () => {
   const w = await writable()
   try {
-    assert.match(w.web.writeToken!, /^[0-9a-f]{64}$/)
-    assert.notEqual(w.web.writeToken, w.web.token)
-    assert.match(w.web.url, new RegExp(`#token=${w.web.token}&write=${w.web.writeToken}$`))
+    assert.equal(w.web.write, true)
+    assert.match(w.web.token, /^[A-Za-z0-9_-]{22}$/)
+    assert.match(w.web.url, /^http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}$/)
+    assert.match(w.web.url, new RegExp(`#t=${w.web.token}$`))
+    const denied = await call(w.web.port, "GET", "/api/snapshot")
+    assert.equal(denied.status, 401)
+    const snap = await call(w.web.port, "GET", "/api/snapshot", { authorization: `Bearer ${w.web.token}` })
+    assert.equal(snap.status, 200)
+    assert.equal((JSON.parse(snap.body) as { write: boolean }).write, true)
     const seen = await w.seen() as { phase: string; pendingHash: string }
     assert.equal(seen.phase, "awaiting_approval")
     assert.equal(seen.pendingHash, pendingHash(w.board.get(w.id)))
     const ok = { action: "approve", id: w.id, seen }
+    const good = await w.post(ok)
+    assert.equal(good.status, 202, good.body)
+    assert.deepEqual(w.inbox(), [(JSON.parse(good.body) as { queued: string }).queued])
+    for (const name of w.inbox()) rmSync(join(w.boardDir, "inbox", name))
     const cases: [number, Promise<Res>][] = [
       [401, w.post(ok, { authorization: "" })],
       [401, w.post(ok, { authorization: "Bearer nope" })],
-      [403, w.post(ok, { authorization: `Bearer ${w.web.token}` })],
       [403, w.post(ok, { origin: "http://evil.example" })],
       [403, w.post(ok, { origin: `http://localhost:${w.web.port}` })],
       [403, w.post(ok, { origin: "" })],
@@ -137,18 +145,16 @@ test("write mode issues a separate write token and refuses bad tokens, origins, 
       [400, w.post({ ...ok, note: "x".repeat(501) })],
       [409, w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
     ]
-    const query = (path: string) => { const body = JSON.stringify(ok); return call(w.web.port, "POST", path, { authorization: `Bearer ${w.web.writeToken}`, origin: w.origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) }, body) }
-    const chunked = () => { const body = JSON.stringify(ok); return call(w.web.port, "POST", "/api/action", { authorization: `Bearer ${w.web.writeToken}`, origin: w.origin, "content-type": "application/json", "transfer-encoding": "chunked" }, body) }
-    cases.push([413, chunked()], [400, call(w.web.port, "POST", "/api/action", { authorization: `Bearer ${w.web.writeToken}`, origin: w.origin, "content-type": "application/json" })])
-    cases.push([401, query(`/api/action?token=${w.web.writeToken}`)], [414, query(`/api/action?x=${"a".repeat(3000)}`)])
+    const query = (path: string) => { const body = JSON.stringify(ok); return call(w.web.port, "POST", path, { authorization: `Bearer ${w.web.token}`, origin: w.origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) }, body) }
+    const chunked = () => { const body = JSON.stringify(ok); return call(w.web.port, "POST", "/api/action", { authorization: `Bearer ${w.web.token}`, origin: w.origin, "content-type": "application/json", "transfer-encoding": "chunked" }, body) }
+    cases.push([413, chunked()], [400, call(w.web.port, "POST", "/api/action", { authorization: `Bearer ${w.web.token}`, origin: w.origin, "content-type": "application/json" })])
+    cases.push([401, query(`/api/action?token=${w.web.token}`)], [401, query(`/api/action?t=${w.web.token}`)], [414, query(`/api/action?x=${"a".repeat(3000)}`)])
     for (const [status, pending] of cases) {
       const res = await pending
       assert.equal(res.status, status, res.body)
       assert.equal(res.headers["access-control-allow-origin"], undefined)
     }
     assert.deepEqual(w.inbox(), [])
-    const read = await call(w.web.port, "GET", "/api/snapshot", { authorization: `Bearer ${w.web.writeToken}` })
-    assert.equal(read.status, 401)
   } finally { await w.web.close(); w.board.close() }
 })
 
@@ -248,13 +254,7 @@ test("needs items carry the seen triple for awaiting approvals", () => {
   assert.equal(held.requeueable, true)
 })
 
-test("the write token is kept for 30 minutes", () => {
-  assert.equal(WRITE_TTL_MS, 30 * 60 * 1000)
-  const stored = storeWriteToken("abc", 1000)
-  assert.equal(readWriteToken(stored, 1000 + WRITE_TTL_MS - 1), "abc")
-  assert.equal(readWriteToken(stored, 1000 + WRITE_TTL_MS), "")
-  assert.equal(readWriteToken(null, 0), "")
-  assert.equal(readWriteToken("garbage", 0), "")
+test("the banner escapes the refusal text", () => {
   assert.doesNotMatch(renderBanner("refused <b>x</b>"), /<b>/)
 })
 
