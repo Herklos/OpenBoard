@@ -84,18 +84,20 @@ A phone reaches the page through a tunnel you start yourself (SSH or Tailscale),
 
 ## Follow the board from a phone
 
-The phone path is the web page above. There is no OpenBoard phone app. The token lets you read the board. It does not approve, reject, or requeue. HTTP on the LAN is cleartext. These three recipes were not tried on a phone in this lot: **non vérifié sur un téléphone**.
+The phone path is the web page above. There is no OpenBoard phone app. The token lets you read the board. It does not approve, reject, or requeue. HTTP on the LAN is cleartext. These three recipes were not tried on a phone in this lot: **not verified on a phone**.
 
-1. SSH tunnel to the Mac. On the Mac, bind loopback only. On the phone, forward that port and open the phone's own `127.0.0.1`, with the same fragment the Mac printed.
+`openboard web` runs on the machine that holds the repository. The SSH forward runs on the client machine (the phone, or a computer you use to reach the phone). A phone with no shell needs an SSH app or Tailscale. The page itself was not verified on a phone.
+
+1. SSH tunnel. On the repository machine, bind loopback only. On the client machine, forward that port and open that machine's own `127.0.0.1`, with the same fragment `openboard web` printed.
 
 ```fish
-# on the Mac
+# repository machine
 openboard web --port 8787
-# on the phone
-ssh -N -L 8787:127.0.0.1:8787 user@the-mac
+# client machine (phone with a shell, or another computer)
+ssh -N -L 8787:127.0.0.1:8787 user@the-repository-machine
 ```
 
-Then open `http://127.0.0.1:8787/#token=…` in the phone browser. The fragment is the one `openboard web` printed. non vérifié sur un téléphone.
+Then open `http://127.0.0.1:8787/#token=…` in the browser on the client machine. The fragment is the one `openboard web` printed. not verified on a phone.
 
 2. Tailscale, or the same kind of tunnel interface. Bind that interface and pass `--allow-lan`. The command warns that the traffic is cleartext.
 
@@ -103,7 +105,7 @@ Then open `http://127.0.0.1:8787/#token=…` in the phone browser. The fragment 
 openboard web --host 100.x.y.z --allow-lan --port 8787
 ```
 
-Open the printed URL from the phone on the tailnet. non vérifié sur un téléphone.
+Open the printed URL from the phone on the tailnet. not verified on a phone.
 
 3. Do not open the port on the Internet. Do not put the token in a URL you share. Do not expect the page to decide: decisions stay in opencode, the approval form, or `openboard approve` / `openboard reject` on the Mac.
 
@@ -154,7 +156,7 @@ The client `/board` is not the owner `/board` command. The owner command calls a
 
 Screens, in order: Needs me, Board, Agents, Failures, Roadmap, Release, Activity, then a record. Names and columns match `openboard board`. An open screen refreshes from `changed` after 200 ms. If the status slot is available it shows `OpenBoard: n need you · m running · runner on|off`. If not, an open screen polls every 2 seconds, and nothing polls in the background. Approve and Reject are a form reply when the form exists. Otherwise the dialog shows `/approve <id> approve|reject`, and `openboard approve <id>` / `openboard reject <id> --note "…"`. The plugin does not decide over RPC.
 
-Screen paint and key handling are non vérifié. The 8-line checklist is in `docs/TUI_NOTES.md`.
+Screen paint and key handling are not verified. The 8-line checklist is in `docs/TUI_NOTES.md`.
 
 ## Restart and recovery
 
@@ -225,11 +227,11 @@ The writer notes `server_started` once per process (`pid`, `runner`, `why`, `com
 
 Sessions started by a server that has stopped do not survive that process. When this process becomes the writer, after its own `server_started` and before the runner is triggered, every `leased` record whose `claimed` sits after some other process's `server_started` is released at once. The journal gets `lease_released` with `reason: "server_restart"`, the session, and `previous` (pid and start of that earlier `server_started`) when those fields are known. The record is `queued` on the same step, the same way a `lease_expired` record is, and the next claim carries `resumed_from` with the summary `the previous server stopped`. A lease claimed after this process's own `server_started` stays leased. If no `server_started` precedes the `claimed` (an older journal), the lease is not released. It still expires on the 40 minute timer. The journal records `lease_release_skipped` with `reason: "ambiguous"` once for that record. Snapshot format stays 3: the new event reuses the existing resume field, and older events replay as before.
 
-On this Mac, with opencode 2.5.0, two `opencode serve` processes shared one test project (`spikes/tests/t25_lock_takeover.mjs`, `lock_retry_seconds: 1`). The first held the lock and a `leased` spec row. The second stayed read-only (`board_locked`). After `SIGKILL` of the first, and without `POST /api/location/reload`, the second became the writer on its retry and wrote `lease_released` (`reason: "server_restart"`, with `previous` pid and start) 1206 ms later. `openboard verify` was ok (6 events, intact chain). The killed server's session wrote nothing further. Unload of the project at 60 minutes: non mesure.
+On this Mac, with opencode 2.5.0, two `opencode serve` processes shared one test project (`spikes/tests/t25_lock_takeover.mjs`, `lock_retry_seconds: 1`). The first held the lock and a `leased` spec row. The second stayed read-only (`board_locked`). After `SIGKILL` of the first, and without `POST /api/location/reload`, the second became the writer on its retry and wrote `lease_released` (`reason: "server_restart"`, with `previous` pid and start) 1206 ms later. `openboard verify` was ok (6 events, intact chain). The killed server's session wrote nothing further. Unload of the project at 60 minutes: not measured.
 
 ## Ordering
 
-`depends_on` orders claims only. A card stays unclaimable until each direct target is `done` or `approved`. It does not merge code.
+A card is claimable only when every `depends_on` target is `approved` or `done`. `depends_on` orders claims. It does not merge code. With no `depends_on` link, a builder can take a later card while another card waits for review. Without a worktree those cards share one tree, and the executor cap stays 1 session.
 
 With `isolation: worktree`, the runner also refuses to start a card whose direct dependency still has a recorded worktree that is not in the card's base. Status and `BOARD.md` say `<id> waiting: merge <branch> into <base> first`. That is not a failure: no session, no `worktree_failed`, no counter, no suspension. Merge the branch with git. The next tick checks again and starts the card. Nothing has to be cleared by hand.
 
@@ -388,7 +390,7 @@ Procedure:
 
 ## Known limits
 
-Push: when a record is decided, the notification is not cleared. `push.clear` is not called (`src/push.ts` sends only). The TUI has no rejection note. Delivery to a real phone, how a phone renders the form, screen paint and key handling (non vérifié, `docs/TUI_NOTES.md`), and the desktop GUI are not verified (`docs/DESIGN.md`).
+Push: when a record is decided, the notification is not cleared. `push.clear` is not called (`src/push.ts` sends only). The TUI has no rejection note. Delivery to a real phone, how a phone renders the form, screen paint and key handling (not verified, `docs/TUI_NOTES.md`), and the desktop GUI are not verified (`docs/DESIGN.md`).
 
 A claim outside the runner (`board_claim`, an interactive session) does not wait for a dependency worktree to be merged. Only `isolation: worktree` starts do.
 

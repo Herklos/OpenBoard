@@ -2,39 +2,79 @@
 
 ## Unreleased
 
-- The desktop client registers a side panel of the shared views (`renderViews`, the same module as the TUI) plus the existing `/needs-you` command and title-bar count. `doctor` reports `desktop plugin` as not installed, or installed with a bundle hash prefix, and does not say the app works. Compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`). The phone path is the read-only web page, documented as SSH or Tailscale, with no QR library and no `--qr` flag. non vérifié sur un téléphone. A Node `vm` script and, when Chrome is present, headless Chrome check that Needs me loads and the token leaves the address bar.
-- A board card carries `work` from the journal only (`runner.worktrees` and `run.last.commit`, no git): branch, worktree path, and the submitted commit truncated to 7 characters, or `null` when neither exists. `openboard board` prints `work: <branch>` or `work: commit <sha>` on that line.
-- One `.board`, in the main checkout. `boardRoot` follows `git rev-parse --git-common-dir`. A card with `isolation: worktree` gets one worktree and one `board/<id>-<slug>` branch, reused until `openboard worktree remove`. The person merges. Snapshot format is 4 (a `worktrees` table). Format 3 still loads, and `worktree_*` events in that prefix are applied. A worktree plugin in the same process reuses the writer Board. With no writer in the process it refuses writes: `the board lives in <principal>`. The runner uses `git worktree add`, not opencode `--worktree`, so the path is testable without a server. A worktree session claims only the card that session was started for. `worktree remove` does not write the journal. The bubblewrap profile and two live opencode sessions in parallel are not verified.
-- The web page lays out the same seven read-only screens with a type scale, state colors that are never the only signal, empty sentences, and a status banner that says what to do. Cards keep a neutral surface and a 4 px state bar. Needs you is the only filled alert. In a checkout, `openboard web` warns on stderr when `dist/` is older than `src/`, and `doctor` reports that build. Headless Chrome captures were seen at 390, 768 and 1280. A real phone, a tunnel, the journal-stopped banner after stopping opencode, and the keyboard in a real browser were not seen.
-- `openboard file`, `approve`, `reject`, `requeue`, `start`, `runner stop` and `runner resume` write `.board/inbox/` and do not call a model. The writing server applies each item once (`via: "cli"`). With no server the CLI exits 2 and leaves the item queued. A reader takes the lock to apply it. `done/` and `rejected/` keep the last 200. `.board/inbox/` is gitignored.
-- A reader shows `lease expired (not yet recorded)` when a lease has expired in memory and is not in the journal yet. It does not write that event. `status` names tasks waiting behind a parked record.
-- The TUI plugin shows the shared views from the read-only `view` and `status` RPC (`clients/tui/`). `/board` opens the view menu, Needs me first. `/needs-you` opens Needs me. An open screen refreshes from `changed` after 200 ms. A 2 s poll runs only while a view is open and the status slot could not be claimed. The slot, when present, shows `OpenBoard: n need you · m running · runner on|off`. Approve and Reject are a form reply when a form exists, otherwise `/approve <id> approve|reject`, and `openboard approve <id>` / `openboard reject <id> --note "…"`. The plugin does not decide and adds no write method to the RPC. `openboard init` prints the fish command for `init --clients`. `doctor` reports `tui plugin`. Screen paint and key handling are non vérifié (`docs/TUI_NOTES.md`). No version bump and no tag.
-- `openboard web` serves a read-only page of the OB13 views. It does not take the journal lock and it does not call the opencode server. A bearer token is printed once in the URL fragment. `GET /api/snapshot` then `GET /api/stream`. A browser and a phone were not opened (not verified).
-- A writer that takes over, or starts, releases `leased` records whose claim belongs to an earlier server. The event is `lease_released` (`reason: "server_restart"`). The record is queued immediately and the next claim gets `resumed_from` (`the previous server stopped`). A claim after this process's `server_started` is kept. A claim with no preceding `server_started` is left until the lease expires, with one `lease_release_skipped` (`reason: "ambiguous"`). Snapshot format stays 3.
-- A server without `runner.enabled` does not take the journal lock until the first write. A reader retries every `server.lock_retry_seconds` (default 5) and becomes the writer after the holder exits, including after `SIGKILL`. `board_locked`, `openboard status`, `board_status` and the BOARD.md runner section name the holder and the retry. Approval forms are reconciled so a waiting record has one form.
-- A Needs you line in `BOARD.md` is one line of at most 240 characters, ending in `…` when cut; a long submitted summary never lands there. `openboard show` and the record file keep the full text.
-- `openboard board` prints the shared read-only views (needs, task columns, agents, and the other views). `views()` in `src/views.ts` is the only calculation. The `view` and `status` RPC methods return that JSON and do not write the journal. Names and bounds are in `docs/VIEWS_CONTRACT.md`. Web and GUI drawing of these views is not verified. The TUI plugin draws them; screen paint and keys are non vérifié.
-- The installed builder refuses `opencode` in any shell command, including `opencode --version`. `openboard status` role lines for a suspension say the cause and the fix.
-- Seatbelt does not grant `/bin/ps`. `ps -E` would show other processes' environments, including the server password, and `ps` would run outside the sandbox. `EPERM` stores `start: "unknown"` and the lock compares the pid only. The shell wrapper takes the profile from `OB_SB_PROFILE` (`sandbox-exec -p`) and bubblewrap arguments from `OB_SB_ARGS` (split on newline). Neither is a file the sandboxed shell can rewrite. A deny of `*.config/opencode*` or `*.ssh*` matches the command that cites the path. The installed builder leaves `shell` `*` as `ask`. A runner session still runs shell without a prompt, including compounds and substitutions that are not denied. `docs/OPERATING.md` has a Permissions section.
-- The sandbox hides credential paths from agent shells (opencode directories, ssh, gnupg, cloud CLIs, kube, docker, netrc, npmrc, pypirc, and macOS keychains). `sandbox.deny_read` adds paths. `sandbox.allow_read` under a listed path removes it and is logged on `server_started`. `doctor` reports `sandbox reads`. `npm install` that needs `~/.npmrc` fails until that file is allowed.
-- Runner sessions answer shell themselves: allow, unless a `deny` rule matches a part, and only when the sandbox is on. Other asks are denied at once. `edit` / `write` / `apply_patch` outside the project are `outside_project`. Three identical refusals stop the session as `permission_denied`. Needs you, status, `board_status` and tail name the cause and the fix.
-- On macOS, `processStart` no longer throws when `/bin/ps` is denied. The lock stores `start: "unknown"` and then compares the pid only, which is weaker if a pid is reused. `doctor` warns. Linux lock messages convert `/proc` start ticks to a UTC clock. The compared value stays the raw field.
-- The permission `evaluate` hook cannot change `save` or replace `resources` (`@opencode/plugin` 2.5). An interactive "always" reply can allow every shell. `doctor` warns (`shell prompt`).
-- opencode 2.5.1 is a verified version (`src/versions.ts`). `openboard doctor` prints `ok` for a verified version and `warn: version X.Y.Z not verified` for any other. That line is never `FAIL`. `/board` and `/runner` are owner commands that read `board_status`. They call a model. The server sets one session title from `status()` (`src/notify.ts`). On 2.5.0 and 2.5.1, `session.create({ title })` and `session.update` did not call the mock. `session.prompt` and `session.synthetic` did (`spikes/tests/t20_visible.mjs`).
-- On macOS, the journal lock works inside the Seatbelt sandbox, so `npm test` runs in an agent shell. When `/bin/ps` is denied, the lock records `start: "unknown"` and matches its holder by pid alone. `docs/OPERATING.md` has a Permissions section.
-- The owner can send a parked record back with `board_requeue` and `/requeue`. The note is given to the next claim. approve continues, reject holds, requeue sends it back with a note. A gate is still `/approve` or `openboard approve`. `openboard requeue` writes the same request into `.board/inbox/`.
-- `openboard status` role lines say `waiting: N ready, not started automatically (no trigger matches)` instead of `no eligible records` when triggers hold ready records back. `BOARD.md` shows the approval time of a spec with no task (`approved <date> UTC`) instead of a relative age; `status` keeps the age.
-- `doctor` warns when the planner role cannot write `task` records.
-- A runner resume note's summary is bounded to 500 characters and sanitized again when the journal is replayed and when the record is claimed.
-- After `human.approve`, `spec-change` continues with `planner.split_tasks`. The spec stays `approved`. Submit is refused (`tasks_cite_spec`) until the planner files a task that cites it. `openboard status` and `BOARD.md` list an approved spec that no task cites. That line is not a `--needs-you` item. `doctor` warns when an installed `spec-change` has no `planner.split_tasks`.
-- A role starts another session only for eligible records no session of that role is holding. An executor stays at one session. `idle` and `limit` are not failures; three without progress suspend the role. A pending permission stops a runner session. `runner.triggers` chooses which eligible steps start. `scripts/gate.sh` is the local check. `.board/runner.stop` and `.board/log/.lock` are gitignored.
+## 0.2.0 - not yet released
+
+### Added
+
+- Web: all copy in English from one module; absolute times say UTC; the reply block explains that the page is read-only.
+- Web: phone tab bar with Needs me, Board, Agents, Activity and a More sheet; no horizontal scrolling.
+- Web: `debug=layout` accepts `scheme=light|dark`; `scripts/web-shots.mjs` takes 42 shots in both schemes.
+- Web: spacing by tokens, content capped at 72rem, tabular figures; a token that arrives by `hashchange` leaves the address bar.
+- `openboard file`, `approve`, `reject`, `requeue`, `start`, `runner stop` and `runner resume` write `.board/inbox/` and do not call a model. The writing server applies each item once (`via: "cli"`). With no server the CLI exits 2 and leaves the item queued.
+- `openboard board` prints the shared read-only views. `views()` in `src/views.ts` is the only calculation. Names and bounds are in `docs/VIEWS_CONTRACT.md`.
+- The TUI plugin shows those views from the read-only `view` and `status` RPC. `/board` opens the menu, Needs me first. Approve and Reject are a form reply when a form exists. Screen paint and keys are not verified (`docs/TUI_NOTES.md`).
+- The desktop client registers a side panel of the same views, plus `/needs-you` and a title-bar count. `doctor` reports the bundle hash and does not say the app works (`docs/DESKTOP_NOTES.md`).
+- `openboard web` serves a read-only page. It does not take the journal lock and it does not call the opencode server. A bearer token is printed once in the URL fragment.
+- One `.board` in the main checkout. A card with `isolation: worktree` gets one worktree and one `board/<id>-<slug>` branch. The person merges. Snapshot format is 4 (a `worktrees` table). Format 3 still loads.
+- A board card carries `work` from the journal only: branch, worktree path, and the submitted commit truncated to 7 characters.
+- After `human.approve`, `spec-change` continues with `planner.split_tasks`. The spec stays `approved`. Submit is refused until a task cites it.
+- The owner can send a parked record back with `board_requeue` and `/requeue`. The note is given to the next claim.
+- A writer that takes over releases `leased` records whose claim belongs to an earlier server (`lease_released`, `reason: "server_restart"`). The next claim gets `resumed_from`.
+- opencode 2.5.1 is a verified version (`src/versions.ts`). `openboard doctor` prints `ok` for a verified version and a warning for any other. That line is never `FAIL`.
+- The sandbox hides credential paths from agent shells. `sandbox.allow_read` puts one back and is logged on `server_started`.
+- Seatbelt does not grant `/bin/ps`. When that call is denied the lock stores `start: "unknown"` and compares the pid only.
+
+### Changed
+
+- A card whose dependency's worktree branch is not merged into its base now waits (`waiting: merge <branch> into <base> first`) instead of starting on a base without that code. A squash or rebase merge keeps the card waiting until that branch is deleted.
+- A free lock is taken even when the 2 second budget has elapsed (`test/lock.test.ts`).
+- `openboard status` says to check the pid of a live opencode process, not to stop it (`test/runner.test.ts`).
+- `openboard web` installs its shutdown handlers before it prints the URL.
+- The torn-journal, phone-form and domain-install spikes wait until the server is the writer.
+- A server without `runner.enabled` does not take the journal lock until the first write. A reader retries and becomes the writer after the holder exits, including after `SIGKILL`.
 - The runner starts when `runner.enabled` is true. `OPENBOARD_RUNNER=1` is ignored. `OPENBOARD_RUNNER=0` stops it.
-- A failed session records `cause` (kind, message, status, code). The message is untrusted data, cut and redacted.
-- Retries wait 30 seconds, then 2 minutes. A third failure suspends the role for 10 minutes, then 30 minutes, 1 hour, 3 hours, and at most 6 hours. The sweep resumes it. A config or model change resumes it early. Approval stays manual.
-- `board_status`, `openboard status`, `openboard tail` and a BOARD.md section say what is running and what failed. A read-only server names the lock holder (pid, command, start time) and does not take the lock.
-- A runner session stops with `model_mismatch` when the live model is not the configured one. `runner.require_configured_model` defaults to true. `doctor` reports whether a provider identifier is present, and never its value.
-- `runner_stopped` and `board_status` include `claimMs` when a session claimed a record.
-- Snapshot format is 3. Format 2 snapshots still open; the runner state is rebuilt from the journal.
+- An executor stays at one session unless `isolation: worktree` is set. `idle` and `limit` are not failures. Three without progress suspend the role. `runner.triggers` chooses which eligible steps start.
+- A runner session stops with `model_mismatch` when the live model is not the configured one, unless `runner.require_configured_model` is false.
+- Snapshot format is 4. Format 3 and format 2 snapshots still open. Format 2 rebuilds runner state from the journal. An unknown or newer format is ignored and the journal is replayed (`docs/DESIGN.md`, Snapshot format).
+- `openboard status` names tasks waiting behind a parked record, and a reader shows `lease expired (not yet recorded)` without writing that event.
+- A Needs you line in `BOARD.md` is at most 240 characters. `openboard show` keeps the full text.
+- The installed builder refuses `opencode` in any shell command, including `opencode --version`.
+
+### Security
+
+- `/approve` through the owner agent is mediated by a model. The deterministic paths are the approval form and `openboard approve --yes` (`docs/THREAT_MODEL.md`).
+- When the lock holder is a live opencode server, `openboard status` says what to check. It does not tell you to stop that process.
+- Runner sessions answer shell themselves only when the sandbox is on. Three identical refusals stop the session as `permission_denied`.
+- The permission `evaluate` hook cannot change `save` or replace `resources`. An interactive "always" reply can allow every shell. `doctor` warns.
+
+### Known issues
+
+- D26-OB18-1: a `no_progress` stop can be declared while the session is still alive and can suspend a role. Workaround: `openboard runner resume`.
+- D26-OB19-4: the reviewer leaves temporary git worktrees. Remove them with git after review.
+- D26-OB16-1: `/approve` by the owner agent is mediated by a model. Use the form or `openboard approve --yes` (`docs/THREAT_MODEL.md`).
+- D26-OB19-3: two executor sessions on one tree were not reproduced. No guard was added.
+- D26-OB19-5: fixed. A card is claimable only when every `depends_on` target is `approved` or `done`.
+- `model: "cli"` is a placeholder on a forced start. The lease and the views can show it instead of the agent's model.
+- D26-OB22-1: `openboard init` inside a git worktree installs into the main checkout and does not say so. Run init in the main checkout or a clone.
+- While the runner is off, an approval form is not reissued after a server restart until that process is the writer (the first write). Workaround: any write, or `openboard runner resume`.
+- TUI select `value` and `current` are not length-bounded and do not strip LF (`clients/tui/index.ts`). Titles and alerts are bounded.
+- `toastLine` cuts on the first `Fix:`, so a cause that already contains `Fix:` can hide the real remedy.
+- `formsFor` matches `Approve ${id}:` after `plain()` on the id, so a hostile id can miss the form and fall through to `/approve`.
+- `pendingHash` covers phase, step and summary, not the evidence shown in the approve preview.
+- `openboard approve` without a TTY requires `--yes`. The README says so. There is no dedicated test of that refusal.
+- An empty column header is still the mark plus the label (`✓ Done · 0`). The compact `Done · 0` label was not applied. `src/web/` is out of this prep.
+- `scripts/web-shots.mjs` can still exit 0 when Chrome starts without a CDP port or a target.
+
+### Not verified
+
+- TUI paint and keys (`docs/TUI_NOTES.md`).
+- The desktop panel in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
+- A real phone and a tunnel.
+- The bubblewrap profile on Linux.
+- Two live opencode executor sessions in parallel on two worktrees.
+- A real model end to end.
+- Unload of the project after 60 minutes of inactivity (not measured).
+- The `refs/heads/board/<id>*` limit under Seatbelt.
 
 ## 0.1.0 - 2026-12-09
 

@@ -4,7 +4,7 @@ Measured by `spikes/tests/t27_tui_surfaces.mjs` on 2026-12-10. The trial plugin 
 
 Safety, checked by the spike: temporary HOME under the system temp directory, project directory outside this repository, ephemeral port (not 49374), no `models` subcommand, no `auth list`. `opencode --version` was run only after a check that the process exits. On this machine it exited 0 in under 100ms and printed `opencode v2.5.0` or `opencode v2.5.1`. It did not stay running. Port 49374 was already listening before the spike and was not used.
 
-Binaries: `spikes/oc/2.5.0` is the npm install (plugin types at `spikes/oc/2.5.0/node_modules/@opencode/plugin/dist/tui/context.d.ts`). `spikes/oc/2.5.1/node_modules/.bin/opencode` is a symlink to the operator binary, which reports `opencode v2.5.1`. The `@opencode/plugin` type package is not installed beside that binary, so 2.5.1 type-level members are non mesuré. Runtime on 2.5.1 was measured. The live context reported `app.version` `2.5.1`.
+Binaries: `spikes/oc/2.5.0` is the npm install (plugin types at `spikes/oc/2.5.0/node_modules/@opencode/plugin/dist/tui/context.d.ts`). `spikes/oc/2.5.1/node_modules/.bin/opencode` is a symlink to the operator binary, which reports `opencode v2.5.1`. The `@opencode/plugin` type package is not installed beside that binary, so 2.5.1 type-level members are not measured. Runtime on 2.5.1 was measured. The live context reported `app.version` `2.5.1`.
 
 Proof: `spikes/evidence/t27_tui_surfaces-2.5.1.json` and `spikes/evidence/t27_tui_surfaces-2.5.0.json`.
 
@@ -12,8 +12,8 @@ Proof: `spikes/evidence/t27_tui_surfaces-2.5.1.json` and `spikes/evidence/t27_tu
 
 | Version | Capability | Verdict |
 | --- | --- | --- |
-| 2.5.1 | full-frame route/screen | non mesuré |
-| 2.5.0 | full-frame route/screen | non mesuré |
+| 2.5.1 | full-frame route/screen | not measured |
+| 2.5.0 | full-frame route/screen | not measured |
 | 2.5.1 | side panel/slot | existe |
 | 2.5.0 | side panel/slot | existe |
 | 2.5.1 | dialogs (select, confirm, free text, full-screen) | existe |
@@ -39,11 +39,11 @@ Proof: `spikes/evidence/t27_tui_surfaces-2.5.1.json` and `spikes/evidence/t27_tu
 
 ## What was measured
 
-Full-frame route/screen is non mesuré on both versions. `ui.router.register`, `navigate` and `current` are functions. `register` returned a disposer. `navigate({ type: "plugin", name })` and the same call with an id left `current()` at `{ type: "home" }`. The render function returned the string `OB15ROUTE`, which never appeared in the pty. The documented render return is JSX. This probe did not execute a JSX element, so a full-frame page is not claimed.
+Full-frame route/screen is not measured on both versions. `ui.router.register`, `navigate` and `current` are functions. `register` returned a disposer. `navigate({ type: "plugin", name })` and the same call with an id left `current()` at `{ type: "home" }`. The render function returned the string `OB15ROUTE`, which never appeared in the pty. The documented render return is JSX. This probe did not execute a JSX element, so a full-frame page is not claimed.
 
 Side panel/slot existe. `ui.slot({ append: "home.footer.status" })` returned a disposer, and that render ran. `ui.panel.open` is a function. Called with no session open, it returned `false` and `panel.current()` stayed empty. A session side panel was not shown. Slot paths declared on 2.5.0 (`session.panel`, `sidebar.content`, `sidebar.footer`, `home.footer`, `home.footer.status`) were not all mounted.
 
-Dialogs: select, confirm and free text (`prompt`) existe on both versions. Each call settled after `dialog.clear()`, value `null`. Full-screen n'existe pas. The live `dialog` object has `show`, `set`, `clear`, `alert`, `confirm`, `prompt`, `select` and no `fullscreen`. On 2.5.0, `DialogSize` is `"medium" | "large" | "xlarge"`. `set({ size: "fullscreen" })` did not throw. There is still no fullscreen member and no way to read a fullscreen presentation back. 2.5.1's type file is absent, so that union is non mesuré there. The runtime object matches 2.5.0.
+Dialogs: select, confirm and free text (`prompt`) exist on both versions. Each call settled after `dialog.clear()`, value `null`. Full-screen does not exist. The live `dialog` object has `show`, `set`, `clear`, `alert`, `confirm`, `prompt`, `select` and no `fullscreen`. On 2.5.0, `DialogSize` is `"medium" | "large" | "xlarge"`. `set({ size: "fullscreen" })` did not throw. There is still no fullscreen member and no way to read a fullscreen presentation back. 2.5.1's type file is absent, so that union is not measured there. The runtime object matches 2.5.0.
 
 Commands and keybinds existe. `keymap.layer` registered a palette and slash command (`ob15-probe`) with `bind: "ctrl+g"`. `shortcuts` returned `["ctrl+g"]`. `dispatch` ran the command.
 
@@ -71,15 +71,15 @@ An open view refreshes from `changed` after 200 ms. If `home.footer.status` can 
 
 When a record is `awaiting_approval` and its form exists, the dialog offers Approve and Reject (a form reply). Otherwise it shows `/approve <id> approve|reject`, and `openboard approve <id>` / `openboard reject <id> --note "…"`. A toast still fires for `awaiting_approval` and `held`, and for a new role suspension with the cause and the Fix line from `status`.
 
-## non vérifié
+## not verified
 
-`spikes/tests/t18_clients_push.mjs` on 2.5.1 loaded the plugin and saw a `view` read (`spikes/evidence/t18_clients_push-2.5.1.json`). It did not look at the screen and it did not press keys. Screen paint and key handling are non vérifié. No screenshot is attached: there is no driven terminal. Follow these 8 lines in the TUI. The same list is in `spikes/README.md`.
+`spikes/tests/t18_clients_push.mjs` on 2.5.1 loaded the plugin and saw a `view` read (`spikes/evidence/t18_clients_push-2.5.1.json`). It did not look at the screen and it did not press keys. Screen paint and key handling are not verified. No screenshot is attached: there is no driven terminal. Follow these 8 lines in the TUI. The same list is in `spikes/README.md`.
 
 1. Open Needs me with /needs-you. The waiting record, its summary and the reply line are on screen.
-2. Press r. Needs me refreshes. The paint of that refresh is non vérifié.
+2. Press r. Needs me refreshes. The paint of that refresh is not verified.
 3. Open Board from /board. Column names match openboard board.
 4. Open Agents. State, why it is waiting or suspended, and the last exit are on screen.
 5. Open Failures. `causeKind` and `message` are on screen. The `Fix:` line is on Agents and on the suspension toast, not on Failures.
 6. Open Roadmap, then Release.
 7. Open Activity, then one record.
-8. On an awaiting_approval record, Approve or Reject the form, or follow the printed /approve line. The key that chose it is non vérifié.
+8. On an awaiting_approval record, Approve or Reject the form, or follow the printed /approve line. The key that chose it is not verified.

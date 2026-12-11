@@ -6,21 +6,21 @@ The package entry `@opencode/plugin/gui` did not evaluate in Node: `solid-js` do
 
 | Capability | Declared by the types | Loaded from registries.js | Seen working in OpenCode Desktop |
 | --- | --- | --- | --- |
-| Commands (`Command`) | yes | yes | non vu |
-| Title bar (`TitlebarItem`) | yes | yes | non vu |
-| Panels (`Panel`, region `side`) | yes | yes | non vu |
-| Narrow-screen view (`MobileView` on `Panel`) | yes | no (type only) | non vu |
-| Routes (`Router.path()` on the host) | yes | no (host API, not a registry) | non vu |
-| Dialogs (`Dialogs.open`) | yes | no (host API) | non vu |
-| Settings pages (`SettingsPage`) | yes | yes | non vu (OpenBoard does not register one) |
+| Commands (`Command`) | yes | yes | not seen |
+| Title bar (`TitlebarItem`) | yes | yes | not seen |
+| Panels (`Panel`, region `side`) | yes | yes | not seen |
+| Narrow-screen view (`MobileView` on `Panel`) | yes | no (type only) | not seen |
+| Routes (`Router.path()` on the host) | yes | no (host API, not a registry) | not seen |
+| Dialogs (`Dialogs.open`) | yes | no (host API) | not seen |
+| Settings pages (`SettingsPage`) | yes | yes | not seen (OpenBoard does not register one) |
 
 `Panel` is declared, so `clients/gui/index.ts` registers one. Each tab is a name from `VIEW_MENU` in `clients/shared/render.ts`. The text is `renderViews` of that one view. The `/needs-you` command and the title-bar count stay.
 
 Label: compiled and typed; never executed in OpenCode Desktop.
 
-## Surface → vérifié par → non vérifié
+## Surface → vérifié par → not verified
 
-| Surface | Vérifié par | Non vérifié |
+| Surface | Checked by | Not verified |
 | --- | --- | --- |
 | TUI | Plugin load and `view` read: `test/tui-plugin.test.ts`, `test/clients.test.ts`, `spikes/tests/t18_clients_push.mjs` on 2.5.1. Declared TUI surfaces: `spikes/tests/t27_tui_surfaces.mjs` (`docs/TUI_NOTES.md`). | Screen paint and key handling were not seen (OB15). |
 | Desktop (`clients/gui`) | Types and `registries.js` without the app: `spikes/tests/t28_desktop_surfaces.mjs`. Shared `VIEW_MENU` / `COLUMN_LABELS` and the `doctor` desktop line: `test/clients.test.ts`. | Never executed in OpenCode Desktop. |
