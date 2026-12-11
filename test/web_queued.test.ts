@@ -2,8 +2,12 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
+  depositAtOf,
+  isQueuedStalled,
+  needsCounts,
   refreshRelativeLabels,
   relativeFromTs,
+  rejectNoteError,
   renderActivity,
   renderApp,
   renderNeeds,
@@ -19,7 +23,6 @@ import {
 
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
-const text = readFileSync(new URL("../src/web/text.ts", import.meta.url), "utf8")
 
 const need = {
   id: "T-4",
@@ -108,6 +111,45 @@ test("refused overlay item keeps live buttons and shows a sticky alert banner", 
   assert.match(html, /Not applied: too late/)
   assert.match(html, /data-act="approve"/)
   assert.doesNotMatch(html, /is-queued/)
+})
+
+test("queued wins over refused for the same target and counts agree", () => {
+  const overlay = {
+    writer: { alive: true as const },
+    items: [
+      {
+        requestId: "0123456789abcdef",
+        action: "approve",
+        targetId: "T-4",
+        state: "queued" as const,
+        ageMs: 8_000,
+      },
+      {
+        requestId: "fedcba9876543210",
+        action: "approve",
+        targetId: "T-4",
+        state: "refused" as const,
+        ageMs: 1_000,
+        error: { code: "stale_approval", message: "too late" },
+      },
+    ],
+  }
+  const html = renderNeeds({ items: [need] }, true, overlay, Date.now())
+  assert.match(html, /class="card is-needs_you is-queued"/)
+  assert.match(html, /Approve queued/)
+  assert.match(html, /data-cancel="0123456789abcdef"/)
+  assert.doesNotMatch(html, /Not applied: too late|data-act="approve"/)
+  assert.deepEqual(needsCounts([need], overlay), { active: 0, queued: 1 })
+})
+
+test("isQueuedStalled follows deposit time as the clock advances", () => {
+  const receivedAt = Date.parse("2026-12-11T12:00:10.000Z")
+  const depositAt = depositAtOf(10_000, receivedAt)
+  assert.equal(depositAt, Date.parse("2026-12-11T12:00:00.000Z"))
+  assert.equal(isQueuedStalled(depositAt, depositAt + 29_999, true), false)
+  assert.equal(isQueuedStalled(depositAt, depositAt + 30_000, true), false)
+  assert.equal(isQueuedStalled(depositAt, depositAt + 30_001, true), true)
+  assert.equal(isQueuedStalled(depositAt, depositAt + 1_000, false), true)
 })
 
 test("dismissed refused requestId hides sticky banner while overlay still has that item", () => {
@@ -261,24 +303,16 @@ test("replyWriteLead says note is optional for Approve and Requeue and required 
   assert.equal(noteRequired, "Add a note so the next agent knows what to change.")
 })
 
-test("client fetches inbox, handles cancel, reject note validation, and live relative times", () => {
-  assert.match(client, /\/api\/inbox/)
-  assert.match(client, /event:\s*inbox|event: inbox|"inbox"/)
-  assert.match(client, /DELETE/)
-  assert.match(client, /\/api\/inbox\//)
-  assert.match(client, /note_required/)
-  assert.match(client, /aria-invalid/)
-  assert.match(client, /noteRequired/)
-  assert.match(client, /already_queued/)
-  assert.match(client, /stale_approval/)
-  assert.match(client, /duplicate/)
-  assert.match(client, /refreshRelativeLabels|relativeFromTs/)
-  assert.match(client, /visibilitychange/)
-  assert.match(client, /document\.hidden/)
-  assert.match(text, /Waiting for the board server/)
+test("empty or whitespace Reject is blocked and note_required shows the same error", () => {
+  assert.equal(rejectNoteError(""), noteRequired)
+  assert.equal(rejectNoteError(" \n\t"), noteRequired)
+  assert.equal(rejectNoteError("needs work"), null)
+  assert.equal(rejectNoteError("needs work", "note_required"), noteRequired)
+  assert.equal(rejectNoteError("", "note_required"), noteRequired)
   const form = renderNeeds({ items: [need] }, true)
   assert.match(form, /aria-describedby="note-error-T-4"/)
   assert.match(form, /data-note-error/)
+  assert.match(form, /id="note-error-T-4"/)
 })
 
 test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot", () => {

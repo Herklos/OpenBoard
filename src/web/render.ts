@@ -1,7 +1,7 @@
 import {
   ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, KIND_LABEL, NAV_MAIN, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, allLabel, backLabel,
   blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerSpecHint, composerSubmit, composerTaskHint, composerTitle, composerTitleError, copyLabel, countText, detailsLabel, doneStep, driftBanner, duration, filtersLabel, formatUtc, historyTitle, kindLabel, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  moreCaret, moreLabel, newLabel, noDetail, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, queuedCountLabel, railSummary, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, runnerTitle, screensLabel, showMore,
+  moreCaret, moreLabel, newLabel, noDetail, noteRequired, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, queuedCountLabel, railSummary, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, runnerTitle, screensLabel, showMore,
   stalledNoWriter, startRole, statsParallel, statsRoleMeta, statsSpan, statsThroughput, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 
@@ -23,6 +23,19 @@ export type InboxOverlay = {
 }
 
 export { relativeFromTs }
+
+export function depositAtOf(ageMs: number, receivedAt: number): number {
+  return receivedAt - ageMs
+}
+
+export function isQueuedStalled(depositAt: number, now: number, writerAlive: boolean): boolean {
+  return !writerAlive || now - depositAt > 30_000
+}
+
+export function rejectNoteError(note: string, serverError?: string): string | null {
+  if (serverError === "note_required" || !note.trim()) return noteRequired
+  return null
+}
 
 export function refreshRelativeLabels(
   nodes: Iterable<{ getAttribute: (name: string) => string | null; textContent: string | null }>,
@@ -241,16 +254,17 @@ function decisionForm(item: Record<string, unknown>): string {
 
 function queuedRow(item: OverlayItem, id: string, writerAlive: boolean, now: number): string {
   const verb = actionVerb(item.action)
-  const started = now ? now - item.ageMs : 0
+  const depositAt = now - item.ageMs
+  const started = now ? depositAt : 0
   const ageLabel = ago(item.ageMs / 1000)
   const age = started
     ? `<time data-ts="${started}" title="${esc(formatUtc(started))}">${esc(ageLabel)}</time>`
     : esc(ageLabel)
-  const stalled = !writerAlive || item.ageMs > 30_000
+  const stalled = isQueuedStalled(depositAt, now, writerAlive)
   let extra = ""
   if (!writerAlive) {
     extra = `<p class="queued-hint">${esc(stalledNoWriter(verb, String(id)))}</p>${copyBlock(upCommand)}`
-  } else if (item.ageMs > 30_000) {
+  } else if (stalled) {
     extra = `<p class="queued-hint">${esc(takingLonger)}</p>${copyBlock(upCommand)}`
   }
   const line = `<span class="spinner" aria-hidden="true"></span><span>${esc(`${verb} queued · `)}${age}</span><button type="button" class="ghost" data-cancel="${esc(item.requestId)}">${esc(cancelLabel)}</button>`
@@ -310,7 +324,12 @@ export function renderNeeds(
   const byTarget = new Map<string, OverlayItem>()
   for (const row of overlay?.items ?? []) {
     if (row.state === "refused" && dismissedRefused.has(row.requestId)) continue
-    if (row.targetId && (row.state === "queued" || row.state === "refused")) byTarget.set(row.targetId, row)
+    if (!row.targetId || (row.state !== "queued" && row.state !== "refused")) continue
+    const prev = byTarget.get(row.targetId)
+    if (!prev) { byTarget.set(row.targetId, row); continue }
+    if (row.state === "queued") { byTarget.set(row.targetId, row); continue }
+    if (prev.state === "queued") continue
+    if (row.ageMs < prev.ageMs) byTarget.set(row.targetId, row)
   }
   const writerAlive = overlay?.writer.alive !== false
   const cards = [...items].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => {
@@ -320,7 +339,7 @@ export function renderNeeds(
     const localReason = refused[id]
     const reason = localReason
       ?? (overlayRefused?.error?.message ? String(overlayRefused.error.message) : "")
-    const stalled = Boolean(queued && (!writerAlive || queued.ageMs > 30_000))
+    const stalled = Boolean(queued && isQueuedStalled(now - queued.ageMs, now, writerAlive))
     const classes = ["card", "is-needs_you", queued ? "is-queued" : "", stalled ? "is-stalled" : ""].filter(Boolean).join(" ")
     const age = typeof item.ageSeconds === "number" ? ageTime(item.ageSeconds, now) : ""
     const reply = queued
