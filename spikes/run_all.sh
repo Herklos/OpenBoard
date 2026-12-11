@@ -2,11 +2,11 @@
 # Re-runs every spike against this repository's plugin, on each opencode version in VERSIONS
 # (default: 2.5.1 2.5.0 2.4.6).
 # Needs: ./setup.sh once, Node >= 22.18. t4, t7, t8 and t11 need Linux (bubblewrap or a netns); on macOS they SKIP.
-# Runs in temp HOMEs under $OB_RUN (default ~/Documents/dev/Perso/ob22-work/tmp/openboard-spikes) on ephemeral ports.
+# Runs in temp HOMEs under $OB_RUN (default /tmp/openboard-spikes) on ephemeral ports.
 # Never touches ~/.config/opencode, ~/.local, or a running opencode. Never runs `opencode models` or `auth list`.
 # Evidence: evidence/*.json. Only evidence whose name contains a version in this run is removed first.
 cd "$(dirname "$0")"
-export OB_RUN="${OB_RUN:-$HOME/Documents/dev/Perso/ob22-work/tmp/openboard-spikes}"
+export OB_RUN="${OB_RUN:-/tmp/openboard-spikes}"
 mkdir -p "$OB_RUN"
 VERSIONS=${VERSIONS:-"2.5.1 2.5.0 2.4.6"}
 mkdir -p evidence

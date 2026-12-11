@@ -8,7 +8,7 @@ import path from "node:path"
 import { OpenCode } from "@opencode/client"
 export const SP = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 // Outside the repository: opencode also loads the .opencode directories of every parent of the project.
-export const RUN = process.env.OB_RUN || path.join(process.env.HOME, "Documents/dev/Perso/ob22-work/tmp/openboard-spikes")
+export const RUN = process.env.OB_RUN || "/tmp/openboard-spikes"
 export const REPO = path.dirname(SP)
 export { OpenCode }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

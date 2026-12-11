@@ -1,6 +1,6 @@
 # OpenBoard spikes: OB22 (2026-12-11)
 
-Ran on this Mac (darwin) from `ob22-release-prep`, opencode 2.5.1, 2.5.0 and 2.4.6. Temp HOMEs under `~/Documents/dev/Perso/ob22-work/tmp/openboard-spikes`, ephemeral ports. No Linux run is committed. `node spikes/lib/summary.mjs` exits 0. The table is `spikes/MATRIX.md`.
+Ran on this Mac (darwin) from `ob22-release-prep`, opencode 2.5.1, 2.5.0 and 2.4.6. Temp HOMEs under `$OB_RUN`, ephemeral ports. No Linux run is committed. `node spikes/lib/summary.mjs` exits 0. The table is `spikes/MATRIX.md`.
 
 ## t25 takeover budget
 
