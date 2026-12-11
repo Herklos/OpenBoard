@@ -125,7 +125,14 @@ These commands write one file in `.board/inbox/` and do not call a model. The pr
 | Start a role now | `openboard start builder` | exit 2, nothing starts |
 | Stop or resume the runner | `openboard runner stop`, `openboard runner resume builder` | exit 2, the signal stays queued |
 
-Exit 2 prints `no server holds the board: the request is queued in .board/inbox and will be applied when opencode starts here`. A reader (`reader.json`) is waited on like a writer. `--wait 0` does not wait. With a terminal, `approve` asks `[y/N]` unless you pass `--yes`.
+Exit 2 prints:
+
+```
+queued in .board/inbox/ but not applied yet: no opencode server is running here, and OpenBoard runs inside opencode as a plugin, not as a standalone daemon.
+Start opencode here (opencode --standalone or opencode serve) to apply it.
+```
+
+A reader (`reader.json`) is waited on like a writer. `--wait 0` does not wait. With a terminal, `approve` asks `[y/N]` unless you pass `--yes`.
 
 ## Runner
 

@@ -14,7 +14,7 @@ import { TOOLS } from "../src/tools.ts"
 import { loadConfig } from "../src/config.ts"
 import { viewsFromBoard } from "../src/views.ts"
 
-const NO_SERVER = "no server holds the board: the request is queued in .board/inbox and will be applied when opencode starts here"
+const NO_SERVER = "queued in .board/inbox/ but not applied yet: no opencode server is running here, and OpenBoard runs inside opencode as a plugin, not as a standalone daemon.\nStart opencode here (opencode --standalone or opencode serve) to apply it."
 
 test("file, approve, reject and requeue are applied once with via cli and a complete owner", async () => {
   const t = tmpBoard()
@@ -285,7 +285,7 @@ test("no server exits 2 and the next open applies the item", async () => {
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const queued = p.cli(["file", "--kind", "spec_row", "--title", "Queued", "--wait", "0"])
   assert.equal(queued.code, 2, queued.out)
-  assert.match(queued.out, new RegExp(NO_SERVER))
+  assert.ok(queued.out.includes(NO_SERVER), queued.out)
   const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
   await drainInbox(board, join(p.dir, ".board"))
   assert.equal(board.records().some((record) => record.title === "Queued"), true)
@@ -434,7 +434,7 @@ test("the CLI queues a file and shows a reader as a server that will apply it", 
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const missing = p.cli(["file", "--kind", "spec_row", "--title", "x", "--wait", "0"])
   assert.equal(missing.code, 2, missing.out)
-  assert.match(missing.out, /no server holds the board/)
+  assert.match(missing.out, /not applied yet/)
   mkdirSync(join(p.dir, ".board/state"), { recursive: true })
   writeFileSync(join(p.dir, ".board/state/reader.json"), "{\"seconds\":5}\n")
   const waiting = p.cli(["file", "--kind", "spec_row", "--title", "Seen", "--wait", "0"])
