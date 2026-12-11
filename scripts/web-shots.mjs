@@ -452,24 +452,25 @@ for (const scheme of schemes) {
         await new Promise((resolve) => setTimeout(resolve, 100))
       }
 
-      if (state === "reject-validation") {
-        await read(`document.querySelector('[data-act="reject"]')?.click()`)
-        const noteUntil = Date.now() + 8000
-        let shown = false
-        while (Date.now() < noteUntil) {
-          shown = Boolean(await read(`!!document.querySelector('[data-note-error]:not([hidden])') || !!document.querySelector('textarea[data-note][aria-invalid="true"]')`))
-          if (shown) break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        if (!shown) shotFailed = true
-      } else if (!ready) {
-        shotFailed = true
-      }
+      if (!ready && state !== "reject-validation") shotFailed = true
 
       await refreshProbe()
       const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
       let probe = null
       try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
+      if (state === "reject-validation") {
+        await read(`(() => {
+          const detail = document.querySelector('#detail')
+          if (detail && !detail.hasAttribute('hidden')) document.querySelector('[data-back]')?.click()
+          for (const note of document.querySelectorAll('#app textarea[data-note]')) {
+            note.value = ''
+            note.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          document.querySelector('#app [data-act="reject"]')?.click()
+        })()`)
+        const shown = Boolean(await read(`!!document.querySelector('#app [data-note-error]:not([hidden])') && !!document.querySelector('#app textarea[data-note][aria-invalid="true"]')`))
+        if (!shown) shotFailed = true
+      }
       const file = await capturePng(state, width, height, scheme)
       const verdict = verdictOf(probe, width)
       if (verdict !== "ok") shotFailed = true

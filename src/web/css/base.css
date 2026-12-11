@@ -199,6 +199,11 @@ input, textarea, select {
   width: 100%;
 }
 
+input[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
 textarea { min-height: calc(var(--space-7) * 2); }
 
 .spinner {

@@ -812,16 +812,16 @@ const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: numbe
 }
 
 function navButton(name: (typeof SCREENS)[number], current: string, needsCount: number): string {
-  const badge = name === "needs" && needsCount > 0 ? ` <span class="badge">${needsCount}</span>` : ""
-  const icon = NAV_ICON[name] ? iconMarkup(NAV_ICON[name]!) : ""
-  return `<button type="button" data-screen="${name}"${name === current ? ` aria-current="page"` : ""}>${icon} ${SCREEN_LABEL[name]}${badge}</button>`
+  const badge = name === "needs" && needsCount > 0 ? `<span class="badge">${needsCount}</span>` : ""
+  const icon = NAV_ICON[name] ? `<span class="nav-ic">${iconMarkup(NAV_ICON[name]!)}</span>` : ""
+  return `<button type="button" data-screen="${name}"${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${SCREEN_LABEL[name]}</span>${badge}</button>`
 }
 
 export function renderNav(current: string, needsCount = 0): string {
   const main = NAV_MAIN.map((name) => navButton(name, current, needsCount)).join("")
   const moreActive = (NAV_MORE as readonly string[]).includes(current)
   const more = NAV_MORE.map((name) => navButton(name, current, needsCount)).join("")
-  const sheet = `<details class="more"><summary${moreActive ? ` aria-current="page"` : ""}>${iconMarkup("more")} ${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></summary><div class="more-panel">${more}</div></details>`
+  const sheet = `<details class="more"><summary${moreActive ? ` aria-current="page"` : ""}><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
   return `<nav aria-label="${esc(screensLabel)}">${main}${sheet}</nav>`
 }
 

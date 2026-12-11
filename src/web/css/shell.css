@@ -26,19 +26,12 @@ nav .icon,
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: 36px;
-  min-height: 36px;
-  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0 var(--space-3);
 }
 [data-compose-open] .icon { width: 16px; height: 16px; }
-@media (pointer: coarse) {
-  [data-compose-open] {
-    height: 44px;
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
 
 .identity {
   display: flex;
@@ -168,8 +161,8 @@ button[aria-pressed="true"] {
 .banner.is-live, .status-pill { white-space: nowrap; }
 
 .status-pill {
-  height: 28px;
-  min-height: 28px;
+  height: 44px;
+  min-height: 44px;
   padding: 0 var(--space-3);
   line-height: 1;
 }
@@ -186,8 +179,8 @@ button[aria-pressed="true"] {
   box-shadow: none;
   padding: 0;
   height: 100%;
-  min-height: 0;
-  min-width: 0;
+  min-height: 44px;
+  min-width: 44px;
   white-space: nowrap;
 }
 
@@ -251,6 +244,10 @@ p .copy button { margin: calc(var(--space-3) * -1) 0; }
   list-style: none;
   background: transparent;
   border: 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .rail > summary::-webkit-details-marker { display: none; }
@@ -430,18 +427,47 @@ nav .more-panel {
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    position: relative;
     width: 100%;
     min-height: 0;
     font-size: 12px;
     line-height: 1.2;
     white-space: nowrap;
-    overflow: hidden;
+    overflow: visible;
     text-align: center;
     padding: var(--space-1) calc(var(--space-1) / 2);
-    gap: var(--space-1);
+    gap: calc(var(--space-1) / 2);
     border: 0;
   }
+  nav .nav-ic {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    align-items: center;
+    justify-content: center;
+  }
+  nav .nav-ic .icon,
   nav .icon { width: 20px; height: 20px; }
+  nav .nav-label {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--space-1) / 2);
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  nav .badge {
+    position: absolute;
+    top: calc(var(--space-1) / 2);
+    left: calc(50% + var(--space-1) / 2);
+    padding: 0 var(--space-1);
+    line-height: 14px;
+    min-width: 14px;
+    text-align: center;
+  }
 
   nav button[aria-current="page"],
   nav summary[aria-current="page"] {

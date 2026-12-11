@@ -89,6 +89,7 @@ const dismissedRefused = new Set<string>()
 const optimisticQueued = new Map<string, { requestId: string; action: string; at: number }>()
 const needOpen = new Map<string, boolean>()
 const drafts = new Map<string, { value: string; start: number | null; end: number | null; focus: boolean }>()
+const noteErrors = new Map<string, string>()
 
 function rememberDepositedAt(items: OverlayItem[], receiptNow: number): void {
   for (const item of items) {
@@ -228,6 +229,12 @@ function captureDrafts(root: ParentNode | null): void {
     const field = fieldValue(node)
     drafts.set(key, { ...field, focus: node === active })
   })
+  root?.querySelectorAll("[data-note-error]").forEach((node) => {
+    if (!(node instanceof HTMLElement) || node.hidden || !node.textContent) return
+    const note = node.closest("form")?.querySelector("textarea[data-note]")
+    const key = note instanceof HTMLTextAreaElement ? note.dataset.draft ?? "" : ""
+    if (key) noteErrors.set(key, node.textContent)
+  })
 }
 
 function restoreDrafts(root: ParentNode | null): void {
@@ -244,6 +251,14 @@ function restoreDrafts(root: ParentNode | null): void {
     if (!saved.focus) return
     node.focus()
     if (!(node instanceof HTMLSelectElement) && saved.start !== null && saved.end !== null) node.setSelectionRange(saved.start, saved.end)
+  })
+  root?.querySelectorAll("textarea[data-note]").forEach((node) => {
+    if (!(node instanceof HTMLTextAreaElement)) return
+    const msg = noteErrors.get(node.dataset.draft ?? "")
+    if (!msg) return
+    node.setAttribute("aria-invalid", "true")
+    const err = node.closest("form")?.querySelector("[data-note-error]")
+    if (err instanceof HTMLElement) { err.hidden = false; err.textContent = msg }
   })
 }
 
@@ -650,6 +665,7 @@ function bind(root: ParentNode | null) {
           if (note instanceof HTMLTextAreaElement) {
             note.setAttribute("aria-invalid", "true")
             note.focus()
+            if (note.dataset.draft) noteErrors.set(note.dataset.draft, decision.error)
           }
           if (noteError instanceof HTMLElement) {
             noteError.hidden = false
@@ -670,6 +686,7 @@ function bind(root: ParentNode | null) {
     node.addEventListener("input", () => {
       if (!(node instanceof HTMLTextAreaElement)) return
       node.removeAttribute("aria-invalid")
+      noteErrors.delete(node.dataset.draft ?? "")
       const err = node.closest("form")?.querySelector("[data-note-error]")
       if (err instanceof HTMLElement) { err.hidden = true; err.textContent = "" }
     })
@@ -748,6 +765,7 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
       if (note instanceof HTMLTextAreaElement) {
         note.setAttribute("aria-invalid", "true")
         note.focus()
+        if (message && note.dataset.draft) noteErrors.set(note.dataset.draft, message)
       }
       if (noteError instanceof HTMLElement && message) {
         noteError.hidden = false

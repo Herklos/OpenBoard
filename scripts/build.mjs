@@ -44,7 +44,7 @@ const html = `<!DOCTYPE html>
 <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">${iconSymbols()}</svg>
 <a class="skip" href="#content">${skipLabel}</a>
 <header class="top"><div class="identity"><span class="brand" aria-hidden="true">${iconMarkup("board")}</span><p class="name">OpenBoard</p><span id="project"></span></div><div id="status"></div><span id="compose-slot"></span><button type="button" data-theme-toggle aria-label="${schemeToLight}" class="ghost">${schemeGlyph} ${schemeLightWord}</button></header>
-<div class="stage"><aside id="rail"></aside><main id="content"><div id="app"></div></main></div>
+<div class="stage"><main id="content"><div id="app"></div></main><aside id="rail"></aside></div>
 <aside id="detail" hidden></aside>
 <div id="composer-host"></div>
 <div id="backdrop" hidden></div>
