@@ -506,7 +506,7 @@ test("bubblewrap worktree profile", () => {
 test("status and BOARD.md name worktree isolation and its cap", () => {
   const t = tmpBoard()
   const path = join(t.dir, "b/config.yaml")
-  writeFileSync(path, readFileSync(path, "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n") + "runner:\n  enabled: true\n  max_per_role: 2\n")
+  writeFileSync(path, readFileSync(path, "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n").replace(/max_per_role:\s*\d+/, "max_per_role: 2"))
   t.board.close()
   const board = Board.open(join(t.dir, "b/log/events.ndjson"), loadConfig(join(t.dir, "b")))
   const text = statusText(statusData(board, projectionFacts(board)))

@@ -296,7 +296,7 @@ export default {
     }
     presence = await Presence.open({
       logPath, config,
-      eager: isPrincipal && config.runner.enabled && process.env.OPENBOARD_RUNNER !== "0",
+      eager: isPrincipal,
       sweepMs: Number(process.env.OPENBOARD_SWEEP_MS) || 30_000,
       readerStatePath: join(boardDir, "state", "reader.json"),
       ready: (p) => { presence = p },

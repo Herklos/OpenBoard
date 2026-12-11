@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
-import { addPlannerTaskWrite, splitsTasks } from "./config.ts"
+import { addPlannerTaskWrite, enableRunnerInConfig, splitsTasks } from "./config.ts"
 import { InitError, planInit, readInstall, type Plan } from "./install.ts"
 
 const FLOW = ".board/workflows/spec-change.yaml"
@@ -16,16 +16,21 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
   let hand = false
   if (existsSync(configPath)) {
     const original = readFileSync(configPath, "utf8")
-    const edit = refreshed < 0 && split ? addPlannerTaskWrite(original) : undefined
+    let next = original
+    const plannerEdit = refreshed < 0 && split ? addPlannerTaskWrite(original) : undefined
+    if (plannerEdit !== undefined) next = plannerEdit
+    const runnerEdit = refreshed < 0 ? enableRunnerInConfig(next) : undefined
+    if (runnerEdit !== undefined) next = runnerEdit
     let writes: unknown
     try { writes = parse(original)?.roles?.planner?.writes } catch {}
-    if (refreshed < 0 && split && edit === undefined && Array.isArray(writes) && !writes.includes("task")) hand = true
-    if (refreshed >= 0 || edit !== undefined) {
+    if (refreshed < 0 && split && plannerEdit === undefined && Array.isArray(writes) && !writes.includes("task")) hand = true
+    const changed = next !== original
+    if (refreshed >= 0 || changed) {
       const version = readInstall(root)?.version
       const bak = `${CONFIG}.bak-${version && /^[\w.+-]+$/.test(version) ? version : "unknown"}`
       if (existsSync(join(root, bak))) throw new InitError("backup_exists", `${bak} already exists. Move it away so ${CONFIG} can be backed up before it changes.`)
       plan.splice(refreshed >= 0 ? refreshed : plan.length, 0, { path: bak, data: original })
-      if (edit !== undefined) { plan.push({ path: CONFIG, data: edit }); edited = true }
+      if (changed) { plan.push({ path: CONFIG, data: next }); edited = true }
     }
   }
   const prefix = o.dryRun ? "would fix" : "fix"
