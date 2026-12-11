@@ -375,9 +375,9 @@ A broken hash chain (an edited line, a gap, a bad `prev`) is different. This is 
 
 ## Evidence of a spikes run
 
-`spikes/run_all.sh` starts with `rm -f evidence/*.json`. That deletes every `evidence/*.json` file, including `*.rows.json`.
+`spikes/run_all.sh` first deletes the `evidence/*.json` files whose name contains a version of this run (`VERSIONS`), including `*.rows.json`. Evidence of other versions stays.
 
-On Linux, `t12_seatbelt` writes `SKIP` and does not write rows (`spikes/tests/t12_seatbelt.mjs`). The Mac `t12_seatbelt-*.rows.json` files are already gone because of the `rm`. A Linux run therefore replaces the Seatbelt evidence with `SKIP` and removes the Mac rows.
+On Linux, `t12_seatbelt` writes `SKIP` and does not write rows (`spikes/tests/t12_seatbelt.mjs`). For the versions it runs, the Mac `t12_seatbelt-*.rows.json` files are deleted first. A Linux run therefore replaces the Seatbelt evidence of those versions with `SKIP` and removes their Mac rows.
 
 Never commit the evidence of a Linux run as is.
 
