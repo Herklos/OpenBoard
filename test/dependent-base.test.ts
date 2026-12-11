@@ -52,7 +52,7 @@ function rig() {
     env: {}, familyOfAgent: async () => "openai", config: () => limits, project,
   })
   const box = { board } as ReturnType<typeof tmpBoard>
-  const cleanup = () => { board.close(); rmSync(project, { recursive: true, force: true }) }
+  const cleanup = () => { board.close(); rmSync(project, { recursive: true, force: true }); rmSync(`${project}.worktrees`, { recursive: true, force: true }) }
   return { project, board, runner, created, box, cleanup }
 }
 
@@ -165,6 +165,50 @@ test("a deleted branch starts when its head is merged and waits when the head is
   assert.equal(held.created.length, 0)
   assert.ok(shown(held.board).text.includes(lineOf(held.board, card2, open.branch)))
   held.cleanup()
+  rmSync(open.wt, { recursive: true, force: true })
+})
+
+test("a deleted branch whose submitted commit is unmerged waits until that commit is merged", async () => {
+  const g = rig()
+  const base = git(g.project, ["rev-parse", "HEAD"]).stdout.trim()
+  const made: { branch: string; wt: string; commit: string }[] = []
+  const dep = doneTask(g.box, "add x", (id) => {
+    const open = addBranch(g.project, id, "add x")
+    made.push({ ...open, commit: commitFile(open.wt, "from-t1.txt") })
+    return made[0]!.commit
+  })
+  const { branch, wt, commit } = made[0]!
+  recordTree(g.board, dep, branch, base, wt)
+  assert.equal(git(g.project, ["worktree", "remove", "--force", wt]).status, 0)
+  assert.equal(git(g.project, ["branch", "-D", branch]).status, 0)
+  const card = readyTask(g.box, "use x")
+  g.board.link(card, { type: "depends_on", target: dep }, "owner")
+  await g.runner.trigger()
+  assert.equal(g.created.length, 0)
+  assert.ok(shown(g.board).text.includes(lineOf(g.board, card, branch)))
+  assert.equal(git(g.project, ["merge", "--no-ff", commit, "-m", "merge dep"]).status, 0)
+  await g.runner.trigger()
+  assert.equal(g.created.length, 1)
+  g.cleanup()
+  rmSync(wt, { recursive: true, force: true })
+})
+
+test("parallel builders start only independent cards up to the role cap", async () => {
+  const g = rig()
+  const dep = doneTask(g.box, "add x")
+  const dependent = readyTask(g.box, "use x")
+  g.board.link(dependent, { type: "depends_on", target: dep }, "owner")
+  const open = addBranch(g.project, dep, "add x")
+  recordTree(g.board, dep, open.branch, commitFile(open.wt, "from-t1.txt"), open.wt)
+  const free = [readyTask(g.box, "free 1"), readyTask(g.box, "free 2"), readyTask(g.box, "free 3")]
+  await g.runner.trigger()
+  const dirs = g.created.map((c) => c.directory!)
+  assert.equal(dirs.length, 2)
+  assert.equal(new Set(dirs).size, 2)
+  assert.ok(dirs.every((dir) => free.some((id) => dir.endsWith(`/${id}`))), dirs.join())
+  assert.ok(dirs.every((dir) => !dir.endsWith(`/${dependent}`)))
+  assert.ok(shown(g.board).text.includes(lineOf(g.board, dependent, open.branch)))
+  g.cleanup()
   rmSync(open.wt, { recursive: true, force: true })
 })
 
