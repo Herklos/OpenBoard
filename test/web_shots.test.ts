@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -21,4 +21,13 @@ test("web-shots exits 1 when chrome publishes no debug port", { timeout: 60_000 
   const code = await new Promise<number | null>((resolve) => child.on("exit", resolve))
   assert.equal(code, 1)
   assert.match(err, /chrome started without a debug port/)
+})
+
+test("web-shots source covers drawer, composer, and queued Needs me states", () => {
+  const source = readFileSync(join(ROOT, "scripts/web-shots.mjs"), "utf8")
+  assert.match(source, /drawer/)
+  assert.match(source, /composer/)
+  assert.match(source, /queued/)
+  assert.match(source, /dataset\.theme/)
+  assert.doesNotMatch(source, /dataset\.scheme/)
 })

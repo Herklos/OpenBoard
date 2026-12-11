@@ -259,7 +259,7 @@ test("the banner escapes the refusal text", () => {
 })
 
 test("the card overlay does not cover the write controls", () => {
-  const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
+  const css = readFileSync(new URL("../src/web/css/screens.css", import.meta.url), "utf8")
   assert.match(css, /\.card form[^{]*\{[^}]*position: relative; z-index: 1;/)
 })
 

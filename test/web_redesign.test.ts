@@ -5,11 +5,11 @@ import { test } from "node:test"
 import { actionFrom } from "../src/web/server.ts"
 import { pageAssets } from "../src/web/generated.ts"
 import { renderApp, renderNeeds, renderRail, renderToast, SCREENS } from "../src/web/render.ts"
-import { duration, SCHEME_KEY, schemeChoice } from "../src/web/text.ts"
+import { duration, nextThemeMode, SCHEME_KEY, schemeChoice, themeMode } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
-const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
+const css = pageAssets["/app.css"]!.body
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 const shell = pageAssets["/"]!.body
 
@@ -33,11 +33,23 @@ test("the web file action accepts only owner-filable kinds", () => {
 
 test("the scheme comes from the saved choice, then the system preference, and defaults to dark", () => {
   assert.equal(SCHEME_KEY, "openboard-scheme")
+  assert.equal(themeMode(null), "system")
+  assert.equal(themeMode("system"), "system")
+  assert.equal(themeMode("light"), "light")
+  assert.equal(themeMode("dark"), "dark")
+  assert.equal(themeMode("sepia"), "system")
   assert.equal(schemeChoice("light", false), "light")
   assert.equal(schemeChoice("dark", true), "dark")
   assert.equal(schemeChoice(null, false), "dark")
   assert.equal(schemeChoice(null, true), "light")
+  assert.equal(schemeChoice("system", false), "dark")
+  assert.equal(schemeChoice("system", true), "light")
   assert.equal(schemeChoice("sepia", false), "dark")
+  assert.equal(nextThemeMode(null), "light")
+  assert.equal(nextThemeMode("system"), "light")
+  assert.equal(nextThemeMode("system", true), "dark")
+  assert.equal(nextThemeMode("light"), "dark")
+  assert.equal(nextThemeMode("dark"), "system")
 })
 
 test("the scheme is set by a blocking head script before the stylesheet, and the header carries a toggle", () => {
@@ -46,10 +58,14 @@ test("the scheme is set by a blocking head script before the stylesheet, and the
   assert.ok(script > 0 && script < head.indexOf(`rel="stylesheet"`), "theme.js must load first, blocking")
   assert.match(pageAssets["/theme.js"]!.type, /^text\/javascript/)
   assert.match(pageAssets["/theme.js"]!.body, /openboard-scheme/)
-  assert.match(shell, /<header[\s\S]*<button type="button" data-scheme-toggle aria-label="[^"]+"[\s\S]*<\/header>/)
+  assert.match(pageAssets["/theme.js"]!.body, /dataset\.theme/)
+  assert.match(shell, /<header[\s\S]*<button type="button" data-theme-toggle aria-label="[^"]+"[\s\S]*<\/header>/)
   assert.match(client, /localStorage/)
-  assert.match(css, /:root\s*\{[^}]*color-scheme:\s*dark/)
-  assert.match(css, /@media \(prefers-color-scheme: light\)\s*\{\s*:root:not\(\[data-scheme\]\)\s*\{[^}]*color-scheme:\s*light/)
+  const tokens = readFileSync(new URL("../src/web/css/tokens.css", import.meta.url), "utf8")
+  assert.match(tokens, /html\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/)
+  assert.match(tokens, /html\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light/)
+  assert.match(pageAssets["/theme.js"]!.body, /prefers-color-scheme:\s*light/)
+  assert.match(pageAssets["/theme.js"]!.body, /addEventListener\("change"/)
 })
 
 test("action feedback lives outside the re-rendered app and survives the status tick", () => {
@@ -73,15 +89,19 @@ test("action feedback lives outside the re-rendered app and survives the status 
 
 test("needs cards expand, keep paragraphs and one Copy row per command, and keep note drafts addressable", () => {
   const html = renderNeeds({ items: [need] }, true)
-  assert.match(html, /<details[^>]*data-need="T-4"[^>]*open/)
-  assert.match(html, /Para one\.\n\nPara two\./)
+  assert.match(html, /class="question[^"]*"|class="question /)
+  assert.match(html, /Para one\./)
+  assert.match(html, /Para two\./)
+  assert.match(html, /\n\n/)
+  assert.match(html, /Show more/)
   assert.match(html, /<textarea[^>]*data-draft="note:T-4"/)
   for (const act of ["approve", "reject", "requeue"]) assert.match(html, new RegExp(`data-act="${act}"`))
+  assert.match(html, /name="decide-action-T-4"/)
   const commands = html.indexOf(`<details class="reply-commands"`)
   assert.ok(commands > html.indexOf("<form data-decide"), "the action form comes first")
   const folded = html.slice(commands, html.indexOf("</details>", commands))
   assert.doesNotMatch(folded, /^<details[^>]*\sopen/)
-  assert.match(folded, /<summary>CLI commands<\/summary>/)
+  assert.match(folded, /<summary>Or from a terminal<\/summary>/)
   assert.equal(folded.match(/data-copy=/g)?.length, 2)
   assert.equal(html.match(/data-copy=/g)?.length, 2)
   const readOnly = renderNeeds({ items: [need] })

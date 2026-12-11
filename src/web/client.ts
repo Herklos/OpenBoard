@@ -1,5 +1,6 @@
-import { ago, depositAtOf, isQueuedStalled, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, rejectSubmission, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
-import { SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, missingTokenText, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, staleApprovalReason, unknownWhen } from "./text.ts"
+import { ago, depositAtOf, isQueuedStalled, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, rejectSubmission, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
+import { iconMarkup } from "./icons.ts"
+import { SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, missingTokenText, nextThemeMode, schemeChoice, schemeDarkWord, schemeFromHash, schemeLightWord, schemeSystemWord, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -53,13 +54,31 @@ function consumeHash(): void {
     history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""))
   }
   const root = document.documentElement
-  if (root && scheme) root.dataset.scheme = scheme
+  if (root && scheme) root.dataset.theme = scheme
+  const record = hashParams.get("record")
+  pendingRecord = record
+}
+
+let pendingRecord: string | null = null
+let detailReturn: HTMLElement | null = null
+const RAIL_KEY = "openboard-rail"
+const kindFromSearch = () => {
+  try {
+    return new URLSearchParams(location.search).get("kind") || ""
+  } catch {
+    return ""
+  }
 }
 
 consumeHash()
 const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
 let started = false
 let railOpen: boolean | null = null
+try {
+  const saved = localStorage.getItem(RAIL_KEY)
+  if (saved === "0") railOpen = false
+  if (saved === "1") railOpen = true
+} catch { /* ignore */ }
 let toastTimer = 0
 let relativeTimer = 0
 let inboxOverlay: InboxOverlay | null = null
@@ -149,23 +168,48 @@ function scheduleRelative(): void {
   relativeTimer = window.setTimeout(() => scheduleRelative(), delay)
 }
 
+function prefersLightNow(): boolean {
+  try {
+    return window.matchMedia("(prefers-color-scheme: light)").matches
+  } catch {
+    return false
+  }
+}
+
 function schemeLabel(): void {
-  const button = document.querySelector("[data-scheme-toggle]")
+  const button = document.querySelector("[data-theme-toggle]")
   if (!button || button.tagName !== "BUTTON") return
-  const light = document.documentElement.dataset.scheme === "light"
-  button.setAttribute("aria-label", light ? schemeToDark : schemeToLight)
-  button.textContent = `${schemeGlyph} ${light ? schemeDarkWord : schemeLightWord}`
+  let stored: string | null = null
+  try { stored = localStorage.getItem(SCHEME_KEY) } catch { stored = null }
+  const mode = themeMode(stored)
+  const label = mode === "light" ? schemeToDark : mode === "dark" ? schemeToSystem : schemeToLight
+  const word = mode === "light" ? schemeLightWord : mode === "dark" ? schemeDarkWord : schemeSystemWord
+  const icon = mode === "light" ? "sun" : mode === "dark" ? "moon" : "monitor"
+  button.setAttribute("aria-label", label)
+  button.innerHTML = `${iconMarkup(icon)} <span>${word}</span>`
 }
 
 function toggleScheme(): void {
-  const next = document.documentElement.dataset.scheme === "light" ? "dark" : "light"
-  document.documentElement.dataset.scheme = next
+  let stored: string | null = null
+  try { stored = localStorage.getItem(SCHEME_KEY) } catch { stored = null }
+  const next = nextThemeMode(stored, prefersLightNow())
+  document.documentElement.dataset.theme = schemeChoice(next, prefersLightNow())
   try { localStorage.setItem(SCHEME_KEY, next) } catch { void 0 }
   schemeLabel()
 }
 
 schemeLabel()
-document.querySelector("[data-scheme-toggle]")?.addEventListener("click", () => toggleScheme())
+document.querySelector("[data-theme-toggle]")?.addEventListener("click", () => toggleScheme())
+
+function syncKindUrl(): void {
+  const url = new URL(location.href)
+  if (kind && kind !== "task") url.searchParams.set("kind", kind)
+  else url.searchParams.delete("kind")
+  history.replaceState(null, "", url.pathname + url.search + location.hash)
+}
+
+const searchKind = kindFromSearch()
+if (searchKind) kind = searchKind
 
 function fieldValue(node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): { value: string; start: number | null; end: number | null } {
   if (node instanceof HTMLSelectElement) return { value: node.value, start: null, end: null }
@@ -221,9 +265,11 @@ function applyNeeds(root: ParentNode | null): void {
 function applyRail(): void {
   const node = railEl?.querySelector("details.rail")
   if (!(node instanceof HTMLDetailsElement)) return
-  const wide = window.matchMedia("(min-width: 1100px)").matches
-  node.open = wide ? true : railOpen === null ? false : railOpen
-  node.addEventListener("toggle", () => { railOpen = node.open })
+  node.open = railOpen === null ? window.matchMedia("(min-width: 1100px)").matches : railOpen
+  node.addEventListener("toggle", () => {
+    railOpen = node.open
+    try { localStorage.setItem(RAIL_KEY, node.open ? "1" : "0") } catch { /* ignore */ }
+  })
 }
 
 function showToast(action: string, id: string, outcome: string, role = ""): void {
@@ -247,7 +293,40 @@ function clearDraft(key: string): void {
 
 function setStatus(text: string) {
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
-  if (statusEl) statusEl.innerHTML = renderBanner(text, bannerWhen)
+  if (!statusEl) return
+  if (text === "reconnecting") {
+    statusEl.innerHTML = renderBanner("reconnecting", bannerWhen)
+    return
+  }
+  if (text === "token missing") {
+    statusEl.innerHTML = renderBanner("token missing", bannerWhen)
+    return
+  }
+  const overlay = overlayForPaint()
+  const refusedItems = (overlay?.items ?? []).filter((item) => item.state === "refused")
+  if (refusedItems.length > 0) {
+    statusEl.innerHTML = renderStatusPill({
+      severity: "rejected",
+      label: `${refusedItems.length} rejected`,
+      detail: refusedItems.at(-1)?.error?.message ?? "",
+      command: "openboard inbox --clear-rejected",
+    })
+    return
+  }
+  if (overlay?.drift) {
+    statusEl.innerHTML = renderStatusPill({
+      severity: "drift",
+      label: "Plugin drift",
+      detail: `Installed ${overlay.drift.installed}, CLI ${overlay.drift.current}.`,
+      command: "openboard doctor --fix",
+    })
+    return
+  }
+  if (text === "journal stopped" || stopped) {
+    statusEl.innerHTML = renderBanner("journal stopped", bannerWhen)
+    return
+  }
+  statusEl.innerHTML = renderBanner("live", bannerWhen)
 }
 
 function show(html: string, target: Element | null = appEl) {
@@ -278,8 +357,14 @@ function updateCounts(form: HTMLFormElement): void {
   const body = form.querySelector('textarea[name="body"]')
   const titleCount = form.querySelector('[data-count="title"]')
   const bodyCount = form.querySelector('[data-count="body"]')
-  if (title instanceof HTMLInputElement && titleCount) titleCount.textContent = `${[...title.value].length}/240`
-  if (body instanceof HTMLTextAreaElement && bodyCount) bodyCount.textContent = `${[...body.value].length}/4000`
+  if (title instanceof HTMLInputElement && titleCount) titleCount.textContent = `${[...title.value].length}/200`
+  if (body instanceof HTMLTextAreaElement && bodyCount) bodyCount.textContent = `${[...body.value].length}/8000`
+  const submit = form.querySelector("[data-compose-submit]")
+  if (submit instanceof HTMLButtonElement && title instanceof HTMLInputElement) {
+    submit.disabled = !title.value.trim()
+  }
+  const heading = form.querySelector("#composer-title")
+  if (heading) heading.textContent = selectedKind(form) === "task" ? composerTitleTask : composerTitle
 }
 
 function setComposerMode(form: HTMLFormElement, mode: "edit" | "success"): void {
@@ -330,6 +415,7 @@ function openComposer(): void {
   const form = dialog?.querySelector("form[data-file]")
   if (!(dialog && form instanceof HTMLFormElement) || dialog.open) return
   setComposerMode(form, "edit")
+  setBackdrop(true)
   if (typeof dialog.showModal === "function") dialog.showModal()
   else dialog.setAttribute("open", "")
   const title = form.querySelector('input[name="title"]')
@@ -341,6 +427,7 @@ function closeComposer(): void {
   if (!dialog) return
   if (typeof dialog.close === "function") dialog.close()
   else dialog.removeAttribute("open")
+  if (!detailEl || detailEl.hasAttribute("hidden")) setBackdrop(false)
 }
 
 function ensureComposer(): void {
@@ -458,7 +545,9 @@ function findQueuedRecord(views: Record<string, unknown> | undefined): string {
 function paintCompose(write: boolean): void {
   writeMode = write
   if (composeSlot) composeSlot.innerHTML = renderNewButton(write)
-  composeSlot?.querySelector("[data-compose-open]")?.addEventListener("click", () => openComposer())
+  composeSlot?.querySelector("[data-compose-open]")?.addEventListener("click", () => {
+    if (writeMode) openComposer()
+  })
   if (write) ensureComposer()
   else {
     closeComposer()
@@ -479,6 +568,7 @@ function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-kind]").forEach((node) => {
     node.addEventListener("click", () => {
       kind = kindFromCode((node as HTMLElement).dataset.kind || "0")
+      syncKindUrl()
       void reload()
     })
   })
@@ -487,6 +577,21 @@ function bind(root: ParentNode | null) {
       event.stopPropagation()
       const id = (node as HTMLElement).dataset.id
       if (id) void openRecord(id)
+    })
+  })
+  root?.querySelectorAll("[data-tab]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const name = (node as HTMLElement).dataset.tab
+      const host = node.closest(".panel, #detail, article")
+      if (!host || !name) return
+      host.querySelectorAll("[data-tab]").forEach((tab) => {
+        const on = (tab as HTMLElement).dataset.tab === name
+        tab.setAttribute("aria-selected", on ? "true" : "false")
+      })
+      host.querySelectorAll("[data-tab-panel]").forEach((panel) => {
+        if (!(panel instanceof HTMLElement)) return
+        panel.hidden = panel.dataset.tabPanel !== name
+      })
     })
   })
   root?.querySelectorAll("[data-more]").forEach((node) => {
@@ -688,11 +793,46 @@ async function loadInbox(): Promise<void> {
   } catch { /* keep last overlay */ }
 }
 
+function setBackdrop(open: boolean): void {
+  const backdrop = document.querySelector("#backdrop")
+  if (!(backdrop instanceof HTMLElement)) return
+  if (open) backdrop.removeAttribute("hidden")
+  else backdrop.setAttribute("hidden", "")
+}
+
+function trapFocus(root: HTMLElement, event: KeyboardEvent): void {
+  if (event.key !== "Tab") return
+  const nodes = [...root.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+    .filter((node) => !node.hasAttribute("disabled") && node.offsetParent !== null)
+  if (!nodes.length) return
+  const first = nodes[0]!
+  const last = nodes[nodes.length - 1]!
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 function closeDetail() {
   if (detailEl) {
     detailEl.innerHTML = ""
     detailEl.setAttribute("hidden", "")
+    detailEl.removeAttribute("aria-modal")
+    detailEl.removeAttribute("role")
   }
+  setBackdrop(false)
+  const params = hashParamsOf(location.hash)
+  if (params.has("record")) {
+    params.delete("record")
+    const rest = params.toString()
+    history.pushState(null, "", location.pathname + location.search + (rest ? `#${rest}` : location.hash.includes("debug") ? `#${rest}` : ""))
+  }
+  pendingRecord = null
+  detailReturn?.focus()
+  detailReturn = null
 }
 
 function markFresh() {
@@ -826,6 +966,11 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   }
   markFresh()
   scheduleRelative()
+  if (pendingRecord && detailEl?.hasAttribute("hidden")) {
+    const id = pendingRecord
+    pendingRecord = null
+    void openRecord(id)
+  }
   probe()
 }
 
@@ -860,9 +1005,21 @@ async function reload() {
 async function openRecord(id: string) {
   const res = await api(`/api/record/${encodeURIComponent(id)}`)
   if (!res.ok || !detailEl) return
+  if (document.activeElement instanceof HTMLElement) detailReturn = document.activeElement
   detailEl.removeAttribute("hidden")
+  detailEl.setAttribute("role", "dialog")
+  detailEl.setAttribute("aria-modal", "true")
+  setBackdrop(true)
   show(renderRecord(await res.json() as Record<string, unknown>), detailEl)
   bind(detailEl)
+  const params = hashParamsOf(location.hash)
+  if (params.get("record") !== id) {
+    params.set("record", id)
+    history.pushState(null, "", location.pathname + location.search + `#${params.toString()}`)
+  }
+  pendingRecord = id
+  const closeBtn = detailEl.querySelector<HTMLElement>("[data-back], [data-detail-close]")
+  closeBtn?.focus()
   probe()
 }
 
@@ -926,6 +1083,26 @@ function typingTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable
 }
 
+function modalOpen(): boolean {
+  const dialog = composerDialog()
+  if (dialog?.open) return true
+  if (detailEl && !detailEl.hasAttribute("hidden")) return true
+  if (helpEl && !helpEl.hasAttribute("hidden")) return true
+  return false
+}
+
+function runSelectedDecide(form: HTMLFormElement): void {
+  const picked = form.querySelector('input[name^="decide-action-"]:checked')
+  const hint = form.querySelector("[data-decide-hint]")
+  if (!(picked instanceof HTMLInputElement) || !picked.value) {
+    if (hint instanceof HTMLElement) hint.hidden = false
+    return
+  }
+  if (hint instanceof HTMLElement) hint.hidden = true
+  const btn = form.querySelector(`[data-act="${picked.value}"]`)
+  if (btn instanceof HTMLButtonElement) btn.click()
+}
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     const dialog = composerDialog()
@@ -933,20 +1110,28 @@ document.addEventListener("keydown", (event) => {
       closeComposer()
       return
     }
-    closeDetail()
+    if (detailEl && !detailEl.hasAttribute("hidden")) {
+      closeDetail()
+      return
+    }
     helpEl?.setAttribute("hidden", "")
     return
   }
+  if (detailEl && !detailEl.hasAttribute("hidden")) trapFocus(detailEl as HTMLElement, event)
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+    event.preventDefault()
     const dialog = composerDialog()
-    const form = dialog?.querySelector("form[data-file]")
-    if (dialog?.open && form instanceof HTMLFormElement) {
-      event.preventDefault()
-      void submitComposer(form)
+    const fileForm = dialog?.querySelector("form[data-file]")
+    if (dialog?.open && fileForm instanceof HTMLFormElement) {
+      void submitComposer(fileForm)
+      return
     }
+    const target = event.target
+    const decide = target instanceof HTMLElement ? target.closest("form[data-decide]") : null
+    if (decide instanceof HTMLFormElement) runSelectedDecide(decide)
     return
   }
-  if (typingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
+  if (typingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey || modalOpen()) return
   if (event.key === "n" || event.key === "N") {
     if (writeMode) {
       event.preventDefault()
@@ -973,6 +1158,11 @@ document.addEventListener("keydown", (event) => {
   void reload()
 })
 
+document.querySelector("#backdrop")?.addEventListener("click", () => {
+  if (composerDialog()?.open) closeComposer()
+  else closeDetail()
+})
+
 document.querySelector("#help button")?.addEventListener("click", () => helpEl?.setAttribute("hidden", ""))
 toastEl?.addEventListener("click", (event) => {
   const target = event.target
@@ -981,10 +1171,36 @@ toastEl?.addEventListener("click", (event) => {
 
 const listen = (globalThis as { addEventListener?: (type: string, cb: () => void) => void }).addEventListener
 if (typeof listen === "function") listen("hashchange", () => {
+  const before = pendingRecord
   consumeHash()
   if (!token) return
-  if (!started) { started = true; void loop() }
-  else void reload()
+  if (!started) { started = true; void loop(); return }
+  if (!pendingRecord && before && detailEl && !detailEl.hasAttribute("hidden")) {
+    closeDetail()
+    return
+  }
+  if (pendingRecord) {
+    void openRecord(pendingRecord)
+    return
+  }
+  void reload()
+})
+
+window.addEventListener("popstate", () => {
+  const params = hashParamsOf(location.hash)
+  const record = params.get("record")
+  if (!record && detailEl && !detailEl.hasAttribute("hidden")) {
+    if (detailEl) {
+      detailEl.innerHTML = ""
+      detailEl.setAttribute("hidden", "")
+      detailEl.removeAttribute("aria-modal")
+      detailEl.removeAttribute("role")
+    }
+    setBackdrop(false)
+    detailReturn?.focus()
+    detailReturn = null
+    pendingRecord = null
+  } else if (record) void openRecord(record)
 })
 
 if (!token) {

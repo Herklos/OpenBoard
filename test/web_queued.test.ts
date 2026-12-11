@@ -21,9 +21,11 @@ import {
   toastQueued,
   ACTION_TEXT,
 } from "../src/web/text.ts"
+import { pageAssets } from "../src/web/generated.ts"
 
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
-const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
+const css = pageAssets["/app.css"]!.body
+const text = readFileSync(new URL("../src/web/text.ts", import.meta.url), "utf8")
 
 const need = {
   id: "T-4",
@@ -69,7 +71,7 @@ test("queued Needs me card keeps place, dims, and replaces actions with a status
   assert.match(html, /class="spinner"/)
   assert.doesNotMatch(html.slice(html.indexOf("T-4"), html.indexOf("T-5")), /data-act="approve"/)
   assert.match(html, /data-act="approve"[^>]*data-target="T-5"|data-target="T-5"[^>]*data-act="approve"/)
-  assert.match(css, /\.card\.is-queued[^{]*\{[^}]*opacity:\s*0\.7/)
+  assert.match(css, /\.card\.is-queued[^{]*\{[^}]*opacity:\s*0\.78/)
 })
 
 test("stalled without a writer shows the no-server copy and openboard up", () => {
@@ -344,6 +346,23 @@ test("queued status data-ts stays on depositedAt across later paints", () => {
   assert.match(late, new RegExp(ago(45).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
   assert.match(client, /depositedAtByRequestId/)
   assert.match(client, /rememberDepositedAt/)
+})
+
+test("client fetches inbox, handles cancel, reject note validation, and live relative times", () => {
+  assert.match(client, /\/api\/inbox/)
+  assert.match(client, /event:\s*inbox|event: inbox|"inbox"/)
+  assert.match(client, /DELETE/)
+  assert.match(client, /\/api\/inbox\//)
+  assert.match(client, /note_required/)
+  assert.match(client, /aria-invalid/)
+  assert.match(client, /rejectNoteError|noteRequired/)
+  assert.match(client, /already_queued/)
+  assert.match(client, /stale_approval/)
+  assert.match(client, /duplicate/)
+  assert.match(client, /refreshRelativeLabels|relativeFromTs/)
+  assert.match(client, /visibilitychange/)
+  assert.match(client, /document\.hidden/)
+  assert.match(text, /Waiting for the board server/)
 })
 
 test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot", () => {

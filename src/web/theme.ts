@@ -1,4 +1,4 @@
-import { SCHEME_KEY, schemeChoice } from "./text.ts"
+import { SCHEME_KEY, schemeChoice, themeMode } from "./text.ts"
 
 function storedScheme(): string | null {
   try {
@@ -8,11 +8,27 @@ function storedScheme(): string | null {
   }
 }
 
-let prefersLight = false
-try {
-  prefersLight = window.matchMedia("(prefers-color-scheme: light)").matches
-} catch {
-  prefersLight = false
+function mediaPrefersLight(): boolean {
+  try {
+    return window.matchMedia("(prefers-color-scheme: light)").matches
+  } catch {
+    return false
+  }
 }
 
-document.documentElement.dataset.scheme = schemeChoice(storedScheme(), prefersLight)
+function applyTheme(): void {
+  document.documentElement.dataset.theme = schemeChoice(storedScheme(), mediaPrefersLight())
+}
+
+applyTheme()
+
+try {
+  const mq = window.matchMedia("(prefers-color-scheme: light)")
+  const onChange = () => {
+    if (themeMode(storedScheme()) === "system") applyTheme()
+  }
+  if (typeof mq.addEventListener === "function") mq.addEventListener("change", onChange)
+  else if (typeof mq.addListener === "function") mq.addListener(onChange)
+} catch {
+  void 0
+}

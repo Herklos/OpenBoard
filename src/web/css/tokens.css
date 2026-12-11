@@ -1,0 +1,98 @@
+:root {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --surface-1: #151b23;
+  --surface-2: #1d2631;
+  --surface-3: #252f3c;
+  --border: #27303b;
+  --border-strong: #3a4655;
+  --ink: #e6edf3;
+  --ink-2: #b4c0cc;
+  --ink-3: #8d9aa8;
+  --accent: #7aa2ff;
+  --accent-ink: #0b1220;
+  --ok: #4cc38a;
+  --warn: #e3b341;
+  --danger: #ff7b72;
+  --info: #6cc4e8;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface-1));
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, var(--surface-1));
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, var(--surface-1));
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, var(--surface-1));
+  --info-soft: color-mix(in srgb, var(--info) 14%, var(--surface-1));
+  --shadow-card: none;
+  --shadow-drawer: none;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+  --t-micro: 12px / 16px;
+  --t-meta: 13px / 20px;
+  --t-body: 14px / 22px;
+  --t-card: 16px / 24px;
+  --t-section: 20px / 28px;
+  --t-screen: 26px / 32px;
+  --t-kpi: 28px / 32px;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --surface-1: #151b23;
+  --surface-2: #1d2631;
+  --surface-3: #252f3c;
+  --border: #27303b;
+  --border-strong: #3a4655;
+  --ink: #e6edf3;
+  --ink-2: #b4c0cc;
+  --ink-3: #8d9aa8;
+  --accent: #7aa2ff;
+  --accent-ink: #0b1220;
+  --ok: #4cc38a;
+  --warn: #e3b341;
+  --danger: #ff7b72;
+  --info: #6cc4e8;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface-1));
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, var(--surface-1));
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, var(--surface-1));
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, var(--surface-1));
+  --info-soft: color-mix(in srgb, var(--info) 14%, var(--surface-1));
+  --shadow-card: none;
+  --shadow-drawer: none;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --surface-1: #ffffff;
+  --surface-2: #eef0f4;
+  --surface-3: #e4e8ee;
+  --border: #dfe3e8;
+  --border-strong: #c3cad4;
+  --ink: #14181f;
+  --ink-2: #3b4552;
+  --ink-3: #586474;
+  --accent: #2f5bd8;
+  --accent-ink: #ffffff;
+  --ok: #17703f;
+  --warn: #8a5200;
+  --danger: #b42318;
+  --info: #0b6d8f;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface-1));
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, var(--surface-1));
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, var(--surface-1));
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, var(--surface-1));
+  --info-soft: color-mix(in srgb, var(--info) 14%, var(--surface-1));
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-drawer: 0 8px 24px rgb(16 24 40 / 14%);
+}

@@ -664,7 +664,7 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   assert.doesNotMatch(client, /event: error[\s\S]{0,60}reload\(/)
   assert.match(client, /journal stopped/)
   assert.match(client, /token missing/)
-  assert.match(readFileSync(join(ROOT, "src/web/app.css"), "utf8"), /max-width: 720px/)
+  assert.match(readFileSync(join(ROOT, "src/web/css/shell.css"), "utf8"), /max-width: 720px/)
 })
 
 test("a record with an unrecorded expired lease names it in the rendered page and writes nothing", () => {
@@ -750,8 +750,10 @@ test("openboard web serves snapshot and stream to fetch", async () => {
 test("needs summary keeps paragraphs, neutralizes controls and escapes markup", () => {
   const summary = "Para <b>one</b>.\r\n\r\nPara two\u0009tab \u001b[31mred\u001b[0m \u0085 end"
   const html = renderNeeds({ items: [{ id: "T-1", title: "t", summary }] })
-  const shown = html.match(/<p class="summary">([\s\S]*?)<\/p>/)?.[1]
-  assert.equal(shown, "Para &lt;b&gt;one&lt;/b&gt;.\n\nPara two\uFFFDtab \uFFFDred\uFFFD \uFFFD end")
+  const lead = html.match(/<p class="question summary">([\s\S]*?)<\/p>/)?.[1]
+  const rest = html.match(/<details class="question-more"[\s\S]*?<p class="summary">([\s\S]*?)<\/p>/)?.[1]
+  assert.equal(lead?.replace(/\n\n$/, ""), "Para &lt;b&gt;one&lt;/b&gt;.")
+  assert.equal(rest, "Para two\uFFFDtab \uFFFDred\uFFFD \uFFFD end")
   const long = renderNeeds({ items: [{ id: "T-1", title: "t", summary: `${"x".repeat(600)}\nend` }] })
   assert.ok(long.includes(`${"x".repeat(600)}\nend`))
   assert.equal(esc("a\nb\u0085c\u001b[31md"), "a\uFFFDb\uFFFDc\uFFFDd")
@@ -769,5 +771,5 @@ test("record pending keeps paragraphs, the reply falls back when commands is emp
   const html = renderRecord({ id: "T-1", title: "t", pending: "one\n\ntwo", reply: "openboard status", commands: [] })
   assert.match(html, /<p class="summary"><span class="k">pending<\/span> one\n\ntwo<\/p>/)
   assert.match(html, /data-copy="openboard status"/)
-  assert.match(readFileSync(join(ROOT, "src/web/app.css"), "utf8"), /\.summary \{[^}]*white-space: pre-line/)
+  assert.match(readFileSync(join(ROOT, "src/web/css/base.css"), "utf8"), /\.summary \{[^}]*white-space: pre-(?:line|wrap)/)
 })

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Web: token-based visual overhaul on `html[data-theme]` (graphite palette, soft mixes, type/spacing scales), SVG icon sprite, three-way system/light/dark theme, shell (56 px header, status pill, runner rail, mobile bottom bar), Needs me / Board / Activity / Agents / Failures / Stats restyle, record drawer and composer as 480 px panels, keyboard polish (segmented Note action). Bundled `app.css` 25 357 → 32 303 bytes; `app.js` 79 390 → 97 221 bytes.
+
 ## 0.3.2 - 2026-12-11
 
 ### Added
