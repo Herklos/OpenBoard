@@ -353,4 +353,33 @@ test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot
   assert.match(css, /@keyframes\s+spin|@keyframes\s+queued-spin/)
   assert.match(css, /prefers-reduced-motion:\s*reduce/)
   assert.match(css, /\.refused/)
+  assert.ok(css.indexOf(".card.is-stalled") > css.indexOf(".card.is-needs_you"))
+})
+
+test("overlay drift banner names installed and CLI versions", () => {
+  const overlay = {
+    writer: { alive: true as const },
+    items: [] as [],
+    drift: { installed: "0.0.1", current: "0.3.3" },
+  }
+  const html = renderNeeds({ items: [need] }, true, overlay, Date.now())
+  assert.match(html, /class="notice warn"/)
+  assert.match(html, /This project&#39;s plugin is 0\.0\.1, the CLI is 0\.3\.3\. Run openboard doctor --fix, then restart openboard up\./)
+})
+
+test("refused-count notice includes clear-rejected hint", () => {
+  const overlay = {
+    writer: { alive: true as const },
+    items: [{
+      requestId: "fedcba9876543210",
+      action: "approve",
+      targetId: "T-4",
+      state: "refused" as const,
+      ageMs: 1_000,
+      error: { code: "stale_approval", message: "too late" },
+    }],
+  }
+  const html = renderNeeds({ items: [need] }, true, overlay, Date.now())
+  assert.match(html, /1 rejected · too late/)
+  assert.match(html, /data-copy="openboard inbox --clear-rejected"|openboard inbox --clear-rejected/)
 })
