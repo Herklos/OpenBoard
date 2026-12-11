@@ -10,10 +10,10 @@ import { sandboxUsable } from "../src/sandbox.ts"
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8")
 const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.md", "docs/PLAN-STATUS.md", "docs/DESIGN.md", "docs/REUSE.md", "README.md", "CHANGELOG.md", "conformance/README.md"]
 
-test("version 0.1.0 and a dated changelog with Known limitations", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "0.1.0")
+test("version 0.2.0 and a dated changelog with Known limitations", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "0.2.0")
   const c = read("CHANGELOG.md")
-  assert.match(c, /^## Unreleased\n\n## 0\.2\.0 - not yet released$/m)
+  assert.match(c, /^## Unreleased\n\n## 0\.2\.0 - 2026-12-11$/m)
   assert.match(c, /^## 0\.1\.0 - 2026-\d\d-\d\d$/m)
   assert.match(c, /^### Known limitations$/m)
   for (const w of ["XDG", "shared by two domains", "renew", "OPENBOARD_UNSAFE_NO_SANDBOX", "UTC", "roadmap-planning", "push.clear", "t7_second_machine", "t12", "not verified"])
@@ -75,11 +75,11 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   const before = refs()
   const r = spawnSync("bash", [join(ROOT, "scripts/release.sh")], { cwd: ROOT, encoding: "utf8", env: { ...process.env, OB_RELEASE_OUT: out } })
   assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.deepEqual(readdirSync(out).sort(), ["SHA256SUMS", "openboard-0.1.0.tar.gz"])
-  assert.match(readFileSync(join(out, "SHA256SUMS"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.1\.0\.tar\.gz$/m)
+  assert.deepEqual(readdirSync(out).sort(), ["SHA256SUMS", "openboard-0.2.0.tar.gz"])
+  assert.match(readFileSync(join(out, "SHA256SUMS"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.2\.0\.tar\.gz$/m)
   assert.match(r.stdout, /sha256: [0-9a-f]{64}/)
   assert.match(r.stdout, /doctor ok/)
-  const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.1.0.tar.gz")], { encoding: "utf8" })
+  const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.2.0.tar.gz")], { encoding: "utf8" })
   for (const p of ["dist/cli.js", "dist/plugin.js", "dist/tui.js", "templates/board/config.yaml", "bin/openboard", "docs/OPERATING.md", "docs/RELEASE.md", "docs/DESKTOP_NOTES.md", "docs/VIEWS_CONTRACT.md", "test/fixtures/snapshots/format-4/snapshot.json", "LICENSE"]) assert.ok(names.includes(p), p)
   assert.doesNotMatch(names, /node_modules|\.board\/log|spikes\//)
   assert.equal(refs(), before)
@@ -106,7 +106,7 @@ test("RELEASE.md prepares 0.2.0 and does not wait on a visual check", () => {
   assert.match(c, /Web: all copy in English from one module/)
   assert.match(c, /D26-OB19-5: fixed/)
   assert.match(c, /D26-OB22-1/)
-  assert.equal(JSON.parse(read("package.json")).version, "0.1.0")
+  assert.equal(JSON.parse(read("package.json")).version, "0.2.0")
 })
 
 test("README documents the curl install, update and uninstall, and CHANGELOG lists the installer", () => {
