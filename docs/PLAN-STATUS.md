@@ -38,6 +38,20 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | Inbox for file, approve, reject, requeue, start and runner stop/resume without a model | OB18 | `3a98db2` | verified by `test/inbox.test.ts` and `spikes/tests/t26_inbox.mjs` on opencode 2.5.0 when that spike has been run. Merged (PR #15). No new version and no tag. |
 | Desktop panel of the shared views, phone path is the web page | OB16 | `f5bc792` | verified by `test/clients.test.ts` (shared `VIEW_MENU` / `COLUMN_LABELS`, `doctor` desktop plugin line), `test/web_browser.test.ts` (Node `vm`, and headless Chrome when it is installed) and `spikes/tests/t28_desktop_surfaces.mjs` (types of `@opencode/plugin` 2.5.0, no app). The OpenCode Desktop screen was not opened. not verified on a phone. The surface table (proof and what was not seen) is in `docs/DESKTOP_NOTES.md`. No new version and no tag. |
 
+## Suite stability (OB22, A1)
+
+`sh scripts/gate.sh` was run 15 times in a row on the Mac mini at `57f5f64`, in a fresh clone with a temporary HOME: 10 runs without added load, then 5 with two `yes > /dev/null` burners. Other lots were running on the same machine, so the first 10 were not idle (load average 4.6 to 17.8). All 15 exited 0, with `gate: 0 quarantined`.
+
+| Test | Failures / 15 | Message before the fix | Fix |
+| --- | --- | --- | --- |
+| `test/web_browser.test.ts` headless Chrome loads Needs me | 0 (was 2 of 2 first runs under load) | `href=about:blank h1=""` | Chrome starts on `about:blank` and is navigated by CDP; state waits capped at 30 s |
+| `test/web.test.ts` SSE `changed` after `prepareSwap` | 0 (was 1 under full `npm test`) | `event: changed` missing, then `ECONNRESET` | ceiling 30 s from a named constant |
+| `test/web.test.ts` web stops on SIGTERM | 0 (was 1 under load) | exit `null` | `openboard web` installs its signal handlers before printing the URL |
+| `test/build.test.ts` deterministic build | 0 (was 1 under parallel tests) | `git_dirty` true then false | `git_dirty` checked as a boolean, then ignored in the compare |
+| lock acquire under load (`8 processes race for a free lock`) | 0 (was 1 under load) | `board_locked` on a free lock | `acquireLock` tries once before the 2 s budget applies (`test/lock.test.ts`) |
+
+No test is quarantined.
+
 ## Non-goals
 
 These are outside the product. None of them was verified, because they were not built as a goal.
