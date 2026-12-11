@@ -14,58 +14,58 @@ Proof: `spikes/evidence/t27_tui_surfaces-2.5.1.json`, `spikes/evidence/t27_tui_s
 | --- | --- | --- |
 | 2.5.1 | full-frame route/screen | not measured |
 | 2.5.0 | full-frame route/screen | not measured |
-| 2.5.1 | side panel/slot | existe |
-| 2.5.0 | side panel/slot | existe |
-| 2.5.1 | dialogs (select, confirm, free text, full-screen) | existe |
-| 2.5.0 | dialogs (select, confirm, free text, full-screen) | existe |
-| 2.5.1 | dialog select | existe |
-| 2.5.0 | dialog select | existe |
-| 2.5.1 | dialog confirm | existe |
-| 2.5.0 | dialog confirm | existe |
-| 2.5.1 | dialog free text | existe |
-| 2.5.0 | dialog free text | existe |
-| 2.5.1 | dialog full-screen | n'existe pas |
-| 2.5.0 | dialog full-screen | n'existe pas |
-| 2.5.1 | commands/keybinds | existe |
-| 2.5.0 | commands/keybinds | existe |
-| 2.5.1 | live component update | existe |
-| 2.5.0 | live component update | existe |
-| 2.5.1 | long-text scroll | n'existe pas |
-| 2.5.0 | long-text scroll | n'existe pas |
-| 2.5.1 | terminal width | existe |
-| 2.5.0 | terminal width | existe |
-| 2.5.1 | theme | existe |
-| 2.5.0 | theme | existe |
+| 2.5.1 | side panel/slot | present |
+| 2.5.0 | side panel/slot | present |
+| 2.5.1 | dialogs (select, confirm, free text, full-screen) | present |
+| 2.5.0 | dialogs (select, confirm, free text, full-screen) | present |
+| 2.5.1 | dialog select | present |
+| 2.5.0 | dialog select | present |
+| 2.5.1 | dialog confirm | present |
+| 2.5.0 | dialog confirm | present |
+| 2.5.1 | dialog free text | present |
+| 2.5.0 | dialog free text | present |
+| 2.5.1 | dialog full-screen | absent |
+| 2.5.0 | dialog full-screen | absent |
+| 2.5.1 | commands/keybinds | present |
+| 2.5.0 | commands/keybinds | present |
+| 2.5.1 | live component update | present |
+| 2.5.0 | live component update | present |
+| 2.5.1 | long-text scroll | absent |
+| 2.5.0 | long-text scroll | absent |
+| 2.5.1 | terminal width | present |
+| 2.5.0 | terminal width | present |
+| 2.5.1 | theme | present |
+| 2.5.0 | theme | present |
 | 2.4.6 | full-frame route/screen | not measured |
-| 2.4.6 | side panel/slot | existe |
-| 2.4.6 | dialogs (select, confirm, free text, full-screen) | existe |
-| 2.4.6 | dialog select | existe |
-| 2.4.6 | dialog confirm | existe |
-| 2.4.6 | dialog free text | existe |
-| 2.4.6 | dialog full-screen | n'existe pas |
-| 2.4.6 | commands/keybinds | existe |
-| 2.4.6 | live component update | existe |
-| 2.4.6 | long-text scroll | n'existe pas |
-| 2.4.6 | terminal width | existe |
-| 2.4.6 | theme | existe |
+| 2.4.6 | side panel/slot | present |
+| 2.4.6 | dialogs (select, confirm, free text, full-screen) | present |
+| 2.4.6 | dialog select | present |
+| 2.4.6 | dialog confirm | present |
+| 2.4.6 | dialog free text | present |
+| 2.4.6 | dialog full-screen | absent |
+| 2.4.6 | commands/keybinds | present |
+| 2.4.6 | live component update | present |
+| 2.4.6 | long-text scroll | absent |
+| 2.4.6 | terminal width | present |
+| 2.4.6 | theme | present |
 
 ## What was measured
 
 Full-frame route/screen is not measured on both versions. `ui.router.register`, `navigate` and `current` are functions. `register` returned a disposer. `navigate({ type: "plugin", name })` and the same call with an id left `current()` at `{ type: "home" }`. The render function returned the string `OB15ROUTE`, which never appeared in the pty. The documented render return is JSX. This probe did not execute a JSX element, so a full-frame page is not claimed.
 
-Side panel/slot existe. `ui.slot({ append: "home.footer.status" })` returned a disposer, and that render ran. `ui.panel.open` is a function. Called with no session open, it returned `false` and `panel.current()` stayed empty. A session side panel was not shown. Slot paths declared on 2.5.0 (`session.panel`, `sidebar.content`, `sidebar.footer`, `home.footer`, `home.footer.status`) were not all mounted.
+Side panel/slot is present. `ui.slot({ append: "home.footer.status" })` returned a disposer, and that render ran. `ui.panel.open` is a function. Called with no session open, it returned `false` and `panel.current()` stayed empty. A session side panel was not shown. Slot paths declared on 2.5.0 (`session.panel`, `sidebar.content`, `sidebar.footer`, `home.footer`, `home.footer.status`) were not all mounted.
 
 Dialogs: select, confirm and free text (`prompt`) exist on both versions. Each call settled after `dialog.clear()`, value `null`. Full-screen does not exist. The live `dialog` object has `show`, `set`, `clear`, `alert`, `confirm`, `prompt`, `select` and no `fullscreen`. On 2.5.0, `DialogSize` is `"medium" | "large" | "xlarge"`. `set({ size: "fullscreen" })` did not throw. There is still no fullscreen member and no way to read a fullscreen presentation back. 2.5.1's type file is absent, so that union is not measured there. The runtime object matches 2.5.0.
 
-Commands and keybinds existe. `keymap.layer` registered a palette and slash command (`ob15-probe`) with `bind: "ctrl+g"`. `shortcuts` returned `["ctrl+g"]`. `dispatch` ran the command.
+Commands and keybinds is present. `keymap.layer` registered a palette and slash command (`ob15-probe`) with `bind: "ctrl+g"`. `shortcuts` returned `["ctrl+g"]`. `dispatch` ran the command.
 
-Live component update existe. A `home.footer.status` render that read `storage.memory` ran again after the store mutation (count 4, then 5) on both versions. A mounted slot does not need a poll.
+Live component update is present. A `home.footer.status` render that read `storage.memory` ran again after the store mutation (count 4, then 5) on both versions. A mounted slot does not need a poll.
 
-Long-text scroll n'existe pas. `ui.scroll` and `dialog.scroll` are absent (2.5.0's TUI `context.d.ts` has no `scroll` either). `dialog.alert` with 40 marked lines painted `OB15LINE00` through `OB15LINE13` only. Page-down, down arrow, space and ctrl+n did not reveal `OB15LINE14` or `OB15SCROLLEND`. A plugin must truncate long text itself. About 14 lines fit in an alert on an 80x24 terminal.
+Long-text scroll is absent. `ui.scroll` and `dialog.scroll` are absent (2.5.0's TUI `context.d.ts` has no `scroll` either). `dialog.alert` with 40 marked lines painted `OB15LINE00` through `OB15LINE13` only. Page-down, down arrow, space and ctrl+n did not reveal `OB15LINE14` or `OB15SCROLLEND`. A plugin must truncate long text itself. About 14 lines fit in an alert on an 80x24 terminal.
 
-Terminal width existe. `context.renderer.width` was `80` and `height` was `24`, matching the pty size set with `TIOCSWINSZ`. Only the public `width` and `height` fields were read.
+Terminal width is present. `context.renderer.width` was `80` and `height` was `24`, matching the pty size set with `TIOCSWINSZ`. Only the public `width` and `height` fields were read.
 
-Theme existe. `themeMode` was `dark`. `theme` is an object whose keys include `background`, `border`, `text`, `syntax`, `markdown`, `scrollbar`.
+Theme is present. `themeMode` was `dark`. `theme` is an object whose keys include `background`, `border`, `text`, `syntax`, `markdown`, `scrollbar`.
 
 ## What later TUI work should use
 

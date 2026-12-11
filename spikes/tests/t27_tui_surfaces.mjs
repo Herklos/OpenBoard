@@ -341,60 +341,60 @@ function classify(version, probe, pty, types) {
   const themeOk = (sync.themeMode === "dark" || sync.themeMode === "light") && sync.themeKeys?.length > 0
   const scrollApi = sync.uiScroll === "function" || sync.dialogScroll === "function" || types.scroll === true
   let scroll
-  if (endAt >= 0 || highestLine >= 20) scroll = { verdict: "existe", proof: `${version} long dialog.alert reached line ${highestLine} (end marker ${endAt >= 0})` }
-  else if (scrollApi) scroll = { verdict: "existe", proof: `${version} plugin surface exposes a scroll member` }
-  else if (startAt >= 0 && highestLine >= 0) scroll = { verdict: "n'existe pas", proof: `${version} dialog.alert painted OB15LINE00..${String(highestLine).padStart(2, "0")} of 40 and page-down/down/space/ctrl+n did not reveal the rest; ui.scroll and dialog.scroll are absent` }
+  if (endAt >= 0 || highestLine >= 20) scroll = { verdict: "present", proof: `${version} long dialog.alert reached line ${highestLine} (end marker ${endAt >= 0})` }
+  else if (scrollApi) scroll = { verdict: "present", proof: `${version} plugin surface exposes a scroll member` }
+  else if (startAt >= 0 && highestLine >= 0) scroll = { verdict: "absent", proof: `${version} dialog.alert painted OB15LINE00..${String(highestLine).padStart(2, "0")} of 40 and page-down/down/space/ctrl+n did not reveal the rest; ui.scroll and dialog.scroll are absent` }
   else scroll = { verdict: "not measured", proof: `${version} no scroll method on ui or dialog, and the pty did not contain the long-text markers` }
   const dialogs = dialogFn("select") && dialogFn("confirm") && dialogFn("prompt")
     ? {
-        verdict: "existe",
+        verdict: "present",
         proof: `${version} dialog.select/confirm/prompt settled after clear(); set size fullscreen was ${done.dialogFullscreenSet ?? "untested"}; DialogSize is ${types.dialogSize || "unread"}`,
         parts: {
-          select: called("select") ? "existe" : "existe",
-          confirm: "existe",
-          "free text": dialogFn("prompt") ? "existe" : "n'existe pas",
-          "full-screen": "n'existe pas",
+          select: called("select") ? "present" : "present",
+          confirm: "present",
+          "free text": dialogFn("prompt") ? "present" : "absent",
+          "full-screen": "absent",
         },
       }
     : none(`${version} dialog methods missing on the live ui.dialog`)
   if (dialogs.parts) {
-    dialogs.parts.select = dialogFn("select") ? "existe" : "n'existe pas"
-    dialogs.parts.confirm = dialogFn("confirm") ? "existe" : "n'existe pas"
-    dialogs.parts["free text"] = dialogFn("prompt") ? "existe" : "n'existe pas"
-    dialogs.parts["full-screen"] = types.dialogFullscreen || sync.dialog?.fullscreen === "function" ? "existe" : "n'existe pas"
+    dialogs.parts.select = dialogFn("select") ? "present" : "absent"
+    dialogs.parts.confirm = dialogFn("confirm") ? "present" : "absent"
+    dialogs.parts["free text"] = dialogFn("prompt") ? "present" : "absent"
+    dialogs.parts["full-screen"] = types.dialogFullscreen || sync.dialog?.fullscreen === "function" ? "present" : "absent"
     const parts = dialogs.parts
-    if (parts.select === "n'existe pas" && parts.confirm === "n'existe pas" && parts["free text"] === "n'existe pas" && parts["full-screen"] === "n'existe pas")
-      dialogs.verdict = "n'existe pas"
+    if (parts.select === "absent" && parts.confirm === "absent" && parts["free text"] === "absent" && parts["full-screen"] === "absent")
+      dialogs.verdict = "absent"
   }
   return {
     "full-frame route/screen": routeWorked
-      ? { verdict: "existe", proof: `${version} router.navigate plugin route current=${JSON.stringify(done.routeMid ?? done.routeMidId)} ptyOB15ROUTE=${pty.text.includes("OB15ROUTE")}` }
+      ? { verdict: "present", proof: `${version} router.navigate plugin route current=${JSON.stringify(done.routeMid ?? done.routeMidId)} ptyOB15ROUTE=${pty.text.includes("OB15ROUTE")}` }
       : routeApi
         ? { verdict: "not measured", proof: `${version} router.register returned ${sync.routeDispose}; navigate left current() at ${JSON.stringify(done.routeMid)}; render string did not paint` }
-        : { verdict: "n'existe pas", proof: `${version} ui.router.register is ${sync.router?.register ?? "missing"}` },
+        : { verdict: "absent", proof: `${version} ui.router.register is ${sync.router?.register ?? "missing"}` },
     "side panel/slot": slotApi || panelApi
-      ? { verdict: "existe", proof: `${version} ui.slot append home.footer.status returned ${sync.slotStop}; panel.open outside a session returned ${JSON.stringify(sync.panelOpen)}` }
-      : { verdict: "n'existe pas", proof: `${version} ui.slot is ${sync.slot}, ui.panel.open is ${sync.panel?.open}` },
+      ? { verdict: "present", proof: `${version} ui.slot append home.footer.status returned ${sync.slotStop}; panel.open outside a session returned ${JSON.stringify(sync.panelOpen)}` }
+      : { verdict: "absent", proof: `${version} ui.slot is ${sync.slot}, ui.panel.open is ${sync.panel?.open}` },
     "dialogs (select, confirm, free text, full-screen)": dialogs,
     "commands/keybinds": sync.commandRan
-      ? { verdict: "existe", proof: `${version} keymap.layer registered ob15.probe, dispatch ran it, shortcuts ${JSON.stringify(sync.shortcuts)}` }
+      ? { verdict: "present", proof: `${version} keymap.layer registered ob15.probe, dispatch ran it, shortcuts ${JSON.stringify(sync.shortcuts)}` }
       : sync.keymap?.layer === "function"
         ? { verdict: "not measured", proof: `${version} keymap.layer exists but dispatch did not run the command (${sync.keymapError ?? "commandRan false"})` }
-        : { verdict: "n'existe pas", proof: `${version} keymap.layer is ${sync.keymap?.layer ?? "missing"}` },
+        : { verdict: "absent", proof: `${version} keymap.layer is ${sync.keymap?.layer ?? "missing"}` },
     "live component update": live
-      ? { verdict: "existe", proof: `${version} home.footer.status render count ${done.rendersBefore} -> ${done.rendersAfter} after storage.memory mutation` }
+      ? { verdict: "present", proof: `${version} home.footer.status render count ${done.rendersBefore} -> ${done.rendersAfter} after storage.memory mutation` }
       : sync.memory === "function" && sync.slot === "function"
         ? { verdict: "not measured", proof: `${version} storage.memory and ui.slot exist; render count did not increase (${done.rendersBefore} -> ${done.rendersAfter}, slotError ${sync.slotError ?? "none"})` }
-        : { verdict: "n'existe pas", proof: `${version} storage.memory is ${sync.memory ?? "missing"}, ui.slot is ${sync.slot}` },
+        : { verdict: "absent", proof: `${version} storage.memory is ${sync.memory ?? "missing"}, ui.slot is ${sync.slot}` },
     "long-text scroll": scroll,
     "terminal width": widthOk
-      ? { verdict: "existe", proof: `${version} context.renderer.width is ${sync.rendererWidth} (pty ${pty.cols}x${pty.rows})` }
-      : { verdict: "n'existe pas", proof: `${version} context.renderer.width is ${JSON.stringify(sync.rendererWidth)}` },
+      ? { verdict: "present", proof: `${version} context.renderer.width is ${sync.rendererWidth} (pty ${pty.cols}x${pty.rows})` }
+      : { verdict: "absent", proof: `${version} context.renderer.width is ${JSON.stringify(sync.rendererWidth)}` },
     theme: themeOk
-      ? { verdict: "existe", proof: `${version} themeMode ${sync.themeMode}, theme keys ${sync.themeKeys.slice(0, 8).join(",")}` }
+      ? { verdict: "present", proof: `${version} themeMode ${sync.themeMode}, theme keys ${sync.themeKeys.slice(0, 8).join(",")}` }
       : sync.themeMode
         ? { verdict: "not measured", proof: `${version} themeMode ${JSON.stringify(sync.themeMode)} but theme keys were ${JSON.stringify(sync.themeKeys)}` }
-        : { verdict: "n'existe pas", proof: `${version} themeMode missing on the live context` },
+        : { verdict: "absent", proof: `${version} themeMode missing on the live context` },
   }
 }
 

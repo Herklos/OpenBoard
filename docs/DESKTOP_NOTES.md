@@ -18,7 +18,7 @@ The package entry `@opencode/plugin/gui` did not evaluate in Node: `solid-js` do
 
 Label: compiled and typed; never executed in OpenCode Desktop.
 
-## Surface → vérifié par → not verified
+## Surface → verified by → not verified
 
 | Surface | Checked by | Not verified |
 | --- | --- | --- |

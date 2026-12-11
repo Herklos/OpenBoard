@@ -7,7 +7,7 @@
     "checks": {
       "version": "2.4.6",
       "bin": "/Users/user/Documents/dev/Perso/ob22-work/w-C/spikes/oc/2.4.6/node_modules/@opencode/cli/bin/opencode.exe",
-      "run": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.4.6-kH1Fxu",
+      "run": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.4.6-Z88HMX",
       "types": {
         "file": "spikes/oc/2.4.6/node_modules/@opencode/plugin/dist/tui/context.d.ts",
         "present": true,
@@ -35,12 +35,12 @@
         "status": 0,
         "stdout": "opencode v2.4.6",
         "stderr": "",
-        "ms": 121
+        "ms": 158
       },
-      "port": 62635,
+      "port": 59242,
       "fixedPortRefused": true,
       "serveReady": true,
-      "serveLogTail": "=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.4.6-kH1Fxu/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-11T09:10:05.754Z level=INFO run=bdb92c2a message=event event.id=evt_2645de8ba001AbWLJAnv10WaYx event.created=1796980205754 event.type=model.updated event.location.directory=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.4.6-kH1Fxu/proj event.location.workspaceID=undefined event.data={} http.span=682 role=server\n",
+      "serveLogTail": "=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.4.6-Z88HMX/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-11T09:57:47.883Z level=INFO run=b48f118e message=event event.id=evt_2648994eb001iahFCYJyyyp3et event.created=1796983067883 event.type=model.updated event.location.directory=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.4.6-Z88HMX/proj event.location.workspaceID=undefined event.data={} http.span=571 role=server\n",
       "tuiLogTail": "",
       "ptyErr": "start\n",
       "probePhases": [
@@ -48,7 +48,7 @@
         "sync",
         "done"
       ],
-      "ptyBytes": 66007,
+      "ptyBytes": 65378,
       "ptyHasStart": true,
       "ptyHasEnd": false,
       "argv": [
@@ -60,13 +60,13 @@
           "--hostname",
           "127.0.0.1",
           "--port",
-          "62635",
+          "59242",
           "--print-logs"
         ],
         [
           "--server",
-          "http://127.0.0.1:62635",
-          "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.4.6-kH1Fxu/proj"
+          "http://127.0.0.1:59242",
+          "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.4.6-Z88HMX/proj"
         ]
       ],
       "userConfigAfter": {
@@ -81,43 +81,43 @@
         "proof": "2.4.6 router.register returned function; navigate left current() at {\"type\":\"home\"}; render string did not paint"
       },
       "side panel/slot": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.4.6 ui.slot append home.footer.status returned function; panel.open outside a session returned false"
       },
       "dialogs (select, confirm, free text, full-screen)": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.4.6 dialog.select/confirm/prompt settled after clear(); set size fullscreen was no-throw; DialogSize is \"medium\" | \"large\" | \"xlarge\"",
         "parts": {
-          "select": "existe",
-          "confirm": "existe",
-          "free text": "existe",
-          "full-screen": "n'existe pas"
+          "select": "present",
+          "confirm": "present",
+          "free text": "present",
+          "full-screen": "absent"
         }
       },
       "commands/keybinds": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.4.6 keymap.layer registered ob15.probe, dispatch ran it, shortcuts [\"ctrl+g\"]"
       },
       "live component update": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.4.6 home.footer.status render count 4 -> 5 after storage.memory mutation"
       },
       "long-text scroll": {
-        "verdict": "n'existe pas",
+        "verdict": "absent",
         "proof": "2.4.6 dialog.alert painted OB15LINE00..13 of 40 and page-down/down/space/ctrl+n did not reveal the rest; ui.scroll and dialog.scroll are absent"
       },
       "terminal width": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.4.6 context.renderer.width is 80 (pty 80x24)"
       },
       "theme": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.4.6 themeMode dark, theme keys background,border,categorical,decrease,diff,find,hue,increase"
       }
     },
     "probe": [
       {
-        "t": 1796980206207,
+        "t": 1796983068439,
         "phase": "loaded",
         "version": "2.4.6",
         "channel": "latest",
@@ -166,7 +166,7 @@
         ]
       },
       {
-        "t": 1796980206208,
+        "t": 1796983068440,
         "phase": "sync",
         "dialog": {
           "show": "function",
@@ -236,7 +236,7 @@
         "panelCurrent": null
       },
       {
-        "t": 1796980208237,
+        "t": 1796983070484,
         "phase": "done",
         "renders": 2,
         "tracked": 0,
@@ -279,5 +279,5 @@
       }
     ]
   },
-  "at": "2026-12-11T09:10:10.906Z"
+  "at": "2026-12-11T09:57:53.141Z"
 }
