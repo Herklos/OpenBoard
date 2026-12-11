@@ -50,7 +50,8 @@ test("doctor --fix migrates an old install, keeps what is yours and never touche
   const logBefore = snapshot(p.at(".board/log"))
   const agent = readFileSync(p.at(".opencode/agents/builder.md"), "utf8")
   const r = p.cli(["doctor", "--fix"])
-  assert.match(r.out, /fix .*\.board\/config\.yaml/)
+  assert.match(r.out, /fix \.board\/config\.yaml: updated/)
+  assert.doesNotMatch(r.out, /kept \.board\/config\.yaml/)
   assert.match(r.out, /fix .*openboard\.js/)
 
   const config = readFileSync(p.at(".board/config.yaml"), "utf8")
@@ -81,16 +82,31 @@ test("doctor --fix --dry-run prints the plan and writes nothing", () => {
   assert.deepEqual(snapshot(p.dir), before)
 })
 
-test("doctor --fix keeps an existing backup and --dry-run alone is a usage error", () => {
+test("doctor --fix refuses to overwrite an existing backup and --dry-run alone is a usage error", () => {
   const p = oldProject()
   writeFileSync(p.at(".board/config.yaml.bak-0.1.0"), "older")
+  const before = snapshot(p.dir)
   const r = p.cli(["doctor", "--fix"])
-  assert.match(r.out, /kept .*config\.yaml.*backup/)
-  assert.equal(readFileSync(p.at(".board/config.yaml.bak-0.1.0"), "utf8"), "older")
-  assert.equal(readFileSync(p.at(".board/config.yaml"), "utf8"), p.config)
+  assert.notEqual(r.code, 0)
+  assert.match(r.out, /config\.yaml\.bak-0\.1\.0 already exists/)
+  assert.deepEqual(snapshot(p.dir), before)
   const usage = p.cli(["doctor", "--dry-run"])
   assert.notEqual(usage.code, 0)
   assert.match(usage.out, /--fix/)
+})
+
+test("doctor --fix replaces an outdated config that was never edited, with a backup, once", () => {
+  const p = oldProject()
+  const untouched = p.config.replace("writes: [spec_row, decision] # planner stays narrow", "writes: [spec_row, decision]")
+  writeFileSync(p.at(".board/config.yaml"), untouched)
+  const install = JSON.parse(readFileSync(p.at(".board/install.json"), "utf8"))
+  install.files[".board/config.yaml"] = sha(untouched)
+  writeFileSync(p.at(".board/install.json"), JSON.stringify(install))
+  const r = p.cli(["doctor", "--fix"])
+  assert.equal(r.out.match(/fix \.board\/config\.yaml: updated/g)?.length, 1, r.out)
+  assert.doesNotMatch(r.out, /kept \.board\/config\.yaml/)
+  assert.equal(readFileSync(p.at(".board/config.yaml.bak-0.1.0"), "utf8"), untouched)
+  assert.match(readFileSync(p.at(".board/config.yaml"), "utf8"), /writes: \[spec_row, decision, task\]/)
 })
 
 test("addPlannerTaskWrite edits only the planner writes list, in flow or block style", () => {

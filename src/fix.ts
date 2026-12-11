@@ -1,35 +1,33 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { addPlannerTaskWrite } from "./config.ts"
-import { planInit, readInstall, type Plan } from "./install.ts"
+import { InitError, planInit, readInstall, type Plan } from "./install.ts"
 
 const FLOW = ".board/workflows/spec-change.yaml"
 const CONFIG = ".board/config.yaml"
+const SPLIT = /^\s*-\s*step:\s*planner\.split_tasks\b/m
 
 export function planFix(root: string, o: { templates: string; plugin: string; version: string; dryRun?: boolean }): { lines: string[]; plan: Plan } {
   const { plan, report } = planInit(root, { templates: o.templates, plugin: o.plugin, version: o.version, force: true })
-  const kept = [...report.skipped]
-  const installedFlow = join(root, FLOW)
-  const templateFlow = join(o.templates, "domains/code/workflows/spec-change.yaml")
-  const split = [installedFlow, templateFlow].some((f) => existsSync(f) && readFileSync(f, "utf8").includes("planner.split_tasks"))
+  const split = [join(root, FLOW), join(o.templates, "domains/code/workflows/spec-change.yaml")].some((f) => existsSync(f) && SPLIT.test(readFileSync(f, "utf8")))
   const configPath = join(root, CONFIG)
-  if (split && existsSync(configPath)) {
+  const refreshed = plan.findIndex((e) => e.path === CONFIG)
+  let edited = false
+  if (existsSync(configPath)) {
     const original = readFileSync(configPath, "utf8")
-    const next = addPlannerTaskWrite(original)
-    if (next !== undefined) {
+    const edit = refreshed < 0 && split ? addPlannerTaskWrite(original) : undefined
+    if (refreshed >= 0 || edit !== undefined) {
       const version = readInstall(root)?.version
       const bak = `${CONFIG}.bak-${version && /^[\w.+-]+$/.test(version) ? version : "unknown"}`
-      if (existsSync(join(root, bak))) kept.push({ path: CONFIG, reason: "backup already exists" })
-      else {
-        plan.push({ path: bak, data: original })
-        plan.push({ path: CONFIG, data: next })
-      }
+      if (existsSync(join(root, bak))) throw new InitError("backup_exists", `${bak} already exists. Move it away so ${CONFIG} can be backed up before it changes.`)
+      plan.splice(refreshed >= 0 ? refreshed : plan.length, 0, { path: bak, data: original })
+      if (edit !== undefined) { plan.push({ path: CONFIG, data: edit }); edited = true }
     }
   }
   const prefix = o.dryRun ? "would fix" : "fix"
   const lines: string[] = []
   if (plan.length === 0) lines.push("nothing to fix")
   else for (const entry of plan) lines.push(`${prefix} ${entry.path}: ${existsSync(join(root, entry.path)) ? "updated" : "created"}`)
-  for (const s of kept) lines.push(`kept ${s.path}: ${s.reason}`)
+  for (const s of report.skipped) if (!(edited && s.path === CONFIG)) lines.push(`kept ${s.path}: ${s.reason}`)
   return { lines, plan }
 }
