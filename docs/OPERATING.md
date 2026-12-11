@@ -344,7 +344,13 @@ After you change the opencode version, re-run the targeted spikes:
 
 ## Diagnose
 
-`openboard doctor` prints one line per check. `ok` is fine. `warn` does not by itself make the command fail. `FAIL` makes it exit 1.
+`openboard doctor` prints one line per check. `ok` is fine. `warn` does not by itself make the command fail. `FAIL` makes it exit 1. Plain `doctor` only reads.
+
+`openboard doctor --fix` writes the plan from `init --force`: installed files that still match `.board/install.json` or `.board/domains/installed.json` and differ from the templates are replaced; a file you edited is kept and named. Missing `.gitignore` lines are appended. It does not take the journal lock and it does not write `.board/log/`. `openboard doctor --fix --dry-run` prints that plan and writes nothing. `--dry-run` without `--fix` is an error. After a plan is applied the command prints `restart opencode to reload the config`, then the same report as plain `doctor`. Its exit code is that report.
+
+When the installed `spec-change` workflow or `templates/domains/code/workflows/spec-change.yaml` contains `planner.split_tasks`, and `roles.planner.writes` in `.board/config.yaml` has no `task`, `--fix` saves the current config as `.board/config.yaml.bak-<version>` (the version in `.board/install.json`, or `unknown`) and adds `task` on the writes list. Comments and the flow style of that list stay. If `.board/config.yaml.bak-<version>` already exists, `doctor --fix` refuses and writes nothing (exit 1). An aliased or unparseable writes list is reported as `kept` for a hand edit.
+
+These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugin`), provider presence (`providers`), and git-tracked state files (`.board/runner.stop`, `.board/log/.lock`, `.board/inbox`). The report names a tracked file and the `git rm --cached` command. Untrack it yourself.
 
 | Line | Meaning |
 | --- | --- |

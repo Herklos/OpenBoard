@@ -93,7 +93,7 @@ function replyBlock(commands: string[], lead = replyLead): string {
 }
 
 export function renderBanner(state: string, when = ""): string {
-  const entry = STATE_TEXT[state] ?? { text: state, command: "" }
+  const entry = STATE_TEXT[state] ?? { text: esc(state), command: "" }
   const shown = esc(when || unknownWhen)
   const text = entry.text.replaceAll("{when}", shown)
   const after = entry.after ? ` ${esc(entry.after)}` : ""

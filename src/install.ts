@@ -95,11 +95,8 @@ export function installClient(target: string, bundle: string): string {
   return path
 }
 
-export function init(target: string, o: InitOptions): InitReport {
-  const rooted = boardRoot(resolve(target))
-  if (existsSync(rooted) && !statSync(rooted).isDirectory()) throw new InitError("not_a_directory", `${rooted} exists and is not a directory.`)
-  if (!existsSync(rooted)) mkdirSync(rooted, { recursive: true })
-  const dir = realpathSync(rooted)
+export function planInit(target: string, o: InitOptions): { plan: Plan; report: InitReport } {
+  const dir = realpathSync(boardRoot(resolve(target)))
   if (dir.split(sep).includes("node_modules")) throw new InitError("inside_node_modules", "Refusing to install inside node_modules.")
   const prev = readInstall(dir)
   if (prev && prev.logFormat !== LOG_FORMAT && existsSync(join(dir, ".board/log/events.ndjson")))
@@ -125,8 +122,16 @@ export function init(target: string, o: InitOptions): InitReport {
     r.gitignore = old ? "appended" : "created"
   }
 
-  applyPlan(dir, [...plan, ...domain.plan], o.write)
-  return r
+  return { plan: [...plan, ...domain.plan], report: r }
+}
+
+export function init(target: string, o: InitOptions): InitReport {
+  const rooted = boardRoot(resolve(target))
+  if (existsSync(rooted) && !statSync(rooted).isDirectory()) throw new InitError("not_a_directory", `${rooted} exists and is not a directory.`)
+  if (!existsSync(rooted)) mkdirSync(rooted, { recursive: true })
+  const { plan, report } = planInit(rooted, o)
+  applyPlan(realpathSync(rooted), plan, o.write)
+  return report
 }
 
 export function planFiles(dir: string, wanted: Record<string, Buffer>, previous: Record<string, string> = {}, force = false,

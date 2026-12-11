@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.ts"
 import { deposit, drainInbox, parseItem, pendingHash } from "../src/inbox.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { renderApp, renderNeeds } from "../src/web/render.ts"
+import { renderApp, renderBanner, renderNeeds } from "../src/web/render.ts"
 import { readWriteToken, storeWriteToken, WRITE_TTL_MS } from "../src/web/text.ts"
 import { A, B, tmpBoard, tmpProject } from "./helpers.ts"
 
@@ -140,6 +140,7 @@ test("a web approve is queued in the inbox only, flattens the note and is applie
     assert.equal(w.board.get(w.id).status, "approved")
     const advanced = w.board.events.filter((e) => e.type === "advanced" && e.data.id === w.id).at(-1)!
     assert.equal(advanced.data.via, "web")
+    assert.deepEqual(w.board.ownerNotes(w.id).map((n) => [n.via, n.note]), [["web", "line one line two end"]])
     assert.equal(w.board.events.filter((e) => e.type === "inbox_applied")[0]!.data.via, "web")
   } finally { await w.web.close(); w.board.close() }
 })
@@ -225,6 +226,7 @@ test("the write token is kept for 30 minutes", () => {
   assert.equal(readWriteToken(stored, 1000 + WRITE_TTL_MS), "")
   assert.equal(readWriteToken(null, 0), "")
   assert.equal(readWriteToken("garbage", 0), "")
+  assert.doesNotMatch(renderBanner("refused <b>x</b>"), /<b>/)
 })
 
 test("the card overlay does not cover the write controls", () => {

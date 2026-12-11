@@ -66,8 +66,8 @@ export type HistoryEntry = {
 }
 export type OwnerNote = {
   at: string
-  /** Absent unless the event's via is owner_agent, form, or cli. */
-  via?: "owner_agent" | "form" | "cli"
+  /** Absent unless the event's via is owner_agent, form, cli, or web. */
+  via?: "owner_agent" | "form" | "cli" | "web"
   decision: "requeue" | "approve" | "reject"
   note: string
 }
@@ -253,7 +253,7 @@ function duplicateLink(id: string, link: Link): BoardError {
 
 const roleOfEntry = (e: FlowEntry): string | undefined => ("step" in e ? e.step.split(".")[0] : undefined)
 
-const OWNER_VIAS = new Set(["owner_agent", "form", "cli"])
+const OWNER_VIAS = new Set(["owner_agent", "form", "cli", "web"])
 /** Approve notes are stored on the transition. Empty and control-only text is omitted. */
 function approveNote(note?: string): string | undefined {
   if (typeof note !== "string" || note.length === 0) return
