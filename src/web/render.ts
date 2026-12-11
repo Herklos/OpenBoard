@@ -1,7 +1,7 @@
 import {
   ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, KIND_LABEL, NAV_MAIN, NAV_MORE, SCREEN_LABEL, ago, allLabel, backLabel,
   blockersTitle, copyLabel, doneStep, filtersLabel, formatUtc, historyTitle, kindLabel, listCut, modelLabel,
-  moreLabel, noDetail, progressLabel, remedyLead, remedyTitle, replyLead, replyTitle, screensLabel, showMore,
+  moreLabel, noDetail, progressLabel, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, screensLabel, showMore,
   todoStep, unknownDate, unknownWhen, waitingChip, STATE_TEXT,
 } from "./text.ts"
 
@@ -87,9 +87,9 @@ function commandList(item: Record<string, unknown>): string[] {
   return []
 }
 
-function replyBlock(commands: string[]): string {
+function replyBlock(commands: string[], lead = replyLead): string {
   if (!commands.length) return ""
-  return `<section class="reply"><h4>${esc(replyTitle)}</h4><p>${esc(replyLead)}</p>${commands.map((command) => copyBlock(command)).join("")}</section>`
+  return `<section class="reply"><h4>${esc(replyTitle)}</h4><p>${esc(lead)}</p>${commands.map((command) => copyBlock(command)).join("")}</section>`
 }
 
 export function renderBanner(state: string, when = ""): string {
@@ -193,7 +193,7 @@ export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated
 ${metaLine([item.kind ? esc(kindLabel(String(item.kind))) : "", typeof item.ageSeconds === "number" ? esc(ago(item.ageSeconds)) : ""])}
 ${item.summary ? `<p class="summary">${escapeProse(item.summary)}</p>` : ""}
 ${evidenceLine(item.evidence)}
-${replyBlock(commandList(item))}${write ? decisionForm(item) : ""}
+${write && item.seen ? `${replyBlock(commandList(item), replyWriteLead)}${decisionForm(item)}` : replyBlock(commandList(item))}
 </article>`).join("")
   return cards + flag(view)
 }

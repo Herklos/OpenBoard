@@ -219,9 +219,12 @@ test("the write token is kept for 30 minutes", () => {
 
 test("interactive controls render only in write mode", () => {
   const needs = { items: [{ id: "S-1", title: "t", kind: "spec_row", ageSeconds: 1, summary: "s", commands: [], seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }] }
-  const plain = renderNeeds(needs)
+  const withCommands = { items: needs.items.map((item) => ({ ...item, commands: ["openboard approve S-1"] })) }
+  const plain = renderNeeds(withCommands)
   assert.doesNotMatch(plain, /data-act/)
-  const live = renderNeeds(needs, true)
+  assert.match(plain, /read-only/)
+  const live = renderNeeds(withCommands, true)
+  assert.doesNotMatch(live, /read-only/)
   for (const act of ["approve", "reject", "requeue"]) assert.match(live, new RegExp(`data-act="${act}"`))
   assert.match(live, /<textarea[^>]*data-note/)
   assert.match(live, /data-hash="a{64}"/)
