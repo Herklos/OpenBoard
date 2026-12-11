@@ -368,7 +368,10 @@ test("openboard init in a worktree says it installs into the main checkout and d
   assert.equal(existsSync(join(wt, ".board")), false)
   const plain: string[] = []
   await run(["init"], root, (s) => plain.push(s))
+  const other = mkdtempSync(join(tmpdir(), "ob27-other-"))
+  await run(["init", other], wt, (s) => plain.push(s))
   assert.doesNotMatch(plain.join("\n"), /installing into the main checkout/)
+  rmSync(other, { recursive: true, force: true })
   spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: root, env: gitEnv() })
   rmSync(root, { recursive: true, force: true })
 })

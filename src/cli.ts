@@ -104,8 +104,8 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
           out("OpenBoard does not edit that file. After you add the line, start opencode. A view answer means the client loaded the plugin.")
           return 0
         }
-        if (root !== realpathSync(cwd)) out(`installing into the main checkout ${root}`)
         const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
+        if (target === root && root !== realpathSync(cwd)) out(`installing into the main checkout ${root}`)
         const existed = existsSync(target)
         const r = init(target, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, force: flag("--force") })
         if (!existed) out(`created ${target}`)
