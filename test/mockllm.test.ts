@@ -12,6 +12,7 @@ test("the mock accepts a chat request that has no tools", async () => {
   const child = spawn(process.execPath, [join(ROOT, "spikes/lib/mockllm.mjs"), "0", log], { stdio: ["ignore", "pipe", "pipe"] })
   const port = await new Promise<string>((resolve, reject) => {
     let buf = ""
+    // Ceiling only: the mock signals listen by accepting; the deadline is not the normal wait.
     const timer = setTimeout(() => reject(new Error("mock did not listen")), 5000)
     child.stdout!.on("data", (c) => {
       buf += c

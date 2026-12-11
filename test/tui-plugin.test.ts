@@ -609,6 +609,7 @@ test("a read-only server still answers view and status, and an open view refresh
     h.listeners[0]!({ data: { id: task.id, phase: "leased" } })
     await wait(120)
     assert.equal(needsCalls().length, before)
+    // Ceiling only: the view refresh is polled; the deadline is not the normal wait.
     const deadline = Date.now() + 500
     while (Date.now() < deadline && needsCalls().length === before) await settle()
     assert.ok(needsCalls().length > before)

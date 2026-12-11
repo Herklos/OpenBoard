@@ -372,6 +372,7 @@ test("resume retitles the session from reader to writer and demotion retitles it
     const start = processStart(process.pid) ?? "unknown"
     writeFileSync(join(p.dir, ".board/log/.lock"), JSON.stringify({ pid: process.pid, start, id: "other-holder" }))
     const begun = Date.now()
+    // Ceiling only: the title flips when the lock is noticed; the deadline is not the normal wait.
     while (Date.now() - begun < 2000 && !/^OpenBoard \(read-only\):/.test(sessions[0]!.title)) {
       await new Promise((r) => setTimeout(r, 20))
     }

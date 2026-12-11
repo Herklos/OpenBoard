@@ -380,6 +380,7 @@ test("the second process takes the journal after SIGKILL and verify accepts it",
   first.kill("SIGKILL")
   await new Promise((resolve) => first.once("exit", resolve))
   const intervalMs = 1000
+  // Ceiling only: takeover is two intervals plus jitter; the budget is not the normal wait.
   const budgetMs = 2 * (intervalMs + 1000) + 1500
   const startedAt = Date.now()
   const deadline = startedAt + budgetMs
@@ -555,6 +556,7 @@ test("SIGKILL of the writer queues its lease before the next process continues",
   first.kill("SIGKILL")
   await new Promise((resolve) => first.once("exit", resolve))
   const intervalMs = 1000
+  // Ceiling only: takeover is two intervals plus jitter; the budget is not the normal wait.
   const budgetMs = 2 * (intervalMs + 1000) + 1500
   const deadline = Date.now() + budgetMs
   let took = false

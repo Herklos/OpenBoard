@@ -640,6 +640,7 @@ test("a message update with no tool call pushes the runner idle stop back", { sk
   try {
     close = await plugin.setup(ctx)
     const begun = RealDate.now()
+    // Ceiling only: the session start is an event; the deadline is not the normal wait.
     while (!started() && RealDate.now() - begun < 1000) await new Promise((r) => setTimeout(r, 20))
     assert.ok(started())
     now += 1500
@@ -650,6 +651,7 @@ test("a message update with no tool call pushes the runner idle stop back", { sk
     assert.equal(stopped(), false)
     now += 2001
     const later = RealDate.now()
+    // Ceiling only: the session stop is an event; the deadline is not the normal wait.
     while (!stopped() && RealDate.now() - later < 500) await new Promise((r) => setTimeout(r, 20))
     assert.equal(stopped(), true)
     const line = readFileSync(p.log, "utf8").trim().split("\n").filter((l) => l.includes("runner_stopped")).at(-1)!
