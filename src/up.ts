@@ -75,6 +75,10 @@ function stopChild(child: ChildProcess): Promise<void> {
   })
 }
 
+function loopbackHost(host: string): boolean {
+  return host === "127.0.0.1" || host === "localhost" || host === "::1"
+}
+
 export async function runUp(opts: UpOptions): Promise<number> {
   const { root, logDir, out, err, warn } = opts
   let child: ChildProcess | undefined
@@ -89,6 +93,11 @@ export async function runUp(opts: UpOptions): Promise<number> {
     if (web) await web.close().catch(() => {})
     if (spawned && child) await stopChild(child)
     return code
+  }
+
+  if (opts.write && !loopbackHost(opts.host)) {
+    err("Pass --read-only to serve a non-loopback host; write mode is loopback only.")
+    return 1
   }
 
   if (!opts.noOpencode) {
@@ -166,15 +175,20 @@ export async function runUp(opts: UpOptions): Promise<number> {
     }
   }
 
-  web = await startWeb({
-    root,
-    host: opts.host,
-    port: opts.port,
-    allowLan: opts.allowLan,
-    tokenFile: opts.tokenFile,
-    write: opts.write,
-    warn: warn ?? err,
-  })
+  try {
+    web = await startWeb({
+      root,
+      host: opts.host,
+      port: opts.port,
+      allowLan: opts.allowLan,
+      tokenFile: opts.tokenFile,
+      write: opts.write,
+      warn: warn ?? err,
+    })
+  } catch (e) {
+    err(e instanceof Error ? e.message : String(e))
+    return await shutdown(1)
+  }
   out(`web: ${web.url}`)
   out(spawned
     ? "Ctrl+C stops both"

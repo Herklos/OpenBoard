@@ -116,3 +116,23 @@ test("openboard up times out when the child never takes the lock", async (t) => 
   assert.match(out(), /opencode did not take the board within \d+s/)
   assert.equal(readLock(join(p.dir, ".board/log")), undefined)
 })
+
+test("openboard up with --host 0.0.0.0 without --read-only exits and releases the lock", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const bin = fakeOpencode(p.dir)
+  const { child, out } = runUp(p.dir, ["--host", "0.0.0.0", "--allow-lan"], {
+    OPENBOARD_OPENCODE_BIN: bin,
+    OPENBOARD_UP_TIMEOUT_MS: "10000",
+  })
+  await waitFor(() => child.exitCode !== null || child.signalCode !== null, 10_000)
+  assert.equal(child.exitCode, 1)
+  assert.match(out(), /--read-only.*non-loopback/)
+  assert.equal(readLock(join(p.dir, ".board/log")), undefined)
+  const pidMatch = /opencode: pid (\d+)/.exec(out())
+  if (pidMatch) {
+    const ocPid = Number(pidMatch[1])
+    try { process.kill(ocPid, 0); assert.fail("child still alive") } catch { /* expected */ }
+  }
+})

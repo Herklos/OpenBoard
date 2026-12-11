@@ -71,7 +71,8 @@ const HELP = `openboard ${version}
                                         start opencode serve in this directory and the web page together
 
 file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
-list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox, web and up never write .board/log/. In write mode web only queues .board/inbox/.
+list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
+up starts opencode serve here (the server writes the journal) and web; it never writes .board/log/ itself.
 doctor only reads; doctor --fix writes only the files listed in its plan.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
 `
