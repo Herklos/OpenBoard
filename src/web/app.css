@@ -147,6 +147,7 @@ h1 { font-size: var(--t28); line-height: 1.4; margin: 0 0 var(--space-4); }
 h2, h3.title, h4 { font-size: var(--t20); line-height: 1.4; margin: 0; }
 h4 { font-size: var(--t16); }
 .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.summary { white-space: pre-line; overflow-wrap: anywhere; }
 .meta, .idline { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; margin: var(--space-2) 0 0; color: var(--muted-fg); }
 .n, time, .badge, .alt, .banner-text { font-variant-numeric: tabular-nums; }
 .n, time, .badge { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
