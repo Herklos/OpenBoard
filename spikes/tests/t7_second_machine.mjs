@@ -1,11 +1,12 @@
 // Test 7: a second machine attached to the host shows the same board and follows it; the owner decision there
 // goes through the approval form, because the RPC has no method that decides (second argument: client version).
-import { runDirFor, startMock, freshProject, startHost, awaitingSpec, records, log, result, sleep, SP } from "../lib/h.mjs"
+import { runDirFor, startMock, freshProject, startHost, awaitingSpec, records, log, result, sleep, SP, skipNeedsLinux } from "../lib/h.mjs"
 import { execSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 const version = process.argv[2] || "2.5.0"
 const cversion = process.argv[3] || version
 const tag = version + (cversion !== version ? "-client" + cversion : "")
+if (skipNeedsLinux("t7_second_machine-" + tag)) process.exit(0)
 const runDir = runDirFor("t7-" + tag)
 execSync(SP + "/lib/netns.sh up")
 const mock = await startMock(runDir)

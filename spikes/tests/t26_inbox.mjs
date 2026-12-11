@@ -10,9 +10,10 @@ import { readLock } from "../../src/lock.ts"
 
 const version = process.argv[2] || "2.5.0"
 const name = "t26_inbox-" + version
-const ready = `${REPO}/spikes/oc/${version}/.ready`
-if (!fs.existsSync(ready)) {
-  result(name, "FAIL", `missing ${ready}; opencode ${version} was not installed here`, {})
+const ocRoot = `${REPO}/spikes/oc/${version}`
+const ready = fs.existsSync(`${ocRoot}/.ready`) || fs.existsSync(`${ocRoot}/node_modules/.bin/opencode`)
+if (!ready) {
+  result(name, "FAIL", `missing spikes/oc/${version}; opencode ${version} was not installed here`, {})
   process.exit(1)
 }
 const runDir = runDirFor("t26-" + version)

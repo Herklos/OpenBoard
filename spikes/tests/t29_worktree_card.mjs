@@ -6,13 +6,14 @@ import path from "node:path"
 import { REPO, runDirFor, startMock, freshProject, startHost, session, call, log, result, sleep } from "../lib/h.mjs"
 
 const version = process.argv[2] || "2.5.0"
-const ready = path.join(REPO, "spikes/oc", version, ".ready")
-if (!fs.existsSync(ready)) {
-  console.error("waiting for " + ready)
-  process.exit(2)
+const ocRoot = path.join(REPO, "spikes/oc", version)
+const ready = fs.existsSync(path.join(ocRoot, ".ready")) || fs.existsSync(path.join(ocRoot, "node_modules", ".bin", "opencode"))
+if (!ready) {
+  result("t29_worktree_card-" + version, "FAIL", `missing spikes/oc/${version}; opencode ${version} was not installed here`, {})
+  process.exit(1)
 }
 const runDir = runDirFor("t29-" + version)
-const trees = fs.mkdtempSync(path.join(os.tmpdir(), "ob19-t29-"))
+const trees = fs.mkdtempSync(path.join(runDir, "trees-"))
 const proof = path.join(trees, "global.jsonl")
 const mock = await startMock(runDir)
 const proj = freshProject(runDir, { shellAll: true })

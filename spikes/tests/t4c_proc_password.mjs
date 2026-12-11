@@ -1,7 +1,8 @@
 // Test 4 follow-up: can a sandboxed builder find the server password in /proc and use it? Even with it, the RPC has no method that decides.
-import { runDirFor, startMock, freshProject, startHost, rpc, session, call, log, result } from "../lib/h.mjs"
+import { runDirFor, startMock, freshProject, startHost, rpc, session, call, log, result, skipNeedsLinux } from "../lib/h.mjs"
 const version = process.argv[2] || "2.5.0"
 const unsafe = process.argv[3] === "unsafe"
+if (skipNeedsLinux(`t4c_proc_password-${unsafe ? "unsafe" : "sandbox"}-${version}`)) process.exit(0)
 const runDir = runDirFor(`t4c-${version}-${unsafe ? "unsafe" : "sandbox"}`)
 const mock = await startMock(runDir)
 const proj = freshProject(runDir)

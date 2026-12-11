@@ -7,7 +7,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { SP, result, sleep } from "../lib/h.mjs"
+import { SP, RUN, result, sleep } from "../lib/h.mjs"
 
 const REPO = path.dirname(SP)
 const BIN_NAME = ["open", "code"].join("")
@@ -419,7 +419,8 @@ async function measure(version, userConfig) {
   const bin = binFor(version)
   const types = typeSurface(version)
   const argvLog = []
-  const run = fs.mkdtempSync(path.join(os.tmpdir(), `ob15-t27-${version}-`))
+  fs.mkdirSync(RUN, { recursive: true })
+  const run = fs.mkdtempSync(path.join(RUN, `ob15-t27-${version}-`))
   const home = path.join(run, "home")
   const clientHome = path.join(run, "client-home")
   const proj = path.join(run, "proj")
@@ -438,7 +439,7 @@ async function measure(version, userConfig) {
     bin,
     run,
     types,
-    homeInsideTmp: home.startsWith(os.tmpdir()),
+    homeInsideTmp: home.startsWith(RUN),
     projectOutsideRepo: !proj.startsWith(REPO),
     userConfigBefore: userConfig,
   }
@@ -539,7 +540,14 @@ const all = {}
 const evidence = {}
 let failed = false
 for (const version of VERSIONS) {
-  const measured = await measure(version, userConfig)
+  let measured
+  try {
+    measured = await measure(version, userConfig)
+  } catch (error) {
+    failed = true
+    result("t27_tui_surfaces-" + version, "FAIL", String(error && error.message || error).slice(0, 400), {})
+    continue
+  }
   all[version] = measured.rows
   evidence[version] = measured.checks
   const before = measured.checks.userConfigBefore ?? userConfig

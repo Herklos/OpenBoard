@@ -8,7 +8,7 @@ import path from "node:path"
 import { OpenCode } from "@opencode/client"
 export const SP = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 // Outside the repository: opencode also loads the .opencode directories of every parent of the project.
-export const RUN = process.env.OB_RUN || "/tmp/openboard-spikes"
+export const RUN = process.env.OB_RUN || path.join(process.env.HOME, "Documents/dev/Perso/ob22-work/tmp/openboard-spikes")
 export const REPO = path.dirname(SP)
 export { OpenCode }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -167,7 +167,14 @@ export async function awaitingSpec(h, title = "needs approval") {
 
 export function result(name, verdict, why, data) {
   fs.mkdirSync(SP + "/evidence", { recursive: true })
-  fs.writeFileSync(`${SP}/evidence/${name}.json`, JSON.stringify({ test: name, verdict, why, data, at: new Date().toISOString() }, null, 2) + "\n")
+  fs.writeFileSync(`${SP}/evidence/${name}.json`, JSON.stringify({ test: name, verdict, why, platform: process.platform, data, at: new Date().toISOString() }, null, 2) + "\n")
   console.log(`${name}: ${verdict} - ${why}`)
   return verdict
+}
+
+/** Linux-only spikes (netns, bwrap). On any other OS, write a motivated SKIP and return true. */
+export function skipNeedsLinux(name) {
+  if (process.platform === "linux") return false
+  result(name, "SKIP", "needs Linux", { platform: process.platform })
+  return true
 }
