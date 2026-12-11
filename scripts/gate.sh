@@ -17,6 +17,7 @@ step() {
 
 step typecheck npm run typecheck
 step test npm test
+step tear npm run test:tear
 step conformance npm run conformance
 step node-check find . -name '*.mjs' -not -path './node_modules/*' -not -path './spikes/oc/*' -exec node --check {} \;
 
