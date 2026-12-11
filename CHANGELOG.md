@@ -65,6 +65,7 @@
 - `toastLine` cuts on the first `Fix:`, so a cause that already contains `Fix:` can hide the real remedy.
 - `formsFor` matches `Approve ${id}:` after `plain()` on the id, so a hostile id can miss the form and fall through to `/approve`.
 - `openboard doctor` warns when a card worktree has a `.board/log` newer than the main journal; that branch has no dedicated test (`src/cli.ts`).
+- `openboard verify` after two runner sessions in parallel on two worktrees has no dedicated test; the parallel runner path is covered without `verify` (`test/worktree.test.ts`) and two live sessions were not run (see Not verified).
 - `pendingHash` covers phase, step and summary, not the evidence shown in the approve preview.
 - `openboard approve` without a TTY requires `--yes`. The README says so. There is no dedicated test of that refusal.
 - An empty column header is still the mark plus the label (`✓ Done · 0`). The compact `Done · 0` label was not applied. `src/web/` is out of this prep.
