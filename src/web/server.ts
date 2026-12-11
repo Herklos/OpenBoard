@@ -364,12 +364,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const bytes = Number(length)
       if (!Number.isFinite(bytes) || bytes < 0 || bytes > ACTION_MAX) return fail(413)
     }
+    const raw = await readLimited(req, ACTION_MAX)
+    if (raw === null) return fail(413)
     const now = Date.now()
     while (accepted.length && now - accepted[0]! >= ACTION_WINDOW_MS) accepted.shift()
     if (accepted.length >= ACTION_LIMIT) return fail(429)
     accepted.push(now)
-    const raw = await readLimited(req, ACTION_MAX)
-    if (raw === null) return fail(413)
     let parsed: unknown
     try { parsed = JSON.parse(raw.toString("utf8")) } catch { return json(res, 400, { error: "invalid" }) }
     const action = actionFrom(parsed)

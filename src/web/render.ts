@@ -173,11 +173,13 @@ function columnBlock(column: { id: string; cards?: Record<string, unknown>[]; tr
 }
 
 function decisionForm(item: Record<string, unknown>): string {
-  const seen = item.seen
-  if (!seen || typeof seen !== "object") return ""
-  const row = seen as { phase?: unknown; step?: unknown; pendingHash?: unknown }
-  const attrs = `data-target="${esc(item.id)}" data-phase="${esc(row.phase)}" data-step="${esc(row.step)}" data-hash="${esc(row.pendingHash)}"`
-  return `<form data-decide><label>${ACTION_TEXT.note} <textarea data-note></textarea></label><button type="button" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button><button type="button" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button><button type="button" data-act="requeue" ${attrs}>${ACTION_TEXT.requeue}</button></form>`
+  const seen = item.seen && typeof item.seen === "object" ? item.seen as { phase?: unknown; step?: unknown; pendingHash?: unknown } : undefined
+  if (!seen && item.requeueable !== true) return ""
+  const target = `data-target="${esc(item.id)}"`
+  const attrs = seen ? `${target} data-phase="${esc(seen.phase)}" data-step="${esc(seen.step)}" data-hash="${esc(seen.pendingHash)}"` : target
+  const decide = seen ? `<button type="button" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button><button type="button" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button>` : ""
+  const requeue = item.requeueable === true ? `<button type="button" data-act="requeue" ${target}>${ACTION_TEXT.requeue}</button>` : ""
+  return `<form data-decide><label>${ACTION_TEXT.note} <textarea data-note></textarea></label>${decide}${requeue}</form>`
 }
 
 function fileForm(): string {
@@ -193,7 +195,7 @@ export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated
 ${metaLine([item.kind ? esc(kindLabel(String(item.kind))) : "", typeof item.ageSeconds === "number" ? esc(ago(item.ageSeconds)) : ""])}
 ${item.summary ? `<p class="summary">${escapeProse(item.summary)}</p>` : ""}
 ${evidenceLine(item.evidence)}
-${write && item.seen ? `${replyBlock(commandList(item), replyWriteLead)}${decisionForm(item)}` : replyBlock(commandList(item))}
+${write && (item.seen || item.requeueable === true) ? `${replyBlock(commandList(item), replyWriteLead)}${decisionForm(item)}` : replyBlock(commandList(item))}
 </article>`).join("")
   return cards + flag(view)
 }

@@ -109,6 +109,8 @@ test("--write issues a separate write token and refuses bad tokens, origins, hos
       [409, w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
     ]
     const query = (path: string) => { const body = JSON.stringify(ok); return call(w.web.port, "POST", path, { authorization: `Bearer ${w.web.writeToken}`, origin: w.origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) }, body) }
+    const chunked = () => { const body = JSON.stringify(ok); return call(w.web.port, "POST", "/api/action", { authorization: `Bearer ${w.web.writeToken}`, origin: w.origin, "content-type": "application/json", "transfer-encoding": "chunked" }, body) }
+    cases.push([413, chunked()], [400, call(w.web.port, "POST", "/api/action", { authorization: `Bearer ${w.web.writeToken}`, origin: w.origin, "content-type": "application/json" })])
     cases.push([401, query(`/api/action?token=${w.web.writeToken}`)], [414, query(`/api/action?x=${"a".repeat(3000)}`)])
     for (const [status, pending] of cases) {
       const res = await pending
@@ -209,6 +211,11 @@ test("needs items carry the seen triple for awaiting approvals", () => {
   const item = (viewsFromBoard(t.board, { view: "needs", now: new Date() }).needs as { items: { seen: { phase: string; pendingHash: string } }[] }).items[0]!
   assert.equal(item.seen.phase, "awaiting_approval")
   assert.equal(item.seen.pendingHash, pendingHash(t.board.get(id)))
+  assert.equal((item as unknown as { requeueable: boolean }).requeueable, t.board.get(id).run.pending?.gate !== true)
+  t.board.decide(id, "reject", "no")
+  const held = (viewsFromBoard(t.board, { view: "needs", now: new Date() }).needs as { items: { id: string; seen: unknown; requeueable: boolean }[] }).items.find((i) => i.id === id)!
+  assert.equal(held.seen, null)
+  assert.equal(held.requeueable, true)
 })
 
 test("the write token is kept for 30 minutes", () => {
@@ -226,7 +233,7 @@ test("the card overlay does not cover the write controls", () => {
 })
 
 test("interactive controls render only in write mode", () => {
-  const needs = { items: [{ id: "S-1", title: "t", kind: "spec_row", ageSeconds: 1, summary: "s", commands: [], seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }] }
+  const needs = { items: [{ id: "S-1", title: "t", kind: "spec_row", ageSeconds: 1, summary: "s", commands: [], requeueable: true, seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }] }
   const withCommands = { items: needs.items.map((item) => ({ ...item, commands: ["openboard approve S-1"] })) }
   const plain = renderNeeds(withCommands)
   assert.doesNotMatch(plain, /data-act/)
@@ -236,6 +243,12 @@ test("interactive controls render only in write mode", () => {
   for (const act of ["approve", "reject", "requeue"]) assert.match(live, new RegExp(`data-act="${act}"`))
   assert.match(live, /<textarea[^>]*data-note/)
   assert.match(live, /data-hash="a{64}"/)
+  const gate = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, requeueable: false })) }, true)
+  assert.match(gate, /data-act="approve"/)
+  assert.doesNotMatch(gate, /data-act="requeue"/)
+  const held = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, seen: null })) }, true)
+  assert.match(held, /data-act="requeue"/)
+  assert.doesNotMatch(held, /data-act="approve"|read-only/)
   const agents = { roles: [{ role: "builder", state: { kind: "idle", detail: "" } }] }
   assert.doesNotMatch(renderApp({ views: { agents } }, "agents"), /data-act/)
   const runner = renderApp({ views: { agents } }, "agents", 0, true)

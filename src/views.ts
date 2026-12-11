@@ -20,7 +20,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   held: "Held",
   failed: "Failed",
 }
-export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen"] as const
+export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
 export const BOUNDS = {
@@ -111,6 +111,7 @@ type NeedsItem = {
   reply: string
   commands: string[]
   seen: { phase: string; step: string; pendingHash: string } | null
+  requeueable: boolean
   untrusted?: true
 }
 
@@ -374,6 +375,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         seen: record.run.phase === "awaiting_approval" && record.run.pending
           ? { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: pendingHash(record) }
           : null,
+        requeueable: record.run.phase === "held" || (record.run.phase === "awaiting_approval" && record.run.pending?.gate !== true),
         untrusted: true,
       })
     }
