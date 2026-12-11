@@ -50,7 +50,7 @@ families:
 # A failed start, an idle stop and a step-limit stop all count toward max_sessions_per_day.
 # Priority for steps and idle: roles.<name>.runner, then a global key when it is written, then the class default.
 # Class defaults: manager and validator 60 steps / 300s, executor 400 steps / 600s.
-# An executor never runs two sessions (it edits the working tree). isolation: worktree is refused.
+# An executor runs one session at a time (it edits the working tree), unless roles.<executor>.isolation: worktree is set: then each card gets its own worktree and branch (docs/OPERATING.md, Parallel profile).
 # triggers absent or empty: every eligible record starts. A trigger does not pass a gate.
 # runner:
 #   enabled: false
