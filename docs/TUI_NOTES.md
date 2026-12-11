@@ -6,7 +6,7 @@ Safety, checked by the spike: temporary HOME under the system temp directory, pr
 
 Binaries: `spikes/oc/2.5.0` is the npm install (plugin types at `spikes/oc/2.5.0/node_modules/@opencode/plugin/dist/tui/context.d.ts`). `spikes/oc/2.5.1/node_modules/.bin/opencode` is a symlink to the operator binary, which reports `opencode v2.5.1`. The `@opencode/plugin` type package is not installed beside that binary, so 2.5.1 type-level members are not measured. Runtime on 2.5.1 was measured. The live context reported `app.version` `2.5.1`.
 
-Proof: `spikes/evidence/t27_tui_surfaces-2.5.1.json` and `spikes/evidence/t27_tui_surfaces-2.5.0.json`.
+Proof: `spikes/evidence/t27_tui_surfaces-2.5.1.json`, `spikes/evidence/t27_tui_surfaces-2.5.0.json` and `spikes/evidence/t27_tui_surfaces-2.4.6.json`.
 
 ## Verdicts
 
@@ -36,6 +36,18 @@ Proof: `spikes/evidence/t27_tui_surfaces-2.5.1.json` and `spikes/evidence/t27_tu
 | 2.5.0 | terminal width | existe |
 | 2.5.1 | theme | existe |
 | 2.5.0 | theme | existe |
+| 2.4.6 | full-frame route/screen | non mesuré |
+| 2.4.6 | side panel/slot | existe |
+| 2.4.6 | dialogs (select, confirm, free text, full-screen) | existe |
+| 2.4.6 | dialog select | existe |
+| 2.4.6 | dialog confirm | existe |
+| 2.4.6 | dialog free text | existe |
+| 2.4.6 | dialog full-screen | n'existe pas |
+| 2.4.6 | commands/keybinds | existe |
+| 2.4.6 | live component update | existe |
+| 2.4.6 | long-text scroll | n'existe pas |
+| 2.4.6 | terminal width | existe |
+| 2.4.6 | theme | existe |
 
 ## What was measured
 

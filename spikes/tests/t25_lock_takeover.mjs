@@ -62,7 +62,7 @@ const why = failed.length
   ? `${failed.join(", ")}; measured ${measured}; ${budgetText}`
   : `after SIGKILL the second server wrote server_started{takeover} in ${tookMs} ms (${budgetText}) without a location reload; unload at 60 minutes was not measured`
 result(name, failed.length ? "FAIL" : "PASS", why, {
-  checks, tookMs, unload60: "non mesure", verify: { status: verify.status, out: (verify.stdout + verify.stderr).slice(0, 800) },
+  checks, tookMs, unload60: "not measured", verify: { status: verify.status, out: (verify.stdout + verify.stderr).slice(0, 800) },
   released, fromDead, starts: starts.map((e) => ({ seq: e.seq, pid: e.data?.pid, takeover: e.data?.takeover })),
   filed, claimed, refused, chain,
 })

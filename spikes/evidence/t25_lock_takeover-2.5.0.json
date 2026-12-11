@@ -1,7 +1,7 @@
 {
   "test": "t25_lock_takeover-2.5.0",
   "verdict": "PASS",
-  "why": "after SIGKILL the second server wrote server_started{takeover} in 1369 ms (budget 8000 ms (retry 1000 + sweep 1000 + margin 6000)) without a location reload; unload at 60 minutes was not measured",
+  "why": "after SIGKILL the second server wrote server_started{takeover} in 1222 ms (budget 8000 ms (retry 1000 + sweep 1000 + margin 6000)) without a location reload; unload at 60 minutes was not measured",
   "platform": "darwin",
   "data": {
     "checks": {
@@ -16,37 +16,37 @@
       "secondWriter": true,
       "noReload": true
     },
-    "tookMs": 1369,
-    "unload60": "non mesure",
+    "tookMs": 1222,
+    "unload60": "not measured",
     "verify": {
       "status": 0,
-      "out": "writer: pid 96538 holds the journal (live)\njournal ok: 6 events, hash chain intact\nprojections ok\n(node:97692) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      "out": "writer: pid 28678 holds the journal (live)\njournal ok: 6 events, hash chain intact\nprojections ok\n(node:28721) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
     },
     "released": {
       "seq": 6,
-      "ts": "2026-12-11T08:17:54.549Z",
+      "ts": "2026-12-11T08:56:28.378Z",
       "type": "lease_released",
       "data": {
         "id": "S-1",
         "reason": "server_restart",
-        "session": "ses_d9bd1f3d2ffe6EG4bVBc1tiUjN",
+        "session": "ses_d9bae9a7affea61geag2OlYXgR",
         "previous": {
-          "pid": 94889,
-          "start": "Fri Dec 11 08:17:47 2026"
+          "pid": 28626,
+          "start": "Fri Dec 11 08:56:25 2026"
         }
       },
-      "prev": "f2bc0dca893667884128e959f710e06c437fa489f6fa221ba293cb98fb48eca5",
-      "hash": "2d967b96cad500fc34fe4e6678a8778f9793ba51fcf54d9674b601ca57741ccb"
+      "prev": "6d0f984e32141c18617fc7c19067d59602d50f04ff100f75547812a193078120",
+      "hash": "34697f0ec6fe8edd018c9d5e5552b800cb42b907e811ccdb5c5e3de844fe375a"
     },
     "fromDead": [],
     "starts": [
       {
         "seq": 2,
-        "pid": 94889
+        "pid": 28626
       },
       {
         "seq": 5,
-        "pid": 96538,
+        "pid": 28678,
         "takeover": true
       }
     ],
@@ -56,11 +56,11 @@
     },
     "claimed": {
       "status": "completed",
-      "text": "[{\"type\":\"text\",\"text\":\"{\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"held by first\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"leased\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"you_are_verifying\\\": false\\n}\"}]"
+      "text": "[{\"type\":\"text\",\"text\":\"{\\n  \\\"id\\\": \\\"S-1\\\",\\n  \\\"kind\\\": \\\"spec_row\\\",\\n  \\\"title\\\": \\\"held by first\\\",\\n  \\\"body\\\": \\\"\\\",\\n  \\\"status\\\": \\\"open\\\",\\n  \\\"phase\\\": \\\"leased\\\",\\n  \\\"step\\\": \\\"planner.draft_spec\\\",\\n  \\\"cites\\\": [],\\n  \\\"depends_on\\\": [],\\n  \\\"links\\\": [],\\n  \\\"tags\\\": [],\\n  \\\"fields\\\": {},\\n  \\\"loops\\\": 0,\\n  \\\"you_are_verifying\\\": false,\\n  \\\"owner_notes\\\": []\\n}\"}]"
     },
     "refused": {
       "status": "error",
-      "text": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"board_locked\\\",\\n  \\\"message\\\": \\\"read-only: the journal is held by pid 94889 (/Users/user/Documents/dev/Perso/ob22-work/w-C/spikes/oc/2.5.0/node_modules/.bin/opencode serve --hostname 127.0.0.1 --port 62884 --print-logs, started 08:17 UTC); the runner can only run there. Stop that process, then start opencode again. This server retries every 1 s and takes over when the holder exits. This server is read-only: only board_list, board_get and board_status are available.\\\",\\n  \\\"next\\\": \\\"Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.\\\"\\n}\"}"
+      "text": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"board_locked\\\",\\n  \\\"message\\\": \\\"read-only: the journal is held by pid 28626 (/Users/user/Documents/dev/Perso/ob22-work/w-E/spikes/oc/2.5.0/node_modules/.bin/opencode serve --hostname 127.0.0.1 --port 58036 --print-logs, started 08:56 UTC); the runner can only run there. Stop that process, then start opencode again. This server retries every 1 s and takes over when the holder exits. This server is read-only: only board_list, board_get and board_status are available.\\\",\\n  \\\"next\\\": \\\"Stop that process, then start opencode again. Reads (openboard list, show, stats, verify, status, tail) do not need the lock.\\\"\\n}\"}"
     },
     "chain": {
       "ok": true,
@@ -68,5 +68,5 @@
       "tornBytes": 0
     }
   },
-  "at": "2026-12-11T08:17:54.899Z"
+  "at": "2026-12-11T08:56:28.707Z"
 }
