@@ -85,10 +85,10 @@ export function readyTask(t: TB, title = "task") {
   return task.id
 }
 /** A task that went through coding-task and is done (accepted by another family). */
-export function doneTask(t: TB, title = "task") {
+export function doneTask(t: TB, title = "task", commitOf?: (id: string) => string) {
   const id = readyTask(t, title)
   t.board.claim("builder", A)
-  t.board.submit(A.session, id, { evidence: PASS })
+  t.board.submit(A.session, id, { evidence: PASS, commit: commitOf?.(id) })
   t.board.claim("reviewer", B)
   t.board.verify(B.session, id, { verdict: "accept" })
   assert.equal(t.board.get(id).status, "done")
