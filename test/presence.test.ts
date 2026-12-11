@@ -277,13 +277,15 @@ test("close during the passage does not finish as a writer", async (t) => {
   assert.equal(events.some((e) => e.type === "server_started"), false)
 })
 
-test("loading without the runner does not touch the log; a write takes the lock and a read does not", async (t) => {
+test("plugin with runner disabled holds the lock and status shows a writer line", async (t) => {
   const { default: plugin } = await import("../src/plugin.ts")
+  const { readLock } = await import("../src/lock.ts")
   const p = tmpProject()
   t.after(() => rmSync(p.dir, { recursive: true, force: true }))
   assert.equal(p.cli(["init", p.dir]).code, 0)
+  const cfgPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8").replace(/enabled:\s*true/, "enabled: false"))
   const logDir = join(p.dir, ".board", "log")
-  const before = new Map(exists(logDir) ? readdirSafe(logDir).map((name) => [name, readFileSync(join(logDir, name))] as const) : [])
   const original = process.env
   process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1" }
   const registered = new Map<string, (input: unknown, ctx: unknown) => Promise<{ content: string }>>()
@@ -298,31 +300,33 @@ test("loading without the runner does not touch the log; a write takes the lock 
   }
   const close = await plugin.setup(ctx)
   try {
-    const same = () => {
-      const names = exists(logDir) ? readdirSafe(logDir) : []
-      assert.deepEqual(names, [...before.keys()])
-      for (const name of names) assert.deepEqual(readFileSync(join(logDir, name)), before.get(name))
-    }
-    same()
-    await registered.get("board_list")!({}, { sessionID: "s", agent: "owner" })
-    same()
+    assert.ok(readLock(logDir), "principal holds the journal lock even when the runner is off")
     const status = JSON.parse((await registered.get("board_status")!({}, { sessionID: "s", agent: "owner" })).content)
-    assert.match(status.text, /Server: reader, lock free, takes the lock on the first write/)
-    assert.doesNotMatch(status.text, /Retrying every/)
-    assert.doesNotMatch(status.text, /held by pid/)
-    const reading = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
-    writeProjections(join(p.dir, ".board"), reading, { snapshot: false })
-    const page = readFileSync(join(p.dir, ".board", "BOARD.md"), "utf8")
-    assert.match(page, /Server: reader, lock free, takes the lock on the first write/)
-    assert.doesNotMatch(page, /Retrying every/)
-    reading.close()
-    const filed = JSON.parse((await registered.get("board_file")!({ kind: "spec_row", title: "Lazy" }, { sessionID: "s", agent: "owner" })).content)
+    assert.match(status.text, /Server: writer pid/)
+    const filed = JSON.parse((await registered.get("board_file")!({ kind: "spec_row", title: "Eager" }, { sessionID: "s", agent: "owner" })).content)
     assert.equal(filed.id, "S-1")
     assert.equal(EventLog.verify(p.log).ok, true)
   } finally {
     await close?.()
     process.env = original
   }
+})
+
+test("CLI status with a held lock prints writer pid; with no lock prints none advice", async (t) => {
+  const { acquireLock, readLock } = await import("../src/lock.ts")
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const free = p.cli(["status"])
+  assert.equal(free.code, 0, free.out)
+  assert.match(free.out, /Server: none: no opencode server holds this board/)
+  mkdirSync(join(p.dir, ".board/log"), { recursive: true })
+  const lock = acquireLock(join(p.dir, ".board/log"))
+  t.after(() => lock.release())
+  assert.ok(readLock(join(p.dir, ".board/log")))
+  const held = p.cli(["status"])
+  assert.equal(held.code, 0, held.out)
+  assert.match(held.out, /Server: writer pid/)
 })
 
 test("one form per waiting record, including a second pass", async () => {

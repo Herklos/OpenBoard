@@ -24,6 +24,7 @@ import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
 import { startWeb } from "./web/server.ts"
+import { runUp } from "./up.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
 import { boardRoot, gitBin, gitEnv } from "./root.ts"
@@ -66,9 +67,12 @@ const HELP = `openboard ${version}
   openboard inbox [--clear-rejected]
   openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only]
                                         board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; default port 0, host 127.0.0.1
+  openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode]
+                                        start opencode serve in this directory and the web page together
 
 file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
 list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
+up starts opencode serve here (the server writes the journal) and web; it never writes .board/log/ itself.
 doctor only reads; doctor --fix writes only the files listed in its plan.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
 `
@@ -154,7 +158,9 @@ Next:
             } catch { /* no reader has scheduled a retry */ }
           }
           facts.server = holder
-            ? { mode: "reader", holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand }, retry }
+            ? retry
+              ? { mode: "reader", holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand }, retry }
+              : { mode: "writer", pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand }
             : { mode: "none" }
           board.sweep()
           facts.inbox = summaryOf(boardDir, board)
@@ -318,24 +324,14 @@ Next:
         return await gesture(cmd, rest, root, boardDir, out, err)
       case "web": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-        const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write", "--read-only"])
-        for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
-        if (flag("--write") && flag("--read-only")) throw new InitError("usage", "--write and --read-only cannot be combined.\n\n" + HELP)
-        for (const name of ["--port", "--host", "--token-file"]) {
-          if (rest.includes(name) && (!value(name) || value(name)!.startsWith("-")))
-            throw new InitError("usage", `Missing value for ${name}.\n\n${HELP}`)
-        }
-        const portText = value("--port")
-        if (portText !== undefined && !/^\d+$/.test(portText)) throw new InitError("usage", `Port must be an integer.\n\n${HELP}`)
-        const port = portText === undefined ? 0 : Number(portText)
-        if (port > 65535) throw new InitError("usage", `Port must be 0-65535.\n\n${HELP}`)
+        const webFlags = parseWebFlags(rest, flag, value)
         const started = await startWeb({
           root,
-          host: value("--host") ?? "127.0.0.1",
-          port,
-          allowLan: flag("--allow-lan"),
-          tokenFile: value("--token-file"),
-          write: !flag("--read-only"),
+          host: webFlags.host,
+          port: webFlags.port,
+          allowLan: webFlags.allowLan,
+          tokenFile: webFlags.tokenFile,
+          write: webFlags.write,
           warn: err,
         })
         await new Promise<void>((resolveStop) => {
@@ -345,6 +341,29 @@ Next:
           out(started.url)
         })
         return 0
+      }
+      case "up": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const webFlags = parseWebFlags(rest, flag, value, ["--opencode-port", "--no-opencode"])
+        const ocPortText = value("--opencode-port")
+        if (rest.includes("--opencode-port") && (!ocPortText || ocPortText.startsWith("-") || !/^\d+$/.test(ocPortText)))
+          throw new InitError("usage", `Missing value for --opencode-port.\n\n${HELP}`)
+        const opencodePort = ocPortText === undefined ? undefined : Number(ocPortText)
+        if (opencodePort !== undefined && opencodePort > 65535) throw new InitError("usage", `Port must be 0-65535.\n\n${HELP}`)
+        return await runUp({
+          root,
+          logDir,
+          host: webFlags.host,
+          port: webFlags.port,
+          allowLan: webFlags.allowLan,
+          tokenFile: webFlags.tokenFile,
+          write: webFlags.write,
+          noOpencode: flag("--no-opencode"),
+          opencodePort,
+          out,
+          err,
+          warn: err,
+        })
       }
       case "board": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
@@ -489,6 +508,26 @@ function flagValues(rest: string[], name: string): string[] {
 }
 function knownFlags(rest: string[], known: Set<string>) {
   for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
+}
+function parseWebFlags(rest: string[], flag: (n: string) => boolean, value: (n: string) => string | undefined, extraKnown: string[] = []) {
+  const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write", "--read-only", ...extraKnown])
+  for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
+  if (flag("--write") && flag("--read-only")) throw new InitError("usage", "--write and --read-only cannot be combined.\n\n" + HELP)
+  for (const name of ["--port", "--host", "--token-file"]) {
+    if (rest.includes(name) && (!value(name) || value(name)!.startsWith("-")))
+      throw new InitError("usage", `Missing value for ${name}.\n\n${HELP}`)
+  }
+  const portText = value("--port")
+  if (portText !== undefined && !/^\d+$/.test(portText)) throw new InitError("usage", `Port must be an integer.\n\n${HELP}`)
+  const port = portText === undefined ? 0 : Number(portText)
+  if (port > 65535) throw new InitError("usage", `Port must be 0-65535.\n\n${HELP}`)
+  return {
+    host: value("--host") ?? "127.0.0.1",
+    port,
+    allowLan: flag("--allow-lan"),
+    tokenFile: value("--token-file"),
+    write: !flag("--read-only"),
+  }
 }
 function waitSeconds(rest: string[]): number {
   if (!rest.includes("--wait")) return 10
@@ -648,9 +687,15 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   try {
     const cfg = loadConfig(join(root, ".board"))
     const runner = cfg.runner
+    let hasRunnerKey = false
+    try {
+      const raw = parse(readFileSync(join(root, ".board/config.yaml"), "utf8"))
+      hasRunnerKey = raw !== null && typeof raw === "object" && !Array.isArray(raw) && Object.hasOwn(raw, "runner")
+    } catch { /* config already failed above or is unreadable */ }
     if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
     else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
-    else if (!runner.enabled) line("ok", "runner", "disabled (default). OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it")
+    else if (!hasRunnerKey) line("warn", "runner", "not configured; new boards enable it (add runner: enabled: true, or run openboard doctor --fix)")
+    else if (!runner.enabled) line("ok", "runner", "disabled in config (runner.enabled: false)")
     else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
     if (!runner.error && runner.enabled) {
       for (const [name, role] of Object.entries(cfg.roles)) {

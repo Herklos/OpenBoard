@@ -20,6 +20,7 @@ test("init installs the templates, the plugin bundle and install.json with a SHA
   assert.ok(existsSync(join(dir, ".opencode/plugins/openboard.js")))
   assert.ok(existsSync(join(dir, ".opencode/agents/builder.md")))
   assert.ok(existsSync(join(dir, ".board/config.yaml")))
+  assert.match(readFileSync(join(dir, ".board/config.yaml"), "utf8"), /^runner:\n  enabled: true$/m)
   assert.ok(existsSync(join(dir, ".board/workflows/coding-task.yaml")))
   assert.ok(!existsSync(join(dir, ".board/log")))
   const inst = JSON.parse(readFileSync(join(dir, ".board/install.json"), "utf8"))

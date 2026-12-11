@@ -719,7 +719,7 @@ test("view and status RPC answer and do not write the journal", async () => {
   const { default: plugin } = await import("../src/plugin.ts")
   const { Board } = await import("../src/store.ts")
   const { loadConfig } = await import("../src/config.ts")
-    const boot = async (lock: boolean) => {
+  const boot = async (lock: boolean) => {
     const p = tmpProject()
     assert.equal(p.cli(["init", p.dir]).code, 0)
     const config = loadConfig(join(p.dir, ".board"))
@@ -732,7 +732,12 @@ test("view and status RPC answer and do not write the journal", async () => {
       assert.equal(seeded.get(task.id).run.phase, "leased")
     }
     seeded.close()
-    if (!lock) writeFileSync(join(p.dir, ".board", "config.yaml"), `${readFileSync(join(p.dir, ".board", "config.yaml"), "utf8")}\nrunner:\n  triggers:\n    - kind: idea\n`)
+    if (!lock) writeFileSync(join(p.dir, ".board", "config.yaml"), readFileSync(join(p.dir, ".board", "config.yaml"), "utf8")
+      .replace(/enabled:\s*true/, "enabled: false")
+      .replace(
+        /require_configured_model: true\n/,
+        "require_configured_model: true\n  triggers:\n    - kind: idea\n",
+      ))
     const holder = lock ? Board.open(p.log, loadConfig(join(p.dir, ".board"))) : undefined
     const original = process.env
     process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1" }
