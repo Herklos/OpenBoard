@@ -322,11 +322,11 @@ Next:
           tokenFile: value("--token-file"),
           warn: err,
         })
-        out(started.url)
         await new Promise<void>((resolveStop) => {
           const stop = () => { void started.close().then(() => resolveStop()) }
           process.once("SIGINT", stop)
           process.once("SIGTERM", stop)
+          out(started.url)
         })
         return 0
       }
