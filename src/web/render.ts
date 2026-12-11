@@ -1,8 +1,8 @@
 import {
-  ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, KIND_LABEL, NAV_MAIN, NAV_MORE, SCREEN_LABEL, ago, allLabel, backLabel,
-  blockersTitle, copyLabel, doneStep, filtersLabel, formatUtc, historyTitle, kindLabel, listCut, modelLabel,
-  moreLabel, noDetail, progressLabel, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, screensLabel, showMore,
-  todoStep, unknownDate, unknownWhen, waitingChip, STATE_TEXT,
+  ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, KIND_LABEL, NAV_MAIN, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, allLabel, backLabel,
+  blockersTitle, closeLabel, copyLabel, countText, detailsLabel, doneStep, duration, fileTitle, filtersLabel, formatUtc, historyTitle, kindLabel, latestTitle, listCut, modelLabel,
+  moreCaret, moreLabel, noDetail, occupancyTitle, parallelTitle, percentText, progressLabel, railSummary, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, resumeRole, runnerTitle, screensLabel, showMore,
+  startRole, statsParallel, statsRoleMeta, statsSpan, statsThroughput, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, waitingChip, STATE_TEXT,
 } from "./text.ts"
 
 const MAX = 240
@@ -11,7 +11,7 @@ const PROSE_MAX = 2000
 const SHOW = 50
 const ANSI = /\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g
 
-export const SCREENS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity"] as const
+export const SCREENS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats"] as const
 
 export { KIND_KEYS, STATE_TEXT, kindLabel, ago }
 
@@ -78,7 +78,7 @@ function empty(screen: (typeof SCREENS)[number]): string {
 function copyBlock(command: string): string {
   if (!command) return ""
   const shown = htmlEscape(neutralize(command, false))
-  return `<span class="copy"><code class="cmd">${shown}</code><button type="button" data-copy="${shown}">${esc(copyLabel)}</button></span>`
+  return `<span class="copy"><code class="cmd">${shown}</code><button type="button" class="ghost" data-copy="${shown}">${esc(copyLabel)}</button></span>`
 }
 
 function commandList(item: Record<string, unknown>): string[] {
@@ -177,13 +177,13 @@ function decisionForm(item: Record<string, unknown>): string {
   if (!seen && item.requeueable !== true) return ""
   const target = `data-target="${esc(item.id)}"`
   const attrs = seen ? `${target} data-phase="${esc(seen.phase)}" data-step="${esc(seen.step)}" data-hash="${esc(seen.pendingHash)}"` : target
-  const decide = seen ? `<button type="button" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button><button type="button" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button>` : ""
-  const requeue = item.requeueable === true ? `<button type="button" data-act="requeue" ${target}>${ACTION_TEXT.requeue}</button>` : ""
-  return `<form data-decide><label>${ACTION_TEXT.note} <textarea data-note></textarea></label>${decide}${requeue}</form>`
+  const decide = seen ? `<button type="button" class="primary" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button><button type="button" class="ghost" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button>` : ""
+  const requeue = item.requeueable === true ? `<button type="button" class="ghost" data-act="requeue" ${target}>${ACTION_TEXT.requeue}</button>` : ""
+  return `<form data-decide><label>${ACTION_TEXT.note} <textarea data-note data-draft="note:${esc(item.id)}" rows="3"></textarea></label><div class="actions">${decide}${requeue}</div></form>`
 }
 
 function fileForm(): string {
-  return `<form data-file><label>${ACTION_TEXT.kind} <select name="kind"><option value="spec_row">${KIND_LABEL.spec_row}</option><option value="task">${KIND_LABEL.task}</option></select></label><label>${ACTION_TEXT.title} <input name="title" required maxlength="240"></label><label>${ACTION_TEXT.body} <textarea name="body" maxlength="4000"></textarea></label><button type="submit">${ACTION_TEXT.file}</button></form>`
+  return `<form data-file><label>${ACTION_TEXT.kind} <select name="kind" data-draft="file:kind"><option value="spec_row">${KIND_LABEL.spec_row}</option><option value="task">${KIND_LABEL.task}</option></select></label><label>${ACTION_TEXT.title} <input name="title" data-draft="file:title" required maxlength="240"></label><label>${ACTION_TEXT.body} <textarea name="body" data-draft="file:body" maxlength="4000"></textarea></label><button type="submit" class="primary">${ACTION_TEXT.file}</button></form>`
 }
 
 export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated?: boolean } | undefined, write = false): string {
@@ -194,8 +194,10 @@ export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated
 <h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>
 ${metaLine([item.kind ? esc(kindLabel(String(item.kind))) : "", typeof item.ageSeconds === "number" ? esc(ago(item.ageSeconds)) : ""])}
 ${item.summary ? `<p class="summary">${escapeProse(item.summary)}</p>` : ""}
+<details class="need-detail" data-need="${esc(item.id)}" open><summary>${esc(detailsLabel)}</summary>
 ${evidenceLine(item.evidence)}
 ${write && (item.seen || item.requeueable === true) ? `${replyBlock(commandList(item), replyWriteLead)}${decisionForm(item)}` : replyBlock(commandList(item))}
+</details>
 </article>`).join("")
   return cards + flag(view)
 }
@@ -258,30 +260,54 @@ function agentClass(kind: string): string {
   return "off"
 }
 
-function runnerControls(roles: Record<string, unknown>[]): string {
-  const stop = `<button type="button" data-act="runner_stop">${ACTION_TEXT.stop}</button>`
-  const each = roles.map((role) => {
-    const name = esc(role.role)
-    return `<button type="button" data-act="start" data-role="${name}">${ACTION_TEXT.start} ${name}</button><button type="button" data-act="runner_resume" data-role="${name}">${ACTION_TEXT.resume} ${name}</button>`
-  }).join("")
-  return `<div class="runner">${stop}${each}</div>`
+function roleState(role: Record<string, unknown>): { cls: string; mark: string; label: string; detail: string } {
+  const state = role.state && typeof role.state === "object" ? role.state as { kind?: string; detail?: string } : { kind: "off", detail: "" }
+  const cls = agentClass(String(state.kind ?? "off"))
+  const look = AGENT_LOOK[cls] ?? AGENT_LOOK.off!
+  return { cls, mark: look.mark, label: look.label, detail: String(state.detail || noDetail).replace(/\s*Fix:\s*undefined\s*$/, "") }
+}
+
+function roleActions(role: Record<string, unknown>): string {
+  const name = esc(role.role)
+  return `<span class="role-actions"><button type="button" class="ghost" data-act="start" data-role="${name}" aria-label="${esc(startRole(String(role.role ?? "")))}">${ACTION_TEXT.start}</button><button type="button" class="ghost" data-act="runner_resume" data-role="${name}" aria-label="${esc(resumeRole(String(role.role ?? "")))}">${ACTION_TEXT.resume}</button></span>`
+}
+
+function roleRow(role: Record<string, unknown>, write: boolean, extra = ""): string {
+  const look = roleState(role)
+  return `<div class="role-row is-${esc(look.cls)}"><div class="role-main"><span class="mark">${esc(look.mark)}</span><span class="role">${esc(role.role)}</span><span class="quiet">${esc(look.label)}</span>${write ? roleActions(role) : ""}</div><p class="quiet clamp">${esc(look.detail)}</p>${extra}</div>`
+}
+
+function stopControl(): string {
+  return `<button type="button" class="ghost" data-act="runner_stop">${ACTION_TEXT.stop}</button>`
+}
+
+export function renderRail(view: { roles?: Record<string, unknown>[] } | undefined, write = false): string {
+  const roles = view?.roles ?? []
+  const stop = write ? stopControl() : ""
+  const file = write ? `<section class="rail-file"><h2>${esc(fileTitle)}</h2>${fileForm()}</section>` : ""
+  const rows = roles.map((role) => roleRow(role, write)).join("")
+  return `<details class="rail"><summary>${esc(railSummary)} <span class="caret">${esc(moreCaret)}</span></summary><section class="rail-runner"><div class="section-head"><h2>${esc(runnerTitle)}</h2>${stop}</div>${rows}</section>${file}</details>`
+}
+
+export function renderToast(action: string, id: string, outcome: string, role = ""): string {
+  const verb = actionVerb(action)
+  const sentence = outcome === "queued" ? toastQueued(verb, id, role) : outcome === "write token expired" ? toastExpired : toastRefused(verb, id, outcome)
+  return `<p>${esc(sentence)}</p><button type="button" data-toast-close>${esc(closeLabel)}</button>`
 }
 
 export function renderAgents(view: { roles?: Record<string, unknown>[]; truncated?: boolean } | undefined, now = 0, write = false): string {
   const roles = view?.roles ?? []
-  const controls = write ? runnerControls(roles) : ""
-  if (!roles.length) return `${controls}${empty("agents")}${flag(view)}`
-  return controls + roles.map((role) => {
-    const state = role.state && typeof role.state === "object" ? role.state as { kind?: string; detail?: string } : { kind: "off", detail: "" }
-    const why = String(state.detail || noDetail).replace(/\s*Fix:\s*undefined\s*$/, "")
-    const cls = agentClass(String(state.kind ?? "off"))
-    const look = AGENT_LOOK[cls] ?? AGENT_LOOK.off!
+  const stop = write ? `<div class="section-head">${stopControl()}</div>` : ""
+  if (!roles.length) return `${stop}${empty("agents")}${flag(view)}`
+  const rows = roles.map((role) => {
     const exit = role.lastExit && typeof role.lastExit === "object" ? role.lastExit as { ts?: string; outcome?: string } : undefined
     const parsed = exit?.ts ? Date.parse(exit.ts) : NaN
     const when = Number.isFinite(parsed) ? esc(ago((now - parsed) / 1000)) : ""
     const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
-    return `<article class="card is-agent is-${look.cls}"><h2>${esc(role.role)}</h2>${pill(look.cls, look.mark, look.label)}<p>${esc(why)}</p>${row(modelLabel, role.model)}${when ? `<p class="meta"><time title="${esc(title)}">${when}</time></p>` : ""}</article>`
-  }).join("") + flag(view)
+    const extra = `${row(modelLabel, role.model)}${when ? `<p class="meta"><time title="${esc(title)}">${when}</time></p>` : ""}`
+    return roleRow(role, write, extra)
+  }).join("")
+  return `${stop}<div class="role-list">${rows}</div>${flag(view)}`
 }
 
 export function renderFailures(view: { events?: Record<string, unknown>[]; records?: Record<string, unknown>[]; truncated?: boolean } | undefined): string {
@@ -380,6 +406,57 @@ export function renderRecord(record: Record<string, unknown> | undefined): strin
   return `<article class="panel card"><button type="button" data-back>${esc(backLabel)}</button><p class="idline">${esc(record.id)}</p><h2 class="title" title="${titleAttr(record.title)}">${esc(record.title)}</h2>${row("kind", record.kind)}${row("status", record.status)}${row("phase", record.phase)}${row("step", record.step)}${row("reason", record.reason)}${row("pending", record.pending, true)}<section><h2>${esc(historyTitle)}</h2><ol>${lines}</ol></section>${replyBlock(commandList(record))}${record.truncated ? `<p class="cut">${esc(listCut)}</p>` : ""}</article>`
 }
 
+function shownAmount(value: unknown): string {
+  return typeof value === "number" ? countText(value) : asText(value)
+}
+
+function renderStats(view: Record<string, unknown> | undefined): string {
+  const rate = shownAmount(view?.tasksPerHour)
+  const held = shownAmount(view?.held)
+  const requeued = shownAmount(view?.requeued)
+  const window = view?.window
+  const span = window && typeof window === "object"
+    ? statsSpan(formatUtc(Date.parse(String((window as { since?: unknown }).since))), formatUtc(Date.parse(String((window as { until?: unknown }).until))))
+    : asText(window)
+  const lead = `<p class="lead">${esc(statsThroughput(rate, held, requeued, span))}</p>`
+  const parallel = view?.parallelism
+  let parallelBody = ""
+  if (typeof parallel === "string") parallelBody = `<p>${esc(parallel)}</p>`
+  else if (parallel && typeof parallel === "object") {
+    parallelBody = Object.entries(parallel as Record<string, unknown>).map(([role, value]) => {
+      if (typeof value === "string") return `<p class="stat-line"><span>${esc(role)}</span> <span class="num">${esc(value)}</span></p>`
+      const row = value && typeof value === "object" ? value as { max?: unknown; average?: unknown } : {}
+      return `<p class="stat-line"><span>${esc(role)}</span> <span class="num">${esc(statsParallel(shownAmount(row.max), shownAmount(row.average)))}</span></p>`
+    }).join("")
+  }
+  const roles = view?.roles
+  let roleBody = ""
+  if (typeof roles === "string") roleBody = `<p>${esc(roles)}</p>`
+  else if (roles && typeof roles === "object") {
+    roleBody = Object.entries(roles as Record<string, unknown>).map(([role, value]) => {
+      const row = value && typeof value === "object" ? value as { sessions?: unknown; occupied?: unknown; idle?: unknown; limit?: unknown; failures?: unknown } : {}
+      const occupied = row.occupied
+      const meter = typeof occupied === "number"
+        ? `<span class="occ-name">${esc(role)}</span><progress max="1" value="${occupied}"></progress><span class="num">${esc(percentText(occupied))}</span>`
+        : `<span class="occ-name">${esc(role)}</span><span class="num">${esc(occupied)}</span>`
+      const failures = row.failures && typeof row.failures === "object"
+        ? Object.entries(row.failures as Record<string, unknown>).map(([key, count]) => `${key} ${shownAmount(count)}`).join(", ")
+        : ""
+      return `<div class="occ">${meter}</div><p class="quiet">${esc(statsRoleMeta(shownAmount(row.sessions), shownAmount(row.idle), shownAmount(row.limit), failures))}</p>`
+    }).join("")
+  }
+  const tasks = Array.isArray(view?.tasks) ? view.tasks as Record<string, unknown>[] : []
+  const newest = tasks.slice(-10).reverse()
+  const head = [taskIdLabel, ...Object.values(STAT_COL)].map((label, index) => `<th${index ? ` class="num"` : ""}>${esc(label)}</th>`).join("")
+  const body = newest.map((task) => {
+    const values = [task.waitMs, task.buildMs, task.reviewWaitMs, task.reviewMs, task.totalMs, task.humanMs]
+    const cells = values.map((value) => `<td class="num">${typeof value === "number" || typeof value === "string" ? esc(duration(value)) : ""}</td>`).join("")
+    return `<tr><th>${esc(task.id)}</th>${cells}</tr>`
+  }).join("")
+  const table = newest.length ? `<div class="ledger-wrap"><table class="ledger"><caption>${esc(latestTitle)}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>` : empty("stats")
+  return `${lead}<section><h2>${esc(parallelTitle)}</h2>${parallelBody}</section><section><h2>${esc(occupancyTitle)}</h2>${roleBody}</section><section>${table}</section>`
+}
+
 const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never) => string>> = {
   needs: renderNeeds,
   board: renderBoard,
@@ -397,7 +474,7 @@ export function renderNav(current: string, needsCount = 0): string {
   const main = NAV_MAIN.map((name) => navButton(name, current, needsCount)).join("")
   const moreActive = (NAV_MORE as readonly string[]).includes(current)
   const more = NAV_MORE.map((name) => navButton(name, current, needsCount)).join("")
-  const sheet = `<details class="more"><summary${moreActive ? ` aria-current="page"` : ""}>${esc(moreLabel)}</summary><div class="more-panel">${more}</div></details>`
+  const sheet = `<details class="more"><summary${moreActive ? ` aria-current="page"` : ""}>${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></summary><div class="more-panel">${more}</div></details>`
   return `<nav aria-label="${esc(screensLabel)}">${main}${sheet}</nav>`
 }
 
@@ -406,7 +483,6 @@ export function renderApp(model: { views?: Record<string, unknown>; journal?: st
   const needs = model.views?.needs as { items?: unknown[] } | undefined
   const count = Array.isArray(needs?.items) ? needs.items.length : 0
   const view = model.views?.[name] as never
-  const body = name === "agents" ? renderAgents(view, now, write) : name === "activity" ? renderActivity(view, now) : name === "needs" ? renderNeeds(view, write) : RENDER[name]!(view)
-  const file = write && name === "needs" ? fileForm() : ""
-  return `${renderNav(name, count)}<div class="screen"><h1>${SCREEN_LABEL[name]}</h1>${file}${body}</div>`
+  const body = name === "agents" ? renderAgents(view, now, write) : name === "activity" ? renderActivity(view, now) : name === "needs" ? renderNeeds(view, write) : name === "stats" ? renderStats(view as Record<string, unknown> | undefined) : RENDER[name]!(view)
+  return `${renderNav(name, count)}<div class="screen"><h1>${SCREEN_LABEL[name]}</h1>${body}</div>`
 }

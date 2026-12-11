@@ -77,7 +77,7 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
     const queryPage = await call(web.port, "GET", "/?token=x")
     assert.equal(queryPage.status, 401)
     assert.equal(queryPage.body, "")
-    for (const path of ["/", "/app.js", "/app.css", "/manifest.webmanifest"]) {
+    for (const path of ["/", "/app.js", "/app.css", "/theme.js", "/manifest.webmanifest"]) {
       const res = await call(web.port, "GET", path)
       assert.equal(res.status, 200, path)
       assert.equal(res.headers["cache-control"], "no-store")

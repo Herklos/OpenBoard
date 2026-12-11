@@ -20,6 +20,7 @@ const screens = [
   ["roadmap", "Roadmap"],
   ["release", "Release"],
   ["activity", "Activity"],
+  ["stats", "Stats"],
 ]
 
 function findChrome() {
@@ -89,7 +90,7 @@ async function fill(dir) {
 const dir = mkdtempSync(join(tmpdir(), "ob-shots-"))
 try { await fill(dir) } catch (error) { console.error(`fixture: ${error instanceof Error ? error.message : error}`) }
 
-const web = spawn(process.execPath, [join(root, "src/main.ts"), "web", "--port", "0"], { cwd: dir })
+const web = spawn(process.execPath, [join(root, "src/main.ts"), "web", "--port", "0", "--write"], { cwd: dir })
 let out = ""
 web.stdout.setEncoding("utf8")
 web.stderr.setEncoding("utf8")
@@ -97,7 +98,7 @@ web.stdout.on("data", (chunk) => { out += chunk })
 web.stderr.on("data", (chunk) => { out += chunk })
 const started = Date.now()
 while (!/#token=/.test(out) && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
-const match = out.match(/http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{64}/)
+const match = out.match(/http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{64}&write=[0-9a-f]{64}/)
 if (!match) {
   console.error(out)
   web.kill("SIGTERM")

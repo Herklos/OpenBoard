@@ -1,12 +1,14 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import vm from "node:vm"
-import { tmpProject } from "./helpers.ts"
+import { loadConfig } from "../src/config.ts"
+import { Board } from "../src/store.ts"
+import { A, B, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -212,43 +214,62 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
   }
 })
 
+async function openChrome(browser: string) {
+  const profile = mkdtempSync(join(tmpdir(), "ob16-chrome-"))
+  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+  let debug = ""
+  chrome.stderr.setEncoding("utf8")
+  chrome.stderr.on("data", (chunk) => { debug += chunk })
+  const close = async () => {
+    chrome.kill("SIGTERM")
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) } catch { /* chrome may still be flushing the profile */ }
+  }
+  const started = Date.now()
+  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
+  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
+  if (!port) { await close(); assert.fail(debug) }
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
+  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
+  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
+  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  let seq = 0
+  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
+    const done = pending.get(message.id)
+    if (done) { pending.delete(message.id); done(message) }
+  })
+  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
+    const id = ++seq
+    pending.set(id, resolve)
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  await send("Runtime.enable")
+  await send("Page.enable")
+  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const until = async (expression: string) => {
+    const end = Date.now() + STATE_CEILING_MS
+    while (Date.now() < end) {
+      if (await read(expression)) return true
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    return false
+  }
+  return { send, read, until, close: async () => { ws.close(); await close() } }
+}
+
 test("headless Chrome loads Needs me and drops the token from the address bar", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
   const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
-  const profile = mkdtempSync(join(tmpdir(), "ob16-chrome-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
-  let debug = ""
-  chrome.stderr.setEncoding("utf8")
-  chrome.stderr.on("data", (chunk) => { debug += chunk })
+  const page = await openChrome(browser)
+  const { send, read } = page
   try {
-    const started = Date.now()
-    while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
-    const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
-    assert.ok(port, debug)
-    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
-    const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
-    assert.ok(target?.webSocketDebuggerUrl)
-    const ws = new WebSocket(target.webSocketDebuggerUrl)
-    await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-    let seq = 0
-    const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-    ws.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-      const done = pending.get(message.id)
-      if (done) { pending.delete(message.id); done(message) }
-    })
-    const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-      const id = ++seq
-      pending.set(id, resolve)
-      ws.send(JSON.stringify({ id, method, params }))
-    })
-    await send("Runtime.enable")
-    await send("Page.enable")
     await send("Page.navigate", { url: web.url })
-    const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true })).result?.result?.value
     const until = Date.now() + STATE_CEILING_MS
     let href = ""
     let heading = ""
@@ -274,11 +295,49 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
     }
     assert.equal(after.includes(later), false, `h1 ${heading} href ${publicHref(after)}`)
     assert.equal(String(await read(`sessionStorage.getItem("openboard-token")`) ?? ""), later)
-    ws.close()
   } finally {
-    chrome.kill("SIGTERM")
+    await page.close()
     await web.close()
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    try { rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) } catch { /* chrome may still be flushing the profile */ }
+  }
+})
+
+test("in write mode a note draft survives a re-render, the action toast outlasts the status tick, and the scheme choice persists", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  const { id } = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
+  board.submit("s-plan", id, { summary: "draft" })
+  board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
+  board.verify("s-rev", id, { verdict: "accept" })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector('[data-act="reject"]')`), "write controls")
+    await read(`(() => { const note = document.querySelector('textarea[data-draft="note:${id}"]'); note.focus(); note.value = "keep this note"; note.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#app").firstElementChild.dataset.old = "1" })()`)
+    board.file({ kind: "task", title: "Trigger a re-render" }, "planner")
+    assert.ok(await until(`!document.querySelector("#app").firstElementChild?.dataset.old`), "re-rendered")
+    assert.equal(await read(`document.querySelector('textarea[data-draft="note:${id}"]')?.value`), "keep this note")
+    await read(`document.querySelector('[data-act="reject"]').click()`)
+    assert.ok(await until(`/Reject/.test(document.querySelector("#toast")?.textContent || "")`), "toast shown")
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    assert.match(String(await read(`document.querySelector("#toast").textContent`)), /Reject/)
+    assert.ok(readdirSync(join(boardDir, "inbox")).some((name) => name.endsWith(".json")))
+    const before = String(await read("document.documentElement.dataset.scheme || ''"))
+    await read(`document.querySelector("[data-scheme-toggle]").click()`)
+    const chosen = String(await read("document.documentElement.dataset.scheme || ''"))
+    assert.notEqual(chosen, before)
+    assert.equal(await read(`localStorage.getItem("openboard-scheme")`), chosen)
+    await send("Page.reload", {})
+    assert.ok(await until(`document.readyState === "complete" && document.documentElement.dataset.scheme === ${JSON.stringify(chosen)}`), "scheme persisted")
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
   }
 })

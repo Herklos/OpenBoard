@@ -1,11 +1,13 @@
-import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderRecord, SCREENS } from "./render.ts"
-import { missingTokenText, readWriteToken, schemeFromHash, showMore, storeWriteToken, unknownWhen } from "./text.ts"
+import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderRail, renderRecord, renderToast, SCREENS } from "./render.ts"
+import { SCHEME_KEY, missingTokenText, readWriteToken, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, storeWriteToken, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
+const railEl = document.querySelector("#rail")
 const detailEl = document.querySelector("#detail")
 const helpEl = document.querySelector("#help")
 const probeEl = document.querySelector("#layout-probe")
+const toastEl = document.querySelector("#toast")
 let token = sessionStorage.getItem("openboard-token") ?? ""
 let screen: (typeof SCREENS)[number] = "needs"
 let kind = "task"
@@ -56,6 +58,92 @@ function consumeHash(): void {
 consumeHash()
 const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
 let started = false
+let railOpen: boolean | null = null
+let toastTimer = 0
+const needOpen = new Map<string, boolean>()
+const drafts = new Map<string, { value: string; start: number | null; end: number | null; focus: boolean }>()
+
+function schemeLabel(): void {
+  const button = document.querySelector("[data-scheme-toggle]")
+  if (!button || button.tagName !== "BUTTON") return
+  const light = document.documentElement.dataset.scheme === "light"
+  button.setAttribute("aria-label", light ? schemeToDark : schemeToLight)
+  button.textContent = `${schemeGlyph} ${light ? schemeDarkWord : schemeLightWord}`
+}
+
+function toggleScheme(): void {
+  const next = document.documentElement.dataset.scheme === "light" ? "dark" : "light"
+  document.documentElement.dataset.scheme = next
+  try { localStorage.setItem(SCHEME_KEY, next) } catch { void 0 }
+  schemeLabel()
+}
+
+schemeLabel()
+document.querySelector("[data-scheme-toggle]")?.addEventListener("click", () => toggleScheme())
+
+function fieldValue(node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): { value: string; start: number | null; end: number | null } {
+  if (node instanceof HTMLSelectElement) return { value: node.value, start: null, end: null }
+  return { value: node.value, start: node.selectionStart, end: node.selectionEnd }
+}
+
+function captureDrafts(root: ParentNode | null): void {
+  const active = document.activeElement
+  root?.querySelectorAll("[data-draft]").forEach((node) => {
+    if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement)) return
+    const key = node.dataset.draft ?? ""
+    const field = fieldValue(node)
+    drafts.set(key, { ...field, focus: node === active })
+  })
+}
+
+function restoreDrafts(root: ParentNode | null): void {
+  root?.querySelectorAll("[data-draft]").forEach((node) => {
+    if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement)) return
+    const saved = drafts.get(node.dataset.draft ?? "")
+    if (!saved) return
+    node.value = saved.value
+    if (!saved.focus) return
+    node.focus()
+    if (!(node instanceof HTMLSelectElement) && saved.start !== null && saved.end !== null) node.setSelectionRange(saved.start, saved.end)
+  })
+}
+
+function captureNeeds(root: ParentNode | null): void {
+  root?.querySelectorAll("details[data-need]").forEach((node) => {
+    if (node instanceof HTMLDetailsElement) needOpen.set(node.dataset.need ?? "", node.open)
+  })
+}
+
+function applyNeeds(root: ParentNode | null): void {
+  root?.querySelectorAll("details[data-need]").forEach((node) => {
+    if (!(node instanceof HTMLDetailsElement)) return
+    const id = node.dataset.need ?? ""
+    if (needOpen.has(id)) node.open = needOpen.get(id)!
+    node.addEventListener("toggle", () => needOpen.set(id, node.open))
+  })
+}
+
+function applyRail(): void {
+  const node = railEl?.querySelector("details.rail")
+  if (!(node instanceof HTMLDetailsElement)) return
+  const wide = window.matchMedia("(min-width: 1100px)").matches
+  node.open = wide ? true : railOpen === null ? false : railOpen
+  node.addEventListener("toggle", () => { railOpen = node.open })
+}
+
+function showToast(action: string, id: string, outcome: string, role = ""): void {
+  if (!toastEl) return
+  toastEl.innerHTML = renderToast(action, id, outcome, role)
+  window.clearTimeout(toastTimer)
+  if (outcome === "queued") toastTimer = window.setTimeout(() => { if (toastEl) toastEl.innerHTML = "" }, 12_000)
+}
+
+function clearDraft(key: string): void {
+  drafts.delete(key)
+  const node = document.querySelector(`[data-draft="${key}"]`)
+  if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) node.value = ""
+  if (node instanceof HTMLSelectElement) node.selectedIndex = 0
+}
 
 function setStatus(text: string) {
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
@@ -144,24 +232,35 @@ function bind(root: ParentNode | null) {
 }
 
 async function postAction(payload: Record<string, unknown>) {
+  const action = String(payload.action ?? "")
+  const id = String(payload.id ?? "")
+  const role = String(payload.role ?? "")
   const write = writeToken()
-  if (!write) { setStatus("write token expired"); return }
+  if (!write) { showToast(action, id, "write token expired", role); return }
   const res = await fetch("/api/action", {
     method: "POST",
     headers: { Authorization: `Bearer ${write}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   })
-  let message = "queued"
+  let outcome = "queued"
   if (res.status !== 202) {
     let code = String(res.status)
     try {
       const body = await res.json() as { error?: unknown }
       if (typeof body.error === "string") code = body.error
     } catch { /* status only */ }
-    message = res.status === 401 ? "write token expired" : `refused ${code}`
+    outcome = res.status === 401 ? "write token expired" : code
   }
   await reload()
-  setStatus(message)
+  if (res.status === 202) {
+    if (action === "file") {
+      clearDraft("file:kind")
+      clearDraft("file:title")
+      clearDraft("file:body")
+    }
+    if (id && (action === "approve" || action === "reject" || action === "requeue")) clearDraft(`note:${id}`)
+  }
+  showToast(action, id, outcome, role)
 }
 
 function closeDetail() {
@@ -260,6 +359,27 @@ async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<str
   }
 }
 
+function paint(model: { views?: Record<string, unknown>; journal?: string }, board?: unknown): void {
+  captureDrafts(appEl)
+  captureDrafts(railEl)
+  captureNeeds(appEl)
+  const write = Boolean(writeToken())
+  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write))
+  else show(renderApp(model, screen, refreshedAt, write))
+  show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write), railEl)
+  restoreDrafts(appEl)
+  restoreDrafts(railEl)
+  applyNeeds(appEl)
+  applyRail()
+  if (window.matchMedia("(min-width: 721px)").matches) {
+    appEl?.querySelectorAll("details.col:not(.col-empty)").forEach((node) => node.setAttribute("open", ""))
+  }
+  bind(appEl)
+  bind(railEl)
+  markFresh()
+  probe()
+}
+
 async function reload() {
   if (screen !== "board") {
     const res = await api(`/api/view/${screen}`)
@@ -279,14 +399,8 @@ async function reload() {
     const present = Object.entries(loaded.byKind).filter(([name]) => (loaded.counts[name] ?? 0) > 0).map(([, body]) => body)
     const source = kind === "all" ? mergeBoardColumns(present) : (loaded.byKind[kind] ?? { columns: [] })
     const board = { ...source, counts: loaded.counts, kind }
-    show(renderApp({ views: { board, needs: snap.views.needs }, journal: snap.journal }, screen, refreshedAt, Boolean(writeToken())))
-  } else show(renderApp(snap, screen, refreshedAt, Boolean(writeToken())))
-  if (window.matchMedia("(min-width: 721px)").matches) {
-    appEl?.querySelectorAll("details.col:not(.col-empty)").forEach((node) => node.setAttribute("open", ""))
-  }
-  bind(appEl)
-  markFresh()
-  probe()
+    paint(snap, board)
+  } else paint(snap)
 }
 
 async function openRecord(id: string) {
@@ -346,7 +460,7 @@ document.addEventListener("keydown", (event) => {
     else helpEl.setAttribute("hidden", "")
     return
   }
-  if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key >= "1" && event.key <= "7") {
+  if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key >= "1" && event.key <= "8") {
     screen = SCREENS[Number(event.key) - 1]!
     closeDetail()
     void reload()
@@ -360,6 +474,10 @@ document.addEventListener("keydown", (event) => {
 })
 
 document.querySelector("#help button")?.addEventListener("click", () => helpEl?.setAttribute("hidden", ""))
+toastEl?.addEventListener("click", (event) => {
+  const target = event.target
+  if (target instanceof HTMLElement && target.closest("[data-toast-close]") && toastEl) toastEl.innerHTML = ""
+})
 
 const listen = (globalThis as { addEventListener?: (type: string, cb: () => void) => void }).addEventListener
 if (typeof listen === "function") listen("hashchange", () => {

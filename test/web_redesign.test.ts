@@ -1,0 +1,146 @@
+import assert from "node:assert/strict"
+import http from "node:http"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import { actionFrom } from "../src/web/server.ts"
+import { pageAssets } from "../src/web/generated.ts"
+import { renderApp, renderNeeds, renderRail, renderToast, SCREENS } from "../src/web/render.ts"
+import { duration, SCHEME_KEY, schemeChoice } from "../src/web/text.ts"
+import { tmpProject } from "./helpers.ts"
+
+const { startWeb } = await import("../src/web/server.ts")
+const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
+const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
+const shell = pageAssets["/"]!.body
+
+const need = { id: "T-4", title: "Decide the empty copy", kind: "task", ageSeconds: 240, summary: "Para one.\n\nPara two.", evidence: { check: "npm test" }, commands: ["openboard approve T-4", "openboard reject T-4 --note \"…\""], requeueable: true, seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }
+const agents = { roles: [{ role: "builder", state: { kind: "running", detail: "T-1" }, model: "m" }, { role: "<img src=x>", state: { kind: "off", detail: "" }, model: "m" }] }
+const stats = {
+  window: { since: "2026-12-10T10:00:00.000Z", until: "2026-12-10T12:00:00.000Z" },
+  tasksPerHour: 2.5,
+  parallelism: { builder: { max: 2, average: 1.25 } },
+  held: 1,
+  requeued: 3,
+  tasks: [{ id: "T-1", waitMs: 30_000, buildMs: 125_000, reviewWaitMs: 5_000, reviewMs: 60_000, totalMs: 7_500_000, humanMs: "n/a (no approval)" }],
+  roles: { builder: { sessions: 4, occupied: 0.75, idle: 1, limit: 2, failures: { tests_failed: 1 } }, "<b>x</b>": { sessions: 0, occupied: "n/a (no runner_stopped)", idle: 0, limit: 1, failures: {} } },
+}
+
+test("the web file action accepts only owner-filable kinds", () => {
+  assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "One" }), { action: "file", args: { kind: "spec_row", title: "One" } })
+  assert.deepEqual(actionFrom({ action: "file", kind: "task", title: "One" }), { action: "file", args: { kind: "task", title: "One" } })
+  for (const kind of ["risk", "release", "nope", "Task", "spec_row "]) assert.ok("error" in actionFrom({ action: "file", kind, title: "One" }), kind)
+})
+
+test("the scheme comes from the saved choice, then the system preference, and defaults to dark", () => {
+  assert.equal(SCHEME_KEY, "openboard-scheme")
+  assert.equal(schemeChoice("light", false), "light")
+  assert.equal(schemeChoice("dark", true), "dark")
+  assert.equal(schemeChoice(null, false), "dark")
+  assert.equal(schemeChoice(null, true), "light")
+  assert.equal(schemeChoice("sepia", false), "dark")
+})
+
+test("the scheme is set by a blocking head script before the stylesheet, and the header carries a toggle", () => {
+  const head = shell.slice(0, shell.indexOf("</head>"))
+  const script = head.indexOf(`<script src="/theme.js"></script>`)
+  assert.ok(script > 0 && script < head.indexOf(`rel="stylesheet"`), "theme.js must load first, blocking")
+  assert.match(pageAssets["/theme.js"]!.type, /^text\/javascript/)
+  assert.match(pageAssets["/theme.js"]!.body, /openboard-scheme/)
+  assert.match(shell, /<header[\s\S]*<button type="button" data-scheme-toggle aria-label="[^"]+"[\s\S]*<\/header>/)
+  assert.match(client, /localStorage/)
+  assert.match(css, /:root\s*\{[^}]*color-scheme:\s*dark/)
+  assert.match(css, /@media \(prefers-color-scheme: light\)\s*\{\s*:root:not\(\[data-scheme\]\)\s*\{[^}]*color-scheme:\s*light/)
+})
+
+test("action feedback lives outside the re-rendered app and survives the status tick", () => {
+  const toast = shell.indexOf(`<div id="toast" role="status" aria-live="polite"`)
+  assert.ok(toast > 0)
+  const app = shell.slice(shell.indexOf(`<div id="app">`), shell.indexOf("</main>"))
+  assert.equal(app.includes(`id="toast"`), false)
+  const queued = renderToast("approve", "T-4", "queued")
+  const refused = renderToast("reject", "T-4", "<img src=x>")
+  assert.match(queued, /Approve/)
+  assert.match(queued, /T-4/)
+  assert.match(renderToast("file", "", "queued"), /Filed: queued\./)
+  assert.match(renderToast("runner_stop", "", "queued"), /Stop runner queued\./)
+  assert.match(renderToast("start", "", "queued", "builder"), /Start builder queued\./)
+  assert.doesNotMatch(renderToast("file", "", "queued"), /queued for/)
+  assert.notEqual(queued, refused)
+  assert.match(refused, /&lt;img src=x&gt;/)
+  assert.match(refused, /<button type="button" data-toast-close/)
+  assert.match(client, /renderToast/)
+})
+
+test("needs cards expand, keep paragraphs and one Copy row per command, and keep note drafts addressable", () => {
+  const html = renderNeeds({ items: [need] }, true)
+  assert.match(html, /<details[^>]*data-need="T-4"[^>]*open/)
+  assert.match(html, /Para one\.\n\nPara two\./)
+  assert.equal(html.match(/data-copy=/g)?.length, 2)
+  assert.match(html, /<textarea[^>]*data-draft="note:T-4"/)
+  for (const act of ["approve", "reject", "requeue"]) assert.match(html, new RegExp(`data-act="${act}"`))
+  assert.doesNotMatch(renderNeeds({ items: [need] }), /data-act|data-draft/)
+})
+
+test("the rail shows runner state everywhere and controls only in write mode", () => {
+  const view = renderRail(agents, false)
+  assert.match(view, /<details class="rail"/)
+  assert.match(view, /builder/)
+  assert.match(view, /&lt;img src=x&gt;/)
+  assert.doesNotMatch(view, /<img|data-act|<form/)
+  const live = renderRail(agents, true)
+  for (const act of ["runner_stop", "start", "runner_resume"]) assert.match(live, new RegExp(`data-act="${act}"`))
+  assert.match(live, /data-role="builder"/)
+  const form = live.slice(live.indexOf("<form"), live.indexOf("</form>"))
+  assert.match(form, /data-file/)
+  assert.deepEqual([...form.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]), ["spec_row", "task"])
+  for (const field of ["kind", "title", "body"]) assert.match(form, new RegExp(`name="${field}"[^>]*data-draft="file:${field}"|data-draft="file:${field}"[^>]*name="${field}"`))
+  assert.doesNotMatch(renderApp({ views: { needs: { items: [need] }, agents } }, "needs", 0, true), /data-file/)
+})
+
+test("stats is a screen with throughput, parallelism, occupancy and task durations", () => {
+  assert.ok(SCREENS.includes("stats" as never))
+  assert.equal(SCREENS.indexOf("stats" as never), SCREENS.length - 1)
+  const html = renderApp({ views: { stats } }, "stats")
+  assert.match(html, /<h1>Stats<\/h1>/)
+  assert.match(html, /2\.5/)
+  assert.match(html, /<progress[^>]*value="0\.75"/)
+  assert.match(html, /1\.25/)
+  assert.match(html, /2 h 5 min/)
+  assert.match(html, /n\/a \(no runner_stopped\)/)
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/)
+  assert.doesNotMatch(html, /<b>x/)
+  assert.match(renderApp({ views: { stats: { ...stats, tasks: [], roles: "n/a (empty window)", parallelism: "n/a (empty window)", tasksPerHour: "n/a (empty window)" } } }, "stats"), /n\/a \(empty window\)/)
+  assert.equal(duration(45_000), "45 s")
+  assert.equal(duration(125_000), "2 min")
+  assert.equal(duration(7_500_000), "2 h 5 min")
+  assert.equal(duration("n/a (x)"), "n/a (x)")
+})
+
+test("the nav keeps five screens in the phone bar and More holds the other three", () => {
+  const html = renderApp({ views: { needs: { items: [need] } } }, "stats")
+  const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>") + 6)
+  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]), ["needs", "board", "agents", "activity", "stats", "failures", "roadmap", "release"])
+  assert.match(nav, /data-screen="stats" aria-current="page"/)
+  assert.equal(nav.slice(0, nav.indexOf("<details")).match(/<button/g)?.length, 5)
+})
+
+test("the server serves the stats view", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  try {
+    const get = (path: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+      http.get({ hostname: "127.0.0.1", port: web.port, path, headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` } }, (res) => {
+        let body = ""
+        res.setEncoding("utf8")
+        res.on("data", (chunk) => { body += chunk })
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, body }))
+      }).on("error", reject)
+    })
+    const snap = JSON.parse((await get("/api/snapshot")).body) as { views: Record<string, Record<string, unknown>> }
+    assert.ok("tasksPerHour" in snap.views.stats!)
+    const one = await get("/api/view/stats")
+    assert.equal(one.status, 200)
+    assert.ok("roles" in JSON.parse(one.body))
+  } finally { await web.close() }
+})

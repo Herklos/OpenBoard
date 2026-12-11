@@ -104,6 +104,7 @@ test("--write issues a separate write token and refuses bad tokens, origins, hos
       [400, w.post({ action: "approve", id: w.id })],
       [400, w.post({ action: "reject", id: w.id, seen, note: " \n " })],
       [400, w.post({ action: "file", kind: "spec_row" })],
+      [400, w.post({ action: "file", kind: "risk", title: "x" })],
       [400, w.post({ action: "start" })],
       [400, w.post({ ...ok, note: "x".repeat(501) })],
       [409, w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
@@ -256,9 +257,4 @@ test("interactive controls render only in write mode", () => {
   const runner = renderApp({ views: { agents } }, "agents", 0, true)
   for (const act of ["runner_stop", "runner_resume", "start"]) assert.match(runner, new RegExp(`data-act="${act}"`))
   assert.doesNotMatch(renderApp({ views: { needs } }, "needs"), /data-file/)
-  const filing = renderApp({ views: { needs } }, "needs", 0, true)
-  assert.match(filing, /<form[^>]*data-file/)
-  assert.match(filing, /name="title"/)
-  assert.match(filing, /name="body"/)
-  assert.match(filing, /name="kind"/)
 })

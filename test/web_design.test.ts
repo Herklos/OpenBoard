@@ -159,8 +159,8 @@ function ratio(a: string, b: string): number {
 }
 
 test("declared text and control colors meet WCAG contrast", () => {
-  const blocks = [...css.matchAll(/(?:html\[data-scheme="dark"\]|:root(?::not\(\[data-scheme\]\))?)\s*\{([^}]+)\}/g)].map((match) => match[1] ?? "").filter((body) => body.includes("--text-fg"))
-  assert.equal(blocks.length, 3)
+  const blocks = [...css.matchAll(/(?:html\[data-scheme="(?:dark|light)"\]|:root(?::not\(\[data-scheme\]\))?)\s*\{([^}]+)\}/g)].map((match) => match[1] ?? "").filter((body) => body.includes("--text-fg"))
+  assert.equal(blocks.length, 4)
   const sets = blocks.map((body) => {
     const vars: Record<string, string> = {}
     for (const match of body.matchAll(/--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})/g)) vars[match[1]!] = match[2]!
