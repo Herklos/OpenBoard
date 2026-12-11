@@ -1,0 +1,95 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { tmpProject } from "./helpers.ts"
+import { Board } from "../src/store.ts"
+import { loadConfig } from "../src/config.ts"
+
+const sha = (s: string) => createHash("sha256").update(s).digest("hex")
+const OLD_PLUGIN = "// plugin 0.1.0\n"
+
+function oldProject() {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const at = (path: string) => join(p.dir, path)
+  const board = Board.open(p.log, loadConfig(at(".board")))
+  board.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
+  board.close()
+
+  writeFileSync(at(".opencode/plugins/openboard.js"), OLD_PLUGIN)
+  const install = JSON.parse(readFileSync(at(".board/install.json"), "utf8"))
+  install.version = "0.1.0"
+  install.files[".opencode/plugins/openboard.js"] = sha(OLD_PLUGIN)
+  writeFileSync(at(".board/install.json"), JSON.stringify(install, null, 2) + "\n")
+
+  const flow = ".board/workflows/spec-change.yaml"
+  const oldFlow = readFileSync(at(flow), "utf8").split("  - step: planner.split_tasks")[0]!
+  writeFileSync(at(flow), oldFlow)
+  const manifest = JSON.parse(readFileSync(at(".board/domains/installed.json"), "utf8"))
+  manifest.domains.code.files[flow] = sha(oldFlow)
+  writeFileSync(at(".board/domains/installed.json"), JSON.stringify(manifest, null, 2) + "\n")
+
+  const config = readFileSync(at(".board/config.yaml"), "utf8")
+    .replace("# OpenBoard config.", "# mine: keep this comment.")
+    .replace("writes: [spec_row, decision, task]", "writes: [spec_row, decision] # planner stays narrow")
+  writeFileSync(at(".board/config.yaml"), config)
+  writeFileSync(at(".opencode/agents/builder.md"), readFileSync(at(".opencode/agents/builder.md"), "utf8") + "\nmy rule\n")
+  writeFileSync(at(".gitignore"), readFileSync(at(".gitignore"), "utf8").replace(".board/inbox/\n", ""))
+  return { ...p, at, config }
+}
+
+const snapshot = (dir: string) => readdirSync(dir, { recursive: true, withFileTypes: true })
+  .filter((e) => e.isFile())
+  .map((e) => { const f = join(e.parentPath, e.name); return `${f} ${sha(readFileSync(f, "utf8"))} ${statSync(f).mtimeMs}` })
+  .sort()
+
+test("doctor --fix migrates an old install, keeps what is yours and never touches the journal", () => {
+  const p = oldProject()
+  const logBefore = snapshot(p.at(".board/log"))
+  const agent = readFileSync(p.at(".opencode/agents/builder.md"), "utf8")
+  const r = p.cli(["doctor", "--fix"])
+  assert.match(r.out, /fix .*\.board\/config\.yaml/)
+  assert.match(r.out, /fix .*openboard\.js/)
+
+  const config = readFileSync(p.at(".board/config.yaml"), "utf8")
+  assert.equal(config, p.config.replace("writes: [spec_row, decision] #", "writes: [spec_row, decision, task] #"))
+  assert.equal(readFileSync(p.at(".board/config.yaml.bak-0.1.0"), "utf8"), p.config)
+  assert.notEqual(readFileSync(p.at(".opencode/plugins/openboard.js"), "utf8"), OLD_PLUGIN)
+  assert.match(readFileSync(p.at(".board/workflows/spec-change.yaml"), "utf8"), /planner\.split_tasks/)
+  assert.equal(readFileSync(p.at(".opencode/agents/builder.md"), "utf8"), agent)
+  assert.match(readFileSync(p.at(".gitignore"), "utf8"), /^\.board\/inbox\/$/m)
+  const install = JSON.parse(readFileSync(p.at(".board/install.json"), "utf8"))
+  assert.notEqual(install.version, "0.1.0")
+  assert.equal(install.files[".opencode/plugins/openboard.js"], sha(readFileSync(p.at(".opencode/plugins/openboard.js"), "utf8")))
+  assert.deepEqual(snapshot(p.at(".board/log")), logBefore)
+
+  const again = p.cli(["doctor", "--fix"])
+  assert.match(again.out, /nothing to fix/)
+  assert.doesNotMatch(again.out, /newer version|warn\s+(roles|workflow|inbox)/)
+  assert.deepEqual(readdirSync(p.at(".board")).filter((f) => f.includes(".bak-")), ["config.yaml.bak-0.1.0"])
+})
+
+test("doctor --fix --dry-run prints the plan and writes nothing", () => {
+  const p = oldProject()
+  const before = snapshot(p.dir)
+  const r = p.cli(["doctor", "--fix", "--dry-run"])
+  assert.match(r.out, /would fix .*\.board\/config\.yaml/)
+  assert.match(r.out, /would fix .*\.board\/config\.yaml\.bak-0\.1\.0/)
+  assert.match(r.out, /would fix .*\.gitignore/)
+  assert.deepEqual(snapshot(p.dir), before)
+})
+
+test("doctor --fix keeps an existing backup and --dry-run alone is a usage error", () => {
+  const p = oldProject()
+  writeFileSync(p.at(".board/config.yaml.bak-0.1.0"), "older")
+  const r = p.cli(["doctor", "--fix"])
+  assert.match(r.out, /kept .*config\.yaml.*backup/)
+  assert.equal(readFileSync(p.at(".board/config.yaml.bak-0.1.0"), "utf8"), "older")
+  assert.equal(readFileSync(p.at(".board/config.yaml"), "utf8"), p.config)
+  const usage = p.cli(["doctor", "--dry-run"])
+  assert.notEqual(usage.code, 0)
+  assert.match(usage.out, /--fix/)
+  assert.ok(!existsSync(p.at(".board/log/.lock")))
+})
