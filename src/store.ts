@@ -737,7 +737,7 @@ export class Board {
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
     if (inputs.length > 30 || inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length > 10)
-      throw new BoardError("too_large", "A record can be filed with up to 30 links and 10 new linked records.", "File linked records separately.")
+      throw new BoardError("too_large", "A record can be filed with up to 30 links and 10 new linked records.", parent.kind === "task" ? "Call board_file again with the remaining tasks, each citing the spec; do not redraft the spec." : "File linked records separately.")
     const counts = new Map<string, number>()
     for (const r of this.state.records.values()) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1)
     const nextId = (kind: string) => {
