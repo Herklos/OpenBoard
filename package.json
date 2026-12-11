@@ -14,7 +14,7 @@
     "conformance": "node conformance/run.ts",
     "check": "node --test test/*.test.ts",
     "typecheck": "tsc -p clients/tsconfig.json",
-    "test:tear": "tear test test/tear/*.tear.ts --runs 50 --concurrency 1"
+    "test:tear": "tear test test/tear/*.tear.ts --runs 50 --concurrency 1 && tear test test/tear/inbox.tear.ts --runs 50 --concurrency 2"
   },
   "dependencies": { "yaml": "^2.6.0" },
   "devDependencies": { "@anomaly/tear": "0.3.1", "@opencode/plugin": "^2.5.0", "esbuild": "^0.28.2", "solid-js": "^2.0.5", "typescript": "^7.0.2" }

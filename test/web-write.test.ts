@@ -1,0 +1,238 @@
+import assert from "node:assert/strict"
+import { readdirSync, readFileSync, rmSync } from "node:fs"
+import http from "node:http"
+import { join } from "node:path"
+import { test } from "node:test"
+import { loadConfig } from "../src/config.ts"
+import { deposit, drainInbox, parseItem, pendingHash } from "../src/inbox.ts"
+import { Board } from "../src/store.ts"
+import { viewsFromBoard } from "../src/views.ts"
+import { renderApp, renderNeeds } from "../src/web/render.ts"
+import { readWriteToken, storeWriteToken, WRITE_TTL_MS } from "../src/web/text.ts"
+import { A, B, tmpBoard, tmpProject } from "./helpers.ts"
+
+const { startWeb } = await import("../src/web/server.ts")
+
+type Res = { status: number; headers: http.IncomingHttpHeaders; body: string }
+
+function call(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: string): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method, headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    if (body) req.write(body)
+    req.end()
+  })
+}
+
+function awaiting(dir: string) {
+  const boardDir = join(dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  const { id } = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
+  board.submit("s-plan", id, { summary: "draft" })
+  board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
+  board.verify("s-rev", id, { verdict: "accept" })
+  return { board, boardDir, id }
+}
+
+async function writable(write = true) {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const fixture = awaiting(p.dir)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write })
+  const origin = `http://127.0.0.1:${web.port}`
+  const post = (payload: unknown, headers: Record<string, string> = {}) => {
+    const body = typeof payload === "string" ? payload : JSON.stringify(payload)
+    return call(web.port, "POST", "/api/action", { authorization: `Bearer ${web.writeToken ?? web.token}`, origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers }, body)
+  }
+  const inbox = () => { try { return readdirSync(join(fixture.boardDir, "inbox")).filter((name) => name.endsWith(".json")) } catch { return [] } }
+  const item = (name: string) => JSON.parse(readFileSync(join(fixture.boardDir, "inbox", name), "utf8"))
+  const seen = async () => {
+    const res = await call(web.port, "GET", "/api/view/needs", { authorization: `Bearer ${web.token}` })
+    return (JSON.parse(res.body) as { items: { seen: unknown }[] }).items[0]!.seen
+  }
+  return { ...fixture, web, origin, post, inbox, item, seen, dir: p.dir }
+}
+
+test("without --write POST /api/action is refused, no write token is issued and nothing is queued", async () => {
+  const w = await writable(false)
+  try {
+    assert.equal(w.web.writeToken, undefined)
+    assert.doesNotMatch(w.web.url, /write=/)
+    const res = await w.post({ action: "approve", id: w.id, seen: await w.seen() })
+    assert.ok(res.status === 404 || res.status === 405 || res.status === 403, String(res.status))
+    assert.deepEqual(w.inbox(), [])
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("--write is refused on a non-loopback host, even with --allow-lan", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  await assert.rejects(() => startWeb({ root: p.dir, host: "192.0.2.1", port: 0, allowLan: true, write: true }), /--write.*loopback/)
+  const cli = p.cli(["web", "--write", "--host", "192.0.2.1", "--allow-lan"])
+  assert.notEqual(cli.code, 0)
+  assert.match(cli.out, /--write.*loopback/)
+})
+
+test("--write issues a separate write token and refuses bad tokens, origins, hosts, types, sizes, bodies and stale approvals", async () => {
+  const w = await writable()
+  try {
+    assert.match(w.web.writeToken!, /^[0-9a-f]{64}$/)
+    assert.notEqual(w.web.writeToken, w.web.token)
+    assert.match(w.web.url, new RegExp(`#token=${w.web.token}&write=${w.web.writeToken}$`))
+    const seen = await w.seen() as { phase: string; pendingHash: string }
+    assert.equal(seen.phase, "awaiting_approval")
+    assert.equal(seen.pendingHash, pendingHash(w.board.get(w.id)))
+    const ok = { action: "approve", id: w.id, seen }
+    const cases: [number, Promise<Res>][] = [
+      [401, w.post(ok, { authorization: "" })],
+      [401, w.post(ok, { authorization: "Bearer nope" })],
+      [403, w.post(ok, { authorization: `Bearer ${w.web.token}` })],
+      [403, w.post(ok, { origin: "http://evil.example" })],
+      [403, w.post(ok, { origin: `http://localhost:${w.web.port}` })],
+      [403, w.post(ok, { origin: "" })],
+      [403, w.post(ok, { "sec-fetch-site": "cross-site" })],
+      [403, w.post(ok, { host: "evil.example" })],
+      [415, w.post(ok, { "content-type": "text/plain" })],
+      [413, w.post({ ...ok, note: "x".repeat(9 * 1024) })],
+      [400, w.post("{not json")],
+      [400, w.post({ action: "delete", id: w.id })],
+      [400, w.post({ action: "approve", id: w.id })],
+      [400, w.post({ action: "reject", id: w.id, seen, note: " \n " })],
+      [400, w.post({ action: "file", kind: "spec_row" })],
+      [400, w.post({ action: "start" })],
+      [409, w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
+    ]
+    for (const [status, pending] of cases) {
+      const res = await pending
+      assert.equal(res.status, status, res.body)
+      assert.equal(res.headers["access-control-allow-origin"], undefined)
+    }
+    assert.deepEqual(w.inbox(), [])
+    const read = await call(w.web.port, "GET", "/api/snapshot", { authorization: `Bearer ${w.web.writeToken}` })
+    assert.equal(read.status, 401)
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("a web approve is queued in the inbox only, flattens the note and is applied with via web", async () => {
+  const w = await writable()
+  try {
+    const log = readFileSync(join(w.boardDir, "log", "events.ndjson"))
+    const res = await w.post({ action: "approve", id: w.id, seen: await w.seen(), note: "line one\nline two\r\n\tend" }, { "sec-fetch-site": "same-origin" })
+    assert.equal(res.status, 202, res.body)
+    const { queued } = JSON.parse(res.body) as { queued: string }
+    assert.deepEqual(w.inbox(), [queued])
+    const item = w.item(queued)
+    assert.equal(item.via, "web")
+    assert.equal(item.action, "approve")
+    assert.equal(item.args.note, "line one line two end")
+    assert.deepEqual(readFileSync(join(w.boardDir, "log", "events.ndjson")), log)
+    await drainInbox(w.board, w.boardDir)
+    const decided = w.board.events.filter((e) => e.type === "decided")
+    assert.equal(decided.length, 1)
+    assert.equal(decided[0]!.data.via, "web")
+    assert.equal(w.board.events.filter((e) => e.type === "inbox_applied")[0]!.data.via, "web")
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("web files a spec and queues requeue, start, runner_stop and runner_resume", async () => {
+  const w = await writable()
+  try {
+    const filed = await w.post({ action: "file", kind: "spec_row", title: "From\nthe web", body: "first\nsecond" })
+    assert.equal(filed.status, 202, filed.body)
+    const shapes: [Record<string, unknown>, string, Record<string, unknown>][] = [
+      [{ action: "requeue", id: w.id, note: "again\nplease" }, "requeue", { id: w.id, note: "again please" }],
+      [{ action: "start", role: "builder" }, "start", { role: "builder" }],
+      [{ action: "runner_stop" }, "runner_stop", {}],
+      [{ action: "runner_resume", role: "builder" }, "runner_resume", { role: "builder" }],
+    ]
+    for (const [payload, action, args] of shapes) {
+      const res = await w.post(payload)
+      assert.equal(res.status, 202, res.body)
+      const item = w.item((JSON.parse(res.body) as { queued: string }).queued)
+      assert.equal(item.via, "web")
+      assert.equal(item.action, action)
+      assert.deepEqual(item.args, args)
+    }
+    const name = (JSON.parse(filed.body) as { queued: string }).queued
+    assert.deepEqual(w.item(name).args, { kind: "spec_row", title: "From the web", body: "first second" })
+    const only = w.inbox().filter((n) => n !== name)
+    for (const n of only) rmSync(join(w.boardDir, "inbox", n))
+    await drainInbox(w.board, w.boardDir)
+    const record = w.board.records().find((r) => r.title === "From the web")
+    assert.ok(record)
+    assert.equal(w.board.events.find((e) => e.type === "filed" && e.data.id === record.id)!.data.via, "web")
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("web actions are rate limited", async () => {
+  const w = await writable()
+  try {
+    const statuses: number[] = []
+    for (let i = 0; i < 31; i++) statuses.push((await w.post({ action: "runner_stop" })).status)
+    assert.deepEqual(statuses.slice(0, 30), Array(30).fill(202))
+    assert.equal(statuses[30], 429)
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("inbox items carry an optional via web and refuse any other via", () => {
+  const base = { version: 1, id: "0123456789abcdef", created_at: new Date().toISOString(), by: { user: "u" }, action: "runner_stop", args: {} }
+  assert.equal(parseItem(JSON.stringify({ ...base, via: "web" }), 10).via, "web")
+  assert.equal(parseItem(JSON.stringify(base), 10).via, undefined)
+  assert.throws(() => parseItem(JSON.stringify({ ...base, via: "cli" }), 10), /via/)
+  assert.throws(() => parseItem(JSON.stringify({ ...base, via: "x" }), 10), /via/)
+})
+
+test("overlapping drains apply each inbox item once", async () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  for (let i = 0; i < 3; i++) deposit(boardDir, "file", { kind: "spec_row", title: `filed ${i}` })
+  await Promise.all([drainInbox(t.board, boardDir), drainInbox(t.board, boardDir), drainInbox(t.board, boardDir)])
+  assert.equal(t.board.events.filter((e) => e.type === "filed").length, 3)
+  assert.equal(t.board.events.filter((e) => e.type === "inbox_applied").length, 3)
+})
+
+test("needs items carry the seen triple for awaiting approvals", () => {
+  const t = tmpBoard()
+  const { id } = t.board.file({ kind: "spec_row", title: "x" }, "planner")
+  t.board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
+  t.board.submit("s-plan", id, { summary: "draft" })
+  t.board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
+  t.board.verify("s-rev", id, { verdict: "accept" })
+  const item = (viewsFromBoard(t.board, { view: "needs" }).needs as { items: { seen: { phase: string; pendingHash: string } }[] }).items[0]!
+  assert.equal(item.seen.phase, "awaiting_approval")
+  assert.equal(item.seen.pendingHash, pendingHash(t.board.get(id)))
+})
+
+test("the write token is kept for 30 minutes", () => {
+  assert.equal(WRITE_TTL_MS, 30 * 60 * 1000)
+  const stored = storeWriteToken("abc", 1000)
+  assert.equal(readWriteToken(stored, 1000 + WRITE_TTL_MS - 1), "abc")
+  assert.equal(readWriteToken(stored, 1000 + WRITE_TTL_MS), "")
+  assert.equal(readWriteToken(null, 0), "")
+  assert.equal(readWriteToken("garbage", 0), "")
+})
+
+test("interactive controls render only in write mode", () => {
+  const needs = { items: [{ id: "S-1", title: "t", kind: "spec_row", ageSeconds: 1, summary: "s", commands: [], seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }] }
+  const plain = renderNeeds(needs)
+  assert.doesNotMatch(plain, /data-act/)
+  const live = renderNeeds(needs, true)
+  for (const act of ["approve", "reject", "requeue"]) assert.match(live, new RegExp(`data-act="${act}"`))
+  assert.match(live, /<textarea[^>]*data-note/)
+  assert.match(live, /data-hash="a{64}"/)
+  const agents = { roles: [{ role: "builder", state: { kind: "idle", detail: "" } }] }
+  assert.doesNotMatch(renderApp({ views: { agents } }, "agents"), /data-act/)
+  const runner = renderApp({ views: { agents } }, "agents", 0, true)
+  for (const act of ["runner_stop", "runner_resume", "start"]) assert.match(runner, new RegExp(`data-act="${act}"`))
+  assert.doesNotMatch(renderApp({ views: { needs } }, "needs"), /data-file/)
+  const filing = renderApp({ views: { needs } }, "needs", 0, true)
+  assert.match(filing, /<form[^>]*data-file/)
+  assert.match(filing, /name="title"/)
+  assert.match(filing, /name="body"/)
+  assert.match(filing, /name="kind"/)
+})
