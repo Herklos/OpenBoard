@@ -375,7 +375,7 @@ export function watchInbox(opts: {
   }
 }
 
-export const NO_SERVER = "no server holds the board: the request is queued in .board/inbox and will be applied when opencode starts here"
+export const NO_SERVER = "queued in .board/inbox/ but not applied yet: no opencode server is running here, and OpenBoard runs inside opencode as a plugin, not as a standalone daemon.\nStart opencode here (opencode --standalone or opencode serve) to apply it."
 
 export async function waitForItem(boardDir: string, name: string, seconds: number): Promise<{ code: number; text: string }> {
   // --wait 0 does not block: a visible server (lock or reader.json) has the item queued; otherwise nobody will apply it.
