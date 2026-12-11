@@ -48,6 +48,25 @@ test("after approval the planner files the tasks, the spec stays approved, and a
   assert.equal(t.board.get(id).status, "approved")
 })
 
+test("tasks past the 10 new linked records of one call are filed in more calls that cite the spec, without a split request", () => {
+  const t = tmpBoard(() => new Date("2026-06-01T00:00:00Z"))
+  const id = toApproved(t)
+  t.board.claim("planner", SPLIT)
+  const links = Array.from({ length: 11 }, (_, i) => ({ type: "related_to", new: { title: `linked ${i}`, kind: "task" } }))
+  assert.throws(() => t.board.file({ kind: "task", title: "batch", cites: [id], links }, "planner"), (e: { code?: string; next?: string }) =>
+    e.code === "too_large" && e.next === "Call board_file again with the remaining tasks, each citing the spec; do not redraft the spec.")
+  for (let i = 0; i < 23; i++) t.board.file({ kind: "task", title: `task ${i}`, cites: [id] }, "planner")
+  t.board.submit(SPLIT.session, id, { summary: "23 tasks" })
+  assert.equal(t.board.get(id).run.phase, "done")
+  assert.equal(t.board.list().filter((r) => r.kind === "task" && r.cites.includes(id)).length, 23)
+})
+
+test("a non-task record that is too large keeps the generic next", () => {
+  const t = tmpBoard()
+  const links = Array.from({ length: 11 }, (_, i) => ({ type: "related_to", new: { title: `linked ${i}`, kind: "epic" } }))
+  assert.throws(() => t.board.file({ kind: "epic", title: "epic", links }, "roadmapper"), (e: { next?: string }) => e.next === "File linked records separately.")
+})
+
 test("status names an approved spec with no citing task; needs-you does not", () => {
   const t = tmpBoard(() => new Date("2026-06-01T00:00:00Z"))
   const id = toApproved(t)

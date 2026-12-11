@@ -44,7 +44,7 @@ A code change runs as one path (`templates/domains/code/workflows/spec-change.ya
 1. The planner drafts the spec (`planner.draft_spec`).
 2. The reviewer critiques it (`reviewer.critique`). A different model family must accept.
 3. A person approves (`human.approve`). There is no auto-approval. The record becomes `approved` and moves to the next step.
-4. The planner files one task per unit of work (`planner.split_tasks`), each citing the spec. The spec stays `approved`, so a builder may claim a task while this step is open. The last step does not turn an already approved record into `done` (`src/store.ts`).
+4. The planner files one task per unit of work (`planner.split_tasks`), each citing the spec, with one `board_file` call per task and no cap per spec (a call takes at most 10 new linked records). The spec stays `approved`, so a builder may claim a task while this step is open. The last step does not turn an already approved record into `done` (`src/store.ts`).
 5. The builder implements (`builder.implement`) and submits test evidence.
 6. The reviewer verifies (`reviewer.verify`). The task is `done`.
 
