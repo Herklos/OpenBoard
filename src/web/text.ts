@@ -238,7 +238,10 @@ export function actionVerb(action: string): string {
   return action
 }
 
-export function toastQueued(verb: string, id: string): string {
+export function toastQueued(verb: string, id: string, role = ""): string {
+  if (!id && verb === ACTION_TEXT.file) return "Filed: queued."
+  if (!id && role) return `${verb} ${role} queued.`
+  if (!id) return `${verb} queued.`
   return `${verb} queued for ${id}. The board applies it in a moment.`
 }
 

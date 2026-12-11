@@ -289,9 +289,9 @@ export function renderRail(view: { roles?: Record<string, unknown>[] } | undefin
   return `<details class="rail"><summary>${esc(railSummary)} <span class="caret">${esc(moreCaret)}</span></summary><section class="rail-runner"><div class="section-head"><h2>${esc(runnerTitle)}</h2>${stop}</div>${rows}</section>${file}</details>`
 }
 
-export function renderToast(action: string, id: string, outcome: string): string {
+export function renderToast(action: string, id: string, outcome: string, role = ""): string {
   const verb = actionVerb(action)
-  const sentence = outcome === "queued" ? toastQueued(verb, id) : outcome === "write token expired" ? toastExpired : toastRefused(verb, id, outcome)
+  const sentence = outcome === "queued" ? toastQueued(verb, id, role) : outcome === "write token expired" ? toastExpired : toastRefused(verb, id, outcome)
   return `<p>${esc(sentence)}</p><button type="button" data-toast-close>${esc(closeLabel)}</button>`
 }
 

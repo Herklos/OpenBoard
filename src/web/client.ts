@@ -131,9 +131,9 @@ function applyRail(): void {
   node.addEventListener("toggle", () => { railOpen = node.open })
 }
 
-function showToast(action: string, id: string, outcome: string): void {
+function showToast(action: string, id: string, outcome: string, role = ""): void {
   if (!toastEl) return
-  toastEl.innerHTML = renderToast(action, id, outcome)
+  toastEl.innerHTML = renderToast(action, id, outcome, role)
   window.clearTimeout(toastTimer)
   if (outcome === "queued") toastTimer = window.setTimeout(() => { if (toastEl) toastEl.innerHTML = "" }, 12_000)
 }
@@ -234,8 +234,9 @@ function bind(root: ParentNode | null) {
 async function postAction(payload: Record<string, unknown>) {
   const action = String(payload.action ?? "")
   const id = String(payload.id ?? "")
+  const role = String(payload.role ?? "")
   const write = writeToken()
-  if (!write) { showToast(action, id, "write token expired"); return }
+  if (!write) { showToast(action, id, "write token expired", role); return }
   const res = await fetch("/api/action", {
     method: "POST",
     headers: { Authorization: `Bearer ${write}`, "Content-Type": "application/json" },
@@ -259,7 +260,7 @@ async function postAction(payload: Record<string, unknown>) {
     }
     if (id && (action === "approve" || action === "reject" || action === "requeue")) clearDraft(`note:${id}`)
   }
-  showToast(action, id, outcome)
+  showToast(action, id, outcome, role)
 }
 
 function closeDetail() {
