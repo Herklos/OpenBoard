@@ -261,7 +261,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
       if (chunked || (Number.isFinite(bytes) && bytes > 0)) return fail(413)
       if (search.has("token") || /(?:^|[?&])token=/.test(url)) return fail(401)
-      if (pageAssets[path]) {
+      if (Object.hasOwn(pageAssets, path)) {
         const asset = pageAssets[path]!
         return send(res, 200, asset.body, asset.type)
       }
