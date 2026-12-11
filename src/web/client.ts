@@ -242,7 +242,7 @@ function openComposer(): void {
   ensureComposer()
   const dialog = composerDialog()
   const form = dialog?.querySelector("form[data-file]")
-  if (!(dialog && form instanceof HTMLFormElement)) return
+  if (!(dialog && form instanceof HTMLFormElement) || dialog.open) return
   setComposerMode(form, "edit")
   if (typeof dialog.showModal === "function") dialog.showModal()
   else dialog.setAttribute("open", "")
@@ -305,7 +305,10 @@ function bindComposer(root: ParentNode): void {
   })
 }
 
+let filing = false
+
 async function submitComposer(form: HTMLFormElement): Promise<void> {
+  if (filing) return
   const title = form.querySelector('input[name="title"]')
   const body = form.querySelector('textarea[name="body"]')
   const titleErr = form.querySelector("[data-compose-title-error]")
@@ -326,7 +329,8 @@ async function submitComposer(form: HTMLFormElement): Promise<void> {
   const kindValue = selectedKind(form)
   const titleValue = title.value
   const before = collectRecordKeys()
-  const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value }, { toast: false })
+  filing = true
+  const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value }, { toast: false }).finally(() => { filing = false })
   if (res.status === 202) {
     const queued = res.queued ?? ""
     const cleanTitle = titleValue.replace(/\p{Cc}+/gu, " ").trim()

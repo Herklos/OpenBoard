@@ -346,3 +346,50 @@ test("in write mode a note draft survives a re-render, the action toast outlasts
     board.close()
   }
 })
+
+test("the composer ignores n while open and repeated submits, and shows the reopen hint on a 401", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("[data-compose-open]")`), "New button")
+    await read(`(() => {
+      window.errors = []
+      window.calls = 0
+      window.shown = 0
+      window.addEventListener("error", (event) => window.errors.push(event.message))
+      const show = HTMLDialogElement.prototype.showModal
+      HTMLDialogElement.prototype.showModal = function () { window.shown++; return show.call(this) }
+      const real = window.fetch
+      window.fetch = (url, init) => {
+        if (url !== "/api/action") return real(url, init)
+        window.calls++
+        return new Promise((resolve) => { window.release = () => resolve(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })) })
+      }
+      document.querySelector("[data-compose-open]").click()
+    })()`)
+    assert.equal(await read(`document.querySelector("#composer").open`), true)
+    await read(`document.querySelector("#composer").dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }))`)
+    assert.deepEqual(await read(`window.errors`), [])
+    assert.equal(await read(`window.shown`), 1)
+    assert.equal(await read(`document.querySelector("#composer").open`), true)
+    await read(`(() => {
+      const form = document.querySelector("#composer form")
+      form.querySelector('input[name="title"]').value = "Once"
+      for (let i = 0; i < 2; i++) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
+    })()`)
+    assert.equal(await read(`window.calls`), 1)
+    await read(`window.release()`)
+    assert.ok(await until(`/open the URL printed by openboard web again/.test(document.querySelector("[data-compose-error]").textContent)`), "expired hint")
+    assert.equal(await read(`document.querySelector("[data-compose-error]").textContent`), "session expired: open the URL printed by openboard web again")
+    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})

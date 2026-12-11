@@ -9,7 +9,6 @@ import { deposit, drainInbox, parseItem, pendingHash } from "../src/inbox.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { renderApp, renderBanner, renderNeeds } from "../src/web/render.ts"
-import { toastExpired } from "../src/web/text.ts"
 import { A, B, ROOT, tmpBoard, tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -255,8 +254,7 @@ test("needs items carry the seen triple for awaiting approvals", () => {
   assert.equal(held.requeueable, true)
 })
 
-test("a 401 action toast tells the person to reopen the printed URL", () => {
-  assert.match(toastExpired, /session expired: open the URL printed by openboard web again/)
+test("the banner escapes the refusal text", () => {
   assert.doesNotMatch(renderBanner("refused <b>x</b>"), /<b>/)
 })
 
