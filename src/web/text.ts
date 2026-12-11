@@ -116,6 +116,16 @@ export const composerQueuing = "Queuing…"
 export const composerQueued = "Queued for the board"
 export const composerFileAnother = "File another"
 export const composerSubmit = "Queue"
+export const composerSpecLabel = "Spec"
+export const composerTaskLabel = "Task"
+
+export function composerKindLabel(kind: string): string {
+  return kind === "task" ? composerTaskLabel : composerSpecLabel
+}
+
+export function composerQueuedLine(kind: string, title: string): string {
+  return `${composerKindLabel(kind)} · ${title}`
+}
 
 export function composerOpenId(id: string): string {
   return `Open ${id}`

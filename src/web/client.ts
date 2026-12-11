@@ -1,5 +1,5 @@
 import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderToast, SCREENS } from "./render.ts"
-import { SCHEME_KEY, composerOpenId, composerQueuing, composerSubmit, composerTitleError, missingTokenText, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, unknownWhen } from "./text.ts"
+import { SCHEME_KEY, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, missingTokenText, schemeDarkWord, schemeFromHash, schemeGlyph, schemeLightWord, schemeToDark, schemeToLight, showMore, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -227,6 +227,8 @@ function resetComposer(form: HTMLFormElement): void {
   if (openBtn instanceof HTMLButtonElement) { openBtn.hidden = true; openBtn.textContent = ""; delete openBtn.dataset.id }
   const queuedName = form.querySelector("[data-compose-queued-name]")
   if (queuedName) queuedName.textContent = ""
+  const queuedLine = form.querySelector("[data-compose-queued-line]")
+  if (queuedLine) queuedLine.textContent = ""
   const submit = form.querySelector("[data-compose-submit]")
   if (submit instanceof HTMLButtonElement) { submit.disabled = false; submit.textContent = composerSubmit }
   setComposerMode(form, "edit")
@@ -327,9 +329,12 @@ async function submitComposer(form: HTMLFormElement): Promise<void> {
   const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value }, { toast: false })
   if (res.status === 202) {
     const queued = res.queued ?? ""
+    const cleanTitle = titleValue.replace(/\p{Cc}+/gu, " ").trim()
     const queuedName = form.querySelector("[data-compose-queued-name]")
     if (queuedName) queuedName.textContent = queued
-    pendingOpen = { kind: kindValue, title: titleValue.replace(/\p{Cc}+/gu, " ").trim(), before }
+    const queuedLine = form.querySelector("[data-compose-queued-line]")
+    if (queuedLine) queuedLine.textContent = composerQueuedLine(kindValue, cleanTitle)
+    pendingOpen = { kind: kindValue, title: cleanTitle, before }
     setComposerMode(form, "success")
     if (submit instanceof HTMLButtonElement) { submit.disabled = false; submit.textContent = composerSubmit }
     return

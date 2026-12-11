@@ -386,10 +386,11 @@ nav .more-panel { position: absolute; z-index: 5; top: 100%; left: 0; display: f
   #toast { left: var(--space-3); right: var(--space-3); bottom: calc(var(--space-6) * 2 + var(--space-3)); }
   #help:not([hidden]) { bottom: calc(var(--space-6) * 2 + var(--space-4)); }
 }
-.composer { border: 0; padding: 0; background: transparent; max-width: 100%; }
+.composer { border: 0; padding: 0; background: transparent; max-width: 100%; overflow-x: hidden; }
 .composer::backdrop { background: rgb(0 0 0 / 45%); }
 .composer-card {
   width: min(560px, calc(100vw - var(--space-6)));
+  max-width: 100%;
   margin: auto;
   background: var(--text-bg);
   color: var(--text-fg);
@@ -399,10 +400,20 @@ nav .more-panel { position: absolute; z-index: 5; top: 100%; left: 0; display: f
   padding: var(--space-5);
   display: grid;
   gap: var(--space-4);
+  box-sizing: border-box;
+  overflow-x: hidden;
 }
-.composer-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.composer-head h2 { margin: 0; font-size: var(--t18); letter-spacing: -0.01em; }
-.composer-body { display: grid; gap: var(--space-3); }
+.composer-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; }
+.composer-head h2 { margin: 0; font-size: var(--t18); letter-spacing: -0.01em; min-width: 0; overflow-wrap: anywhere; }
+.composer-body { display: grid; gap: var(--space-3); min-width: 0; max-width: 100%; }
+.composer .field,
+.composer .segment,
+.composer input,
+.composer textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
 .segment {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -412,8 +423,12 @@ nav .more-panel { position: absolute; z-index: 5; top: 100%; left: 0; display: f
   border: 1px solid var(--control-fg);
   border-radius: var(--r-control);
   background: var(--muted-bg);
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .segment-item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -423,15 +438,17 @@ nav .more-panel { position: absolute; z-index: 5; top: 100%; left: 0; display: f
   border-radius: calc(var(--r-control) - 2px);
   font-weight: 600;
   cursor: pointer;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .segment-item:has(input:checked) {
   background: var(--text-bg);
   color: var(--text-fg);
   box-shadow: 0 0 0 1px var(--focus-fg);
 }
-.segment-item input { position: absolute; opacity: 0; pointer-events: none; }
-.composer-hint { margin: 0; font-size: var(--t13); color: var(--muted-fg); max-width: 68ch; }
-.field { display: grid; gap: var(--space-1); margin: 0; position: relative; }
+.segment-item input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; box-sizing: border-box; }
+.composer-hint { margin: 0; font-size: var(--t13); color: var(--muted-fg); max-width: min(68ch, 100%); }
+.field { display: grid; gap: var(--space-1); margin: 0; position: relative; max-width: 100%; min-width: 0; }
 .field .count {
   justify-self: end;
   font-size: var(--t13);
@@ -441,8 +458,8 @@ nav .more-panel { position: absolute; z-index: 5; top: 100%; left: 0; display: f
 .field-error { margin: 0; font-size: var(--t13); color: var(--failed-fg); }
 .field-error[hidden], [data-compose-success][hidden], [data-compose-actions][hidden], .composer-body[hidden] { display: none; }
 .composer-actions, [data-compose-success] .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
-.composer-success { display: grid; gap: var(--space-3); }
-.composer-success p { margin: 0; }
+.composer-success { display: grid; gap: var(--space-3); min-width: 0; max-width: 100%; }
+.composer-success p { margin: 0; overflow-wrap: anywhere; max-width: 100%; }
 @media (max-width: 640px) {
   .composer {
     width: 100%;
