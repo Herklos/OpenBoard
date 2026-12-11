@@ -67,7 +67,7 @@ The inbox adds no port, no token and no remote API. It does add this: any person
 
 Web, mobile and the TUI stay read-only. `/approve` on the owner agent and the approval form stay.
 
-`/approve` on the owner agent is model-mediated: a model reads `/approve S-1 reject <note>` and calls `board_decide`. Dogfood OB16 (D26-OB16-1) saw an owner agent call it with `approve` after a `reject`. Nothing in code ties the call to the words the person typed. The deterministic ways to decide are the approval form (the reply is read by code) and `openboard approve --yes` / `openboard reject` (OB18, an inbox item applied with no model). Use one of those for a gate whose approval has a cost, and read the `decided` line (`via: owner_agent`, `form` or `cli`) afterwards. A `reject` keeps its note in the `held` reason; an `approve` has no note field.
+`/approve` on the owner agent is model-mediated: a model reads `/approve S-1 reject <note>` and calls `board_decide`. Dogfood OB16 (D26-OB16-1) saw an owner agent call it with `approve` after a `reject`. Nothing in code ties the call to the words the person typed. The deterministic ways to decide are the approval form (the reply is read by code) and `openboard approve --yes` / `openboard reject` (OB18, an inbox item applied with no model). Use one of those for a gate whose approval has a cost, and read the `decided` line (`via: owner_agent`, `form` or `cli`) afterwards. A `reject` keeps its note in the `held` reason. An `approve` keeps its note on the transition event. Only the owner agent, the approval form and the CLI inbox write those notes. A work role cannot.
 
 ## Known limits
 

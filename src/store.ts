@@ -64,6 +64,13 @@ export type HistoryEntry = {
   by?: { role: string; model?: string; family?: string }
   reason?: string; summary?: string; commit?: string; evidence?: unknown
 }
+export type OwnerNote = {
+  at: string
+  /** Absent unless the event's via is owner_agent, form, or cli. */
+  via?: "owner_agent" | "form" | "cli"
+  decision: "requeue" | "approve" | "reject"
+  note: string
+}
 type History = { created: string; updated: string; entries: HistoryEntry[] }
 export type SuspendedRole = {
   ts: string
@@ -246,6 +253,14 @@ function duplicateLink(id: string, link: Link): BoardError {
 
 const roleOfEntry = (e: FlowEntry): string | undefined => ("step" in e ? e.step.split(".")[0] : undefined)
 
+const OWNER_VIAS = new Set(["owner_agent", "form", "cli"])
+/** Approve notes are stored on the transition. Empty and control-only text is omitted. */
+function approveNote(note?: string): string | undefined {
+  if (typeof note !== "string" || note.length === 0) return
+  const text = sanitizeProviderText(note, Board.NOTE_MAX)
+  return text.length > 0 ? text : undefined
+}
+
 export class Board {
   private state = emptyState()
   private applied = 0
@@ -320,6 +335,34 @@ export class Board {
   history(id: string): History {
     this.rec(id)
     return this.state.history.get(id)!
+  }
+
+  /** The person's last notes for this record, read from its journal events. Not part of replayed state. */
+  ownerNotes(id: string): OwnerNote[] {
+    this.rec(id)
+    const notes: OwnerNote[] = []
+    for (const event of this.log.events) {
+      const data = event.data
+      if (data.id !== id) continue
+      let decision: OwnerNote["decision"] | undefined
+      let raw: string | undefined
+      if (event.type === "requeued" && typeof data.note === "string") {
+        decision = "requeue"
+        raw = data.note
+      } else if (event.type === "held" && typeof data.reason === "string" && data.reason.startsWith("rejected:")) {
+        decision = "reject"
+        raw = data.reason.slice("rejected:".length).trim()
+      } else if (event.type === "advanced" && typeof data.note === "string") {
+        decision = "approve"
+        raw = data.note
+      }
+      if (!decision || raw === undefined) continue
+      const note = sanitizeProviderText(raw, Board.NOTE_MAX)
+      if (!note) continue
+      const via = typeof data.via === "string" && OWNER_VIAS.has(data.via) ? data.via as OwnerNote["via"] : undefined
+      notes.push({ at: event.ts, ...(via ? { via } : {}), decision, note })
+    }
+    return notes.slice(-5)
   }
 
   snapshotState(): { seq: number; hash: string; state: SnapshotState } {
@@ -958,15 +1001,16 @@ export class Board {
       this.commit("held", { id, phase: "held", reason: `rejected: ${note ?? ""}` })
       return this.rec(id)
     }
+    const kept = approveNote(note)
     if (!r.run.pending.gate) {
-      this.commit("advanced", { id, phase: "queued" }) // approved mid-step: a worker may claim it again
+      this.commit("advanced", { id, phase: "queued", ...(kept ? { note: kept } : {}) }) // approved mid-step: a worker may claim it again
       return this.rec(id)
     }
     const g = this.entry(r) as Extract<FlowEntry, { gate: string }>
     const t = this.advanceFrom(r, r.run.pos)
     const status = g.then?.status ?? t.status
     this.checkPublication(r, status)
-    this.commit("advanced", { id, ...t, status })
+    this.commit("advanced", { id, ...t, status, ...(kept ? { note: kept } : {}) })
     return this.rec(id)
   }
 
