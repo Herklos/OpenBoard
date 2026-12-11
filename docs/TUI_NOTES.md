@@ -36,7 +36,7 @@ Proof: `spikes/evidence/t27_tui_surfaces-2.5.1.json`, `spikes/evidence/t27_tui_s
 | 2.5.0 | terminal width | existe |
 | 2.5.1 | theme | existe |
 | 2.5.0 | theme | existe |
-| 2.4.6 | full-frame route/screen | non mesuré |
+| 2.4.6 | full-frame route/screen | not measured |
 | 2.4.6 | side panel/slot | existe |
 | 2.4.6 | dialogs (select, confirm, free text, full-screen) | existe |
 | 2.4.6 | dialog select | existe |

@@ -322,7 +322,7 @@ function classify(version, probe, pty, types) {
   const endAt = pty.text.indexOf("OB15SCROLLEND")
   const lineNums = [...pty.text.matchAll(/OB15LINE(\d\d)/g)].map((m) => Number(m[1]))
   const highestLine = lineNums.length ? Math.max(...lineNums) : -1
-  const none = (why) => ({ verdict: "non mesuré", proof: why })
+  const none = (why) => ({ verdict: "not measured", proof: why })
   if (!loaded) {
     const row = {}
     for (const c of CAPABILITIES) row[c] = none(`${version}: probe did not load (${pty.why})`)
@@ -344,7 +344,7 @@ function classify(version, probe, pty, types) {
   if (endAt >= 0 || highestLine >= 20) scroll = { verdict: "existe", proof: `${version} long dialog.alert reached line ${highestLine} (end marker ${endAt >= 0})` }
   else if (scrollApi) scroll = { verdict: "existe", proof: `${version} plugin surface exposes a scroll member` }
   else if (startAt >= 0 && highestLine >= 0) scroll = { verdict: "n'existe pas", proof: `${version} dialog.alert painted OB15LINE00..${String(highestLine).padStart(2, "0")} of 40 and page-down/down/space/ctrl+n did not reveal the rest; ui.scroll and dialog.scroll are absent` }
-  else scroll = { verdict: "non mesuré", proof: `${version} no scroll method on ui or dialog, and the pty did not contain the long-text markers` }
+  else scroll = { verdict: "not measured", proof: `${version} no scroll method on ui or dialog, and the pty did not contain the long-text markers` }
   const dialogs = dialogFn("select") && dialogFn("confirm") && dialogFn("prompt")
     ? {
         verdict: "existe",
@@ -370,7 +370,7 @@ function classify(version, probe, pty, types) {
     "full-frame route/screen": routeWorked
       ? { verdict: "existe", proof: `${version} router.navigate plugin route current=${JSON.stringify(done.routeMid ?? done.routeMidId)} ptyOB15ROUTE=${pty.text.includes("OB15ROUTE")}` }
       : routeApi
-        ? { verdict: "non mesuré", proof: `${version} router.register returned ${sync.routeDispose}; navigate left current() at ${JSON.stringify(done.routeMid)}; render string did not paint` }
+        ? { verdict: "not measured", proof: `${version} router.register returned ${sync.routeDispose}; navigate left current() at ${JSON.stringify(done.routeMid)}; render string did not paint` }
         : { verdict: "n'existe pas", proof: `${version} ui.router.register is ${sync.router?.register ?? "missing"}` },
     "side panel/slot": slotApi || panelApi
       ? { verdict: "existe", proof: `${version} ui.slot append home.footer.status returned ${sync.slotStop}; panel.open outside a session returned ${JSON.stringify(sync.panelOpen)}` }
@@ -379,12 +379,12 @@ function classify(version, probe, pty, types) {
     "commands/keybinds": sync.commandRan
       ? { verdict: "existe", proof: `${version} keymap.layer registered ob15.probe, dispatch ran it, shortcuts ${JSON.stringify(sync.shortcuts)}` }
       : sync.keymap?.layer === "function"
-        ? { verdict: "non mesuré", proof: `${version} keymap.layer exists but dispatch did not run the command (${sync.keymapError ?? "commandRan false"})` }
+        ? { verdict: "not measured", proof: `${version} keymap.layer exists but dispatch did not run the command (${sync.keymapError ?? "commandRan false"})` }
         : { verdict: "n'existe pas", proof: `${version} keymap.layer is ${sync.keymap?.layer ?? "missing"}` },
     "live component update": live
       ? { verdict: "existe", proof: `${version} home.footer.status render count ${done.rendersBefore} -> ${done.rendersAfter} after storage.memory mutation` }
       : sync.memory === "function" && sync.slot === "function"
-        ? { verdict: "non mesuré", proof: `${version} storage.memory and ui.slot exist; render count did not increase (${done.rendersBefore} -> ${done.rendersAfter}, slotError ${sync.slotError ?? "none"})` }
+        ? { verdict: "not measured", proof: `${version} storage.memory and ui.slot exist; render count did not increase (${done.rendersBefore} -> ${done.rendersAfter}, slotError ${sync.slotError ?? "none"})` }
         : { verdict: "n'existe pas", proof: `${version} storage.memory is ${sync.memory ?? "missing"}, ui.slot is ${sync.slot}` },
     "long-text scroll": scroll,
     "terminal width": widthOk
@@ -393,7 +393,7 @@ function classify(version, probe, pty, types) {
     theme: themeOk
       ? { verdict: "existe", proof: `${version} themeMode ${sync.themeMode}, theme keys ${sync.themeKeys.slice(0, 8).join(",")}` }
       : sync.themeMode
-        ? { verdict: "non mesuré", proof: `${version} themeMode ${JSON.stringify(sync.themeMode)} but theme keys were ${JSON.stringify(sync.themeKeys)}` }
+        ? { verdict: "not measured", proof: `${version} themeMode ${JSON.stringify(sync.themeMode)} but theme keys were ${JSON.stringify(sync.themeKeys)}` }
         : { verdict: "n'existe pas", proof: `${version} themeMode missing on the live context` },
   }
 }
@@ -445,7 +445,7 @@ async function measure(version, userConfig) {
   }
   if (!bin) {
     checks.skipped = "binary absent"
-    return { checks, rows: Object.fromEntries(CAPABILITIES.map((c) => [c, { verdict: "non mesuré", proof: `${version} binary missing at spikes/oc/${version}` }])) }
+    return { checks, rows: Object.fromEntries(CAPABILITIES.map((c) => [c, { verdict: "not measured", proof: `${version} binary missing at spikes/oc/${version}` }])) }
   }
   const verArgs = ["--version"]
   assertSafe(verArgs)
@@ -478,7 +478,7 @@ async function measure(version, userConfig) {
   try {
     if (!ready) {
       checks.serveLog = fs.readFileSync(path.join(run, "serve.log"), "utf8").slice(-800)
-      const rows = Object.fromEntries(CAPABILITIES.map((c) => [c, { verdict: "non mesuré", proof: `${version} serve was not ready on ephemeral port ${port}` }]))
+      const rows = Object.fromEntries(CAPABILITIES.map((c) => [c, { verdict: "not measured", proof: `${version} serve was not ready on ephemeral port ${port}` }]))
       return { checks, rows }
     }
     const cols = 80

@@ -7,7 +7,7 @@
     "checks": {
       "version": "2.5.1",
       "bin": "/Users/user/Documents/dev/Perso/ob22-work/w-C/spikes/oc/2.5.1/node_modules/@opencode/cli/bin/opencode.exe",
-      "run": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-7QRxIv",
+      "run": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-jNTJFi",
       "types": {
         "file": "spikes/oc/2.5.1/node_modules/@opencode/plugin/dist/tui/context.d.ts",
         "present": true,
@@ -35,12 +35,12 @@
         "status": 0,
         "stdout": "opencode v2.5.1",
         "stderr": "",
-        "ms": 38
+        "ms": 134
       },
-      "port": 60485,
+      "port": 62486,
       "fixedPortRefused": true,
       "serveReady": true,
-      "serveLogTail": "=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-7QRxIv/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-11T08:09:09.452Z level=INFO run=b115335c message=event event.id=evt_264261e4c001pQq0NH3TCeWW7K event.created=1796976549452 event.type=model.updated event.location.directory=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-7QRxIv/proj event.location.workspaceID=undefined event.data={} http.span=624 role=server\n",
+      "serveLogTail": "=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-jNTJFi/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-11T09:09:52.942Z level=INFO run=414a3f0b message=event event.id=evt_2645db6ae001pILMgLkpBT7QtD event.created=1796980192942 event.type=model.updated event.location.directory=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-jNTJFi/proj event.location.workspaceID=undefined event.data={} http.span=701 role=server\n",
       "tuiLogTail": "",
       "ptyErr": "start\n",
       "probePhases": [
@@ -48,7 +48,7 @@
         "sync",
         "done"
       ],
-      "ptyBytes": 72569,
+      "ptyBytes": 65607,
       "ptyHasStart": true,
       "ptyHasEnd": false,
       "argv": [
@@ -60,13 +60,13 @@
           "--hostname",
           "127.0.0.1",
           "--port",
-          "60485",
+          "62486",
           "--print-logs"
         ],
         [
           "--server",
-          "http://127.0.0.1:60485",
-          "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-7QRxIv/proj"
+          "http://127.0.0.1:62486",
+          "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.1-jNTJFi/proj"
         ]
       ],
       "userConfigAfter": {
@@ -77,7 +77,7 @@
     },
     "rows": {
       "full-frame route/screen": {
-        "verdict": "non mesuré",
+        "verdict": "not measured",
         "proof": "2.5.1 router.register returned function; navigate left current() at {\"type\":\"home\"}; render string did not paint"
       },
       "side panel/slot": {
@@ -117,7 +117,7 @@
     },
     "probe": [
       {
-        "t": 1796976549910,
+        "t": 1796980193438,
         "phase": "loaded",
         "version": "2.5.1",
         "channel": "latest",
@@ -166,7 +166,7 @@
         ]
       },
       {
-        "t": 1796976549911,
+        "t": 1796980193439,
         "phase": "sync",
         "dialog": {
           "show": "function",
@@ -236,7 +236,7 @@
         "panelCurrent": null
       },
       {
-        "t": 1796976551925,
+        "t": 1796980195480,
         "phase": "done",
         "renders": 2,
         "tracked": 0,
@@ -279,5 +279,5 @@
       }
     ]
   },
-  "at": "2026-12-11T08:09:14.666Z"
+  "at": "2026-12-11T09:09:58.070Z"
 }
