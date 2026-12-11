@@ -107,6 +107,8 @@ test("--write issues a separate write token and refuses bad tokens, origins, hos
       [400, w.post({ action: "start" })],
       [409, w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
     ]
+    const query = (path: string) => { const body = JSON.stringify(ok); return call(w.web.port, "POST", path, { authorization: `Bearer ${w.web.writeToken}`, origin: w.origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) }, body) }
+    cases.push([401, query(`/api/action?token=${w.web.writeToken}`)], [414, query(`/api/action?x=${"a".repeat(3000)}`)])
     for (const [status, pending] of cases) {
       const res = await pending
       assert.equal(res.status, status, res.body)

@@ -402,13 +402,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const url = req.url ?? ""
       const q = url.indexOf("?")
       const path = q === -1 ? url : url.slice(0, q)
+      const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
+      if (url.length > URL_MAX) return fail(414)
+      if (search.has("token") || /(?:^|[?&])token=/.test(url)) return fail(401)
       if (options.write && method === "POST" && path === "/api/action") {
         void handleAction(req, res).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       if (method !== "GET" && method !== "HEAD") return fail(405, { Allow: "GET, HEAD" })
-      if (url.length > URL_MAX) return fail(414)
-      const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
       let decoded = path
       try { decoded = decodeURIComponent(path) } catch { return fail(404) }
       if (path.toLowerCase().includes("%2e%2e") || decoded.includes("..") || decoded.includes("\\")) return fail(404)
@@ -416,7 +417,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const bytes = length === undefined ? 0 : Number(length)
       const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
       if (chunked || (Number.isFinite(bytes) && bytes > 0)) return fail(413)
-      if (search.has("token") || /(?:^|[?&])token=/.test(url)) return fail(401)
       if (Object.hasOwn(pageAssets, path)) {
         const asset = pageAssets[path]!
         return send(res, 200, asset.body, asset.type)
