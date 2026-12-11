@@ -85,6 +85,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
   let spawned = false
   let web: WebHandle | undefined
   let stopping = false
+  let onChildExit: ((code: number | null) => void) | undefined
   const tail = { text: "" }
 
   const shutdown = async (code: number) => {
@@ -94,6 +95,8 @@ export async function runUp(opts: UpOptions): Promise<number> {
     if (spawned && child) await stopChild(child)
     return code
   }
+
+  const childGone = () => child !== undefined && (child.exitCode !== null || child.signalCode !== null)
 
   if (opts.write && !loopbackHost(opts.host)) {
     err("Pass --read-only to serve a non-loopback host; write mode is loopback only.")
@@ -145,14 +148,14 @@ export async function runUp(opts: UpOptions): Promise<number> {
         return 1
       }
 
+      child.once("exit", (code) => { onChildExit?.(code) })
+
       const timeoutMs = Number(process.env.OPENBOARD_UP_TIMEOUT_MS) || 60_000
       const deadline = Date.now() + timeoutMs
       let ready = false
-      let childExit: { code: number | null; signal: NodeJS.Signals | null } | undefined
-      child.once("exit", (code, signal) => { childExit = { code, signal } })
 
       while (Date.now() < deadline) {
-        if (childExit) break
+        if (childGone()) break
         await warm(root, port, password)
         const live = readLock(logDir)
         if (live) {
@@ -172,6 +175,10 @@ export async function runUp(opts: UpOptions): Promise<number> {
       }
 
       out(`opencode: pid ${child.pid} on http://127.0.0.1:${port} (started by openboard up)`)
+      if (childGone()) {
+        err(`opencode exited (code ${child.exitCode ?? 0})`)
+        return await shutdown(1)
+      }
     }
   }
 
@@ -189,6 +196,10 @@ export async function runUp(opts: UpOptions): Promise<number> {
     err(e instanceof Error ? e.message : String(e))
     return await shutdown(1)
   }
+  if (spawned && childGone()) {
+    err(`opencode exited (code ${child!.exitCode ?? 0})`)
+    return await shutdown(1)
+  }
   out(`web: ${web.url}`)
   out(spawned
     ? "Ctrl+C stops both"
@@ -199,11 +210,13 @@ export async function runUp(opts: UpOptions): Promise<number> {
     process.once("SIGINT", onSignal)
     process.once("SIGTERM", onSignal)
     if (spawned && child) {
-      child.once("exit", (code) => {
+      const gone = (code: number | null) => {
         if (stopping) return
         err(`opencode exited (code ${code ?? 0})`)
         void shutdown(1).then(resolve)
-      })
+      }
+      if (childGone()) gone(child.exitCode)
+      else onChildExit = gone
     }
   })
 }

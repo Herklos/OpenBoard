@@ -136,3 +136,22 @@ test("openboard up with --host 0.0.0.0 without --read-only exits and releases th
     try { process.kill(ocPid, 0); assert.fail("child still alive") } catch { /* expected */ }
   }
 })
+
+test("openboard up with --token-file inside .board/ exits after spawn and releases the lock", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const bin = fakeOpencode(p.dir)
+  const { child, out } = runUp(p.dir, ["--token-file", ".board/token"], {
+    OPENBOARD_OPENCODE_BIN: bin,
+    OPENBOARD_UP_TIMEOUT_MS: "10000",
+  })
+  await waitFor(() => child.exitCode !== null || child.signalCode !== null, 10_000)
+  assert.notEqual(child.exitCode, 0)
+  assert.match(out(), /Refusing a token file inside \.board\/\./)
+  assert.equal(readLock(join(p.dir, ".board/log")), undefined)
+  const pidMatch = /opencode: pid (\d+)/.exec(out())
+  assert.ok(pidMatch)
+  const ocPid = Number(pidMatch[1])
+  try { process.kill(ocPid, 0); assert.fail("child still alive") } catch { /* expected */ }
+})
