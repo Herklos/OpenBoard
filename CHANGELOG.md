@@ -4,6 +4,7 @@
 
 ### Added
 
+- Web: graphite and paper themes, a stats ledger, a runner rail, expandable Needs me cards, and action toasts.
 - `openboard web --write` (loopback only) prints a separate write token. The page keeps it in `sessionStorage` for 30 minutes and can approve, reject or requeue a Needs me item, file a spec row or task, and start, stop or resume the runner. `POST /api/action` only queues a `.board/inbox/` item; the writing server applies it with `via: "web"`. A stale approval is refused.
 - `openboard doctor --fix [--dry-run]` applies an `init --force` plan, keeps files you edited, and adds `task` to `roles.planner.writes` after writing `.board/config.yaml.bak-<version>`. `--dry-run` prints the plan and writes nothing. The TUI plugin, providers and tracked state files stay report-only.
 

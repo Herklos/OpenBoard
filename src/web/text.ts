@@ -1,4 +1,4 @@
-export type ScreenName = "needs" | "board" | "agents" | "failures" | "roadmap" | "release" | "activity"
+export type ScreenName = "needs" | "board" | "agents" | "failures" | "roadmap" | "release" | "activity" | "stats"
 
 export const SCREEN_LABEL: Record<ScreenName, string> = {
   needs: "Needs me",
@@ -8,9 +8,10 @@ export const SCREEN_LABEL: Record<ScreenName, string> = {
   roadmap: "Roadmap",
   release: "Release",
   activity: "Activity",
+  stats: "Stats",
 }
 
-export const NAV_MAIN = ["needs", "board", "agents", "activity"] as const
+export const NAV_MAIN = ["needs", "board", "agents", "activity", "stats"] as const
 export const NAV_MORE = ["failures", "roadmap", "release"] as const
 
 export const KIND_LABEL: Record<string, string> = {
@@ -48,6 +49,7 @@ export const EMPTY: Record<ScreenName, string> = {
   roadmap: "No phases on the roadmap.",
   release: "No release in progress.",
   activity: "No events yet.",
+  stats: "No finished tasks in this window.",
 }
 
 export const COLUMN_LABEL: Record<string, { label: string; mark: string }> = {
@@ -89,9 +91,52 @@ export const otherKind = "Other"
 export const doneStep = "Done"
 export const todoStep = "To do"
 export const skipLabel = "Skip to content"
-export const helpText = "Keys 1 to 7: screens. ?: this help. Escape: close the detail."
+export const helpText = "Keys 1 to 8: screens. ?: this help. Escape: close the detail."
 export const closeLabel = "Close"
 export const shellLang = "en"
+export const SCHEME_KEY = "openboard-scheme"
+export const schemeToLight = "Switch to light theme"
+export const schemeToDark = "Switch to dark theme"
+export const schemeLightWord = "Light"
+export const schemeDarkWord = "Dark"
+export const schemeGlyph = "◐"
+export const moreCaret = "▾"
+export const railSummary = "Runner and filing"
+export const runnerTitle = "Runner"
+export const fileTitle = "File a spec"
+export const detailsLabel = "Details"
+export const parallelTitle = "Parallelism"
+export const occupancyTitle = "Occupancy"
+export const latestTitle = "Latest tasks"
+export const taskIdLabel = "Task"
+export const toastExpired = "The write token expired. Reopen the URL printed by openboard web --write."
+
+export const STAT_COL = {
+  wait: "Wait",
+  build: "Build",
+  reviewWait: "Review wait",
+  review: "Review",
+  total: "Total",
+  human: "Human",
+} as const
+
+const amountFormat = new Intl.NumberFormat("en", { maximumFractionDigits: 2 })
+
+export function countText(value: number): string {
+  return amountFormat.format(value)
+}
+
+export function percentText(value: number): string {
+  return `${amountFormat.format(value * 100)}%`
+}
+
+export function startRole(role: string): string {
+  return `${ACTION_TEXT.start} ${role}`
+}
+
+export function resumeRole(role: string): string {
+  return `${ACTION_TEXT.resume} ${role}`
+}
 
 export function showMore(count: number): string {
   return `Show ${count} more`
@@ -142,7 +187,7 @@ export const ACTION_TEXT = {
   kind: "Kind",
   title: "Title",
   body: "Body",
-  file: "File",
+  file: "File it",
   stop: "Stop runner",
   start: "Start",
   resume: "Resume",
@@ -164,6 +209,57 @@ export function readWriteToken(raw: string | null, now: number): string {
   } catch {
     return ""
   }
+}
+
+export function schemeChoice(stored: string | null, prefersLight: boolean): "light" | "dark" {
+  if (stored === "light" || stored === "dark") return stored
+  return prefersLight ? "light" : "dark"
+}
+
+export function duration(ms: number | string): string {
+  if (typeof ms === "string") return ms
+  const seconds = Math.floor(ms / 1000)
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  const rem = minutes % 60
+  return rem ? `${hours} h ${rem} min` : `${hours} h`
+}
+
+export function actionVerb(action: string): string {
+  if (action === "approve") return ACTION_TEXT.approve
+  if (action === "reject") return ACTION_TEXT.reject
+  if (action === "requeue") return ACTION_TEXT.requeue
+  if (action === "file") return ACTION_TEXT.file
+  if (action === "start") return ACTION_TEXT.start
+  if (action === "runner_stop") return ACTION_TEXT.stop
+  if (action === "runner_resume") return ACTION_TEXT.resume
+  return action
+}
+
+export function toastQueued(verb: string, id: string): string {
+  return `${verb} queued for ${id}. The board applies it in a moment.`
+}
+
+export function toastRefused(verb: string, id: string, reason: string): string {
+  return `${verb} refused for ${id}: ${reason}.`
+}
+
+export function statsThroughput(rate: string, held: string, requeued: string, window: string): string {
+  return `${rate} tasks an hour, ${held} held, ${requeued} requeued, window ${window}.`
+}
+
+export function statsSpan(since: string, until: string): string {
+  return `since ${since} until ${until}`
+}
+
+export function statsParallel(max: string, average: string): string {
+  return `max ${max}, average ${average}`
+}
+
+export function statsRoleMeta(sessions: string, idle: string, limit: string, failures: string): string {
+  return `${sessions} sessions, ${idle} idle, limit ${limit}, failures ${failures}`
 }
 
 export function schemeFromHash(hash: string): "" | "light" | "dark" {

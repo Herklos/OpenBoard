@@ -8,11 +8,12 @@ import { EventLog } from "../events.ts"
 import { readLock } from "../lock.ts"
 import { deposit, pendingHash } from "../inbox.ts"
 import { Board, BoardError, stepLabel } from "../store.ts"
+import { boardStats, verifierRoles } from "../stats.ts"
 import { viewsFromBoard } from "../views.ts"
 import { pageAssets } from "./generated.ts"
 
 const GENESIS = "0".repeat(64)
-const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity"] as const
+const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats"] as const
 export const PING_MS = 20_000
 export const MAX_STREAMS = 20
 const URL_MAX = 2048
@@ -96,10 +97,11 @@ export function actionFrom(body: unknown): WebAction | { error: string } {
     return { action, args, ...(seen ? { seen } : {}) }
   }
   if (action === "file") {
-    const kind = plain("kind")
+    const kind = raw.kind
     const title = text("title")
     const bodyText = text("body")
-    if (!kind || title === null || !title || bodyText === null) return { error: "invalid" }
+    if (kind !== "spec_row" && kind !== "task") return { error: "invalid" }
+    if (title === null || !title || bodyText === null) return { error: "invalid" }
     const args: Record<string, unknown> = { kind, title }
     if (bodyText) args.body = bodyText
     return { action, args }
@@ -242,6 +244,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const names = filters?.view ? [filters.view] : [...VIEW_NAMES]
       for (const name of names) {
         if (!VIEW_NAMES.includes(name as (typeof VIEW_NAMES)[number])) return { missing: true }
+        if (name === "stats") {
+          const stats = boardStats(board.events, { verifiers: verifierRoles(board.config.roles) })
+          views.stats = { ...stats, tasks: stats.tasks.slice(-50) }
+          continue
+        }
         const part = viewsFromBoard(board, { ...opts, view: name })
         views[name] = part[name]
       }

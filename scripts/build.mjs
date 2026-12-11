@@ -3,7 +3,7 @@ import { build } from "esbuild"
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { closeLabel, helpText, shellLang, skipLabel } from "../src/web/text.ts"
+import { closeLabel, helpText, schemeGlyph, schemeLightWord, schemeToLight, shellLang, skipLabel } from "../src/web/text.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const out = resolve(process.argv[2] ?? join(root, "dist"))
@@ -19,6 +19,16 @@ const page = await build({
   legalComments: "none",
   logLevel: "warning",
 })
+const theme = await build({
+  entryPoints: [join(root, "src/web/theme.ts")],
+  bundle: true,
+  write: false,
+  platform: "browser",
+  format: "iife",
+  target: "es2022",
+  legalComments: "none",
+  logLevel: "warning",
+})
 const html = `<!DOCTYPE html>
 <html lang="${shellLang}">
 <head>
@@ -26,15 +36,17 @@ const html = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenBoard</title>
 <link rel="manifest" href="/manifest.webmanifest">
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <a class="skip" href="#content">${skipLabel}</a>
-<header class="top"><p class="name">OpenBoard</p><div id="status"></div></header>
-<main id="content"><div id="app"></div></main>
+<header class="top"><p class="name">OpenBoard</p><div id="status"></div><button type="button" data-scheme-toggle aria-label="${schemeToLight}" class="ghost">${schemeGlyph} ${schemeLightWord}</button></header>
+<div class="stage"><aside id="rail"></aside><main id="content"><div id="app"></div></main></div>
 <aside id="detail" hidden></aside>
 <div id="help" hidden><p>${helpText}</p><button type="button">${closeLabel}</button></div>
 <div id="layout-probe" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
@@ -44,6 +56,7 @@ const manifest = JSON.stringify({ name: "OpenBoard", short_name: "OpenBoard", st
 const assets = {
   "/": { type: "text/html; charset=utf-8", body: html },
   "/app.js": { type: "text/javascript; charset=utf-8", body: page.outputFiles[0].text },
+  "/theme.js": { type: "text/javascript; charset=utf-8", body: theme.outputFiles[0].text },
   "/app.css": { type: "text/css; charset=utf-8", body: css },
   "/manifest.webmanifest": { type: "application/manifest+json; charset=utf-8", body: manifest },
 }
