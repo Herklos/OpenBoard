@@ -1,4 +1,4 @@
-import { assert, choice, host, knownBug, test, type Choice } from "@anomaly/tear/mbt"
+import { assert, choice, host, test, type Choice } from "@anomaly/tear/mbt"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -39,7 +39,7 @@ const dependency = host<App, Act, {}, { waiting: boolean; unmergedWork: boolean 
     return {}
   },
   observe: (app) => ({
-    waiting: !!unmergedDependency(app.repo, "main", [{ id: "T-1", tree: { path: "", branch: BRANCH, base: "main", head: app.head } }]),
+    waiting: !!unmergedDependency(app.repo, "main", [{ id: "T-1", tree: { path: "", branch: BRANCH, base: "main", head: app.head }, commit: app.work.at(-1) }]),
     unmergedWork: app.work.some((c) => !git(app.repo, "merge-base", "--is-ancestor", c, "main").ok),
   }),
   close: (app) => rmSync(app.repo, { recursive: true, force: true }),
@@ -54,7 +54,6 @@ export default test<Act, {}, { dependency: typeof dependency }>({
   act: (w, a) => { w.hosts.dependency.send(a) },
   check: (w) => {
     const { waiting, unmergedWork } = w.snapshots.dependency
-    if (unmergedWork && !waiting) knownBug("work-lost-when-branch-deleted-before-merge", { issue: "OB24d" })
     assert(waiting === unmergedWork, "waits-exactly-while-work-is-unmerged", waiting ? "waiting although all work is merged" : "not waiting although work is unmerged")
   },
 })

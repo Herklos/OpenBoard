@@ -52,20 +52,26 @@ export function headOf(dir: string): string | undefined {
 
 export type Unmerged = { target: string; branch: string; base: string }
 
-/** First direct dependency whose recorded head, or live branch tip, is not in `base`. No tree counts as merged. An unresolvable base is not judged. */
-export function unmergedDependency(project: string, base: string | undefined, targets: { id: string; tree?: TreeRecord }[]): Unmerged | undefined {
+function commitOf(project: string, ref: string): string | undefined {
+  const run = git(project, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`])
+  if (run.status !== 0) return
+  const hash = run.stdout.trim()
+  return hash || undefined
+}
+
+/** First direct dependency whose recorded head, live branch tip, or submitted commit is not in `base`. No tree counts as merged. An unresolvable base or submitted commit is not judged. */
+export function unmergedDependency(project: string, base: string | undefined, targets: { id: string; tree?: TreeRecord; commit?: string }[]): Unmerged | undefined {
   if (!base) return
-  const resolved = git(project, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`])
-  if (resolved.status !== 0) return
-  const baseCommit = resolved.stdout.trim()
+  const baseCommit = commitOf(project, base)
   if (!baseCommit) return
   for (const target of targets) {
     const tree = target.tree
     if (!tree) continue
     const commits = [tree.head]
-    const tip = git(project, ["rev-parse", "--verify", "--quiet", "--end-of-options", `refs/heads/${tree.branch}`])
-    const tipCommit = tip.status === 0 ? tip.stdout.trim() : ""
-    if (tipCommit) commits.push(tipCommit)
+    const tip = commitOf(project, `refs/heads/${tree.branch}`)
+    if (tip) commits.push(tip)
+    const submitted = target.commit ? commitOf(project, target.commit) : undefined
+    if (submitted) commits.push(submitted)
     const integrated = commits.every((commit) => git(project, ["merge-base", "--is-ancestor", commit, baseCommit]).status === 0)
     if (!integrated) return { target: target.id, branch: tree.branch, base }
   }
