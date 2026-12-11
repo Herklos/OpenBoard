@@ -20,6 +20,7 @@ let bannerWhen = ""
 let refreshedAt = 0
 const seenEvents = new Set<string>()
 let primed = false
+let lastViews: Record<string, unknown> | undefined
 let pendingOpen: { kind: string; title: string; before: Set<string> } | null = null
 
 function hashParamsOf(hash: string): URLSearchParams {
@@ -328,7 +329,7 @@ async function submitComposer(form: HTMLFormElement): Promise<void> {
   if (submit instanceof HTMLButtonElement) { submit.disabled = true; submit.textContent = composerQueuing }
   const kindValue = selectedKind(form)
   const titleValue = title.value
-  const before = collectRecordKeys()
+  const before = new Set(listedRecords(lastViews).map((item) => item.id ?? ""))
   filing = true
   const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value }, { toast: false })
     .catch(() => ({ status: 0, outcome: "network error", queued: "" }))
@@ -352,25 +353,21 @@ async function submitComposer(form: HTMLFormElement): Promise<void> {
   }
 }
 
-function collectRecordKeys(): Set<string> {
-  const keys = new Set<string>()
-  document.querySelectorAll("[data-id]").forEach((node) => {
-    const id = (node as HTMLElement).dataset.id
-    if (id) keys.add(id)
-  })
-  return keys
+type Listed = { id?: string; title?: string; kind?: string }
+
+function listedRecords(views: Record<string, unknown> | undefined): Listed[] {
+  const board = views?.board as { kind?: string; columns?: { cards?: Listed[] }[] } | undefined
+  const needs = views?.needs as { items?: Listed[] } | undefined
+  return [
+    ...(board?.columns ?? []).flatMap((column) => column.cards ?? []).map((card) => ({ ...card, kind: board?.kind })),
+    ...(needs?.items ?? []),
+  ]
 }
 
 function findQueuedRecord(views: Record<string, unknown> | undefined): string {
-  if (!pendingOpen || !views) return ""
+  if (!pendingOpen) return ""
   const { kind, title, before } = pendingOpen
-  const board = views.board as { kind?: string; columns?: { cards?: { id?: string; title?: string }[] }[] } | undefined
-  const needs = views.needs as { items?: { id?: string; title?: string; kind?: string }[] } | undefined
-  const candidates = [
-    ...(board?.kind === kind ? (board.columns ?? []).flatMap((column) => column.cards ?? []) : []),
-    ...(needs?.items ?? []).filter((item) => item.kind === kind),
-  ]
-  return candidates.find((item) => item.id && item.title === title && !before.has(item.id))?.id ?? ""
+  return listedRecords(views).find((item) => item.id && item.kind === kind && item.title === title && !before.has(item.id))?.id ?? ""
 }
 
 function paintCompose(write: boolean): void {
@@ -592,6 +589,7 @@ async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<str
 }
 
 function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean }, board?: unknown): void {
+  lastViews = model.views
   captureDrafts(appEl)
   captureDrafts(railEl)
   captureDrafts(composerHost)
