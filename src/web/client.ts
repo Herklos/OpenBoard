@@ -1,5 +1,5 @@
 import { ago, kindFromCode, mergeBoardColumns, renderApp, renderBanner, renderRecord, SCREENS } from "./render.ts"
-import { missingTokenText, schemeFromHash, showMore, unknownWhen } from "./text.ts"
+import { missingTokenText, readWriteToken, schemeFromHash, showMore, storeWriteToken, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -20,15 +20,32 @@ function hashParamsOf(hash: string): URLSearchParams {
   return new URLSearchParams(hash.replace(/^#/, ""))
 }
 
+function writeToken(): string {
+  const raw = sessionStorage.getItem("openboard-write")
+  const value = readWriteToken(raw, Date.now())
+  if (raw && !value) sessionStorage.removeItem("openboard-write")
+  return value
+}
+
 function consumeHash(): void {
   const hashParams = hashParamsOf(location.hash)
   const scheme = schemeFromHash(location.hash)
   const tokenMatch = /^#token=([^&]*)/.exec(location.hash)
   const hashToken = tokenMatch?.[1] ? decodeURIComponent(tokenMatch[1]) : hashParams.get("token")
+  let dirty = false
   if (hashToken) {
     token = hashToken
     sessionStorage.setItem("openboard-token", token)
     hashParams.delete("token")
+    dirty = true
+  }
+  const hashWrite = hashParams.get("write")
+  if (hashWrite) {
+    sessionStorage.setItem("openboard-write", storeWriteToken(hashWrite, Date.now()))
+    hashParams.delete("write")
+    dirty = true
+  }
+  if (dirty) {
     const rest = hashParams.toString()
     history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""))
   }
@@ -102,6 +119,49 @@ function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-back]").forEach((node) => {
     node.addEventListener("click", () => closeDetail())
   })
+  root?.querySelectorAll("[data-act]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const el = node as HTMLElement
+      const payload: Record<string, unknown> = { action: el.dataset.act }
+      if (el.dataset.target) payload.id = el.dataset.target
+      if (el.dataset.role) payload.role = el.dataset.role
+      if (el.dataset.phase) payload.seen = { phase: el.dataset.phase, step: el.dataset.step ?? "", pendingHash: el.dataset.hash ?? "" }
+      const note = el.closest("article")?.querySelector("textarea[data-note]")
+      if (note instanceof HTMLTextAreaElement && note.value) payload.note = note.value
+      void postAction(payload)
+    })
+  })
+  root?.querySelectorAll("form[data-decide]").forEach((node) => {
+    node.addEventListener("submit", (event) => event.preventDefault())
+  })
+  root?.querySelectorAll("form[data-file]").forEach((node) => {
+    node.addEventListener("submit", (event) => {
+      event.preventDefault()
+      const data = new FormData(node as HTMLFormElement)
+      void postAction({ action: "file", kind: String(data.get("kind") ?? ""), title: String(data.get("title") ?? ""), body: String(data.get("body") ?? "") })
+    })
+  })
+}
+
+async function postAction(payload: Record<string, unknown>) {
+  const write = writeToken()
+  if (!write) { setStatus("write token expired"); return }
+  const res = await fetch("/api/action", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${write}`, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+  let message = "queued"
+  if (res.status !== 202) {
+    let code = String(res.status)
+    try {
+      const body = await res.json() as { error?: unknown }
+      if (typeof body.error === "string") code = body.error
+    } catch { /* status only */ }
+    message = res.status === 401 ? "write token expired" : `refused ${code}`
+  }
+  await reload()
+  setStatus(message)
 }
 
 function closeDetail() {
@@ -219,8 +279,8 @@ async function reload() {
     const present = Object.entries(loaded.byKind).filter(([name]) => (loaded.counts[name] ?? 0) > 0).map(([, body]) => body)
     const source = kind === "all" ? mergeBoardColumns(present) : (loaded.byKind[kind] ?? { columns: [] })
     const board = { ...source, counts: loaded.counts, kind }
-    show(renderApp({ views: { board, needs: snap.views.needs }, journal: snap.journal }, screen, refreshedAt))
-  } else show(renderApp(snap, screen, refreshedAt))
+    show(renderApp({ views: { board, needs: snap.views.needs }, journal: snap.journal }, screen, refreshedAt, Boolean(writeToken())))
+  } else show(renderApp(snap, screen, refreshedAt, Boolean(writeToken())))
   if (window.matchMedia("(min-width: 721px)").matches) {
     appEl?.querySelectorAll("details.col:not(.col-empty)").forEach((node) => node.setAttribute("open", ""))
   }

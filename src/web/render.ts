@@ -172,7 +172,19 @@ function columnBlock(column: { id: string; cards?: Record<string, unknown>[]; tr
   return `<details class="col is-${esc(column.id)}"${open}><summary><h2>${head}</h2></summary>${shown}${more}${cut}</details>`
 }
 
-export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated?: boolean } | undefined): string {
+function decisionForm(item: Record<string, unknown>): string {
+  const seen = item.seen
+  if (!seen || typeof seen !== "object") return ""
+  const row = seen as { phase?: unknown; step?: unknown; pendingHash?: unknown }
+  const attrs = `data-target="${esc(item.id)}" data-phase="${esc(row.phase)}" data-step="${esc(row.step)}" data-hash="${esc(row.pendingHash)}"`
+  return `<form data-decide><label>Note <textarea data-note></textarea></label><button type="button" data-act="approve" ${attrs}>Approve</button><button type="button" data-act="reject" ${attrs}>Reject</button><button type="button" data-act="requeue" ${attrs}>Requeue</button></form>`
+}
+
+function fileForm(): string {
+  return `<form data-file><label>Kind <select name="kind"><option value="spec_row">spec_row</option><option value="task">task</option></select></label><label>Title <input name="title" required maxlength="240"></label><label>Body <textarea name="body" maxlength="4000"></textarea></label><button type="submit">File</button></form>`
+}
+
+export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated?: boolean } | undefined, write = false): string {
   const items = view?.items ?? []
   if (!items.length) return `${empty("needs")}${flag(view)}`
   const cards = [...items].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => `<article class="card is-needs_you">
@@ -181,7 +193,7 @@ export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated
 ${metaLine([item.kind ? esc(kindLabel(String(item.kind))) : "", typeof item.ageSeconds === "number" ? esc(ago(item.ageSeconds)) : ""])}
 ${item.summary ? `<p class="summary">${escapeProse(item.summary)}</p>` : ""}
 ${evidenceLine(item.evidence)}
-${replyBlock(commandList(item))}
+${replyBlock(commandList(item))}${write ? decisionForm(item) : ""}
 </article>`).join("")
   return cards + flag(view)
 }
@@ -244,10 +256,20 @@ function agentClass(kind: string): string {
   return "off"
 }
 
-export function renderAgents(view: { roles?: Record<string, unknown>[]; truncated?: boolean } | undefined, now = 0): string {
+function runnerControls(roles: Record<string, unknown>[]): string {
+  const stop = `<button type="button" data-act="runner_stop">Stop runner</button>`
+  const each = roles.map((role) => {
+    const name = esc(role.role)
+    return `<button type="button" data-act="start" data-role="${name}">Start</button><button type="button" data-act="runner_resume" data-role="${name}">Resume</button>`
+  }).join("")
+  return `<div class="runner">${stop}${each}</div>`
+}
+
+export function renderAgents(view: { roles?: Record<string, unknown>[]; truncated?: boolean } | undefined, now = 0, write = false): string {
   const roles = view?.roles ?? []
-  if (!roles.length) return `${empty("agents")}${flag(view)}`
-  return roles.map((role) => {
+  const controls = write ? runnerControls(roles) : ""
+  if (!roles.length) return `${controls}${empty("agents")}${flag(view)}`
+  return controls + roles.map((role) => {
     const state = role.state && typeof role.state === "object" ? role.state as { kind?: string; detail?: string } : { kind: "off", detail: "" }
     const why = String(state.detail || noDetail).replace(/\s*Fix:\s*undefined\s*$/, "")
     const cls = agentClass(String(state.kind ?? "off"))
@@ -377,11 +399,12 @@ export function renderNav(current: string, needsCount = 0): string {
   return `<nav aria-label="${esc(screensLabel)}">${main}${sheet}</nav>`
 }
 
-export function renderApp(model: { views?: Record<string, unknown>; journal?: string }, screen: string, now = 0): string {
+export function renderApp(model: { views?: Record<string, unknown>; journal?: string }, screen: string, now = 0, write = false): string {
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : "needs"
   const needs = model.views?.needs as { items?: unknown[] } | undefined
   const count = Array.isArray(needs?.items) ? needs.items.length : 0
   const view = model.views?.[name] as never
-  const body = name === "agents" ? renderAgents(view, now) : name === "activity" ? renderActivity(view, now) : RENDER[name]!(view)
-  return `${renderNav(name, count)}<div class="screen"><h1>${SCREEN_LABEL[name]}</h1>${body}</div>`
+  const body = name === "agents" ? renderAgents(view, now, write) : name === "activity" ? renderActivity(view, now) : name === "needs" ? renderNeeds(view, write) : RENDER[name]!(view)
+  const file = write && name === "needs" ? fileForm() : ""
+  return `${renderNav(name, count)}<div class="screen"><h1>${SCREEN_LABEL[name]}</h1>${file}${body}</div>`
 }

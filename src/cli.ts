@@ -63,11 +63,11 @@ const HELP = `openboard ${version}
   openboard runner stop [--wait <s>]
   openboard runner resume <role> [--wait <s>]
   openboard inbox [--clear-rejected]
-  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path]
-                                        read-only board page; default port 0, host 127.0.0.1
+  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--write]
+                                        read-only board page unless --write, which only queues inbox items; default port 0, host 127.0.0.1
 
 file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
-list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/.
+list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. web --write only queues .board/inbox/.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
 `
 
@@ -305,7 +305,7 @@ Next:
         return await gesture(cmd, rest, root, boardDir, out, err)
       case "web": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-        const known = new Set(["--port", "--host", "--allow-lan", "--token-file"])
+        const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write"])
         for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
         for (const name of ["--port", "--host", "--token-file"]) {
           if (rest.includes(name) && (!value(name) || value(name)!.startsWith("-")))
@@ -321,6 +321,7 @@ Next:
           port,
           allowLan: flag("--allow-lan"),
           tokenFile: value("--token-file"),
+          write: flag("--write"),
           warn: err,
         })
         await new Promise<void>((resolveStop) => {

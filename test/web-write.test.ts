@@ -132,9 +132,9 @@ test("a web approve is queued in the inbox only, flattens the note and is applie
     assert.equal(item.args.note, "line one line two end")
     assert.deepEqual(readFileSync(join(w.boardDir, "log", "events.ndjson")), log)
     await drainInbox(w.board, w.boardDir)
-    const decided = w.board.events.filter((e) => e.type === "decided")
-    assert.equal(decided.length, 1)
-    assert.equal(decided[0]!.data.via, "web")
+    assert.equal(w.board.get(w.id).status, "approved")
+    const advanced = w.board.events.filter((e) => e.type === "advanced" && e.data.id === w.id).at(-1)!
+    assert.equal(advanced.data.via, "web")
     assert.equal(w.board.events.filter((e) => e.type === "inbox_applied")[0]!.data.via, "web")
   } finally { await w.web.close(); w.board.close() }
 })
@@ -203,7 +203,7 @@ test("needs items carry the seen triple for awaiting approvals", () => {
   t.board.submit("s-plan", id, { summary: "draft" })
   t.board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
   t.board.verify("s-rev", id, { verdict: "accept" })
-  const item = (viewsFromBoard(t.board, { view: "needs" }).needs as { items: { seen: { phase: string; pendingHash: string } }[] }).items[0]!
+  const item = (viewsFromBoard(t.board, { view: "needs", now: new Date() }).needs as { items: { seen: { phase: string; pendingHash: string } }[] }).items[0]!
   assert.equal(item.seen.phase, "awaiting_approval")
   assert.equal(item.seen.pendingHash, pendingHash(t.board.get(id)))
 })

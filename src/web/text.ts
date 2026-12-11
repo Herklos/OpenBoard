@@ -133,6 +133,24 @@ export function kindLabel(kind: string): string {
   return clean.charAt(0).toUpperCase() + clean.slice(1)
 }
 
+export const WRITE_TTL_MS = 30 * 60 * 1000
+
+export function storeWriteToken(token: string, now: number): string {
+  return JSON.stringify({ token, expires: now + WRITE_TTL_MS })
+}
+
+export function readWriteToken(raw: string | null, now: number): string {
+  if (!raw) return ""
+  try {
+    const parsed = JSON.parse(raw) as { token?: unknown; expires?: unknown }
+    if (!parsed || typeof parsed.token !== "string" || typeof parsed.expires !== "number") return ""
+    if (!(now < parsed.expires)) return ""
+    return parsed.token
+  } catch {
+    return ""
+  }
+}
+
 export function schemeFromHash(hash: string): "" | "light" | "dark" {
   const params = new URLSearchParams(hash.replace(/^#/, ""))
   if (params.get("debug") !== "layout") return ""

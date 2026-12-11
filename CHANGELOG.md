@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- `openboard web --write` (loopback only) prints a separate write token. The page keeps it in `sessionStorage` for 30 minutes and can approve, reject or requeue a Needs me item, file a spec row or task, and start, stop or resume the runner. `POST /api/action` only queues a `.board/inbox/` item; the writing server applies it with `via: "web"`. A stale approval is refused.
+
 ### Fixed
 
+- Overlapping inbox drains no longer apply the same item twice.
 - A rebuild writes each output file in a staging directory inside `out` and renames it into place, so a concurrent build never exposes a half-written file.
 - Lock advice for a live opencode holder says to check that pid, leave it running, and use `openboard file`, `approve`, `reject` or `requeue`. Any other holder is still "Stop that process, then start opencode again."
 - `openboard init` in a git worktree prints that it installs into the main checkout.

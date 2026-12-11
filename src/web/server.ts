@@ -6,7 +6,8 @@ import { readAgentModels } from "../agent-models.ts"
 import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
 import { readLock } from "../lock.ts"
-import { Board, BoardError } from "../store.ts"
+import { deposit, pendingHash } from "../inbox.ts"
+import { Board, BoardError, stepLabel } from "../store.ts"
 import { viewsFromBoard } from "../views.ts"
 import { pageAssets } from "./generated.ts"
 
@@ -29,6 +30,7 @@ const SECURITY = {
 export type WebHandle = {
   port: number
   token: string
+  writeToken?: string
   url: string
   close: () => Promise<void>
 }
@@ -39,8 +41,83 @@ export type WebOptions = {
   port?: number
   allowLan?: boolean
   tokenFile?: string
+  write?: boolean
   pingMs?: number
   warn?: (line: string) => void
+}
+
+export const ACTION_MAX = 8192
+const ACTION_WINDOW_MS = 60_000
+const ACTION_LIMIT = 30
+
+type Seen = { phase: string; step: string; pendingHash: string }
+export type WebAction = { action: string; args: Record<string, unknown>; seen?: Seen }
+
+function flatten(value: string): string {
+  return value.replace(/\p{Cc}+/gu, " ").trim()
+}
+
+export function actionFrom(body: unknown): WebAction | { error: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "invalid" }
+  const raw = body as Record<string, unknown>
+  if (typeof raw.action !== "string") return { error: "invalid" }
+  const text = (key: string): string | undefined | null => {
+    if (raw[key] === undefined) return undefined
+    if (typeof raw[key] !== "string") return null
+    return flatten(raw[key] as string)
+  }
+  const plain = (key: string): string | undefined | null => {
+    if (raw[key] === undefined) return undefined
+    if (typeof raw[key] !== "string") return null
+    const value = (raw[key] as string).trim()
+    if (/\p{Cc}/u.test(value)) return null
+    return value
+  }
+  const seenOf = (): Seen | undefined | null => {
+    if (raw.seen === undefined) return undefined
+    if (!raw.seen || typeof raw.seen !== "object" || Array.isArray(raw.seen)) return null
+    const row = raw.seen as Record<string, unknown>
+    if (typeof row.phase !== "string" || typeof row.step !== "string" || typeof row.pendingHash !== "string") return null
+    return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
+  }
+  const action = raw.action
+  if (action === "approve" || action === "reject" || action === "requeue") {
+    const id = plain("id")
+    if (!id) return { error: "invalid" }
+    const note = text("note")
+    if (note === null) return { error: "invalid" }
+    const seen = seenOf()
+    if (seen === null) return { error: "invalid" }
+    if ((action === "approve" || action === "reject") && !seen) return { error: "invalid" }
+    if (action === "reject" && !note) return { error: "invalid" }
+    const args: Record<string, unknown> = { id }
+    if (note) args.note = note
+    return { action, args, ...(seen ? { seen } : {}) }
+  }
+  if (action === "file") {
+    const kind = plain("kind")
+    const title = text("title")
+    const bodyText = text("body")
+    if (!kind || title === null || !title || bodyText === null) return { error: "invalid" }
+    const args: Record<string, unknown> = { kind, title }
+    if (bodyText) args.body = bodyText
+    return { action, args }
+  }
+  if (action === "start") {
+    const role = plain("role")
+    const id = plain("id")
+    if (!role || id === null) return { error: "invalid" }
+    const args: Record<string, unknown> = { role }
+    if (id) args.id = id
+    return { action, args }
+  }
+  if (action === "runner_stop") return { action, args: {} }
+  if (action === "runner_resume") {
+    const role = plain("role")
+    if (!role) return { error: "invalid" }
+    return { action, args: { role } }
+  }
+  return { error: "unknown_action" }
 }
 
 function loopback(host: string): boolean {
@@ -115,6 +192,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const root = options.root
   const host = options.host ?? "127.0.0.1"
   const port = options.port ?? 0
+  if (options.write && !loopback(host)) throw new Error("Refusing --write on a non-loopback host; --write is loopback only.")
   if (!loopback(host) && !options.allowLan) throw new Error(`Refusing to listen on ${host} without --allow-lan.`)
   if (!loopback(host) && options.allowLan) options.warn?.("warning: HTTP is cleartext. Use a tunnel (SSH or Tailscale) for a phone.")
   const boardDir = join(root, ".board")
@@ -122,6 +200,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const logPath = join(logDir, "events.ndjson")
   const config = loadConfig(boardDir)
   const token = loadToken(root, options.tokenFile)
+  const writeToken = options.write ? randomBytes(32).toString("hex") : undefined
+  const accepted: number[] = []
   const pingMs = options.pingMs ?? PING_MS
   let streams = 0
   let previous = ""
@@ -240,6 +320,78 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     return names.has(value)
   }
 
+  const json = (res: ServerResponse, status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json; charset=utf-8")
+
+  const readLimited = (req: IncomingMessage, limit: number) => new Promise<Buffer | null>((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let total = 0
+    let done = false
+    const finish = (value: Buffer | null) => {
+      if (done) return
+      done = true
+      resolve(value)
+    }
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length
+      if (total > limit) {
+        req.destroy()
+        finish(null)
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on("end", () => finish(Buffer.concat(chunks)))
+    req.on("error", (error) => { if (!done) reject(error) })
+  })
+
+  const handleAction = async (req: IncomingMessage, res: ServerResponse) => {
+    const fail = (status: number) => empty(res, status)
+    const header = req.headers.authorization ?? ""
+    const asWrite = same(header, `Bearer ${writeToken}`)
+    const asRead = same(header, `Bearer ${token}`)
+    if (!asWrite) return fail(asRead ? 403 : 401)
+    const origin = req.headers.origin
+    if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) return fail(403)
+    const site = req.headers["sec-fetch-site"]
+    if (site !== undefined && site !== "same-origin") return fail(403)
+    const type = String(req.headers["content-type"] ?? "")
+    if (!/^application\/json(?:\s*;\s*charset=\S+)?$/i.test(type)) return fail(415)
+    const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
+    if (chunked) return fail(413)
+    const length = req.headers["content-length"]
+    if (length !== undefined) {
+      const bytes = Number(length)
+      if (!Number.isFinite(bytes) || bytes < 0 || bytes > ACTION_MAX) return fail(413)
+    }
+    const now = Date.now()
+    while (accepted.length && now - accepted[0]! >= ACTION_WINDOW_MS) accepted.shift()
+    if (accepted.length >= ACTION_LIMIT) return fail(429)
+    accepted.push(now)
+    const raw = await readLimited(req, ACTION_MAX)
+    if (raw === null) return fail(413)
+    let parsed: unknown
+    try { parsed = JSON.parse(raw.toString("utf8")) } catch { return json(res, 400, { error: "invalid" }) }
+    const action = actionFrom(parsed)
+    if ("error" in action) return json(res, 400, { error: action.error })
+    if (action.action === "approve" || action.action === "reject") {
+      const id = String(action.args.id)
+      const board = Board.openReadOnly(logPath, config)
+      try {
+        let record
+        try { record = board.get(id) } catch (error) {
+          if (error instanceof BoardError && error.code === "not_found") return json(res, 404, { error: "not_found" })
+          throw error
+        }
+        const step = stepLabel(record.flow[record.run.pos]) ?? ""
+        const seen = action.seen
+        if (record.run.phase !== "awaiting_approval" || !record.run.pending || !seen || seen.phase !== record.run.phase || seen.step !== step || seen.pendingHash !== pendingHash(record))
+          return json(res, 409, { error: "stale_approval" })
+      } finally { board.close() }
+    }
+    const queued = deposit(boardDir, action.action, action.args, action.seen, new Date(), "web")
+    return json(res, 202, { queued: queued.name })
+  }
+
   const server = createServer((req, res) => {
     const fail = (status: number, extra?: Record<string, string>) => empty(res, status, extra)
     try {
@@ -247,11 +399,15 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const boundPort = typeof bound === "object" && bound ? bound.port : port
       if (!allowedHost(req.headers.host, boundPort)) return fail(403)
       const method = req.method ?? "GET"
-      if (method !== "GET" && method !== "HEAD") return fail(405, { Allow: "GET, HEAD" })
       const url = req.url ?? ""
-      if (url.length > URL_MAX) return fail(414)
       const q = url.indexOf("?")
       const path = q === -1 ? url : url.slice(0, q)
+      if (options.write && method === "POST" && path === "/api/action") {
+        void handleAction(req, res).catch(() => { if (!res.headersSent) empty(res, 500) })
+        return
+      }
+      if (method !== "GET" && method !== "HEAD") return fail(405, { Allow: "GET, HEAD" })
+      if (url.length > URL_MAX) return fail(414)
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
       let decoded = path
       try { decoded = decodeURIComponent(path) } catch { return fail(404) }
@@ -363,10 +519,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const bound = server.address()
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
-  const url = `http://${shownHost}:${actual}/#token=${token}`
+  const url = writeToken
+    ? `http://${shownHost}:${actual}/#token=${token}&write=${writeToken}`
+    : `http://${shownHost}:${actual}/#token=${token}`
   return {
     port: actual,
     token,
+    ...(writeToken ? { writeToken } : {}),
     url,
     async close() {
       if (poll) clearInterval(poll)

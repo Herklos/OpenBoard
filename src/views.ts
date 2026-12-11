@@ -3,9 +3,10 @@ import { basename, dirname } from "node:path"
 import type { BoardEvent } from "./events.ts"
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
+import { pendingHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
 import { statusData, type StatusFacts } from "./status.ts"
-import { BoardError, type Board, type BoardRecord, type HistoryEntry, type RunnerState } from "./store.ts"
+import { BoardError, stepLabel, type Board, type BoardRecord, type HistoryEntry, type RunnerState } from "./store.ts"
 import { branchView } from "./worktree.ts"
 
 export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record"] as const
@@ -19,7 +20,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   held: "Held",
   failed: "Failed",
 }
-export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands"] as const
+export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
 export const BOUNDS = {
@@ -109,6 +110,7 @@ type NeedsItem = {
   submitter: { role: string; family: string } | null
   reply: string
   commands: string[]
+  seen: { phase: string; step: string; pendingHash: string } | null
   untrusted?: true
 }
 
@@ -369,6 +371,9 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         submitter: last ? { role: last.role, family: last.family } : null,
         reply: replyOf(record.id),
         commands: commandsOf(record.id),
+        seen: record.run.phase === "awaiting_approval" && record.run.pending
+          ? { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: pendingHash(record) }
+          : null,
         untrusted: true,
       })
     }
