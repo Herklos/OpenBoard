@@ -13,14 +13,39 @@ const enable = (proj) => {
   fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace(/\nrunner:[\s\S]*?(?=\n\S|$)/, "") + "\nrunner:\n  enabled: true\n  max_concurrent: 1\n  max_per_role: 1\n  idle_stop_seconds: 90\n  max_sessions_per_day: 20\n  triggers:\n    - { kind: task, step: builder.implement }\n    - { kind: task, step: reviewer.verify }\n")
 }
 const fails = (proj) => log(proj).filter((e) => e.type === "runner_stopped" && e.data?.outcome === "failed")
-const waitFails = async (proj, n, ms) => {
-  const t0 = Date.now()
-  while (Date.now() - t0 < ms) {
-    if (fails(proj).length >= n) return true
-    await sleep(500)
+// Ceiling only: the deadline bounds the wait for runner_stopped, runner_suspended or a done record. Pass still requires the causes, the gaps and status done.
+const FIRST_FAIL_CEILING_MS = 90000
+const SECOND_FAIL_CEILING_MS = 180000
+const DONE_CEILING_MS = 240000
+const waitJournal = (proj, pred, ceilingMs) => new Promise((resolve) => {
+  const file = proj + "/.board/log/events.ndjson"
+  let settled = false
+  let busy = false
+  let again = false
+  const finish = (value) => {
+    if (settled) return
+    settled = true
+    clearTimeout(timer)
+    try { watcher?.close() } catch {}
+    resolve(value)
   }
-  return false
-}
+  const check = async () => {
+    if (settled) return
+    if (busy) { again = true; return }
+    busy = true
+    let ok = false
+    try { ok = await pred() } catch {}
+    busy = false
+    if (settled) return
+    if (ok) finish(true)
+    else if (again) { again = false; check() }
+  }
+  let watcher
+  try { watcher = fs.watch(file, () => { check() }) } catch {}
+  const timer = setTimeout(async () => { await check(); finish(false) }, ceilingMs)
+  check()
+})
+const waitFails = (proj, n, ceilingMs) => waitJournal(proj, () => fails(proj).length >= n, ceilingMs)
 const dumpSession = async (h, sid) => {
   const one = async (fn) => { try { return await fn() } catch (e) { return { thrown: String(e?.message || e) } } }
   return {
@@ -42,7 +67,7 @@ const proj402 = freshProject(sampleDir)
 enable(proj402)
 let h402 = await startHost({ runDir: sampleDir, proj: proj402, version, mockUrl: mock.url, env })
 await approvedTask(h402, "quota sample")
-const saw402 = await waitFails(proj402, 1, 90000)
+const saw402 = await waitFails(proj402, 1, FIRST_FAIL_CEILING_MS)
 const ev402 = fails(proj402)[0]
 const api402 = ev402 ? await dumpSession(h402, ev402.data.session) : null
 fs.writeFileSync(runDir + "/api-402.json", JSON.stringify({ cause: ev402?.data?.cause, api: api402 }, null, 2).slice(0, 200000))
@@ -59,21 +84,18 @@ const proj = freshProject(runDir)
 enable(proj)
 let h = await startHost({ runDir, proj, version, mockUrl: mock2.url, env })
 const { task } = await approvedTask(h, "then it works")
-const saw429 = await waitFails(proj, 1, 90000)
+const saw429 = await waitFails(proj, 1, FIRST_FAIL_CEILING_MS)
 const ev429 = fails(proj)[0]
 const api429 = ev429 ? await dumpSession(h, ev429.data.session) : null
 fs.writeFileSync(runDir + "/api-429.json", JSON.stringify({ cause: ev429?.data?.cause, api: api429 }, null, 2).slice(0, 200000))
-const saw500 = await waitFails(proj, 2, 180000)
+const saw500 = await waitFails(proj, 2, SECOND_FAIL_CEILING_MS)
 const ev500 = fails(proj)[1]
 const api500 = ev500 ? await dumpSession(h, ev500.data.session) : null
 fs.writeFileSync(runDir + "/api-500.json", JSON.stringify({ cause: ev500?.data?.cause, api: api500 }, null, 2).slice(0, 200000))
-const t0 = Date.now()
-let done = false
-while (Date.now() - t0 < 240000) {
+const done = await waitJournal(proj, async () => {
   const row = (await records(h)).find((r) => r.id === task.id)
-  if (row?.status === "done") { done = true; break }
-  await sleep(1000)
-}
+  return row?.status === "done"
+}, DONE_CEILING_MS)
 const stopped = fails(proj).filter((e) => e.data?.role === "builder")
 const starts = log(proj).filter((e) => e.type === "runner_started" && e.data?.role === "builder")
 const gap = (a, b) => a && b ? Date.parse(b.ts) - Date.parse(a.ts) : -1

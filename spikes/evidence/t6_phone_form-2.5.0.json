@@ -2,12 +2,14 @@
   "test": "t6_phone_form-2.5.0",
   "verdict": "PASS",
   "why": "form.created event received; the native form did not survive the restart; the plugin re-issued it from the log and a reply after the restart approved the record",
+  "platform": "darwin",
   "data": {
     "checks": {
       "formEventArrived": true,
       "formListedBeforeStop": true,
+      "readerDidNotReconcile": true,
       "nativeFormSurvivedRestart": false,
-      "reissuedFormAfterRestart": true,
+      "reissuedFormAfterWriter": true,
       "stop": "SIGKILL",
       "replyAfterRestart": "ok",
       "status": "approved",
@@ -19,14 +21,14 @@
       },
       {
         "type": "form.created",
-        "id": "frm_25a37f09a001eN9DfjgxQG7rSo",
+        "id": "frm_26426ddca001hOfT6r4F0NStMz",
         "title": "Approve S-1: needs approval"
       }
     ],
     "formsBefore": [
       {
-        "id": "frm_25a37f09a001eN9DfjgxQG7rSo",
-        "sessionID": "ses_da5c80f6bffeBCzgGJSNOZhtfz",
+        "id": "frm_26426ddca001hOfT6r4F0NStMz",
+        "sessionID": "ses_d9bd92237ffddQLAV31TsRcfEC",
         "title": "Approve S-1: needs approval",
         "fields": [
           {
@@ -39,8 +41,8 @@
     ],
     "formsAfter": [
       {
-        "id": "frm_25a37fa20001NDTH8EskauOte2",
-        "sessionID": "ses_da5c80f6bffeBCzgGJSNOZhtfz",
+        "id": "frm_26426ece4001U011sWQEjgao7N",
+        "sessionID": "ses_d9bd92237ffddQLAV31TsRcfEC",
         "title": "Approve S-1: needs approval",
         "fields": [
           {
@@ -52,5 +54,5 @@
       }
     ]
   },
-  "at": "2026-12-09T09:52:30.350Z"
+  "at": "2026-12-11T08:10:04.037Z"
 }

@@ -2,11 +2,12 @@
   "test": "t27_tui_surfaces-2.5.0",
   "verdict": "PASS",
   "why": "surfaces recorded",
+  "platform": "darwin",
   "data": {
     "checks": {
       "version": "2.5.0",
-      "bin": "/private/tmp/ob15/oc250/node_modules/@opencode/cli/bin/opencode.exe",
-      "run": "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.0-RHCKWE",
+      "bin": "/Users/user/Documents/dev/Perso/ob22-work/w-C/spikes/oc/2.5.0/node_modules/@opencode/cli/bin/opencode.exe",
+      "run": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.0-m0uXT4",
       "types": {
         "file": "spikes/oc/2.5.0/node_modules/@opencode/plugin/dist/tui/context.d.ts",
         "present": true,
@@ -27,18 +28,19 @@
       "projectOutsideRepo": true,
       "userConfigBefore": {
         "path": "/Users/user/.config/opencode",
-        "missing": "EPERM"
+        "mtimeMs": 1796851029476.0476,
+        "size": 448
       },
       "versionCommand": {
         "status": 0,
         "stdout": "opencode v2.5.0",
         "stderr": "",
-        "ms": 138
+        "ms": 219
       },
-      "port": 64863,
+      "port": 59191,
       "fixedPortRefused": true,
       "serveReady": true,
-      "serveLogTail": "on.directory=/private/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.0-RHCKWE/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-10T14:15:42.327Z level=INFO run=1ec3f746 message=event event.id=evt_2604f57f7001LGfYb7tgE9UnNi event.created=1796912142327 event.type=model.updated event.location.directory=/private/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.0-RHCKWE/proj event.location.workspaceID=undefined event.data={} http.span=850 role=server\n",
+      "serveLogTail": "=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.0-m0uXT4/proj event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-11T09:57:41.560Z level=INFO run=c3c5779a message=event event.id=evt_264897c37001d5rjGyIxVtQIXT event.created=1796983061560 event.type=model.updated event.location.directory=/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.0-m0uXT4/proj event.location.workspaceID=undefined event.data={} http.span=700 role=server\n",
       "tuiLogTail": "",
       "ptyErr": "start\n",
       "probePhases": [
@@ -46,7 +48,7 @@
         "sync",
         "done"
       ],
-      "ptyBytes": 65726,
+      "ptyBytes": 65606,
       "ptyHasStart": true,
       "ptyHasEnd": false,
       "argv": [
@@ -58,63 +60,64 @@
           "--hostname",
           "127.0.0.1",
           "--port",
-          "64863",
+          "59191",
           "--print-logs"
         ],
         [
           "--server",
-          "http://127.0.0.1:64863",
-          "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob15-t27-2.5.0-RHCKWE/proj"
+          "http://127.0.0.1:59191",
+          "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/ob15-t27-2.5.0-m0uXT4/proj"
         ]
       ],
       "userConfigAfter": {
-        "missing": "EPERM"
+        "mtimeMs": 1796851029476.0476,
+        "size": 448
       },
       "loaded": true
     },
     "rows": {
       "full-frame route/screen": {
-        "verdict": "non mesuré",
+        "verdict": "not measured",
         "proof": "2.5.0 router.register returned function; navigate left current() at {\"type\":\"home\"}; render string did not paint"
       },
       "side panel/slot": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.5.0 ui.slot append home.footer.status returned function; panel.open outside a session returned false"
       },
       "dialogs (select, confirm, free text, full-screen)": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.5.0 dialog.select/confirm/prompt settled after clear(); set size fullscreen was no-throw; DialogSize is \"medium\" | \"large\" | \"xlarge\"",
         "parts": {
-          "select": "existe",
-          "confirm": "existe",
-          "free text": "existe",
-          "full-screen": "n'existe pas"
+          "select": "present",
+          "confirm": "present",
+          "free text": "present",
+          "full-screen": "absent"
         }
       },
       "commands/keybinds": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.5.0 keymap.layer registered ob15.probe, dispatch ran it, shortcuts [\"ctrl+g\"]"
       },
       "live component update": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.5.0 home.footer.status render count 4 -> 5 after storage.memory mutation"
       },
       "long-text scroll": {
-        "verdict": "n'existe pas",
+        "verdict": "absent",
         "proof": "2.5.0 dialog.alert painted OB15LINE00..13 of 40 and page-down/down/space/ctrl+n did not reveal the rest; ui.scroll and dialog.scroll are absent"
       },
       "terminal width": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.5.0 context.renderer.width is 80 (pty 80x24)"
       },
       "theme": {
-        "verdict": "existe",
+        "verdict": "present",
         "proof": "2.5.0 themeMode dark, theme keys background,border,categorical,decrease,diff,find,hue,increase"
       }
     },
     "probe": [
       {
-        "t": 1796912142768,
+        "t": 1796983061998,
         "phase": "loaded",
         "version": "2.5.0",
         "channel": "latest",
@@ -163,7 +166,7 @@
         ]
       },
       {
-        "t": 1796912142769,
+        "t": 1796983061999,
         "phase": "sync",
         "dialog": {
           "show": "function",
@@ -233,7 +236,7 @@
         "panelCurrent": null
       },
       {
-        "t": 1796912144756,
+        "t": 1796983064039,
         "phase": "done",
         "renders": 2,
         "tracked": 0,
@@ -276,5 +279,5 @@
       }
     ]
   },
-  "at": "2026-12-10T14:15:47.296Z"
+  "at": "2026-12-11T09:57:46.678Z"
 }

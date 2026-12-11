@@ -1,0 +1,11 @@
+{
+  "test": "t28_desktop_surfaces-2.4.6",
+  "verdict": "SKIP",
+  "why": "OpenCode Desktop is not launchable from this spike (gui entry missing)",
+  "platform": "darwin",
+  "data": {
+    "app": "/Applications/OpenCode.app",
+    "detail": "Package subpath './gui' is not defined by \"exports\" in /Users/user/Documents/dev/Perso/ob22-work/w-C/spikes/oc/2.4.6/node_modules/@opencode/plugin/package.json imported from /Users/user/Documents/dev/Perso/ob22-work/w-C/spikes/oc/2.4.6/node_modules/@opencode/plugin/package.json"
+  },
+  "at": "2026-12-11T08:29:51.470Z"
+}

@@ -46,3 +46,5 @@ Work only inside your project checkout. Never run destructive commands outside i
 ## Hand-off
 
 Your evidence should let the reviewer start without asking you anything: the commit, the check command, the exit code, and, if useful, one line per spec row naming the test that covers it. Do not claim more than you ran.
+
+A client plugin that renders JSX has to compile that JSX for the host. That cost is not proven. Use the dialogs and the status slot measured by t27 unless a spike measures the JSX.

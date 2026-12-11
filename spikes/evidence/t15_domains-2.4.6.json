@@ -2,19 +2,20 @@
   "test": "t15_domains-2.4.6",
   "verdict": "PASS",
   "why": "init installed code and the plugin logged it; board_file carried the domain and refused an uninstalled one; the CLI install left the journal byte for byte identical; the next start logged domain_installed for ops",
+  "platform": "darwin",
   "data": {
     "first": [
       "domain_installed:code"
     ],
     "filed": "code",
-    "refused": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"unknown_domain\\\",\\n  \\\"message\\\": \\\"Domain ops is not installed.\\\"\\n}\"}",
+    "refused": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"unknown_domain\\\",\\n  \\\"message\\\": \\\"Domain ops is not installed.\\\",\\n  \\\"next\\\": \\\"Install it with openboard domain install.\\\"\\n}\"}",
     "untouched": true,
     "second": [
       "domain_installed:code",
       "domain_installed:ops"
     ],
-    "install": "ops: 3 created, 0 updated, 3 unchanged, 0 left alone",
-    "listed": "code  full  installed  Code\ngrowth  skeleton  available  Growth\nops  skeleton  installed  Ops\nproduct  skeleton  available  Product\nsecurity  skeleton  available  Security\n"
+    "install": "ops: 4 created, 0 updated, 3 unchanged, 0 left alone",
+    "listed": "name  content  status  title\ncode  full  installed  Code\ngrowth  skeleton  available  Growth\nops  skeleton  installed  Ops\nproduct  skeleton  available  Product\nsecurity  skeleton  available  Security\n"
   },
-  "at": "2026-12-09T10:36:43.247Z"
+  "at": "2026-12-11T08:20:49.518Z"
 }

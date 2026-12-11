@@ -1,0 +1,137 @@
+{
+  "test": "t24_spec_to_tasks-2.5.1",
+  "verdict": "PASS",
+  "why": "spec filed, approved, task filed by the planner, builder and reviewer to done, no hand-filed task",
+  "platform": "darwin",
+  "data": {
+    "claimed": {
+      "id": "S-1",
+      "kind": "spec_row",
+      "title": "Retries are bounded",
+      "body": "",
+      "status": "approved",
+      "phase": "leased",
+      "step": "planner.split_tasks",
+      "cites": [],
+      "depends_on": [],
+      "links": [],
+      "tags": [],
+      "fields": {},
+      "loops": 0,
+      "last_submission": {
+        "summary": "draft",
+        "by_family": "alpha"
+      },
+      "you_are_verifying": false
+    },
+    "refusedText": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"tasks_cite_spec\\\",\\n  \\\"message\\\": \\\"S-1: no task filed by this role cites it.\\\",\\n  \\\"next\\\": \\\"File one task per unit of work with board_file kind=task and cites=[S-n], then submit again.\\\"\\n}\"}",
+    "task": {
+      "id": "T-1",
+      "kind": "task",
+      "title": "Bound retries",
+      "body": "A test fails when retries exceed 3.",
+      "status": "open",
+      "phase": "queued",
+      "step": "builder.implement",
+      "cites": [
+        "S-1"
+      ],
+      "depends_on": [],
+      "links": [],
+      "tags": [],
+      "fields": {},
+      "loops": 0
+    },
+    "split": "completed",
+    "buildClaim": {
+      "id": "T-1",
+      "kind": "task",
+      "title": "Bound retries",
+      "body": "A test fails when retries exceed 3.",
+      "status": "open",
+      "phase": "leased",
+      "step": "builder.implement",
+      "cites": [
+        "S-1"
+      ],
+      "depends_on": [],
+      "links": [],
+      "tags": [],
+      "fields": {},
+      "loops": 0,
+      "you_are_verifying": false
+    },
+    "submit": "completed",
+    "verifyClaim": {
+      "id": "T-1",
+      "kind": "task",
+      "title": "Bound retries",
+      "body": "A test fails when retries exceed 3.",
+      "status": "open",
+      "phase": "leased",
+      "step": "reviewer.verify",
+      "cites": [
+        "S-1"
+      ],
+      "depends_on": [],
+      "links": [],
+      "tags": [],
+      "fields": {},
+      "loops": 0,
+      "last_submission": {
+        "evidence": {
+          "check": "npm test",
+          "exit_code": 0
+        },
+        "by_family": "alpha"
+      },
+      "you_are_verifying": true
+    },
+    "verify": {
+      "id": "T-1",
+      "kind": "task",
+      "title": "Bound retries",
+      "body": "A test fails when retries exceed 3.",
+      "status": "done",
+      "phase": "done",
+      "cites": [
+        "S-1"
+      ],
+      "depends_on": [],
+      "links": [],
+      "tags": [],
+      "fields": {},
+      "loops": 0,
+      "last_submission": {
+        "evidence": {
+          "check": "npm test",
+          "exit_code": 0
+        },
+        "by_family": "alpha"
+      }
+    },
+    "recs": [
+      "S-1 approved done",
+      "T-1 done done"
+    ],
+    "events": [
+      "1 domain_installed",
+      "2 server_started",
+      "3 filed",
+      "4 claimed",
+      "5 advanced",
+      "6 claimed",
+      "7 advanced",
+      "8 advanced",
+      "9 decided",
+      "10 claimed",
+      "11 filed",
+      "12 advanced",
+      "13 claimed",
+      "14 advanced",
+      "15 claimed",
+      "16 advanced"
+    ]
+  },
+  "at": "2026-12-11T08:09:00.576Z"
+}

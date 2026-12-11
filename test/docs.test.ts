@@ -1,0 +1,78 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { ROOT } from "./helpers.ts"
+import { VERIFIED_OPENCODE } from "../src/versions.ts"
+
+const read = (p: string) => readFileSync(join(ROOT, p), "utf8")
+
+test("README and the first DESIGN section name every verified opencode version", () => {
+  const readme = read("README.md")
+  const design = read("docs/DESIGN.md").split(/^## /m)[0]!
+  for (const file of [readme, design]) {
+    for (const version of VERIFIED_OPENCODE) assert.ok(file.includes(version), version)
+    assert.doesNotMatch(file, /2\.5\.0 and 2\.4\.6/)
+  }
+})
+
+test("docs stay in English on the banned French phrases", () => {
+  const files = ["README.md", "CHANGELOG.md", ...["DESIGN", "OPERATING", "PLAN-STATUS", "RELEASE", "TUI_NOTES", "THREAT_MODEL", "DESKTOP_NOTES", "REUSE", "VIEWS_CONTRACT"].map((n) => `docs/${n}.md`)]
+  for (const f of files) {
+    const text = read(f)
+    for (const banned of ["non vérifié", "non mesuré", "non verifie", "n'ordonne pas"])
+      assert.equal(text.includes(banned), false, `${f} contains ${banned}`)
+  }
+})
+
+test("OPERATING has one Ordering section and states the depends_on rule", () => {
+  const t = read("docs/OPERATING.md")
+  const heads = t.match(/^## Ordering$/gm) ?? []
+  assert.equal(heads.length, 1)
+  assert.match(t, /claimable only when every `depends_on` target is `approved` or `done`/)
+  assert.match(t, /squash or rebase/)
+  assert.match(t, /cap stays 1 session/)
+  assert.match(t, /repository machine/)
+  assert.match(t, /SSH app or Tailscale/)
+  assert.match(t, /not verified on a phone/)
+})
+
+test("DESIGN states the snapshot rule and the CDP layout probe", () => {
+  const t = read("docs/DESIGN.md")
+  assert.equal((t.match(/^## Snapshot format$/gm) ?? []).length, 1)
+  assert.match(t, /journal is the truth/)
+  assert.match(t, /snapshot is a cache/)
+  assert.match(t, /format-<n>\/snapshot\.json/)
+  assert.match(t, /debug=layout/)
+  assert.match(t, /CDP/)
+})
+
+test("PLAN-STATUS verdict paths exist, and OB22 is this unmerged branch", () => {
+  const t = read("docs/PLAN-STATUS.md")
+  assert.match(t, /OB22 \| `ob22-release-prep` \| not merged/)
+  assert.ok(t.includes("b230795"), "OB14c SHA")
+  assert.ok(t.includes("be591fe"), "OB24.0 SHA")
+  assert.ok(t.includes("97e49b6"))
+  const rows = t.split("\n").filter((l) => /^\|/.test(l) && !/^\|\s*-/.test(l) && !/^\|\s*Item\b/.test(l))
+  for (const row of rows) {
+    const verdict = row.split("|")[4] ?? ""
+    for (const [, p] of verdict.matchAll(/`((?:src|test|spikes\/tests|spikes\/lib|docs|conformance|scripts|templates|clients)\/[A-Za-z0-9_./-]+)`/g))
+      assert.ok(existsSync(join(ROOT, p!.replace(/\/$/, ""))), p)
+  }
+})
+
+test("the JSX note is the same in both build skills", () => {
+  const note = "A client plugin that renders JSX has to compile that JSX for the host. That cost is not proven. Use the dialogs and the status slot measured by t27 unless a spike measures the JSX.\n"
+  const template = read("templates/domains/code/skills/build/SKILL.md")
+  assert.ok(template.endsWith(note))
+  const installed = join(ROOT, ".opencode/skills/build/SKILL.md")
+  if (existsSync(installed)) assert.ok(readFileSync(installed, "utf8").endsWith(note))
+})
+
+test("README names the two known limits from D26-OB16-1 and D26-OB18-1", () => {
+  const t = read("README.md")
+  assert.match(t, /^## Known limits$/m)
+  assert.match(t, /owner agent goes through a model/)
+  assert.match(t, /no_progress/)
+  assert.match(t, /openboard runner resume/)
+})

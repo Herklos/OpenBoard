@@ -324,7 +324,9 @@ function holderLine(server: StatusData["server"]): string {
     return `read-only (${who}). Retrying every ${server.retry.seconds} s, last try ${hms(server.retry.last)}, next ${hms(server.retry.next)}.`
   }
   const detail = command ? `${command}, started ${started}` : `started ${started}`
-  return `read-only: the journal is held by pid ${pid ?? "?"} (${detail}); the runner can only run there. Stop that process, then start opencode again.`
+  const opencode = command !== undefined && /(^|[/\s])opencode(\s|$)/.test(command)
+  const advice = opencode ? "Check that pid" : "Stop that process"
+  return `read-only: the journal is held by pid ${pid ?? "?"} (${detail}); the runner can only run there. ${advice}, then start opencode again.`
 }
 
 export function statusText(data: StatusData): string {

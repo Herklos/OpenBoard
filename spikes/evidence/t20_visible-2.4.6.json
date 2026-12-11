@@ -1,0 +1,82 @@
+{
+  "test": "t20_visible-2.4.6",
+  "verdict": "PASS",
+  "why": "research recorded; TUI and desktop were not opened",
+  "platform": "darwin",
+  "data": {
+    "checks": {
+      "version": "2.4.6",
+      "probeFile": null,
+      "dirOnlyLoaded": true,
+      "configOnlyLoaded": false,
+      "sessionTitles": [
+        "OpenBoard: runner off: disabled in config"
+      ],
+      "openBoardSession": true,
+      "created": {
+        "id": "ses_d9bc97060ffeHfSF1Fx7whGQke",
+        "title": "OpenBoard probe"
+      },
+      "listedAfterCreate": true,
+      "titleUpdated": true,
+      "updateResult": "ok",
+      "mockCallsForTitle": 0,
+      "persistedAfterRestart": true,
+      "mockCallsAfterRestart": 0,
+      "promptAttempts": [
+        {
+          "via": "sdk synthetic",
+          "ok": true,
+          "type": "synthetic",
+          "payload": {
+            "text": "OpenBoard ready: synthetic"
+          }
+        },
+        {
+          "via": "sdk prompt noReply",
+          "ok": true
+        }
+      ],
+      "mockCallsAfterSynthetic": 1,
+      "mockCallsAfterPrompt": 1,
+      "synthetic": {
+        "id": "msg_2643695250015DSAuAhA2IuX8R",
+        "type": "synthetic",
+        "payload": {
+          "text": "OpenBoard ready: synthetic"
+        }
+      },
+      "contextMessages": 6,
+      "routes": [
+        {
+          "path": "/doc",
+          "status": 200,
+          "body": "<!doctype html>\n<html lang=\"en\" style=\"background-color: var(--v2-background-bg-deep, #fafafa)\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta\n      name=\"vie"
+        },
+        {
+          "path": "/api/doc",
+          "status": 404,
+          "body": ""
+        },
+        {
+          "path": "/global/health",
+          "status": 200,
+          "body": "<!doctype html>\n<html lang=\"en\" style=\"background-color: var(--v2-background-bg-deep, #fafafa)\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta\n      name=\"vie"
+        },
+        {
+          "path": "/session/status",
+          "status": 200,
+          "body": "<!doctype html>\n<html lang=\"en\" style=\"background-color: var(--v2-background-bg-deep, #fafafa)\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta\n      name=\"vie"
+        },
+        {
+          "path": "/project",
+          "status": 200,
+          "body": "<!doctype html>\n<html lang=\"en\" style=\"background-color: var(--v2-background-bg-deep, #fafafa)\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta\n      name=\"vie"
+        }
+      ],
+      "serveMentionsProbe": true,
+      "serveMentionsNoReply": false
+    }
+  },
+  "at": "2026-12-11T08:27:12.632Z"
+}

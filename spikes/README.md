@@ -40,19 +40,19 @@ Nothing touches `~/.config/opencode`, `~/.local`, or any running opencode proces
 | `t15_domains` | init installs `code` and the plugin logs it; `board_file` carries and checks `domain`; a CLI domain install leaves the journal untouched and is logged at the next start |
 | `t16_projections` | OB5: the plugin writes `BOARD.md`, `records/*.md` and the snapshot after each commit; rebuild gives the same bytes; verify reports an edited projection without fixing it; restart from the snapshot |
 | `t17_runner` | OB11: config alone starts the runner; `OPENBOARD_RUNNER=0` keeps it off. A builder (family A) then a reviewer (family B) bring a filed task to done by themselves; `max_sessions_per_day` is read hot and blocks the next record |
-| `t18_clients_push` | OB7 and OB15: the TUI plugin installed by `openboard init --clients` loads on the requested opencode (2.5.1 when passed) and reads `view`; it follows `changed`; the RPC cannot approve and the form can; a device registered on the host (local HTTPS sink standing in for the phone) receives a decrypted push naming the record and not its content. Screen paint and key handling are non vérifié. Loopback only, a second opencode with its own HOME (the second network namespace is t7) |
+| `t18_clients_push` | OB7 and OB15: the TUI plugin installed by `openboard init --clients` loads on the requested opencode (2.5.1 when passed) and reads `view`; it follows `changed`; the RPC cannot approve and the form can; a device registered on the host (local HTTPS sink standing in for the phone) receives a decrypted push naming the record and not its content. Screen paint and key handling are not verified. Loopback only, a second opencode with its own HOME (the second network namespace is t7) |
 | `t20_visible` | OB12: which surfaces a server plugin can use without a model call, and whether a file under `.opencode/plugins` or a project `plugin` entry loads. It does not open a TUI or a desktop |
 | `t27_tui_surfaces` | OB15: which TUI surfaces exist on 2.5.1 and 2.5.0 (route, slot, dialogs, keybinds, live update, scroll, width, theme). Temporary HOME, ephemeral port, no `models` or `auth list` |
 
 ## t18 operator checklist
 
-Screen paint and key handling are non vérifié. `t18_clients_push` loads the plugin and checks that it reads `view`. It does not look at the screen and it does not press keys. No screenshot is attached: there is no driven terminal. Follow these 8 lines in the TUI:
+Screen paint and key handling are not verified. `t18_clients_push` loads the plugin and checks that it reads `view`. It does not look at the screen and it does not press keys. No screenshot is attached: there is no driven terminal. Follow these 8 lines in the TUI:
 
 1. Open Needs me with /needs-you. The waiting record, its summary and the reply line are on screen.
-2. Press r. Needs me refreshes. The paint of that refresh is non vérifié.
+2. Press r. Needs me refreshes. The paint of that refresh is not verified.
 3. Open Board from /board. Column names match openboard board.
 4. Open Agents. State, why it is waiting or suspended, and the last exit are on screen.
 5. Open Failures. `causeKind` and `message` are on screen. The `Fix:` line is on Agents and on the suspension toast, not on Failures.
 6. Open Roadmap, then Release.
 7. Open Activity, then one record.
-8. On an awaiting_approval record, Approve or Reject the form, or follow the printed /approve line. The key that chose it is non vérifié.
+8. On an awaiting_approval record, Approve or Reject the form, or follow the printed /approve line. The key that chose it is not verified.

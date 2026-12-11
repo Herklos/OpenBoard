@@ -1,28 +1,53 @@
 {
   "test": "t5_crash_restart-2.4.6",
   "verdict": "PASS",
-  "why": "kill -9 during an in-flight model step plus a torn log line: replay dropped the torn line, the projection was identical, the lease held until expiry (another task was handed out first), the timer sweep expired it with no board call, then the first task was reclaimed",
+  "why": "kill -9 plus a torn tail: the reader left the torn line, the writer truncated it, and the orphan lease was released on restart",
+  "platform": "darwin",
   "data": {
     "checks": {
-      "projectionEqual": true,
-      "tornLineGone": true,
+      "claimed": true,
+      "secondFiled": true,
+      "readerIgnoredTornLine": true,
+      "writerTruncatedTornLine": true,
       "chain": true,
-      "early": "T-2",
-      "swept": true,
-      "late": "T-1"
+      "orphanLeaseReleased": true,
+      "reclaimedAfterRelease": true,
+      "replayKeptPriorLines": true
+    },
+    "wake": "T-1",
+    "released": {
+      "seq": 14,
+      "ts": "2026-12-11T08:19:35.983Z",
+      "type": "lease_released",
+      "data": {
+        "id": "T-1",
+        "reason": "server_restart",
+        "session": "ses_d9bd05e49ffep3DN7XkuywR7AO",
+        "previous": {
+          "pid": 57215,
+          "start": "Fri Dec 11 08:19:28 2026"
+        }
+      },
+      "prev": "2d2f686463663f2039dd04bc4e9ace32dd63f9476efeee1bb528f9c11acbc49e",
+      "hash": "4c71896ed4dd9fd1b8f2df80ed4953bd1097790ca8863f7f24e9c6ecc6602a2c"
     },
     "events": [
-      "1 filed",
-      "2 claimed",
-      "3 advanced",
+      "1 domain_installed",
+      "2 server_started",
+      "3 filed",
       "4 claimed",
       "5 advanced",
-      "6 advanced",
-      "7 decided",
-      "8 filed",
-      "9 filed",
-      "10 claimed"
+      "6 claimed",
+      "7 advanced",
+      "8 advanced",
+      "9 decided",
+      "10 filed",
+      "11 filed",
+      "12 claimed",
+      "13 server_started",
+      "14 lease_released",
+      "15 claimed"
     ]
   },
-  "at": "2026-12-09T09:55:40.390Z"
+  "at": "2026-12-11T08:19:36.209Z"
 }

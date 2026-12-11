@@ -148,6 +148,24 @@ test("depends_on blocks a claim until the dependency is done", () => {
   assert.ok("record" in next && next.record.id === later.id)
 })
 
+test("a task is claimable only when every depends_on target is approved or done", () => {
+  const t = tmpBoard()
+  const { s, task } = approvedSpecAndTask(t)
+  assert.equal(t.board.get(s.id).status, "approved")
+  const waiting = t.board.file({ kind: "task", title: "waits on both", cites: [s.id], dependsOn: [s.id, task.id] }, "builder")
+  assert.equal(t.board.eligible("builder", { readonly: true }).some((r) => r.id === waiting.id), false)
+  t.board.claim("builder", A)
+  t.board.submit(A.session, task.id, { evidence: PASS })
+  const free = t.board.file({ kind: "task", title: "no link", cites: [s.id] }, "builder")
+  const later = t.board.claim("builder", { ...A, session: "s-later" })
+  assert.ok("record" in later && later.record.id === free.id)
+  t.board.claim("reviewer", B)
+  t.board.verify(B.session, task.id, { verdict: "accept" })
+  assert.equal(t.board.get(task.id).status, "done")
+  const next = t.board.claim("builder", { ...A, session: "s-waiting" })
+  assert.ok("record" in next && next.record.id === waiting.id)
+})
+
 test("replaying the log rebuilds the same state, and workflow edits do not touch pinned records", () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)

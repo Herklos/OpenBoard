@@ -1,10 +1,29 @@
-// OB16: read the installed @opencode/plugin/gui types and load the module. No app, no server.
-import { readFileSync } from "node:fs"
+// OB16: read the installed @opencode/plugin/gui types. Does not launch OpenCode Desktop.
+import { createRequire } from "node:module"
+import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
+import { result } from "../lib/h.mjs"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
-const guiEntry = fileURLToPath(import.meta.resolve("@opencode/plugin/gui"))
+const version = process.argv[2] || "2.5.0"
+const name = "t28_desktop_surfaces-" + version
+const oc = join(root, "spikes/oc", version)
+const app = ["/Applications/OpenCode.app", process.env.HOME + "/Applications/OpenCode.app"].find((p) => existsSync(p))
+
+if (!existsSync(join(oc, "node_modules"))) {
+  result(name, "FAIL", `missing spikes/oc/${version}; opencode ${version} was not installed here`, {})
+  process.exit(1)
+}
+
+const require = createRequire(join(oc, "node_modules", "@opencode/plugin/package.json"))
+let guiEntry
+try {
+  guiEntry = require.resolve("@opencode/plugin/gui")
+} catch (error) {
+  result(name, "SKIP", "OpenCode Desktop is not launchable from this spike (gui entry missing)", { app: app ?? null, detail: error instanceof Error ? error.message.split("\n")[0] : String(error) })
+  process.exit(0)
+}
 const pkgDir = join(dirname(guiEntry), "..", "..")
 const pkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"))
 const registries = readFileSync(join(pkgDir, "dist/gui/registries.d.ts"), "utf8")
@@ -12,7 +31,7 @@ const host = readFileSync(join(pkgDir, "dist/gui/host-apis.d.ts"), "utf8")
 let moduleKeys = []
 let moduleError = null
 try {
-  const gui = await import("@opencode/plugin/gui")
+  const gui = await import(pathToFileURL(guiEntry).href)
   moduleKeys = Object.keys(gui).sort()
 } catch (error) {
   moduleError = error instanceof Error ? error.message.split("\n")[0] : String(error)
@@ -24,10 +43,9 @@ try {
   }
 }
 const registryJs = readFileSync(join(pkgDir, "dist/gui/registries.js"), "utf8")
-const defined = (name) => registryJs.includes(`export const ${name} =`)
-
-const declared = (name) => registries.includes(`export interface ${name}`) || registries.includes(`export declare const ${name}`) || host.includes(`export interface ${name}`)
-const loaded = (name) => moduleKeys.includes(name) || defined(name)
+const defined = (symbol) => registryJs.includes(`export const ${symbol} =`)
+const declared = (symbol) => registries.includes(`export interface ${symbol}`) || registries.includes(`export declare const ${symbol}`) || host.includes(`export interface ${symbol}`)
+const loaded = (symbol) => moduleKeys.includes(symbol) || defined(symbol)
 
 const rows = [
   ["commands", "Command", loaded("Command"), "registered in clients/gui; not seen in OpenCode Desktop"],
@@ -38,12 +56,12 @@ const rows = [
   ["dialogs", "Dialogs", declared("Dialogs"), "host dialogs.open; not seen in OpenCode Desktop"],
   ["settings pages", "SettingsPage", loaded("SettingsPage"), "declared; OpenBoard does not register one; not seen"],
 ]
-
 const report = {
   package: pkg.name,
   version: pkg.version,
   moduleKeys,
   moduleError,
+  app: app ?? null,
   rows: rows.map(([surface, typeName, present, note]) => ({
     surface,
     typeName,
@@ -56,5 +74,10 @@ const report = {
 const guiSrc = readFileSync(join(root, "clients/gui/index.ts"), "utf8")
 report.guiRegistersPanel = guiSrc.includes("ctx.add(Panel")
 report.seenInDesktopApp = false
-console.log(JSON.stringify(report, null, 2))
-if (!report.rows.every((row) => row.declaredByTypes)) process.exit(1)
+const typesOk = report.rows.every((row) => row.declaredByTypes)
+if (!app) {
+  result(name, "SKIP", "OpenCode Desktop is not launchable from this spike (app bundle not installed)", report)
+  process.exit(0)
+}
+result(name, typesOk ? "PASS" : "FAIL", typesOk ? "gui types declare the desktop surfaces; the Desktop app was not started" : "a declared desktop surface is missing from the installed gui types", report)
+process.exit(typesOk ? 0 : 1)

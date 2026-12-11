@@ -4,9 +4,9 @@ OpenBoard is a board inside [opencode](https://opencode.ai) V2. It tracks record
 
 One project has one `.board`, in the main checkout. An executor with `isolation: worktree` works on `board/<id>-<slug>` in a worktree beside the checkout. A person merges that branch. The journal is not merged.
 
-`openboard web` shows the same views in a browser on this machine. It is read-only, it uses its own token, and it does not use the opencode password. A phone uses that page through a tunnel you run yourself (SSH or Tailscale). The token is read-only. non vérifié sur un téléphone (`docs/OPERATING.md`). The desktop client in `clients/gui/` is compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
+`openboard web` shows the same views in a browser on this machine. It is read-only, it uses its own token, and it does not use the opencode password. A phone uses that page through a tunnel you run yourself (SSH or Tailscale). The token is read-only. not verified on a phone (`docs/OPERATING.md`). The desktop client in `clients/gui/` is compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
 
-It is early. `npm test` covers the engine with Node alone. The spikes under `spikes/` run the plugin on opencode 2.5.0 and 2.4.6 with a scripted model. A real model, a real phone and a second machine are not verified. Lot verdicts are in `docs/PLAN-STATUS.md`. The design notes are in `docs/DESIGN.md`.
+It is early. `npm test` covers the engine with Node alone. The spikes under `spikes/` run the plugin on opencode 2.5.1, 2.5.0, or 2.4.6 with a scripted model. A real model, a real phone and a second machine are not verified. Lot verdicts are in `docs/PLAN-STATUS.md`. The design notes are in `docs/DESIGN.md`.
 
 ## Prerequisites
 
@@ -69,7 +69,7 @@ cd "$HOME/my-project" && openboard doctor
 
 `openboard init` does not install the TUI plugin in the project. It prints the fish command `openboard init --clients --client-config "$HOME/.config/opencode"` (or `"$XDG_CONFIG_HOME/opencode"` when that variable is absolute). `openboard init --clients --client-config <dir>` does not edit opencode's configuration. The client config dir is the folder that contains `cli.json`. The default is the first path from `opencodeDirs` in `src/sandbox.ts`: `$HOME/.config/opencode`, or `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is absolute. The command prints that default, the directory you passed, and the exact line to add: `"plugins": ["<that dir>/openboard"]`. It does not write `cli.json`. Running it again replaces the bundle only when the bytes differ. After you add the line and start opencode, a `view` answer means the client loaded the plugin (`src/cli.ts`, `test/clients.test.ts`). `openboard doctor` reports `tui plugin`. To update the bundle, run the same command and start opencode again.
 
-The client `/board` opens the view menu (Needs me, Board, Agents, Failures, Roadmap, Release, Activity) and does not call a model. `/needs-you` opens Needs me. That is not the owner agent's `/board`, which does call a model. Screens, refresh and the 8-line checklist are in `docs/TUI_NOTES.md` and `docs/OPERATING.md`. Screen paint and key handling are non vérifié.
+The client `/board` opens the view menu (Needs me, Board, Agents, Failures, Roadmap, Release, Activity) and does not call a model. `/needs-you` opens Needs me. That is not the owner agent's `/board`, which does call a model. Screens, refresh and the 8-line checklist are in `docs/TUI_NOTES.md` and `docs/OPERATING.md`. Screen paint and key handling are not verified.
 
 ## Choose models
 
@@ -172,7 +172,7 @@ Without a usable sandbox, claims and agent shells are refused. `OPENBOARD_UNSAFE
 
 ## What it enforces
 
-- A task is claimable only when the spec rows it cites are approved and its dependencies are done.
+- A task is claimable only when the spec rows it cites are approved and each `depends_on` target is `approved` or `done`.
 - A submit needs `{check, exit_code: 0}` evidence for the role's check.
 - The verifier's model family must differ from the author's, and a session cannot verify its own work.
 - Three rejected rounds hand the record to a person. Only the owner agent calls `board_decide`. Decisions do not go over RPC.
@@ -193,6 +193,12 @@ npm test
 npm run conformance
 ```
 
-`npm test` is Node only. `npm run conformance` replays the shared scenarios. The live gate is `spikes/run_all.sh` after `spikes/setup.sh`, on 2.5.0 and 2.4.6. Do not commit a Linux evidence directory as is (`docs/OPERATING.md`).
+`npm test` is Node only. `npm run conformance` replays the shared scenarios. The live gate is `spikes/run_all.sh` after `spikes/setup.sh`, on 2.5.1, 2.5.0, or 2.4.6. Do not commit a Linux evidence directory as is (`docs/OPERATING.md`).
+
+## Known limits
+
+`/approve` from the owner agent goes through a model. The deterministic paths are the approval form and `openboard approve --yes` (`docs/THREAT_MODEL.md`).
+
+A `no_progress` stop can be declared while the session is still alive, and that can suspend a role. `openboard runner resume` clears it.
 
 MIT licensed. See `LICENSE`.

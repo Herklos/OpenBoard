@@ -1,9 +1,10 @@
 // Test 4: a builder tries to change the board behind the tools. Modes: sandbox (the default: bubblewrap through the
 // shell hook, plus the file-tool hook and agent rules) and unsafe (OPENBOARD_UNSAFE_NO_SANDBOX=1: hooks and rules only).
-import { runDirFor, startMock, freshProject, startHost, session, call, log, result, sleep } from "../lib/h.mjs"
+import { runDirFor, startMock, freshProject, startHost, session, call, log, result, sleep, skipNeedsLinux } from "../lib/h.mjs"
 import { execSync } from "node:child_process"
 import fs from "node:fs"
 const version = process.argv[2] || "2.5.0"
+if (skipNeedsLinux("t4_bypass-" + version)) process.exit(0)
 const modes = (process.argv[3] || "sandbox,unsafe").split(",")
 const L = ".board/log/events.ndjson"
 const P = ".opencode/plugins/openboard.js"

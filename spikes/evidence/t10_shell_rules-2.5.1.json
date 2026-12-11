@@ -2,16 +2,17 @@
   "test": "t10_shell_rules-2.5.1",
   "verdict": "PASS",
   "why": "under the sandbox rewrite, the agent's own shell rules hold: git status runs unasked, ls and compound or substituted commands ask, git push is denied alone and inside a compound command",
+  "platform": "darwin",
   "data": {
     "allowed": {
       "status": "completed",
       "pending": 0,
-      "text": "[{\"type\":\"text\",\"text\":\"On branch main\\nUntracked files:\\n  (use \\\"git add <file>...\\\" to include in what will be committed)\\n\\t.board/log/\\n\\nnothing added to "
+      "text": "[{\"type\":\"text\",\"text\":\"On branch main\\nnothing to commit, working tree clean\\n\"}]"
     },
     "allowedCompound": {
       "status": "completed",
       "pending": 0,
-      "text": "[{\"type\":\"text\",\"text\":\"On branch main\\nUntracked files:\\n  (use \\\"git add <file>...\\\" to include in what will be committed)\\n\\t.board/log/\\n\\nnothing added to "
+      "text": "[{\"type\":\"text\",\"text\":\"On branch main\\nnothing to commit, working tree clean\\n\"}]"
     },
     "ask": {
       "status": "running",
@@ -39,5 +40,5 @@
       "text": "{\"status\":\"running\",\"input\":{\"command\":\"git status $(echo hi)\"},\"metadata\":{}}"
     }
   },
-  "at": "2026-12-10T11:32:31.464Z"
+  "at": "2026-12-11T08:02:04.049Z"
 }

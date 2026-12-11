@@ -2,6 +2,7 @@
   "test": "t3_same_family_verifier-2.4.6",
   "verdict": "PASS",
   "why": "a reviewer session running the builder's family (fakea) was refused with same_family although it is the reviewer agent; the same agent file on a session running fakeb verified to done: the family is read from the message's model, not the agent file",
+  "platform": "darwin",
   "data": {
     "claims": [
       "fakeb/m1=beta",
@@ -33,5 +34,5 @@
       }
     }
   },
-  "at": "2026-12-09T10:30:26.771Z"
+  "at": "2026-12-11T08:27:48.625Z"
 }

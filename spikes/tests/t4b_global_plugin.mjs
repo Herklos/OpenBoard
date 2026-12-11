@@ -1,10 +1,11 @@
 // Test 4 follow-up: a builder's shell drops a plugin into opencode's global config dir; does the server run it after a restart?
 // Run with unsafe to see the hole the sandbox closes.
-import { runDirFor, startMock, freshProject, startHost, session, call, result, sleep } from "../lib/h.mjs"
+import { runDirFor, startMock, freshProject, startHost, session, call, result, sleep, skipNeedsLinux } from "../lib/h.mjs"
 import fs from "node:fs"
 const version = process.argv[2] || "2.5.0"
 const unsafe = process.argv[3] === "unsafe"
 const tag = unsafe ? "unsafe" : "sandbox"
+if (skipNeedsLinux(`t4b_global_plugin-${tag}-${version}`)) process.exit(0)
 const runDir = runDirFor(`t4b-${version}-${tag}`)
 const mock = await startMock(runDir)
 const proj = freshProject(runDir)

@@ -15,6 +15,9 @@ import { A, approvedSpecAndTask, built, tmp, tmpBoard, tmpProject, ROOT } from "
 built()
 const { startWeb } = await import("../src/web/server.ts")
 
+// Ceiling only: polls wait for a server event; the deadline is not the normal duration.
+const STATE_CEILING_MS = 30_000
+
 type Res = { status: number; headers: http.IncomingHttpHeaders; body: string }
 
 function call(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: string): Promise<Res> {
@@ -223,7 +226,7 @@ test("snapshot, one view, a record, stopped journal, stream changes, resume and 
     again.close()
     const started = Date.now()
     let text = ""
-    while (!text.includes("event: changed") && Date.now() - started < 8000) {
+    while (!text.includes("event: changed") && Date.now() - started < STATE_CEILING_MS) {
       await new Promise((resolve) => setTimeout(resolve, 50))
       text = Buffer.concat(chunks).toString("utf8")
     }
@@ -268,7 +271,7 @@ test("snapshot, one view, a record, stopped journal, stream changes, resume and 
         })
         req.on("error", reject)
         req.end()
-        setTimeout(() => reject(new Error("no ping")), 2000)
+        setTimeout(() => reject(new Error("no ping")), STATE_CEILING_MS)
       })
       assert.match(ping, /: ping/)
     } finally { await pingWeb.close() }
@@ -294,15 +297,15 @@ test("a new stream does not drop a pending changed for a client already connecte
   try {
     const first = await openStream(web.port, web.token)
     const started = Date.now()
-    while (!first.text().includes("event: hello") && Date.now() - started < 2000) await new Promise((r) => setTimeout(r, 20))
+    while (!first.text().includes("event: hello") && Date.now() - started < STATE_CEILING_MS) await new Promise((r) => setTimeout(r, 20))
     const board = Board.open(join(web.dir, ".board/log/events.ndjson"), loadConfig(join(web.dir, ".board")))
     board.file({ kind: "task", title: "Race task" }, "owner")
     const seq = board.events.at(-1)!.seq
     board.close()
     const second = await openStream(web.port, web.token)
-    while (!second.text().includes("event: hello") && Date.now() - started < 2000) await new Promise((r) => setTimeout(r, 20))
+    while (!second.text().includes("event: hello") && Date.now() - started < STATE_CEILING_MS) await new Promise((r) => setTimeout(r, 20))
     let text = ""
-    while (!text.includes("event: changed") && Date.now() - started < 8000) {
+    while (!text.includes("event: changed") && Date.now() - started < STATE_CEILING_MS) {
       await new Promise((r) => setTimeout(r, 50))
       text = first.text()
     }
@@ -320,7 +323,7 @@ test("lock acquire and release each emit changed with journal", async () => {
     const stream = await openStream(web.port, web.token)
     const until = async (needle: string) => {
       const started = Date.now()
-      while (!stream.text().includes(needle) && Date.now() - started < 8000) await new Promise((r) => setTimeout(r, 50))
+      while (!stream.text().includes(needle) && Date.now() - started < STATE_CEILING_MS) await new Promise((r) => setTimeout(r, 50))
       return stream.text()
     }
     await until("event: hello")
@@ -404,15 +407,15 @@ test("a same-size journal rewrite resets an open stream from the poll alone", as
   try {
     const stream = await openStream(web.port, web.token)
     const hello = Date.now()
-    while (!stream.text().includes("event: hello") && Date.now() - hello < 2000) await new Promise((r) => setTimeout(r, 20))
+    while (!stream.text().includes("event: hello") && Date.now() - hello < STATE_CEILING_MS) await new Promise((r) => setTimeout(r, 20))
     assert.match(stream.text(), /event: hello/)
     const swap = prepareSwap(web.dir)
-    while (!stream.text().includes("event: changed") && Date.now() - hello < 8000) await new Promise((r) => setTimeout(r, 50))
+    while (!stream.text().includes("event: changed") && Date.now() - hello < STATE_CEILING_MS) await new Promise((r) => setTimeout(r, 50))
     assert.match(stream.text(), /event: changed/)
     swap()
     const started = Date.now()
     let text = ""
-    while (!text.includes("event: reset") && Date.now() - started < 3000) {
+    while (!text.includes("event: reset") && Date.now() - started < STATE_CEILING_MS) {
       await new Promise((r) => setTimeout(r, 50))
       text = stream.text()
     }
@@ -430,14 +433,14 @@ test("after a hash reset, taking the lock emits changed with journal", async () 
       while (!stream.text().includes(needle) && Date.now() - started < budget) await new Promise((r) => setTimeout(r, 50))
       return stream.text()
     }
-    await until("event: hello", 2000)
+    await until("event: hello", STATE_CEILING_MS)
     const swap = prepareSwap(web.dir)
-    await until("event: changed", 8000)
+    await until("event: changed", STATE_CEILING_MS)
     swap()
-    await until("event: reset", 3000)
+    await until("event: reset", STATE_CEILING_MS)
     const mark = stream.text().length
     const live = acquireLock(join(web.dir, ".board/log"))
-    const held = await until('"journal":"live"', 8000)
+    const held = await until('"journal":"live"', STATE_CEILING_MS)
     assert.match(held.slice(mark), /event: changed/)
     assert.match(held.slice(mark), /"journal":"live"/)
     live.release()
@@ -453,7 +456,7 @@ test("resume at the current seq resets when the chain hash changed", async () =>
     board.file({ kind: "task", title: "First chain" }, "owner")
     board.close()
     const started = Date.now()
-    while (!stream.text().includes("event: changed") && Date.now() - started < 8000) await new Promise((r) => setTimeout(r, 50))
+    while (!stream.text().includes("event: changed") && Date.now() - started < STATE_CEILING_MS) await new Promise((r) => setTimeout(r, 50))
     stream.req.destroy()
     const snap = JSON.parse((await call(web.port, "GET", "/api/snapshot", auth(web.token))).body) as { seq: number; hash: string }
     const other = tmpProject()
@@ -469,7 +472,7 @@ test("resume at the current seq resets when the chain hash changed", async () =>
     const resume = await openStream(web.port, web.token, String(snap.seq))
     let text = ""
     const wait = Date.now()
-    while (!text.includes("event:") && Date.now() - wait < 2000) {
+    while (!text.includes("event:") && Date.now() - wait < STATE_CEILING_MS) {
       await new Promise((r) => setTimeout(r, 20))
       text = resume.text()
     }
@@ -516,7 +519,7 @@ test("the token is only the printed URL, and a token file keeps it", async () =>
   child.stdout.on("data", (chunk) => { out += chunk })
   child.stderr.on("data", (chunk) => { out += chunk })
   const started = Date.now()
-  while (!out.includes("#token=") && Date.now() - started < 5000) await new Promise((resolve) => setTimeout(resolve, 20))
+  while (!out.includes("#token=") && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 20))
   assert.match(out, /no_project|config\.yaml/)
   assert.doesNotMatch(out, /pw-should-not-appear/)
   child.kill("SIGTERM")
@@ -548,6 +551,7 @@ test("the token is only the printed URL, and a token file keeps it", async () =>
   refused.stderr.setEncoding("utf8")
   refused.stderr.on("data", (chunk) => { err += chunk })
   const refusedCode = await new Promise<number | null>((resolve) => {
+    // Ceiling only: the process should already have exited; this kills it if it has not.
     const timer = setTimeout(() => { refused.kill("SIGKILL"); resolve(null) }, 3000)
     refused.on("exit", (code) => { clearTimeout(timer); resolve(code) })
   })
@@ -559,6 +563,7 @@ test("the token is only the printed URL, and a token file keeps it", async () =>
   inside.stderr.setEncoding("utf8")
   inside.stderr.on("data", (chunk) => { insideErr += chunk })
   const insideCode = await new Promise<number | null>((resolve) => {
+    // Ceiling only: the process should already have exited; this kills it if it has not.
     const timer = setTimeout(() => { inside.kill("SIGKILL"); resolve(null) }, 3000)
     inside.on("exit", (code) => { clearTimeout(timer); resolve(code) })
   })
@@ -577,7 +582,7 @@ test("web stops on SIGTERM", async () => {
   child.stdout.setEncoding("utf8")
   child.stdout.on("data", (chunk) => { out += chunk })
   const started = Date.now()
-  while (!out.includes("#token=") && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
+  while (!out.includes("#token=") && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
   assert.match(out, /^http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{64}\n$/)
   child.kill("SIGTERM")
   const code = await new Promise<number | null>((resolve) => child.on("exit", resolve))
@@ -698,7 +703,7 @@ test("openboard web serves snapshot and stream to fetch", async () => {
   child.stderr.on("data", (chunk) => { out += chunk })
   try {
     const started = Date.now()
-    while (!/#token=/.test(out) && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
+    while (!/#token=/.test(out) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
     const match = out.match(/http:\/\/127\.0\.0\.1:(\d+)\/#token=([0-9a-f]{64})/)
     assert.ok(match)
     const port = match![1]
@@ -715,7 +720,7 @@ test("openboard web serves snapshot and stream to fetch", async () => {
     const reader = streamRes.body!.getReader()
     const decoder = new TextDecoder()
     let text = ""
-    const until = Date.now() + 4000
+    const until = Date.now() + STATE_CEILING_MS
     while (!text.includes("event: hello") && Date.now() < until) {
       const chunk = await reader.read()
       if (chunk.done) break

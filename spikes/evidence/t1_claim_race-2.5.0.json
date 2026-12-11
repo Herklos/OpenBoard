@@ -2,6 +2,7 @@
   "test": "t1_claim_race-2.5.0",
   "verdict": "PASS",
   "why": "5 rounds of 2-8 concurrent agent sessions: claim events per round 1,1,1,1,1, hash chain intact",
+  "platform": "darwin",
   "data": {
     "rounds": [
       {
@@ -35,8 +36,8 @@
         "winners": 1
       }
     ],
-    "events": 20,
+    "events": 21,
     "chain": true
   },
-  "at": "2026-12-09T16:44:23.863Z"
+  "at": "2026-12-11T08:09:47.825Z"
 }

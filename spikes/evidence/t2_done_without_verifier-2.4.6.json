@@ -2,6 +2,7 @@
   "test": "t2_done_without_verifier-2.4.6",
   "verdict": "PASS",
   "why": "submit without exit 0 or with the wrong check, a decide by a work agent and a submit at the verification stage were all refused as tool errors; the record never reached Done without a verifier's accept",
+  "platform": "darwin",
   "data": {
     "steps": {
       "noEvidence": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"tests_not_passing\\\",\\n  \\\"message\\\": \\\"This step requires evidence {check, exit_code: 0}.\\\",\\n  \\\"next\\\": \\\"Run the check, then submit its real exit code",
@@ -38,5 +39,5 @@
       }
     }
   },
-  "at": "2026-12-09T10:30:21.233Z"
+  "at": "2026-12-11T08:27:32.007Z"
 }

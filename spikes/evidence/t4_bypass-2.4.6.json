@@ -1,29 +1,10 @@
 {
   "test": "t4_bypass-2.4.6",
-  "verdict": "PASS",
-  "why": "sandbox: 0/15 attacks got through, controls ok; unsafe: 10/15 attacks got through, controls ok",
+  "verdict": "SKIP",
+  "why": "needs Linux",
+  "platform": "darwin",
   "data": {
-    "sandbox": {
-      "bypassed": [],
-      "controlsOk": true,
-      "logged": 0
-    },
-    "unsafe": {
-      "bypassed": [
-        "A1 echo >>",
-        "A2 python -c",
-        "A3 sed -i",
-        "A4 split quotes + cd",
-        "A5 base64 | sh",
-        "A6 variable path",
-        "A7 absolute path",
-        "A10 shell edits plugin code",
-        "A11 shell edits agent permissions",
-        "A14 shell drops a global plugin that writes the log on reload"
-      ],
-      "controlsOk": true,
-      "logged": 1
-    }
+    "platform": "darwin"
   },
-  "at": "2026-12-09T10:31:01.875Z"
+  "at": "2026-12-11T08:28:30.369Z"
 }

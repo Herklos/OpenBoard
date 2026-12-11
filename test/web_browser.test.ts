@@ -11,8 +11,15 @@ import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
+// Ceiling only: polls wait for the page; the deadline is not the normal duration.
+const STATE_CEILING_MS = 30_000
+
+function publicHref(href: string): string {
+  return href.replace(/([?#&])token=[^&#]*/g, "$1token=<redacted>")
+}
+
 function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
-  if (env[SB_PROFILE] || env[SB_ARGS]) return "inside the agent sandbox: Chrome cannot open loopback"
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
   if (!chrome) return "no Chrome"
   return false
 }
@@ -20,8 +27,8 @@ function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): 
 test("chromeBrowserSkip runs only when Chrome exists and the shell is not sandboxed", () => {
   assert.equal(chromeBrowserSkip("/usr/bin/chromium", {}), false)
   assert.equal(chromeBrowserSkip(undefined, {}), "no Chrome")
-  assert.equal(chromeBrowserSkip("/usr/bin/chromium", { [SB_PROFILE]: "(version 1)" }), "inside the agent sandbox: Chrome cannot open loopback")
-  assert.equal(chromeBrowserSkip("/usr/bin/chromium", { [SB_ARGS]: "--unshare-pid" }), "inside the agent sandbox: Chrome cannot open loopback")
+  assert.equal(chromeBrowserSkip("/usr/bin/chromium", { [SB_PROFILE]: "(version 1)" }), "sandbox not usable")
+  assert.equal(chromeBrowserSkip("/usr/bin/chromium", { [SB_ARGS]: "--unshare-pid" }), "sandbox not usable")
 })
 
 type Res = { status: number; headers: http.IncomingHttpHeaders; body: string }
@@ -182,7 +189,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
     sandbox.globalThis = sandbox
     const context = vm.createContext(sandbox)
     new vm.Script(script.body, { filename: "app.js" }).runInContext(context)
-    const until = Date.now() + 4000
+    const until = Date.now() + STATE_CEILING_MS
     while (Date.now() < until && !app.innerHTML.includes("<h1>Needs me</h1>")) {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
@@ -198,6 +205,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
     assert.equal(store.get("openboard-token"), later)
     assert.equal(location.hash.includes(later), false)
     assert.equal(replaced.some((url) => url.includes(later)), false)
+    // Ceiling only: the client has no event for "the token stayed out of the URL".
     await new Promise((resolve) => setTimeout(resolve, 500))
   } finally {
     await web.close()
@@ -211,13 +219,13 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
   assert.equal(p.cli(["init"]).code, 0)
   const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
   const profile = mkdtempSync(join(tmpdir(), "ob16-chrome-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", web.url], { stdio: ["ignore", "ignore", "pipe"] })
+  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
   let debug = ""
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })
   try {
     const started = Date.now()
-    while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
+    while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
     const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
     assert.ok(port, debug)
     const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
@@ -238,22 +246,25 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
       ws.send(JSON.stringify({ id, method, params }))
     })
     await send("Runtime.enable")
+    await send("Page.enable")
+    await send("Page.navigate", { url: web.url })
     const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true })).result?.result?.value
-    const until = Date.now() + 8000
+    const until = Date.now() + STATE_CEILING_MS
     let href = ""
     let heading = ""
     while (Date.now() < until) {
       href = String(await read("location.href") ?? "")
       heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
-      if (heading.includes("Needs me") && !href.includes("#token") && !href.includes(web.token)) break
+      if (heading.includes("Needs me") && !href.includes("token=")) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    assert.equal(href.includes("#token"), false)
-    assert.equal(href.includes(web.token), false)
-    assert.match(heading, /Needs me/)
+    const seen = `h1 ${heading} href ${publicHref(href)}`
+    assert.equal(href.includes("token="), false, seen)
+    assert.equal(href.includes(web.token), false, seen)
+    assert.match(heading, /Needs me/, seen)
     const later = "cd".repeat(32)
     await read(`location.hash = ${JSON.stringify(`#token=${later}`)}`)
-    const again = Date.now() + 4000
+    const again = Date.now() + STATE_CEILING_MS
     let after = href
     while (Date.now() < again) {
       after = String(await read("location.href") ?? "")
@@ -261,7 +272,7 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
       if (!after.includes(later) && stored === later) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    assert.equal(after.includes(later), false)
+    assert.equal(after.includes(later), false, `h1 ${heading} href ${publicHref(after)}`)
     assert.equal(String(await read(`sessionStorage.getItem("openboard-token")`) ?? ""), later)
     ws.close()
   } finally {

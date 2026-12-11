@@ -2,6 +2,7 @@
   "test": "t24_spec_to_tasks-2.5.0",
   "verdict": "PASS",
   "why": "spec filed, approved, task filed by the planner, builder and reviewer to done, no hand-filed task",
+  "platform": "darwin",
   "data": {
     "claimed": {
       "id": "S-1",
@@ -132,5 +133,5 @@
       "16 advanced"
     ]
   },
-  "at": "2026-12-10T07:28:03.467Z"
+  "at": "2026-12-11T08:17:44.212Z"
 }

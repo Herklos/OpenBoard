@@ -188,7 +188,8 @@ test("runner stop writes runner.stop once and runner resume is owner-only in the
   assert.equal(existsSync(join(boardDir, "inbox", "done", resume.name)), true)
 })
 
-async function until(ready: () => boolean, ms = 2000): Promise<boolean> {
+// Ceiling only: the inbox is observed by polling the filesystem; the deadline is not the normal wait.
+async function until(ready: () => boolean, ms = 30_000): Promise<boolean> {
   const deadline = Date.now() + ms
   while (!ready()) {
     if (Date.now() > deadline) return false

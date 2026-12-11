@@ -2,6 +2,7 @@
   "test": "t20_visible-2.5.0",
   "verdict": "PASS",
   "why": "research recorded; TUI and desktop were not opened",
+  "platform": "darwin",
   "data": {
     "checks": {
       "version": "2.5.0",
@@ -13,7 +14,7 @@
       ],
       "openBoardSession": true,
       "created": {
-        "id": "ses_da0661045ffeEiYKP9xlJgP8qK",
+        "id": "ses_d9bd2a9c4ffeVghIL533ojKBjl",
         "title": "OpenBoard probe"
       },
       "listedAfterCreate": true,
@@ -39,7 +40,7 @@
       "mockCallsAfterSynthetic": 1,
       "mockCallsAfterPrompt": 1,
       "synthetic": {
-        "id": "msg_25f99f343001eXcbNjWHWnBdk6",
+        "id": "msg_2642d5a85001GODKEkKBlvgEiB",
         "type": "synthetic",
         "payload": {
           "text": "OpenBoard ready: synthetic"
@@ -77,5 +78,5 @@
       "serveMentionsNoReply": false
     }
   },
-  "at": "2026-12-10T10:57:38.576Z"
+  "at": "2026-12-11T08:17:07.794Z"
 }

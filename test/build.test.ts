@@ -14,11 +14,14 @@ test("the build is deterministic: two builds are byte for byte identical", () =>
   assert.deepEqual(readdirSync(a).sort(), ["BUILD.json", "cli.js", "plugin.js", "tui.js"])
   for (const f of readdirSync(a)) {
     if (f === "BUILD.json") {
-      const left = JSON.parse(readFileSync(join(a, f), "utf8")) as { built_at: string }
-      const right = JSON.parse(readFileSync(join(b, f), "utf8")) as { built_at: string }
+      const left = JSON.parse(readFileSync(join(a, f), "utf8")) as { built_at: string; git_dirty: boolean }
+      const right = JSON.parse(readFileSync(join(b, f), "utf8")) as { built_at: string; git_dirty: boolean }
       assert.match(left.built_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/)
       assert.match(right.built_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/)
+      assert.equal(typeof left.git_dirty, "boolean")
+      assert.equal(typeof right.git_dirty, "boolean")
       left.built_at = right.built_at = ""
+      left.git_dirty = right.git_dirty = false
       assert.deepEqual(left, right)
       continue
     }

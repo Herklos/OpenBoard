@@ -2,6 +2,7 @@
   "test": "t13_two_servers-2.4.6",
   "verdict": "PASS",
   "why": "B read S-1 and was refused a write, A kept writing, and C took over after SIGKILL with an intact journal",
+  "platform": "darwin",
   "data": {
     "checks": {
       "firstRow": true,
@@ -18,7 +19,7 @@
     },
     "refused": {
       "status": "error",
-      "text": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"board_locked\\\",\\n  \\\"message\\\": \\\"pid 2164645 holds the journal (another opencode server on this project). This server is read-only: only board_list and board_get are available.\\\",\\n  \\\"next\\\": \\\"Stop the other server, or use openboard list/show/verify (read-only).\\\"\\n}\"}"
+      "text": "{\"type\":\"unknown\",\"message\":\"{\\n  \\\"error\\\": \\\"board_locked\\\",\\n  \\\"message\\\": \\\"read-only: the journal is held by pid 2813 (/Users/user/Documents/dev/Perso/ob22-work/w-C/spikes/oc/2.4.6/node_modules/.bin/opencode serve --hostname 127.0.0.1 --port 64039 --print-logs, started 08:20 UTC); the runner can only run there. Stop that process, then start opencode again. This server retries every 5 s and takes over when the holder exits. This server is read-only: only board_list, board_get and board_status are available.\\\",\\n  \\\"next\\\": \\\"Stop that process, then start opencode again. Reads (openboard list, show, verify, status, tail) do not need the lock.\\\"\\n}\"}"
     },
     "listed": {
       "status": "completed",
@@ -34,10 +35,10 @@
     },
     "chain": {
       "ok": true,
-      "events": 3,
+      "events": 6,
       "tornBytes": 0
     },
     "notes": 0
   },
-  "at": "2026-12-09T10:31:14.059Z"
+  "at": "2026-12-11T08:20:37.478Z"
 }

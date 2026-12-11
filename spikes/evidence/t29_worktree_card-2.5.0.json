@@ -2,29 +2,29 @@
   "test": "t29_worktree_card-2.5.0",
   "verdict": "PASS",
   "why": "globalThis, opencode symlink, seatbelt git",
+  "platform": "darwin",
   "data": {
     "point6": {
       "marks": [
         {
           "n": 1,
-          "pid": 20686,
-          "dir": "/tmp/openboard-spikes/t29-2.5.0/proj",
+          "pid": 8320,
+          "dir": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj",
           "same": true
         }
       ],
       "globalShared": false,
-      "globalThisConclusion": "shared. marksB is pid 22922 twice, n 1 on the main checkout then n 2 after the worktree plugin loaded. globalShared false is only the first host, which stopped after one mark. pluginsB lists the worktree path and the main path in that same process.",
       "pids": [
-        20686
+        8320
       ],
-      "sessionId": "ses_d9f52b276ffeWixMgyXwgXHtte",
+      "sessionId": "ses_d9bd17845ffeEipWwdJlsbu59i",
       "linkedSession": {
-        "id": "ses_d9f529a40ffeiKupZHNaZE9WnH",
+        "id": "ses_d9bd16b3bfferhaD4qclz8mT4w",
         "toolStatus": "completed",
         "toolText": "[{\"type\":\"text\",\"text\":\"[]\"}]"
       },
       "bareSession": {
-        "id": "ses_d9f528a46ffeowBnES25cBv0Ek",
+        "id": "ses_d9bd166cfffe0lKRsGyF2wnj0x",
         "toolText": "null"
       },
       "write": {
@@ -37,22 +37,22 @@
       "marksB": [
         {
           "n": 1,
-          "pid": 22922,
-          "dir": "/tmp/openboard-spikes/t29-2.5.0/proj",
+          "pid": 11226,
+          "dir": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj",
           "same": true
         },
         {
           "n": 2,
-          "pid": 22922,
-          "dir": "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob19-t29-fZ15nO/linked",
+          "pid": 11226,
+          "dir": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/trees-DhP1ZO/linked",
           "same": true
         }
       ],
       "pluginsB": [
-        "/tmp/openboard-spikes/t29-2.5.0/proj/.opencode/plugins/openboard.js",
-        "/tmp/openboard-spikes/t29-2.5.0/proj/.opencode/plugins/t29-mark.js",
-        "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob19-t29-fZ15nO/linked/.opencode/plugins/openboard.js",
-        "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob19-t29-fZ15nO/linked/.opencode/plugins/t29-mark.js"
+        "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj/.opencode/plugins/openboard.js",
+        "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj/.opencode/plugins/t29-mark.js",
+        "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/trees-DhP1ZO/linked/.opencode/plugins/openboard.js",
+        "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/trees-DhP1ZO/linked/.opencode/plugins/t29-mark.js"
       ]
     },
     "commitProbe": {
@@ -60,17 +60,17 @@
       "ok": true,
       "gitReal": "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
       "tempDir": "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/",
-      "detail": "",
+      "detail": "error: Unable to create '/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj/.git/packed-refs.lock': Operation not permitted\n",
       "allows": [
-        "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/ob19-t29-fZ15nO/card",
-        "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git/objects",
-        "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git/logs",
-        "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git/refs/heads/board",
-        "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git/worktrees",
+        "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/trees-DhP1ZO/card",
+        "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj/.git/objects",
+        "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj/.git/logs",
+        "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj/.git/refs/heads/board",
+        "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj/.git/worktrees",
         "/var/folders/fh/gdlxlc450tv5gmfshth92tn00000gn/T/"
       ]
     },
-    "common": "/private/tmp/openboard-spikes/t29-2.5.0/proj/.git"
+    "common": "/Users/user/Documents/dev/Perso/ob22-work/tmp/openboard-spikes/t29-2.5.0/proj/.git"
   },
-  "at": "2026-12-10T15:58:36.743Z"
+  "at": "2026-12-11T08:18:30.342Z"
 }

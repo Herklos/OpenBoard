@@ -21,6 +21,8 @@ test -f dist/tui.js
 
 mkdir -p "$STAGE/$NAME"
 cp -a bin dist templates docs LICENSE package.json README.md CHANGELOG.md "$STAGE/$NAME/"
+mkdir -p "$STAGE/$NAME/test/fixtures"
+cp -a test/fixtures/snapshots "$STAGE/$NAME/test/fixtures/"
 
 mkdir -p "$OUT"
 tar -czf "$OUT/$NAME.tar.gz" -C "$STAGE" "$NAME"

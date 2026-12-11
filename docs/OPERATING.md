@@ -84,18 +84,20 @@ A phone reaches the page through a tunnel you start yourself (SSH or Tailscale),
 
 ## Follow the board from a phone
 
-The phone path is the web page above. There is no OpenBoard phone app. The token lets you read the board. It does not approve, reject, or requeue. HTTP on the LAN is cleartext. These three recipes were not tried on a phone in this lot: **non vérifié sur un téléphone**.
+The phone path is the web page above. There is no OpenBoard phone app. The token lets you read the board. It does not approve, reject, or requeue. HTTP on the LAN is cleartext. These three recipes were not tried on a phone in this lot: **not verified on a phone**.
 
-1. SSH tunnel to the Mac. On the Mac, bind loopback only. On the phone, forward that port and open the phone's own `127.0.0.1`, with the same fragment the Mac printed.
+`openboard web` runs on the machine that holds the repository. The SSH forward runs on the client machine (the phone, or a computer you use to reach the phone). A phone with no shell needs an SSH app or Tailscale. The page itself was not verified on a phone.
+
+1. SSH tunnel. On the repository machine, bind loopback only. On the client machine, forward that port and open that machine's own `127.0.0.1`, with the same fragment `openboard web` printed.
 
 ```fish
-# on the Mac
+# repository machine
 openboard web --port 8787
-# on the phone
-ssh -N -L 8787:127.0.0.1:8787 user@the-mac
+# client machine (phone with a shell, or another computer)
+ssh -N -L 8787:127.0.0.1:8787 user@the-repository-machine
 ```
 
-Then open `http://127.0.0.1:8787/#token=…` in the phone browser. The fragment is the one `openboard web` printed. non vérifié sur un téléphone.
+Then open `http://127.0.0.1:8787/#token=…` in the browser on the client machine. The fragment is the one `openboard web` printed. not verified on a phone.
 
 2. Tailscale, or the same kind of tunnel interface. Bind that interface and pass `--allow-lan`. The command warns that the traffic is cleartext.
 
@@ -103,7 +105,7 @@ Then open `http://127.0.0.1:8787/#token=…` in the phone browser. The fragment 
 openboard web --host 100.x.y.z --allow-lan --port 8787
 ```
 
-Open the printed URL from the phone on the tailnet. non vérifié sur un téléphone.
+Open the printed URL from the phone on the tailnet. not verified on a phone.
 
 3. Do not open the port on the Internet. Do not put the token in a URL you share. Do not expect the page to decide: decisions stay in opencode, the approval form, or `openboard approve` / `openboard reject` on the Mac.
 
@@ -154,7 +156,7 @@ The client `/board` is not the owner `/board` command. The owner command calls a
 
 Screens, in order: Needs me, Board, Agents, Failures, Roadmap, Release, Activity, then a record. Names and columns match `openboard board`. An open screen refreshes from `changed` after 200 ms. If the status slot is available it shows `OpenBoard: n need you · m running · runner on|off`. If not, an open screen polls every 2 seconds, and nothing polls in the background. Approve and Reject are a form reply when the form exists. Otherwise the dialog shows `/approve <id> approve|reject`, and `openboard approve <id>` / `openboard reject <id> --note "…"`. The plugin does not decide over RPC.
 
-Screen paint and key handling are non vérifié. The 8-line checklist is in `docs/TUI_NOTES.md`.
+Screen paint and key handling are not verified. The 8-line checklist is in `docs/TUI_NOTES.md`.
 
 ## Restart and recovery
 
@@ -203,7 +205,7 @@ roles:
 
 `2` is an example, not a recommendation. Each extra session multiplies token spend and the chance the provider returns `resource_exhausted`. The numbers are Paul's choice.
 
-It also needs OB24.0 (that lot is not done) and cards that are actually independent. A card worktree is created from `runner.base_branch`, or from the checkout's current branch. It does not contain unmerged commits from a card it `depends_on`. Two executor sessions at once were not run in OB19. Use this only for cards that do not need each other's unmerged work.
+It relies on the dependent-card wait (see Ordering) and on cards that are actually independent. A card worktree is created from `runner.base_branch`, or from the checkout's current branch. It does not contain unmerged commits from a card it `depends_on`. Two executor sessions at once were not run in OB19. Use this only for cards that do not need each other's unmerged work.
 
 `runner.triggers` (optional) chooses which already eligible steps start on their own. Each entry filters by `kind`, `status` and `step` (all optional, combined with AND, at least one of the three). A record starts if any entry matches. No list, or an empty list, starts every eligible record. A trigger does not file work, does not start `owner`, and does not pass `human.approve`. Eligible records that match nothing are listed as `ready, not started automatically (no trigger matches)`. Open a session with that role to claim them. `doctor` warns when a `step` is not in any installed workflow.
 
@@ -223,13 +225,13 @@ A runner session (not an interactive one) compares the agent model with the mode
 
 The writer notes `server_started` once per process (`pid`, `runner`, `why`, `command`, `require_configured_model`).
 
-Sessions started by a server that has stopped do not survive that process. When this process becomes the writer, after its own `server_started` and before the runner is triggered, every `leased` record whose `claimed` sits after some other process's `server_started` is released at once. The journal gets `lease_released` with `reason: "server_restart"`, the session, and `previous` (pid and start of that earlier `server_started`) when those fields are known. The record is `queued` on the same step, the same way a `lease_expired` record is, and the next claim carries `resumed_from` with the summary `the previous server stopped`. A lease claimed after this process's own `server_started` stays leased. If no `server_started` precedes the `claimed` (an older journal), the lease is not released. It still expires on the 40 minute timer. The journal records `lease_release_skipped` with `reason: "ambiguous"` once for that record. Snapshot format stays 3: the new event reuses the existing resume field, and older events replay as before.
+Sessions started by a server that has stopped do not survive that process. When this process becomes the writer, after its own `server_started` and before the runner is triggered, every `leased` record whose `claimed` sits after some other process's `server_started` is released at once. The journal gets `lease_released` with `reason: "server_restart"`, the session, and `previous` (pid and start of that earlier `server_started`) when those fields are known. The record is `queued` on the same step, the same way a `lease_expired` record is, and the next claim carries `resumed_from` with the summary `the previous server stopped`. A lease claimed after this process's own `server_started` stays leased. If no `server_started` precedes the `claimed` (an older journal), the lease is not released. It still expires on the 40 minute timer. The journal records `lease_release_skipped` with `reason: "ambiguous"` once for that record. This event did not raise the snapshot format (now 4): the new event reuses the existing resume field, and older events replay as before.
 
-On this Mac, with opencode 2.5.0, two `opencode serve` processes shared one test project (`spikes/tests/t25_lock_takeover.mjs`, `lock_retry_seconds: 1`). The first held the lock and a `leased` spec row. The second stayed read-only (`board_locked`). After `SIGKILL` of the first, and without `POST /api/location/reload`, the second became the writer on its retry and wrote `lease_released` (`reason: "server_restart"`, with `previous` pid and start) 1206 ms later. `openboard verify` was ok (6 events, intact chain). The killed server's session wrote nothing further. Unload of the project at 60 minutes: non mesure.
+On this Mac, with opencode 2.5.0, two `opencode serve` processes shared one test project (`spikes/tests/t25_lock_takeover.mjs`, `lock_retry_seconds: 1`). The first held the lock and a `leased` spec row. The second stayed read-only (`board_locked`). After `SIGKILL` of the first, and without `POST /api/location/reload`, the second became the writer on its retry and wrote `lease_released` (`reason: "server_restart"`, with `previous` pid and start) 1206 ms later. `openboard verify` was ok (6 events, intact chain). The killed server's session wrote nothing further. Unload of the project at 60 minutes: not measured.
 
 ## Ordering
 
-`depends_on` orders claims only. A card stays unclaimable until each direct target is `done` or `approved`. It does not merge code.
+A card is claimable only when every `depends_on` target is `approved` or `done`. `depends_on` orders claims. It does not merge code. With no `depends_on` link, a builder can take a later card while another card waits for review. Without a worktree those cards share one tree, and the executor cap stays 1 session.
 
 With `isolation: worktree`, the runner also refuses to start a card whose direct dependency still has a recorded worktree that is not in the card's base. Status and `BOARD.md` say `<id> waiting: merge <branch> into <base> first`. That is not a failure: no session, no `worktree_failed`, no counter, no suspension. Merge the branch with git. The next tick checks again and starts the card. Nothing has to be cleared by hand.
 
@@ -338,7 +340,7 @@ After you change the opencode version, re-run the targeted spikes:
 2. Run the one spike you need, from `spikes/`, for example `node tests/t8_upgrade.mjs 2.4.6 2.5.0`.
 3. For a full pass, `spikes/run_all.sh`. Read the evidence section below before you commit anything it writes.
 
-`spikes/run_all.sh` runs `t0_e2e`, `t1_claim_race`, `t23_guards`, `t4_bypass`, `t4b_global_plugin`, `t4c_proc_password`, `t5_crash`, `t6_phone_form`, `t10_shell_rules`, `t11_no_bwrap`, `t12_seatbelt`, `t13_two_servers`, `t14_pm_tools`, `t15_domains`, `t16_projections`, `t17_runner`, `t18_clients_push`, plus the unsafe and upgrade variants.
+`spikes/run_all.sh` runs `t0_e2e`, `t1_claim_race`, `t23_guards`, `t4_bypass`, `t4b_global_plugin`, `t4c_proc_password`, `t5_crash`, `t6_phone_form`, `t10_shell_rules`, `t11_no_bwrap`, `t12_seatbelt`, `t13_two_servers`, `t14_pm_tools`, `t15_domains`, `t16_projections`, `t17_runner`, `t18_clients_push`, `t19_runner_failures`, `t20_visible`, `t24_spec_to_tasks`, `t25_lock_takeover`, `t26_inbox`, `t27_tui_surfaces`, `t28_desktop_surfaces`, `t29_worktree_card`, plus the unsafe, graceful and upgrade variants. The results are in `spikes/MATRIX.md`.
 
 ## Diagnose
 
@@ -373,9 +375,9 @@ A broken hash chain (an edited line, a gap, a bad `prev`) is different. This is 
 
 ## Evidence of a spikes run
 
-`spikes/run_all.sh` starts with `rm -f evidence/*.json`. That deletes every `evidence/*.json` file, including `*.rows.json`.
+`spikes/run_all.sh` first deletes the `evidence/*.json` files whose name contains a version of this run (`VERSIONS`), including `*.rows.json`. Evidence of other versions stays.
 
-On Linux, `t12_seatbelt` writes `SKIP` and does not write rows (`spikes/tests/t12_seatbelt.mjs`). The Mac `t12_seatbelt-*.rows.json` files are already gone because of the `rm`. A Linux run therefore replaces the Seatbelt evidence with `SKIP` and removes the Mac rows.
+On Linux, `t12_seatbelt` writes `SKIP` and does not write rows (`spikes/tests/t12_seatbelt.mjs`). For the versions it runs, the Mac `t12_seatbelt-*.rows.json` files are deleted first. A Linux run therefore replaces the Seatbelt evidence of those versions with `SKIP` and removes their Mac rows.
 
 Never commit the evidence of a Linux run as is.
 
@@ -388,7 +390,7 @@ Procedure:
 
 ## Known limits
 
-Push: when a record is decided, the notification is not cleared. `push.clear` is not called (`src/push.ts` sends only). The TUI has no rejection note. Delivery to a real phone, how a phone renders the form, screen paint and key handling (non vérifié, `docs/TUI_NOTES.md`), and the desktop GUI are not verified (`docs/DESIGN.md`).
+Push: when a record is decided, the notification is not cleared. `push.clear` is not called (`src/push.ts` sends only). The TUI has no rejection note. Delivery to a real phone, how a phone renders the form, screen paint and key handling (not verified, `docs/TUI_NOTES.md`), and the desktop GUI are not verified (`docs/DESIGN.md`).
 
 A claim outside the runner (`board_claim`, an interactive session) does not wait for a dependency worktree to be merged. Only `isolation: worktree` starts do.
 

@@ -1,8 +1,9 @@
 // The sandbox is mandatory. Without a usable bwrap the work agents do not start (claims and shell are refused), unless
 // OPENBOARD_UNSAFE_NO_SANDBOX=1, which runs unsandboxed and is written to the board log at every start.
-import { runDirFor, startMock, freshProject, startHost, session, call, awaitingSpec, log, records, result } from "../lib/h.mjs"
+import { runDirFor, startMock, freshProject, startHost, session, call, awaitingSpec, log, records, result, skipNeedsLinux } from "../lib/h.mjs"
 import fs from "node:fs"
 const version = process.argv[2] || "2.5.0"
+if (skipNeedsLinux("t11_no_bwrap-" + version)) process.exit(0)
 const runDir = runDirFor("t11-" + version)
 const mock = await startMock(runDir)
 const proj = freshProject(runDir)

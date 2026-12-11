@@ -2,16 +2,17 @@
   "test": "t16_projections-2.4.6",
   "verdict": "PASS",
   "why": "the plugin wrote BOARD.md (Needs you first), the record file with its history and the snapshot after each commit, hostile title and body stayed data; rebuild after deleting them gave the same bytes; verify reported an edited projection without fixing it or touching the journal; the restart from the snapshot kept working and the next commit wrote the new record",
+  "platform": "darwin",
   "data": {
     "shown": true,
     "snapped": true,
-    "rebuilt": "rebuilt 1 records, BOARD.md and the snapshot (seq 6)",
+    "rebuilt": "rebuilt 1 records, BOARD.md and the snapshot (seq 7)\n(node:17719) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)",
     "same": true,
-    "okVerify": "writer: pid 2490083 holds the journal (live)\njournal ok: 6 events, hash chain intact\nprojections ok",
-    "badVerify": "writer: pid 2490083 holds the journal (live)\njournal ok: 6 events, hash chain intact\nprojection records/S-1.md: differs (run openboard rebuild)",
+    "okVerify": "writer: pid 17296 holds the journal (live)\njournal ok: 7 events, hash chain intact\nprojections ok\n(node:17731) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)",
+    "badVerify": "writer: pid 17296 holds the journal (live)\njournal ok: 7 events, hash chain intact\nprojection records/S-1.md: differs (run openboard rebuild)\n(node:17765) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)",
     "untouched": true,
     "again": 1,
     "afterRestart": true
   },
-  "at": "2026-12-09T11:36:38.227Z"
+  "at": "2026-12-11T08:20:53.884Z"
 }

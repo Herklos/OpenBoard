@@ -20,4 +20,16 @@ step test npm test
 step conformance npm run conformance
 step node-check find . -name '*.mjs' -not -path './node_modules/*' -not -path './spikes/oc/*' -exec node --check {} \;
 
+n=$(node --input-type=module -e '
+import { readdirSync, readFileSync } from "node:fs"
+let n = 0
+for (const file of readdirSync("test")) {
+  if (!file.endsWith(".ts") || file === "skips.test.ts") continue
+  for (const line of readFileSync("test/" + file, "utf8").split("\n")) {
+    if (/skip/.test(line) && /quarantined:/.test(line)) n++
+  }
+}
+process.stdout.write(String(n))
+')
+echo "gate: $n quarantined"
 echo "gate: ok"

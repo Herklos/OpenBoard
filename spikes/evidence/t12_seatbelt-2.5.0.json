@@ -2,9 +2,10 @@
   "test": "t12_seatbelt-2.5.0",
   "verdict": "PASS",
   "why": "0 attacks got through, controls ok",
+  "platform": "darwin",
   "data": {
     "bypassed": [],
     "controlsOk": true
   },
-  "at": "2026-12-09T10:21:18.525Z"
+  "at": "2026-12-11T08:10:32.802Z"
 }

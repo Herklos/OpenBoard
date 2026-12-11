@@ -348,7 +348,7 @@ test("a forced reinstall whose download is corrupt leaves the installed version 
   assert.deepEqual(readdirSync(join(s.prefix, "share/openboard")).sort(), ["0.1.0", "current"])
 })
 
-test("a forced reinstall that cannot write into the install directory leaves the installed version working", { skip: process.getuid?.() === 0 && "root ignores permissions" }, async () => {
+test("a forced reinstall that cannot write into the install directory leaves the installed version working", { skip: process.getuid?.() === 0 && "needs a non-root user" }, async () => {
   release("0.1.0")
   const s = sandbox()
   await run(s, ["install"])
@@ -378,7 +378,7 @@ test("a prefix that is a symlink to / is refused", async () => {
   }
 })
 
-test("when the command link cannot be swapped after the new tree is in place, the previous release copy is kept", { skip: process.getuid?.() === 0 && "root ignores permissions" }, async () => {
+test("when the command link cannot be swapped after the new tree is in place, the previous release copy is kept", { skip: process.getuid?.() === 0 && "needs a non-root user" }, async () => {
   release("0.1.0")
   const s = sandbox()
   await run(s, ["install"])

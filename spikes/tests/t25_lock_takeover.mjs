@@ -11,7 +11,10 @@ const mock = await startMock(runDir)
 const proj = freshProject(runDir)
 fs.appendFileSync(proj + "/.board/config.yaml", "\nrunner:\n  enabled: true\n  triggers:\n    - { kind: task, step: builder.implement }\nserver:\n  lock_retry_seconds: 1\n")
 
-const start = () => startHost({ runDir, proj, version, mockUrl: mock.url, env: { OPENBOARD_UNSAFE_NO_SANDBOX: "0" } })
+// retry 1000 + sweep 1000 + margin 6000 = 8000 ms
+const TAKEOVER_BUDGET_MS = 1000 + 1000 + 6000
+const budgetText = `budget ${TAKEOVER_BUDGET_MS} ms (retry 1000 + sweep 1000 + margin 6000)`
+const start = () => startHost({ runDir, proj, version, mockUrl: mock.url, env: { OPENBOARD_UNSAFE_NO_SANDBOX: "0", OPENBOARD_SWEEP_MS: "1000" } })
 const a = await start()
 const sid = (await session(a, "planner")).id
 const filed = await call(a, sid, "board_file", { kind: "spec_row", title: "held by first" })
@@ -23,13 +26,16 @@ const before = log(proj).map((e) => e.seq)
 const killedAt = Date.now()
 a.stop()
 let released
-const deadline = killedAt + 8000
+let takeover
+const deadline = killedAt + TAKEOVER_BUDGET_MS + 2000
 while (Date.now() < deadline) {
-  released = log(proj).find((e) => e.type === "lease_released")
-  if (released) break
+  const eventsNow = log(proj)
+  released = eventsNow.find((e) => e.type === "lease_released")
+  takeover = eventsNow.find((e) => e.type === "server_started" && e.data?.takeover === true)
+  if (released && takeover) break
   await sleep(200)
 }
-const tookMs = released ? Date.now() - killedAt : null
+const tookMs = takeover ? Date.parse(takeover.ts) - killedAt : null
 const events = log(proj)
 const chain = EventLog.verify(proj + "/.board/log/events.ndjson")
 const verify = spawnSync(process.execPath, [REPO + "/src/main.ts", "verify"], { cwd: proj, encoding: "utf8" })
@@ -43,7 +49,7 @@ const checks = {
   claimed: claimed.status === "completed",
   secondRefused: refused.status === "error" && refused.text.includes("board_locked"),
   released: released?.data?.reason === "server_restart" && released?.data?.session === sessionId,
-  withinInterval: tookMs !== null && tookMs <= 8000,
+  withinInterval: tookMs !== null && tookMs <= TAKEOVER_BUDGET_MS,
   journalIntact: chain.ok === true && chain.tornBytes === 0,
   verify: verify.status === 0,
   deadSessionSilent: fromDead.length === 0,
@@ -51,11 +57,12 @@ const checks = {
   noReload: true,
 }
 const failed = Object.keys(checks).filter((key) => !checks[key])
+const measured = tookMs === null ? "no server_started{takeover}" : `${tookMs} ms`
 const why = failed.length
-  ? failed.join(", ")
-  : `after SIGKILL the second server wrote lease_released in ${tookMs} ms without a location reload; unload at 60 minutes was not measured`
+  ? `${failed.join(", ")}; measured ${measured}; ${budgetText}`
+  : `after SIGKILL the second server wrote server_started{takeover} in ${tookMs} ms (${budgetText}) without a location reload; unload at 60 minutes was not measured`
 result(name, failed.length ? "FAIL" : "PASS", why, {
-  checks, tookMs, unload60: "non mesure", verify: { status: verify.status, out: (verify.stdout + verify.stderr).slice(0, 800) },
+  checks, tookMs, unload60: "not measured", verify: { status: verify.status, out: (verify.stdout + verify.stderr).slice(0, 800) },
   released, fromDead, starts: starts.map((e) => ({ seq: e.seq, pid: e.data?.pid, takeover: e.data?.takeover })),
   filed, claimed, refused, chain,
 })

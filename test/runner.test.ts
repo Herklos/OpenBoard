@@ -1,8 +1,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { gitEnv } from "../src/root.ts"
 import { A, B, PASS, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { extractCause, sanitizeProviderText, suspensionLine } from "../src/cause.ts"
 import { statusData, statusText, projectionFacts } from "../src/status.ts"
@@ -1186,6 +1188,58 @@ test("doctor warns when the stop file or the lock is tracked", () => {
   const out = p.cli(["doctor"]).out
   assert.match(out, /git rm --cached \.board\/runner\.stop/)
   assert.match(out, /git rm --cached \.board\/log\/\.lock/)
+})
+
+test("worktree role does not start twice on one card", async () => {
+  const plain = rig({ max_concurrent: 5, max_per_role: 2 })
+  readyTask(plain.t, "one")
+  readyTask(plain.t, "two")
+  await plain.runner.trigger()
+  await plain.runner.trigger()
+  assert.equal(plain.created.length, 1)
+  assert.equal(events(plain.t.board, "runner_started").length, 1)
+
+  const project = mkdtempSync(join(tmpdir(), "ob22-wt-"))
+  const trees = project + ".worktrees"
+  try {
+    const env = gitEnv()
+    const git = (args: string[]) => spawnSync("git", args, { cwd: project, env })
+    git(["init", "-q"])
+    git(["config", "user.email", "t@example.invalid"])
+    git(["config", "user.name", "t"])
+    writeFileSync(join(project, "README"), "x\n")
+    git(["add", "README"])
+    git(["commit", "-qm", "init"])
+    const t = tmpBoard(() => new Date("2026-12-09T10:00:00Z"))
+    const path = join(t.dir, "b/config.yaml")
+    writeFileSync(path, readFileSync(path, "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n"))
+    t.board.close()
+    const board = Board.open(join(t.dir, "log/events.ndjson"), loadConfig(join(t.dir, "b")), () => new Date("2026-12-09T10:00:00Z"))
+    const id = readyTask({ ...t, board })
+    const created: string[] = []
+    let n = 0
+    const runner = new Runner({
+      board, boardDir: join(t.dir, "b"), now: () => new Date("2026-12-09T10:00:00Z"),
+      client: {
+        async create() { const session = `ses-${++n}`; created.push(session); return session },
+        async prompt() {},
+        wait: () => new Promise<void>(() => {}),
+        async interrupt() {},
+      },
+      sandbox: "on", env: { OPENBOARD_RUNNER: "1" }, familyOfAgent: async () => "openai",
+      config: () => ({ ...limits, max_concurrent: 5, max_per_role: 2 }), project,
+    })
+    await runner.trigger()
+    await runner.trigger()
+    assert.equal(created.length, 1)
+    const made = events(board, "worktree_created")
+    assert.equal(made.length, 1)
+    assert.equal(made[0].id, id)
+    board.close()
+  } finally {
+    rmSync(project, { recursive: true, force: true })
+    rmSync(trees, { recursive: true, force: true })
+  }
 })
 
 test("resume note summary is bounded and sanitized on apply and on replay", () => {

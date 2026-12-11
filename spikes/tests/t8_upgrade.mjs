@@ -1,7 +1,8 @@
 // Test 8: update opencode by one release (default 2.4.6 -> 2.5.0) on the same HOME and project: the plugin loads, the
 // board, sessions and an in-progress claim carry over, and the approval form is re-issued.
-import { runDirFor, startMock, freshProject, startHost, approvedTask, awaitingSpec, session, call, records, log, result, sleep, OpenCode } from "../lib/h.mjs"
+import { runDirFor, startMock, freshProject, startHost, approvedTask, awaitingSpec, session, call, records, log, result, sleep, OpenCode, skipNeedsLinux } from "../lib/h.mjs"
 const [from, to] = [process.argv[2] || "2.4.6", process.argv[3] || "2.5.0"]
+if (skipNeedsLinux(`t8_upgrade-${from}-to-${to}`)) process.exit(0)
 const runDir = runDirFor(`t8-${from}-to-${to}`)
 const mock = await startMock(runDir)
 const proj = freshProject(runDir)

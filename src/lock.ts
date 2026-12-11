@@ -100,7 +100,7 @@ export function readLock(dir: string): Owner | undefined {
 const digest = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16)
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
 
-export function acquireLock(dir: string): Lock {
+export function acquireLock(dir: string, now: () => number = () => performance.now()): Lock {
   const file = join(dir, ".lock")
   const start = processStart(process.pid) ?? "unknown"
   const owner = { pid: process.pid, start, id: randomBytes(16).toString("hex") }
@@ -124,12 +124,15 @@ export function acquireLock(dir: string): Lock {
     try { linkSync(candidate, target); return true }
     catch (e) { if (!isError(e, "EEXIST")) throw e; return false }
   }
-  const deadline = performance.now() + 2000
+  const deadline = now() + 2000
   let last: Owner | undefined
   writeFileSync(candidate, content, { flag: "wx" })
   let published = false
   try {
-    retry: while (performance.now() < deadline) {
+    // A stalled clock can be past the budget before the first check. Still try once: a free lock must be taken.
+    let outer = true
+    retry: while (outer || now() < deadline) {
+      outer = false
       if (link(file)) return lock
       const fd = openSync(file, "r")
       try {
@@ -140,7 +143,9 @@ export function acquireLock(dir: string): Lock {
         const { dev, ino } = fstatSync(fd, { bigint: true })
         const take = `${file}.take-${digest(previous)}-${dev}-${ino}`
         let slot = take
-        while (performance.now() < deadline) {
+        let inner = true
+        while (inner || now() < deadline) {
+          inner = false
           if (link(slot)) {
             try {
               const current = statSync(file, { bigint: true })

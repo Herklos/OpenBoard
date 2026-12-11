@@ -125,18 +125,18 @@ const debugStart = Date.now()
 while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - debugStart < 8000) await new Promise((resolve) => setTimeout(resolve, 30))
 const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
 if (!port) {
-  console.log("chrome started but the layout probe was not measured")
+  console.error("chrome started without a debug port")
   chrome.kill("SIGTERM")
   web.kill("SIGTERM")
-  process.exit(0)
+  process.exit(1)
 }
 const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
 const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
 if (!target) {
-  console.log("layout probe: not measured (no page target)")
+  console.error("chrome started without a page target")
   chrome.kill("SIGTERM")
   web.kill("SIGTERM")
-  process.exit(0)
+  process.exit(1)
 }
 const ws = new WebSocket(target.webSocketDebuggerUrl)
 await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
