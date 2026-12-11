@@ -4,7 +4,7 @@ OpenBoard is a board inside [opencode](https://opencode.ai) V2. It tracks record
 
 One project has one `.board`, in the main checkout. An executor with `isolation: worktree` works on `board/<id>-<slug>` in a worktree beside the checkout. A person merges that branch. The journal is not merged.
 
-`openboard web` shows the same views in a browser on this machine. It is read-only, it uses its own token, and it does not use the opencode password. A phone uses that page through a tunnel you run yourself (SSH or Tailscale). The token is read-only. not verified on a phone (`docs/OPERATING.md`). The desktop client in `clients/gui/` is compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
+`openboard web` shows the same views in a browser on this machine. Write mode is the default on loopback: the page uses its own read token and a separate write token, and it does not use the opencode password. `--read-only` opts out (no write token, and `POST /api/action` is refused) and is required on a non-loopback host together with `--allow-lan`. A phone over a non-loopback host must use `--read-only`. Over an SSH tunnel to loopback the write token works. not verified on a phone (`docs/OPERATING.md`). The desktop client in `clients/gui/` is compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
 
 It is early. `npm test` covers the engine with Node alone. The spikes under `spikes/` run the plugin on opencode 2.5.1, 2.5.0, or 2.4.6 with a scripted model. A real model, a real phone and a second machine are not verified. Lot verdicts are in `docs/PLAN-STATUS.md`. The design notes are in `docs/DESIGN.md`.
 

@@ -2,6 +2,7 @@
 # Build a local archive of this checkout and check that the extracted CLI can init and pass doctor.
 # No tag, no upload, no network.
 set -euo pipefail
+export COPYFILE_DISABLE=1
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${OB_RELEASE_OUT:-$ROOT/release-out}

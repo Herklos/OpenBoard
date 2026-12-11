@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- `openboard web` is now writable by default on loopback; `--read-only` opts out and is required on a non-loopback host; `--write` is a no-op alias; and in write mode the CLI commands of a Needs me card are folded under a "CLI commands" disclosure below the action buttons.
+
+### Fixed
+
+- Web: the stopped and missing-token banners keep their command and Copy button on the text line, use a small radius and no longer push the theme toggle onto its own row; the failures remedy keeps its command inline; Needs me evidence entries are spaced; Reject and Requeue show a border.
+- `scripts/release.sh` sets `COPYFILE_DISABLE=1` so a macOS archive carries no `._*` entries.
+
 ## 0.3.0 - 2026-12-11
 
 ### Added

@@ -13,7 +13,7 @@ const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.m
 test("version 0.3.0 and a dated changelog with Known limitations", () => {
   assert.equal(JSON.parse(read("package.json")).version, "0.3.0")
   const c = read("CHANGELOG.md")
-  assert.match(c, /^## Unreleased\n\n## 0\.3\.0 - 2026-12-11$/m)
+  assert.match(c, /^## Unreleased\n[\s\S]*?^## 0\.3\.0 - 2026-12-11$/m)
   assert.match(c, /^## 0\.2\.0 - 2026-12-11$/m)
   assert.match(c, /^## 0\.1\.0 - 2026-\d\d-\d\d$/m)
   assert.match(c, /^### Known limitations$/m)
@@ -68,6 +68,7 @@ test("scripts/release.sh never publishes: no tag, push, release or upload comman
   for (const bad of [/\bgit\s+(tag|push|remote)\b/, /\bgh\s/, /\bnpm\s+publish\b/, /\bcurl\b/, /\bwget\b/, /github\.com/])
     assert.doesNotMatch(code, bad)
   assert.match(code, /shasum -a 256/)
+  assert.match(code, /^export COPYFILE_DISABLE=1$/m)
 })
 
 test("release.sh builds the archive, checksums it, installs it in a temp dir and runs doctor there; no tag or ref changes", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
@@ -82,7 +83,7 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   assert.match(r.stdout, /doctor ok/)
   const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.3.0.tar.gz")], { encoding: "utf8" })
   for (const p of ["dist/cli.js", "dist/plugin.js", "dist/tui.js", "templates/board/config.yaml", "bin/openboard", "docs/OPERATING.md", "docs/RELEASE.md", "docs/DESKTOP_NOTES.md", "docs/VIEWS_CONTRACT.md", "test/fixtures/snapshots/format-4/snapshot.json", "LICENSE"]) assert.ok(names.includes(p), p)
-  assert.doesNotMatch(names, /node_modules|\.board\/log|spikes\//)
+  assert.doesNotMatch(names, /node_modules|\.board\/log|spikes\/|(^|\/)\._/m)
   assert.equal(refs(), before)
   rmSync(out, { recursive: true, force: true })
 })

@@ -90,7 +90,7 @@ async function fill(dir) {
 const dir = mkdtempSync(join(tmpdir(), "ob-shots-"))
 try { await fill(dir) } catch (error) { console.error(`fixture: ${error instanceof Error ? error.message : error}`) }
 
-const web = spawn(process.execPath, [join(root, "src/main.ts"), "web", "--port", "0", "--write"], { cwd: dir })
+const web = spawn(process.execPath, [join(root, "src/main.ts"), "web", "--port", "0"], { cwd: dir })
 let out = ""
 web.stdout.setEncoding("utf8")
 web.stderr.setEncoding("utf8")

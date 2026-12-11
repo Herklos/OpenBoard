@@ -1,7 +1,7 @@
 import {
   ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, KIND_LABEL, NAV_MAIN, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, allLabel, backLabel,
   blockersTitle, closeLabel, copyLabel, countText, detailsLabel, doneStep, duration, fileTitle, filtersLabel, formatUtc, historyTitle, kindLabel, latestTitle, listCut, modelLabel,
-  moreCaret, moreLabel, noDetail, occupancyTitle, parallelTitle, percentText, progressLabel, railSummary, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, resumeRole, runnerTitle, screensLabel, showMore,
+  moreCaret, moreLabel, noDetail, occupancyTitle, parallelTitle, percentText, progressLabel, railSummary, remedyLead, remedyTitle, replyLead, replyTitle, replyWriteLead, commandsLabel, commandsLead, resumeRole, runnerTitle, screensLabel, showMore,
   startRole, statsParallel, statsRoleMeta, statsSpan, statsThroughput, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, waitingChip, STATE_TEXT,
 } from "./text.ts"
 
@@ -90,6 +90,15 @@ function commandList(item: Record<string, unknown>): string[] {
 function replyBlock(commands: string[], lead = replyLead): string {
   if (!commands.length) return ""
   return `<section class="reply"><h4>${esc(replyTitle)}</h4><p>${esc(lead)}</p>${commands.map((command) => copyBlock(command)).join("")}</section>`
+}
+
+function commandDisclosure(id: unknown, commands: string[]): string {
+  if (!commands.length) return ""
+  return `<details class="reply-commands" data-need="${esc(id)}:commands"><summary>${esc(commandsLabel)}</summary><p>${esc(commandsLead)}</p>${commands.map((command) => copyBlock(command)).join("")}</details>`
+}
+
+function writeReply(item: Record<string, unknown>): string {
+  return `<section class="reply"><h4>${esc(replyTitle)}</h4><p>${esc(replyWriteLead)}</p>${decisionForm(item)}${commandDisclosure(item.id, commandList(item))}</section>`
 }
 
 export function renderBanner(state: string, when = ""): string {
@@ -196,7 +205,7 @@ ${metaLine([item.kind ? esc(kindLabel(String(item.kind))) : "", typeof item.ageS
 ${item.summary ? `<p class="summary">${escapeProse(item.summary)}</p>` : ""}
 <details class="need-detail" data-need="${esc(item.id)}" open><summary>${esc(detailsLabel)}</summary>
 ${evidenceLine(item.evidence)}
-${write && (item.seen || item.requeueable === true) ? `${replyBlock(commandList(item), replyWriteLead)}${decisionForm(item)}` : replyBlock(commandList(item))}
+${write && (item.seen || item.requeueable === true) ? writeReply(item) : replyBlock(commandList(item))}
 </details>
 </article>`).join("")
   return cards + flag(view)

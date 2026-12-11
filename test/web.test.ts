@@ -577,7 +577,7 @@ test("web stops on SIGTERM", async () => {
   const p = tmpProject()
   const init = p.cli(["init"])
   assert.equal(init.code, 0, init.out)
-  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--port", "0"], { cwd: p.dir, env: process.env })
+  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--port", "0", "--read-only"], { cwd: p.dir, env: process.env })
   let out = ""
   child.stdout.setEncoding("utf8")
   child.stdout.on("data", (chunk) => { out += chunk })
@@ -693,7 +693,7 @@ test("openboard web serves snapshot and stream to fetch", async () => {
   const p = tmpProject()
   const init = p.cli(["init"])
   assert.equal(init.code, 0, init.out)
-  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--port", "0"], { cwd: p.dir, env: process.env })
+  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--port", "0", "--read-only"], { cwd: p.dir, env: process.env })
   let out = ""
   child.stdout.setEncoding("utf8")
   child.stderr.setEncoding("utf8")
