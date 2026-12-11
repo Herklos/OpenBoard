@@ -284,6 +284,10 @@ export function parseDomain(name: string, text: string): Domain {
   return { ...d, name, version, content }
 }
 
+export function splitsTasks(text: string): boolean {
+  return /^\s*-\s*step:\s*planner\.split_tasks\b/m.test(text)
+}
+
 export function addPlannerTaskWrite(yamlText: string): string | undefined {
   let doc
   try { doc = parseDocument(yamlText) } catch { return undefined }
@@ -295,7 +299,11 @@ export function addPlannerTaskWrite(yamlText: string): string | undefined {
   const [start, valueEnd] = writes.range
   if (writes.flow) {
     const last = (writes.items.at(-1) as { range?: number[] } | undefined)?.range
-    if (last) return yamlText.slice(0, last[1]) + ", task" + yamlText.slice(last[1])
+    if (last) {
+      const comma = /^\s*,/.exec(yamlText.slice(last[1]))
+      if (comma) return yamlText.slice(0, last[1] + comma[0].length) + " task" + yamlText.slice(last[1] + comma[0].length)
+      return yamlText.slice(0, last[1]) + ", task" + yamlText.slice(last[1])
+    }
     const close = yamlText.indexOf("]", start)
     return close < 0 ? undefined : yamlText.slice(0, start + 1) + "task" + yamlText.slice(close)
   }

@@ -4,7 +4,7 @@ import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathS
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { loadConfig } from "./config.ts"
+import { loadConfig, splitsTasks } from "./config.ts"
 import { runnerAvailability } from "./runner.ts"
 import { projectionFacts, statusData, statusText } from "./status.ts"
 import { formatEvent } from "./tail.ts"
@@ -301,7 +301,7 @@ Next:
           const fix = planFix(root, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, dryRun: flag("--dry-run") })
           for (const line of fix.lines) out(line)
           if (!flag("--dry-run")) {
-            applyPlan(root, fix.plan)
+            applyPlan(realpathSync(root), fix.plan)
             if (fix.plan.length) out("restart opencode to reload the config")
           }
         }
@@ -834,13 +834,13 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   const installedFlow = join(root, ".board/workflows/spec-change.yaml")
   const templateFlow = here("../templates/domains/code/workflows/spec-change.yaml")
   if (existsSync(installedFlow) && existsSync(templateFlow)
-    && readFileSync(templateFlow, "utf8").includes("planner.split_tasks")
-    && !readFileSync(installedFlow, "utf8").includes("planner.split_tasks"))
+    && splitsTasks(readFileSync(templateFlow, "utf8"))
+    && !splitsTasks(readFileSync(installedFlow, "utf8")))
     line("warn", "workflow", "workflow spec-change older than the template. Run `openboard domain install code --force`")
   try {
     const planner = loadConfig(join(root, ".board")).roles.planner
     if (planner && !planner.writes.includes("task")
-      && [installedFlow, templateFlow].some((f) => existsSync(f) && readFileSync(f, "utf8").includes("planner.split_tasks")))
+      && [installedFlow, templateFlow].some((f) => existsSync(f) && splitsTasks(readFileSync(f, "utf8"))))
       line("warn", "roles", "planner cannot write task records, so planner.split_tasks cannot file tasks. Add `task` to roles.planner.writes in .board/config.yaml")
   } catch {}
 
