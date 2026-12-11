@@ -1,4 +1,4 @@
-import { ago, depositAtOf, isQueuedStalled, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, rejectSubmission, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
+import { ago, depositAtOf, isQueuedStalled, keyAction, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, rejectSubmission, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
 import { SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, missingTokenText, nextThemeMode, schemeChoice, schemeDarkWord, schemeFromHash, schemeLightWord, schemeSystemWord, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, unknownWhen } from "./text.ts"
 
@@ -1143,19 +1143,6 @@ function runSelectedDecide(form: HTMLFormElement): void {
 }
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    const dialog = composerDialog()
-    if (dialog?.open) {
-      closeComposer()
-      return
-    }
-    if (detailEl && !detailEl.hasAttribute("hidden")) {
-      closeDetail()
-      return
-    }
-    helpEl?.setAttribute("hidden", "")
-    return
-  }
   if (detailEl && !detailEl.hasAttribute("hidden")) trapFocus(detailEl as HTMLElement, event)
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
     event.preventDefault()
@@ -1170,26 +1157,43 @@ document.addEventListener("keydown", (event) => {
     if (decide instanceof HTMLFormElement) runSelectedDecide(decide)
     return
   }
-  if (typingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey || modalOpen()) return
-  if (event.key === "n" || event.key === "N") {
+  const action = keyAction(event.key, { typing: typingTarget(event.target), modalOpen: modalOpen() })
+  if (action && "close" in action) {
+    const dialog = composerDialog()
+    if (dialog?.open) {
+      closeComposer()
+      return
+    }
+    if (detailEl && !detailEl.hasAttribute("hidden")) {
+      closeDetail()
+      return
+    }
+    helpEl?.setAttribute("hidden", "")
+    document.querySelector("details.status-pill[open]")?.removeAttribute("open")
+    document.querySelector("nav details.more[open]")?.removeAttribute("open")
+    return
+  }
+  if (event.metaKey || event.ctrlKey || event.altKey) return
+  if (action && "compose" in action) {
     if (writeMode) {
       event.preventDefault()
       openComposer()
     }
     return
   }
-  if (event.key === "?") {
+  if (action && "help" in action) {
     if (!helpEl) return
     if (helpEl.hasAttribute("hidden")) helpEl.removeAttribute("hidden")
     else helpEl.setAttribute("hidden", "")
     return
   }
-  if (event.key >= "1" && event.key <= "8") {
-    screen = SCREENS[Number(event.key) - 1]!
+  if (action && "screen" in action) {
+    screen = action.screen
     closeDetail()
     void reload()
     return
   }
+  if (typingTarget(event.target) || modalOpen()) return
   const index = SCREENS.indexOf(screen)
   if (event.key === "ArrowRight") screen = SCREENS[(index + 1) % SCREENS.length]!
   else if (event.key === "ArrowLeft") screen = SCREENS[(index + SCREENS.length - 1) % SCREENS.length]!

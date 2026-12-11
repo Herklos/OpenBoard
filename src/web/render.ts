@@ -85,6 +85,25 @@ const NAV_ICON: Record<string, string> = {
 }
 
 export const SCREENS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats"] as const
+export const KEY_SCREENS = [...NAV_MAIN, ...NAV_MORE] as const
+
+export type KeyAction =
+  | { screen: (typeof KEY_SCREENS)[number] }
+  | { compose: true }
+  | { help: true }
+  | { close: true }
+
+export function keyAction(key: string, opts: { typing: boolean; modalOpen: boolean }): KeyAction | null {
+  if (key === "Escape") return { close: true }
+  if (opts.typing || opts.modalOpen) return null
+  if (key === "n" || key === "N") return { compose: true }
+  if (key === "?") return { help: true }
+  if (key >= "1" && key <= "8") {
+    const screen = KEY_SCREENS[Number(key) - 1]
+    return screen ? { screen } : null
+  }
+  return null
+}
 
 export { KIND_KEYS, STATE_TEXT, kindLabel, ago }
 

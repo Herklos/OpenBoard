@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
-import { renderNeeds } from "../src/web/render.ts"
+import { KEY_SCREENS, keyAction, renderNeeds } from "../src/web/render.ts"
 import { ACTION_TEXT, noteRequired } from "../src/web/text.ts"
 
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
@@ -24,21 +24,32 @@ const need = {
 test("shortcut help text names N, 1-8, ?, and Esc", () => {
   assert.match(text, /helpText\s*=/)
   assert.match(text, /Keys 1 to 8|1[-–]8|screens/)
-  assert.match(client, /event\.key === "\?"|event\.key === '\?'/)
-  assert.match(client, /event\.key === "Escape"/)
-  assert.match(client, /event\.key === "n"|event\.key === "N"/)
-  assert.match(client, /event\.key >= "1" && event\.key <= "8"/)
 })
 
-test("global shortcuts are gated while typing and while a modal is open", () => {
-  assert.match(client, /typingTarget/)
-  assert.match(client, /INPUT|TEXTAREA|SELECT|isContentEditable/)
-  const keyHandler = client.slice(client.indexOf("keydown"), client.indexOf("keydown") + 2500)
-  assert.match(keyHandler, /typingTarget\(event\.target\)/)
-  assert.ok(
-    /composerDialog\(\)|dialog\?\.open|#detail|aria-modal/.test(keyHandler),
-    "modal open disables shortcuts except Esc",
+test("keyAction maps N, 1-8, ?, and Esc", () => {
+  assert.deepEqual(keyAction("n", { typing: false, modalOpen: false }), { compose: true })
+  assert.deepEqual(keyAction("N", { typing: false, modalOpen: false }), { compose: true })
+  assert.deepEqual(keyAction("?", { typing: false, modalOpen: false }), { help: true })
+  assert.deepEqual(keyAction("Escape", { typing: false, modalOpen: false }), { close: true })
+  assert.deepEqual(
+    [...KEY_SCREENS],
+    ["needs", "board", "agents", "activity", "stats", "failures", "roadmap", "release"],
   )
+  for (let i = 0; i < KEY_SCREENS.length; i++) {
+    assert.deepEqual(
+      keyAction(String(i + 1), { typing: false, modalOpen: false }),
+      { screen: KEY_SCREENS[i] },
+    )
+  }
+})
+
+test("keyAction does nothing while typing or (except Esc) while a modal is open", () => {
+  for (const key of ["n", "N", "?", "1", "8"]) {
+    assert.equal(keyAction(key, { typing: true, modalOpen: false }), null)
+    assert.equal(keyAction(key, { typing: false, modalOpen: true }), null)
+  }
+  assert.deepEqual(keyAction("Escape", { typing: true, modalOpen: false }), { close: true })
+  assert.deepEqual(keyAction("Escape", { typing: false, modalOpen: true }), { close: true })
 })
 
 test("Note Cmd/Ctrl+Enter runs only the selected segmented action", () => {
