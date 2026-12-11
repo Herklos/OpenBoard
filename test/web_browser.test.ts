@@ -396,3 +396,38 @@ test("the composer ignores n while open and repeated submits, and shows the reop
     await web.close()
   }
 })
+
+test("Open <ID> after filing binds to the new record of the filed kind, not a same-titled one of another kind", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("[data-compose-open]")`), "New button")
+    await read(`(() => {
+      const real = window.fetch
+      window.fetch = (url, init) => url === "/api/action" ? Promise.resolve(new Response(JSON.stringify({ queued: "x" }), { status: 202 })) : real(url, init)
+      document.querySelector("[data-compose-open]").click()
+      document.querySelector('#composer input[name="title"]').value = "Same title"
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
+    })()`)
+    assert.ok(await until(`!document.querySelector("[data-compose-success]").hidden`), "queued state")
+    board.file({ kind: "task", title: "Same title" }, "planner")
+    const spec = board.file({ kind: "spec_row", title: "Same title" }, "planner")
+    board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
+    board.submit("s-plan", spec.id, { summary: "draft" })
+    board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
+    board.verify("s-rev", spec.id, { verdict: "accept" })
+    assert.ok(await until(`document.querySelector("[data-compose-open-id]").dataset.id === ${JSON.stringify(spec.id)}`), "Open binds to the spec row")
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})

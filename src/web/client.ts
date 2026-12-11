@@ -363,18 +363,14 @@ function collectRecordKeys(): Set<string> {
 
 function findQueuedRecord(views: Record<string, unknown> | undefined): string {
   if (!pendingOpen || !views) return ""
-  const board = views.board as { columns?: { cards?: { id?: string; title?: string; kind?: string }[] }[] } | undefined
-  const cards = (board?.columns ?? []).flatMap((column) => column.cards ?? [])
-  for (const card of cards) {
-    if (!card.id || pendingOpen.before.has(card.id)) continue
-    if (card.title === pendingOpen.title && (!card.kind || card.kind === pendingOpen.kind)) return card.id
-  }
+  const { kind, title, before } = pendingOpen
+  const board = views.board as { kind?: string; columns?: { cards?: { id?: string; title?: string }[] }[] } | undefined
   const needs = views.needs as { items?: { id?: string; title?: string; kind?: string }[] } | undefined
-  for (const item of needs?.items ?? []) {
-    if (!item.id || pendingOpen.before.has(item.id)) continue
-    if (item.title === pendingOpen.title && (!item.kind || item.kind === pendingOpen.kind)) return item.id
-  }
-  return ""
+  const candidates = [
+    ...(board?.kind === kind ? (board.columns ?? []).flatMap((column) => column.cards ?? []) : []),
+    ...(needs?.items ?? []).filter((item) => item.kind === kind),
+  ]
+  return candidates.find((item) => item.id && item.title === title && !before.has(item.id))?.id ?? ""
 }
 
 function paintCompose(write: boolean): void {
