@@ -465,6 +465,64 @@ test("a slow create with overlapping triggers still respects max_concurrent and 
   assert.equal(events(r.t.board, "runner_started").length, 1)
 })
 
+test("overlapping forceStart calls respect the executor cap and max_concurrent", async () => {
+  const r = rig({ max_concurrent: 5, max_per_role: 2 })
+  readyTask(r.t, "a")
+  readyTask(r.t, "b")
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const client = {
+    create: async (agent: string, title: string) => { await gate; r.created.push({ agent, title }); return `slow-${r.created.length}` },
+    prompt: async () => {},
+    wait: () => new Promise<void>(() => {}),
+    interrupt: async () => {},
+  }
+  const runner = new Runner({ ...(r.runner as any).deps, client })
+  const calls = [runner.forceStart("builder"), runner.forceStart("builder")]
+  release()
+  const results = await Promise.all(calls)
+  assert.deepEqual(results.map((x) => x.ok), [true, false])
+  assert.equal(r.created.length, 1)
+})
+
+test("a session whose wait resolved while it was still working is not a failure", async () => {
+  const r = rig({ idle_stop_seconds: 120 })
+  readyTask(r.t)
+  await r.runner.trigger()
+  r.setNow(new Date("2026-12-09T10:00:10Z"))
+  r.runner.toolCalled("ses-1", "board_claim", true, false)
+  r.end("ses-1")
+  await settle()
+  assert.deepEqual(events(r.t.board, "runner_stopped"), [])
+  r.setNow(new Date("2026-12-09T10:00:46Z"))
+  r.runner.toolCalled("ses-1", "board_submit", true)
+  r.setNow(new Date("2026-12-09T10:03:00Z"))
+  await r.runner.sweep()
+  const stopped = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.length, 1)
+  assert.equal(stopped[0].outcome, "advanced")
+  assert.equal(r.t.board.runner.failures.builder ?? 0, 0)
+})
+
+test("a session that ended and stayed quiet for the idle window is no_progress", async () => {
+  const r = rig({ idle_stop_seconds: 120 })
+  readyTask(r.t)
+  await r.runner.trigger()
+  r.setNow(new Date("2026-12-09T10:00:10Z"))
+  r.runner.toolCalled("ses-1", "board_claim", true, false)
+  r.end("ses-1")
+  await settle()
+  r.setNow(new Date("2026-12-09T10:01:00Z"))
+  await r.runner.sweep()
+  assert.deepEqual(events(r.t.board, "runner_stopped"), [])
+  r.setNow(new Date("2026-12-09T10:02:11Z"))
+  await r.runner.sweep()
+  const stopped = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.length, 1)
+  assert.equal(stopped[0].outcome, "failed")
+  assert.equal(stopped[0].cause.kind, "no_progress")
+})
+
 test("the unsafe sandbox override is refused for unattended sessions", async () => {
   const r = rig({}, { sandbox: "off" })
   readyTask(r.t)
