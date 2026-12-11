@@ -184,6 +184,27 @@ An executor runs at most one session, even when `max_per_role` is higher, becaus
 
 `roles.<executor>.isolation: worktree` lifts that ceiling. The runner creates `<project>.worktrees/<id>` (or `runner.worktrees_dir`, which must sit outside the repository) and a branch `board/<id>-<slug>` from `runner.base_branch`, or from the main checkout's current branch, and records that base. A later session for the same card reuses the worktree. OpenBoard does not merge, push, rebase or checkout the main tree. `openboard worktree show <id>` prints the branch, the head, the diffstat and `git merge --no-ff board/<id>-…`. Remove the worktree yourself with `openboard worktree remove <id>` after the card is `done`. That command does not write the journal: the server may hold the lock. `worktree list`, `worktree show` and `doctor` say whether the recorded path is still on disk. A card branch must not change `.board/` or `.opencode/`. `worktree show` names those files. A merge that brings either along should be refused. `doctor` warns when a worktree contains its own `.board/` (empty or with a journal). A tracked `.opencode` directory in the worktree is left as it is. `doctor` warns when `.opencode` is missing, or is a symlink that does not point at the main checkout. The runner creates that symlink only when the directory is absent, and excludes it from that worktree's git index so a later `git add -A` does not record it. That exclude writes `extensions.worktreeConfig` once into the shared git config. That write is the only effect outside the worktree.
 
+## Parallel profile
+
+This profile is off unless you write it. The installed defaults stay `runner.max_concurrent: 1`, `runner.max_per_role: 1`, and no `isolation` (`src/config.ts`, `parseRunner`). Nothing in `openboard init` turns it on.
+
+An executor edits one working tree, so a second executor session needs `isolation: worktree` (`roles.<executor>.isolation`). Manager and validator roles already follow `max_per_role`. Keep the builder fields already in the file (`description`, `skill`, `writes`, `check`). The lines that change, using only keys `parseRunner` and `parseRole` accept:
+
+```yaml
+runner:
+  enabled: true
+  max_concurrent: 2
+  max_per_role: 2
+roles:
+  builder:
+    class: executor
+    isolation: worktree
+```
+
+`2` is an example, not a recommendation. Each extra session multiplies token spend and the chance the provider returns `resource_exhausted`. The numbers are Paul's choice.
+
+It also needs OB24.0 (that lot is not done) and cards that are actually independent. A card worktree is created from `runner.base_branch`, or from the checkout's current branch. It does not contain unmerged commits from a card it `depends_on`. Two executor sessions at once were not run in OB19. Use this only for cards that do not need each other's unmerged work.
+
 `runner.triggers` (optional) chooses which already eligible steps start on their own. Each entry filters by `kind`, `status` and `step` (all optional, combined with AND, at least one of the three). A record starts if any entry matches. No list, or an empty list, starts every eligible record. A trigger does not file work, does not start `owner`, and does not pass `human.approve`. Eligible records that match nothing are listed as `ready, not started automatically (no trigger matches)`. Open a session with that role to claim them. `doctor` warns when a `step` is not in any installed workflow.
 
 A session that makes no progress until the idle stop is `outcome: "idle"` (`reason: "idle"`, with `idle_seconds` and `last_tool`). Hitting the step cap with no progress is `outcome: "limit"` (`reason: "step_limit"`, with `steps` and `limit`). Neither increments the three consecutive failures. Each still counts in `max_sessions_per_day`. Three idle or limit stops in a row, with no progress between them, suspend the role (`cause.kind` `idle` or `limit`) with the same waits as a failure. A step cap after a submit, verify or approval request is `advanced`. The next claim of that record carries `resumed_from` (previous session, steps, and a summary cut to 500 characters). The runner prompt says to read `git status` and `git diff` before starting over.
