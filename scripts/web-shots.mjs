@@ -10,6 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const shots = process.env.SHOTS || mkdtempSync(join(tmpdir(), "ob-web-shots-"))
 console.log(shots)
 const sizes = [[390, 844], [768, 1024], [1280, 800]]
+const schemes = ["light", "dark"]
+const probeSize = [360, 780]
 const screens = [
   ["needs", "Needs me"],
   ["board", "Board"],
@@ -101,7 +103,7 @@ if (!match) {
   web.kill("SIGTERM")
   process.exit(1)
 }
-const page = `${match[0]}&debug=layout`
+const page = `${match[0]}&debug=layout&scheme=light`
 function redactHref(href) {
   return href.replace(/([?#&])token=[^&#]*/g, "$1token=<redacted>")
 }
@@ -131,7 +133,7 @@ if (!port) {
 const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
 const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
 if (!target) {
-  console.log("layout probe: non mesuré (no page target)")
+  console.log("layout probe: not measured (no page target)")
   chrome.kill("SIGTERM")
   web.kill("SIGTERM")
   process.exit(0)
@@ -178,38 +180,61 @@ if (/(?:^|[?#&])token=/.test(href)) {
 }
 const results = []
 let shotFailed = false
-for (const [width, height] of sizes) {
-  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
-  await send("Page.reload", {})
-  const sized = Date.now() + 8000
-  let inner = 0
-  while (Date.now() < sized) {
-    inner = Number(await read("window.innerWidth") ?? 0)
-    if (inner === width) break
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-  for (const [name, label] of screens) {
+const verdictOf = (probe, width) => !probe ? "not measured" : probe.innerWidth === width && probe.scrollWidth <= probe.innerWidth && probe.smallTargets.length === 0 && probe.overflowing.length === 0 ? "ok" : "fail"
+for (const scheme of schemes) {
+  await read(`location.hash = ${JSON.stringify(`debug=layout&scheme=${scheme}`)}`)
+  for (const [width, height] of [probeSize, ...sizes]) {
+    const capture = sizes.some(([w, h]) => w === width && h === height)
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
-    const until = Date.now() + 8000
-    let heading = ""
-    while (Date.now() < until) {
+    await send("Page.reload", {})
+    const sized = Date.now() + 8000
+    let inner = 0
+    while (Date.now() < sized) {
       inner = Number(await read("window.innerWidth") ?? 0)
-      await read(`document.querySelector('[data-screen="${name}"]')?.click()`)
-      heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
-      if (heading.includes(label) && inner === width) break
-      await new Promise((resolve) => setTimeout(resolve, 150))
+      const got = String(await read("document.documentElement.dataset.scheme || ''") ?? "")
+      if (inner === width && got === scheme) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    if (!heading.includes(label)) shotFailed = true
-    const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
-    let probe = null
-    try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
-    const shot = await send("Page.captureScreenshot", { format: "png" })
-    const file = join(shots, `${name}-${width}x${height}.png`)
-    writeFileSync(file, Buffer.from(shot.result.data, "base64"))
-    const verdict = !probe ? "non mesuré" : probe.innerWidth === width && probe.scrollWidth <= probe.innerWidth && probe.smallTargets.length === 0 && probe.overflowing.length === 0 ? "ok" : "fail"
-    if (verdict !== "ok") shotFailed = true
-    results.push({ file, width, heading, verdict, probe })
-    console.log(`${file} ${verdict} ${heading}`)
+    if (!capture) {
+      const probeUntil = Date.now() + 8000
+      let probeText = ""
+      while (Date.now() < probeUntil) {
+        await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+        const heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
+        probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
+        if (heading.includes("Needs me") && probeText) break
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      let probe = null
+      try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
+      const verdict = verdictOf(probe, width)
+      if (verdict !== "ok") shotFailed = true
+      console.log(`probe ${scheme} ${width}x${height} ${verdict}`)
+      continue
+    }
+    for (const [name, label] of screens) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
+      const until = Date.now() + 8000
+      let heading = ""
+      while (Date.now() < until) {
+        inner = Number(await read("window.innerWidth") ?? 0)
+        await read(`document.querySelector('[data-screen="${name}"]')?.click()`)
+        heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
+        if (heading.includes(label) && inner === width) break
+        await new Promise((resolve) => setTimeout(resolve, 150))
+      }
+      if (!heading.includes(label)) shotFailed = true
+      const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
+      let probe = null
+      try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
+      const shot = await send("Page.captureScreenshot", { format: "png" })
+      const file = join(shots, `${name}-${width}x${height}-${scheme}.png`)
+      writeFileSync(file, Buffer.from(shot.result.data, "base64"))
+      const verdict = verdictOf(probe, width)
+      if (verdict !== "ok") shotFailed = true
+      results.push({ file, width, scheme, heading, verdict, probe })
+      console.log(`${file} ${verdict} ${heading}`)
+    }
   }
 }
 console.log(JSON.stringify(results.map(({ file, width, verdict, probe }) => ({ file, width, verdict, scrollWidth: probe?.scrollWidth, innerWidth: probe?.innerWidth, overflowing: probe?.overflowing, smallTargets: probe?.smallTargets })), null, 2))
