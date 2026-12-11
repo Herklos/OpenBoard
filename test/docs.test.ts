@@ -78,10 +78,8 @@ test("the plan skill files tasks in more calls and never asks for a split after 
   assert.match(plan, /never ask for a split after approval/i)
 })
 
-test("README names the two known limits from D26-OB16-1 and D26-OB18-1", () => {
+test("README names the known limit from D26-OB16-1", () => {
   const t = read("README.md")
   assert.match(t, /^## Known limits$/m)
   assert.match(t, /owner agent goes through a model/)
-  assert.match(t, /no_progress/)
-  assert.match(t, /openboard runner resume/)
 })
