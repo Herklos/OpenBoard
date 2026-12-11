@@ -133,6 +133,20 @@ export function kindLabel(kind: string): string {
   return clean.charAt(0).toUpperCase() + clean.slice(1)
 }
 
+export const ACTION_TEXT = {
+  note: "Note",
+  approve: "Approve",
+  reject: "Reject",
+  requeue: "Requeue",
+  kind: "Kind",
+  title: "Title",
+  body: "Body",
+  file: "File",
+  stop: "Stop runner",
+  start: "Start",
+  resume: "Resume",
+}
+
 export const WRITE_TTL_MS = 30 * 60 * 1000
 
 export function storeWriteToken(token: string, now: number): string {

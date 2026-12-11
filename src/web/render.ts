@@ -1,5 +1,5 @@
 import {
-  AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_MAIN, NAV_MORE, SCREEN_LABEL, ago, allLabel, backLabel,
+  ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, KIND_LABEL, NAV_MAIN, NAV_MORE, SCREEN_LABEL, ago, allLabel, backLabel,
   blockersTitle, copyLabel, doneStep, filtersLabel, formatUtc, historyTitle, kindLabel, listCut, modelLabel,
   moreLabel, noDetail, progressLabel, remedyLead, remedyTitle, replyLead, replyTitle, screensLabel, showMore,
   todoStep, unknownDate, unknownWhen, waitingChip, STATE_TEXT,
@@ -177,11 +177,11 @@ function decisionForm(item: Record<string, unknown>): string {
   if (!seen || typeof seen !== "object") return ""
   const row = seen as { phase?: unknown; step?: unknown; pendingHash?: unknown }
   const attrs = `data-target="${esc(item.id)}" data-phase="${esc(row.phase)}" data-step="${esc(row.step)}" data-hash="${esc(row.pendingHash)}"`
-  return `<form data-decide><label>Note <textarea data-note></textarea></label><button type="button" data-act="approve" ${attrs}>Approve</button><button type="button" data-act="reject" ${attrs}>Reject</button><button type="button" data-act="requeue" ${attrs}>Requeue</button></form>`
+  return `<form data-decide><label>${ACTION_TEXT.note} <textarea data-note></textarea></label><button type="button" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button><button type="button" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button><button type="button" data-act="requeue" ${attrs}>${ACTION_TEXT.requeue}</button></form>`
 }
 
 function fileForm(): string {
-  return `<form data-file><label>Kind <select name="kind"><option value="spec_row">spec_row</option><option value="task">task</option></select></label><label>Title <input name="title" required maxlength="240"></label><label>Body <textarea name="body" maxlength="4000"></textarea></label><button type="submit">File</button></form>`
+  return `<form data-file><label>${ACTION_TEXT.kind} <select name="kind"><option value="spec_row">${KIND_LABEL.spec_row}</option><option value="task">${KIND_LABEL.task}</option></select></label><label>${ACTION_TEXT.title} <input name="title" required maxlength="240"></label><label>${ACTION_TEXT.body} <textarea name="body" maxlength="4000"></textarea></label><button type="submit">${ACTION_TEXT.file}</button></form>`
 }
 
 export function renderNeeds(view: { items?: Record<string, unknown>[]; truncated?: boolean } | undefined, write = false): string {
@@ -257,10 +257,10 @@ function agentClass(kind: string): string {
 }
 
 function runnerControls(roles: Record<string, unknown>[]): string {
-  const stop = `<button type="button" data-act="runner_stop">Stop runner</button>`
+  const stop = `<button type="button" data-act="runner_stop">${ACTION_TEXT.stop}</button>`
   const each = roles.map((role) => {
     const name = esc(role.role)
-    return `<button type="button" data-act="start" data-role="${name}">Start</button><button type="button" data-act="runner_resume" data-role="${name}">Resume</button>`
+    return `<button type="button" data-act="start" data-role="${name}">${ACTION_TEXT.start} ${name}</button><button type="button" data-act="runner_resume" data-role="${name}">${ACTION_TEXT.resume} ${name}</button>`
   }).join("")
   return `<div class="runner">${stop}${each}</div>`
 }
