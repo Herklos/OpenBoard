@@ -617,10 +617,8 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   assert.match(renderApp({ views: { board } }, "board"), /truncated/)
   const views = viewsFromBoard(t.board, { now: new Date() })
   const needsHtml = renderNeeds(views.needs as { items?: Record<string, unknown>[] })
-  const reply = (views.needs as { items?: { reply: string }[] }).items?.find((item) => item.reply)?.reply
-  if (reply) {
-    assert.match(needsHtml, new RegExp(esc(reply).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
-  }
+  const commands = (views.needs as { items?: { commands: string[] }[] }).items?.find((item) => item.commands?.length)?.commands ?? []
+  for (const command of commands) assert.ok(needsHtml.includes(`data-copy="${esc(command)}"`), command)
   for (const name of SCREENS) {
     const drawn = renderApp({ views, journal: "stopped" }, name)
     assert.doesNotMatch(drawn, /<img|<script/)
@@ -732,4 +730,29 @@ test("openboard web serves snapshot and stream to fetch", async () => {
     child.kill("SIGTERM")
     await new Promise((resolve) => child.on("exit", resolve))
   }
+})
+
+test("needs summary keeps paragraphs, neutralizes controls and escapes markup", () => {
+  const summary = "Para <b>one</b>.\r\n\r\nPara two\u0009tab \u001b[31mred\u001b[0m \u0085 end"
+  const html = renderNeeds({ items: [{ id: "T-1", title: "t", summary }] })
+  const shown = html.match(/<p class="summary">([\s\S]*?)<\/p>/)?.[1]
+  assert.equal(shown, "Para &lt;b&gt;one&lt;/b&gt;.\n\nPara two\uFFFDtab \uFFFDred\uFFFD \uFFFD end")
+  const long = renderNeeds({ items: [{ id: "T-1", title: "t", summary: `${"x".repeat(600)}\nend` }] })
+  assert.ok(long.includes(`${"x".repeat(600)}\nend`))
+  assert.equal(esc("a\nb\u0085c\u001b[31md"), "a\uFFFDb\uFFFDc\uFFFDd")
+})
+
+test("needs card renders each command in its own full Copy block and the lead as plain text", () => {
+  const long = `openboard reject T-4 --note "${"n".repeat(300)}"`
+  const html = renderNeeds({ items: [{ id: "T-4", title: "t", reply: "Answer the approval form, or /approve T-4", commands: ["/approve T-4", "openboard approve T-4", long] }] })
+  assert.equal(html.match(/data-copy=/g)?.length, 3)
+  assert.ok(html.includes(`data-copy="${long.replaceAll('"', "&quot;")}"`))
+  assert.doesNotMatch(html, /Answer the approval form/)
+})
+
+test("record pending keeps paragraphs, the reply falls back when commands is empty, and the stylesheet shows line feeds", () => {
+  const html = renderRecord({ id: "T-1", title: "t", pending: "one\n\ntwo", reply: "openboard status", commands: [] })
+  assert.match(html, /<p class="summary"><span class="k">pending<\/span> one\n\ntwo<\/p>/)
+  assert.match(html, /data-copy="openboard status"/)
+  assert.match(readFileSync(join(ROOT, "src/web/app.css"), "utf8"), /\.summary \{[^}]*white-space: pre-line/)
 })
