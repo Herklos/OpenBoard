@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
-import { lockedMessage, LockHeld, processCommand } from "./lock.ts"
+import { holderAdvice, lockedMessage, LockHeld, processCommand } from "./lock.ts"
 import { sanitizeProviderText, type Cause } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
 
@@ -298,7 +298,7 @@ export class Board {
       if (!(e instanceof LockHeld)) throw e
       const owner = e.owner
       const command = owner ? processCommand(owner.pid) : undefined
-      throw new BoardError("board_locked", lockedMessage(owner, command, config.lockRetrySeconds), "Stop that process, then start opencode again. Reads (openboard list, show, stats, verify, status, tail) do not need the lock.")
+      throw new BoardError("board_locked", lockedMessage(owner, command, config.lockRetrySeconds), `${holderAdvice(command)} Reads (openboard list, show, stats, verify, status, tail) do not need the lock.`)
     }
     try { return new Board(log, config, now) }
     catch (e) { log.close(); throw e }
