@@ -294,7 +294,7 @@ export class Runner {
     if (!project || !ids.length) return
     const existing = this.deps.board.worktree(record.id)
     const base = cfg.base_branch || existing?.base || currentBranch(project)
-    const wait = unmergedDependency(project, base, ids.map((id) => ({ id, tree: this.deps.board.worktree(id) })))
+    const wait = unmergedDependency(project, base, ids.map((id) => ({ id, tree: this.deps.board.worktree(id), commit: this.deps.board.get(id).run.last?.commit })))
     const current = mergeWaits(this.deps.board).get(record.id)
     if (wait) {
       if (!current || current.target !== wait.target || current.branch !== wait.branch || current.base !== wait.base)
