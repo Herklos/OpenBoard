@@ -206,7 +206,7 @@ function sandboxReadsCheckUnchecked(active: string[], platform: string): "ok" | 
 export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = []): string {
   if (platform === "darwin")
     return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
-  return `exec /bin/sh -c '${stripOpencode}shell=$1; cmd=$2; set -f; IFS=$(printf "\\n."); IFS=\${IFS%.}; set -- $${SB_ARGS}; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
+  return `exec /bin/sh -c '${stripOpencode}shell=$1; cmd=$2; set -f; IFS=$(printf "\\n"); set -- $${SB_ARGS}; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {

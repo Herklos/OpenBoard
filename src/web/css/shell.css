@@ -20,9 +20,25 @@
 }
 .pill .icon { width: 14px; height: 14px; }
 nav .icon,
-[data-theme-toggle] .icon,
-[data-compose-open] .icon { width: 20px; height: 20px; }
+[data-theme-toggle] .icon { width: 20px; height: 20px; }
 .brand .icon { width: 14px; height: 14px; }
+[data-compose-open] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  min-height: 36px;
+  min-width: 0;
+  padding: 0 var(--space-3);
+}
+[data-compose-open] .icon { width: 16px; height: 16px; }
+@media (pointer: coarse) {
+  [data-compose-open] {
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
 
 .identity {
   display: flex;
@@ -151,17 +167,27 @@ button[aria-pressed="true"] {
 }
 .banner.is-live, .status-pill { white-space: nowrap; }
 
+.status-pill {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  line-height: 1;
+}
+.status-pill .icon { width: 14px; height: 14px; }
+
 .status-pill > summary {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   list-style: none;
   cursor: pointer;
   background: transparent;
   border: 0;
   box-shadow: none;
   padding: 0;
-  min-height: 44px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
   white-space: nowrap;
 }
 
@@ -365,9 +391,12 @@ nav .more-panel {
   [data-theme-toggle] { grid-column: 3; grid-row: 1; margin-left: 0; justify-self: end; }
   #status { grid-column: 1 / -1; grid-row: 2; }
   [data-compose-open] {
+    width: 44px;
+    height: 44px;
     min-width: 44px;
     min-height: 44px;
-    padding: var(--space-2);
+    padding: 0;
+    justify-content: center;
   }
   [data-compose-open] .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .name { font-size: var(--t-body); }
