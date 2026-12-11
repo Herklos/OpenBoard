@@ -105,6 +105,7 @@ test("--write issues a separate write token and refuses bad tokens, origins, hos
       [400, w.post({ action: "reject", id: w.id, seen, note: " \n " })],
       [400, w.post({ action: "file", kind: "spec_row" })],
       [400, w.post({ action: "start" })],
+      [400, w.post({ ...ok, note: "x".repeat(501) })],
       [409, w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
     ]
     const query = (path: string) => { const body = JSON.stringify(ok); return call(w.web.port, "POST", path, { authorization: `Bearer ${w.web.writeToken}`, origin: w.origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) }, body) }
@@ -193,7 +194,7 @@ test("overlapping drains apply each inbox item once", async () => {
   const t = tmpBoard()
   const boardDir = join(t.dir, "b")
   for (let i = 0; i < 3; i++) deposit(boardDir, "file", { kind: "spec_row", title: `filed ${i}` })
-  await Promise.all([drainInbox(t.board, boardDir), drainInbox(t.board, boardDir), drainInbox(t.board, boardDir)])
+  await Promise.all([drainInbox(t.board, boardDir), drainInbox(t.board, `${boardDir}/`), drainInbox(t.board, join(t.dir, ".", "b"))])
   assert.equal(t.board.events.filter((e) => e.type === "filed").length, 3)
   assert.equal(t.board.events.filter((e) => e.type === "inbox_applied").length, 3)
 })
@@ -217,6 +218,11 @@ test("the write token is kept for 30 minutes", () => {
   assert.equal(readWriteToken(stored, 1000 + WRITE_TTL_MS), "")
   assert.equal(readWriteToken(null, 0), "")
   assert.equal(readWriteToken("garbage", 0), "")
+})
+
+test("the card overlay does not cover the write controls", () => {
+  const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
+  assert.match(css, /\.card form[^{]*\{[^}]*position: relative; z-index: 1;/)
 })
 
 test("interactive controls render only in write mode", () => {

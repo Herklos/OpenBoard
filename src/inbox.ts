@@ -1,8 +1,8 @@
 // Durable requests from the CLI. The writing server applies them. The journal is the truth.
 import { createHash, randomBytes } from "node:crypto"
-import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
 import { userInfo } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { canonical } from "./events.ts"
 import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
@@ -299,12 +299,14 @@ function place(dir: string, name: string, body: unknown, bucket: "done" | "rejec
 const drains = new Map<string, Promise<void>>()
 
 export function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<void> {
-  const previous = drains.get(boardDir) ?? Promise.resolve()
+  let key = resolve(boardDir)
+  try { key = realpathSync(key) } catch { /* not created yet */ }
+  const previous = drains.get(key) ?? Promise.resolve()
   const run = previous.then(() => drainInboxBody(board, boardDir, hooks), () => drainInboxBody(board, boardDir, hooks))
   const tail = run.then(() => undefined, () => undefined)
-  drains.set(boardDir, tail)
+  drains.set(key, tail)
   return run.finally(() => {
-    if (drains.get(boardDir) === tail) drains.delete(boardDir)
+    if (drains.get(key) === tail) drains.delete(key)
   })
 }
 

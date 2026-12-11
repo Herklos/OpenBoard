@@ -202,7 +202,7 @@ button:disabled { background: var(--held-bg); color: var(--held-fg); }
 }
 .title .card-open { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .card-open::after { content: ""; position: absolute; inset: 0; }
-.card .chip, .card button:not(.card-open) { position: relative; z-index: 1; }
+.card .chip, .card button:not(.card-open), .card form { position: relative; z-index: 1; }
 .card:focus-within { outline: 2px solid var(--focus-fg); outline-offset: 2px; }
 .card.is-queued { border-left-color: var(--queued-fg); }
 .card.is-in_progress { border-left-color: var(--progress-fg); }

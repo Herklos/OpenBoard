@@ -90,6 +90,7 @@ export function actionFrom(body: unknown): WebAction | { error: string } {
     if (seen === null) return { error: "invalid" }
     if ((action === "approve" || action === "reject") && !seen) return { error: "invalid" }
     if (action === "reject" && !note) return { error: "invalid" }
+    if (note && note.length > Board.NOTE_MAX) return { error: "too_large" }
     const args: Record<string, unknown> = { id }
     if (note) args.note = note
     return { action, args, ...(seen ? { seen } : {}) }
