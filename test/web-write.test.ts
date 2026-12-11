@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
 import { readdirSync, readFileSync, rmSync } from "node:fs"
 import http from "node:http"
 import { join } from "node:path"
@@ -9,7 +10,7 @@ import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { renderApp, renderBanner, renderNeeds } from "../src/web/render.ts"
 import { readWriteToken, storeWriteToken, WRITE_TTL_MS } from "../src/web/text.ts"
-import { A, B, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, B, ROOT, tmpBoard, tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -58,7 +59,7 @@ async function writable(write = true) {
   return { ...fixture, web, origin, post, inbox, item, seen, dir: p.dir }
 }
 
-test("without --write POST /api/action is refused, no write token is issued and nothing is queued", async () => {
+test("in read-only mode POST /api/action is refused, no write token is issued and nothing is queued", async () => {
   const w = await writable(false)
   try {
     assert.equal(w.web.writeToken, undefined)
@@ -69,16 +70,40 @@ test("without --write POST /api/action is refused, no write token is issued and 
   } finally { await w.web.close(); w.board.close() }
 })
 
-test("--write is refused on a non-loopback host, even with --allow-lan", async () => {
+test("write mode is refused on a non-loopback host unless --read-only is passed", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
-  await assert.rejects(() => startWeb({ root: p.dir, host: "192.0.2.1", port: 0, allowLan: true, write: true }), /--write.*loopback/)
-  const cli = p.cli(["web", "--write", "--host", "192.0.2.1", "--allow-lan"])
+  await assert.rejects(() => startWeb({ root: p.dir, host: "192.0.2.1", port: 0, allowLan: true, write: true }), /--read-only.*non-loopback/)
+  const cli = p.cli(["web", "--host", "192.0.2.1", "--allow-lan"])
   assert.notEqual(cli.code, 0)
-  assert.match(cli.out, /--write.*loopback/)
+  assert.match(cli.out, /--read-only.*non-loopback/)
+  assert.doesNotMatch(p.cli(["web", "--read-only", "--host", "192.0.2.1", "--allow-lan"]).out, /non-loopback/)
 })
 
-test("--write issues a separate write token and refuses bad tokens, origins, hosts, types, sizes, bodies and stale approvals", async () => {
+async function webUrl(dir: string, args: string[]): Promise<string> {
+  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--port", "0", ...args], { cwd: dir })
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      let out = ""
+      child.stdout.setEncoding("utf8")
+      child.stdout.on("data", (chunk) => { out += chunk; const m = out.match(/http:\/\/\S+/); if (m) resolve(m[0]) })
+      child.on("exit", () => reject(new Error(out)))
+    })
+  } finally { child.kill("SIGTERM") }
+}
+
+test("openboard web is writable by default, --read-only opts out and --write stays a no-op alias", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  assert.match(await webUrl(p.dir, []), /#token=[0-9a-f]{64}&write=[0-9a-f]{64}$/)
+  assert.match(await webUrl(p.dir, ["--write"]), /&write=/)
+  assert.doesNotMatch(await webUrl(p.dir, ["--read-only"]), /write=/)
+  const both = p.cli(["web", "--write", "--read-only"])
+  assert.notEqual(both.code, 0)
+  assert.match(both.out, /--write.*--read-only/)
+})
+
+test("write mode issues a separate write token and refuses bad tokens, origins, hosts, types, sizes, bodies and stale approvals", async () => {
   const w = await writable()
   try {
     assert.match(w.web.writeToken!, /^[0-9a-f]{64}$/)
