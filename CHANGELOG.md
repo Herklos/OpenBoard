@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `openboard doctor --fix [--dry-run]` applies an `init --force` plan, keeps files you edited, and adds `task` to `roles.planner.writes` after writing `.board/config.yaml.bak-<version>`. `--dry-run` prints the plan and writes nothing. The TUI plugin, providers and tracked state files stay report-only.
+
 ## 0.2.0 - 2026-12-11
 
 ### Added

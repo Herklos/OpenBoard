@@ -1,7 +1,7 @@
 // Config loading. The workflow and role YAML shapes are HBoard's, so definitions can be shared.
 import { readdirSync, readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
-import { parse } from "yaml"
+import { isSeq, parse, parseDocument } from "yaml"
 
 export type RoleClass = "manager" | "executor" | "validator"
 export type RoleLimits = { max_steps_per_session: number; idle_stop_seconds: number }
@@ -282,6 +282,33 @@ export function parseDomain(name: string, text: string): Domain {
     d.roles![role] = parsed
   }
   return { ...d, name, version, content }
+}
+
+export function addPlannerTaskWrite(yamlText: string): string | undefined {
+  let doc
+  try { doc = parseDocument(yamlText) } catch { return undefined }
+  if (doc.errors.length) return undefined
+  const writes = doc.getIn(["roles", "planner", "writes"], true)
+  if (!isSeq(writes) || !writes.range) return undefined
+  const values = writes.toJSON()
+  if (!Array.isArray(values) || values.includes("task")) return undefined
+  const [start, valueEnd] = writes.range
+  const body = yamlText.slice(start, valueEnd)
+  let next: string
+  if (writes.flow) {
+    const open = body.indexOf("[")
+    const close = body.lastIndexOf("]")
+    if (open < 0 || close < open) return undefined
+    const inner = body.slice(open + 1, close)
+    next = inner.trim() === ""
+      ? body.slice(0, open) + "[task]" + body.slice(close + 1)
+      : body.slice(0, close) + ", task" + body.slice(close)
+  } else {
+    const indent = " ".repeat(start - yamlText.lastIndexOf("\n", start - 1) - 1)
+    const pad = yamlText[valueEnd - 1] === "\n" ? "" : "\n"
+    return yamlText.slice(0, valueEnd) + pad + `${indent}- task\n` + yamlText.slice(valueEnd)
+  }
+  return yamlText.slice(0, start) + next + yamlText.slice(valueEnd)
 }
 
 /** Only the runner block, so a trigger does not reparse every domain and workflow. */

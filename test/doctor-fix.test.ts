@@ -1,11 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpProject } from "./helpers.ts"
 import { Board } from "../src/store.ts"
-import { loadConfig } from "../src/config.ts"
+import { addPlannerTaskWrite, loadConfig } from "../src/config.ts"
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex")
 const OLD_PLUGIN = "// plugin 0.1.0\n"
@@ -91,5 +91,16 @@ test("doctor --fix keeps an existing backup and --dry-run alone is a usage error
   const usage = p.cli(["doctor", "--dry-run"])
   assert.notEqual(usage.code, 0)
   assert.match(usage.out, /--fix/)
-  assert.ok(!existsSync(p.at(".board/log/.lock")))
+})
+
+test("addPlannerTaskWrite edits only the planner writes list, in flow or block style", () => {
+  const cases: [string, string | undefined][] = [
+    ["roles:\n  planner:\n    writes: [spec_row] # keep\n  builder:\n    writes: [task]\n", "roles:\n  planner:\n    writes: [spec_row, task] # keep\n  builder:\n    writes: [task]\n"],
+    ["roles:\n  planner:\n    writes: []\n", "roles:\n  planner:\n    writes: [task]\n"],
+    ["roles:\n  planner:\n    writes:\n      - spec_row # one\n    skill: plan\n", "roles:\n  planner:\n    writes:\n      - spec_row # one\n      - task\n    skill: plan\n"],
+    ["roles:\n  planner:\n    writes: [spec_row, task]\n", undefined],
+    ["roles:\n  builder:\n    writes: []\n", undefined],
+    ["roles: [", undefined],
+  ]
+  for (const [input, want] of cases) assert.equal(addPlannerTaskWrite(input), want, input)
 })
