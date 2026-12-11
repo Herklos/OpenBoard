@@ -42,13 +42,13 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 
 `sh scripts/gate.sh` was run 15 times in a row on the Mac mini at `57f5f64`, in a fresh clone with a temporary HOME: 10 runs without added load, then 5 with two `yes > /dev/null` burners. Other lots were running on the same machine, so the first 10 were not idle (load average 4.6 to 17.8). All 15 exited 0, with `gate: 0 quarantined`.
 
-| Test | Failures / 15 | Message before the fix | Fix |
-| --- | --- | --- | --- |
-| `test/web_browser.test.ts` headless Chrome loads Needs me | 0 (was 2 of 2 first runs under load) | `href=about:blank h1=""` | Chrome starts on `about:blank` and is navigated by CDP; state waits capped at 30 s |
-| `test/web.test.ts` SSE `changed` after `prepareSwap` | 0 (was 1 under full `npm test`) | `event: changed` missing, then `ECONNRESET` | ceiling 30 s from a named constant |
-| `test/web.test.ts` web stops on SIGTERM | 0 (was 1 under load) | exit `null` | `openboard web` installs its signal handlers before printing the URL |
-| `test/build.test.ts` deterministic build | 0 (was 1 under parallel tests) | `git_dirty` true then false | `git_dirty` checked as a boolean, then ignored in the compare |
-| lock acquire under load (`8 processes race for a free lock`) | 0 (was 1 under load) | `board_locked` on a free lock | `acquireLock` tries once before the 2 s budget applies (`test/lock.test.ts`) |
+Failures out of 15, with the message seen before the fix:
+
+- `test/web_browser.test.ts` headless Chrome loads Needs me: 0 (was 2 of 2 first runs under load). Before: `href=about:blank h1=""`. Fix: Chrome starts on `about:blank` and is navigated by CDP; state waits capped at 30 s.
+- `test/web.test.ts` SSE `changed` after `prepareSwap`: 0 (was 1 under full `npm test`). Before: `event: changed` missing, then `ECONNRESET`. Fix: ceiling 30 s from a named constant.
+- `test/web.test.ts` web stops on SIGTERM: 0 (was 1 under load). Before: exit `null`. Fix: `openboard web` installs its signal handlers before printing the URL.
+- `test/build.test.ts` deterministic build: 0 (was 1 under parallel tests). Before: `git_dirty` true then false. Fix: `git_dirty` checked as a boolean, then ignored in the compare.
+- lock acquire under load (`8 processes race for a free lock`): 0 (was 1 under load). Before: `board_locked` on a free lock. Fix: `acquireLock` tries once before the 2 s budget applies (`test/lock.test.ts`).
 
 No test is quarantined.
 
