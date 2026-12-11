@@ -22,6 +22,8 @@ export type UpOptions = UpWebOptions & {
   out: (s: string) => void
   err: (s: string) => void
   warn?: (line: string) => void
+  version?: string
+  plugin?: Buffer
 }
 
 function freePort(): Promise<number> {
@@ -191,6 +193,8 @@ export async function runUp(opts: UpOptions): Promise<number> {
       tokenFile: opts.tokenFile,
       write: opts.write,
       warn: warn ?? err,
+      version: opts.version,
+      plugin: opts.plugin,
     })
   } catch (e) {
     err(e instanceof Error ? e.message : String(e))

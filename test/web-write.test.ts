@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { readdirSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -285,4 +285,143 @@ test("interactive controls render only in write mode", () => {
   const runner = renderApp({ views: { agents } }, "agents", 0, true)
   for (const act of ["runner_stop", "runner_resume", "start"]) assert.match(runner, new RegExp(`data-act="${act}"`))
   assert.doesNotMatch(renderApp({ views: { needs } }, "needs"), /data-file/)
+})
+
+test("GET /api/inbox shows a queued approve with requestId and seenHash8; a second client sees the same", async () => {
+  const w = await writable()
+  try {
+    const seen = await w.seen() as { phase: string; step: string; pendingHash: string }
+    const res = await w.post({ action: "approve", id: w.id, seen })
+    assert.equal(res.status, 202, res.body)
+    const body = JSON.parse(res.body) as { queued: string; requestId: string }
+    assert.match(body.requestId, /^[0-9a-f]{16}$/)
+    assert.equal(body.queued.includes(body.requestId), true)
+    const get = (token = w.web.token) => call(w.web.port, "GET", "/api/inbox", { authorization: `Bearer ${token}` })
+    const first = await get()
+    assert.equal(first.status, 200, first.body)
+    const overlay = JSON.parse(first.body) as { writer: { alive: boolean; since?: string }; items: { requestId: string; action: string; state: string; seenHash8?: string; ageMs: number }[] }
+    assert.equal(overlay.writer.alive, true)
+    assert.ok(overlay.writer.since)
+    const item = overlay.items.find((i) => i.state === "queued")
+    assert.ok(item)
+    assert.equal(item.requestId, body.requestId)
+    assert.equal(item.action, "approve")
+    assert.equal(item.seenHash8, seen.pendingHash.slice(0, 8))
+    assert.ok(item.ageMs >= 0)
+    const second = JSON.parse((await get()).body) as typeof overlay
+    assert.equal(second.items.length, overlay.items.length)
+    assert.equal(second.items[0]!.requestId, item.requestId)
+    assert.equal(second.items[0]!.seenHash8, item.seenHash8)
+    assert.equal(second.items[0]!.state, "queued")
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("double POST of the same approve returns duplicate; approve then reject is already_queued", async () => {
+  const w = await writable()
+  try {
+    const seen = await w.seen() as { phase: string; step: string; pendingHash: string }
+    const first = await w.post({ action: "approve", id: w.id, seen })
+    assert.equal(first.status, 202, first.body)
+    const { requestId, queued } = JSON.parse(first.body) as { requestId: string; queued: string }
+    const dup = await w.post({ action: "approve", id: w.id, seen })
+    assert.equal(dup.status, 200, dup.body)
+    assert.deepEqual(JSON.parse(dup.body), { duplicate: true, requestId })
+    assert.deepEqual(w.inbox(), [queued])
+    const conflict = await w.post({ action: "reject", id: w.id, seen, note: "nope" })
+    assert.equal(conflict.status, 409, conflict.body)
+    assert.deepEqual(JSON.parse(conflict.body), { error: "already_queued", action: "approve", requestId })
+    assert.deepEqual(w.inbox(), [queued])
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("rejected and malformed inbox files surface as refused and unreadable", async () => {
+  const w = await writable()
+  try {
+    mkdirSync(join(w.boardDir, "inbox", "rejected"), { recursive: true })
+    writeFileSync(join(w.boardDir, "inbox", "rejected", "20260601T120000000Z-dddddddddddddddd.json"), JSON.stringify({
+      version: 1, id: "dddddddddddddddd", created_at: "2026-06-01T12:00:00.000Z", by: { user: "u" },
+      action: "approve", args: { id: w.id }, error: { code: "stale_approval", message: "too late" },
+    }) + "\n")
+    writeFileSync(join(w.boardDir, "inbox", "20260601T120100000Z-eeeeeeeeeeeeeeee.json"), "not-json")
+    const res = await call(w.web.port, "GET", "/api/inbox", { authorization: `Bearer ${w.web.token}` })
+    assert.equal(res.status, 200, res.body)
+    const overlay = JSON.parse(res.body) as { items: { state: string; error?: { message: string }; file?: string }[] }
+    const refused = overlay.items.find((i) => i.state === "refused")
+    assert.ok(refused)
+    assert.equal(refused.error?.message, "too late")
+    const bad = overlay.items.find((i) => i.state === "unreadable")
+    assert.ok(bad)
+    assert.equal(bad.file, "20260601T120100000Z-eeeeeeeeeeeeeeee.json")
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("DELETE /api/inbox cancels a queued web item and refuses the other cases", async () => {
+  const w = await writable()
+  try {
+    const del = (id: string, headers: Record<string, string> = {}) =>
+      call(w.web.port, "DELETE", `/api/inbox/${id}`, { authorization: `Bearer ${w.web.token}`, origin: w.origin, ...headers })
+    const seen = await w.seen() as { phase: string; step: string; pendingHash: string }
+    const queued = await w.post({ action: "approve", id: w.id, seen })
+    const { requestId } = JSON.parse(queued.body) as { requestId: string }
+    assert.equal((await del("not-hex")).status, 400)
+    assert.equal((await del("0123456789abcdef")).status, 404)
+    const cli = deposit(w.boardDir, "requeue", { id: w.id, note: "cli" })
+    const cliConflict = await del(cli.item.id)
+    assert.equal(cliConflict.status, 409, cliConflict.body)
+    assert.deepEqual(JSON.parse(cliConflict.body), { error: "not_cancellable" })
+    rmSync(join(w.boardDir, "inbox", cli.name))
+    const ok = await del(requestId)
+    assert.equal(ok.status, 200, ok.body)
+    assert.deepEqual(JSON.parse(ok.body), { cancelled: true })
+    assert.equal(w.inbox().includes((JSON.parse(queued.body) as { queued: string }).queued), false)
+    const again = await w.post({ action: "approve", id: w.id, seen })
+    const name = JSON.parse(again.body) as { queued: string; requestId: string }
+    mkdirSync(join(w.boardDir, "inbox", "done"), { recursive: true })
+    renameSync(join(w.boardDir, "inbox", name.queued), join(w.boardDir, "inbox", "done", name.queued))
+    const moved = await del(name.requestId)
+    assert.equal(moved.status, 404, moved.body)
+    assert.deepEqual(JSON.parse(moved.body), { error: "not_found" })
+    const ro = await writable(false)
+    try {
+      assert.equal((await call(ro.web.port, "DELETE", `/api/inbox/${"a".repeat(16)}`, { authorization: `Bearer ${ro.web.token}`, origin: `http://127.0.0.1:${ro.web.port}` })).status, 405)
+    } finally { await ro.web.close(); ro.board.close() }
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("reject with empty or whitespace note is note_required", async () => {
+  const w = await writable()
+  try {
+    const seen = await w.seen()
+    for (const note of ["", "   "]) {
+      const res = await w.post({ action: "reject", id: w.id, seen, note })
+      assert.equal(res.status, 400, res.body)
+      assert.deepEqual(JSON.parse(res.body), { error: "note_required" })
+    }
+    assert.deepEqual(w.inbox(), [])
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("SSE emits event inbox after a new inbox file appears", async () => {
+  const w = await writable()
+  try {
+    let buf = ""
+    const req = http.request({ hostname: "127.0.0.1", port: w.web.port, path: "/api/stream", method: "GET", headers: { authorization: `Bearer ${w.web.token}`, host: `127.0.0.1:${w.web.port}` } }, (res) => {
+      res.setEncoding("utf8")
+      res.on("data", (chunk) => { buf += chunk })
+    })
+    req.end()
+    const start = Date.now()
+    while (!buf.includes("event: hello") && Date.now() - start < 10_000) await new Promise((r) => setTimeout(r, 20))
+    assert.match(buf, /event: hello/)
+    const mark = buf.length
+    const seen = await w.seen()
+    const posted = await w.post({ action: "approve", id: w.id, seen })
+    assert.equal(posted.status, 202, posted.body)
+    while (!buf.slice(mark).includes("event: inbox") && Date.now() - start < 15_000) await new Promise((r) => setTimeout(r, 50))
+    assert.match(buf.slice(mark), /event: inbox/)
+    const dataLine = buf.slice(mark).split("event: inbox")[1]!.split("\n").find((l) => l.startsWith("data: "))!
+    const payload = JSON.parse(dataLine.slice(6)) as { items: { state: string; requestId: string }[] }
+    assert.ok(payload.items.some((i) => i.state === "queued"))
+    req.destroy()
+  } finally { await w.web.close(); w.board.close() }
 })

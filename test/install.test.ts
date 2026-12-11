@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
-import { init, checkInstall, InitError } from "../src/install.ts"
+import { init, checkInstall, InitError, pluginDrift } from "../src/install.ts"
 
 const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex")
 const opts = () => ({ templates: join(ROOT, "templates"), plugin: join(built(), "plugin.js"), version: "0.0.1" })
@@ -159,4 +159,28 @@ test("openboard init through the CLI prints a summary and the sandbox reminder",
   assert.match(made.out, /created /)
   writeFileSync(join(p.dir, "notafile"), "x")
   assert.equal(p.cli(["init", join(p.dir, "notafile")]).code, 1)
+})
+
+test("pluginDrift is undefined when install matches the CLI package", () => {
+  const dir = tmp()
+  init(dir, opts())
+  const plugin = readFileSync(opts().plugin)
+  assert.equal(pluginDrift(dir, { version: "0.0.1", plugin }), undefined)
+})
+
+test("pluginDrift reports a version mismatch and a plugin hash mismatch", () => {
+  const dir = tmp()
+  init(dir, opts())
+  const plugin = readFileSync(opts().plugin)
+  const version = pluginDrift(dir, { version: "9.9.9", plugin })
+  assert.ok(version)
+  assert.equal(version.installed, "0.0.1")
+  assert.equal(version.current, "9.9.9")
+  assert.match(version.reason, /version/i)
+  const other = Buffer.from("// other plugin\n")
+  const hash = pluginDrift(dir, { version: "0.0.1", plugin: other })
+  assert.ok(hash)
+  assert.equal(hash.installed, "0.0.1")
+  assert.equal(hash.current, "0.0.1")
+  assert.match(hash.reason, /hash|plugin/i)
 })

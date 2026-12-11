@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
@@ -154,4 +154,21 @@ test("openboard up with --token-file inside .board/ exits after spawn and releas
   assert.ok(pidMatch)
   const ocPid = Number(pidMatch[1])
   try { process.kill(ocPid, 0); assert.fail("child still alive") } catch { /* expected */ }
+})
+
+test("openboard up prints a plugin drift warning and keeps running", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const installPath = join(p.dir, ".board/install.json")
+  const install = JSON.parse(readFileSync(installPath, "utf8"))
+  install.version = "0.0.1"
+  writeFileSync(installPath, JSON.stringify(install, null, 2) + "\n")
+  const bin = fakeOpencode(p.dir)
+  const { child, out } = runUp(p.dir, ["--no-opencode"], { OPENBOARD_OPENCODE_BIN: bin })
+  await waitFor(() => /web: http:\/\//.test(out()))
+  assert.match(out(), /warning: this project's OpenBoard plugin is 0\.0\.1, the CLI is .+\. Run openboard doctor --fix, then restart openboard up\./)
+  child.kill("SIGTERM")
+  await waitFor(() => child.exitCode !== null || child.signalCode !== null)
+  assert.equal(child.exitCode, 0)
 })

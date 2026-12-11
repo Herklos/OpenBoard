@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- Web: `GET /api/inbox` returns writer liveness, optional plugin drift, and queued / refused / done / unreadable inbox items; `/api/stream` emits `event: inbox` when the inbox tree changes.
+- Web: `DELETE /api/inbox/<requestId>` cancels a waiting web-deposited item (same Origin / Sec-Fetch-Site / token / rate checks as `POST /api/action`).
+- `openboard up` and `openboard web` warn when `.board/install.json` drifts from the running CLI package; `openboard doctor` reports the drift with `openboard doctor --fix`.
+
+### Changed
+
+- `POST /api/action` dedupes approve / reject / requeue against waiting web items (200 `duplicate`, or 409 `already_queued` for a different action on the same target) and returns `requestId` on 202.
+- Reject with an empty or whitespace-only note is 400 `note_required`.
+
 ## 0.3.2 - 2026-12-11
 
 ### Added

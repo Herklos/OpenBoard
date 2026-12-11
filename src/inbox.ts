@@ -77,7 +77,7 @@ export function deposit(boardDir: string, action: string, args: Record<string, u
   }
   const file = join(dir, name)
   const tmp = join(dir, `.${name}.${process.pid}.tmp`)
-  writeFileSync(tmp, JSON.stringify(item) + "\n")
+  writeFileSync(tmp, JSON.stringify(item) + "\n", { flag: "wx" })
   renameSync(tmp, file)
   return { name, item }
 }
@@ -447,4 +447,187 @@ export function cleanText(value: unknown, max = 400): string {
   const text = typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value)
   const flat = text.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim()
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+}
+
+export type OverlayItem = {
+  requestId: string
+  action: string
+  targetId?: string
+  state: "queued" | "refused" | "done" | "unreadable"
+  ageMs: number
+  seenHash8?: string
+  error?: InboxError
+  file?: string
+}
+
+export type InboxOverlay = {
+  writer: { alive: boolean; since?: string }
+  items: OverlayItem[]
+}
+
+const DONE_KEEP = 20
+
+function ageMsOf(createdAt: string | undefined, mtimeMs: number, now: Date): number {
+  const parsed = createdAt ? Date.parse(createdAt) : NaN
+  const start = Number.isFinite(parsed) ? parsed : mtimeMs
+  return Math.max(0, now.getTime() - start)
+}
+
+function targetOf(args: Record<string, unknown> | undefined): string | undefined {
+  return args && typeof args.id === "string" ? args.id : undefined
+}
+
+function readNamed(dir: string, name: string): { raw: string; size: number; mtimeMs: number } | undefined {
+  const path = join(dir, name)
+  try {
+    const st = lstatSync(path)
+    if (st.isSymbolicLink() || !st.isFile()) return undefined
+    return { raw: readFileSync(path, "utf8"), size: st.size, mtimeMs: st.mtimeMs }
+  } catch { return undefined }
+}
+
+/** Waiting inbox files that parse as items, plus the file name. Skips unreadable names. */
+export function waitingItems(boardDir: string): { name: string; item: InboxItem }[] {
+  const dir = inboxDir(boardDir)
+  const out: { name: string; item: InboxItem }[] = []
+  let names: string[]
+  try { names = readdirSync(dir) } catch { return out }
+  for (const name of names.filter((n) => NAME.test(n)).sort()) {
+    const file = readNamed(dir, name)
+    if (!file) continue
+    try { out.push({ name, item: parseItem(file.raw, file.size) }) } catch { /* unreadable; overlay reports it */ }
+  }
+  return out
+}
+
+export function inboxOverlay(boardDir: string, now = new Date()): InboxOverlay {
+  const dir = inboxDir(boardDir)
+  const lock = readLock(join(boardDir, "log"))
+  const writer = lock
+    ? { alive: true as const, since: lock.start }
+    : { alive: false as const }
+  const items: OverlayItem[] = []
+
+  let waitingNames: string[] = []
+  try { waitingNames = readdirSync(dir).filter((n) => n.endsWith(".json") && !n.startsWith(".")) } catch { /* none */ }
+  for (const name of waitingNames.sort()) {
+    const file = readNamed(dir, name)
+    if (!file) {
+      items.push({ requestId: "", action: "", state: "unreadable", ageMs: 0, file: name })
+      continue
+    }
+    try {
+      if (!NAME.test(name)) throw new Error("name")
+      const item = parseItem(file.raw, file.size)
+      items.push({
+        requestId: item.id,
+        action: item.action,
+        ...(targetOf(item.args) ? { targetId: targetOf(item.args) } : {}),
+        state: "queued",
+        ageMs: ageMsOf(item.created_at, file.mtimeMs, now),
+        ...(item.seen?.pendingHash ? { seenHash8: item.seen.pendingHash.slice(0, 8) } : {}),
+      })
+    } catch {
+      items.push({ requestId: "", action: "", state: "unreadable", ageMs: ageMsOf(undefined, file.mtimeMs, now), file: name })
+    }
+  }
+
+  try {
+    for (const name of readdirSync(join(dir, "rejected")).filter((n) => n.endsWith(".json")).sort()) {
+      const file = readNamed(join(dir, "rejected"), name)
+      if (!file) continue
+      try {
+        const parsed = JSON.parse(file.raw) as Record<string, unknown>
+        const error = isObject(parsed.error) && typeof parsed.error.code === "string" && typeof parsed.error.message === "string"
+          ? { code: parsed.error.code, message: parsed.error.message, ...(typeof parsed.error.next === "string" ? { next: parsed.error.next } : {}) }
+          : { code: "rejected", message: "rejected" }
+        const id = typeof parsed.id === "string" ? parsed.id : ""
+        const action = typeof parsed.action === "string" ? parsed.action : ""
+        const args = isObject(parsed.args) ? parsed.args : undefined
+        const created = typeof parsed.created_at === "string" ? parsed.created_at : undefined
+        const seen = isObject(parsed.seen) && typeof parsed.seen.pendingHash === "string" ? parsed.seen.pendingHash.slice(0, 8) : undefined
+        items.push({
+          requestId: id,
+          action,
+          ...(targetOf(args as Record<string, unknown> | undefined) ? { targetId: targetOf(args as Record<string, unknown>) } : {}),
+          state: "refused",
+          ageMs: ageMsOf(created, file.mtimeMs, now),
+          ...(seen ? { seenHash8: seen } : {}),
+          error,
+        })
+      } catch {
+        items.push({ requestId: "", action: "", state: "unreadable", ageMs: ageMsOf(undefined, file.mtimeMs, now), file: name })
+      }
+    }
+  } catch { /* none */ }
+
+  try {
+    const doneNames = readdirSync(join(dir, "done")).filter((n) => n.endsWith(".json")).sort().slice(-DONE_KEEP)
+    for (const name of doneNames) {
+      const file = readNamed(join(dir, "done"), name)
+      if (!file) continue
+      try {
+        const parsed = JSON.parse(file.raw) as Record<string, unknown>
+        const id = typeof parsed.id === "string" ? parsed.id : ""
+        const action = typeof parsed.action === "string" ? parsed.action : ""
+        const args = isObject(parsed.args) ? parsed.args : undefined
+        const created = typeof parsed.created_at === "string" ? parsed.created_at : undefined
+        const seen = isObject(parsed.seen) && typeof parsed.seen.pendingHash === "string" ? parsed.seen.pendingHash.slice(0, 8) : undefined
+        items.push({
+          requestId: id,
+          action,
+          ...(targetOf(args as Record<string, unknown> | undefined) ? { targetId: targetOf(args as Record<string, unknown>) } : {}),
+          state: "done",
+          ageMs: ageMsOf(created, file.mtimeMs, now),
+          ...(seen ? { seenHash8: seen } : {}),
+        })
+      } catch {
+        items.push({ requestId: "", action: "", state: "unreadable", ageMs: ageMsOf(undefined, file.mtimeMs, now), file: name })
+      }
+    }
+  } catch { /* none */ }
+
+  return { writer, items }
+}
+
+const REQUEST_ID = /^[0-9a-f]{16}$/
+
+/** Removes a waiting web-deposited item. */
+export function cancelInboxItem(boardDir: string, requestId: string): "cancelled" | "not_found" | "not_cancellable" | "bad_id" {
+  if (!REQUEST_ID.test(requestId)) return "bad_id"
+  const dir = inboxDir(boardDir)
+  let names: string[]
+  try { names = readdirSync(dir) } catch { return "not_found" }
+  for (const name of names.filter((n) => NAME.test(n))) {
+    const file = readNamed(dir, name)
+    if (!file) continue
+    let item: InboxItem
+    try { item = parseItem(file.raw, file.size) } catch { continue }
+    if (item.id !== requestId) continue
+    if (item.via !== "web") return "not_cancellable"
+    try { rmSync(join(dir, name)) } catch { return "not_found" }
+    return "cancelled"
+  }
+  return "not_found"
+}
+
+/** Cheap signature of inbox + done + rejected for change detection. */
+export function inboxSignature(boardDir: string): string {
+  const dir = inboxDir(boardDir)
+  const parts: string[] = []
+  const scan = (sub?: string) => {
+    const path = sub ? join(dir, sub) : dir
+    let names: string[]
+    try { names = readdirSync(path) } catch { return }
+    for (const name of names.sort()) {
+      try {
+        const st = lstatSync(join(path, name))
+        parts.push(`${sub ?? ""}/${name}:${st.size}:${st.mtimeMs}`)
+      } catch { parts.push(`${sub ?? ""}/${name}:gone`) }
+    }
+  }
+  scan()
+  scan("done")
+  scan("rejected")
+  return parts.join("|")
 }
