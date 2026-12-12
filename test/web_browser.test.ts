@@ -400,6 +400,84 @@ test("the composer ignores n while open and repeated submits, and shows the reop
   }
 })
 
+test("a 401 from /api/action or inbox DELETE kills auth and schedules no further requests", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  const { id } = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
+  board.submit("s-plan", id, { summary: "draft" })
+  board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
+  board.verify("s-rev", id, { verdict: "accept" })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  const furtherApi = `(window.afterAuth || []).filter((row) => /\\/api\\/(inbox|snapshot|view|stream|action)/.test(row))`
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector('[data-act="approve"]')`), "write controls")
+    await read(`(() => {
+      window.afterAuth = []
+      window.armed = false
+      window.__realFetch = window.fetch
+      window.fetch = (url, init) => {
+        const path = String(url)
+        const method = String((init && init.method) || "GET").toUpperCase()
+        if (window.armed) window.afterAuth.push(method + " " + path)
+        if (path === "/api/action") {
+          window.armed = true
+          return Promise.resolve(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }))
+        }
+        return window.__realFetch(url, init)
+      }
+      document.querySelector('[data-act="approve"]').click()
+    })()`)
+    assert.ok(await until(`/This link is invalid or expired/.test(document.querySelector(".auth-screen")?.textContent || "")`), "auth screen after action 401")
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.deepEqual(await read(furtherApi), [], `action: ${JSON.stringify(await read(furtherApi))}`)
+
+    await read(`(() => {
+      window.afterAuth = []
+      window.armed = false
+      window.fetch = window.__realFetch
+      sessionStorage.setItem("openboard-token", ${JSON.stringify(web.token)})
+      const form = document.querySelector("form[data-auth-paste]")
+      const input = form.querySelector('input[name="url"]')
+      input.value = ${JSON.stringify(web.url)}
+      form.requestSubmit()
+    })()`)
+    assert.ok(await until(`!!document.querySelector('[data-act="approve"]')`), "re-authed")
+    await read(`document.querySelector('[data-act="approve"]').click()`)
+    assert.ok(await until(`!!document.querySelector("[data-cancel]")`), "queued cancel")
+    await read(`(() => {
+      window.afterAuth = []
+      window.armed = false
+      window.__realFetch = window.fetch
+      window.fetch = (url, init) => {
+        const path = String(url)
+        const method = String((init && init.method) || "GET").toUpperCase()
+        if (window.armed) window.afterAuth.push(method + " " + path)
+        if (method === "DELETE" && path.startsWith("/api/inbox/")) {
+          window.armed = true
+          return Promise.resolve(new Response("", { status: 401 }))
+        }
+        return window.__realFetch(url, init)
+      }
+      document.querySelector("[data-cancel]").click()
+    })()`)
+    assert.ok(await until(`/This link is invalid or expired/.test(document.querySelector(".auth-screen")?.textContent || "")`), "auth screen after inbox DELETE 401")
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.deepEqual(await read(furtherApi), [], `delete: ${JSON.stringify(await read(furtherApi))}`)
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})
+
 test("Open <ID> after filing binds to the new record of the filed kind, not an older or other-kind one with the same title", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)

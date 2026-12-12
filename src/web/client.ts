@@ -852,6 +852,11 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
   try { body = await res.json() as typeof body } catch { /* status only */ }
   if (typeof body.queued === "string") queued = body.queued
   if (typeof body.requestId === "string") requestId = body.requestId
+  if (isAuthStatus(res.status)) {
+    killAuth("invalid")
+    if (opts.toast !== false) showToast(action, id, "session expired", role)
+    return { status: res.status, outcome: "session expired" }
+  }
   if (res.status === 202 || (res.status === 200 && body.duplicate === true)) {
     outcome = "queued"
     if (id && (action === "approve" || action === "reject" || action === "requeue")) {
@@ -862,8 +867,7 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
     }
   } else {
     const code = typeof body.error === "string" ? body.error : String(res.status)
-    if (res.status === 401) outcome = "session expired"
-    else if (code === "note_required") {
+    if (code === "note_required") {
       outcome = code
       const note = id ? document.querySelector(`textarea[data-draft="note:${id}"]`) : null
       const noteError = note?.closest("form")?.querySelector("[data-note-error]")
@@ -908,10 +912,14 @@ async function cancelInbox(requestId: string): Promise<void> {
     showToast("cancel", "", "session expired")
     return
   }
-  await fetch(`/api/inbox/${encodeURIComponent(requestId)}`, {
+  const res = await fetch(`/api/inbox/${encodeURIComponent(requestId)}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${token}` },
   })
+  if (isAuthStatus(res.status)) {
+    killAuth("invalid")
+    return
+  }
   for (const [targetId, row] of optimisticQueued) {
     if (row.requestId === requestId) optimisticQueued.delete(targetId)
   }

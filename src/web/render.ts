@@ -807,8 +807,7 @@ export function isAgentActor(actor: unknown): boolean {
 
 export function isProblemActivity(event: Record<string, unknown>): boolean {
   const verb = String(event.verb ?? "").toLowerCase()
-  const detail = String(event.detail ?? "").toLowerCase()
-  return /block|held|reject|refus|fail|error/.test(verb) || /block|held|reject|refus|fail|error/.test(detail)
+  return /block|held|reject|refus|fail|error/.test(verb)
 }
 
 /** Count journal events that arrived after `baseline` (keys present when the user scrolled away). */

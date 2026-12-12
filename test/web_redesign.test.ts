@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { actionFrom } from "../src/web/server.ts"
 import { pageAssets } from "../src/web/generated.ts"
-import { activityEventKey, activityMatchesFilter, countNewActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
+import { activityEventKey, activityMatchesFilter, countNewActivity, isProblemActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
 import { densityCompact, duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
@@ -416,13 +416,24 @@ test("tokenFromPastedUrl extracts t= and token= from URLs and fragments", () => 
   assert.equal(tokenFromPastedUrl("https://example/no-token"), "")
 })
 
-test("auth failure kills the client loop instead of retrying", () => {
-  assert.match(client, /function killAuth\(/)
-  assert.match(client, /authDead = true/)
-  assert.match(client, /if \(authDead\) throw new Error\("auth"\)/)
-  assert.match(client, /if \(isAuthStatus\(res\.status\)\) \{\s*killAuth\("invalid"\)/s)
-  assert.match(client, /if \(authDead\) return/)
-  assert.match(client, /if \(authDead \|\| \(error instanceof Error && error\.message === "auth"\)\) return/)
+test("Problems matches event verbs, not detail text", () => {
+  const filed = { ts: "2026-12-11T12:00:00.000Z", actor: "You (web)", verb: "filed", record: "T-1", detail: "blocked on review / fail path" }
+  const submitted = { ts: "2026-12-11T12:01:00.000Z", actor: "builder", verb: "submitted", record: "T-2", detail: "error: none; held notes" }
+  const held = { ts: "2026-12-11T12:02:00.000Z", actor: "builder", verb: "held", record: "T-3", detail: "waiting" }
+  const rejected = { ts: "2026-12-11T12:03:00.000Z", actor: "You (cli)", verb: "rejected", record: "T-4", detail: "no" }
+  assert.equal(isProblemActivity(filed), false)
+  assert.equal(isProblemActivity(submitted), false)
+  assert.equal(isProblemActivity(held), true)
+  assert.equal(isProblemActivity(rejected), true)
+  assert.equal(activityMatchesFilter(filed, "problems", false), false)
+  assert.equal(activityMatchesFilter(submitted, "problems", false), false)
+  assert.equal(activityMatchesFilter(held, "problems", false), true)
+  const html = renderActivity({ events: [filed, submitted, held, rejected] }, Date.parse("2026-12-11T12:05:00.000Z"), "problems")
+  assert.match(html, /Problems[^<]*<span class="badge">2<\/span>/)
+  assert.equal([...html.matchAll(/data-event=/g)].length, 2)
+  assert.match(html, /held/)
+  assert.match(html, /rejected/)
+  assert.doesNotMatch(html, /data-event="[^"]*filed/)
 })
 
 test("needTypeOf uses gate for approval vs question", () => {
