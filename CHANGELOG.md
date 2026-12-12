@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.4 - 2026-12-12
+
 ### Added
 
 - Web: keyboard list cursor (j/k, Enter), approval shortcuts (a/r then Cmd/Ctrl+Enter), a full `?` shortcut sheet, and a client-side `/` quick-jump over loaded cards and Activity (`Searching N loaded items`).
