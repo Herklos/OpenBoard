@@ -1,0 +1,347 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { loadConfig } from "../src/config.ts"
+import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
+import { Board } from "../src/store.ts"
+import { A, B, tmpProject } from "./helpers.ts"
+
+const { startWeb } = await import("../src/web/server.ts")
+
+const STATE_CEILING_MS = 30_000
+const WIDTHS = [1440, 820, 390] as const
+
+function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
+  if (!chrome) return "no Chrome"
+  return false
+}
+
+function findChrome(): string | undefined {
+  const candidates = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter((path): path is string => Boolean(path))
+  return candidates.find((path) => existsSync(path))
+}
+
+async function openChrome(browser: string) {
+  const profile = mkdtempSync(join(tmpdir(), "ob-space-chrome-"))
+  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+  let debug = ""
+  chrome.stderr.setEncoding("utf8")
+  chrome.stderr.on("data", (chunk) => { debug += chunk })
+  const close = async () => {
+    chrome.kill("SIGTERM")
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) } catch { /* chrome may still be flushing the profile */ }
+  }
+  const started = Date.now()
+  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
+  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
+  if (!port) { await close(); assert.fail(debug) }
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
+  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
+  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
+  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  let seq = 0
+  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
+    const done = pending.get(message.id)
+    if (done) { pending.delete(message.id); done(message) }
+  })
+  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
+    const id = ++seq
+    pending.set(id, resolve)
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  await send("Runtime.enable")
+  await send("Page.enable")
+  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const until = async (expression: string) => {
+    const end = Date.now() + STATE_CEILING_MS
+    while (Date.now() < end) {
+      if (await read(expression)) return true
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    return false
+  }
+  return { send, read, until, close: async () => { ws.close(); await close() } }
+}
+
+function seedNeeds(board: Board) {
+  const { id } = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { ...A, session: "s-plan", agent: "planner" }, id)
+  board.submit("s-plan", id, { summary: "Please approve the plan.\n\nMore detail." })
+  board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" }, id)
+  board.verify("s-rev", id, { verdict: "accept" })
+  return id
+}
+
+async function setWidth(send: (method: string, params?: object) => Promise<unknown>, width: number) {
+  await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width <= 720 })
+  await new Promise((resolve) => setTimeout(resolve, 140))
+}
+
+const measureScript = `(() => {
+  const gutter = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gutter")) || 16
+  const brand = document.querySelector(".brand")?.getBoundingClientRect()
+  const screen = document.querySelector(".screen")?.getBoundingClientRect()
+  const top = document.querySelector(".top")?.getBoundingClientRect()
+  const stageEl = document.querySelector(".stage")
+  const stagePad = stageEl ? parseFloat(getComputedStyle(stageEl).paddingLeft) : 0
+  const contextEl = document.querySelector("#context:not([hidden])")
+  const contextPad = contextEl ? parseFloat(getComputedStyle(contextEl).paddingLeft) : 0
+  const contentLeft = screen?.left ?? (stageEl ? stageEl.getBoundingClientRect().left + stagePad : null)
+  const contextLeft = contextEl ? contextEl.getBoundingClientRect().left + contextPad : null
+  const pill = document.querySelector("#status .status-pill")
+  if (pill && !pill.classList.contains("is-stopped")) {
+    pill.classList.add("is-stopped")
+    pill.classList.remove("is-live", "is-reconnecting", "is-missing")
+  }
+  const pr = pill?.getBoundingClientRect()
+  const text = pill?.querySelector(".banner-text")?.getBoundingClientRect() || pill?.querySelector("summary")?.getBoundingClientRect()
+  const cs = pill ? getComputedStyle(pill) : null
+  const theme = document.querySelector("[data-theme-toggle]")?.getBoundingClientRect()
+  const status = document.querySelector("#status")?.getBoundingClientRect()
+  const navBtns = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")].map((n) => n.getBoundingClientRect())
+  const filters = [...document.querySelectorAll("#context .filters > button")].map((n) => n.getBoundingClientRect())
+  const filterHeights = filters.map((b) => b.height)
+  let filterGapOk = true
+  for (let i = 0; i < filters.length - 1; i++) {
+    const a = filters[i], b = filters[i + 1]
+    if (!a || !b) continue
+    if (Math.abs(a.top - b.top) < 4 && b.left - a.right < 4) filterGapOk = false
+  }
+  const filterOneLine = filterHeights.every((h) => h > 0 && h < 40)
+  const overflow = document.documentElement.scrollWidth - window.innerWidth
+  return {
+    gutter,
+    overflow,
+    brandLeft: brand?.left ?? null,
+    stageLeft: contentLeft,
+    contextLeft,
+    stagePad, contextPad,
+    topH: top?.height ?? 0,
+    topMid: top ? top.top + top.height / 2 : null,
+    pill: pr ? {
+      display: cs?.display,
+      radius: cs?.borderRadius,
+      width: pr.width,
+      height: pr.height,
+      midY: pr.top + pr.height / 2,
+      textMidY: text ? text.top + text.height / 2 : null,
+      left: pr.left,
+      contentWidth: (() => {
+        if (!pill) return null
+        const s = pill.querySelector("summary")
+        if (!s) return null
+        const pad = parseFloat(cs?.paddingLeft || "0") + parseFloat(cs?.paddingRight || "0")
+        return s.scrollWidth + pad
+      })(),
+    } : null,
+    themeRight: theme?.right ?? null,
+    statusLeft: status?.left ?? null,
+    navTops: navBtns.map((b) => b.top),
+    navSameRow: navBtns.length > 1 && Math.max(...navBtns.map((b) => b.top)) - Math.min(...navBtns.map((b) => b.top)) < 2,
+    filterGapOk,
+    filterOneLine,
+    filterCount: filters.length,
+    viewport: window.innerWidth,
+  }
+})()`
+
+test("chromeBrowserSkip for spacing suite", () => {
+  assert.equal(chromeBrowserSkip("/usr/bin/google-chrome", {}), false)
+  assert.equal(chromeBrowserSkip(undefined, {}), "no Chrome")
+})
+
+test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, activity", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+
+  const runBoard = async (kind: "single" | "multi") => {
+    const p = tmpProject()
+    assert.equal(p.cli(["init"]).code, 0)
+    if (kind === "multi") {
+      assert.equal(p.cli(["domain", "install", "pm"]).code, 0)
+      assert.equal(p.cli(["domain", "install", "product"]).code, 0)
+    }
+    const boardDir = join(p.dir, ".board")
+    const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+    seedNeeds(board)
+    board.file({ kind: "task", title: "Public beta launch checklist" }, "builder")
+    board.file({ kind: "task", title: "Another row for alignment" }, "builder")
+    if (kind === "multi") {
+      board.file({ kind: "epic", title: "Ship v1", fields: { acceptance: "ok" } }, "roadmapper")
+      board.file({ kind: "milestone", title: "M1", fields: { date: "2026-06-01" } }, "roadmapper")
+      board.file({ kind: "idea", title: "Public beta" }, "strategist")
+      board.file({ kind: "idea", title: "Mobile polish" }, "strategist")
+    }
+    for (let i = 0; i < 3; i++) board.file({ kind: "task", title: `Activity seed ${i}` }, "builder")
+
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+    const page = await openChrome(browser)
+    const { send, read, until } = page
+    try {
+      await send("Page.navigate", { url: web.url })
+      assert.ok(await until(`!!document.querySelector("#nav-host nav")`), `${kind}: nav`)
+      assert.ok(await until(`!!document.querySelector("#status .status-pill")`), `${kind}: status pill`)
+
+      for (const width of WIDTHS) {
+        await setWidth(send, width)
+        const m = await read(measureScript) as {
+          gutter: number
+          overflow: number
+          brandLeft: number | null
+          stageLeft: number | null
+          contextLeft: number | null
+          topH: number
+          topMid: number | null
+          pill: { display: string; radius: string; width: number; height: number; midY: number; textMidY: number | null; left: number; contentWidth: number | null } | null
+          themeRight: number | null
+          statusLeft: number | null
+          navSameRow: boolean
+          filterGapOk: boolean
+          filterOneLine: boolean
+          filterCount: number
+          viewport: number
+        }
+        const tag = `${kind}@${width}`
+        assert.ok(m.overflow <= 1, `${tag} overflow ${m.overflow}`)
+        assert.ok(m.brandLeft != null && m.stageLeft != null, `${tag} missing brand/stage`)
+        assert.ok(Math.abs(m.brandLeft! - m.stageLeft!) <= 1, `${tag} brand/stage ${m.brandLeft} vs ${m.stageLeft}`)
+        if (m.contextLeft != null) {
+          assert.ok(Math.abs(m.brandLeft! - m.contextLeft) <= 1, `${tag} brand/context ${m.brandLeft} vs ${m.contextLeft}`)
+        }
+        assert.ok(m.pill, `${tag} no pill`)
+        assert.match(m.pill!.display, /inline-flex/, `${tag} pill display ${m.pill!.display}`)
+        assert.ok(parseFloat(m.pill!.radius) >= 16 || m.pill!.radius.includes("%") || m.pill!.radius === "999px", `${tag} pill radius ${m.pill!.radius}`)
+        if (m.pill!.textMidY != null) {
+          assert.ok(Math.abs(m.pill!.textMidY - m.pill!.midY) <= 1, `${tag} text vs pill centre ${m.pill!.textMidY} ${m.pill!.midY}`)
+        }
+        if (width === 1440 && m.topMid != null) {
+          assert.ok(Math.abs(m.pill!.midY - m.topMid) <= 1, `${tag} pill vs top centre ${m.pill!.midY} ${m.topMid}`)
+        }
+        if (width === 820) {
+          const rowMid = await read(`(() => {
+            const id = document.querySelector(".identity")?.getBoundingClientRect()
+            return id ? id.top + id.height / 2 : null
+          })()`) as number | null
+          assert.ok(rowMid != null && Math.abs(m.pill!.midY - rowMid) <= 1, `${tag} pill vs row centre ${m.pill!.midY} ${rowMid}`)
+        }
+        if (width === 390) {
+          assert.ok(m.pill!.contentWidth != null && m.pill!.width <= m.pill!.contentWidth! + 4, `${tag} pill width ${m.pill!.width} content ${m.pill!.contentWidth}`)
+          assert.ok(m.topH <= 2 * 44 + 16, `${tag} top height ${m.topH}`)
+          assert.ok(m.statusLeft != null && Math.abs(m.statusLeft - m.gutter) <= 1, `${tag} status left ${m.statusLeft} gutter ${m.gutter}`)
+        }
+        if (width === 820) {
+          assert.equal(m.navSameRow, true, `${tag} nav one row`)
+          assert.ok(m.themeRight != null && Math.abs(m.themeRight - (m.viewport - m.gutter)) <= 1, `${tag} theme right ${m.themeRight} expected ${m.viewport - m.gutter}`)
+        }
+        if (m.filterCount >= 2) {
+          assert.equal(m.filterGapOk, true, `${tag} filter gap`)
+          assert.equal(m.filterOneLine, true, `${tag} filter one line`)
+        }
+      }
+
+      // Needs me card block gaps
+      await setWidth(send, 1440)
+      await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+      assert.ok(await until(`!!document.querySelector(".card.is-needs_you.is-open .card-body")`), `${kind}: needs card`)
+      const needsGaps = await read(`(() => {
+        const card = document.querySelector(".card.is-needs_you.is-open")
+        if (!card) return null
+        const blocks = []
+        const idline = card.querySelector(".idline")
+        const body = card.querySelector(".card-body")
+        if (idline) blocks.push(idline)
+        if (body) {
+          for (const child of body.children) {
+            if (getComputedStyle(child).display === "none" || child.hidden) continue
+            blocks.push(child)
+          }
+        }
+        const gaps = []
+        for (let i = 0; i < blocks.length - 1; i++) {
+          const a = blocks[i].getBoundingClientRect()
+          const b = blocks[i + 1].getBoundingClientRect()
+          gaps.push(Math.round(b.top - a.bottom))
+        }
+        return { gaps, n: blocks.length }
+      })()`) as { gaps: number[]; n: number } | null
+      assert.ok(needsGaps && needsGaps.gaps.length > 0, `${kind}: needs gaps`)
+      for (const g of needsGaps!.gaps) assert.ok(g >= 3, `${kind}: needs gap zero/touching ${JSON.stringify(needsGaps)}`)
+      const bodyGaps = needsGaps!.gaps.slice(1)
+      if (bodyGaps.length >= 2) {
+        const lo = Math.min(...bodyGaps)
+        const hi = Math.max(...bodyGaps)
+        assert.ok(hi - lo <= 1, `${kind}: needs body gaps unequal ${JSON.stringify(needsGaps)}`)
+      }
+
+      // Activity: icon and time share one row
+      await read(`document.querySelector('[data-screen="activity"]')?.click()`)
+      assert.ok(await until(`!!document.querySelector(".card[data-event]")`), `${kind}: activity event`)
+      const activityRow = await read(`(() => {
+        const card = document.querySelector(".card[data-event]")
+        if (!card) return null
+        const icon = card.querySelector(".icon, svg")?.getBoundingClientRect()
+        const time = card.querySelector("time")?.getBoundingClientRect()
+        return { iconTop: icon?.top ?? null, timeTop: time?.top ?? null }
+      })()`) as { iconTop: number | null; timeTop: number | null } | null
+      assert.ok(activityRow?.iconTop != null && activityRow.timeTop != null, `${kind}: activity geom`)
+      assert.ok(Math.abs(activityRow!.iconTop! - activityRow!.timeTop!) <= 4, `${kind}: activity icon/time ${JSON.stringify(activityRow)}`)
+
+      if (kind === "multi") {
+        // List: Ideas (product)
+        await read(`document.querySelector('[data-domain="product"]')?.click()`)
+        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "Product"`), "product domain")
+        await read(`document.querySelector('[data-screen="ideas"]')?.click()`)
+        assert.ok(await until(`!!document.querySelector(".record-list .record-row")`), "ideas list")
+        await setWidth(send, 390)
+        const listAlign = await read(`(() => {
+          const ids = [...document.querySelectorAll(".record-list .record-row > .chip, .record-list .record-row > .id")].map((n) => n.getBoundingClientRect())
+          const titles = [...document.querySelectorAll(".record-list .record-row .title")].map((n) => n.getBoundingClientRect())
+          const widths = ids.map((b) => Math.round(b.width * 10) / 10)
+          const titleLefts = titles.map((b) => Math.round(b.left * 10) / 10)
+          return {
+            idWidthsEqual: widths.length >= 2 && Math.max(...widths) - Math.min(...widths) <= 1,
+            titleLeftEqual: titleLefts.length >= 2 && Math.max(...titleLefts) - Math.min(...titleLefts) <= 1,
+            widths, titleLefts,
+          }
+        })()`) as { idWidthsEqual: boolean; titleLeftEqual: boolean; widths: number[]; titleLefts: number[] }
+        assert.equal(listAlign.idWidthsEqual, true, `list id widths ${JSON.stringify(listAlign)}`)
+        assert.equal(listAlign.titleLeftEqual, true, `list title left ${JSON.stringify(listAlign)}`)
+
+        // Timeline: Roadmap (pm)
+        await read(`document.querySelector('[data-domain="pm"]')?.click()`)
+        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "PM"`), "pm domain")
+        await read(`document.querySelector('[data-screen="roadmap"]')?.click()`)
+        assert.ok(await until(`!!document.querySelector(".timeline-item")`), "roadmap timeline")
+        await setWidth(send, 390)
+        const tlAlign = await read(`(() => {
+          const ids = [...document.querySelectorAll(".timeline-body > .chip, .timeline-body > .id")].map((n) => n.getBoundingClientRect())
+          const titles = [...document.querySelectorAll(".timeline-body .title")].map((n) => n.getBoundingClientRect())
+          const widths = ids.map((b) => Math.round(b.width * 10) / 10)
+          const titleLefts = titles.map((b) => Math.round(b.left * 10) / 10)
+          return {
+            idWidthsEqual: widths.length >= 2 && Math.max(...widths) - Math.min(...widths) <= 1,
+            titleLeftEqual: titleLefts.length >= 2 && Math.max(...titleLefts) - Math.min(...titleLefts) <= 1,
+            widths, titleLefts,
+          }
+        })()`) as { idWidthsEqual: boolean; titleLeftEqual: boolean; widths: number[]; titleLefts: number[] }
+        assert.equal(tlAlign.idWidthsEqual, true, `timeline id widths ${JSON.stringify(tlAlign)}`)
+        assert.equal(tlAlign.titleLeftEqual, true, `timeline title left ${JSON.stringify(tlAlign)}`)
+      }
+    } finally {
+      await page.close()
+      await web.close()
+      board.close()
+    }
+  }
+
+  await runBoard("single")
+  await runBoard("multi")
+})

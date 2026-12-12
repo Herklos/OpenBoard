@@ -15,7 +15,7 @@
 
 - Fresh `openboard init` still installs only `code`; PM roles leave `templates/board/config.yaml` (and their agent files leave the shared opencode agents folder) for the pm domain.
 - Filing an owned kind without `--workflow` picks the owning domain’s first matching workflow (schedule / `file:` workflows stay opt-in by name).
-- Bundled assets: app.css 45 027 (domain switcher, chips, list/timeline layouts; budget 44 KB), app.js 118 469 (domain routing, records fields; budget 125 KB).
+- Web: spacing polish — shared `--gutter` for top/context/stage, status-pill and filter segment rhythm, list/timeline/Needs me/Activity alignment; CSS build whitespace-minified like JS. Bundled assets: app.css 39 212 (budget 45 056), app.js 118 499 (budget 125 KB).
 
 ## 0.3.4 - 2026-12-12
 

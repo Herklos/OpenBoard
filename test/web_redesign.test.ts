@@ -231,7 +231,7 @@ test("the nav keeps four screens plus More on the phone bar; Stats is desktop-ma
   assert.match(nav, /class="nav-desk"[^>]*data-screen="stats" aria-current="page"/)
   assert.match(nav, /class="nav-phone"[^>]*data-screen="stats" aria-current="page"/)
   assert.equal(nav.slice(0, nav.indexOf("<details")).match(/<button/g)?.length, 5)
-  assert.match(pageAssets["/app.css"]!.body, /nav > \.nav-desk\s*\{\s*display:\s*none/)
+  assert.match(pageAssets["/app.css"]!.body, /nav\s*>\s*\.nav-desk\s*\{\s*display:\s*none/)
 })
 
 test("the server serves the stats view", async () => {
