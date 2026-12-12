@@ -309,29 +309,32 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
       assert.ok(Math.abs(activityRow!.iconTop! - activityRow!.timeTop!) <= 4, `${kind}: activity icon/time ${JSON.stringify(activityRow)}`)
 
       if (kind === "multi") {
-        // A5: equal --space-2 on both sides of #project divider; domain-pill-to-divider == brand-to-name
-        await setWidth(send, 1440)
-        const projectGaps = await read(`(() => {
-          const brand = document.querySelector(".brand")?.getBoundingClientRect()
-          const name = document.querySelector(".name")?.getBoundingClientRect()
-          const domain = document.querySelector("[data-domain-switch] > summary, #domain-host .domain-switch > summary")?.getBoundingClientRect()
-            || document.querySelector("#domain-host")?.getBoundingClientRect()
-          const project = document.querySelector("#project")
-          if (!brand || !name || !domain || !project || !project.textContent?.trim()) return null
-          const pr = project.getBoundingClientRect()
-          const cs = getComputedStyle(project)
-          const borderW = parseFloat(cs.borderLeftWidth) || 0
-          const dividerX = pr.left
-          const textLeft = pr.left + borderW + (parseFloat(cs.paddingLeft) || 0)
-          const left = dividerX - domain.right
-          const right = textLeft - dividerX - borderW
-          const brandGap = name.left - brand.right
-          return { left, right, brandGap, dividerX, textLeft, domainRight: domain.right }
-        })()`) as { left: number; right: number; brandGap: number } | null
-        assert.ok(projectGaps, "multi@1440 project divider geom")
-        assert.ok(Math.abs(projectGaps!.left - projectGaps!.right) <= 1, `multi@1440 divider sides ${JSON.stringify(projectGaps)}`)
-        assert.ok(Math.abs(projectGaps!.left - projectGaps!.brandGap) <= 1, `multi@1440 divider vs brand gap ${JSON.stringify(projectGaps)}`)
-        assert.ok(Math.abs(projectGaps!.right - projectGaps!.brandGap) <= 1, `multi@1440 right vs brand gap ${JSON.stringify(projectGaps)}`)
+        // A5: equal sides of #project divider; domain-pill-to-divider == brand-to-name
+        // Desktop: --space-2; phone (<=720): --space-1 matching .identity gap
+        for (const width of [1440, 390] as const) {
+          await setWidth(send, width)
+          const projectGaps = await read(`(() => {
+            const brand = document.querySelector(".brand")?.getBoundingClientRect()
+            const name = document.querySelector(".name")?.getBoundingClientRect()
+            const domain = document.querySelector("[data-domain-switch] > summary, #domain-host .domain-switch > summary")?.getBoundingClientRect()
+              || document.querySelector("#domain-host")?.getBoundingClientRect()
+            const project = document.querySelector("#project")
+            if (!brand || !name || !domain || !project || !project.textContent?.trim()) return null
+            const pr = project.getBoundingClientRect()
+            const cs = getComputedStyle(project)
+            const borderW = parseFloat(cs.borderLeftWidth) || 0
+            const dividerX = pr.left
+            const textLeft = pr.left + borderW + (parseFloat(cs.paddingLeft) || 0)
+            const left = dividerX - domain.right
+            const right = textLeft - dividerX - borderW
+            const brandGap = name.left - brand.right
+            return { left, right, brandGap, dividerX, textLeft, domainRight: domain.right }
+          })()`) as { left: number; right: number; brandGap: number } | null
+          assert.ok(projectGaps, `multi@${width} project divider geom`)
+          assert.ok(Math.abs(projectGaps!.left - projectGaps!.right) <= 1, `multi@${width} divider sides ${JSON.stringify(projectGaps)}`)
+          assert.ok(Math.abs(projectGaps!.left - projectGaps!.brandGap) <= 1, `multi@${width} divider vs brand gap ${JSON.stringify(projectGaps)}`)
+          assert.ok(Math.abs(projectGaps!.right - projectGaps!.brandGap) <= 1, `multi@${width} right vs brand gap ${JSON.stringify(projectGaps)}`)
+        }
 
         // E2: domain-chip height matches type .pill on Needs me cards at 1440 and 390
         await read(`document.querySelector('[data-screen="needs"]')?.click()`)
