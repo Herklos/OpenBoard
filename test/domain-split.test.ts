@@ -1,11 +1,12 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, readFileSync, writeFileSync, cpSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, cpSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
 import { init } from "../src/install.ts"
 import { DomainError, availableDomains, installDomain } from "../src/domain.ts"
-import { loadConfig } from "../src/config.ts"
+import { parse } from "yaml"
+import { familyOf, loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard, NAME_LOCK, VIEW_NAMES } from "../src/views.ts"
 import { renderApp } from "../src/web/render.ts"
@@ -24,6 +25,31 @@ const code = (f: () => unknown) => {
 const errMsg = (f: () => unknown) => {
   try { f(); return "" } catch (e) { return String((e as Error).message) }
 }
+
+test("shipped agent models have the expected defaults and independent validator families", () => {
+  const expected = {
+    builder: "xai/grok-4.7", reviewer: "openai/gpt-6.2-sol", planner: "xai/grok-4.5",
+    strategist: "xai/grok-4.5", analyst: "xai/grok-4.5", critic: "openai/gpt-6.2-sol",
+    roadmapper: "xai/grok-4.5", releaser: "xai/grok-4.5", challenger: "openai/gpt-6.2-sol",
+  }
+  const models: Record<string, string> = {}
+  for (const file of readdirSync(T, { recursive: true, encoding: "utf8" }).filter((f) => /(?:^|\/)agents\/[^/]+\.md$/.test(f))) {
+    const { model } = parse(readFileSync(join(T, file), "utf8").split("---")[1]!)
+    const agent = file.split("/").at(-1)!.slice(0, -3)
+    if (agent === "owner") assert.equal(model, undefined)
+    if (model === undefined) continue
+    assert.doesNotMatch(model, /anthropic\/claude|grok-4\.3/i, file)
+    models[agent] = model
+  }
+  assert.deepEqual(models, expected)
+  const dir = project()
+  for (const domain of ["pm", "product"]) installDomain(dir, domain, { templates: T })
+  const { roles, families } = loadConfig(join(dir, ".board"))
+  for (const [name, role] of Object.entries(roles)) {
+    if (!role.independent_of) continue
+    assert.notEqual(familyOf(models[name]!, families), familyOf(models[role.independent_of]!, families), name)
+  }
+})
 
 test("templates ship code, pm and product as full domains with owns, screens and handoffs", () => {
   const all = availableDomains(T)
@@ -140,12 +166,14 @@ const journalFiled = (dir: string, kind: string, ref: string) =>
     .map((line) => JSON.parse(line) as { type: string; data: { kind?: string; refs?: string[] } })
     .filter((e) => e.type === "filed" && e.data.kind === kind && (e.data.refs ?? []).includes(ref)).length
 
-test("approving a brief files an epic with refs when pm is installed; approving an epic files a spec_row", () => {
+test("approval hands off content from brief to epic to spec row exactly once", () => {
   const dir = project()
   installDomain(dir, "pm", { templates: T })
   installDomain(dir, "product", { templates: T })
   const b = boardOf(dir)
-  const brief = b.file({ kind: "brief", title: "Domain switcher brief" }, "strategist")
+  const fields = { acceptance: "Switching preserves the selected view.", priority: 2 }
+  const brief = b.file({ kind: "brief", title: "Domain switcher brief", body: "Add a domain switcher.", fields }, "strategist")
+  b.tag(brief.id, { add: ["planning"] }, "owner")
   b.claim("strategist", { session: "s1", model: "openai/gpt-6.2-sol", agent: "strategist" })
   b.submit("s1", brief.id, { summary: "draft" })
   b.claim("critic", { session: "s2", model: "anthropic/claude-opus-5-5", agent: "critic" })
@@ -157,23 +185,41 @@ test("approving a brief files an epic with refs when pm is installed; approving 
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
   assert.equal(b.events.some((e) => e.type === "handoff_failed"), false)
   const epic = epics[0]!
+  assert.equal(epic.domain, "pm")
+  assert.equal(epic.body, `From ${brief.id} (brief): ${brief.title}\n\n${brief.body}\n\nAcceptance criteria:\n${fields.acceptance}`)
+  assert.deepEqual(epic.fields, fields)
+  assert.deepEqual(epic.refs, [brief.id])
+  assert.deepEqual(epic.tags, [])
   b.sweep()
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
   for (let i = 0; i < 2; i++) {
     b.claim("roadmapper", { session: `rm${i}`, model: "openai/gpt-6.2-sol", agent: "roadmapper" })
-    b.submit(`rm${i}`, epic.id, { summary: i ? "checked" : "draft", ...(i ? { fields: { acceptance: "shipped" } } : {}) })
+    b.submit(`rm${i}`, epic.id, { summary: i ? "checked" : "draft" })
   }
   b.claim("challenger", { session: "ch", model: "anthropic/claude-opus-5-5", agent: "challenger" })
   b.verify("ch", epic.id, { verdict: "accept" })
   b.decide(epic.id, "approve")
   const specs = b.list().filter((r) => r.kind === "spec_row" && r.refs?.includes(epic.id))
   assert.equal(specs.length, 1)
-  assert.equal(specs[0]!.title, epic.title)
+  const spec = specs[0]!
+  assert.equal(spec.title, epic.title)
+  assert.equal(spec.domain, "code")
+  assert.equal(spec.body, `From ${epic.id} (epic): ${epic.title}\n\n${epic.body}\n\nAcceptance criteria:\n${fields.acceptance}`)
+  assert.deepEqual(spec.fields, fields)
+  assert.deepEqual(spec.refs, [epic.id])
   assert.equal(journalFiled(dir, "spec_row", epic.id), 1)
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
   assert.equal(b.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
+  assert.deepEqual(b.events.map((e) => e.type), [
+    "filed", "tagged", "claimed", "advanced", "claimed", "advanced", "advanced", "filed",
+    "claimed", "advanced", "claimed", "advanced", "claimed", "advanced", "advanced", "filed",
+  ])
   b.close()
+  const journal = readFileSync(join(dir, ".board/log/events.ndjson"), "utf8")
   const reopened = boardOf(dir)
+  assert.equal(reopened.get(epic.id).body, epic.body)
+  assert.deepEqual(reopened.get(epic.id).fields, fields)
+  assert.deepEqual(reopened.get(spec.id), spec)
   assert.equal(reopened.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
   assert.equal(reopened.list().filter((r) => r.kind === "spec_row" && r.refs?.includes(epic.id)).length, 1)
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
@@ -181,6 +227,7 @@ test("approving a brief files an epic with refs when pm is installed; approving 
   reopened.sweep()
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
   assert.equal(journalFiled(dir, "spec_row", epic.id), 1)
+  assert.equal(readFileSync(join(dir, ".board/log/events.ndjson"), "utf8"), journal)
   const brief2 = reopened.file({ kind: "brief", title: "Second brief" }, "strategist")
   reopened.claim("strategist", { session: "s3", model: "openai/gpt-6.2-sol", agent: "strategist" })
   reopened.submit("s3", brief2.id, { summary: "draft" })

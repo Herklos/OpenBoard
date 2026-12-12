@@ -57,7 +57,7 @@ const HELP = `openboard ${version}
   openboard doctor [--fix [--dry-run]]      check the install, the sandbox and the journal
   openboard worktree list|show <id>|remove <id>
                                         card branch, diffstat, and the merge command. remove deletes the worktree only when the card is done. The journal is not written.
-  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID]
+  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID] [--field key=value]... [--ref ID]...
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
   openboard reject <id> --note "…" [--wait <s>]
   openboard requeue <id> [--note "…"] [--wait <s>]
@@ -609,7 +609,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
   }
   const wait = waitSeconds(rest)
   if (cmd === "file") {
-    knownFlags(rest, new Set(["--kind", "--title", "--body", "--body-file", "--cites", "--tag", "--link", "--wait"]))
+    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--cites", "--tag", "--link", "--field", "--ref", "--wait"]))
     const kind = flagValue(rest, "--kind")
     const title = flagValue(rest, "--title")
     if (!kind || !title || kind.startsWith("-") || title.startsWith("-")) throw new InitError("usage", `Usage: openboard file --kind <k> --title "…"\n\n${HELP}`)
@@ -622,11 +622,28 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
       if (cut <= 0) throw new InitError("usage", `Link ${link} must be type:ID.`)
       return { type: link.slice(0, cut), target: link.slice(cut + 1) }
     })
+    const fields = new Map<string, unknown>()
+    for (const field of flagValues(rest, "--field")) {
+      const cut = field.indexOf("=")
+      if (cut <= 0) throw new InitError("usage", "Pass --field key=value with a non-empty key.")
+      const key = field.slice(0, cut)
+      if (fields.has(key)) throw new InitError("usage", `Duplicate field key ${key}.`)
+      const raw = field.slice(cut + 1)
+      let value: unknown = raw
+      if (key !== "acceptance" && key !== "date") {
+        try { value = JSON.parse(raw) } catch {}
+      }
+      fields.set(key, value)
+    }
+    const refs = flagValues(rest, "--ref")
+    if (refs.some((ref) => !ref || ref.startsWith("--"))) throw new InitError("usage", "Pass --ref with a record id.")
     const { name } = deposit(boardDir, "file", {
       kind, title, ...(body !== undefined ? { body } : {}),
       cites: flagValues(rest, "--cites").filter((id) => id && !id.startsWith("-")),
       tags: flagValues(rest, "--tag").filter((tag) => tag && !tag.startsWith("-")),
       ...(links.length ? { links } : {}),
+      ...(fields.size ? { fields: Object.fromEntries(fields) } : {}),
+      ...(refs.length ? { refs } : {}),
     })
     return finish(boardDir, name, wait, out, err)
   }

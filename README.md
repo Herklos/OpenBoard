@@ -73,7 +73,7 @@ The client `/board` opens the view menu (Needs me, Board, Agents, Failures, Road
 
 ## Choose models
 
-The models in `.opencode/agents` (`openai/gpt-6.2-sol`, `anthropic/claude-opus-5-5`) are examples (`templates/opencode/agents/builder.md`, `templates/opencode/agents/reviewer.md`). The owner agent has no model (`templates/opencode/agents/owner.md`). `families:` in `.board/config.yaml` maps a substring of `provider/model` to a family name. The independence rule compares those families (`src/config.ts` `familyOf`). A model no pattern matches gets `unknown:<provider>`. Two unrecognised models from the same provider are therefore the same family, and verification is refused.
+The models in `.opencode/agents` are examples. The defaults are `openai/gpt-6.2-sol` for validators, `xai/grok-4.7` for the builder, and `xai/grok-4.5` for managers. The owner agent has no model (`templates/opencode/agents/owner.md`). `families:` in `.board/config.yaml` maps a substring of `provider/model` to a family name. The independence rule compares those families (`src/config.ts` `familyOf`). A model no pattern matches gets `unknown:<provider>`. Two unrecognised models from the same provider are therefore the same family, and verification is refused.
 
 ```yaml
 families:
@@ -122,7 +122,7 @@ These commands write one file in `.board/inbox/` and do not call a model. The pr
 
 | Gesture | Command | No server |
 | --- | --- | --- |
-| File a record | `openboard file --kind spec_row --title "…"` | exit 2, the file stays queued |
+| File a record | `openboard file --kind spec_row --title "…"` with optional repeatable `--field key=value` and `--ref ID` | exit 2, the file stays queued |
 | Approve what you were shown | `openboard approve S-1 --yes` | exit 2, the record is not decided |
 | Reject | `openboard reject S-1 --note "…"` | exit 2, the record is not decided |
 | Send back | `openboard requeue T-1` | exit 2, the record stays parked |

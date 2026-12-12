@@ -27,8 +27,8 @@ export const B = { session: "s-review", model: "anthropic/claude-opus-5-5", agen
 export const PASS = { check: "npm test", exit_code: 0 }
 
 /** A spec row filed, critiqued by a different family and approved, plus a task citing it. */
-export function approvedSpecAndTask(t: ReturnType<typeof tmpBoard>) {
-  const s = t.board.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
+export function approvedSpecAndTask(t: ReturnType<typeof tmpBoard>, refs?: string[]) {
+  const s = t.board.file({ kind: "spec_row", title: "Retries are bounded", refs }, "planner")
   t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, s.id)
   t.board.submit("s-plan", s.id, { summary: "draft" })
   t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" }, s.id)

@@ -1,7 +1,7 @@
 ---
 description: Independently verifies submitted work in a clean checkout and reproduces its evidence.
 mode: primary
-model: anthropic/claude-opus-5-5
+model: openai/gpt-6.2-sol
 permissions:
   - action: edit
     resource: "*"

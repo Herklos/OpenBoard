@@ -120,6 +120,7 @@ export const EVALUATORS: Record<GuardName, { at: "claim" | "submit"; evaluate(ct
       if (record.kind !== "release") return null
       const records = [...all()]
       const tasks = records.filter((r) => r.kind === "task")
+      const rows = records.filter((r) => r.kind === "spec_row")
       const linksTo = (r: BoardRecord, type: string, id: string) => r.links.some((l) => l.type === type && l.target === id)
       const shipping = tasks.filter((r) => linksTo(r, "ships_in", record.id))
       let hasContent = shipping.length > 0
@@ -127,7 +128,9 @@ export const EVALUATORS: Record<GuardName, { at: "claim" | "submit"; evaluate(ct
       for (const epic of records) {
         if (epic.kind !== "epic" || !linksTo(epic, "targets", record.id)) continue
         hasContent = true
-        const parts = tasks.filter((task) => linksTo(task, "part_of", epic.id))
+        const epicRows = rows.filter((row) => row.refs?.includes(epic.id) || linksTo(row, "part_of", epic.id))
+        const parts = tasks.filter((task) => linksTo(task, "part_of", epic.id) || epicRows.some((row) =>
+          task.cites.includes(row.id) || linksTo(task, "part_of", row.id) || task.refs?.includes(row.id)))
         const unfinished = parts.filter((task) => !published(task))
         if (!published(epic) || !parts.length || unfinished.length) offending.add(epic.id)
         for (const task of unfinished) offending.add(task.id)

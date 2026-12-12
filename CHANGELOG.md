@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Changed
+
+- Shipped agents default to `openai/gpt-6.2-sol` for validators, `xai/grok-4.7` for the builder, and `xai/grok-4.5` for managers.
+- Brief-to-epic and epic-to-spec-row handoffs carry source context, acceptance criteria, fields, and a source ref.
+
+### Added
+
+- `openboard file` accepts repeatable `--field` and `--ref` flags, and `board_file` accepts refs.
+
+### Fixed
+
+- Roadmap planning and review use PM roles, and release checks include epic tasks connected through spec rows.
+
 ## 0.4.0 - 2026-12-12
 
 ### Added

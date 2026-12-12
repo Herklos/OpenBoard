@@ -138,6 +138,8 @@ In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means 
 
 `openboard file`, `approve`, `reject`, `requeue`, `start`, `runner stop` and `runner resume` write `.board/inbox/<time>-<id>.json`. They do not open a port and they do not call a model. The server that holds `.board/log/.lock` applies the file on its next pass (about 2 seconds, and when the platform reports a directory change). A reader that sees a valid item takes the lock and applies it. If another process holds the lock, the reader leaves the file alone.
 
+Use repeatable `openboard file --field key=value` flags to set fields and repeatable `--ref ID` flags to reference existing records. Field values use JSON when valid and otherwise stay as text. The `acceptance` and `date` fields always use the supplied text.
+
 `openboard approve` prints the title, the step, the summary and the evidence, then stores that view in `seen`. If the record changed, the server rejects it with `stale_approval`. Without a terminal, pass `--yes`. `openboard reject` requires `--note`.
 
 `openboard start <role> [id]` starts a session even when no trigger matches. It still refuses a guard, a human gate, a suspended role, the owner role, the sandbox and the daily cap. `openboard runner resume <role>` is the same refusal set as `board_runner_resume`.
