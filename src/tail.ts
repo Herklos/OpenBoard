@@ -99,8 +99,10 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       return up ? entry("up", `server ready · runner ${value(d.runner)}${d.why ? ` (${value(d.why)})` : ""}`)
         : `${t} server started pid ${d.pid} runner ${d.runner} (${d.why})`
     case "inbox_applied":
+      if (up && d.action === "chat") return
       return up ? entry("inbox", [value(d.action), value(d.result?.id), d.via ? `via ${value(d.via)}` : ""].filter(Boolean).join(" ")) : `${t} inbox_applied`
     case "inbox_refused":
+      if (up && d.action === "chat") return
       return up ? entry("inbox", `rejected: ${value(d.error?.code) || "unknown"}`, "warn") : `${t} inbox_refused`
     default:
       return up ? undefined : `${t} ${event.type}`

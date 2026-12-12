@@ -6,6 +6,9 @@ import http from "node:http"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
+import { ChatStore } from "../src/chat.ts"
+import { deposit, drainInbox } from "../src/inbox.ts"
+import { startUpLog } from "../src/up-log.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
@@ -809,4 +812,36 @@ test("record pending keeps paragraphs, the reply falls back when commands is emp
   assert.match(html, /<p class="summary"><span class="k">pending<\/span> one\n\ntwo<\/p>/)
   assert.match(html, /data-copy="openboard status"/)
   assert.match(readFileSync(join(ROOT, "src/web/css/base.css"), "utf8"), /\.summary \{[^}]*white-space: pre-(?:line|wrap)/)
+})
+
+test("chat appends notify the existing stream without putting text in the journal", async () => {
+  const web = await project()
+  const boardDir = join(web.dir, ".board")
+  const logPath = join(boardDir, "log/events.ndjson")
+  const board = Board.open(logPath, loadConfig(boardDir))
+  const output: string[] = []
+  const stop = startUpLog({ root: web.dir, logPath, level: "verbose", out: (line) => output.push(line), now: () => new Date() })
+  const stream = await openStream(web.port, web.token)
+  try {
+    const chat = new ChatStore(boardDir)
+    chat.message("assistant", "private answer", new Date())
+    const deadline = Date.now() + STATE_CEILING_MS
+    while (!stream.text().includes('"chat":true') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.match(stream.text(), /event: changed/)
+    assert.match(stream.text(), /"chat":true/)
+    assert.doesNotMatch(stream.text(), /private answer/)
+    deposit(boardDir, "chat", { text: "private question" }, undefined, new Date(), "web")
+    await drainInbox(board, boardDir, { primary: { turn: async (id, text) => { chat.message("user", text, new Date(), undefined, id) } } })
+    {
+      const current = JSON.parse((await call(web.port, "GET", "/api/chat", auth(web.token))).body)
+      assert.deepEqual(current.messages.map((message: { text: string }) => message.text), ["private answer", "private question"])
+    }
+    const applied = board.events.find((event) => event.type === "inbox_applied")
+    assert.equal(applied?.data.action, "chat")
+    board.file({ kind: "decision", title: "Public marker" }, "owner")
+    while (!output.some((line) => line.includes("Public marker")) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.ok(output.some((line) => line.includes("Public marker")))
+    assert.doesNotMatch(output.join("\n"), /private (question|answer)/)
+    assert.doesNotMatch(readFileSync(logPath, "utf8"), /private (question|answer)/)
+  } finally { stop.stop(); stream.req.destroy(); await web.close(); board.close() }
 })

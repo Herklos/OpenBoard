@@ -5,6 +5,7 @@ import http from "node:http"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
+import { ChatStore } from "../src/chat.ts"
 import { deposit, drainInbox, parseItem, pendingHash } from "../src/inbox.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
@@ -140,7 +141,7 @@ test("one token authorizes reads and writes; bad tokens, origins, hosts, types, 
       [400, w.post({ action: "approve", id: w.id })],
       [400, w.post({ action: "reject", id: w.id, seen, note: " \n " })],
       [400, w.post({ action: "file", kind: "spec_row" })],
-      [400, w.post({ action: "file", kind: "risk", title: "x" })],
+      [400, w.post({ action: "file", kind: "unknown", title: "x" })],
       [400, w.post({ action: "start" })],
       [400, w.post({ ...ok, note: "x".repeat(501) })],
       [409, w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
@@ -432,5 +433,105 @@ test("SSE emits event inbox after a new inbox file appears", async () => {
     const payload = JSON.parse(dataLine.slice(6)) as { items: { state: string; requestId: string }[] }
     assert.ok(payload.items.some((i) => i.state === "queued"))
     req.destroy()
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("chat and pulse use the authenticated web API and chat shares the write checks", async () => {
+  const w = await writable()
+  const authorization = `Bearer ${w.web.token}`
+  const post = (text: string, extra: Record<string, string> = {}) => {
+    const body = JSON.stringify({ text })
+    return call(w.web.port, "POST", "/api/chat", { authorization, origin: w.origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...extra }, body)
+  }
+  const get = (path: string) => call(w.web.port, "GET", path, { authorization })
+  try {
+    assert.equal((await call(w.web.port, "GET", "/api/chat")).status, 401)
+    const pulse = JSON.parse((await get("/api/pulse")).body)
+    assert.deepEqual(pulse.domains.map(({ name, state, waiting }: any) => ({ name, state, waiting })), [
+      { name: "engineering", state: "Needs you", waiting: 1 },
+    ])
+    assert.deepEqual(JSON.parse((await get("/api/chat")).body), { session: "primary", messages: [], proposals: [], write: true })
+    for (const [headers, status] of [
+      [{ authorization: "wrong" }, 401], [{ origin: "http://example.test" }, 403],
+      [{ "sec-fetch-site": "cross-site" }, 403], [{ "content-type": "text/plain" }, 415],
+    ] as const) assert.equal((await post("hello", headers)).status, status)
+    assert.equal((await post("a".repeat(9000))).status, 413)
+    assert.equal((await post("a\rb")).status, 400)
+    assert.equal((await post("🌱".repeat(2001))).status, 400)
+    const response = await post("private question")
+    assert.equal(response.status, 202)
+    const { requestId } = JSON.parse(response.body)
+    const { messages } = JSON.parse((await get("/api/chat")).body)
+    assert.deepEqual(messages.map(({ id, role, text, pending }: any) => ({ id, role, text, pending })), [
+      { id: requestId, role: "user", text: "private question", pending: true },
+    ])
+    assert.equal((await post("🌱".repeat(2000))).status, 202)
+    let rateStatus = 0
+    for (let i = 0; i < 30; i++) rateStatus = (await post("another question")).status
+    assert.equal(rateStatus, 429)
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("proposal confirmation validates the exact payload and target and queues once", async () => {
+  const w = await writable()
+  const propose = (now = new Date()) => new ChatStore(w.boardDir).propose(w.board, {
+    action: "approve", fields: { id: w.id }, title: "Approve", steps: ["Review the record"],
+  }, now)
+  try {
+    const expired = propose(new Date(Date.now() - 86_400_001))
+    const current = propose()
+    const stale = propose()
+    const confirm = (proposal: typeof current, fields = proposal.fields) => w.post({ action: proposal.action, ...fields, via: "web", proposalId: proposal.id })
+    assert.equal(JSON.parse((await confirm(expired)).body).error, "stale_proposal")
+    assert.equal((await confirm(current, { ...current.fields, note: "Different" })).status, 409)
+    assert.equal((await confirm(current)).status, 202)
+    assert.equal(w.item(w.inbox()[0]!).proposalId, current.id)
+    assert.equal((await confirm(current)).status, 409)
+    await drainInbox(w.board, w.boardDir)
+    assert.equal((await confirm(current)).status, 409)
+    assert.equal(JSON.parse((await confirm(stale)).body).error, "stale_proposal")
+    assert.equal((await w.post({ action: "file", kind: "decision", title: "A decision", domain: "code", refs: [w.id] })).status, 202)
+    const file = w.item(w.inbox()[0]!)
+    assert.equal(file.args.domain, "engineering")
+    assert.deepEqual(file.args.refs, [w.id])
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("read-only web serves chat data and refuses chat and proposal writes", async () => {
+  const w = await writable(false)
+  const authorization = `Bearer ${w.web.token}`
+  try {
+    const get = await call(w.web.port, "GET", "/api/chat", { authorization })
+    assert.equal(JSON.parse(get.body).write, false)
+    assert.equal((await call(w.web.port, "POST", "/api/chat", { authorization, origin: w.origin })).status, 403)
+    assert.equal((await w.post({ action: "runner_stop", via: "web", proposalId: "1234567890abcdef" })).status, 403)
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("Pulse gives blocked work precedence and reports a healthy empty domain", async () => {
+  const w = await writable()
+  try {
+    const get = async () => JSON.parse((await call(w.web.port, "GET", "/api/pulse", { authorization: `Bearer ${w.web.token}` })).body).domains[0]
+    assert.deepEqual(await get(), {
+      name: "engineering", title: "Engineering", metric: { value: 1, label: "Records" },
+      context: w.board.config.domains.engineering!.summary, state: "Needs you", waiting: 1,
+      screen: w.board.config.domains.engineering!.screens![0]!.id,
+    })
+    w.board.note("runner_suspended", { role: "planner", until: new Date(Date.now() + 60_000).toISOString(), level: 1 })
+    assert.equal((await get()).state, "Blocked")
+    w.board.runnerResume("planner", "web")
+    w.board.decide(w.id, "approve")
+    assert.equal((await get()).state, "On track")
+    w.board.claim("planner", { session: "finisher", model: "xai/grok-4.5", agent: "planner" }, w.id)
+    w.board.file({ kind: "task", title: "Work", cites: [w.id] }, "planner")
+    w.board.submit("finisher", w.id, { summary: "Split tasks" })
+    assert.equal((await get()).waiting, 0)
+    const p = tmpProject()
+    assert.equal(p.cli(["init"]).code, 0)
+    const idle = await startWeb({ root: p.dir, port: 0 })
+    try {
+      const res = await call(idle.port, "GET", "/api/pulse", { authorization: `Bearer ${idle.token}` })
+      assert.equal(JSON.parse(res.body).domains[0].state, "Healthy")
+    } finally { await idle.close() }
   } finally { await w.web.close(); w.board.close() }
 })

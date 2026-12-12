@@ -28,7 +28,7 @@ const errMsg = (f: () => unknown) => {
 
 test("shipped agent models have the expected defaults and independent validator families", () => {
   const expected = {
-    builder: "xai/grok-4.7", reviewer: "openai/gpt-6.2-sol", planner: "xai/grok-4.5",
+    primary: "xai/grok-4.5", builder: "xai/grok-4.7", reviewer: "openai/gpt-6.2-sol", planner: "xai/grok-4.5",
     strategist: "xai/grok-4.5", analyst: "xai/grok-4.5", critic: "openai/gpt-6.2-sol",
     roadmapper: "xai/grok-4.5", releaser: "xai/grok-4.5", challenger: "openai/gpt-6.2-sol",
   }
@@ -53,7 +53,7 @@ test("shipped agent models have the expected defaults and independent validator 
 
 test("templates ship engineering, projects and product as full domains with owns, screens and handoffs", () => {
   const all = availableDomains(T)
-  assert.deepEqual(all.map((d) => d.name), ["engineering", "growth", "ops", "product", "projects", "security"])
+  assert.deepEqual(all.map((d) => d.name), ["engineering", "general", "growth", "ops", "product", "projects", "security"])
   const by = Object.fromEntries(all.map((d) => [d.name, d]))
   assert.equal(by.engineering!.content, "full")
   assert.equal(by.projects!.content, "full")
@@ -67,10 +67,10 @@ test("templates ship engineering, projects and product as full domains with owns
   for (const name of ["growth", "ops", "security"] as const) assert.equal((by[name]!.owns ?? []).length, 0)
 })
 
-test("fresh init installs only engineering; config.yaml has no embedded PM roles", () => {
+test("fresh init installs engineering and general; config.yaml has no embedded PM roles", () => {
   const dir = project()
   const m = JSON.parse(readFileSync(join(dir, ".board/domains/installed.json"), "utf8"))
-  assert.deepEqual(Object.keys(m.domains).sort(), ["engineering"])
+  assert.deepEqual(Object.keys(m.domains).sort(), ["engineering", "general"])
   const cfg = readFileSync(join(dir, ".board/config.yaml"), "utf8")
   assert.doesNotMatch(cfg, /^ {2}roadmapper:/m)
   assert.doesNotMatch(cfg, /^ {2}releaser:/m)

@@ -3,6 +3,8 @@ import { createHash, randomBytes } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
 import { userInfo } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { isChatText } from "./actions.ts"
+import type { Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
 import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
@@ -10,8 +12,8 @@ import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "approve", "reject", "requeue", "start", "runner_stop", "runner_resume"])
-const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via"])
+const ACTIONS = new Set(["file", "approve", "reject", "requeue", "start", "runner_stop", "runner_resume", "chat"])
+const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
 
@@ -25,6 +27,7 @@ export type InboxItem = {
   args: Record<string, unknown>
   seen?: { phase: string; step: string; pendingHash: string }
   via?: "web"
+  proposalId?: string
   result?: unknown
   error?: InboxError
 }
@@ -64,7 +67,7 @@ export function appliedItemIds(board: Board): Set<string> {
   return ids
 }
 
-export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date(), via?: "web"): { name: string; item: InboxItem } {
+export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date(), via?: "web", proposalId?: string): { name: string; item: InboxItem } {
   const dir = inboxDir(boardDir)
   mkdirSync(dir, { recursive: true })
   const id = randomBytes(8).toString("hex")
@@ -73,11 +76,11 @@ export function deposit(boardDir: string, action: string, args: Record<string, u
   const compact = `${stamp.slice(0, 15)}${stamp.slice(15)}`
   const name = `${compact}-${id}.json`
   const item: InboxItem = {
-    version: 1, id, created_at, by: { user: userInfo().username }, action, args, ...(seen ? { seen } : {}), ...(via ? { via } : {}),
+    version: 1, id, created_at, by: { user: userInfo().username }, action, args, ...(seen ? { seen } : {}), ...(via ? { via } : {}), ...(proposalId ? { proposalId } : {}),
   }
   const file = join(dir, name)
   const tmp = join(dir, `.${name}.${process.pid}.tmp`)
-  writeFileSync(tmp, JSON.stringify(item) + "\n", { flag: "wx" })
+  writeFileSync(tmp, JSON.stringify(item) + "\n", { flag: "wx", ...(action === "chat" ? { mode: 0o600 } : {}) })
   renameSync(tmp, file)
   return { name, item }
 }
@@ -156,7 +159,7 @@ export function parseItem(raw: string, size: number): InboxItem {
   try { parsed = JSON.parse(raw) } catch { invalid("invalid_json", "The inbox item is not JSON.", "Write a version 1 object.") }
   if (!isObject(parsed)) invalid("schema_invalid", "The inbox item must be an object.", "Write a version 1 object.")
   for (const key of Object.keys(parsed)) {
-    if (!KEYS.has(key)) invalid("schema_invalid", `Unexpected field ${key}.`, "Use version, id, created_at, by, action, args, seen and via.")
+    if (!KEYS.has(key)) invalid("schema_invalid", `Unexpected field ${key}.`, "Use version, id, created_at, by, action, args, seen, via and proposalId.")
   }
   if (parsed.version !== 1) invalid("unknown_version", `Unknown inbox version ${String(parsed.version)}.`, "Use version 1.")
   if (typeof parsed.id !== "string" || !HEX.test(parsed.id)) invalid("invalid_id", "The item id must be 16 hex characters.", "Let the CLI choose the id.")
@@ -165,7 +168,7 @@ export function parseItem(raw: string, size: number): InboxItem {
   if (!isObject(parsed.by) || typeof parsed.by.user !== "string" || Object.keys(parsed.by).some((key) => key !== "user"))
     invalid("schema_invalid", "by must be { user }.", "Use the OS user name.")
   if (typeof parsed.action !== "string" || !ACTIONS.has(parsed.action))
-    invalid("unknown_action", `Unknown action ${String(parsed.action)}.`, "Use file, approve, reject, requeue, start, runner_stop or runner_resume.")
+    invalid("unknown_action", `Unknown action ${String(parsed.action)}.`, "Use file, approve, reject, requeue, start, runner_stop, runner_resume or chat.")
   if (!isObject(parsed.args)) invalid("schema_invalid", "args must be an object.", "Pass an args object.")
   let seen: InboxItem["seen"]
   if (parsed.seen !== undefined) {
@@ -178,9 +181,14 @@ export function parseItem(raw: string, size: number): InboxItem {
     if (parsed.via !== "web") invalid("schema_invalid", "via must be web.", "Omit via, or set it to web.")
     via = "web"
   }
+  const proposalId = parsed.proposalId
+  if (proposalId !== undefined && (typeof proposalId !== "string" || !HEX.test(proposalId) || via !== "web" || parsed.action === "chat"))
+    invalid("schema_invalid", "Invalid proposal id.", "Confirm the proposal from the web API.")
+  if (parsed.action === "chat" && (Object.keys(parsed.args).length !== 1 || !isChatText(parsed.args.text)))
+    invalid("schema_invalid", "Invalid chat message.", "Send text of 1–2000 characters.")
   return {
     version: 1, id: parsed.id, created_at: parsed.created_at, by: { user: parsed.by.user },
-    action: parsed.action, args: parsed.args, ...(seen ? { seen } : {}), ...(via ? { via } : {}),
+    action: parsed.action, args: parsed.args, ...(seen ? { seen } : {}), ...(via ? { via } : {}), ...(typeof proposalId === "string" ? { proposalId } : {}),
   }
 }
 
@@ -227,11 +235,14 @@ function applyDecision(board: Board, item: InboxItem, decision: "approve" | "rej
 
 export type DrainHooks = {
   runner?: Runner
+  deferChat?: boolean
+  primary?: Pick<Primary, "turn">
+  resolveProposal?: (id: string, state: "Applied" | "Refused", reason?: string) => void
   afterEffect?: () => void
 }
 
 export function applyItem(board: Board, item: InboxItem): unknown {
-  const stamp = { via: item.via ?? "cli", item: item.id, by: OWNER }
+  const stamp = { via: item.via ?? "cli", item: item.id, by: OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
   return board.runStamped(stamp, () => {
     let result: unknown
     switch (item.action) {
@@ -268,8 +279,17 @@ export function applyItem(board: Board, item: InboxItem): unknown {
 }
 
 export async function applyItemAsync(board: Board, item: InboxItem, hooks: DrainHooks & { boardDir: string }): Promise<unknown> {
-  const stamp = { via: item.via ?? "cli", item: item.id, by: OWNER }
+  const stamp = { via: item.via ?? "cli", item: item.id, by: OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
   const run = async () => {
+    if (item.action === "chat") {
+      if (!hooks.primary) throw invalid("primary_unavailable", "The primary agent is unavailable.", "Start a writer with General installed.")
+      if (!isChatText(item.args.text)) throw invalid("schema_invalid", "Invalid chat message.", "Send text of 1–2000 characters.")
+      await hooks.primary.turn(item.id, item.args.text)
+      board.note("inbox_applied", { item: item.id, action: item.action })
+      return
+    }
+    if (item.proposalId && item.seen && typeof item.args.id === "string" && pendingHash(board.get(item.args.id)) !== item.seen.pendingHash)
+      throw new BoardError("stale_proposal", "The proposal target has changed.")
     if (item.action === "start") {
       const role = item.args.role
       if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
@@ -325,7 +345,7 @@ function place(dir: string, name: string, body: unknown, bucket: "done" | "rejec
   const from = join(dir, name)
   const dest = join(destDir, name)
   const tmp = join(destDir, `.${name}.${process.pid}.tmp`)
-  writeFileSync(tmp, JSON.stringify(body) + "\n")
+  writeFileSync(tmp, JSON.stringify(body) + "\n", isObject(body) && body.action === "chat" ? { mode: 0o600 } : undefined)
   renameSync(tmp, dest)
   try { rmSync(from) } catch { /* already gone */ }
   const names = readdirSync(destDir).filter((entry) => entry.endsWith(".json")).sort()
@@ -368,6 +388,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
     try {
       if (st.size > MAX_ITEM_BYTES) throw invalid("too_large", "An inbox item is at most 64 KiB.", "Split the request.")
       item = parseItem(readFileSync(path, "utf8"), st.size)
+      if (item.action === "chat" && hooks.deferChat) continue
       if (applied.has(item.id)) {
         place(dir, name, { ...item, result: { already: true } }, "done")
         moved = true
@@ -378,9 +399,12 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       place(dir, name, { ...item, result }, "done")
       moved = true
       applied.add(item.id)
+      if (item.proposalId) hooks.resolveProposal?.(item.proposalId, "Applied")
     } catch (error) {
       if (item && appliedItemIds(board).has(item.id)) continue
-      const err = refusal(error)
+      const err = item?.action === "chat" && !(error instanceof BoardError)
+        ? { code: "primary_failed", message: "The primary turn failed." }
+        : refusal(error)
       const body = item ? { ...item, error: err } : { name, error: err }
       try {
         place(dir, name, body, "rejected")
@@ -388,11 +412,12 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
         if (board.writable) {
           board.note("inbox_refused", {
             ...(item
-              ? { item: item.id, action: item.action, via: item.via ?? "cli", by: OWNER }
+              ? { item: item.id, action: item.action, via: item.via ?? "cli", by: OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
               : { name }),
             reason: err.message,
             error: err,
           })
+          if (item?.proposalId) hooks.resolveProposal?.(item.proposalId, "Refused", err.code)
         }
       } catch { /* leave it; the next pass tries again */ }
     }
@@ -410,6 +435,8 @@ export function watchInbox(opts: {
   claim: () => Promise<void>
   board: () => Board
   runner: () => Runner | undefined
+  primary?: DrainHooks["primary"]
+  resolveProposal?: DrainHooks["resolveProposal"]
 }): { close(): void } {
   const dir = inboxDir(opts.boardDir)
   mkdirSync(dir, { recursive: true })
@@ -428,7 +455,7 @@ export function watchInbox(opts: {
           try { await opts.claim() } catch { return }
           if (!opts.holding()) return
         }
-        await drainInbox(opts.board(), opts.boardDir, { runner: opts.runner() })
+        await drainInbox(opts.board(), opts.boardDir, { runner: opts.runner(), primary: opts.primary, resolveProposal: opts.resolveProposal })
       } catch { /* a bad item is rejected inside drain; nothing here stops the loop */ }
       finally { running = false }
     })()
@@ -501,6 +528,7 @@ export function cleanText(value: unknown, max = 400): string {
 }
 
 export type OverlayItem = {
+  proposalId?: string
   requestId: string
   action: string
   targetId?: string
@@ -572,6 +600,7 @@ export function inboxOverlay(boardDir: string, now = new Date()): InboxOverlay {
       const item = parseItem(file.raw, file.size)
       items.push({
         requestId: item.id,
+        ...(item.proposalId ? { proposalId: item.proposalId } : {}),
         action: item.action,
         ...(targetOf(item.args) ? { targetId: targetOf(item.args) } : {}),
         state: "queued",
@@ -599,6 +628,7 @@ export function inboxOverlay(boardDir: string, now = new Date()): InboxOverlay {
         const seen = isObject(parsed.seen) && typeof parsed.seen.pendingHash === "string" ? parsed.seen.pendingHash.slice(0, 8) : undefined
         items.push({
           requestId: id,
+          ...(typeof parsed.proposalId === "string" ? { proposalId: parsed.proposalId } : {}),
           action,
           ...(targetOf(args as Record<string, unknown> | undefined) ? { targetId: targetOf(args as Record<string, unknown>) } : {}),
           state: "refused",
@@ -626,6 +656,7 @@ export function inboxOverlay(boardDir: string, now = new Date()): InboxOverlay {
         const seen = isObject(parsed.seen) && typeof parsed.seen.pendingHash === "string" ? parsed.seen.pendingHash.slice(0, 8) : undefined
         items.push({
           requestId: id,
+          ...(typeof parsed.proposalId === "string" ? { proposalId: parsed.proposalId } : {}),
           action,
           ...(targetOf(args as Record<string, unknown> | undefined) ? { targetId: targetOf(args as Record<string, unknown>) } : {}),
           state: "done",
@@ -656,7 +687,10 @@ export function cancelInboxItem(boardDir: string, requestId: string): "cancelled
     try { item = parseItem(file.raw, file.size) } catch { continue }
     if (item.id !== requestId) continue
     if (item.via !== "web") return "not_cancellable"
-    try { rmSync(join(dir, name)) } catch { return "not_found" }
+    try {
+      if (item.proposalId) place(dir, name, { ...item, error: { code: "cancelled", message: "Cancelled by the owner." } }, "rejected")
+      else rmSync(join(dir, name))
+    } catch { return "not_found" }
     return "cancelled"
   }
   return "not_found"

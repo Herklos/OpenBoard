@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import http from "node:http"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
-import { actionFrom } from "../src/web/server.ts"
+import { actionFrom } from "../src/actions.ts"
 import { pageAssets } from "../src/web/generated.ts"
 import { activityEventKey, activityMatchesFilter, countNewActivity, isProblemActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderBanner, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
 import { duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, statusStopped, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
@@ -27,10 +27,11 @@ const stats = {
   roles: { builder: { sessions: 4, occupied: 0.75, idle: 1, limit: 2, failures: { tests_failed: 1 } }, "<b>x</b>": { sessions: 0, occupied: "n/a (no runner_stopped)", idle: 0, limit: 1, failures: {} } },
 }
 
-test("the web file action accepts only owner-filable kinds", () => {
+test("the web file action accepts record kinds", () => {
   assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "One" }), { action: "file", args: { kind: "spec_row", title: "One" } })
   assert.deepEqual(actionFrom({ action: "file", kind: "task", title: "One" }), { action: "file", args: { kind: "task", title: "One" } })
-  for (const kind of ["risk", "release", "nope", "Task", "spec_row "]) assert.ok("error" in actionFrom({ action: "file", kind, title: "One" }), kind)
+  for (const kind of ["risk", "release"]) assert.ok(!("error" in actionFrom({ action: "file", kind, title: "One" })), kind)
+  for (const kind of ["nope", "Task", "spec_row "]) assert.ok("error" in actionFrom({ action: "file", kind, title: "One" }), kind)
   assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "From\nthe web" }), { error: "invalid" })
   assert.deepEqual(actionFrom({ action: "file", kind: "task", title: "tab\there" }), { error: "invalid" })
   assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "Ok", body: "a\nb" }), { action: "file", args: { kind: "spec_row", title: "Ok", body: "a\nb" } })

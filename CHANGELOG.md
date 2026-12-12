@@ -4,9 +4,14 @@
 
 ### Added
 
+- New boards include General and its read-only primary agent. The agent answers board questions and proposes actions for owner confirmation.
+- The web API exposes domain Pulse, primary chat, and proposal confirmation. Chat history is stored under `.board/chat/`.
+
 - `openboard up` streams structured journal logs with `--quiet` and `--verbose` controls.
 
 ### Changed
+
+- The web file action accepts every board record kind, an optional domain, and up to eight record references.
 
 - Renamed `code` to `engineering` and `pm` to `projects`. Legacy IDs still work. `openboard doctor --fix` migrates installed descriptors and preserves local edits.
 

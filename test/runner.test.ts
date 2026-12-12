@@ -1326,3 +1326,15 @@ test("resume note summary is bounded and sanitized on apply and on replay", () =
     board.close()
   }
 })
+
+test("interactive roles stay out of automatic and forced starts", async () => {
+  const r = rig()
+  try {
+    r.t.board.config.roles.planner!.mode = "interactive"
+    r.t.board.file({ kind: "spec_row", title: "Ready for a planner" }, "owner")
+    assert.equal((await r.runner.forceStart("planner")).ok, false)
+    assert.match(JSON.stringify(await r.runner.forceStart("planner")), /interactive_role/)
+    await r.runner.trigger()
+    assert.deepEqual(r.created, [])
+  } finally { r.t.board.close() }
+})

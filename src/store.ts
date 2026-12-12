@@ -764,7 +764,7 @@ export class Board {
     const applies = (w: Config["workflows"][string]) => w.applies_to.split(",").some((kind) => kind.trim() === input.kind)
     const name = input.domain === undefined ? undefined : canonicalDomain(input.domain)
     const domain = name !== undefined && Object.hasOwn(this.config.domains, name) ? this.config.domains[name] : undefined
-    if (input.domain !== undefined && !domain)
+    if (input.domain !== undefined && (!domain || domain.scope === "global"))
       throw new BoardError("unknown_domain", `Domain ${input.domain} is not installed.`, "Install it with openboard domain install.")
     const inDomain = (w: Config["workflows"][string]) => !domain || domain.workflows.includes(w.name)
     const auto = (w: Config["workflows"][string]) => applies(w) && inDomain(w) && !w.trigger && !w.flow.some((entry) => "file" in entry)

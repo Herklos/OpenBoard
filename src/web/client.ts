@@ -1285,7 +1285,7 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     : model.views?.activity
   const views = model.views ? { ...model.views, ...(activity ? { activity } : {}) } : model.views
   const domainsView = views?.domains as { items?: DomainInfo[] } | undefined
-  lastDomains = Array.isArray(domainsView?.items) ? domainsView.items : []
+  lastDomains = Array.isArray(domainsView?.items) ? domainsView.items.filter((domain) => domain.scope !== "global") : []
   const multi = lastDomains.length >= 2
   if (!selectedDomain && lastDomains[0]) selectedDomain = lastDomains[0].name
   if (multi && domainHost) {
@@ -1374,7 +1374,7 @@ async function reload() {
     if (res.ok) snap.views.activity = await res.json()
   }
   const dscreen = (() => {
-    const domains = (snap.views.domains as { items?: DomainInfo[] } | undefined)?.items ?? []
+    const domains = (snap.views.domains as { items?: DomainInfo[] } | undefined)?.items?.filter((domain) => domain.scope !== "global") ?? []
     lastDomains = domains
     if (!selectedDomain && domains[0]) selectedDomain = domains[0].name
     return currentDomainScreen()

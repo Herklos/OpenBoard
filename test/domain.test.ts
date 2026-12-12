@@ -32,11 +32,11 @@ const installed = (dir: string) => JSON.parse(readFileSync(join(dir, ".board/dom
 
 test("the templates offer engineering, projects and product in full and three skeletons, each a complete domain.yaml", () => {
   const all = availableDomains(T)
-  assert.deepEqual(all.map((d) => d.name), ["engineering", "growth", "ops", "product", "projects", "security"])
-  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { engineering: "full", growth: "skeleton", ops: "skeleton", projects: "full", product: "full", security: "skeleton" })
+  assert.deepEqual(all.map((d) => d.name), ["engineering", "general", "growth", "ops", "product", "projects", "security"])
+  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { engineering: "full", general: "full", growth: "skeleton", ops: "skeleton", projects: "full", product: "full", security: "skeleton" })
   for (const d of all) {
     for (const k of ["title", "summary", "ready", "done"] as const) assert.ok(d[k], `${d.name}.${k}`)
-    assert.ok(d.workflows.length > 0 && d.skills.manager && d.skills.executor && d.skills.validator, d.name)
+    assert.ok((d.name === "general" ? d.workflows.length === 0 : d.workflows.length > 0) && d.skills.manager && d.skills.executor && d.skills.validator, d.name)
   }
 })
 
@@ -49,6 +49,9 @@ test("init installs the engineering domain: skills, workflows, domain file and m
   assert.ok(m.version)
   for (const [p, h] of Object.entries(m.files)) assert.equal(sha(join(dir, p)), h, p)
   const cfg = loadConfig(join(dir, ".board"))
+  assert.equal(cfg.domains.general!.scope, "global")
+  assert.equal(cfg.roles.primary!.mode, "interactive")
+  assert.deepEqual(cfg.domains.general!.screens, [{ id: "home", title: "Home", layout: "home", builtin: "home" }])
   assert.equal(cfg.domains.engineering!.title, "Engineering")
   assert.deepEqual(cfg.domains.engineering!.workflows, ["coding-task", "spec-change", "decision-record"])
 })
@@ -271,4 +274,17 @@ test("removing engineering warns which kinds lose a workflow; keeping the workfl
   const kept = q.cli(["domain", "remove", "engineering"])
   assert.equal(kept.code, 0, kept.out)
   assert.doesNotMatch(kept.out, /warn:/)
+})
+
+test("General installs beside every record domain", () => {
+  for (const { name } of availableDomains(T).filter(({ name }) => name !== "general")) {
+    const dir = project()
+    removeDomain(dir, "general")
+    if (name !== "engineering") {
+      removeDomain(dir, "engineering")
+      installDomain(dir, name, { templates: T })
+    }
+    installDomain(dir, "general", { templates: T })
+    assert.deepEqual(Object.keys(installed(dir).domains).sort(), [name, "general"].sort())
+  }
 })

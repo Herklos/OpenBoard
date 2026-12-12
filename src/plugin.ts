@@ -11,6 +11,8 @@ import { familyOf, loadConfig, type Config } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
 import { Projections } from "./projections.ts"
+import { ChatStore } from "./chat.ts"
+import { Primary } from "./primary.ts"
 import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
@@ -22,7 +24,7 @@ import { processCommand, processStart, readLock } from "./lock.ts"
 import { reconcileForms } from "./forms.ts"
 import { Presence } from "./presence.ts"
 import { drainInbox, summaryOf, watchInbox } from "./inbox.ts"
-import { OWNER_ONLY, OWNER_TOOLS, READ_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
+import { checkToolRole, OWNER_ONLY, OWNER_TOOLS, READ_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
 import { createSessionNotice } from "./notify.ts"
 
 function writeResource(input: unknown): string {
@@ -43,7 +45,7 @@ export async function independentFamilies(
 ): Promise<Record<string, string | undefined>> {
   const out: Record<string, string | undefined> = {}
   for (const [role, spec] of Object.entries(roles)) {
-    if (!spec.independent_of) continue
+    if (spec.mode === "interactive" || !spec.independent_of) continue
     out[role] = await familyOfAgent(role, families, get)
   }
   return out
@@ -163,6 +165,21 @@ export default {
       read: (sessionID: string) => sessionFacts(ctx, sessionID),
       interrupt: (sessionID: string) => ctx.session.interrupt({ sessionID }),
     }
+    const chat = new ChatStore(boardDir)
+    const primary = new Primary({
+      available: () => presence.board.config.domains.general?.scope === "global"
+        && presence.board.config.roles.primary?.mode === "interactive",
+      client: {
+        create: runnerClient.create,
+        prompt: runnerClient.prompt,
+        get: async (sessionID) => (await ctx.session.get({ sessionID }))?.agent === "primary",
+        wait: (sessionID) => ctx.session.wait({ sessionID }),
+      },
+      storage: ctx.storage,
+      chat,
+      now: () => new Date(),
+    })
+    const resolveProposal = (id: string, state: "Applied" | "Refused", reason?: string) => chat.resolve(id, state, reason)
     const fingerprint = async (role: string) => {
       let configHash = "unreadable"
       try { configHash = createHash("sha256").update(readFileSync(join(boardDir, "config.yaml"))).digest("hex") } catch {}
@@ -292,7 +309,7 @@ export default {
       await flush()
       void runner?.trigger()
       await notice.sync("resume")
-      await drainInbox(board, boardDir, { runner }).catch(() => {})
+      await drainInbox(board, boardDir, { runner, resolveProposal, deferChat: true }).catch(() => {})
     }
     presence = await Presence.open({
       logPath, config,
@@ -322,13 +339,6 @@ export default {
     })
     bindStatus(presence.board, facts)
     if (isPrincipal) publishPrincipal(principal, async () => { await presence.claim(); return presence.board })
-    inboxWatch = watchInbox({
-      boardDir,
-      holding: () => presence.mode === "writer",
-      claim: () => presence.claim(),
-      board: () => presence.board,
-      runner: () => runner,
-    })
     await notice.sync("start")
 
     // ---- tools -------------------------------------------------------------------------------------------------------
@@ -340,6 +350,11 @@ export default {
           input: def.input,
           options: { codemode: false },
           async execute(input: unknown, c: any) {
+            try { checkToolRole(def.name, config.roles[c.agent]) }
+            catch (error) {
+              if (!(error instanceof BoardError)) throw error
+              throw refusal(error.code, error.message, "Use a tool allowed for this role.")
+            }
             const shared = !isPrincipal ? writerFor(principal) : undefined
             let claimed: Board | undefined
             if (!READ_TOOLS.has(def.name)) {
@@ -538,6 +553,15 @@ export default {
     })
 
     // ---- startup and timer ------------------------------------------------------------------------------------------
+    inboxWatch = watchInbox({
+      boardDir,
+      holding: () => presence.mode === "writer",
+      claim: () => presence.claim(),
+      board: () => presence.board,
+      runner: () => runner,
+      primary,
+      resolveProposal,
+    })
     return async () => {
       stop.abort()
       writerStop.abort()

@@ -89,6 +89,23 @@ The real browser check in `npm test` (`test/web_browser.test.ts`) does not run i
 
 A phone reaches the page through a tunnel you start yourself (SSH or Tailscale), not through OpenBoard. `--host` other than loopback is refused unless you pass `--allow-lan`. That mode is cleartext HTTP. The command prints a warning that contains the words cleartext and tunnel. `--token-file` inside `.board/` or a path that cannot be written exits 1 with one line on stderr. The file is created mode `0600`. The printed URL is text. There is no QR picture and no `--qr` flag: a QR image would need a library this lot does not add.
 
+### Pulse and primary chat
+
+`openboard init` installs General. On an existing board, run `openboard domain install general` and restart opencode to load the primary agent. General owns no record kinds. The primary agent reads the board, replies, and proposes actions for the owner to confirm. The runner skips this interactive role.
+
+Send the web token as an `Authorization: Bearer …` header. Both GET endpoints work with read-only links.
+
+| Endpoint | JSON response |
+| --- | --- |
+| `GET /api/pulse` | `{domains: [{name, title, metric: {value, label}, context, state, waiting, screen}]}` for installed record domains. State is `Blocked`, `Needs you`, `On track`, or `Healthy`, in that order of precedence. |
+| `GET /api/chat` | `{session, messages, proposals, write}`. A message has `type: "message"`, `id`, `role`, `text`, `at`, and optional `refs`. Queued user messages have `pending: true`. Each proposal includes `state` and an optional `reason`. |
+| `POST /api/chat` | Send `{"text":"…"}` with 1–2000 characters and get HTTP 202 with `{queued, requestId}`. |
+
+The writing opencode process handles chat turns serially. It keeps chat history in the Git-ignored file `.board/chat/primary.ndjson`. A `changed` event with `"chat":true` on `/api/stream` signals clients to fetch chat again.
+
+A proposal contains `{id, action, domain, kind, title, fields, steps, createdAt, expiresAt, targetHash?}`. Proposals without a record target or file kind have null domain and kind. To confirm, send `{action, ...fields, via: "web", proposalId: id}` to `POST /api/action`. The server compares the action and payload to the stored proposal, checks the target, then queues the action. Proposals expire after 24 hours. An expired or changed target returns HTTP 409 with `stale_proposal`. Confirmations and chat submissions require loopback write mode and share the action API's Origin, Fetch Metadata, JSON type, size, and rate checks.
+
+
 ## Follow the board from a phone
 
 The phone path is the web page above. There is no OpenBoard phone app. A phone over a non-loopback host must use `--read-only`: that token lets you read the board and does not approve, reject, or requeue. Over an SSH tunnel to loopback write mode works. HTTP on the LAN is cleartext. These three recipes were not tried on a phone in this lot: **not verified on a phone**.

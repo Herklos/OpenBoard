@@ -6,6 +6,7 @@ node_modules/
 .board/runner.stop
 .board/log/.lock
 .board/inbox/
+.board/chat/
 dist/
 .board/log/
 .board/install.json
