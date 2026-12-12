@@ -1,4 +1,4 @@
-import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, selectDecide, type InboxOverlay, type JumpItem, type OverlayItem } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, resolveBoardKind, SCREENS, selectDecide, type InboxOverlay, type JumpItem, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
 import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
@@ -12,6 +12,8 @@ const probeEl = document.querySelector("#layout-probe")
 const toastEl = document.querySelector("#toast")
 const composeSlot = document.querySelector("#compose-slot")
 const composerHost = document.querySelector("#composer-host")
+const navHost = document.querySelector("#nav-host")
+const contextHost = document.querySelector("#context")
 let listCursor = -1
 let jumpHits: JumpItem[] = []
 let jumpIndex = 0
@@ -19,6 +21,7 @@ let token = sessionStorage.getItem("openboard-token") ?? ""
 let writeMode = false
 let screen: (typeof SCREENS)[number] = "needs"
 let kind = "task"
+let kindExplicit = false
 let seq = 0
 let stopped = false
 let streamLive = false
@@ -105,7 +108,24 @@ function applyBoardDensity(root: ParentNode | null): void {
   const b = root?.querySelector(".board")
   if (!(b instanceof HTMLElement)) return
   b.dataset.density = c ? "compact" : "comfortable"
-  b.querySelector("[data-density-toggle]")?.setAttribute("aria-pressed", `${c}`)
+  const toggle = contextHost?.querySelector("[data-density-toggle]") ?? root?.querySelector("[data-density-toggle]")
+  toggle?.setAttribute("aria-pressed", `${c}`)
+}
+
+function hoistChrome(): void {
+  const nav = appEl?.querySelector(":scope > nav")
+  if (nav && navHost) navHost.replaceChildren(nav)
+  const ctx = appEl?.querySelector(":scope > .context")
+  if (!contextHost) { ctx?.remove(); return }
+  const filters = ctx?.querySelector(".filters")
+  if (filters) {
+    contextHost.replaceChildren(filters)
+    contextHost.hidden = false
+  } else {
+    contextHost.replaceChildren()
+    contextHost.hidden = true
+  }
+  ctx?.remove()
 }
 let toastTimer = 0
 let relativeTimer = 0
@@ -243,7 +263,10 @@ function syncSearchUrl(): void {
 }
 
 const searchKind = searchParam("kind")
-if (searchKind) kind = searchKind
+if (searchKind) {
+  kind = searchKind
+  kindExplicit = true
+}
 
 function fieldValue(node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): { value: string; start: number | null; end: number | null } {
   if (node instanceof HTMLSelectElement) return { value: node.value, start: null, end: null }
@@ -693,7 +716,10 @@ function bind(root: ParentNode | null) {
     node.addEventListener("click", () => {
       const el = node as HTMLElement
       if (el.dataset.since) since = el.dataset.since === "30d" ? "30d" : "7d"
-      else kind = kindFromCode(el.dataset.kind || "0")
+      else {
+        kind = kindFromCode(el.dataset.kind || "0")
+        kindExplicit = true
+      }
       syncSearchUrl()
       void reload().catch(() => setStatus("reconnecting"))
     })
@@ -1210,6 +1236,7 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   paintCompose(write)
   if (board) show(renderApp({ views: { board, needs: views?.needs }, journal: model.journal, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
   else show(renderApp({ ...model, views, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
+  hoistChrome()
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write, {
     writer: overlay?.writer ?? inboxOverlay?.writer,
     recent: recentForRail(model.views),
@@ -1225,6 +1252,8 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   if (window.matchMedia("(min-width: 721px)").matches) {
     appEl?.querySelectorAll("details.col:not(.col-empty)").forEach((node) => node.setAttribute("open", ""))
   }
+  bind(navHost)
+  bind(contextHost)
   bind(appEl)
   bind(railEl)
   applyBoardDensity(appEl)
@@ -1281,6 +1310,7 @@ async function reload() {
   if (screen === "board") {
     const loaded = await kindBoards()
     if (loaded.unauthorized) { killAuth("invalid"); return }
+    kind = resolveBoardKind(kind, loaded.counts, kindExplicit)
     const present = Object.entries(loaded.byKind).filter(([name]) => (loaded.counts[name] ?? 0) > 0).map(([, body]) => body)
     const source = kind === "all" ? mergeBoardColumns(present) : (loaded.byKind[kind] ?? { columns: [] })
     const board = { ...source, counts: loaded.counts, kind }

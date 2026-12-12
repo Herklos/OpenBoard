@@ -7,6 +7,10 @@
 - Web: keyboard list cursor (j/k, Enter), approval shortcuts (a/r then Cmd/Ctrl+Enter), a full `?` shortcut sheet, and a client-side `/` quick-jump over loaded cards and Activity (`Searching N loaded items`).
 - `openboard web --open` opens the printed fragment URL in the default browser after the server starts (injectable opener for tests; failure warns and keeps serving).
 
+### Changed
+
+- Web: sticky top bar puts nav tabs inline with brand and actions; screen filters sit in a thin context bar under the header; per-screen titles are visually hidden; Board opens on All when the default kind filter would be empty.
+
 ### Fixed
 
 - Inbox and web file actions keep multi-line bodies (newlines and tabs); other C0/C1 controls stay rejected, and titles remain single-line.

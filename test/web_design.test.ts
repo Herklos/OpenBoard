@@ -212,7 +212,8 @@ test("a phone board opens only Needs you", () => {
 
 test("each screen has one heading, a labelled nav, the current tab and the needs count", () => {
   const html = renderApp({ views: { needs: { items: [{ id: "T-1", title: "Wait", reply: "openboard status" }] } }, journal: "stopped" }, "needs")
-  assert.equal(html.match(/<h1>/g)?.length, 1)
+  assert.equal(html.match(/<h1\b/g)?.length, 1)
+  assert.match(html, /<h1 class="sr">/)
   assert.match(html, /<nav aria-label=/)
   assert.match(html, /aria-current="page"/)
   assert.match(html, /class="badge"/)
