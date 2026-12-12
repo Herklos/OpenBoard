@@ -13,7 +13,7 @@
 
 ### Fixed
 
-- Roadmap planning and review use PM roles, and release checks include epic tasks connected through spec rows.
+- `roadmap-planning` now runs with PM roles (roadmapper draft, challenger review, and owner approval). Roadmap review uses the roadmapper role, and release checks include epic tasks connected through spec rows.
 
 ## 0.4.0 - 2026-12-12
 

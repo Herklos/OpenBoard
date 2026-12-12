@@ -142,7 +142,9 @@ A reader (`reader.json`) is waited on like a writer. `--wait 0` does not wait. W
 
 `runner.enabled: true` in `.board/config.yaml` is enough. New boards ship with the runner on. The desktop app does not set `OPENBOARD_RUNNER`. That variable set to `1` is ignored. Set `OPENBOARD_RUNNER=0` or `runner.enabled: false` to stop the runner. A file `.board/runner.stop` stops it too.
 
-Defaults: one session at a time, one per role, 20 starts per UTC day, 30 tool calls per session, 120 seconds idle. A session that claims nothing is not a failure. A session that claimed and then stopped without submitting, verifying or asking for approval is one. `roadmap-planning` stays `workflow_unsupported` because `file:` workflow entries are outside the runner.
+Defaults: one session at a time, one per role, 20 starts per UTC day, 30 tool calls per session, 120 seconds idle. A session that claims nothing is not a failure. A session that claimed and then stopped without submitting, verifying or asking for approval is one.
+
+In the PM workflow `roadmap-planning`, the roadmapper drafts, the challenger reviews, and the owner approves. Custom workflows with `file:` flow entries are refused with `workflow_unsupported`.
 
 What runs by itself: claiming the next record, retrying after a failure (30 seconds, then 2 minutes, then a suspension), and lifting a suspension when its time is up or when `.board/config.yaml` or the role's model changes. After a person approves a spec, the runner starts the planner on `split_tasks`, then the builder and the reviewer on the tasks that planner filed. A failed start counts toward `max_sessions_per_day`, so the daily cap also stops automatic retries.
 
