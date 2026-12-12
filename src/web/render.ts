@@ -89,6 +89,7 @@ const SHOW = 50
 const ANSI = /\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g
 const MAIN_COLS = ["queued", "in_progress", "in_review", "done"] as const
 const NAV_ICON: Record<string, string> = {
+  home: "home",
   needs: "needs",
   board: "board",
   agents: "agents",
@@ -1083,13 +1084,16 @@ export function renderNav(
     ? `${btn("needs", SCREEN_LABEL.needs)}${btn("activity", SCREEN_LABEL.activity)}`
     : NAV_BAR.map((name) => btn(name, SCREEN_LABEL[name])).join("")
   const moreNames = (NAV_MORE as readonly string[]).filter((name) => !domainIds.has(name) && !(opts?.hideProjects && (name === "roadmap" || name === "release")))
-  const domainMore = domainScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
+  const homeScreens = domainScreens.filter((s) => s.id === "home")
+  const otherScreens = domainScreens.filter((s) => s.id !== "home")
+  const domainMore = otherScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
   const more = `${btn("stats", SCREEN_LABEL.stats, "nav-phone")}${moreNames.map((name) => btn(name, SCREEN_LABEL[name as (typeof SCREENS)[number]])).join("")}${domainMore}`
   const sheet = `<details class="more"><summary><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
   const desk = (s: { id: string; title: string }) => btn(s.id, esc(s.title), "nav-desk domain-tab")
-  const homeDesk = domainScreens.filter((s) => s.id === "home").map(desk).join("")
-  const otherDesk = domainScreens.filter((s) => s.id !== "home").map(desk).join("")
-  return `<nav aria-label="${esc(screensLabel)}">${homeDesk}${bar}${otherDesk}${btn("stats", SCREEN_LABEL.stats, "nav-desk")}${sheet}</nav>`
+  const homePhone = homeScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
+  const homeDesk = homeScreens.map(desk).join("")
+  const otherDesk = otherScreens.map(desk).join("")
+  return `<nav aria-label="${esc(screensLabel)}">${homePhone}${homeDesk}${bar}${otherDesk}${btn("stats", SCREEN_LABEL.stats, "nav-desk")}${sheet}</nav>`
 }
 
 export function renderApp(

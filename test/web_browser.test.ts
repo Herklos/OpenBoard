@@ -804,7 +804,7 @@ test("Home renders text safely, confirms once, and adapts with the Agents drawer
       }
     }
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
-    assert.ok(await until(`!document.querySelector("#agents-drawer").open && document.activeElement.matches("[data-agents-open]")`))
+    assert.ok(await until(`!document.querySelector("#agents-drawer")?.open && document.activeElement.matches("[data-agents-open]")`))
     await read(`location.hash = "screen=agents"`)
     assert.ok(await until(`document.querySelector("#agents-drawer").open && document.querySelector(".home")`))
   } finally {
