@@ -134,13 +134,13 @@ test("empty states are sentences and empty columns stay compact", () => {
 
 test("the status banner keeps a compact command row", () => {
   assert.match(css, /\.banner \.copy,[^{]*\{[^}]*display:\s*inline-flex/)
-  assert.match(css, /\.banner\.is-stopped,\s*\.banner\.is-missing \{[^}]*border-radius:\s*var\(--r-sm\)/)
-  assert.doesNotMatch(css, /\.banner\.is-stopped,\s*\.banner\.is-missing \{[^}]*999px/)
+  assert.match(css, /\.banner\.is-stopped:not\(\.status-pill\),\s*\.banner\.is-missing:not\(\.status-pill\)\s*\{[^}]*border-radius:\s*var\(--r-sm\)/)
+  assert.doesNotMatch(css, /\.banner\.is-stopped:not\(\.status-pill\),\s*\.banner\.is-missing:not\(\.status-pill\)\s*\{[^}]*999px/)
 })
 
 test("evidence entries and the actions row stay visually separated", () => {
-  assert.match(css, /\.evidence \{[^}]*gap:/)
-  assert.match(css, /\.actions \.ghost \{[^}]*border-color/)
+  assert.match(css, /\.evidence\s*\{[^}]*gap:/)
+  assert.match(css, /\.actions\s+\.ghost\s*\{[^}]*border-color/)
   assert.doesNotMatch(css, /\.evidence \.dot|\.sr,\s*\.dot/)
 })
 
@@ -157,11 +157,11 @@ test("the status banner explains each state and names a command", () => {
 })
 
 test("touch targets and phone text are sized in CSS", () => {
-  assert.match(css, /button,\s*summary,\s*\.chip \{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;/)
-  assert.match(css, /@media \(max-width: 720px\) \{[\s\S]*font-size:\s*16px;/)
+  assert.match(css, /button,\s*summary,\s*\.chip\s*\{[^}]*min-height:\s*44px;?[^}]*min-width:\s*44px/)
+  assert.match(css, /@media\s*\(\s*max-width:\s*720px\s*\)\s*\{[\s\S]*font-size:\s*16px/)
 })
 test("reduced motion removes animation and transitions", () => {
-  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\) \{[\s\S]*animation:\s*none[\s\S]*transition:\s*none/)
+  assert.match(css, /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{[\s\S]*animation:\s*none[\s\S]*transition:\s*none/)
 })
 
 test("render functions stay stable for one model and one now", () => {

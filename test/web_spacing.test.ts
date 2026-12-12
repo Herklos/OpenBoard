@@ -1,0 +1,621 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { loadConfig } from "../src/config.ts"
+import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
+import { Board } from "../src/store.ts"
+import { A, B, tmpProject } from "./helpers.ts"
+
+const { startWeb } = await import("../src/web/server.ts")
+
+const STATE_CEILING_MS = 30_000
+const WIDTHS = [1440, 820, 390] as const
+
+function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
+  if (!chrome) return "no Chrome"
+  return false
+}
+
+function findChrome(): string | undefined {
+  const candidates = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter((path): path is string => Boolean(path))
+  return candidates.find((path) => existsSync(path))
+}
+
+async function openChrome(browser: string) {
+  const profile = mkdtempSync(join(tmpdir(), "ob-space-chrome-"))
+  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+  let debug = ""
+  chrome.stderr.setEncoding("utf8")
+  chrome.stderr.on("data", (chunk) => { debug += chunk })
+  const close = async () => {
+    chrome.kill("SIGTERM")
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) } catch { /* chrome may still be flushing the profile */ }
+  }
+  const started = Date.now()
+  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
+  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
+  if (!port) { await close(); assert.fail(debug) }
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
+  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
+  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
+  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  let seq = 0
+  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
+    const done = pending.get(message.id)
+    if (done) { pending.delete(message.id); done(message) }
+  })
+  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
+    const id = ++seq
+    pending.set(id, resolve)
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  await send("Runtime.enable")
+  await send("Page.enable")
+  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const until = async (expression: string) => {
+    const end = Date.now() + STATE_CEILING_MS
+    while (Date.now() < end) {
+      if (await read(expression)) return true
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    return false
+  }
+  return { send, read, until, close: async () => { ws.close(); await close() } }
+}
+
+function seedNeeds(board: Board) {
+  const { id } = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { ...A, session: "s-plan", agent: "planner" }, id)
+  board.submit("s-plan", id, { summary: "Please approve the plan.\n\nMore detail." })
+  board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" }, id)
+  board.verify("s-rev", id, { verdict: "accept" })
+  return id
+}
+
+async function setWidth(send: (method: string, params?: object) => Promise<unknown>, width: number) {
+  await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width <= 720 })
+  await new Promise((resolve) => setTimeout(resolve, 140))
+}
+
+const measureScript = `(() => {
+  const gutter = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gutter")) || 16
+  const brand = document.querySelector(".brand")?.getBoundingClientRect()
+  const screen = document.querySelector(".screen")?.getBoundingClientRect()
+  const top = document.querySelector(".top")?.getBoundingClientRect()
+  const stageEl = document.querySelector(".stage")
+  const stagePad = stageEl ? parseFloat(getComputedStyle(stageEl).paddingLeft) : 0
+  const contextEl = document.querySelector("#context:not([hidden])")
+  const contextPad = contextEl ? parseFloat(getComputedStyle(contextEl).paddingLeft) : 0
+  const contentLeft = screen?.left ?? (stageEl ? stageEl.getBoundingClientRect().left + stagePad : null)
+  const contextLeft = contextEl ? contextEl.getBoundingClientRect().left + contextPad : null
+  const pill = document.querySelector("#status .status-pill")
+  if (pill && !pill.classList.contains("is-stopped")) {
+    pill.classList.add("is-stopped")
+    pill.classList.remove("is-live", "is-reconnecting", "is-missing")
+  }
+  const pr = pill?.getBoundingClientRect()
+  const text = pill?.querySelector(".banner-text")?.getBoundingClientRect() || pill?.querySelector("summary")?.getBoundingClientRect()
+  const cs = pill ? getComputedStyle(pill) : null
+  const theme = document.querySelector("[data-theme-toggle]")?.getBoundingClientRect()
+  const status = document.querySelector("#status")?.getBoundingClientRect()
+  const navBtns = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")].map((n) => n.getBoundingClientRect())
+  const filters = [...document.querySelectorAll("#context .filters > button")].map((n) => n.getBoundingClientRect())
+  const filterHeights = filters.map((b) => b.height)
+  let filterGapOk = true
+  for (let i = 0; i < filters.length - 1; i++) {
+    const a = filters[i], b = filters[i + 1]
+    if (!a || !b) continue
+    if (Math.abs(a.top - b.top) < 4 && b.left - a.right < 4) filterGapOk = false
+  }
+  const filterOneLine = filterHeights.every((h) => h > 0 && h < 40)
+  const overflow = document.documentElement.scrollWidth - window.innerWidth
+  return {
+    gutter,
+    overflow,
+    brandLeft: brand?.left ?? null,
+    stageLeft: contentLeft,
+    contextLeft,
+    stagePad, contextPad,
+    topH: top?.height ?? 0,
+    topMid: top ? top.top + top.height / 2 : null,
+    pill: pr ? {
+      display: cs?.display,
+      radius: cs?.borderRadius,
+      width: pr.width,
+      height: pr.height,
+      midY: pr.top + pr.height / 2,
+      textMidY: text ? text.top + text.height / 2 : null,
+      left: pr.left,
+      contentWidth: (() => {
+        if (!pill) return null
+        const s = pill.querySelector("summary")
+        if (!s) return null
+        const pad = parseFloat(cs?.paddingLeft || "0") + parseFloat(cs?.paddingRight || "0")
+        return s.scrollWidth + pad
+      })(),
+    } : null,
+    themeRight: theme?.right ?? null,
+    statusLeft: status?.left ?? null,
+    navTops: navBtns.map((b) => b.top),
+    navSameRow: navBtns.length > 1 && Math.max(...navBtns.map((b) => b.top)) - Math.min(...navBtns.map((b) => b.top)) < 2,
+    filterGapOk,
+    filterOneLine,
+    filterCount: filters.length,
+    viewport: window.innerWidth,
+  }
+})()`
+
+test("chromeBrowserSkip for spacing suite", () => {
+  assert.equal(chromeBrowserSkip("/usr/bin/google-chrome", {}), false)
+  assert.equal(chromeBrowserSkip(undefined, {}), "no Chrome")
+})
+
+test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, activity", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+
+  const runBoard = async (kind: "single" | "multi") => {
+    const p = tmpProject()
+    assert.equal(p.cli(["init"]).code, 0)
+    if (kind === "multi") {
+      assert.equal(p.cli(["domain", "install", "pm"]).code, 0)
+      assert.equal(p.cli(["domain", "install", "product"]).code, 0)
+    }
+    const boardDir = join(p.dir, ".board")
+    const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+    seedNeeds(board)
+    board.file({ kind: "task", title: "Public beta launch checklist" }, "builder")
+    board.file({ kind: "task", title: "Another row for alignment" }, "builder")
+    if (kind === "multi") {
+      board.file({ kind: "epic", title: "Ship v1", fields: { acceptance: "ok" } }, "roadmapper")
+      board.file({ kind: "milestone", title: "M1", fields: { date: "2026-06-01" } }, "roadmapper")
+      board.file({ kind: "idea", title: "Public beta" }, "strategist")
+      board.file({ kind: "idea", title: "Mobile polish" }, "strategist")
+    }
+    for (let i = 0; i < 3; i++) board.file({ kind: "task", title: `Activity seed ${i}` }, "builder")
+
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+    const page = await openChrome(browser)
+    const { send, read, until } = page
+    try {
+      await send("Page.navigate", { url: web.url })
+      assert.ok(await until(`!!document.querySelector("#nav-host nav")`), `${kind}: nav`)
+      assert.ok(await until(`!!document.querySelector("#status .status-pill")`), `${kind}: status pill`)
+
+      for (const width of WIDTHS) {
+        await setWidth(send, width)
+        const m = await read(measureScript) as {
+          gutter: number
+          overflow: number
+          brandLeft: number | null
+          stageLeft: number | null
+          contextLeft: number | null
+          topH: number
+          topMid: number | null
+          pill: { display: string; radius: string; width: number; height: number; midY: number; textMidY: number | null; left: number; contentWidth: number | null } | null
+          themeRight: number | null
+          statusLeft: number | null
+          navSameRow: boolean
+          filterGapOk: boolean
+          filterOneLine: boolean
+          filterCount: number
+          viewport: number
+        }
+        const tag = `${kind}@${width}`
+        assert.ok(m.overflow <= 1, `${tag} overflow ${m.overflow}`)
+        assert.ok(m.brandLeft != null && m.stageLeft != null, `${tag} missing brand/stage`)
+        assert.ok(Math.abs(m.brandLeft! - m.stageLeft!) <= 1, `${tag} brand/stage ${m.brandLeft} vs ${m.stageLeft}`)
+        if (m.contextLeft != null) {
+          assert.ok(Math.abs(m.brandLeft! - m.contextLeft) <= 1, `${tag} brand/context ${m.brandLeft} vs ${m.contextLeft}`)
+        }
+        assert.ok(m.pill, `${tag} no pill`)
+        assert.match(m.pill!.display, /inline-flex/, `${tag} pill display ${m.pill!.display}`)
+        assert.ok(parseFloat(m.pill!.radius) >= 16 || m.pill!.radius.includes("%") || m.pill!.radius === "999px", `${tag} pill radius ${m.pill!.radius}`)
+        if (m.pill!.textMidY != null) {
+          assert.ok(Math.abs(m.pill!.textMidY - m.pill!.midY) <= 1, `${tag} text vs pill centre ${m.pill!.textMidY} ${m.pill!.midY}`)
+        }
+        if (width === 1440 && m.topMid != null) {
+          assert.ok(Math.abs(m.pill!.midY - m.topMid) <= 1, `${tag} pill vs top centre ${m.pill!.midY} ${m.topMid}`)
+        }
+        if (width === 820) {
+          const rowMid = await read(`(() => {
+            const id = document.querySelector(".identity")?.getBoundingClientRect()
+            return id ? id.top + id.height / 2 : null
+          })()`) as number | null
+          assert.ok(rowMid != null && Math.abs(m.pill!.midY - rowMid) <= 1, `${tag} pill vs row centre ${m.pill!.midY} ${rowMid}`)
+        }
+        if (width === 390) {
+          assert.ok(m.pill!.contentWidth != null && m.pill!.width <= m.pill!.contentWidth! + 4, `${tag} pill width ${m.pill!.width} content ${m.pill!.contentWidth}`)
+          assert.ok(m.topH <= 2 * 44 + 16, `${tag} top height ${m.topH}`)
+          assert.ok(m.statusLeft != null && Math.abs(m.statusLeft - m.gutter) <= 1, `${tag} status left ${m.statusLeft} gutter ${m.gutter}`)
+        }
+        if (width === 820) {
+          assert.equal(m.navSameRow, true, `${tag} nav one row`)
+          assert.ok(m.themeRight != null && Math.abs(m.themeRight - (m.viewport - m.gutter)) <= 1, `${tag} theme right ${m.themeRight} expected ${m.viewport - m.gutter}`)
+          const navGaps = await read(`(() => {
+            const items = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")]
+              .map((n) => n.getBoundingClientRect())
+              .filter((b) => b.width > 0)
+            if (items.length < 2) return { ok: false, reason: "few", gaps: [], tops: [] }
+            const tops = items.map((b) => b.top)
+            const sameRow = Math.max(...tops) - Math.min(...tops) < 2
+            const gaps = []
+            for (let i = 0; i < items.length - 1; i++) gaps.push(items[i + 1].left - items[i].right)
+            const gapOk = gaps.every((g) => g >= 4)
+            const overflow = document.documentElement.scrollWidth - window.innerWidth
+            return { ok: sameRow && gapOk && overflow <= 1, sameRow, gapOk, gaps, tops, overflow }
+          })()`) as { ok: boolean; sameRow: boolean; gapOk: boolean; gaps: number[]; overflow: number }
+          assert.equal(navGaps.ok, true, `${tag} nav gaps ${JSON.stringify(navGaps)}`)
+        }
+        if (m.filterCount >= 2) {
+          assert.equal(m.filterGapOk, true, `${tag} filter gap`)
+          assert.equal(m.filterOneLine, true, `${tag} filter one line`)
+        }
+      }
+
+      // Needs me card block gaps
+      await setWidth(send, 1440)
+      await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+      assert.ok(await until(`!!document.querySelector(".card.is-needs_you.is-open .card-body")`), `${kind}: needs card`)
+      const needsGaps = await read(`(() => {
+        const card = document.querySelector(".card.is-needs_you.is-open")
+        if (!card) return null
+        const blocks = []
+        const idline = card.querySelector(".idline")
+        const body = card.querySelector(".card-body")
+        if (idline) blocks.push(idline)
+        if (body) {
+          for (const child of body.children) {
+            if (getComputedStyle(child).display === "none" || child.hidden) continue
+            blocks.push(child)
+          }
+        }
+        const gaps = []
+        for (let i = 0; i < blocks.length - 1; i++) {
+          const a = blocks[i].getBoundingClientRect()
+          const b = blocks[i + 1].getBoundingClientRect()
+          gaps.push(Math.round(b.top - a.bottom))
+        }
+        return { gaps, n: blocks.length }
+      })()`) as { gaps: number[]; n: number } | null
+      assert.ok(needsGaps && needsGaps.gaps.length > 0, `${kind}: needs gaps`)
+      for (const g of needsGaps!.gaps) assert.ok(g >= 3, `${kind}: needs gap zero/touching ${JSON.stringify(needsGaps)}`)
+      const bodyGaps = needsGaps!.gaps.slice(1)
+      if (bodyGaps.length >= 2) {
+        const lo = Math.min(...bodyGaps)
+        const hi = Math.max(...bodyGaps)
+        assert.ok(hi - lo <= 1, `${kind}: needs body gaps unequal ${JSON.stringify(needsGaps)}`)
+      }
+
+      // Activity: icon and time share one row
+      await read(`document.querySelector('[data-screen="activity"]')?.click()`)
+      assert.ok(await until(`!!document.querySelector(".card[data-event]")`), `${kind}: activity event`)
+      const activityRow = await read(`(() => {
+        const card = document.querySelector(".card[data-event]")
+        if (!card) return null
+        const icon = card.querySelector(".icon, svg")?.getBoundingClientRect()
+        const time = card.querySelector("time")?.getBoundingClientRect()
+        return { iconTop: icon?.top ?? null, timeTop: time?.top ?? null }
+      })()`) as { iconTop: number | null; timeTop: number | null } | null
+      assert.ok(activityRow?.iconTop != null && activityRow.timeTop != null, `${kind}: activity geom`)
+      assert.ok(Math.abs(activityRow!.iconTop! - activityRow!.timeTop!) <= 4, `${kind}: activity icon/time ${JSON.stringify(activityRow)}`)
+
+      if (kind === "multi") {
+        // A5: equal sides of #project divider; domain-pill-to-divider == brand-to-name
+        // Desktop: --space-2; phone (<=720): --space-1 matching .identity gap
+        for (const width of [1440, 390] as const) {
+          await setWidth(send, width)
+          const projectGaps = await read(`(() => {
+            const brand = document.querySelector(".brand")?.getBoundingClientRect()
+            const name = document.querySelector(".name")?.getBoundingClientRect()
+            const domain = document.querySelector("[data-domain-switch] > summary, #domain-host .domain-switch > summary")?.getBoundingClientRect()
+              || document.querySelector("#domain-host")?.getBoundingClientRect()
+            const project = document.querySelector("#project")
+            if (!brand || !name || !domain || !project || !project.textContent?.trim()) return null
+            const pr = project.getBoundingClientRect()
+            const cs = getComputedStyle(project)
+            const borderW = parseFloat(cs.borderLeftWidth) || 0
+            const dividerX = pr.left
+            const textLeft = pr.left + borderW + (parseFloat(cs.paddingLeft) || 0)
+            const left = dividerX - domain.right
+            const right = textLeft - dividerX - borderW
+            const brandGap = name.left - brand.right
+            return { left, right, brandGap, dividerX, textLeft, domainRight: domain.right }
+          })()`) as { left: number; right: number; brandGap: number } | null
+          assert.ok(projectGaps, `multi@${width} project divider geom`)
+          assert.ok(Math.abs(projectGaps!.left - projectGaps!.right) <= 1, `multi@${width} divider sides ${JSON.stringify(projectGaps)}`)
+          assert.ok(Math.abs(projectGaps!.left - projectGaps!.brandGap) <= 1, `multi@${width} divider vs brand gap ${JSON.stringify(projectGaps)}`)
+          assert.ok(Math.abs(projectGaps!.right - projectGaps!.brandGap) <= 1, `multi@${width} right vs brand gap ${JSON.stringify(projectGaps)}`)
+        }
+
+        // E2: domain-chip height matches type .pill on Needs me cards at 1440 and 390
+        await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+        assert.ok(await until(`!!document.querySelector(".card.is-needs_you .domain-chip")`), "multi: needs domain chip")
+        for (const width of [1440, 390] as const) {
+          await setWidth(send, width)
+          const chipPill = await read(`(() => {
+            const card = document.querySelector(".card.is-needs_you")
+            if (!card) return null
+            const chipEl = card.querySelector(".domain-chip")
+            const pillEl = card.querySelector(".pill")
+            if (!chipEl || !pillEl) return { chipH: null, pillH: null, chipPadY: null, pillPadY: null }
+            const chip = chipEl.getBoundingClientRect()
+            const pill = pillEl.getBoundingClientRect()
+            const chipCs = getComputedStyle(chipEl)
+            const pillCs = getComputedStyle(pillEl)
+            return {
+              chipH: chip.height,
+              pillH: pill.height,
+              chipPadY: parseFloat(chipCs.paddingTop) + parseFloat(chipCs.paddingBottom),
+              pillPadY: parseFloat(pillCs.paddingTop) + parseFloat(pillCs.paddingBottom),
+            }
+          })()`) as { chipH: number | null; pillH: number | null; chipPadY: number | null; pillPadY: number | null } | null
+          assert.ok(chipPill?.chipH != null && chipPill.pillH != null, `multi@${width} chip/pill missing ${JSON.stringify(chipPill)}`)
+          assert.ok(Math.abs(chipPill!.chipH! - chipPill!.pillH!) <= 1, `multi@${width} chip vs pill height ${JSON.stringify(chipPill)}`)
+          assert.ok(chipPill!.chipPadY != null && chipPill!.pillPadY != null && Math.abs(chipPill!.chipPadY - chipPill!.pillPadY) <= 1, `multi@${width} chip vs pill padY ${JSON.stringify(chipPill)}`)
+        }
+
+        // Domain compact labels must stay whole at 390 (project truncates first)
+        await setWidth(send, 390)
+        for (const [domain, label] of [["code", "Code"], ["pm", "PM"], ["product", "Product"]] as const) {
+          await read(`document.querySelector('[data-domain="${domain}"]')?.click()`)
+          assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "${label}"`), `${domain} label text`)
+          const labelFit = await read(`(() => {
+            const el = document.querySelector("[data-domain-switch] .domain-switch-label")
+            if (!el) return null
+            return { text: el.textContent, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }
+          })()`) as { text: string; scrollWidth: number; clientWidth: number } | null
+          assert.ok(labelFit, `${domain}@390 domain label missing`)
+          assert.ok(labelFit!.scrollWidth <= labelFit!.clientWidth, `${domain}@390 domain label truncated ${JSON.stringify(labelFit)}`)
+        }
+
+        // Tightest nav row: PM domain screens at 820 with gap + padding, one row
+        await read(`document.querySelector('[data-domain="pm"]')?.click()`)
+        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "PM"`), "pm for nav gaps")
+        await setWidth(send, 820)
+        const pmNav = await read(`(() => {
+          const items = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")]
+            .map((n) => n.getBoundingClientRect())
+            .filter((b) => b.width > 0)
+          const tops = items.map((b) => b.top)
+          const sameRow = items.length > 1 && Math.max(...tops) - Math.min(...tops) < 2
+          const gaps = []
+          for (let i = 0; i < items.length - 1; i++) gaps.push(items[i + 1].left - items[i].right)
+          return {
+            n: items.length,
+            sameRow,
+            gapOk: gaps.every((g) => g >= 4),
+            gaps,
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
+          }
+        })()`) as { n: number; sameRow: boolean; gapOk: boolean; gaps: number[]; overflow: number }
+        assert.ok(pmNav.n >= 4, `pm@820 nav count ${pmNav.n}`)
+        assert.equal(pmNav.sameRow, true, `pm@820 nav one row ${JSON.stringify(pmNav)}`)
+        assert.equal(pmNav.gapOk, true, `pm@820 nav gaps ${JSON.stringify(pmNav)}`)
+        assert.ok(pmNav.overflow <= 1, `pm@820 overflow ${pmNav.overflow}`)
+
+        // List: Ideas (product)
+        await read(`document.querySelector('[data-domain="product"]')?.click()`)
+        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "Product"`), "product domain")
+        await read(`document.querySelector('[data-screen="ideas"]')?.click()`)
+        assert.ok(await until(`!!document.querySelector(".record-list .record-row")`), "ideas list")
+        await setWidth(send, 390)
+        const listAlign = await read(`(() => {
+          const ids = [...document.querySelectorAll(".record-list .record-row > .chip, .record-list .record-row > .id")].map((n) => n.getBoundingClientRect())
+          const titles = [...document.querySelectorAll(".record-list .record-row .title")].map((n) => n.getBoundingClientRect())
+          const widths = ids.map((b) => Math.round(b.width * 10) / 10)
+          const titleLefts = titles.map((b) => Math.round(b.left * 10) / 10)
+          return {
+            idWidthsEqual: widths.length >= 2 && Math.max(...widths) - Math.min(...widths) <= 1,
+            titleLeftEqual: titleLefts.length >= 2 && Math.max(...titleLefts) - Math.min(...titleLefts) <= 1,
+            widths, titleLefts,
+          }
+        })()`) as { idWidthsEqual: boolean; titleLeftEqual: boolean; widths: number[]; titleLefts: number[] }
+        assert.equal(listAlign.idWidthsEqual, true, `list id widths ${JSON.stringify(listAlign)}`)
+        assert.equal(listAlign.titleLeftEqual, true, `list title left ${JSON.stringify(listAlign)}`)
+
+        // Timeline: Roadmap (pm)
+        await read(`document.querySelector('[data-domain="pm"]')?.click()`)
+        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "PM"`), "pm domain")
+        await read(`document.querySelector('[data-screen="roadmap"]')?.click()`)
+        assert.ok(await until(`!!document.querySelector(".timeline-item")`), "roadmap timeline")
+        await setWidth(send, 390)
+        const tlAlign = await read(`(() => {
+          const ids = [...document.querySelectorAll(".timeline-body > .chip, .timeline-body > .id")].map((n) => n.getBoundingClientRect())
+          const titles = [...document.querySelectorAll(".timeline-body .title")].map((n) => n.getBoundingClientRect())
+          const widths = ids.map((b) => Math.round(b.width * 10) / 10)
+          const titleLefts = titles.map((b) => Math.round(b.left * 10) / 10)
+          return {
+            idWidthsEqual: widths.length >= 2 && Math.max(...widths) - Math.min(...widths) <= 1,
+            titleLeftEqual: titleLefts.length >= 2 && Math.max(...titleLefts) - Math.min(...titleLefts) <= 1,
+            widths, titleLefts,
+          }
+        })()`) as { idWidthsEqual: boolean; titleLeftEqual: boolean; widths: number[]; titleLefts: number[] }
+        assert.equal(tlAlign.idWidthsEqual, true, `timeline id widths ${JSON.stringify(tlAlign)}`)
+        assert.equal(tlAlign.titleLeftEqual, true, `timeline title left ${JSON.stringify(tlAlign)}`)
+      }
+    } finally {
+      await page.close()
+      await web.close()
+      board.close()
+    }
+  }
+
+  await runBoard("single")
+  await runBoard("multi")
+})
+
+test("spacing polish: detail drawer outline/tabs/padding, needs approve/reject gap", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  seedNeeds(board)
+  board.file({ kind: "task", title: "Drawer target" }, "builder")
+
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav")
+
+    // Needs me: Approve/Reject gap --space-2; .actions gap not zero
+    await setWidth(send, 1440)
+    await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+    assert.ok(await until(`!!document.querySelector(".card.is-needs_you.is-open .decide-segment")`), "needs decide")
+    const decideGaps = await read(`(() => {
+      const seg = document.querySelector(".card.is-needs_you.is-open .decide-segment")
+      const actions = document.querySelector(".card.is-needs_you.is-open .actions")
+      if (!seg || !actions) return null
+      const items = [...seg.querySelectorAll(".segment-item")].map((n) => n.getBoundingClientRect())
+      const btns = [...actions.querySelectorAll("button")].map((n) => n.getBoundingClientRect())
+      const segGap = items.length >= 2 ? items[1].left - items[0].right : null
+      const actGap = btns.length >= 2 ? btns[1].left - btns[0].right : null
+      return {
+        segGapCss: getComputedStyle(seg).gap || getComputedStyle(seg).columnGap,
+        actionsGapCss: getComputedStyle(actions).gap || getComputedStyle(actions).columnGap,
+        segGap,
+        actGap,
+        space2: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-2")) || 8,
+      }
+    })()`) as { segGapCss: string; actionsGapCss: string; segGap: number | null; actGap: number | null; space2: number } | null
+    assert.ok(decideGaps, "decide gaps missing")
+    assert.ok(Math.abs(parseFloat(decideGaps!.segGapCss) - decideGaps!.space2) <= 0.5, `decide-segment gap css ${decideGaps!.segGapCss}`)
+    assert.ok(decideGaps!.segGap != null && Math.abs(decideGaps!.segGap - decideGaps!.space2) <= 1, `decide-segment visual gap ${decideGaps!.segGap}`)
+    assert.ok(Math.abs(parseFloat(decideGaps!.actionsGapCss) - decideGaps!.space2) <= 0.5, `actions gap css ${decideGaps!.actionsGapCss}`)
+    assert.ok(decideGaps!.actGap != null && Math.abs(decideGaps!.actGap - decideGaps!.space2) <= 1, `actions visual gap ${decideGaps!.actGap}`)
+
+    // Open detail drawer from Board
+    await read(`document.querySelector('[data-screen="board"]')?.click()`)
+    assert.ok(await until(`!!document.querySelector(".card-open[data-id], [data-id].card-open, button.card-open, a.card-open")`), "board cards")
+    await read(`document.querySelector(".card-open[data-id], button.card-open, a.card-open")?.click()`)
+    assert.ok(await until(`!!document.querySelector("#detail:not([hidden]) .panel.card .tabs [role=tab]")`), "detail open")
+
+    // No focus-within outline on the drawer panel itself
+    const outline = await read(`(() => {
+      const panel = document.querySelector("#detail .panel.card")
+      if (!panel) return null
+      const focusable = panel.querySelector("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")
+      if (focusable instanceof HTMLElement) focusable.focus()
+      const cs = getComputedStyle(panel)
+      return { outlineWidth: cs.outlineWidth, outlineStyle: cs.outlineStyle, outline: cs.outline }
+    })()`) as { outlineWidth: string; outlineStyle: string; outline: string } | null
+    assert.ok(outline, "panel outline missing")
+    assert.ok(outline!.outlineStyle === "none" || parseFloat(outline!.outlineWidth) === 0, `drawer panel outline ${JSON.stringify(outline)}`)
+
+    // Tabs: all six on one row at drawer width 480
+    await setWidth(send, 1440)
+    await new Promise((resolve) => setTimeout(resolve, 140))
+    const tabs480 = await read(`(() => {
+      const detail = document.querySelector("#detail:not([hidden])")
+      const tabs = [...document.querySelectorAll("#detail .tabs [role=tab]")]
+      if (!detail || tabs.length < 6) return { ok: false, reason: "missing", n: tabs.length }
+      const rects = tabs.map((t) => t.getBoundingClientRect())
+      const tops = rects.map((b) => b.top)
+      const sameRow = Math.max(...tops) - Math.min(...tops) < 2
+      const gaps = []
+      for (let i = 0; i < rects.length - 1; i++) gaps.push(rects[i + 1].left - rects[i].right)
+      return {
+        ok: sameRow && gaps.every((g) => g >= 0),
+        sameRow,
+        n: tabs.length,
+        drawerW: detail.getBoundingClientRect().width,
+        gaps,
+        tops,
+        labels: tabs.map((t) => t.textContent),
+      }
+    })()`) as { ok: boolean; sameRow: boolean; n: number; drawerW: number; gaps: number[]; tops: number[] }
+    assert.ok(tabs480.n >= 6, `tab count ${tabs480.n}`)
+    assert.ok(tabs480.drawerW >= 470 && tabs480.drawerW <= 490, `drawer width ${tabs480.drawerW}`)
+    assert.equal(tabs480.sameRow, true, `tabs@480 one row ${JSON.stringify(tabs480)}`)
+
+    // Phone: one row, or wrap with --space-1 row gap and no touching
+    await setWidth(send, 390)
+    await new Promise((resolve) => setTimeout(resolve, 140))
+    const tabs390 = await read(`(() => {
+      const space1 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-1")) || 4
+      const tabs = [...document.querySelectorAll("#detail .tabs [role=tab]")]
+      const rects = tabs.map((t) => t.getBoundingClientRect())
+      const tops = rects.map((b) => Math.round(b.top))
+      const sameRow = Math.max(...tops) - Math.min(...tops) < 2
+      if (sameRow) return { ok: true, sameRow: true, space1 }
+      // group into rows; check horizontal no-touch and vertical row gap
+      const rows = new Map()
+      for (const r of rects) {
+        const key = Math.round(r.top)
+        if (!rows.has(key)) rows.set(key, [])
+        rows.get(key).push(r)
+      }
+      const sortedTops = [...rows.keys()].sort((a, b) => a - b)
+      let touch = false
+      for (const row of rows.values()) {
+        row.sort((a, b) => a.left - b.left)
+        for (let i = 0; i < row.length - 1; i++) {
+          if (row[i + 1].left - row[i].right < 0) touch = true
+        }
+      }
+      const rowGaps = []
+      for (let i = 0; i < sortedTops.length - 1; i++) {
+        const upper = rows.get(sortedTops[i])
+        const lower = rows.get(sortedTops[i + 1])
+        const bottom = Math.max(...upper.map((b) => b.bottom))
+        const top = Math.min(...lower.map((b) => b.top))
+        rowGaps.push(top - bottom)
+      }
+      const gapOk = rowGaps.every((g) => Math.abs(g - space1) <= 1 || g >= space1)
+      return { ok: !touch && gapOk, sameRow: false, touch, rowGaps, space1, tops }
+    })()`) as { ok: boolean; sameRow: boolean; touch?: boolean; rowGaps?: number[]; space1: number }
+    assert.equal(tabs390.ok, true, `tabs@390 ${JSON.stringify(tabs390)}`)
+
+    // G2: detail + composer padding --space-5 desktop, --space-4 phone
+    const padAt = async (width: number) => {
+      await setWidth(send, width)
+      await new Promise((resolve) => setTimeout(resolve, 140))
+      if (!(await read(`!!document.querySelector("#detail:not([hidden])")`))) {
+        await read(`document.querySelector(".card-open[data-id], button.card-open, a.card-open")?.click()`)
+        assert.ok(await until(`!!document.querySelector("#detail:not([hidden])")`), `detail@${width}`)
+      }
+      await read(`document.querySelector("[data-compose-open]")?.click()`)
+      assert.ok(await until(`!!document.querySelector(".composer[open] .composer-card, dialog.composer[open] .composer-card")`), `composer@${width}`)
+      const pads = await read(`(() => {
+        const space4 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-4")) || 16
+        const space5 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-5")) || 20
+        const detail = document.querySelector("#detail:not([hidden])")
+        const card = document.querySelector(".composer-card")
+        const d = detail ? getComputedStyle(detail) : null
+        const c = card ? getComputedStyle(card) : null
+        return {
+          detailPad: d ? parseFloat(d.paddingLeft) : null,
+          composerPad: c ? parseFloat(c.paddingLeft) : null,
+          space4, space5,
+        }
+      })()`) as { detailPad: number | null; composerPad: number | null; space4: number; space5: number }
+      await read(`document.querySelector(".composer [data-back], .composer-head .ghost, .composer[open] button[data-compose-close]")?.click(); document.querySelector(".composer[open]")?.close?.()`)
+      return pads
+    }
+
+    const desk = await padAt(1440)
+    assert.ok(desk.detailPad != null && Math.abs(desk.detailPad - desk.space5) <= 0.5, `detail pad desktop ${JSON.stringify(desk)}`)
+    assert.ok(desk.composerPad != null && Math.abs(desk.composerPad - desk.space5) <= 0.5, `composer pad desktop ${JSON.stringify(desk)}`)
+
+    const phone = await padAt(390)
+    assert.ok(phone.detailPad != null && Math.abs(phone.detailPad - phone.space4) <= 0.5, `detail pad phone ${JSON.stringify(phone)}`)
+    assert.ok(phone.composerPad != null && Math.abs(phone.composerPad - phone.space4) <= 0.5, `composer pad phone ${JSON.stringify(phone)}`)
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})

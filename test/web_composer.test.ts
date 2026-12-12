@@ -45,7 +45,7 @@ test("the composer dialog has Spec|Task segments, counters, hints and no rail fi
   assert.doesNotMatch(client, /\son[a-z]+\s*=/i)
   assert.doesNotMatch(shell, /rail-file/)
   assert.match(css, /\.composer|#composer/)
-  assert.match(css, /@media \(max-width: 720px\)/)
+  assert.match(css, /@media\s*\(\s*max-width:\s*720px\s*\)/)
   assert.doesNotMatch(html, /data-compose-readonly|Read-only link/)
   const locked = renderComposer(false)
   assert.match(locked, /data-compose-readonly/)

@@ -87,9 +87,9 @@ test("in-page sticky elements clear the sticky chrome", () => {
   assert.match(client, /offsetHeight/)
 })
 
-test("narrow desktop header keeps actions on the first row and wraps nav", () => {
+test("narrow desktop header keeps actions on the first row and keeps nav on one row", () => {
   assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*order:\s*1[^}]*flex:\s*1\s+1\s+100%/)
-  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s+nav\s*\{[^}]*flex-wrap:\s*wrap/)
+  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s+nav\s*\{[^}]*flex-wrap:\s*nowrap/)
   assert.doesNotMatch(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*overflow-x:\s*auto/)
 })
 

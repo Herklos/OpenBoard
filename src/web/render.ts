@@ -1029,7 +1029,7 @@ export function renderActivity(
       const open = event.record
         ? openButton(event.record, `${event.record}${event.title ? ` · ${event.title}` : ""} · ${event.actor} · ${event.verb}`)
         : `<span>${headline}</span>`
-      return `<article class="card" data-event="${esc(activityEventKey(event))}">${activityIcon(event.verb)}${actorBadge(event.actor)}${chip}<time${dataTs} title="${esc(tip)}">${when}</time><p class="title">${open}</p><p>${esc(event.detail)}</p></article>`
+      return `<article class="card" data-event="${esc(activityEventKey(event))}"><div class="event-head">${activityIcon(event.verb)}${actorBadge(event.actor)}${chip}<time${dataTs} title="${esc(tip)}">${when}</time></div><p class="title">${open}</p><p>${esc(event.detail)}</p></article>`
     }).join("")}</section>`
   }).join("")
   const older = view?.truncated || limited

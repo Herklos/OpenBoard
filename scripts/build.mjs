@@ -63,6 +63,7 @@ const cssBundle = await build({
   entryPoints: [join(root, "src/web/app.css")],
   bundle: true,
   write: false,
+  minifyWhitespace: true,
   logLevel: "warning",
 })
 const css = cssBundle.outputFiles[0].text
