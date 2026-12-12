@@ -31,7 +31,7 @@ nav .icon,
 
 .name { margin: 0; font: 700 var(--t-card) var(--font-sans); letter-spacing: -0.01em; }
 
-#project { color: var(--ink-3); font: 450 var(--t-meta) var(--font-sans); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 1px solid var(--border); padding-left: var(--space-2); margin-left: var(--space-2); }
+#project { color: var(--ink-3); font: 450 var(--t-meta) var(--font-sans); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 1px solid var(--border); padding-left: var(--space-2); }
 
 #project:empty { display: none; }
 #domain-host { display: flex; align-items: center; flex: none; }
@@ -48,7 +48,7 @@ nav .icon,
 .domain-menu { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); left: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: max(100%, 10rem); padding: var(--space-1); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-sm); box-shadow: var(--shadow-drawer); }
 .domain-menu button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; min-height: 36px; padding: 0 var(--space-3); text-align: left; background: transparent; border: 0; border-radius: var(--r-sm); color: var(--ink-2); font: 450 var(--t-meta) var(--font-sans); }
 .domain-menu button[aria-checked="true"] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
-.domain-chip { display: inline-flex; align-items: center; flex: none; padding: var(--space-1) var(--space-2); border-radius: var(--r-pill); background: var(--surface-3); color: var(--ink-3); font: 600 var(--t-micro) var(--font-sans); white-space: nowrap; min-height: calc(var(--space-5) + var(--space-1)); box-sizing: border-box; }
+.domain-chip { display: inline-flex; align-items: center; flex: none; padding: var(--space-1) var(--space-2); border-radius: var(--r-pill); background: var(--surface-3); color: var(--ink-3); font: 600 var(--t-meta) var(--font-sans); white-space: nowrap; min-height: 0; box-sizing: border-box; }
 nav .domain-tab .nav-ic { display: none; }
 [data-theme-toggle] { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin-left: 0; padding: 0; }
 

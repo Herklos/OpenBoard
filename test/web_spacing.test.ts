@@ -309,6 +309,57 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
       assert.ok(Math.abs(activityRow!.iconTop! - activityRow!.timeTop!) <= 4, `${kind}: activity icon/time ${JSON.stringify(activityRow)}`)
 
       if (kind === "multi") {
+        // A5: equal --space-2 on both sides of #project divider; domain-pill-to-divider == brand-to-name
+        await setWidth(send, 1440)
+        const projectGaps = await read(`(() => {
+          const brand = document.querySelector(".brand")?.getBoundingClientRect()
+          const name = document.querySelector(".name")?.getBoundingClientRect()
+          const domain = document.querySelector("[data-domain-switch] > summary, #domain-host .domain-switch > summary")?.getBoundingClientRect()
+            || document.querySelector("#domain-host")?.getBoundingClientRect()
+          const project = document.querySelector("#project")
+          if (!brand || !name || !domain || !project || !project.textContent?.trim()) return null
+          const pr = project.getBoundingClientRect()
+          const cs = getComputedStyle(project)
+          const borderW = parseFloat(cs.borderLeftWidth) || 0
+          const dividerX = pr.left
+          const textLeft = pr.left + borderW + (parseFloat(cs.paddingLeft) || 0)
+          const left = dividerX - domain.right
+          const right = textLeft - dividerX - borderW
+          const brandGap = name.left - brand.right
+          return { left, right, brandGap, dividerX, textLeft, domainRight: domain.right }
+        })()`) as { left: number; right: number; brandGap: number } | null
+        assert.ok(projectGaps, "multi@1440 project divider geom")
+        assert.ok(Math.abs(projectGaps!.left - projectGaps!.right) <= 1, `multi@1440 divider sides ${JSON.stringify(projectGaps)}`)
+        assert.ok(Math.abs(projectGaps!.left - projectGaps!.brandGap) <= 1, `multi@1440 divider vs brand gap ${JSON.stringify(projectGaps)}`)
+        assert.ok(Math.abs(projectGaps!.right - projectGaps!.brandGap) <= 1, `multi@1440 right vs brand gap ${JSON.stringify(projectGaps)}`)
+
+        // E2: domain-chip height matches type .pill on Needs me cards at 1440 and 390
+        await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+        assert.ok(await until(`!!document.querySelector(".card.is-needs_you .domain-chip")`), "multi: needs domain chip")
+        for (const width of [1440, 390] as const) {
+          await setWidth(send, width)
+          const chipPill = await read(`(() => {
+            const card = document.querySelector(".card.is-needs_you")
+            if (!card) return null
+            const chipEl = card.querySelector(".domain-chip")
+            const pillEl = card.querySelector(".pill")
+            if (!chipEl || !pillEl) return { chipH: null, pillH: null, chipPadY: null, pillPadY: null }
+            const chip = chipEl.getBoundingClientRect()
+            const pill = pillEl.getBoundingClientRect()
+            const chipCs = getComputedStyle(chipEl)
+            const pillCs = getComputedStyle(pillEl)
+            return {
+              chipH: chip.height,
+              pillH: pill.height,
+              chipPadY: parseFloat(chipCs.paddingTop) + parseFloat(chipCs.paddingBottom),
+              pillPadY: parseFloat(pillCs.paddingTop) + parseFloat(pillCs.paddingBottom),
+            }
+          })()`) as { chipH: number | null; pillH: number | null; chipPadY: number | null; pillPadY: number | null } | null
+          assert.ok(chipPill?.chipH != null && chipPill.pillH != null, `multi@${width} chip/pill missing ${JSON.stringify(chipPill)}`)
+          assert.ok(Math.abs(chipPill!.chipH! - chipPill!.pillH!) <= 1, `multi@${width} chip vs pill height ${JSON.stringify(chipPill)}`)
+          assert.ok(chipPill!.chipPadY != null && chipPill!.pillPadY != null && Math.abs(chipPill!.chipPadY - chipPill!.pillPadY) <= 1, `multi@${width} chip vs pill padY ${JSON.stringify(chipPill)}`)
+        }
+
         // Domain compact labels must stay whole at 390 (project truncates first)
         await setWidth(send, 390)
         for (const [domain, label] of [["code", "Code"], ["pm", "PM"], ["product", "Product"]] as const) {
