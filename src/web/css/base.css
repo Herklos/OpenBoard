@@ -85,7 +85,7 @@ body {
 
 h1 {
   font: 700 var(--t-screen) var(--font-sans);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   margin: 0 0 var(--space-4);
 }
 

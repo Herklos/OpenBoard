@@ -94,7 +94,9 @@ nav .icon,
   min-width: 0;
 }
 
-#rail, #app, .screen { min-width: 0; }
+#rail { display: none; min-width: 0; }
+#app, .screen { min-width: 0; }
+body[data-screen="agents"] #rail { display: block; }
 
 nav {
   display: flex;
@@ -111,7 +113,7 @@ nav button, nav summary {
   min-height: 44px;
   background: transparent;
   border-color: transparent;
-  color: var(--ink-3);
+  color: var(--ink-2);
   box-shadow: none;
   white-space: nowrap;
 }
@@ -120,7 +122,14 @@ nav .more > summary { list-style: none; }
 nav .more > summary::-webkit-details-marker { display: none; }
 
 nav button[aria-current="page"],
-nav summary[aria-current="page"],
+nav summary[aria-current="page"] {
+  background: var(--surface-2);
+  color: var(--ink);
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: none;
+}
+
 button[aria-pressed="true"] {
   background: transparent;
   color: var(--ink);
@@ -199,7 +208,6 @@ button[aria-pressed="true"] {
   white-space: normal;
 }
 
-.banner .mark { margin-right: var(--space-2); }
 .banner-text { overflow-wrap: anywhere; }
 
 .banner .copy,
@@ -221,10 +229,9 @@ p .copy code { flex: none; }
 p .copy button { margin: calc(var(--space-3) * -1) 0; }
 
 .banner.is-live { background: var(--ok-soft); color: var(--ok); }
-.banner.is-reconnecting { background: var(--warn-soft); color: var(--warn); }
+.banner.is-reconnecting { background: var(--danger-soft); color: var(--danger); }
 .banner.is-stopped { background: var(--warn-soft); color: var(--warn); }
 .banner.is-missing { background: var(--danger-soft); color: var(--danger); }
-.mark.live, .banner.is-live .mark { color: var(--ok); }
 
 .rail {
   background: transparent;
@@ -279,6 +286,28 @@ p .copy button { margin: calc(var(--space-3) * -1) 0; }
 
 #rail .role-main .quiet { display: none; }
 .role-actions { margin-left: auto; display: flex; flex: none; gap: var(--space-1); }
+
+.rail-writer,
+.rail-activity {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.rail-event {
+  margin: 0 0 var(--space-2);
+  font: 450 var(--t-meta) var(--font-sans);
+  color: var(--ink-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+.rail-event time { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.status-reasons {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-4);
+  font: 450 var(--t-meta) var(--font-sans);
+}
 
 .role-row > .quiet,
 .role-row > .clamp {
@@ -359,7 +388,9 @@ nav .more-panel {
     gap: var(--space-5);
   }
   #content { grid-column: 1; grid-row: 1; }
-  #rail {
+  #rail,
+  body[data-screen="agents"] #rail {
+    display: block;
     grid-column: 2;
     grid-row: 1;
     position: sticky;
@@ -475,7 +506,10 @@ nav .more-panel {
 
   nav button[aria-current="page"],
   nav summary[aria-current="page"] {
-    box-shadow: inset 0 2px 0 var(--accent);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: none;
   }
 
   button, summary, input, textarea, .chip { font-size: 16px; }

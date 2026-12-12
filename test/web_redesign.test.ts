@@ -4,12 +4,14 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { actionFrom } from "../src/web/server.ts"
 import { pageAssets } from "../src/web/generated.ts"
-import { renderApp, renderNeeds, renderRail, renderToast, SCREENS } from "../src/web/render.ts"
-import { duration, nextThemeMode, SCHEME_KEY, schemeChoice, themeMode } from "../src/web/text.ts"
+import { activityEventKey, countNewActivity, renderActivity, renderAgents, renderApp, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
+import { densityCompact, duration, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, themeMode, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const css = pageAssets["/app.css"]!.body
+const shellCss = readFileSync(new URL("../src/web/css/shell.css", import.meta.url), "utf8")
+const screensCss = readFileSync(new URL("../src/web/css/screens.css", import.meta.url), "utf8")
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 const shell = pageAssets["/"]!.body
 
@@ -151,6 +153,51 @@ test("the rail shows runner state everywhere and controls only in write mode", (
   assert.doesNotMatch(renderApp({ views: { needs: { items: [need] }, agents } }, "needs", 0, true), /data-file|rail-file/)
 })
 
+test("offline status pill uses danger styling", () => {
+  assert.match(shellCss, /\.banner\.is-reconnecting\s*\{[^}]*background:\s*var\(--danger-soft\)/)
+  assert.match(shellCss, /\.banner\.is-reconnecting\s*\{[^}]*color:\s*var\(--danger\)/)
+  assert.doesNotMatch(shellCss, /\.banner\.is-reconnecting\s*\{[^}]*--warn/)
+})
+
+test("active nav uses surface-2 ink weight 600; inactive uses ink-2", () => {
+  assert.match(shellCss, /nav button,\s*nav summary\s*\{[^}]*color:\s*var\(--ink-2\)/)
+  const active = shellCss.match(/nav button\[aria-current="page"\],\s*nav summary\[aria-current="page"\]\s*\{([^}]+)\}/)?.[1] ?? ""
+  assert.match(active, /background:\s*var\(--surface-2\)/)
+  assert.match(active, /color:\s*var\(--ink\)/)
+  assert.match(active, /font-weight:\s*600/)
+  assert.doesNotMatch(active, /inset 0 -2px 0 var\(--accent\)/)
+})
+
+test("below 1100px the runner rail is an Agents screen section only", () => {
+  assert.match(shellCss, /#rail\s*\{[^}]*display:\s*none/)
+  assert.match(shellCss, /body\[data-screen="agents"\]\s+#rail\s*\{[^}]*display:\s*block/)
+  assert.match(shellCss, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*#rail\s*\{[^}]*display:\s*block/)
+  assert.match(client, /dataset\.screen\s*=\s*screen|document\.body\.dataset\.screen/)
+})
+
+test("at 1100px board columns scroll independently with sticky headers", () => {
+  assert.match(screensCss, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*\{[^}]*overflow-y:\s*auto/)
+  assert.match(screensCss, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*\{[^}]*max-height:/)
+  assert.match(screensCss, /\.col\s*>\s*summary\s*\{[\s\S]*position:\s*sticky/)
+})
+
+test("Stop Resume and role start live only in the rail; Agents cards show a shortcut", () => {
+  const agentsWrite = renderAgents(agents, 0, true)
+  assert.doesNotMatch(agentsWrite, /data-act="(?:runner_stop|start|runner_resume)"/)
+  assert.match(agentsWrite, /data-rail-jump/)
+  assert.match(agentsWrite, new RegExp(railJumpLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  assert.doesNotMatch(renderApp({ views: { agents } }, "agents", 0, true), /data-act="(?:runner_stop|start|runner_resume)"/)
+  const rail = renderRail(agents, true)
+  for (const act of ["runner_stop", "start", "runner_resume"]) assert.match(rail, new RegExp(`data-act="${act}"`))
+  assert.match(client, /data-rail-jump/)
+})
+
+test("unused banner mark CSS is gone and density copy lives in text", () => {
+  assert.doesNotMatch(shellCss, /\.banner\s+\.mark|\.mark\.live/)
+  assert.match(densityCompact, /\S/)
+  assert.match(readFileSync(new URL("../src/web/render.ts", import.meta.url), "utf8"), /densityCompact/)
+})
+
 test("stats is a screen with throughput, parallelism, occupancy and task durations", () => {
   assert.ok(SCREENS.includes("stats" as never))
   assert.equal(SCREENS.indexOf("stats" as never), SCREENS.length - 1)
@@ -199,4 +246,97 @@ test("the server serves the stats view", async () => {
     assert.equal(one.status, 200)
     assert.ok("roles" in JSON.parse(one.body))
   } finally { await web.close() }
+})
+
+test("the runner rail includes writer state and recent activity blocks", () => {
+  const now = Date.parse("2026-12-11T12:00:00.000Z")
+  const rail = renderRail(agents, false, {
+    writer: { alive: true, since: "2026-12-11T11:58:00.000Z" },
+    recent: [
+      { ts: "2026-12-11T11:59:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" },
+      { ts: "2026-12-11T11:50:00.000Z", actor: "owner", verb: "approved", record: "T-2", detail: "ship" },
+    ],
+    now,
+  })
+  assert.match(rail, /rail-writer/)
+  assert.match(rail, new RegExp(writerTitle))
+  assert.match(rail, new RegExp(writerAliveLabel))
+  assert.match(rail, /rail-activity/)
+  assert.match(rail, new RegExp(recentActivityTitle))
+  assert.match(rail, /T-1/)
+  assert.match(rail, /filed/)
+  const stopped = renderRail(agents, false, { writer: { alive: false }, now })
+  assert.match(stopped, new RegExp(writerStoppedLabel))
+  assert.match(client, /rail-writer|renderRail\([^)]*writer/)
+})
+
+test("activity shows N new events pill and Load older after the 200-row cap", () => {
+  assert.equal(newEventsLabel(1), "1 new event")
+  assert.equal(newEventsLabel(3), "3 new events")
+  assert.match(loadOlderLabel, /Load older/)
+  const events = Array.from({ length: 3 }, (_, i) => ({
+    ts: `2026-12-11T12:0${i}:00.000Z`,
+    actor: "builder",
+    verb: "filed",
+    record: `T-${i}`,
+    detail: `d${i}`,
+  }))
+  const withNew = renderActivity({ events }, Date.parse("2026-12-11T12:05:00.000Z"), "all", { newCount: 3 })
+  assert.match(withNew, /data-activity-new/)
+  assert.match(withNew, /3 new events/)
+  assert.equal(countNewActivity(events, new Set([activityEventKey(events[2]!)])), 2)
+  const many = Array.from({ length: 201 }, (_, i) => ({
+    ts: `2026-01-01T00:${String(i % 60).padStart(2, "0")}:00.000Z`,
+    actor: "a",
+    verb: "filed",
+    record: `T-${i}`,
+    detail: `x${i}`,
+  }))
+  const capped = renderActivity({ events: many, truncated: true }, Date.parse("2026-01-02T00:00:00.000Z"))
+  assert.equal([...capped.matchAll(/data-event=/g)].length, 200)
+  assert.match(capped, /data-activity-older/)
+  assert.match(capped, new RegExp(loadOlderLabel))
+  assert.match(client, /data-activity-new/)
+  assert.match(client, /data-activity-older/)
+  assert.match(client, /activityN|\/api\/view\/activity\?n=/)
+})
+
+test("stats parallelism bars mark builder with accent class and leave others neutral", () => {
+  const html = renderApp({
+    views: {
+      stats: {
+        ...stats,
+        parallelism: {
+          builder: { max: 2, average: 1.25 },
+          reviewer: { max: 1, average: 0.5 },
+        },
+      },
+    },
+  }, "stats")
+  assert.match(html, /class="hbar is-builder"/)
+  assert.match(html, /class="hbar"[^>]*>\s*<span>reviewer<\/span>/)
+  assert.match(screensCss, /\.hbar\.is-builder[\s\S]*--accent|\.hbar:not\(\.is-builder\)[\s\S]*progress/)
+})
+
+test("status severity menu lists rejected reasons and offers doctor --fix for drift", () => {
+  const rejected = renderStatusPill({
+    severity: "rejected",
+    label: "2 rejected",
+    detail: "latest",
+    command: "openboard inbox --clear-rejected",
+    reasons: ["too late", "bad note"],
+  })
+  assert.match(rejected, /status-menu/)
+  assert.match(rejected, /too late/)
+  assert.match(rejected, /bad note/)
+  assert.match(rejected, /data-copy="openboard inbox --clear-rejected"|openboard inbox --clear-rejected/)
+  assert.match(rejected, /is-missing|is-rejected/)
+  const drift = renderStatusPill({
+    severity: "drift",
+    label: "Plugin drift",
+    detail: "Installed 0.0.1, CLI 0.3.3.",
+    command: "openboard doctor --fix",
+  })
+  assert.match(drift, /data-copy="openboard doctor --fix"|openboard doctor --fix/)
+  assert.match(client, /reasons:\s*|refusedItems\.map/)
 })

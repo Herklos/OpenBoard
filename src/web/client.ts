@@ -1,6 +1,6 @@
-import { ago, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
+import { ago, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
-import { SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, missingTokenText, nextThemeMode, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, unknownWhen } from "./text.ts"
+import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, missingTokenText, nextThemeMode, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -22,6 +22,9 @@ let bannerWhen = ""
 let refreshedAt = 0
 let activityFilter = "all"
 let needsFilter = "all"
+let activityN = 50
+let activityNewCount = 0
+let activityHoldScroll = false
 const seenEvents = new Set<string>()
 let primed = false
 let lastViews: Record<string, unknown> | undefined
@@ -327,6 +330,16 @@ function applyRail(): void {
   })
 }
 
+function jumpRailRole(role: string): void {
+  const nodes = [...(railEl?.querySelectorAll("[data-role]") ?? [])] as HTMLElement[]
+  const target = (role ? nodes.find((node) => node.dataset.role === role) : undefined)
+    ?? railEl?.querySelector("[data-act], .rail-runner")
+  if (target instanceof HTMLElement) {
+    target.scrollIntoView({ block: "nearest" })
+    target.focus()
+  } else railEl?.scrollIntoView({ block: "nearest" })
+}
+
 function showToast(action: string, id: string, outcome: string, role = ""): void {
   if (!toastEl) return
   toastEl.innerHTML = renderToast(action, id, outcome, role)
@@ -366,6 +379,7 @@ function setStatus(text: string) {
       label: `${refusedItems.length} rejected`,
       detail: refusedItems.at(-1)?.error?.message ?? "",
       command: "openboard inbox --clear-rejected",
+      reasons: refusedItems.map((item) => item.error?.message ?? item.file ?? item.requestId),
     })
     return
   }
@@ -652,13 +666,35 @@ function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-activity-filter]").forEach((node) => {
     node.addEventListener("click", () => {
       activityFilter = (node as HTMLElement).dataset.activityFilter || "all"
+      activityNewCount = 0
       paintLast()
     })
+  })
+  root?.querySelector("[data-activity-new]")?.addEventListener("click", () => {
+    activityNewCount = 0
+    activityHoldScroll = false
+    window.scrollTo(0, 0)
+    paintLast()
+  })
+  root?.querySelector("[data-activity-older]")?.addEventListener("click", () => {
+    void loadOlderActivity()
   })
   root?.querySelectorAll("[data-needs-filter]").forEach((node) => {
     node.addEventListener("click", () => {
       needsFilter = (node as HTMLElement).dataset.needsFilter || "all"
       paintLast()
+    })
+  })
+  root?.querySelectorAll("[data-rail-jump]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const role = (node as HTMLElement).dataset.role || ""
+      const rail = railEl?.querySelector("details.rail")
+      if (rail instanceof HTMLDetailsElement) {
+        rail.open = true
+        railOpen = true
+        try { localStorage.setItem(RAIL_KEY, "1") } catch { /* ignore */ }
+      }
+      jumpRailRole(role)
     })
   })
   root?.querySelectorAll("[data-tab]").forEach((node) => {
@@ -933,8 +969,9 @@ function closeDetail() {
 function markFresh() {
   appEl?.querySelectorAll("[data-event]").forEach((node) => {
     const key = (node as HTMLElement).dataset.event ?? ""
-    if (primed && key && !seenEvents.has(key)) node.classList.add("fresh")
-    if (key) seenEvents.add(key)
+    const isNew = Boolean(primed && key && !seenEvents.has(key))
+    if (isNew) node.classList.add("fresh")
+    if (key && !(activityNewCount > 0 && isNew)) seenEvents.add(key)
   })
   primed = true
 }
@@ -982,10 +1019,50 @@ async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<str
 let lastModel: { views?: Record<string, unknown>; journal?: string; write?: boolean } | undefined
 let lastBoard: unknown
 
+function recentForRail(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  const events = [...((views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? [])]
+  events.sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
+  return events.slice(0, 5)
+}
+
+function noteActivityIncoming(views: Record<string, unknown> | undefined): void {
+  if (screen !== "activity") {
+    activityNewCount = 0
+    activityHoldScroll = false
+    return
+  }
+  const events = (views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? []
+  const scrolled = window.scrollY > 8
+  if (scrolled && primed) {
+    const n = countNewActivity(events, seenEvents)
+    if (n > 0) {
+      activityNewCount = n
+      activityHoldScroll = true
+      return
+    }
+  }
+  if (!scrolled) activityNewCount = 0
+}
+
+async function loadOlderActivity(): Promise<void> {
+  activityN = ACTIVITY_LIMIT
+  const res = await api(`/api/view/activity?n=${activityN}`)
+  if (!res.ok || !lastModel) return
+  const body = await res.json() as { events?: Record<string, unknown>[]; truncated?: boolean }
+  lastModel = {
+    ...lastModel,
+    views: { ...lastModel.views, activity: body },
+  }
+  paint(lastModel, lastBoard)
+}
+
 function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean }, board?: unknown): void {
   lastModel = model
   lastBoard = board
   lastViews = model.views
+  if (document.body) document.body.dataset.screen = screen
+  const scrollY = window.scrollY
+  noteActivityIncoming(model.views)
   captureDrafts(appEl)
   captureDrafts(railEl)
   captureDrafts(composerHost)
@@ -994,9 +1071,13 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter))
-  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter))
-  show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write), railEl)
+  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount))
+  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount))
+  show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write, {
+    writer: overlay?.writer ?? inboxOverlay?.writer,
+    recent: recentForRail(model.views),
+    now: refreshedAt,
+  }), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
   restoreDrafts(composerHost)
@@ -1021,6 +1102,10 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     }
   }
   markFresh()
+  if (activityHoldScroll) {
+    window.scrollTo(0, scrollY)
+    activityHoldScroll = false
+  }
   scheduleRelative()
   if (pendingRecord && detailEl?.hasAttribute("hidden")) {
     const id = pendingRecord
@@ -1048,6 +1133,10 @@ async function reload() {
   }
   setStatus(stopped ? "journal stopped" : "live")
   await loadInbox()
+  if (activityN > 50) {
+    const res = await api(`/api/view/activity?n=${activityN}`)
+    if (res.ok) snap.views.activity = await res.json()
+  }
   if (screen === "board") {
     const loaded = await kindBoards()
     if (loaded.unauthorized) { setStatus("token missing"); return }

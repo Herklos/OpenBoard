@@ -148,6 +148,18 @@ export const kpiWindow = "Window"
 export const statusLive = "Live"
 export const statusOffline = "Offline"
 export const statusStopped = "Runner stopped"
+export const densityCompact = "Compact"
+export const railJumpLabel = "Runner controls"
+export const writerTitle = "Writer"
+export const writerAliveLabel = "Writing"
+export const writerStoppedLabel = "No writer"
+export const recentActivityTitle = "Recent activity"
+export const loadOlderLabel = "Load older"
+export const ACTIVITY_LIMIT = 200
+
+export function newEventsLabel(count: number): string {
+  return count === 1 ? "1 new event" : `${count} new events`
+}
 
 export function composerKindLabel(kind: string): string {
   return kind === "task" ? composerTaskLabel : composerSpecLabel

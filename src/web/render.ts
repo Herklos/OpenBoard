@@ -1,8 +1,8 @@
 import {
   ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityFailures, activityYou, allLabel, approvalType, blockedType,
   blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSpecHint, composerSpecLabel, composerSubmit, composerTaskHint, composerTaskLabel, composerTitle, composerTitleError, copyLabel, countText, decideHint, doneStep, driftBanner, duration, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  moreCaret, moreLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, railSummary, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, runnerTitle, screensLabel, showMore, showMoreLabel,
-  stalledNoWriter, startRole, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
+  ACTIVITY_LIMIT, densityCompact, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, railJumpLabel, railSummary, recentActivityTitle, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, runnerTitle, screensLabel, showMore, showMoreLabel,
+  stalledNoWriter, startRole, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, writerAliveLabel, writerStoppedLabel, writerTitle, STATE_TEXT,
 } from "./text.ts"
 import { iconMarkup } from "./icons.ts"
 
@@ -247,14 +247,17 @@ function statusLabel(state: string): string {
   return state
 }
 
-export function renderStatusPill(opts: { severity: string; label: string; detail?: string; command?: string }): string {
+export function renderStatusPill(opts: { severity: string; label: string; detail?: string; command?: string; reasons?: string[] }): string {
   const cls = opts.severity === "live" ? "live"
     : opts.severity === "reconnecting" || opts.severity === "offline" ? "reconnecting"
     : opts.severity === "stopped" || opts.severity === "drift" ? "stopped"
     : "missing"
   const detail = opts.detail ? `<p class="banner-text">${esc(opts.detail)}</p>` : ""
+  const reasons = opts.reasons?.length
+    ? `<ul class="status-reasons">${opts.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>`
+    : ""
   const command = opts.command ? copyBlock(opts.command) : ""
-  return `<details class="status-pill banner is-${cls}"><summary role="status" aria-live="polite">${statusIcon(cls)} <span class="banner-text">${esc(opts.label)}</span></summary><div class="status-menu">${detail}${command}</div></details>`
+  return `<details class="status-pill banner is-${cls}"><summary role="status" aria-live="polite">${statusIcon(cls)} <span class="banner-text">${esc(opts.label)}</span></summary><div class="status-menu">${detail}${reasons}${command}</div></details>`
 }
 
 export function renderBanner(state: string, when = ""): string {
@@ -574,7 +577,7 @@ export function renderBoard(view: { kind?: string; counts?: Record<string, numbe
   const body = mainHtml || restHtml
     ? `${mainHtml ? `<div class="cols">${mainHtml}</div>` : ""}${restHtml ? `<div class="rest">${restHtml}</div>` : ""}`
     : empty("board")
-  return `<div class="board"><div class="filters" role="group" aria-label="${esc(filtersLabel)}">${buttons.join("")}<button type="button" data-density-toggle>${esc("Compact")}</button></div>${body}${flag(view)}</div>`
+  return `<div class="board"><div class="filters" role="group" aria-label="${esc(filtersLabel)}">${buttons.join("")}<button type="button" data-density-toggle>${esc(densityCompact)}</button></div>${body}${flag(view)}</div>`
 }
 
 function agentClass(kind: string): string {
@@ -594,20 +597,54 @@ function roleActions(role: Record<string, unknown>): string {
   return `<span class="role-actions"><button type="button" class="ghost" data-act="start" data-role="${name}" aria-label="${esc(startRole(String(role.role ?? "")))}">${ACTION_TEXT.start}</button><button type="button" class="ghost" data-act="runner_resume" data-role="${name}" aria-label="${esc(resumeRole(String(role.role ?? "")))}">${ACTION_TEXT.resume}</button></span>`
 }
 
-function roleRow(role: Record<string, unknown>, write: boolean, extra = ""): string {
+function roleShortcut(role: Record<string, unknown>): string {
+  const name = esc(role.role)
+  return `<span class="role-actions"><button type="button" class="ghost" data-rail-jump data-role="${name}">${esc(railJumpLabel)}</button></span>`
+}
+
+function roleRow(role: Record<string, unknown>, actions = "", extra = ""): string {
   const look = roleState(role)
-  return `<div class="role-row is-${esc(look.cls)}"><div class="role-main">${iconMarkup(look.icon)}<span class="role">${esc(role.role)}</span><span class="quiet">${esc(look.label)}</span>${write ? roleActions(role) : ""}</div><p class="quiet clamp">${esc(look.detail)}</p>${extra}</div>`
+  return `<div class="role-row is-${esc(look.cls)}"><div class="role-main">${iconMarkup(look.icon)}<span class="role">${esc(role.role)}</span><span class="quiet">${esc(look.label)}</span>${actions}</div><p class="quiet clamp">${esc(look.detail)}</p>${extra}</div>`
 }
 
 function stopControl(): string {
   return `<button type="button" class="ghost" data-act="runner_stop">${ACTION_TEXT.stop}</button>`
 }
 
-export function renderRail(view: { roles?: Record<string, unknown>[] } | undefined, write = false): string {
+export function renderRail(
+  view: { roles?: Record<string, unknown>[] } | undefined,
+  write = false,
+  opts?: {
+    writer?: { alive: boolean; since?: string } | null
+    recent?: Record<string, unknown>[]
+    now?: number
+  },
+): string {
   const roles = view?.roles ?? []
   const stop = write ? stopControl() : ""
-  const rows = roles.map((role) => roleRow(role, write)).join("")
-  return `<details class="rail"><summary>${esc(railSummary)} ${iconMarkup("chevron")}</summary><section class="rail-runner"><div class="section-head"><h2>${esc(runnerTitle)}</h2>${stop}</div>${rows}</section></details>`
+  const rows = roles.map((role) => roleRow(role, write ? roleActions(role) : "")).join("")
+  const now = opts?.now ?? 0
+  const writer = opts?.writer
+  let writerBody = ""
+  if (writer) {
+    const label = writer.alive ? writerAliveLabel : writerStoppedLabel
+    const sinceMs = writer.since ? Date.parse(writer.since) : NaN
+    const when = writer.alive && Number.isFinite(sinceMs) && now
+      ? ` · <time data-ts="${sinceMs}" title="${esc(formatUtc(sinceMs))}">${esc(ago((now - sinceMs) / 1000))}</time>`
+      : ""
+    writerBody = `<section class="rail-writer"><div class="section-head"><h2>${esc(writerTitle)}</h2></div><p class="quiet">${esc(label)}${when}</p></section>`
+  }
+  const recent = opts?.recent ?? []
+  const recentBody = recent.length
+    ? `<section class="rail-activity"><div class="section-head"><h2>${esc(recentActivityTitle)}</h2></div>${recent.map((event) => {
+      const ts = String(event.ts ?? "")
+      const parsed = Date.parse(ts)
+      const when = Number.isFinite(parsed) && now ? esc(ago((now - parsed) / 1000)) : esc(ts)
+      const dataTs = Number.isFinite(parsed) ? ` data-ts="${parsed}"` : ""
+      return `<p class="rail-event"><time${dataTs}>${when}</time> ${openButton(event.record, `${event.actor} · ${event.verb}`)}</p>`
+    }).join("")}</section>`
+    : ""
+  return `<details class="rail"><summary>${esc(railSummary)} ${iconMarkup("chevron")}</summary><section class="rail-runner"><div class="section-head"><h2>${esc(runnerTitle)}</h2>${stop}</div>${rows}</section>${writerBody}${recentBody}</details>`
 }
 
 export function renderToast(action: string, id: string, outcome: string, role = ""): string {
@@ -621,17 +658,16 @@ export function renderToast(action: string, id: string, outcome: string, role = 
 
 export function renderAgents(view: { roles?: Record<string, unknown>[]; truncated?: boolean } | undefined, now = 0, write = false): string {
   const roles = view?.roles ?? []
-  const stop = write ? `<div class="section-head">${stopControl()}</div>` : ""
-  if (!roles.length) return `${stop}${empty("agents")}${flag(view)}`
+  if (!roles.length) return `${empty("agents")}${flag(view)}`
   const rows = roles.map((role) => {
     const exit = role.lastExit && typeof role.lastExit === "object" ? role.lastExit as { ts?: string; outcome?: string } : undefined
     const parsed = exit?.ts ? Date.parse(exit.ts) : NaN
     const when = Number.isFinite(parsed) ? esc(ago((now - parsed) / 1000)) : ""
     const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
     const extra = `${row(modelLabel, role.model)}${when ? `<p class="meta"><time data-ts="${parsed}" title="${esc(title)}">${when}</time></p>` : ""}`
-    return roleRow(role, write, extra)
+    return roleRow(role, write ? roleShortcut(role) : "", extra)
   }).join("")
-  return `${stop}<div class="role-list">${rows}</div>${flag(view)}`
+  return `<div class="role-list">${rows}</div>${flag(view)}`
 }
 
 export function renderFailures(view: { events?: Record<string, unknown>[]; records?: Record<string, unknown>[]; truncated?: boolean } | undefined): string {
@@ -729,7 +765,25 @@ function actorBadge(actor: unknown): string {
   return `<span class="actor${you ? " is-you" : ""}" aria-hidden="true">${esc(initial.toUpperCase())}</span>`
 }
 
-export function renderActivity(view: { events?: Record<string, unknown>[]; truncated?: boolean } | undefined, now = 0, filter = "all"): string {
+export function activityEventKey(event: Record<string, unknown>): string {
+  return `${event.ts ?? ""}|${event.verb ?? ""}|${event.record ?? ""}`
+}
+
+export function countNewActivity(events: Record<string, unknown>[], seen: ReadonlySet<string>): number {
+  let n = 0
+  for (const event of events) {
+    const key = activityEventKey(event)
+    if (key && !seen.has(key)) n++
+  }
+  return n
+}
+
+export function renderActivity(
+  view: { events?: Record<string, unknown>[]; truncated?: boolean } | undefined,
+  now = 0,
+  filter = "all",
+  opts?: { newCount?: number },
+): string {
   const events = [...(view?.events ?? [])].filter((event) => {
     if (filter === "all") return true
     const actor = String(event.actor ?? "").toLowerCase()
@@ -738,12 +792,18 @@ export function renderActivity(view: { events?: Record<string, unknown>[]; trunc
     if (filter === "agents") return !you
     return /fail|error|reject/i.test(String(event.verb ?? event.detail ?? ""))
   }).sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
+  const limited = events.length > ACTIVITY_LIMIT
+  const shown = limited ? events.slice(0, ACTIVITY_LIMIT) : events
   const chip = (id: string, label: string) => `<button type="button" data-activity-filter="${id}" aria-pressed="${filter === id ? "true" : "false"}">${esc(label)}</button>`
   const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("failures", activityFailures)}</div>`
-  if (!events.length) return `${filters}${empty("activity")}${flag(view)}`
+  const newCount = opts?.newCount ?? 0
+  const newPill = newCount > 0
+    ? `<button type="button" class="activity-new" data-activity-new>${esc(newEventsLabel(newCount))}</button>`
+    : ""
+  if (!shown.length) return `${filters}${newPill}${empty("activity")}${flag(view)}`
   const groups = new Map<string, { heading: string; title: string; list: Record<string, unknown>[] }>()
   const order: string[] = []
-  for (const event of events) {
+  for (const event of shown) {
     const ts = String(event.ts ?? "")
     const parsed = Date.parse(ts)
     const key = Number.isFinite(parsed) ? localDayKey(parsed) : unknownDate
@@ -767,10 +827,13 @@ export function renderActivity(view: { events?: Record<string, unknown>[]; trunc
       const when = Number.isFinite(parsed) ? esc(ago((now - parsed) / 1000)) : esc(ts)
       const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
       const dataTs = Number.isFinite(parsed) ? ` data-ts="${parsed}"` : ""
-      return `<article class="card" data-event="${esc(`${ts}|${event.verb}|${event.record}`)}">${activityIcon(event.verb)}${actorBadge(event.actor)}<time${dataTs} title="${esc(title)}">${when}</time><p class="title">${openButton(event.record, `${event.actor} · ${event.verb}`)}</p><p>${esc(event.detail)}</p></article>`
+      return `<article class="card" data-event="${esc(activityEventKey(event))}">${activityIcon(event.verb)}${actorBadge(event.actor)}<time${dataTs} title="${esc(title)}">${when}</time><p class="title">${openButton(event.record, `${event.actor} · ${event.verb}`)}</p><p>${esc(event.detail)}</p></article>`
     }).join("")}</section>`
   }).join("")
-  return filters + body + flag(view)
+  const older = view?.truncated || limited
+    ? `<button type="button" class="ghost activity-older" data-activity-older>${esc(loadOlderLabel)}</button>`
+    : ""
+  return filters + newPill + body + older + flag(view)
 }
 
 function tabButton(id: string, label: string, selected: boolean): string {
@@ -837,7 +900,8 @@ function renderStats(view: Record<string, unknown> | undefined, since = "7d"): s
       const row = value && typeof value === "object" ? value as { max?: unknown; average?: unknown } : {}
       const avg = Number(row.average) || 0
       const max = Number(row.max) || 1
-      return `<div class="hbar"><span>${esc(role)}</span><progress max="${max}" value="${avg}"></progress><span class="num">${esc(shownAmount(row.average))}</span></div>`
+      const accent = role === "builder" ? " is-builder" : ""
+      return `<div class="hbar${accent}"><span>${esc(role)}</span><progress max="${max}" value="${avg}"></progress><span class="num">${esc(shownAmount(row.average))}</span></div>`
     }).join("")
   }
   const roles = view?.roles
@@ -903,6 +967,7 @@ export function renderApp(
   activityFilter = "all",
   since = "7d",
   needsFilter = "all",
+  activityNewCount = 0,
 ): string {
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : "needs"
   const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
@@ -910,7 +975,7 @@ export function renderApp(
   const counts = needsCounts(items, overlay)
   const view = model.views?.[name] as never
   const body = name === "agents" ? renderAgents(view, now, write)
-    : name === "activity" ? renderActivity(view, now, activityFilter)
+    : name === "activity" ? renderActivity(view, now, activityFilter, { newCount: activityNewCount })
     : name === "needs" ? renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter)
     : name === "stats" ? renderStats(view as Record<string, unknown> | undefined, since)
     : name === "board" ? renderBoard(view, now)

@@ -227,7 +227,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let seenHash = ""
   const clients = new Set<ServerResponse>()
 
-  const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string }): Snap | { missing: true } | { broken: true } => {
+  const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number }): Snap | { missing: true } | { broken: true } => {
     const checked = EventLog.verify(logPath)
     if (!checked.ok) return { broken: true }
     const board = Board.openReadOnly(logPath, config)
@@ -240,6 +240,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         tag: filters?.tag,
         role: filters?.role,
         id: filters?.id,
+        n: filters?.n,
       }
       const seq = board.events.at(-1)?.seq ?? 0
       const hash = board.events.at(-1)?.hash ?? GENESIS
@@ -524,7 +525,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       }
       const view = /^\/api\/view\/([A-Za-z0-9_-]+)$/.exec(decoded)
       if (view) {
-        const snap = snapshot({ view: view[1], kind: search.get("kind") ?? undefined, tag: search.get("tag") ?? undefined, role: search.get("role") ?? undefined, since: search.get("since") ?? undefined })
+        const nRaw = search.get("n")
+        const nNum = nRaw === null || nRaw === "" ? undefined : Number(nRaw)
+        const n = nNum !== undefined && Number.isFinite(nNum) ? nNum : undefined
+        const snap = snapshot({ view: view[1], kind: search.get("kind") ?? undefined, tag: search.get("tag") ?? undefined, role: search.get("role") ?? undefined, since: search.get("since") ?? undefined, n })
         if ("missing" in snap || "broken" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
         const name = view[1]!
         return send(res, 200, JSON.stringify(snap.views[name]), "application/json; charset=utf-8")
