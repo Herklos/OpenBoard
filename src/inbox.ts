@@ -1,6 +1,6 @@
 // Durable requests from the CLI. The writing server applies them. The journal is the truth.
 import { createHash, randomBytes } from "node:crypto"
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
 import { userInfo } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { canonical } from "./events.ts"
@@ -135,6 +135,17 @@ function checkText(value: unknown, label: string, max?: number): string | undefi
   return value
 }
 
+/** Body may keep newlines and tabs; other C0/C1 controls are rejected. CRLF becomes LF. */
+export function checkBody(value: unknown, label = "body", max?: number): string | undefined {
+  if (value === undefined) return
+  if (typeof value !== "string") throw invalid("schema_invalid", `${label} must be a string.`, "Pass text.")
+  const normalized = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n")
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/u.test(normalized))
+    throw invalid("schema_invalid", `${label} must not contain a control character.`, "Remove the control character and send it again.")
+  if (max !== undefined && normalized.length > max) throw invalid("too_large", `${label} is at most ${max} characters.`, "Shorten it.")
+  return normalized
+}
+
 export function inboxSummary(board: Board): InboxSummary {
   return summaryOf(dirname(dirname(board.logPath)), board)
 }
@@ -177,7 +188,7 @@ const OWNER: { role: "owner" } = { role: "owner" }
 
 function applyFile(board: Board, args: Record<string, unknown>): { id: string } {
   const title = checkText(args.title, "title")
-  const body = checkText(args.body, "body")
+  const body = checkBody(args.body, "body")
   if (!title || !title.trim()) invalid("schema_invalid", "A title is required.", "Pass --title.")
   if (typeof args.kind !== "string") invalid("schema_invalid", "kind is required.", "Pass --kind.")
   const record = board.file({
@@ -275,9 +286,34 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
       board.note("inbox_applied", { item: item.id, action: item.action, result })
       return result
     }
+    if (item.action === "runner_resume") {
+      const stopPath = join(hooks.boardDir, "runner.stop")
+      let cleared = false
+      if (existsSync(stopPath)) {
+        rmSync(stopPath)
+        cleared = true
+      }
+      const role = item.args.role
+      if (typeof role === "string" && role && Object.hasOwn(board.runner.suspended, role)) {
+        board.runnerResume(role, item.via ?? "cli")
+        const result = { resumed: role, ...(cleared ? { clearedStop: true } : {}) }
+        board.note("inbox_applied", { item: item.id, action: item.action, result })
+        return result
+      }
+      if (cleared) {
+        const result = { clearedStop: true }
+        board.note("inbox_applied", { item: item.id, action: item.action, result })
+        return result
+      }
+      if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
+      board.runnerResume(role, item.via ?? "cli")
+      const result = { resumed: role }
+      board.note("inbox_applied", { item: item.id, action: item.action, result })
+      return result
+    }
     return applyItem(board, item)
   }
-  if (item.action === "start" || item.action === "runner_stop") return board.runStamped(stamp, run)
+  if (item.action === "start" || item.action === "runner_stop" || item.action === "runner_resume") return board.runStamped(stamp, run)
   return run()
 }
 
@@ -342,8 +378,21 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       applied.add(item.id)
     } catch (error) {
       if (item && appliedItemIds(board).has(item.id)) continue
-      const body = item ? { ...item, error: refusal(error) } : { name, error: refusal(error) }
-      try { place(dir, name, body, "rejected"); moved = true } catch { /* leave it; the next pass tries again */ }
+      const err = refusal(error)
+      const body = item ? { ...item, error: err } : { name, error: err }
+      try {
+        place(dir, name, body, "rejected")
+        moved = true
+        if (board.writable) {
+          board.note("inbox_refused", {
+            ...(item
+              ? { item: item.id, action: item.action, via: item.via ?? "cli", by: OWNER }
+              : { name }),
+            reason: err.message,
+            error: err,
+          })
+        }
+      } catch { /* leave it; the next pass tries again */ }
     }
   }
   if (moved && board.writable) {

@@ -5,8 +5,8 @@ import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
 import { pendingHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
-import { statusData, type StatusFacts } from "./status.ts"
-import { BoardError, stepLabel, type Board, type BoardRecord, type HistoryEntry, type RunnerState } from "./store.ts"
+import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
+import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type RunnerState } from "./store.ts"
 import { branchView } from "./worktree.ts"
 
 export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record"] as const
@@ -20,7 +20,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   held: "Held",
   failed: "Failed",
 }
-export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable"] as const
+export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
 export const BOUNDS = {
@@ -112,6 +112,7 @@ type NeedsItem = {
   commands: string[]
   seen: { phase: string; step: string; pendingHash: string } | null
   requeueable: boolean
+  gate: boolean
   untrusted?: true
 }
 
@@ -193,12 +194,12 @@ function ageSeconds(sinceUtc: string, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - parsed) / 1000))
 }
 
-function replyOf(id: string): string {
-  return `Answer the approval form, or /approve ${id} or openboard approve ${id} / openboard reject ${id} --note "…"`
+function replyOf(record: BoardRecord): string {
+  return parkReply(record)
 }
 
-function commandsOf(id: string): string[] {
-  return [`/approve ${id}`, `openboard approve ${id}`, `openboard reject ${id} --note "…"`]
+function commandsOf(record: BoardRecord): string[] {
+  return parkCommands(record)
 }
 
 function modelOf(role: string, opts: ViewsOpts, families: Config["families"]): { model: string; family: string } {
@@ -224,12 +225,43 @@ function cutDetail(text: string): { detail: string; cut: boolean } {
   return { detail: text.slice(0, BOUNDS.detail), cut: true }
 }
 
-function actorOf(type: string, data: Record<string, unknown>): string {
-  if (typeof data.actor === "string" && data.actor) return data.actor
-  if (isObject(data.actor) && typeof data.actor.role === "string") return data.actor.role
-  if (typeof data.role === "string" && data.role) return data.role
-  if (type.startsWith("runner_")) return "runner"
-  return "owner"
+const SYSTEM_EVENTS = new Set([
+  "server_started", "server_demoted", "domain_installed", "lease_release_skipped",
+  "inbox_applied", "inbox_refused",
+])
+
+function roleFrom(value: unknown): string | undefined {
+  if (!isObject(value)) return
+  if (typeof value.role === "string" && value.role) return value.role
+}
+
+function ownerLabel(via: unknown): string {
+  if (via === "web") return "You (web)"
+  if (via === "cli") return "You (cli)"
+  return "You"
+}
+
+export function actorOf(type: string, data: Record<string, unknown>, hist?: HistoryBy | null): string {
+  if (typeof data.actor === "string" && data.actor) {
+    if (data.actor === "owner") return ownerLabel(data.via)
+    return data.actor
+  }
+  if (isObject(data.actor) && typeof data.actor.role === "string") {
+    if (data.actor.role === "owner") return ownerLabel(data.via)
+    return data.actor.role
+  }
+  if (type.startsWith("runner_")) return "Runner"
+  if (SYSTEM_EVENTS.has(type)) return "System"
+  const role = hist?.role
+    ?? roleFrom(data.by) ?? roleFrom(data.lease) ?? roleFrom(data.last)
+    ?? (typeof data.role === "string" && data.role ? data.role : undefined)
+  if (role === "owner") return ownerLabel(data.via)
+  if (role) return role
+  return "System"
+}
+
+export function isSystemActivity(verb: string): boolean {
+  return SYSTEM_EVENTS.has(verb) || verb.startsWith("runner_")
 }
 
 function recordOf(data: Record<string, unknown>): string | null {
@@ -370,12 +402,13 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         summary: record.run.pending ? (record.run.pending.summary ?? record.run.last?.summary ?? null) : null,
         evidence: last?.evidence ?? null,
         submitter: last ? { role: last.role, family: last.family } : null,
-        reply: replyOf(record.id),
-        commands: commandsOf(record.id),
+        reply: replyOf(record),
+        commands: commandsOf(record),
         seen: record.run.phase === "awaiting_approval" && record.run.pending
           ? { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: pendingHash(record) }
           : null,
         requeueable: record.run.phase === "held" || (record.run.phase === "awaiting_approval" && record.run.pending?.gate !== true),
+        gate: parkGate(record),
         untrusted: true,
       })
     }
@@ -612,21 +645,45 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const requested = opts.n === undefined ? BOUNDS.activityDefault : Math.min(Math.max(0, Math.floor(opts.n)), BOUNDS.activityMax)
     let detailCut = false
     const rows = []
+    const leases = new Map<string, HistoryBy>()
     for (const event of index.events) {
       const data = event.data
       const record = recordOf(data)
-      if (opts.id && record !== opts.id) continue
-      if (opts.role && actorOf(event.type, data) !== opts.role && data.role !== opts.role) continue
+      const resultId = isObject(data.result) && typeof data.result.id === "string" ? data.result.id : null
+      const recordId = record ?? resultId
+      const id = typeof data.id === "string" ? data.id : undefined
+      const lease = id ? leases.get(id) : undefined
+      const hist = historyActorOf(event.type, data, lease)
+      const actor = actorOf(event.type, data, hist)
+      if (id && event.type === "claimed") {
+        const next = historyActorOf("claimed", data, undefined)
+        if (next) leases.set(id, next)
+      } else if (id && (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released"
+        || event.type === "advanced" || event.type === "held")) {
+        leases.delete(id)
+      }
+      if (opts.id && recordId !== opts.id) continue
+      if (opts.role) {
+        const filterRole = hist?.role
+          ?? roleFrom(data.by) ?? roleFrom(data.lease) ?? roleFrom(data.last)
+          ?? (typeof data.role === "string" && data.role ? data.role : undefined)
+        if (actor !== opts.role && filterRole !== opts.role) continue
+      }
       if (opts.type && event.type !== opts.type) continue
       const found = providerText(data)
       const cutText = cutDetail(found?.text ?? "")
       if (cutText.cut) detailCut = true
+      const live = recordId ? byId.get(recordId) : undefined
+      const title = typeof data.title === "string" && data.title ? data.title : live?.title
+      const item = typeof data.item === "string" ? data.item : undefined
       rows.push({
         ts: event.ts,
-        actor: actorOf(event.type, data),
+        actor,
         verb: event.type,
-        record,
+        record: recordId,
+        ...(title ? { title } : {}),
         detail: cutText.detail,
+        ...(item ? { item } : {}),
         ...(found?.untrusted ? { untrusted: true as const } : {}),
       })
     }

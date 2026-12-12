@@ -4,9 +4,9 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { approvedSpecAndTask, A, B, PASS, tmp, tmpBoard, tmpProject } from "./helpers.ts"
-import { BoardError, type BoardRecord } from "../src/store.ts"
+import { BoardError, historyActorOf, type BoardRecord } from "../src/store.ts"
 import { renderViews as sharedRender } from "../clients/shared/render.ts"
-import { BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard, viewsStatusFacts } from "../src/views.ts"
+import { actorOf, BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard, viewsStatusFacts } from "../src/views.ts"
 import { statusData } from "../src/status.ts"
 import { BoardRpc } from "../src/rpc.ts"
 import { readAgentModels } from "../src/agent-models.ts"
@@ -126,15 +126,20 @@ test("needs, board and agents match the fixture", () => {
   assert.equal(waiting.summary, "please decide")
   assert.deepEqual(waiting.evidence, PASS)
   assert.deepEqual(waiting.submitter, { role: "builder", family: "openai" })
-  assert.equal(waiting.reply, `Answer the approval form, or /approve ${fx.waiting.id} or openboard approve ${fx.waiting.id} / openboard reject ${fx.waiting.id} --note "…"`)
+  assert.equal(waiting.reply, `Requeue with /requeue ${fx.waiting.id} "…" or openboard requeue ${fx.waiting.id}`)
   assert.ok([...waiting.reply].length <= BOUNDS.detail, waiting.reply)
-  assert.deepEqual(waiting.commands, [`/approve ${fx.waiting.id}`, `openboard approve ${fx.waiting.id}`, `openboard reject ${fx.waiting.id} --note "…"`])
+  assert.deepEqual(waiting.commands, [`/requeue ${fx.waiting.id} "…"`, `openboard requeue ${fx.waiting.id}`])
+  assert.equal(waiting.gate, false)
+  assert.equal(waiting.requeueable, true)
   assert.equal(waiting.ageSeconds, Math.floor((fx.viewedAt.getTime() - Date.parse(waiting.sinceUtc)) / 1000))
   assert.ok(waiting.sinceUtc < held.sinceUtc)
   assert.equal(held.title, "Held work")
   assert.equal(held.decision, "blocked: needs a product decision")
   assert.equal(held.summary, null)
-  assert.equal(held.reply, `Answer the approval form, or /approve ${fx.held.id} or openboard approve ${fx.held.id} / openboard reject ${fx.held.id} --note "…"`)
+  assert.equal(held.gate, false)
+  assert.equal(held.requeueable, true)
+  assert.equal(held.reply, `Requeue with /requeue ${fx.held.id} "…" or openboard requeue ${fx.held.id}`)
+  assert.deepEqual(held.commands, [`/requeue ${fx.held.id} "…"`, `openboard requeue ${fx.held.id}`])
   assert.ok([...held.reply].length <= BOUNDS.detail, held.reply)
 
   const column = (id: string) => result.board.columns.find((item: { id: string }) => item.id === id)
@@ -602,7 +607,7 @@ test("text at a fixed clock is exact for each view", () => {
   ].join("\n"))
   assert.equal(renderViews(views({ ...input, events: [{ ts: "2026-12-10T11:30:00.000Z", type: "runner_stopped", data: { role: "builder", id: "H-1", outcome: "advanced", reason: "shipped" } }] }, { now: NOW, view: "activity" }), 200), [
     "activity",
-    "  2026-12-10T11:30:00.000Z  builder  runner_stopped  H-1  shipped",
+    "  2026-12-10T11:30:00.000Z  Runner  runner_stopped  H-1  shipped",
   ].join("\n"))
   assert.equal(renderViews(views(input, { now: NOW, view: "record", id: "H-1" }), 200), [
     "H-1  Held title",
@@ -627,6 +632,135 @@ test("view and column names are locked to the contract", () => {
   for (const [key, value] of Object.entries(BOUNDS)) assert.match(contract, new RegExp(`${key} \\| ${value}`))
 })
 
+test("actorOf labels owner via, runner_*, system events and by/lease/last roles", () => {
+  assert.equal(actorOf("filed", { by: { role: "owner" }, via: "web" }), "You (web)")
+  assert.equal(actorOf("approved", { by: { role: "owner" }, via: "cli" }), "You (cli)")
+  assert.equal(actorOf("requeued", { by: { role: "owner" } }), "You")
+  assert.equal(actorOf("filed", { actor: "owner", via: "web" }), "You (web)")
+  assert.equal(actorOf("filed", { actor: { role: "owner" }, via: "cli" }), "You (cli)")
+  assert.equal(actorOf("filed", { actor: "owner" }), "You")
+  assert.equal(actorOf("claimed", { lease: { role: "builder" } }), "builder")
+  assert.equal(actorOf("submitted", { last: { role: "reviewer" } }), "reviewer")
+  assert.equal(actorOf("runner_stopped", { role: "builder" }), "Runner")
+  assert.equal(actorOf("inbox_applied", { by: { role: "owner" }, via: "cli" }), "System")
+  assert.equal(actorOf("server_started", {}), "System")
+  assert.equal(actorOf("filed", { id: "T-1", title: "Hello" }), "System")
+})
+
+test("historyActorOf shares record-history by/lease/last rules with activity", () => {
+  assert.deepEqual(historyActorOf("filed", { by: { role: "owner", via: "cli" } }, undefined), { role: "owner" })
+  assert.deepEqual(
+    historyActorOf("claimed", { lease: { role: "builder", model: "m", family: "f" } }, undefined),
+    { role: "builder", model: "m", family: "f" },
+  )
+  assert.deepEqual(historyActorOf("held", { id: "T-1" }, { role: "builder" }), { role: "builder" })
+  assert.deepEqual(
+    historyActorOf("advanced", { last: { role: "builder", summary: "done" } }, { role: "reviewer" }),
+    { role: "builder" },
+  )
+  assert.deepEqual(historyActorOf("advanced", { id: "T-1" }, { role: "reviewer" }), { role: "reviewer" })
+  assert.deepEqual(historyActorOf("released", { id: "T-1" }, { role: "builder" }), { role: "builder" })
+  assert.deepEqual(historyActorOf("requeued", { id: "T-1" }, { role: "builder" }), { role: "owner" })
+  assert.equal(historyActorOf("server_started", {}, undefined), undefined)
+  assert.equal(actorOf("held", { id: "T-1" }, { role: "builder" }), "builder")
+  const viewsSrc = readFileSync(new URL("../src/views.ts", import.meta.url), "utf8")
+  assert.match(viewsSrc, /historyActorOf\(/)
+  assert.doesNotMatch(viewsSrc, /leases\.set\([^,]+,\s*role\)/)
+})
+
+test("activity role=owner matches owner-authored You rows", () => {
+  const t = tmpBoard(() => NOW)
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "filed", data: { id: "T-1", title: "Hello", by: { role: "owner" }, via: "web" } },
+    { ts: "2026-12-10T12:01:00.000Z", type: "approved", data: { id: "T-1", by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:02:00.000Z", type: "claimed", data: { id: "T-1", lease: { role: "builder", session: "s1", model: "m", family: "f" } } },
+    { ts: "2026-12-10T12:03:00.000Z", type: "requeued", data: { id: "T-1", via: "cli" } },
+  ]
+  const owner = views({
+    records: [],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity", role: "owner" }) as { activity: { events: { verb: string; actor: string; record: string | null }[] } }
+  const verbs = owner.activity.events.map((row) => row.verb)
+  assert.deepEqual(verbs, ["filed", "approved", "requeued"])
+  assert.equal(owner.activity.events[0]!.actor, "You (web)")
+  assert.equal(owner.activity.events[1]!.actor, "You (cli)")
+  assert.equal(owner.activity.events[2]!.actor, "You (cli)")
+  const builders = views({
+    records: [],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity", role: "builder" }) as { activity: { events: { verb: string; actor: string }[] } }
+  assert.deepEqual(builders.activity.events.map((row) => row.verb), ["claimed"])
+})
+
+test("activity id filter uses emitted record including result.id", () => {
+  const t = tmpBoard(() => NOW)
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "filed", data: { id: "T-1", title: "Hello", by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:01:00.000Z", type: "inbox_applied", data: { item: "i1", action: "file", result: { id: "T-1" }, by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:02:00.000Z", type: "inbox_applied", data: { item: "i2", action: "file", result: { id: "T-2" }, by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:03:00.000Z", type: "filed", data: { id: "T-2", title: "Other", by: { role: "owner" }, via: "cli" } },
+  ]
+  const filtered = views({
+    records: [fake("T-1", { title: "Hello" }), fake("T-2", { title: "Other" })],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity", id: "T-1" }) as { activity: { events: { verb: string; record: string | null; title?: string }[] } }
+  assert.deepEqual(filtered.activity.events.map((row) => [row.verb, row.record]), [
+    ["filed", "T-1"],
+    ["inbox_applied", "T-1"],
+  ])
+  assert.equal(filtered.activity.events[1]!.title, "Hello")
+})
+
+test("activity attributes claimed, advanced, submitted and held to the lease role", () => {
+  const lease = { role: "builder", session: "s1", agent: "builder", model: "m", family: "f", expiresAt: "2099-01-01T00:00:00.000Z" }
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "filed", data: { id: "T-1", title: "Hello", by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:01:00.000Z", type: "claimed", data: { id: "T-1", lease } },
+    { ts: "2026-12-10T12:02:00.000Z", type: "advanced", data: { id: "T-1", pos: 1, phase: "queued", last: { role: "builder", session: "s1", model: "m", family: "f", summary: "done" } } },
+    { ts: "2026-12-10T12:03:00.000Z", type: "claimed", data: { id: "T-1", lease: { ...lease, role: "reviewer", session: "s2" } } },
+    { ts: "2026-12-10T12:04:00.000Z", type: "advanced", data: { id: "T-1", pos: 2, phase: "done", status: "done" } },
+    { ts: "2026-12-10T12:05:00.000Z", type: "claimed", data: { id: "T-2", lease } },
+    { ts: "2026-12-10T12:06:00.000Z", type: "held", data: { id: "T-2", phase: "held", reason: "blocked: wait" } },
+  ]
+  const t = tmpBoard(() => NOW)
+  const result = views({
+    records: [],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity" }) as { activity: { events: { verb: string; actor: string; record: string | null }[] } }
+  const rows = result.activity.events
+  assert.equal(rows.find((row) => row.verb === "claimed" && row.record === "T-1" && row.actor === "builder")?.actor, "builder")
+  assert.equal(rows.find((row) => row.verb === "advanced" && row.record === "T-1" && row.actor === "builder")?.actor, "builder")
+  assert.equal(rows.find((row) => row.verb === "advanced" && row.record === "T-1" && row.actor === "reviewer")?.actor, "reviewer")
+  assert.equal(rows.find((row) => row.verb === "held" && row.record === "T-2")?.actor, "builder")
+  const agents = rows.filter((row) => row.actor === "builder" || row.actor === "reviewer")
+  assert.equal(agents.length >= 4, true)
+  const narrow = views({
+    records: [],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity", n: 2 }) as { activity: { events: { verb: string; actor: string }[]; truncated?: boolean } }
+  assert.equal(narrow.activity.truncated, true)
+  assert.equal(narrow.activity.events.length, 2)
+  assert.equal(narrow.activity.events[0]!.actor, "builder")
+  assert.equal(narrow.activity.events[0]!.verb, "claimed")
+  assert.equal(narrow.activity.events[1]!.actor, "builder")
+  assert.equal(narrow.activity.events[1]!.verb, "held")
+})
+
 test("activity mapping, failures and a record view", () => {
   const t = tmpBoard(() => NOW)
   const reason = "r".repeat(180)
@@ -644,16 +778,18 @@ test("activity mapping, failures and a record view", () => {
   assert.equal(result.activity.events.length, 1)
   assert.equal(result.activity.truncated, true)
   assert.deepEqual(result.activity.events[0], {
-    ts: "2026-12-10T12:02:00.000Z", actor: "builder", verb: "runner_suspended", record: null, detail: "3 failures", untrusted: true,
+    ts: "2026-12-10T12:02:00.000Z", actor: "Runner", verb: "runner_suspended", record: null, detail: "3 failures", untrusted: true,
   })
   const all = views({
     records: [failed],
     history: () => ({ created: events[0]!.ts, updated: events[1]!.ts, entries: [{ seq: 2, ts: events[1]!.ts, event: "failed", reason: "loop_exhausted: clause" }] }),
     events, runner: t.board.runner, config: t.board.config,
   }, { now: NOW, view: "activity" }) as any
-  assert.equal(all.activity.events[0].actor, "owner")
+  assert.equal(all.activity.events[0].actor, "System")
   assert.equal(all.activity.events[0].record, "T-1")
+  assert.equal(all.activity.events[0].title, "Hello")
   assert.equal(all.activity.events[0].detail, "Hello")
+  assert.equal(all.activity.events[1].actor, "Runner")
   assert.equal(all.activity.events[1].detail, reason.slice(0, 120))
   assert.equal(all.activity.events[1].untrusted, true)
   assert.equal(all.activity.events[0].untrusted, true)
@@ -970,7 +1106,7 @@ test("renderViews replaces LF, TAB and ESC in a title, a detail and a message", 
   }, { now: NOW, view: "activity" }), 200)
   assert.equal(detail, [
     "activity",
-    `  2026-12-10T11:30:00.000Z  builder  runner_stopped  -  ${clean}`,
+    `  2026-12-10T11:30:00.000Z  Runner  runner_stopped  -  ${clean}`,
   ].join("\n"))
   const message = renderViews(views({
     records: [], history: () => undefined,

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed
+
+- Inbox and web file actions keep multi-line bodies (newlines and tabs); other C0/C1 controls stay rejected, and titles remain single-line.
+- Activity actors use by/lease/last roles (`You` / `You (web)` / `You (cli)`, `Runner`, `System`) and optional event titles; claimed/advanced/held follow the active lease; filters are All / You / Agents / Problems with a Show system events toggle (off by default); `inbox_refused` and overlay rejections stay visible as Problems; the rail hides the same system rows; `countNewActivity` matches visible rows.
+- Needs commands come from park helpers: gates keep approve/reject; held and blocked cards expose requeue only. Non-gate awaiting_approval park reason shows the question summary.
+- Web: `countNewActivity` accumulates new row keys while scrolled away so the pill never drops when earlier events leave the activity window, drops keys that no longer match the filter or Show system toggle, and keys overlay `inbox_refused` rows by request id so refreshes do not inflate the pill; pasted URL token extraction; 401/403 kill auth instead of retrying; Offline/reconnecting wins over the rejected banner and flips within seconds on `navigator.onLine` / stream failure; empty Needs copy depends on runner state; `GET /favicon.ico` returns 204 without auth.
+- `openboard status` keeps the journal runner while a server holds the lock, and mentions `OPENBOARD_RUNNER=1 is ignored` only when that env is set.
+- `openboard up` SIGTERM stops the process group so a second up can take the lock cleanly.
+- `scripts/release.sh` probes tar for `--no-xattrs` / `--no-mac-metadata` (macOS bsdtar) and expands the flag array safely under bash 3.2 `set -u`.
+
 ## 0.3.3 - 2026-12-12
 
 ### Added

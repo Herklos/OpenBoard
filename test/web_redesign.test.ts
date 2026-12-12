@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { actionFrom } from "../src/web/server.ts"
 import { pageAssets } from "../src/web/generated.ts"
-import { activityEventKey, countNewActivity, renderActivity, renderAgents, renderApp, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
-import { densityCompact, duration, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, themeMode, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
+import { activityEventKey, activityMatchesFilter, countNewActivity, isProblemActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderBanner, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
+import { densityCompact, duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, statusStopped, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -15,7 +15,7 @@ const screensCss = readFileSync(new URL("../src/web/css/screens.css", import.met
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 const shell = pageAssets["/"]!.body
 
-const need = { id: "T-4", title: "Decide the empty copy", kind: "task", ageSeconds: 240, summary: "Para one.\n\nPara two.", evidence: { check: "npm test" }, commands: ["openboard approve T-4", "openboard reject T-4 --note \"…\""], requeueable: true, seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }
+const need = { id: "T-4", title: "Decide the empty copy", kind: "task", ageSeconds: 240, summary: "Para one.\n\nPara two.", evidence: { check: "npm test" }, commands: ["openboard approve T-4", "openboard reject T-4 --note \"…\""], gate: true, requeueable: false, seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }
 const agents = { roles: [{ role: "builder", state: { kind: "running", detail: "T-1" }, model: "m" }, { role: "<img src=x>", state: { kind: "off", detail: "" }, model: "m" }] }
 const stats = {
   window: { since: "2026-12-10T10:00:00.000Z", until: "2026-12-10T12:00:00.000Z" },
@@ -31,6 +31,9 @@ test("the web file action accepts only owner-filable kinds", () => {
   assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "One" }), { action: "file", args: { kind: "spec_row", title: "One" } })
   assert.deepEqual(actionFrom({ action: "file", kind: "task", title: "One" }), { action: "file", args: { kind: "task", title: "One" } })
   for (const kind of ["risk", "release", "nope", "Task", "spec_row "]) assert.ok("error" in actionFrom({ action: "file", kind, title: "One" }), kind)
+  assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "From\nthe web" }), { error: "invalid" })
+  assert.deepEqual(actionFrom({ action: "file", kind: "task", title: "tab\there" }), { error: "invalid" })
+  assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "Ok", body: "a\nb" }), { action: "file", args: { kind: "spec_row", title: "Ok", body: "a\nb" } })
 })
 
 test("the scheme comes from the saved choice, then the system preference, and defaults to dark", () => {
@@ -100,7 +103,8 @@ test("needs cards expand, keep paragraphs and one Copy row per command, and keep
   assert.match(html, /\n\n/)
   assert.match(html, /Show more/)
   assert.match(html, /<textarea[^>]*data-draft="note:T-4"/)
-  for (const act of ["approve", "reject", "requeue"]) assert.match(html, new RegExp(`data-act="${act}"`))
+  for (const act of ["approve", "reject"]) assert.match(html, new RegExp(`data-act="${act}"`))
+  assert.doesNotMatch(html, /data-act="requeue"/)
   assert.match(html, /name="decide-action-T-4"/)
   const commands = html.indexOf(`<details class="reply-commands"`)
   assert.ok(commands > html.indexOf("<form data-decide"), "the action form comes first")
@@ -117,9 +121,9 @@ test("needs cards expand, keep paragraphs and one Copy row per command, and keep
 })
 
 test("needs type filter chips sit above cards and filter by Approval, Question, Blocked", () => {
-  const approval = { ...need, id: "T-1" }
+  const approval = { ...need, id: "T-1", gate: true, requeueable: false }
   const blocked = { id: "T-2", title: "Held", kind: "task", ageSeconds: 60, summary: "s", requeueable: true, commands: [] }
-  const question = { id: "T-3", title: "Ask", kind: "task", ageSeconds: 30, summary: "s", commands: [] }
+  const question = { ...need, id: "T-3", title: "Ask", gate: false, requeueable: true }
   const all = renderNeeds({ items: [approval, blocked, question] })
   assert.match(all, /role="group"[^>]*aria-label="Filters"|aria-label="Filters"/)
   assert.match(all, /data-needs-filter="all"[^>]*aria-pressed="true"/)
@@ -132,6 +136,9 @@ test("needs type filter chips sit above cards and filter by Approval, Question, 
   assert.match(all, /T-1/)
   assert.match(all, /T-2/)
   assert.match(all, /T-3/)
+  assert.match(all, /Approval <span class="n">1<\/span>/)
+  assert.match(all, /Question <span class="n">1<\/span>/)
+  assert.match(all, /Blocked <span class="n">1<\/span>/)
   const onlyApproval = renderNeeds({ items: [approval, blocked, question] }, false, null, 0, {}, new Set(), "approval")
   assert.match(onlyApproval, /data-needs-filter="approval"[^>]*aria-pressed="true"/)
   assert.match(onlyApproval, /T-1/)
@@ -299,6 +306,403 @@ test("activity shows N new events pill and Load older after the 200-row cap", ()
   assert.match(client, /data-activity-new/)
   assert.match(client, /data-activity-older/)
   assert.match(client, /activityN|\/api\/view\/activity\?n=/)
+})
+
+test("countNewActivity ignores baseline keys across overlapping refresh windows", () => {
+  const wave1 = [
+    { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-1" },
+    { ts: "2026-12-11T12:01:00.000Z", verb: "claimed", record: "T-1" },
+  ]
+  const baseline = new Set(wave1.map(activityEventKey))
+  assert.equal(countNewActivity(wave1, baseline), 0)
+  const wave2 = [
+    ...wave1,
+    { ts: "2026-12-11T12:02:00.000Z", verb: "submitted", record: "T-1" },
+    { ts: "2026-12-11T12:03:00.000Z", verb: "approved", record: "T-1" },
+  ]
+  assert.equal(countNewActivity(wave2, baseline), 2)
+  const wave3 = wave2.slice(1)
+  assert.equal(countNewActivity(wave3, baseline), 2)
+  assert.equal(countNewActivity(wave2, null), 0)
+})
+
+test("new-events pill count survives a second paint while scrolled away", () => {
+  const wave1 = [
+    { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-1" },
+    { ts: "2026-12-11T12:01:00.000Z", verb: "claimed", record: "T-1" },
+  ]
+  const baseline = new Set(wave1.map(activityEventKey))
+  const accumulated = new Set<string>()
+  const wave2 = [
+    ...wave1,
+    { ts: "2026-12-11T12:02:00.000Z", verb: "submitted", record: "T-1" },
+  ]
+  assert.equal(countNewActivity(wave2, baseline, accumulated), 1)
+  assert.equal(countNewActivity(wave2, baseline, accumulated), 1)
+  const wave3 = [
+    ...wave2,
+    { ts: "2026-12-11T12:03:00.000Z", verb: "approved", record: "T-1" },
+  ]
+  assert.equal(countNewActivity(wave3, baseline, accumulated), 2)
+  assert.match(client, /countNewActivity\(events, activityBaseline, activityNewKeys/)
+  assert.doesNotMatch(client, /countNewActivity\(events, activityBaseline, new Set\(\)/)
+  assert.doesNotMatch(client, /countNewActivity\(events, activityBaseline, seenEvents/)
+})
+
+test("new-events pill count does not drop when earlier-new events leave the window", () => {
+  const seed = { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-0" }
+  const baseline = new Set([activityEventKey(seed)])
+  const accumulated = new Set<string>()
+  const early = [
+    { ts: "2026-12-11T12:01:00.000Z", verb: "filed", record: "T-1", actor: "You (cli)" },
+    { ts: "2026-12-11T12:01:30.000Z", verb: "claimed", record: "T-9", actor: "builder" },
+    { ts: "2026-12-11T12:02:00.000Z", verb: "released", record: "T-9", actor: "builder" },
+    { ts: "2026-12-11T12:02:30.000Z", verb: "claimed", record: "T-10", actor: "reviewer" },
+  ]
+  const wave1 = [seed, ...early]
+  assert.equal(countNewActivity(wave1, baseline, accumulated, false, "all"), 4)
+  const late = { ts: "2026-12-11T12:03:30.000Z", verb: "filed", record: "T-2", actor: "You (cli)" }
+  const wave2 = [seed, early[3]!, late]
+  assert.equal(countNewActivity(wave2, baseline, new Set(), false, "all"), 2)
+  assert.equal(countNewActivity(wave2, baseline, accumulated, false, "all"), 5)
+  assert.match(client, /activityNewKeys/)
+  assert.match(client, /activityNewCount = countNewActivity/)
+})
+
+test("activity filters hide system events unless showSystem is on", () => {
+  const you = { ts: "2026-12-11T12:00:00.000Z", actor: "You (web)", verb: "approved", record: "T-1", detail: "ok" }
+  const agent = { ts: "2026-12-11T12:01:00.000Z", actor: "builder", verb: "filed", record: "T-2", detail: "ok" }
+  const system = { ts: "2026-12-11T12:02:00.000Z", actor: "System", verb: "inbox_applied", record: null, detail: "ok" }
+  const runner = { ts: "2026-12-11T12:03:00.000Z", actor: "Runner", verb: "runner_stopped", record: "T-2", detail: "idle" }
+  const problem = { ts: "2026-12-11T12:04:00.000Z", actor: "builder", verb: "held", record: "T-3", detail: "blocked" }
+  const refused = { ts: "2026-12-11T12:05:00.000Z", actor: "System", verb: "inbox_refused", record: null, detail: "control character" }
+  assert.equal(activityMatchesFilter(you, "you", false), true)
+  assert.equal(activityMatchesFilter(agent, "agents", false), true)
+  assert.equal(activityMatchesFilter(system, "all", false), false)
+  assert.equal(activityMatchesFilter(system, "all", true), true)
+  assert.equal(activityMatchesFilter(runner, "all", false), false)
+  assert.equal(activityMatchesFilter(problem, "problems", false), true)
+  assert.equal(activityMatchesFilter(refused, "problems", false), true)
+  assert.equal(activityMatchesFilter(refused, "all", false), true)
+  const hidden = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "all")
+  assert.doesNotMatch(hidden, /inbox_applied|runner_stopped/)
+  assert.match(hidden, /You \(web\)|builder/)
+  assert.match(hidden, /data-activity-system/)
+  assert.match(hidden, /Show system events/)
+  assert.match(hidden, /inbox_refused/)
+  const shown = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "all", { showSystem: true })
+  assert.match(shown, /inbox_applied/)
+  assert.match(shown, /runner_stopped/)
+  const problems = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "problems")
+  assert.match(problems, /Problems[^<]*<span class="badge">2<\/span>/)
+  assert.equal([...problems.matchAll(/data-event=/g)].length, 2)
+  assert.match(problems, /held/)
+  assert.match(problems, /inbox_refused/)
+})
+
+test("rail recent activity hides inbox_applied unless showSystem is on", () => {
+  const recent = [
+    { ts: "2026-12-11T12:02:00.000Z", actor: "System", verb: "inbox_applied", record: "T-1" },
+    { ts: "2026-12-11T12:01:00.000Z", actor: "builder", verb: "claimed", record: "T-1" },
+  ]
+  const hidden = renderRail({ roles: [] }, false, { recent, now: Date.parse("2026-12-11T12:05:00.000Z") })
+  assert.doesNotMatch(hidden, /inbox_applied/)
+  assert.match(hidden, /claimed/)
+  const shown = renderRail({ roles: [] }, false, { recent, now: Date.parse("2026-12-11T12:05:00.000Z"), showSystem: true })
+  assert.match(shown, /inbox_applied/)
+})
+
+test("mergeRefusedIntoActivity adds overlay refusals as Problems rows", () => {
+  const events = [{ ts: "2026-12-11T12:00:00.000Z", actor: "You (cli)", verb: "filed", record: "T-1", detail: "ok" }]
+  const refused = [
+    { requestId: "aaaaaaaaaaaaaaaa", error: { message: "control character" }, ageMs: 1000 },
+    { requestId: "bbbbbbbbbbbbbbbb", error: { message: "control character" }, ageMs: 500 },
+  ]
+  const merged = mergeRefusedIntoActivity(events, refused, Date.parse("2026-12-11T12:05:00.000Z"))
+  assert.equal(merged.length, 3)
+  const problems = renderActivity({ events: merged }, Date.parse("2026-12-11T12:05:00.000Z"), "problems")
+  assert.match(problems, /Problems[^<]*<span class="badge">2<\/span>/)
+  assert.equal([...problems.matchAll(/data-event=/g)].length, 2)
+  const again = mergeRefusedIntoActivity(merged, refused, Date.parse("2026-12-11T12:05:00.000Z"))
+  assert.equal(again.length, 3)
+})
+
+test("countNewActivity skips hidden system events when showSystem is off", () => {
+  const filed = { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-1" }
+  const applied = { ts: "2026-12-11T12:00:01.000Z", verb: "inbox_applied", record: null }
+  const filed2 = { ts: "2026-12-11T12:01:00.000Z", verb: "filed", record: "T-2" }
+  const applied2 = { ts: "2026-12-11T12:01:01.000Z", verb: "inbox_applied", record: null }
+  const baseline = new Set([activityEventKey(filed), activityEventKey(applied)])
+  const wave = [filed, applied, filed2, applied2]
+  assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
+  assert.equal(countNewActivity(wave, baseline, new Set(), true), 2)
+  assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
+  assert.match(client, /activityNewCount = countNewActivity\(events, activityBaseline, activityNewKeys/)
+  assert.doesNotMatch(client, /const n = countNewActivity\(/)
+})
+
+test("countNewActivity drops system keys from the accumulated set when showSystem turns off", () => {
+  const seed = { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-0", actor: "You (cli)" }
+  const baseline = new Set([activityEventKey(seed)])
+  const accumulated = new Set<string>()
+  const filed = { ts: "2026-12-11T12:01:00.000Z", verb: "filed", record: "T-1", actor: "You (cli)" }
+  const applied = { ts: "2026-12-11T12:01:01.000Z", verb: "inbox_applied", record: null, actor: "System" }
+  const wave = [seed, filed, applied]
+  assert.equal(countNewActivity(wave, baseline, accumulated, true, "all"), 2)
+  assert.equal(countNewActivity(wave, baseline, accumulated, false, "all"), 1)
+  assert.match(client, /data-activity-system[\s\S]*?activityNewKeys\.clear\(\)/s)
+})
+
+test("merged refused rows keep stable keys across refreshes so the pill only counts real journal events", () => {
+  const seed = { ts: "2026-12-12T10:00:00.000Z", actor: "You (cli)", verb: "filed", record: "S-0", detail: "seed" }
+  const refused = [
+    { requestId: "aaaaaaaaaaaaaaaa", error: { message: "control character" }, ageMs: 3000 },
+    { requestId: "bbbbbbbbbbbbbbbb", error: { message: "bad title" }, ageMs: 2000 },
+    { requestId: "cccccccccccccccc", error: { message: "control character" }, ageMs: 1000 },
+  ]
+  const now1 = Date.parse("2026-12-12T10:05:00.000Z")
+  const wave1 = mergeRefusedIntoActivity([seed], refused, now1)
+  assert.equal(wave1.length, 4)
+  const baseline = new Set(wave1.map(activityEventKey))
+  const accumulated = new Set<string>()
+  assert.equal(countNewActivity(wave1, baseline, accumulated, false, "all"), 0)
+
+  // Paint clock advances while overlay ageMs is still from the prior fetch (live mismatch).
+  const now2 = now1 + 8000
+  const filed = { ts: "2026-12-12T10:05:10.000Z", actor: "You (cli)", verb: "filed", record: "S-1", detail: "pill" }
+  const applied = { ts: "2026-12-12T10:05:10.100Z", actor: "System", verb: "inbox_applied", record: "S-1", detail: "" }
+  const wave2 = mergeRefusedIntoActivity([seed, filed, applied], refused, now2)
+  const refusedKeys1 = wave1.filter((e) => e.verb === "inbox_refused").map(activityEventKey).sort()
+  const refusedKeys2 = wave2.filter((e) => e.verb === "inbox_refused").map(activityEventKey).sort()
+  assert.deepEqual(refusedKeys2, refusedKeys1)
+  assert.equal(countNewActivity(wave2, baseline, accumulated, false, "all"), 1)
+
+  const refusedFresh = refused.map((row) => ({ ...row, ageMs: (row.ageMs ?? 0) + 12000 }))
+  const wave3 = mergeRefusedIntoActivity([seed, filed, applied], refusedFresh, now2 + 500)
+  assert.deepEqual(
+    wave3.filter((e) => e.verb === "inbox_refused").map(activityEventKey).sort(),
+    refusedKeys1,
+  )
+  assert.equal(countNewActivity(wave3, baseline, accumulated, false, "all"), 1)
+
+  const filed2 = { ts: "2026-12-12T10:05:20.000Z", actor: "You (cli)", verb: "filed", record: "S-2", detail: "pill2" }
+  const applied2 = { ts: "2026-12-12T10:05:20.100Z", actor: "System", verb: "inbox_applied", record: "S-2", detail: "" }
+  const wave4 = mergeRefusedIntoActivity([seed, filed, applied, filed2, applied2], refusedFresh, now2 + 1500)
+  assert.equal(countNewActivity(wave4, baseline, accumulated, false, "all"), 2)
+})
+
+test("countNewActivity matches rendered Activity rows for filed+inbox_applied+runner waves", () => {
+  const seed = { ts: "2026-12-12T10:00:00.000Z", actor: "You (cli)", verb: "filed", record: "S-0", detail: "seed" }
+  const baseline = new Set([activityEventKey(seed)])
+  const runners = ["planner", "builder", "reviewer"].flatMap((role, i) => {
+    const t = 1 + i * 2
+    return [
+      { ts: `2026-12-12T10:02:0${t}.000Z`, actor: "Runner", verb: "runner_started", record: null, detail: role },
+      { ts: `2026-12-12T10:02:0${t + 1}.000Z`, actor: "Runner", verb: "runner_stopped", record: null, detail: "ended" },
+    ]
+  })
+  const wave1 = [
+    seed,
+    { ts: "2026-12-12T10:01:00.000Z", actor: "You (cli)", verb: "filed", record: "S-1", detail: "pill C1" },
+    { ts: "2026-12-12T10:01:00.100Z", actor: "System", verb: "inbox_applied", record: "S-1", detail: "" },
+  ]
+  const wave2 = [
+    ...wave1,
+    { ts: "2026-12-12T10:02:00.000Z", actor: "You (cli)", verb: "filed", record: "S-2", detail: "pill C2" },
+    { ts: "2026-12-12T10:02:00.100Z", actor: "System", verb: "inbox_applied", record: "S-2", detail: "" },
+    ...runners,
+  ]
+  const withHeld = [
+    ...wave2,
+    { ts: "2026-12-12T10:02:20.000Z", actor: "builder", verb: "held", record: "S-2", detail: "quota" },
+  ]
+  const now = Date.parse("2026-12-12T10:03:00.000Z")
+  const newRendered = (events: Record<string, unknown>[], filter: string, showSystem: boolean) => {
+    const html = renderActivity({ events }, now, filter, { showSystem })
+    return [...html.matchAll(/data-event="([^"]+)"/g)].map((m) => m[1]).filter((key) => key && !baseline.has(key)).length
+  }
+  assert.equal(countNewActivity(wave1, baseline, new Set(), false, "all"), 1)
+  assert.equal(countNewActivity(wave1, baseline, new Set(), false, "all"), newRendered(wave1, "all", false))
+  assert.equal(countNewActivity(wave2, baseline, new Set(), false, "all"), 2)
+  assert.equal(countNewActivity(wave2, baseline, new Set(), false, "all"), newRendered(wave2, "all", false))
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "you"), 2)
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "you"), newRendered(withHeld, "you", false))
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "agents"), 1)
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "agents"), newRendered(withHeld, "agents", false))
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "problems"), 1)
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "problems"), newRendered(withHeld, "problems", false))
+  assert.match(client, /countNewActivity\(events, activityBaseline, activityNewKeys, activityShowSystem, activityFilter\)/)
+})
+
+test("loadOlder historical rows do not inflate the new-events pill", () => {
+  const recent = [
+    { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-50" },
+    { ts: "2026-12-11T12:01:00.000Z", verb: "claimed", record: "T-50" },
+  ]
+  const older = Array.from({ length: 3 }, (_, i) => ({
+    ts: `2026-12-11T11:0${i}:00.000Z`,
+    verb: "filed",
+    record: `T-${i}`,
+  }))
+  const baseline = new Set(recent.map(activityEventKey))
+  const expanded = [...older, ...recent]
+  assert.equal(countNewActivity(expanded, baseline), 3)
+  const folded = new Set([...baseline, ...older.map(activityEventKey)])
+  assert.equal(countNewActivity(expanded, folded), 0)
+  const withFresh = [...expanded, { ts: "2026-12-11T12:02:00.000Z", verb: "submitted", record: "T-50" }]
+  assert.equal(countNewActivity(withFresh, folded), 1)
+  assert.match(client, /activityBaseline\.add\(key\)/)
+  assert.match(client, /seenEvents\.add\(key\)/)
+  assert.match(client, /loadOlderActivity/)
+})
+
+test("postAction and cancelInbox call sites catch network rejections", () => {
+  assert.match(client, /void postAction\(payload\)\s*\n\s*\.catch\(\(\) => setStatus\("reconnecting"\)\)/)
+  assert.match(client, /void cancelInbox\(id\)\.catch\(\(\) => setStatus\("reconnecting"\)\)/)
+})
+
+test("missing-token bootstrap uses killAuth like the expired path", () => {
+  assert.match(client, /if \(!token\) \{\s*killAuth\("missing"\)/s)
+  assert.doesNotMatch(client, /if \(!token\) \{\s*setStatus\("token missing"\)\s*\n\s*renderAuthScreen\("missing"\)/s)
+})
+
+test("re-auth screen and token banner share copyBlock and bindCopy for openboard web", () => {
+  assert.match(renderBanner("token invalid"), /data-copy="openboard web"/)
+  assert.match(renderBanner("token missing"), /data-copy="openboard web"/)
+  assert.match(client, /copyBlock\("openboard web"\)/)
+  assert.doesNotMatch(client, /auth-screen[\s\S]*?<span class="copy"><code class="cmd">openboard web<\/code><\/span>/)
+  assert.match(client, /function bindCopy\(/)
+  assert.match(client, /function paintStatus\(/)
+  assert.match(client, /paintStatus\([\s\S]*?\)[\s\S]*?bindCopy\(statusEl\)/)
+  assert.match(client, /renderAuthScreen[\s\S]*?bindCopy\(appEl\)/)
+  assert.match(client, /function bind\([^)]*\)[\s\S]*?bindCopy\(root\)/)
+})
+
+test("paint paths share one authDead guard", () => {
+  assert.match(client, /function paint\([^)]*\)\s*:\s*void\s*\{\s*if \(authDead\) return/s)
+  assert.match(client, /function paintLast\(\)\s*:\s*void\s*\{\s*if \(lastModel\) paint\(/s)
+})
+
+test("Questions show requeue only; approve/reject require gate", () => {
+  const question = {
+    id: "T-q",
+    title: "Ask",
+    kind: "task",
+    ageSeconds: 10,
+    summary: "What next?",
+    gate: false,
+    requeueable: true,
+    seen: { phase: "awaiting_approval", step: "builder.ask", pendingHash: "b".repeat(64) },
+    commands: [`/requeue T-q "…"`, "openboard requeue T-q"],
+  }
+  const html = renderNeeds({ items: [question] }, true)
+  assert.match(html, /data-act="requeue"/)
+  assert.doesNotMatch(html, /data-act="approve"|data-act="reject"/)
+  const gate = renderNeeds({ items: [need] }, true)
+  assert.match(gate, /data-act="approve"/)
+  assert.match(gate, /data-act="reject"/)
+  assert.doesNotMatch(gate, /data-act="requeue"/)
+})
+
+test("offline pill label is Offline and empty needs copy depends on runnerOn", () => {
+  assert.equal(statusOffline, "Offline")
+  assert.match(renderStatusPill({ severity: "reconnecting", label: statusOffline }), /Offline/)
+  assert.match(emptyNeeds(true), /runner is working/)
+  assert.match(emptyNeeds(false), /runner is off/)
+  assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", true), /runner is working/)
+  assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
+  assert.match(client, /\.catch\(\(\) => setStatus\("reconnecting"\)\)/)
+  assert.match(client, /addEventListener\("offline"/)
+  assert.match(client, /addEventListener\("online"/)
+  assert.match(client, /navigator\.onLine/)
+  assert.match(client, /if \(text === "reconnecting"\) \{\s*paintStatus\(renderBanner\("reconnecting"/s)
+  assert.match(client, /authDead && text !== "token missing" && text !== "token invalid"/)
+})
+
+test("header pill, rail and empty needs share runnerOn", () => {
+  assert.equal(statusStopped, "Runner stopped")
+  assert.match(renderBanner("journal stopped"), /Runner stopped/)
+  assert.match(emptyNeeds(true), /runner is working/)
+  assert.match(emptyNeeds(false), /runner is off/)
+  assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", true), /runner is working/)
+  assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
+  assert.match(renderRail({ roles: [] }, true, { runnerOn: true }), /data-act="runner_stop"/)
+  assert.match(renderRail({ roles: [] }, true, { runnerOn: false }), /data-act="runner_resume"/)
+  assert.match(client, /if \(text === "journal stopped" \|\| stopped\) \{/)
+  assert.doesNotMatch(client, /&& !runnerOn/)
+  assert.match(client, /const runnerOn = !stopped && \(model\.runner \?\? lastRunner\)\?\.state === "on"/)
+})
+
+test("tokenFromPastedUrl extracts t= and token= from URLs and fragments", () => {
+  assert.equal(tokenFromPastedUrl("https://127.0.0.1:7420/#t=abc%2F123"), "abc/123")
+  assert.equal(tokenFromPastedUrl("http://127.0.0.1:7420/?t=from-query#ignored"), "from-query")
+  assert.equal(tokenFromPastedUrl("https://example/#token=legacy"), "legacy")
+  assert.equal(tokenFromPastedUrl("#t=bare-fragment"), "bare-fragment")
+  assert.equal(tokenFromPastedUrl("t=only-param"), "only-param")
+  assert.equal(tokenFromPastedUrl("127.0.0.1:7420/#t=schemeless"), "schemeless")
+  assert.equal(tokenFromPastedUrl("  "), "")
+  assert.equal(tokenFromPastedUrl("https://example/no-token"), "")
+  assert.match(client, /form data-auth-paste[\s\S]*?<input name="url" type="text"/)
+  assert.doesNotMatch(client, /form data-auth-paste[\s\S]*?<input name="url" type="url"/)
+})
+
+test("killAuth closes composer and detail before the re-auth screen", () => {
+  assert.match(client, /function killAuth\([\s\S]*?closeComposer\(\)[\s\S]*?clearDetailUi\(\)[\s\S]*?renderAuthScreen\(/)
+})
+
+test("Problems matches event verbs, not detail text", () => {
+  const filed = { ts: "2026-12-11T12:00:00.000Z", actor: "You (web)", verb: "filed", record: "T-1", detail: "blocked on review / fail path" }
+  const submitted = { ts: "2026-12-11T12:01:00.000Z", actor: "builder", verb: "submitted", record: "T-2", detail: "error: none; held notes" }
+  const held = { ts: "2026-12-11T12:02:00.000Z", actor: "builder", verb: "held", record: "T-3", detail: "waiting" }
+  const rejected = { ts: "2026-12-11T12:03:00.000Z", actor: "You (cli)", verb: "rejected", record: "T-4", detail: "no" }
+  assert.equal(isProblemActivity(filed), false)
+  assert.equal(isProblemActivity(submitted), false)
+  assert.equal(isProblemActivity(held), true)
+  assert.equal(isProblemActivity(rejected), true)
+  assert.equal(activityMatchesFilter(filed, "problems", false), false)
+  assert.equal(activityMatchesFilter(submitted, "problems", false), false)
+  assert.equal(activityMatchesFilter(held, "problems", false), true)
+  const html = renderActivity({ events: [filed, submitted, held, rejected] }, Date.parse("2026-12-11T12:05:00.000Z"), "problems")
+  assert.match(html, /Problems[^<]*<span class="badge">2<\/span>/)
+  assert.equal([...html.matchAll(/data-event=/g)].length, 2)
+  assert.match(html, /held/)
+  assert.match(html, /rejected/)
+  assert.doesNotMatch(html, /data-event="[^"]*filed/)
+})
+
+test("Problems uses an explicit verb set and excludes worktree_unblocked", () => {
+  const included = ["blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error", "runner_refused"]
+  for (const verb of included) {
+    assert.equal(isProblemActivity({ verb }), true, verb)
+    assert.equal(activityMatchesFilter({ verb, actor: "builder" }, "problems", false), true, verb)
+  }
+  assert.equal(activityMatchesFilter({ verb: "runner_refused", actor: "Runner" }, "problems", false), true)
+  assert.equal(activityMatchesFilter({ verb: "runner_refused", actor: "Runner" }, "all", false), false)
+  assert.equal(isProblemActivity({ verb: "worktree_unblocked" }), false)
+  assert.equal(activityMatchesFilter({ verb: "worktree_unblocked", actor: "System", record: "T-1" }, "problems", false), false)
+  assert.equal(isProblemActivity({ verb: "worktree_waiting" }), false)
+  assert.equal(isProblemActivity({ verb: "advanced" }), false)
+  const events = [
+    { ts: "2026-12-11T12:00:00.000Z", actor: "System", verb: "worktree_unblocked", record: "T-1", detail: "" },
+    ...included.map((verb, i) => ({
+      ts: `2026-12-11T12:0${i + 1}:00.000Z`,
+      actor: verb === "runner_refused" ? "Runner" : "builder",
+      verb,
+      record: `T-${i + 2}`,
+      detail: "",
+    })),
+  ]
+  const html = renderActivity({ events }, Date.parse("2026-12-11T12:20:00.000Z"), "problems")
+  assert.match(html, new RegExp(`Problems[^<]*<span class="badge">${included.length}</span>`))
+  assert.equal([...html.matchAll(/data-event=/g)].length, included.length)
+  assert.match(html, /runner_refused/)
+  assert.doesNotMatch(html, /worktree_unblocked/)
+})
+
+test("needTypeOf uses gate for approval vs question", () => {
+  assert.equal(needTypeOf({ gate: true, seen: { phase: "awaiting_approval" }, requeueable: false }), "approval")
+  assert.equal(needTypeOf({ gate: false, seen: { phase: "awaiting_approval" }, requeueable: true }), "question")
+  assert.equal(needTypeOf({ requeueable: true, blocked: "waiting on T-1" }), "blocked")
 })
 
 test("stats parallelism bars mark builder with accent class and leave others neutral", () => {

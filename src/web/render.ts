@@ -1,7 +1,7 @@
 import {
-  ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityFailures, activityYou, allLabel, approvalType, blockedType,
-  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSpecHint, composerSpecLabel, composerSubmit, composerTaskHint, composerTaskLabel, composerTitle, composerTitleError, copyLabel, countText, decideHint, doneStep, driftBanner, duration, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, densityCompact, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, railJumpLabel, railSummary, recentActivityTitle, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, runnerTitle, screensLabel, showMore, showMoreLabel,
+  ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
+  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSpecHint, composerSpecLabel, composerSubmit, composerTaskHint, composerTaskLabel, composerTitle, composerTitleError, copyLabel, countText, decideHint, doneStep, driftBanner, duration, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
+  ACTIVITY_LIMIT, densityCompact, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, railJumpLabel, railSummary, recentActivityTitle, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, resumeRunner, runnerTitle, screensLabel, showMore, showMoreLabel, showSystemEvents,
   stalledNoWriter, startRole, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, writerAliveLabel, writerStoppedLabel, writerTitle, STATE_TEXT,
 } from "./text.ts"
 import { iconMarkup } from "./icons.ts"
@@ -180,12 +180,13 @@ function flag(view: { truncated?: boolean } | undefined): string {
   return view?.truncated ? `<p class="cut">${esc(listCut)}</p>` : ""
 }
 
-function empty(screen: (typeof SCREENS)[number]): string {
+function empty(screen: (typeof SCREENS)[number], runnerOn = true): string {
   const mark = screen === "needs" ? `${iconMarkup("check")} ` : ""
-  return `<p class="empty">${mark}${esc(EMPTY[screen])}</p>`
+  const text = screen === "needs" ? emptyNeeds(runnerOn) : EMPTY[screen]
+  return `<p class="empty">${mark}${esc(text)}</p>`
 }
 
-function copyBlock(command: string): string {
+export function copyBlock(command: string): string {
   if (!command) return ""
   const shown = htmlEscape(neutralize(command, false))
   return `<span class="copy"><code class="cmd">${shown}</code><button type="button" class="ghost" data-copy="${shown}" aria-label="${esc(copyLabel)}">${iconMarkup("copy")} ${esc(copyLabel)}</button></span>`
@@ -220,8 +221,10 @@ function leadQuestion(summary: unknown): { lead: string; rest: string } {
 }
 
 export function needTypeOf(item: Record<string, unknown>): "approval" | "question" | "blocked" {
-  if (item.seen) return "approval"
+  if (item.gate === true) return "approval"
+  if (item.seen && item.requeueable === true) return "question"
   if (item.requeueable === true || (typeof item.blocked === "string" && item.blocked)) return "blocked"
+  if (item.seen) return "approval"
   return "question"
 }
 
@@ -244,6 +247,7 @@ function statusLabel(state: string): string {
   if (state === "reconnecting") return statusOffline
   if (state === "journal stopped") return statusStopped
   if (state === "token missing") return STATE_TEXT["token missing"]!.text.replace(/\s+$/, "")
+  if (state === "token invalid") return "Link expired"
   return state
 }
 
@@ -266,7 +270,10 @@ export function renderBanner(state: string, when = ""): string {
   const shown = esc(when || unknownWhen)
   const text = known ? entry.text.replaceAll("{when}", shown) : entry.text
   const after = entry.after ? ` ${esc(entry.after)}` : ""
-  const cls = state === "journal stopped" ? "stopped" : state === "token missing" ? "missing" : state === "reconnecting" ? "reconnecting" : "live"
+  const cls = state === "journal stopped" ? "stopped"
+    : state === "token missing" || state === "token invalid" ? "missing"
+    : state === "reconnecting" ? "reconnecting"
+    : "live"
   const label = statusLabel(state)
   const detail = state === "live" ? text : `${text}${after}`
   return `<details class="status-pill banner is-${cls}"><summary role="status" aria-live="polite">${statusIcon(cls)} <span class="banner-text">${esc(label)}</span></summary><div class="status-menu"><p class="banner-text">${detail}</p>${copyBlock(entry.command)}</div></details>`
@@ -363,14 +370,16 @@ function columnBlock(column: { id: string; cards?: Record<string, unknown>[]; tr
 
 function decisionForm(item: Record<string, unknown>): string {
   const seen = item.seen && typeof item.seen === "object" ? item.seen as { phase?: unknown; step?: unknown; pendingHash?: unknown } : undefined
-  if (!seen && item.requeueable !== true) return ""
+  const gate = item.gate === true
+  if (!gate && item.requeueable !== true) return ""
+  if (gate && !seen) return ""
   const target = `data-target="${esc(item.id)}"`
   const attrs = seen ? `${target} data-phase="${esc(seen.phase)}" data-step="${esc(seen.step)}" data-hash="${esc(seen.pendingHash)}"` : target
   const noteId = `note-error-${esc(item.id)}`
   const radioName = `decide-action-${esc(item.id)}`
   const radios: string[] = []
   const buttons: string[] = []
-  if (seen) {
+  if (gate && seen) {
     radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="approve" data-decide-action="approve"> ${ACTION_TEXT.approve}</label>`)
     radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="reject" data-decide-action="reject"> ${ACTION_TEXT.reject}</label>`)
     buttons.push(`<button type="button" class="primary" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button>`)
@@ -466,6 +475,7 @@ export function renderNeeds(
   refused: Record<string, string> = {},
   dismissedRefused: ReadonlySet<string> = new Set(),
   typeFilter = "all",
+  runnerOn = true,
 ): string {
   const items = view?.items ?? []
   const unreadable = (overlay?.items ?? []).filter((row) => row.state === "unreadable" && row.file)
@@ -478,10 +488,10 @@ export function renderNeeds(
     ? `<p class="notice">${esc(rejectedStatusLine(refusedItems.length, refusedItems[refusedItems.length - 1]?.error?.message ?? ""))} ${copyBlock(clearRejectedHint)}</p>`
     : ""
   const head = drift + rejected + notices
-  if (!items.length) return `${head}${empty("needs")}${flag(view)}`
+  if (!items.length) return `${head}${empty("needs", runnerOn)}${flag(view)}`
   const filters = needsTypeFilters(items, typeFilter)
   const visible = typeFilter === "all" ? items : items.filter((item) => needTypeOf(item) === typeFilter)
-  if (!visible.length) return `${head}${filters}${empty("needs")}${flag(view)}`
+  if (!visible.length) return `${head}${filters}${empty("needs", runnerOn)}${flag(view)}`
   const byTarget = new Map<string, OverlayItem>()
   for (const row of overlay?.items ?? []) {
     if (row.state === "refused" && dismissedRefused.has(row.requestId)) continue
@@ -607,8 +617,10 @@ function roleRow(role: Record<string, unknown>, actions = "", extra = ""): strin
   return `<div class="role-row is-${esc(look.cls)}"><div class="role-main">${iconMarkup(look.icon)}<span class="role">${esc(role.role)}</span><span class="quiet">${esc(look.label)}</span>${actions}</div><p class="quiet clamp">${esc(look.detail)}</p>${extra}</div>`
 }
 
-function stopControl(): string {
-  return `<button type="button" class="ghost" data-act="runner_stop">${ACTION_TEXT.stop}</button>`
+function runnerControl(runnerOn: boolean): string {
+  if (runnerOn)
+    return `<button type="button" class="ghost" data-act="runner_stop">${ACTION_TEXT.stop}</button>`
+  return `<button type="button" class="ghost" data-act="runner_resume">${esc(resumeRunner)}</button>`
 }
 
 export function renderRail(
@@ -618,10 +630,14 @@ export function renderRail(
     writer?: { alive: boolean; since?: string } | null
     recent?: Record<string, unknown>[]
     now?: number
+    runnerOn?: boolean
+    showSystem?: boolean
   },
 ): string {
   const roles = view?.roles ?? []
-  const stop = write ? stopControl() : ""
+  const runnerOn = opts?.runnerOn !== false
+  const showSystem = opts?.showSystem === true
+  const stop = write ? runnerControl(runnerOn) : ""
   const rows = roles.map((role) => roleRow(role, write ? roleActions(role) : "")).join("")
   const now = opts?.now ?? 0
   const writer = opts?.writer
@@ -634,7 +650,7 @@ export function renderRail(
       : ""
     writerBody = `<section class="rail-writer"><div class="section-head"><h2>${esc(writerTitle)}</h2></div><p class="quiet">${esc(label)}${when}</p></section>`
   }
-  const recent = opts?.recent ?? []
+  const recent = (opts?.recent ?? []).filter((event) => showSystem || !isSystemActivityEvent(event))
   const recentBody = recent.length
     ? `<section class="rail-activity"><div class="section-head"><h2>${esc(recentActivityTitle)}</h2></div>${recent.map((event) => {
       const ts = String(event.ts ?? "")
@@ -760,42 +776,129 @@ function activityIcon(verb: unknown): string {
 
 function actorBadge(actor: unknown): string {
   const name = String(actor ?? "?")
-  const initial = [...name][0] ?? "?"
-  const you = name.toLowerCase() === "you" || name.toLowerCase() === "owner"
+  const lower = name.toLowerCase()
+  const you = lower === "you" || lower.startsWith("you (") || lower === "owner"
+  const initial = you ? "Y" : ([...name][0] ?? "?")
   return `<span class="actor${you ? " is-you" : ""}" aria-hidden="true">${esc(initial.toUpperCase())}</span>`
 }
 
 export function activityEventKey(event: Record<string, unknown>): string {
+  const item = typeof event.item === "string" && event.item ? event.item : ""
+  if (String(event.verb ?? "") === "inbox_refused" && item) return `inbox_refused|${item}`
   return `${event.ts ?? ""}|${event.verb ?? ""}|${event.record ?? ""}`
 }
 
-export function countNewActivity(events: Record<string, unknown>[], seen: ReadonlySet<string>): number {
-  let n = 0
+const SYSTEM_VERBS = new Set([
+  "server_started", "server_demoted", "domain_installed", "lease_release_skipped",
+  "inbox_applied",
+])
+
+export function isSystemActivityEvent(event: Record<string, unknown>): boolean {
+  const verb = String(event.verb ?? "")
+  return SYSTEM_VERBS.has(verb) || verb.startsWith("runner_")
+}
+
+export function isYouActor(actor: unknown): boolean {
+  const name = String(actor ?? "").toLowerCase()
+  return name === "you" || name.startsWith("you (") || name === "owner"
+}
+
+export function isAgentActor(actor: unknown): boolean {
+  const name = String(actor ?? "").toLowerCase()
+  if (!name || name === "system" || name === "runner") return false
+  return !isYouActor(name)
+}
+
+const PROBLEM_VERBS = new Set([
+  "blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error", "runner_refused",
+])
+
+export function isProblemActivity(event: Record<string, unknown>): boolean {
+  return PROBLEM_VERBS.has(String(event.verb ?? "").toLowerCase())
+}
+
+export function countNewActivity(
+  events: Record<string, unknown>[],
+  baseline: ReadonlySet<string> | null,
+  accumulated: Set<string> = new Set(),
+  showSystem = false,
+  filter = "all",
+): number {
+  if (!baseline) return accumulated.size
   for (const event of events) {
     const key = activityEventKey(event)
-    if (key && !seen.has(key)) n++
+    if (!key) continue
+    if (!activityMatchesFilter(event, filter, showSystem)) {
+      accumulated.delete(key)
+      continue
+    }
+    if (baseline.has(key)) continue
+    accumulated.add(key)
   }
-  return n
+  return accumulated.size
+}
+
+export function activityMatchesFilter(event: Record<string, unknown>, filter: string, showSystem: boolean): boolean {
+  if (filter === "problems" || filter === "failures") return isProblemActivity(event)
+  if (!showSystem && isSystemActivityEvent(event)) return false
+  if (filter === "all") return true
+  if (filter === "you") return isYouActor(event.actor)
+  if (filter === "agents") return isAgentActor(event.actor)
+  return true
+}
+
+/** Append overlay refused rows that are not already present as inbox_refused journal events. */
+export function mergeRefusedIntoActivity(
+  events: Record<string, unknown>[],
+  refused: { requestId?: string; targetId?: string; error?: { message?: string }; ageMs?: number; depositedAt?: number }[],
+  now = 0,
+): Record<string, unknown>[] {
+  if (!refused.length) return events
+  const seen = new Set<string>()
+  for (const event of events) {
+    if (event.verb !== "inbox_refused") continue
+    if (typeof event.item === "string" && event.item) seen.add(event.item)
+  }
+  const extra: Record<string, unknown>[] = []
+  for (const item of refused) {
+    const id = item.requestId ?? ""
+    if (id && seen.has(id)) continue
+    if (id) seen.add(id)
+    const deposit = typeof item.depositedAt === "number"
+      ? item.depositedAt
+      : now - Math.max(0, item.ageMs ?? 0)
+    extra.push({
+      ts: new Date(deposit).toISOString(),
+      actor: "System",
+      verb: "inbox_refused",
+      record: item.targetId ?? null,
+      detail: item.error?.message ?? "rejected",
+      ...(id ? { item: id } : {}),
+    })
+  }
+  return extra.length ? [...events, ...extra] : events
 }
 
 export function renderActivity(
   view: { events?: Record<string, unknown>[]; truncated?: boolean } | undefined,
   now = 0,
   filter = "all",
-  opts?: { newCount?: number },
+  opts?: { newCount?: number; showSystem?: boolean },
 ): string {
-  const events = [...(view?.events ?? [])].filter((event) => {
-    if (filter === "all") return true
-    const actor = String(event.actor ?? "").toLowerCase()
-    const you = actor === "you" || actor === "owner"
-    if (filter === "you") return you
-    if (filter === "agents") return !you
-    return /fail|error|reject/i.test(String(event.verb ?? event.detail ?? ""))
-  }).sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
+  const showSystem = opts?.showSystem === true
+  const allEvents = [...(view?.events ?? [])]
+  const problemEvents = allEvents.filter((event) => activityMatchesFilter(event, "problems", showSystem))
+  const problemCount = problemEvents.length
+  const events = allEvents.filter((event) => activityMatchesFilter(event, filter, showSystem))
+    .sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
   const limited = events.length > ACTIVITY_LIMIT
   const shown = limited ? events.slice(0, ACTIVITY_LIMIT) : events
-  const chip = (id: string, label: string) => `<button type="button" data-activity-filter="${id}" aria-pressed="${filter === id ? "true" : "false"}">${esc(label)}</button>`
-  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("failures", activityFailures)}</div>`
+  const chip = (id: string, label: string, badge = 0) => {
+    const mark = badge > 0 ? ` <span class="badge">${badge}</span>` : ""
+    return `<button type="button" data-activity-filter="${id}" aria-pressed="${filter === id ? "true" : "false"}">${esc(label)}${mark}</button>`
+  }
+  const systemToggle = `<label class="activity-system"><input type="checkbox" data-activity-system${showSystem ? " checked" : ""}> ${esc(showSystemEvents)}</label>`
+  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("problems", activityProblems, problemCount)}${systemToggle}</div>`
   const newCount = opts?.newCount ?? 0
   const newPill = newCount > 0
     ? `<button type="button" class="activity-new" data-activity-new>${esc(newEventsLabel(newCount))}</button>`
@@ -825,9 +928,16 @@ export function renderActivity(
       const ts = String(event.ts ?? "")
       const parsed = Date.parse(ts)
       const when = Number.isFinite(parsed) ? esc(ago((now - parsed) / 1000)) : esc(ts)
-      const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
+      const tip = Number.isFinite(parsed) ? formatUtc(parsed) : ""
       const dataTs = Number.isFinite(parsed) ? ` data-ts="${parsed}"` : ""
-      return `<article class="card" data-event="${esc(activityEventKey(event))}">${activityIcon(event.verb)}${actorBadge(event.actor)}<time${dataTs} title="${esc(title)}">${when}</time><p class="title">${openButton(event.record, `${event.actor} · ${event.verb}`)}</p><p>${esc(event.detail)}</p></article>`
+      const recordBit = event.record
+        ? `${esc(event.record)}${event.title ? ` · ${esc(event.title)}` : ""} · `
+        : ""
+      const headline = `${recordBit}${esc(event.actor)} · ${esc(event.verb)}`
+      const open = event.record
+        ? openButton(event.record, `${event.record}${event.title ? ` · ${event.title}` : ""} · ${event.actor} · ${event.verb}`)
+        : `<span>${headline}</span>`
+      return `<article class="card" data-event="${esc(activityEventKey(event))}">${activityIcon(event.verb)}${actorBadge(event.actor)}<time${dataTs} title="${esc(tip)}">${when}</time><p class="title">${open}</p><p>${esc(event.detail)}</p></article>`
     }).join("")}</section>`
   }).join("")
   const older = view?.truncated || limited
@@ -957,7 +1067,7 @@ export function renderNav(current: string, needsCount = 0, queuedCount = 0): str
 }
 
 export function renderApp(
-  model: { views?: Record<string, unknown>; journal?: string },
+  model: { views?: Record<string, unknown>; journal?: string; runner?: { state?: string; why?: string } },
   screen: string,
   now = 0,
   write = false,
@@ -968,15 +1078,17 @@ export function renderApp(
   since = "7d",
   needsFilter = "all",
   activityNewCount = 0,
+  opts?: { showSystem?: boolean; runnerOn?: boolean },
 ): string {
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : "needs"
   const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
   const items = Array.isArray(needsView?.items) ? needsView.items : []
   const counts = needsCounts(items, overlay)
   const view = model.views?.[name] as never
+  const runnerOn = opts?.runnerOn ?? model.runner?.state === "on"
   const body = name === "agents" ? renderAgents(view, now, write)
-    : name === "activity" ? renderActivity(view, now, activityFilter, { newCount: activityNewCount })
-    : name === "needs" ? renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter)
+    : name === "activity" ? renderActivity(view, now, activityFilter, { newCount: activityNewCount, showSystem: opts?.showSystem })
+    : name === "needs" ? renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter, runnerOn)
     : name === "stats" ? renderStats(view as Record<string, unknown> | undefined, since)
     : name === "board" ? renderBoard(view, now)
     : RENDER[name]!(view, now)

@@ -40,6 +40,8 @@ export type StatusData = {
   requireConfiguredModel?: boolean
   /** Eligible records the runner will not start. */
   ready?: string[]
+  /** True when OPENBOARD_RUNNER=1 is set in the process being reported. */
+  runnerIgnoreNote?: boolean
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -181,13 +183,36 @@ export function parkReason(record: BoardRecord): string {
   if (reason.startsWith("rejected")) return "rejected"
   if (reason.startsWith("loop_exhausted")) return "loop_exhausted"
   if (record.run.phase === "awaiting_approval" && record.run.pending?.gate) return "human.approve"
+  if (record.run.phase === "awaiting_approval") {
+    const summary = record.run.pending?.summary?.trim()
+    if (summary) {
+      const lead = summary.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split(/\n\n+/)[0] ?? summary
+      const flat = lead.replace(/\s+/g, " ").trim()
+      return flat.length > 120 ? `${flat.slice(0, 117)}…` : flat
+    }
+  }
   return "no green check"
 }
 
+export function parkGate(record: BoardRecord): boolean {
+  return record.run.phase === "awaiting_approval" && record.run.pending?.gate === true
+}
+
 export function parkAction(record: BoardRecord): string {
-  if (record.run.phase === "awaiting_approval" && record.run.pending?.gate) return `/approve ${record.id} approve (or \`openboard approve ${record.id}\`)`
-  if (record.run.phase === "awaiting_approval") return `/requeue ${record.id} "…" (or \`openboard requeue ${record.id}\`)`
+  if (parkGate(record)) return `/approve ${record.id} approve (or \`openboard approve ${record.id}\`)`
   return `/requeue ${record.id} "…" (or \`openboard requeue ${record.id}\`)`
+}
+
+export function parkCommands(record: BoardRecord): string[] {
+  if (parkGate(record))
+    return [`/approve ${record.id}`, `openboard approve ${record.id}`, `openboard reject ${record.id} --note "…"`]
+  return [`/requeue ${record.id} "…"`, `openboard requeue ${record.id}`]
+}
+
+export function parkReply(record: BoardRecord): string {
+  if (parkGate(record))
+    return `Answer the approval form, or /approve ${record.id} or openboard approve ${record.id} / openboard reject ${record.id} --note "…"`
+  return `Requeue with /requeue ${record.id} "…" or openboard requeue ${record.id}`
 }
 
 /** One line for a record a person can send back or decide. */
@@ -335,9 +360,12 @@ export function statusText(data: StatusData): string {
         ? `writer since ${hms(data.server.since)} (took over from pid ${data.server.tookOverFrom}).`
         : `writer pid ${data.server.pid}${data.server.command ? ` (${data.server.command})` : ""}, started ${formatProcessStart(data.server.since ?? "")}`
       : "none: no opencode server holds this board. Start one here: openboard up (or opencode --standalone)"
+  const runnerLine = data.runnerIgnoreNote
+    ? `Runner: ${data.runner.state} (${data.runner.why}). OPENBOARD_RUNNER=1 is ignored`
+    : `Runner: ${data.runner.state} (${data.runner.why})`
   const lines = [
     `Server: ${server}`,
-    `Runner: ${data.runner.state} (${data.runner.why}). OPENBOARD_RUNNER=1 is ignored`,
+    runnerLine,
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
     ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),

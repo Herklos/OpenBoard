@@ -10,6 +10,9 @@ import { cancelInboxItem, deposit, inboxOverlay, inboxSignature, pendingHash, wa
 import { pluginDrift } from "../install.ts"
 import { Board, BoardError, stepLabel } from "../store.ts"
 import { boardStats, verifierRoles } from "../stats.ts"
+import { runnerAvailability } from "../runner.ts"
+import { sandboxUsable } from "../sandbox.ts"
+import { projectionFacts } from "../status.ts"
 import { viewsFromBoard } from "../views.ts"
 import { pageAssets } from "./generated.ts"
 
@@ -61,6 +64,12 @@ function flatten(value: string): string {
   return value.replace(/\p{Cc}+/gu, " ").trim()
 }
 
+function bodyText(value: string): string | null {
+  const normalized = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n")
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/u.test(normalized)) return null
+  return normalized
+}
+
 export function actionFrom(body: unknown): WebAction | { error: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "invalid" }
   const raw = body as Record<string, unknown>
@@ -101,12 +110,15 @@ export function actionFrom(body: unknown): WebAction | { error: string } {
   }
   if (action === "file") {
     const kind = raw.kind
-    const title = text("title")
-    const bodyText = text("body")
+    const title = plain("title")
+    let filedBody: string | undefined | null
+    if (raw.body === undefined) filedBody = undefined
+    else if (typeof raw.body !== "string") filedBody = null
+    else filedBody = bodyText(raw.body)
     if (kind !== "spec_row" && kind !== "task") return { error: "invalid" }
-    if (title === null || !title || bodyText === null) return { error: "invalid" }
+    if (title === null || !title || filedBody === null) return { error: "invalid" }
     const args: Record<string, unknown> = { kind, title }
-    if (bodyText) args.body = bodyText
+    if (filedBody) args.body = filedBody
     return { action, args }
   }
   if (action === "start") {
@@ -120,8 +132,10 @@ export function actionFrom(body: unknown): WebAction | { error: string } {
   if (action === "runner_stop") return { action, args: {} }
   if (action === "runner_resume") {
     const role = plain("role")
-    if (!role) return { error: "invalid" }
-    return { action, args: { role } }
+    if (role === null) return { error: "invalid" }
+    const args: Record<string, unknown> = {}
+    if (role) args.role = role
+    return { action, args }
   }
   return { error: "unknown_action" }
 }
@@ -245,10 +259,18 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const seq = board.events.at(-1)?.seq ?? 0
       const hash = board.events.at(-1)?.hash ?? GENESIS
       const journal = readLock(logDir) ? "live" as const : "stopped" as const
+      const facts = projectionFacts(board)
+      if (opts.stopFile) facts.runner = { state: "off", why: "stop file" }
+      else if (journal === "stopped") {
+        const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+        const gate = runnerAvailability(board.config.runner, process.env, sandbox, false)
+        facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
+      }
+      const runner = { state: facts.runner.state, why: facts.runner.why }
       if (filters?.view === "record") {
         try {
           const part = viewsFromBoard(board, { ...opts, view: "record" })
-          return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), views: { record: part.record } }
+          return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views: { record: part.record } }
         } catch (e) {
           if (e instanceof BoardError && e.code === "not_found") return { missing: true }
           throw e
@@ -270,7 +292,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const part = viewsFromBoard(board, { ...opts, view: name })
         views[name] = part[name]
       }
-      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), views }
+      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views }
     } finally { board.close() }
   }
 
@@ -513,6 +535,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const asset = pageAssets[path]!
         return send(res, 200, asset.body, asset.type)
       }
+      if (path === "/favicon.ico") return empty(res, 204)
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
       if (path === "/api/inbox") {

@@ -1,6 +1,6 @@
-import { ago, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
-import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, missingTokenText, nextThemeMode, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, unknownWhen } from "./text.ts"
+import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -25,10 +25,19 @@ let needsFilter = "all"
 let activityN = 50
 let activityNewCount = 0
 let activityHoldScroll = false
+let activityShowSystem = false
 const seenEvents = new Set<string>()
+let activityBaseline: Set<string> | null = null
+const activityNewKeys = new Set<string>()
 let primed = false
 let lastViews: Record<string, unknown> | undefined
+let lastRunner: { state: string; why: string } | undefined
+let authDead = false
+let reconnectDelay = 1000
+let loopAbort: AbortController | null = null
+let loopGen = 0
 let pendingOpen: { kind: string; title: string; before: Set<string> } | null = null
+let started = false
 
 function hashParamsOf(hash: string): URLSearchParams {
   return new URLSearchParams(hash.replace(/^#/, ""))
@@ -80,7 +89,6 @@ const searchParam = (key: string) => {
 
 consumeHash()
 const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
-let started = false
 let railOpen: boolean | null = null
 try {
   const saved = localStorage.getItem(RAIL_KEY)
@@ -109,7 +117,7 @@ const noteErrors = new Map<string, string>()
 
 function rememberDepositedAt(items: OverlayItem[], receiptNow: number): void {
   for (const item of items) {
-    if (item.state !== "queued" || !item.requestId) continue
+    if ((item.state !== "queued" && item.state !== "refused") || !item.requestId) continue
     if (!depositedAtByRequestId.has(item.requestId)) {
       depositedAtByRequestId.set(item.requestId, depositAtOf(item.ageMs, receiptNow))
     }
@@ -119,7 +127,7 @@ function rememberDepositedAt(items: OverlayItem[], receiptNow: number): void {
 function pruneDepositedAt(items: OverlayItem[]): void {
   const live = new Set<string>()
   for (const item of items) {
-    if (item.state === "queued" && item.requestId) live.add(item.requestId)
+    if ((item.state === "queued" || item.state === "refused") && item.requestId) live.add(item.requestId)
   }
   for (const row of optimisticQueued.values()) live.add(row.requestId)
   for (const id of depositedAtByRequestId.keys()) {
@@ -132,7 +140,7 @@ function overlayForPaint(): InboxOverlay | null {
   const base: InboxOverlay = inboxOverlay ?? { writer: { alive: true }, items: [] }
   const now = Date.now()
   const items = base.items.map((item) => {
-    if (item.state !== "queued") return item
+    if (item.state !== "queued" && item.state !== "refused") return item
     let depositedAt = depositedAtByRequestId.get(item.requestId)
     if (depositedAt === undefined && overlayReceivedAt) {
       depositedAt = depositAtOf(item.ageMs, overlayReceivedAt)
@@ -359,44 +367,59 @@ function clearDraft(key: string): void {
   })
 }
 
+function offlineNow(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false
+}
+
+function paintStatus(html: string) {
+  if (!statusEl) return
+  statusEl.innerHTML = html
+  bindCopy(statusEl)
+}
+
 function setStatus(text: string) {
+  if (authDead && text !== "token missing" && text !== "token invalid") return
   if (text === "reconnecting") streamLive = false
+  if (text === "live" && offlineNow()) {
+    streamLive = false
+    text = "reconnecting"
+  }
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
   if (!statusEl) return
   if (text === "reconnecting") {
-    statusEl.innerHTML = renderBanner("reconnecting", bannerWhen)
+    paintStatus(renderBanner("reconnecting", bannerWhen))
     return
   }
-  if (text === "token missing") {
-    statusEl.innerHTML = renderBanner("token missing", bannerWhen)
+  if (text === "token missing" || text === "token invalid") {
+    paintStatus(renderBanner(text, bannerWhen))
+    return
+  }
+  if (text === "journal stopped" || stopped) {
+    paintStatus(renderBanner("journal stopped", bannerWhen))
     return
   }
   const overlay = overlayForPaint()
   const refusedItems = (overlay?.items ?? []).filter((item) => item.state === "refused")
   if (refusedItems.length > 0) {
-    statusEl.innerHTML = renderStatusPill({
+    paintStatus(renderStatusPill({
       severity: "rejected",
       label: `${refusedItems.length} rejected`,
       detail: refusedItems.at(-1)?.error?.message ?? "",
       command: "openboard inbox --clear-rejected",
       reasons: refusedItems.map((item) => item.error?.message ?? item.file ?? item.requestId),
-    })
+    }))
     return
   }
   if (overlay?.drift) {
-    statusEl.innerHTML = renderStatusPill({
+    paintStatus(renderStatusPill({
       severity: "drift",
       label: "Plugin drift",
       detail: `Installed ${overlay.drift.installed}, CLI ${overlay.drift.current}.`,
       command: "openboard doctor --fix",
-    })
+    }))
     return
   }
-  if (text === "journal stopped" || stopped) {
-    statusEl.innerHTML = renderBanner("journal stopped", bannerWhen)
-    return
-  }
-  statusEl.innerHTML = renderBanner("live", bannerWhen)
+  paintStatus(renderBanner("live", bannerWhen))
 }
 
 function show(html: string, target: Element | null = appEl) {
@@ -548,7 +571,7 @@ function bindComposer(root: ParentNode): void {
     const id = btn instanceof HTMLElement ? btn.dataset.id : ""
     if (id) {
       closeComposer()
-      void openRecord(id)
+      void openRecord(id).catch(() => setStatus("reconnecting"))
     }
   })
   form.addEventListener("submit", (event) => {
@@ -631,13 +654,33 @@ function paintCompose(write: boolean): void {
   if (!write) closeComposer()
 }
 
+function bindCopy(root: ParentNode | null) {
+  root?.querySelectorAll("[data-copy]").forEach((node) => {
+    node.addEventListener("click", async () => {
+      const text = (node as HTMLElement).dataset.copy ?? ""
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch {
+        const code = (node as HTMLElement).parentElement?.querySelector("code")
+        const sel = window.getSelection()
+        if (code && sel) {
+          const range = document.createRange()
+          range.selectNodeContents(code)
+          sel.removeAllRanges()
+          sel.addRange(range)
+        }
+      }
+    })
+  })
+}
+
 function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-screen]").forEach((node) => {
     node.addEventListener("click", () => {
       const name = (node as HTMLElement).dataset.screen
       if (SCREENS.includes(name as (typeof SCREENS)[number])) {
         screen = name as (typeof SCREENS)[number]
-        void reload()
+        void reload().catch(() => setStatus("reconnecting"))
       }
     })
   })
@@ -647,7 +690,7 @@ function bind(root: ParentNode | null) {
       if (el.dataset.since) since = el.dataset.since === "30d" ? "30d" : "7d"
       else kind = kindFromCode(el.dataset.kind || "0")
       syncSearchUrl()
-      void reload()
+      void reload().catch(() => setStatus("reconnecting"))
     })
   })
   root?.querySelector("[data-density-toggle]")?.addEventListener("click", () => {
@@ -660,24 +703,35 @@ function bind(root: ParentNode | null) {
       event.stopPropagation()
       const el = node as HTMLElement
       const id = el.dataset.id
-      if (id) void openRecord(id, el.dataset.openTab)
+      if (id) void openRecord(id, el.dataset.openTab).catch(() => setStatus("reconnecting"))
     })
   })
   root?.querySelectorAll("[data-activity-filter]").forEach((node) => {
     node.addEventListener("click", () => {
-      activityFilter = (node as HTMLElement).dataset.activityFilter || "all"
+      const next = (node as HTMLElement).dataset.activityFilter || "all"
+      activityFilter = next === "failures" ? "problems" : next
       activityNewCount = 0
+      activityNewKeys.clear()
       paintLast()
     })
+  })
+  root?.querySelector("[data-activity-system]")?.addEventListener("change", (event) => {
+    const input = event.target
+    activityShowSystem = input instanceof HTMLInputElement && input.checked
+    activityNewCount = 0
+    activityNewKeys.clear()
+    paintLast()
   })
   root?.querySelector("[data-activity-new]")?.addEventListener("click", () => {
     activityNewCount = 0
     activityHoldScroll = false
+    activityBaseline = null
+    activityNewKeys.clear()
     window.scrollTo(0, 0)
     paintLast()
   })
   root?.querySelector("[data-activity-older]")?.addEventListener("click", () => {
-    void loadOlderActivity()
+    void loadOlderActivity().catch(() => setStatus("reconnecting"))
   })
   root?.querySelectorAll("[data-needs-filter]").forEach((node) => {
     node.addEventListener("click", () => {
@@ -713,23 +767,7 @@ function bind(root: ParentNode | null) {
       else node.textContent = showMore(Math.min(50, left))
     })
   })
-  root?.querySelectorAll("[data-copy]").forEach((node) => {
-    node.addEventListener("click", async () => {
-      const text = (node as HTMLElement).dataset.copy ?? ""
-      try {
-        await navigator.clipboard.writeText(text)
-      } catch {
-        const code = (node as HTMLElement).parentElement?.querySelector("code")
-        const sel = window.getSelection()
-        if (code && sel) {
-          const range = document.createRange()
-          range.selectNodeContents(code)
-          sel.removeAllRanges()
-          sel.addRange(range)
-        }
-      }
-    })
-  })
+  bindCopy(root)
   root?.querySelectorAll("[data-back]").forEach((node) => {
     node.addEventListener("click", () => closeDetail())
   })
@@ -761,9 +799,11 @@ function bind(root: ParentNode | null) {
       if (note instanceof HTMLTextAreaElement && note.value) payload.note = note.value
       const buttons = card?.querySelectorAll("[data-act]") ?? []
       buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = true })
-      void postAction(payload).finally(() => {
-        buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = false })
-      })
+      void postAction(payload)
+        .catch(() => setStatus("reconnecting"))
+        .finally(() => {
+          buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = false })
+        })
     })
   })
   root?.querySelectorAll("textarea[data-note]").forEach((node) => {
@@ -791,7 +831,7 @@ function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-cancel]").forEach((node) => {
     node.addEventListener("click", () => {
       const id = (node as HTMLElement).dataset.cancel ?? ""
-      if (id) void cancelInbox(id)
+      if (id) void cancelInbox(id).catch(() => setStatus("reconnecting"))
     })
   })
   root?.querySelectorAll("[data-refused-dismiss]").forEach((node) => {
@@ -830,6 +870,11 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
   try { body = await res.json() as typeof body } catch { /* status only */ }
   if (typeof body.queued === "string") queued = body.queued
   if (typeof body.requestId === "string") requestId = body.requestId
+  if (isAuthStatus(res.status)) {
+    killAuth("invalid")
+    if (opts.toast !== false) showToast(action, id, "session expired", role)
+    return { status: res.status, outcome: "session expired" }
+  }
   if (res.status === 202 || (res.status === 200 && body.duplicate === true)) {
     outcome = "queued"
     if (id && (action === "approve" || action === "reject" || action === "requeue")) {
@@ -840,8 +885,7 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
     }
   } else {
     const code = typeof body.error === "string" ? body.error : String(res.status)
-    if (res.status === 401) outcome = "session expired"
-    else if (code === "note_required") {
+    if (code === "note_required") {
       outcome = code
       const note = id ? document.querySelector(`textarea[data-draft="note:${id}"]`) : null
       const noteError = note?.closest("form")?.querySelector("[data-note-error]")
@@ -886,10 +930,14 @@ async function cancelInbox(requestId: string): Promise<void> {
     showToast("cancel", "", "session expired")
     return
   }
-  await fetch(`/api/inbox/${encodeURIComponent(requestId)}`, {
+  const res = await fetch(`/api/inbox/${encodeURIComponent(requestId)}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${token}` },
   })
+  if (isAuthStatus(res.status)) {
+    killAuth("invalid")
+    return
+  }
   for (const [targetId, row] of optimisticQueued) {
     if (row.requestId === requestId) optimisticQueued.delete(targetId)
   }
@@ -898,7 +946,7 @@ async function cancelInbox(requestId: string): Promise<void> {
 }
 
 async function loadInbox(): Promise<void> {
-  if (!token) return
+  if (!token || authDead) return
   try {
     const res = await api("/api/inbox")
     if (!res.ok) return
@@ -913,7 +961,10 @@ async function loadInbox(): Promise<void> {
         if (!refusedById.has(item.targetId)) refusedById.set(item.targetId, item.error.message)
       }
     }
-  } catch { /* keep last overlay */ }
+  } catch (error) {
+    if (authDead || (error instanceof Error && error.message === "auth")) return
+    /* keep last overlay */
+  }
 }
 
 function setBackdrop(open: boolean): void {
@@ -969,11 +1020,52 @@ function closeDetail() {
 function markFresh() {
   appEl?.querySelectorAll("[data-event]").forEach((node) => {
     const key = (node as HTMLElement).dataset.event ?? ""
-    const isNew = Boolean(primed && key && !seenEvents.has(key))
+    const isNew = Boolean(primed && key && activityBaseline && !activityBaseline.has(key) && !seenEvents.has(key))
     if (isNew) node.classList.add("fresh")
-    if (key && !(activityNewCount > 0 && isNew)) seenEvents.add(key)
+    if (key) seenEvents.add(key)
   })
   primed = true
+}
+
+function renderAuthScreen(kind: "missing" | "invalid"): void {
+  if (!appEl) return
+  const lead = kind === "invalid" ? invalidTokenText() : missingTokenText()
+  appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="text" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p>${copyBlock("openboard web")}</div>`
+  bindCopy(appEl)
+  const form = appEl.querySelector("form[data-auth-paste]")
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault()
+    const input = form.querySelector("input[name=url]")
+    if (!(input instanceof HTMLInputElement)) return
+    const next = tokenFromPastedUrl(input.value)
+    if (!next) {
+      input.setAttribute("aria-invalid", "true")
+      return
+    }
+    token = next
+    sessionStorage.setItem("openboard-token", token)
+    authDead = false
+    reconnectDelay = 1000
+    setStatus("reconnecting")
+    if (!started) started = true
+    void loadInbox().then(() => loop()).catch(() => setStatus("reconnecting"))
+  })
+}
+
+function killAuth(kind: "missing" | "invalid" = "invalid"): void {
+  if (authDead) return
+  authDead = true
+  streamLive = false
+  loopAbort?.abort()
+  loopAbort = null
+  closeComposer()
+  clearDetailUi()
+  setStatus(kind === "missing" ? "token missing" : "token invalid")
+  renderAuthScreen(kind)
+}
+
+function isAuthStatus(status: number): boolean {
+  return status === 401 || status === 403
 }
 
 function probe() {
@@ -981,8 +1073,16 @@ function probe() {
   probeEl.textContent = JSON.stringify({ scrollWidth: document.documentElement.scrollWidth, innerWidth, overflowing: [], smallTargets: [] })
 }
 
-async function api(path: string): Promise<Response> {
-  return fetch(path, { headers: { Authorization: `Bearer ${token}` } })
+async function api(path: string, init?: RequestInit): Promise<Response> {
+  if (authDead) throw new Error("auth")
+  const headers = new Headers(init?.headers)
+  headers.set("Authorization", `Bearer ${token}`)
+  const res = await fetch(path, { ...init, headers, signal: init?.signal ?? loopAbort?.signal })
+  if (isAuthStatus(res.status)) {
+    killAuth("invalid")
+    throw new Error("auth")
+  }
+  return res
 }
 
 function latestAge(views: Record<string, unknown> | undefined): string {
@@ -999,24 +1099,30 @@ function latestAge(views: Record<string, unknown> | undefined): string {
 type BoardBody = { columns?: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }[]; truncated?: boolean }
 
 async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<string, number>; byKind: Record<string, BoardBody> }> {
+  if (authDead) return { unauthorized: true, counts: {}, byKind: {} }
   const rows = await Promise.all(KIND_KEYS.map(async (name) => {
-    const res = await api(`/api/view/board?kind=${encodeURIComponent(name)}`)
-    if (res.status === 401) return { name, unauthorized: true, n: 0, body: null as BoardBody | null }
-    if (!res.ok) return { name, unauthorized: false, n: 0, body: null as BoardBody | null }
-    const body = await res.json() as BoardBody
-    const n = (body.columns ?? []).reduce((sum, column) => sum + (column.cards?.length ?? 0), 0)
-    return { name, unauthorized: false, n, body }
+    try {
+      const res = await api(`/api/view/board?kind=${encodeURIComponent(name)}`)
+      if (!res.ok) return { name, unauthorized: false, n: 0, body: null as BoardBody | null }
+      const body = await res.json() as BoardBody
+      const n = (body.columns ?? []).reduce((sum, column) => sum + (column.cards?.length ?? 0), 0)
+      return { name, unauthorized: false, n, body }
+    } catch (error) {
+      if (authDead || (error instanceof Error && error.message === "auth"))
+        return { name, unauthorized: true, n: 0, body: null as BoardBody | null }
+      return { name, unauthorized: false, n: 0, body: null as BoardBody | null }
+    }
   }))
   const byKind: Record<string, BoardBody> = {}
   for (const row of rows) if (row.body) byKind[row.name] = row.body
   return {
-    unauthorized: rows.some((row) => row.unauthorized),
+    unauthorized: rows.some((row) => row.unauthorized) || authDead,
     counts: Object.fromEntries(rows.map((row) => [row.name, row.n])),
     byKind,
   }
 }
 
-let lastModel: { views?: Record<string, unknown>; journal?: string; write?: boolean } | undefined
+let lastModel: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } } | undefined
 let lastBoard: unknown
 
 function recentForRail(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
@@ -1025,23 +1131,36 @@ function recentForRail(views: Record<string, unknown> | undefined): Record<strin
   return events.slice(0, 5)
 }
 
+function activityEventsOf(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  const base = (views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? []
+  const refused = (overlayForPaint()?.items ?? []).filter((item) => item.state === "refused")
+  return mergeRefusedIntoActivity(base, refused, refreshedAt || Date.now())
+}
+
 function noteActivityIncoming(views: Record<string, unknown> | undefined): void {
   if (screen !== "activity") {
     activityNewCount = 0
     activityHoldScroll = false
+    activityBaseline = null
+    activityNewKeys.clear()
     return
   }
-  const events = (views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? []
+  const events = activityEventsOf(views)
   const scrolled = window.scrollY > 8
-  if (scrolled && primed) {
-    const n = countNewActivity(events, seenEvents)
-    if (n > 0) {
-      activityNewCount = n
-      activityHoldScroll = true
-      return
+  if (!scrolled) {
+    activityNewCount = 0
+    activityBaseline = null
+    activityNewKeys.clear()
+    for (const event of events) {
+      const key = activityEventKey(event)
+      if (key) seenEvents.add(key)
     }
+    return
   }
-  if (!scrolled) activityNewCount = 0
+  if (!primed) return
+  if (!activityBaseline) activityBaseline = new Set(seenEvents)
+  activityNewCount = countNewActivity(events, activityBaseline, activityNewKeys, activityShowSystem, activityFilter)
+  if (activityNewCount > 0) activityHoldScroll = true
 }
 
 async function loadOlderActivity(): Promise<void> {
@@ -1049,6 +1168,12 @@ async function loadOlderActivity(): Promise<void> {
   const res = await api(`/api/view/activity?n=${activityN}`)
   if (!res.ok || !lastModel) return
   const body = await res.json() as { events?: Record<string, unknown>[]; truncated?: boolean }
+  for (const event of body.events ?? []) {
+    const key = activityEventKey(event)
+    if (!key) continue
+    seenEvents.add(key)
+    if (activityBaseline) activityBaseline.add(key)
+  }
   lastModel = {
     ...lastModel,
     views: { ...lastModel.views, activity: body },
@@ -1056,10 +1181,12 @@ async function loadOlderActivity(): Promise<void> {
   paint(lastModel, lastBoard)
 }
 
-function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean }, board?: unknown): void {
+function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } }, board?: unknown): void {
+  if (authDead) return
   lastModel = model
   lastBoard = board
   lastViews = model.views
+  if (model.runner) lastRunner = model.runner
   if (document.body) document.body.dataset.screen = screen
   const scrollY = window.scrollY
   noteActivityIncoming(model.views)
@@ -1070,13 +1197,20 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const write = Boolean(model.write)
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
+  const runnerOn = !stopped && (model.runner ?? lastRunner)?.state === "on"
+  const activity = model.views?.activity && typeof model.views.activity === "object"
+    ? { ...(model.views.activity as Record<string, unknown>), events: activityEventsOf(model.views) }
+    : model.views?.activity
+  const views = model.views ? { ...model.views, ...(activity ? { activity } : {}) } : model.views
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount))
-  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount))
+  if (board) show(renderApp({ views: { board, needs: views?.needs }, journal: model.journal, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
+  else show(renderApp({ ...model, views, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write, {
     writer: overlay?.writer ?? inboxOverlay?.writer,
     recent: recentForRail(model.views),
     now: refreshedAt,
+    runnerOn,
+    showSystem: activityShowSystem,
   }), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
@@ -1110,7 +1244,7 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   if (pendingRecord && detailEl?.hasAttribute("hidden")) {
     const id = pendingRecord
     pendingRecord = null
-    void openRecord(id)
+    void openRecord(id).catch(() => setStatus("reconnecting"))
   }
   probe()
 }
@@ -1120,9 +1254,9 @@ function paintLast(): void {
 }
 
 async function reload() {
+  if (authDead) return
   const snapRes = await api(`/api/snapshot?since=${since}`)
-  if (snapRes.status === 401) { setStatus("token missing"); return }
-  const snap = await snapRes.json() as { seq: number; journal: string; write?: boolean; project?: string; views: Record<string, unknown> }
+  const snap = await snapRes.json() as { seq: number; journal: string; write?: boolean; project?: string; runner?: { state: string; why: string }; views: Record<string, unknown> }
   seq = snap.seq
   stopped = snap.journal === "stopped"
   refreshedAt = Date.now()
@@ -1131,6 +1265,7 @@ async function reload() {
     const node = document.querySelector("#project")
     if (node) node.textContent = snap.project
   }
+  if (snap.runner) lastRunner = snap.runner
   setStatus(stopped ? "journal stopped" : "live")
   await loadInbox()
   if (activityN > 50) {
@@ -1139,7 +1274,7 @@ async function reload() {
   }
   if (screen === "board") {
     const loaded = await kindBoards()
-    if (loaded.unauthorized) { setStatus("token missing"); return }
+    if (loaded.unauthorized) { killAuth("invalid"); return }
     const present = Object.entries(loaded.byKind).filter(([name]) => (loaded.counts[name] ?? 0) > 0).map(([, body]) => body)
     const source = kind === "all" ? mergeBoardColumns(present) : (loaded.byKind[kind] ?? { columns: [] })
     const board = { ...source, counts: loaded.counts, kind }
@@ -1171,13 +1306,23 @@ async function openRecord(id: string, tab?: string) {
 }
 
 async function stream() {
-  const res = await fetch(`/api/stream?after=${seq}`, { headers: { Authorization: `Bearer ${token}`, "Last-Event-ID": String(seq) } })
+  if (authDead) return
+  const res = await fetch(`/api/stream?after=${seq}`, {
+    headers: { Authorization: `Bearer ${token}`, "Last-Event-ID": String(seq) },
+    signal: loopAbort?.signal,
+  })
+  if (isAuthStatus(res.status)) {
+    killAuth("invalid")
+    return
+  }
   if (!res.ok || !res.body) { setStatus("reconnecting"); return }
   streamLive = true
+  reconnectDelay = 1000
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ""
   while (true) {
+    if (authDead) break
     const chunk = await reader.read()
     if (chunk.done) break
     buf += decoder.decode(chunk.value, { stream: true })
@@ -1195,31 +1340,63 @@ async function stream() {
             pruneDepositedAt(inboxOverlay.items)
             syncOptimisticFromOverlay()
             paintLast()
-          } catch { await loadInbox(); paintLast() }
+          } catch { await loadInbox().catch(() => {}); paintLast() }
         } else {
-          await loadInbox()
+          await loadInbox().catch(() => {})
           paintLast()
         }
-      } else if (part.includes("event: reset") || part.includes("event: changed")) await reload()
+      } else if (part.includes("event: reset") || part.includes("event: changed")) await reload().catch(() => setStatus("reconnecting"))
     }
   }
   streamLive = false
 }
 
 async function loop() {
+  const gen = ++loopGen
+  loopAbort?.abort()
+  loopAbort = new AbortController()
   for (;;) {
+    if (authDead || gen !== loopGen) return
     try {
       await reload()
+      if (authDead || gen !== loopGen) return
       await stream()
-    } catch { streamLive = false }
+      if (authDead || gen !== loopGen) return
+    } catch (error) {
+      streamLive = false
+      if (authDead || gen !== loopGen) return
+      if (error instanceof Error && error.message === "auth") return
+    }
+    if (authDead || gen !== loopGen) return
     setStatus("reconnecting")
-    await new Promise((resolve) => setTimeout(resolve, 1000))
+    const wait = reconnectDelay
+    reconnectDelay = Math.min(reconnectDelay * 2, 15_000)
+    await new Promise((resolve) => setTimeout(resolve, wait))
   }
 }
 
 setInterval(() => {
+  if (authDead) return
+  if (offlineNow()) {
+    streamLive = false
+    setStatus("reconnecting")
+    return
+  }
   if (streamLive && !stopped && refreshedAt) setStatus("live")
 }, 1000)
+
+window.addEventListener("offline", () => {
+  if (authDead) return
+  streamLive = false
+  setStatus("reconnecting")
+  loopAbort?.abort()
+})
+
+window.addEventListener("online", () => {
+  if (authDead || !started) return
+  reconnectDelay = 1000
+  void loop()
+})
 
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) scheduleRelative()
@@ -1311,7 +1488,7 @@ document.addEventListener("keydown", (event) => {
   if (action && "screen" in action) {
     screen = action.screen
     closeDetail()
-    void reload()
+    void reload().catch(() => setStatus("reconnecting"))
     return
   }
 })
@@ -1338,10 +1515,10 @@ if (typeof listen === "function") listen("hashchange", () => {
     return
   }
   if (pendingRecord) {
-    void openRecord(pendingRecord)
+    void openRecord(pendingRecord).catch(() => setStatus("reconnecting"))
     return
   }
-  void reload()
+  void reload().catch(() => setStatus("reconnecting"))
 })
 
 window.addEventListener("popstate", () => {
@@ -1349,14 +1526,13 @@ window.addEventListener("popstate", () => {
   if (!record && detailEl && !detailEl.hasAttribute("hidden")) {
     detailPushed = false
     clearDetailUi()
-  } else if (record) void openRecord(record)
+  } else if (record) void openRecord(record).catch(() => setStatus("reconnecting"))
 })
 
 if (!token) {
-  setStatus("token missing")
-  if (appEl) appEl.textContent = missingTokenText()
+  killAuth("missing")
   probe()
 } else {
   started = true
-  void loadInbox().then(() => loop())
+  void loadInbox().then(() => loop()).catch(() => setStatus("reconnecting"))
 }

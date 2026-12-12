@@ -183,7 +183,9 @@ test("a web approve is queued in the inbox only, flattens the note and is applie
 test("web files a spec and queues requeue, start, runner_stop and runner_resume", async () => {
   const w = await writable()
   try {
-    const filed = await w.post({ action: "file", kind: "spec_row", title: "From\nthe web", body: "first\nsecond" })
+    const rejected = await w.post({ action: "file", kind: "spec_row", title: "From\nthe web", body: "first\nsecond" })
+    assert.equal(rejected.status, 400, rejected.body)
+    const filed = await w.post({ action: "file", kind: "spec_row", title: "From the web", body: "first\nsecond" })
     assert.equal(filed.status, 202, filed.body)
     const shapes: [Record<string, unknown>, string, Record<string, unknown>][] = [
       [{ action: "requeue", id: w.id, note: "again\nplease" }, "requeue", { id: w.id, note: "again please" }],
@@ -200,12 +202,13 @@ test("web files a spec and queues requeue, start, runner_stop and runner_resume"
       assert.deepEqual(item.args, args)
     }
     const name = (JSON.parse(filed.body) as { queued: string }).queued
-    assert.deepEqual(w.item(name).args, { kind: "spec_row", title: "From the web", body: "first second" })
+    assert.deepEqual(w.item(name).args, { kind: "spec_row", title: "From the web", body: "first\nsecond" })
     const only = w.inbox().filter((n) => n !== name)
     for (const n of only) rmSync(join(w.boardDir, "inbox", n))
     await drainInbox(w.board, w.boardDir)
     const record = w.board.records().find((r) => r.title === "From the web")
     assert.ok(record)
+    assert.equal(record.body, "first\nsecond")
     assert.equal(w.board.events.find((e) => e.type === "filed" && e.data.id === record.id)!.data.via, "web")
   } finally { await w.web.close(); w.board.close() }
 })
@@ -264,22 +267,26 @@ test("the card overlay does not cover the write controls", () => {
 })
 
 test("interactive controls render only in write mode", () => {
-  const needs = { items: [{ id: "S-1", title: "t", kind: "spec_row", ageSeconds: 1, summary: "s", commands: [], requeueable: true, seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }] }
+  const needs = { items: [{ id: "S-1", title: "t", kind: "spec_row", ageSeconds: 1, summary: "s", commands: [], gate: true, requeueable: false, seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }] }
   const withCommands = { items: needs.items.map((item) => ({ ...item, commands: ["openboard approve S-1"] })) }
   const plain = renderNeeds(withCommands)
   assert.doesNotMatch(plain, /data-act/)
   assert.match(plain, /read-only/)
   const live = renderNeeds(withCommands, true)
   assert.doesNotMatch(live, /read-only/)
-  for (const act of ["approve", "reject", "requeue"]) assert.match(live, new RegExp(`data-act="${act}"`))
+  for (const act of ["approve", "reject"]) assert.match(live, new RegExp(`data-act="${act}"`))
+  assert.doesNotMatch(live, /data-act="requeue"/)
   assert.match(live, /<textarea[^>]*data-note/)
   assert.match(live, /data-hash="a{64}"/)
-  const gate = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, requeueable: false })) }, true)
+  const gate = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, gate: true, requeueable: false })) }, true)
   assert.match(gate, /data-act="approve"/)
   assert.doesNotMatch(gate, /data-act="requeue"/)
-  const held = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, seen: null })) }, true)
+  const held = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, gate: false, requeueable: true, seen: null })) }, true)
   assert.match(held, /data-act="requeue"/)
   assert.doesNotMatch(held, /data-act="approve"|read-only/)
+  const question = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, gate: false, requeueable: true })) }, true)
+  assert.match(question, /data-act="requeue"/)
+  assert.doesNotMatch(question, /data-act="approve"|data-act="reject"/)
   const agents = { roles: [{ role: "builder", state: { kind: "idle", detail: "" } }] }
   assert.doesNotMatch(renderApp({ views: { agents } }, "agents"), /data-act/)
   assert.doesNotMatch(renderApp({ views: { agents } }, "agents", 0, true), /data-act="(?:runner_stop|runner_resume|start)"/)

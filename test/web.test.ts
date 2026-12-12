@@ -91,6 +91,11 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
       assert.equal(res.body.includes(web.token), false)
       assert.doesNotMatch(res.body, /Visible task|events\.ndjson|"seq"/)
     }
+    const favicon = await call(web.port, "GET", "/favicon.ico")
+    assert.equal(favicon.status, 204)
+    assert.equal(favicon.body, "")
+    const faviconAuth = await call(web.port, "GET", "/favicon.ico", auth("nope"))
+    assert.equal(faviconAuth.status, 204)
     for (const path of ["/../x", "/%2e%2e/x"]) {
       const res = await call(web.port, "GET", path)
       assert.equal(res.status, 404, path)
@@ -189,6 +194,32 @@ test("the 21st stream is 429 and a full session writes nothing and takes no lock
     await web.close()
   }
   assert.deepEqual([...tree(web.dir)], [...before])
+})
+
+test("web snapshot runner matches status when journal is stopped", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(join(p.dir, ".board/log/events.ndjson"), loadConfig(join(p.dir, ".board")))
+  board.note("server_started", { pid: 1, runner: "on", why: "enabled in config", command: "opencode serve" })
+  board.close()
+  const env = { OPENBOARD_RUNNER: "0" }
+  const status = p.cli(["status"], env).out
+  assert.match(status, /Runner: off \(disabled by OPENBOARD_RUNNER=0\)/)
+  const prev = process.env.OPENBOARD_RUNNER
+  process.env.OPENBOARD_RUNNER = "0"
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  try {
+    const first = await call(web.port, "GET", "/api/snapshot", auth(web.token))
+    assert.equal(first.status, 200)
+    const snap = JSON.parse(first.body) as { journal: string; runner: { state: string; why: string } }
+    assert.equal(snap.journal, "stopped")
+    assert.equal(snap.runner.state, "off")
+    assert.equal(snap.runner.why, "disabled by OPENBOARD_RUNNER=0")
+  } finally {
+    await web.close()
+    if (prev === undefined) delete process.env.OPENBOARD_RUNNER
+    else process.env.OPENBOARD_RUNNER = prev
+  }
 })
 
 test("snapshot, one view, a record, stopped journal, stream changes, resume and reset", async () => {

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import vm from "node:vm"
 import { loadConfig } from "../src/config.ts"
+import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
 import { A, B, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
@@ -177,6 +178,8 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
       URL,
       URLSearchParams,
       TextDecoder,
+      AbortController,
+      Headers,
       console,
       queueMicrotask,
       addEventListener: (type: string, cb: () => void) => {
@@ -348,7 +351,7 @@ test("in write mode a note draft survives a re-render, the action toast outlasts
   }
 })
 
-test("the composer ignores n while open and repeated submits, and shows the reopen hint on a 401", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the composer ignores n while open, dedupes submits, shows network errors, and a 401 opens re-auth", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
@@ -370,8 +373,10 @@ test("the composer ignores n while open and repeated submits, and shows the reop
       window.fetch = (url, init) => {
         if (url !== "/api/action") return real(url, init)
         window.calls++
+        if (window.mode === "offline") return Promise.reject(new TypeError("offline"))
         return new Promise((resolve) => { window.release = () => resolve(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })) })
       }
+      window.mode = "offline"
       document.querySelector("[data-compose-open]").click()
     })()`)
     assert.equal(await read(`document.querySelector("#composer").open`), true)
@@ -382,19 +387,170 @@ test("the composer ignores n while open and repeated submits, and shows the reop
     await read(`(() => {
       const form = document.querySelector("#composer form")
       form.querySelector('input[name="title"]').value = "Once"
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
+    })()`)
+    assert.ok(await until(`document.querySelector("[data-compose-error]").textContent === "network error"`), "network error shown")
+    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
+    await read(`(() => {
+      window.mode = "auth"
+      window.calls = 0
+      const form = document.querySelector("#composer form")
+      form.querySelector('input[name="title"]').value = "Once"
       for (let i = 0; i < 2; i++) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
     })()`)
     assert.equal(await read(`window.calls`), 1)
     await read(`window.release()`)
-    assert.ok(await until(`/open the URL printed by openboard web again/.test(document.querySelector("[data-compose-error]").textContent)`), "expired hint")
-    assert.equal(await read(`document.querySelector("[data-compose-error]").textContent`), "session expired: open the URL printed by openboard web again")
-    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
-    await read(`(() => { window.fetch = (url) => url === "/api/action" ? Promise.reject(new TypeError("offline")) : Promise.resolve(new Response("{}", { status: 500 })); document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })) })()`)
-    assert.ok(await until(`document.querySelector("[data-compose-error]").textContent === "network error"`), "network error shown")
-    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
+    assert.ok(await until(`/This link is invalid or expired/.test(document.querySelector(".auth-screen")?.textContent || "")`), "re-auth screen")
+    assert.equal(await read(`document.querySelector("#composer")?.open ?? false`), false)
+    assert.ok(await until(`!!document.querySelector("form[data-auth-paste] input[name=url]")`), "paste field")
   } finally {
     await page.close()
     await web.close()
+  }
+})
+
+test("re-auth screen and header banner Copy controls copy openboard web", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/` })
+    assert.ok(await until(`!!document.querySelector(".auth-screen [data-copy]")`), "auth Copy")
+    assert.ok(await until(`!!document.querySelector("#status [data-copy]")`), "status Copy")
+    const authCopied = await read(`(async () => {
+      const out = []
+      navigator.clipboard.writeText = (text) => { out.push(text); return Promise.resolve() }
+      document.querySelector(".auth-screen [data-copy]").click()
+      await Promise.resolve()
+      return out
+    })()`)
+    assert.deepEqual(authCopied, ["openboard web"], `auth: ${JSON.stringify(authCopied)}`)
+    const statusCopied = await read(`(async () => {
+      const out = []
+      navigator.clipboard.writeText = (text) => { out.push(text); return Promise.resolve() }
+      document.querySelector("#status [data-copy]").click()
+      await Promise.resolve()
+      return out
+    })()`)
+    assert.deepEqual(statusCopied, ["openboard web"], `status: ${JSON.stringify(statusCopied)}`)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("a 401 from /api/action or inbox DELETE kills auth and schedules no further requests", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  const { id } = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
+  board.submit("s-plan", id, { summary: "draft" })
+  board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
+  board.verify("s-rev", id, { verdict: "accept" })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  const furtherApi = `(window.afterAuth || []).filter((row) => /\\/api\\/(inbox|snapshot|view|stream|action)/.test(row))`
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector('[data-act="approve"]')`), "write controls")
+    await read(`(() => {
+      window.afterAuth = []
+      window.armed = false
+      window.__realFetch = window.fetch
+      window.fetch = (url, init) => {
+        const path = String(url)
+        const method = String((init && init.method) || "GET").toUpperCase()
+        if (window.armed) window.afterAuth.push(method + " " + path)
+        if (path === "/api/action") {
+          window.armed = true
+          return Promise.resolve(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }))
+        }
+        return window.__realFetch(url, init)
+      }
+      document.querySelector('[data-act="approve"]').click()
+    })()`)
+    assert.ok(await until(`/This link is invalid or expired/.test(document.querySelector(".auth-screen")?.textContent || "")`), "auth screen after action 401")
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.deepEqual(await read(furtherApi), [], `action: ${JSON.stringify(await read(furtherApi))}`)
+
+    await read(`(() => {
+      window.afterAuth = []
+      window.armed = false
+      window.fetch = window.__realFetch
+      sessionStorage.setItem("openboard-token", ${JSON.stringify(web.token)})
+      const form = document.querySelector("form[data-auth-paste]")
+      const input = form.querySelector('input[name="url"]')
+      input.value = ${JSON.stringify(web.url)}
+      form.requestSubmit()
+    })()`)
+    assert.ok(await until(`!!document.querySelector('[data-act="approve"]')`), "re-authed")
+    await read(`document.querySelector('[data-act="approve"]').click()`)
+    assert.ok(await until(`!!document.querySelector("[data-cancel]")`), "queued cancel")
+    await read(`(() => {
+      window.afterAuth = []
+      window.armed = false
+      window.__realFetch = window.fetch
+      window.fetch = (url, init) => {
+        const path = String(url)
+        const method = String((init && init.method) || "GET").toUpperCase()
+        if (window.armed) window.afterAuth.push(method + " " + path)
+        if (method === "DELETE" && path.startsWith("/api/inbox/")) {
+          window.armed = true
+          return Promise.resolve(new Response("", { status: 401 }))
+        }
+        return window.__realFetch(url, init)
+      }
+      document.querySelector("[data-cancel]").click()
+    })()`)
+    assert.ok(await until(`/This link is invalid or expired/.test(document.querySelector(".auth-screen")?.textContent || "")`), "auth screen after inbox DELETE 401")
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.deepEqual(await read(furtherApi), [], `delete: ${JSON.stringify(await read(furtherApi))}`)
+    await read(`window.dispatchEvent(new Event("offline"))`)
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    const header = String(await read(`document.querySelector("#status")?.innerText || ""`) ?? "")
+    assert.match(header, /Link expired|invalid or expired|No token/i, header)
+    assert.doesNotMatch(header, /^Offline$/m, header)
+    assert.equal(/Offline/.test(header) && !/Link expired|invalid|No token/i.test(header), false, header)
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})
+
+test("offline then online returns the header to Live", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
+  const lock = acquireLock(join(p.dir, ".board", "log"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  const statusText = `document.querySelector("#status")?.innerText || ""`
+  try {
+    await send("Network.enable")
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("h1")`), "loaded")
+    assert.ok(await until(`/Live/.test(${statusText})`), `live first: ${await read(statusText)}`)
+    await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    assert.ok(await until(`/Offline/.test(${statusText})`), `offline: ${await read(statusText)}`)
+    await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    assert.ok(await until(`/Live/.test(${statusText})`), `live again: ${await read(statusText)}`)
+  } finally {
+    await page.close()
+    await web.close()
+    lock.release()
   }
 })
 

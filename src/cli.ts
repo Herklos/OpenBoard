@@ -143,7 +143,6 @@ Next:
           const facts = projectionFacts(board)
           facts.now = new Date()
           facts.stopFile = existsSync(join(boardDir, "runner.stop"))
-          facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
           const journalCommand = facts.server.command
           facts.requireConfiguredModel = cfg.require_configured_model
           facts.families = await independentFamilies(board.config.roles, board.config.families, async (agent) => {
@@ -168,9 +167,15 @@ Next:
               ? { mode: "reader", holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand }, retry }
               : { mode: "writer", pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand }
             : { mode: "none" }
+          if (facts.stopFile)
+            facts.runner = { state: "off", why: "stop file" }
+          else if (facts.server.mode === "none")
+            facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
           board.sweep()
           facts.inbox = summaryOf(boardDir, board)
-          out(statusText(statusData(board, facts)))
+          const data = statusData(board, facts)
+          if (process.env.OPENBOARD_RUNNER === "1") data.runnerIgnoreNote = true
+          out(statusText(data))
           return 0
         } finally { board.close() }
       }
