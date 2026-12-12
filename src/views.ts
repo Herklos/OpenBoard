@@ -243,7 +243,7 @@ function cutDetail(text: string): { detail: string; cut: boolean } {
 
 const SYSTEM_EVENTS = new Set([
   "server_started", "server_demoted", "domain_installed", "lease_release_skipped",
-  "inbox_applied", "inbox_refused", "handoff_failed",
+  "inbox_applied", "inbox_refused",
 ])
 
 function roleFrom(value: unknown): string | undefined {

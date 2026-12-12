@@ -816,6 +816,8 @@ export class Board {
     return false
   }
 
+  private handoffsBusy = false
+
   private fireHandoffs(source: BoardRecord) {
     if (source.status !== "approved" && source.status !== "done") return
     for (const domain of Object.values(this.config.domains)) {
@@ -826,15 +828,11 @@ export class Board {
         const domainName = this.ownerOfKind(handoff.to)
         if (!domainName) continue
         if (this.hasRef(handoff.to, source.id)) continue
+        this.handoffsBusy = true
         try {
           this.file({ kind: handoff.to, title: source.title, refs: [source.id], domain: domainName })
-        } catch (e) {
-          const code = e instanceof BoardError ? e.code : "handoff_error"
-          const message = boundText(e instanceof Error ? e.message : String(e), 200) ?? "handoff failed"
-          const seen = this.events.some((ev) =>
-            ev.type === "handoff_failed" && ev.data.id === source.id && ev.data.kind === handoff.to && ev.data.code === code)
-          if (!seen) this.commit("handoff_failed", { id: source.id, kind: handoff.to, code, message })
-        }
+        } catch { /* pending via pendingHandoffs(); retried on sweep/open */ }
+        finally { this.handoffsBusy = false }
       }
     }
   }
@@ -859,7 +857,7 @@ export class Board {
   }
 
   private retryHandoffs() {
-    if (!this.log.writable) return
+    if (!this.log.writable || this.handoffsBusy) return
     for (const record of [...this.state.records.values()]) this.fireHandoffs(record)
   }
 

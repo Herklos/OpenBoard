@@ -879,7 +879,7 @@ export function activityEventKey(event: Record<string, unknown>): string {
 }
 
 const SYSTEM_VERBS = new Set([
-  "server_started", "server_demoted", "domain_installed", "lease_release_skipped", "handoff_failed",
+  "server_started", "server_demoted", "domain_installed", "lease_release_skipped",
   "inbox_applied",
 ])
 

@@ -129,6 +129,11 @@ test("refs round-trip through file, journal and reopen; invalid refs are refused
   assert.deepEqual(boardOf(dir).get(row.id).refs, [epic.id])
 })
 
+const journalFiled = (dir: string, kind: string, ref: string) =>
+  readFileSync(join(dir, ".board/log/events.ndjson"), "utf8").trim().split("\n")
+    .map((line) => JSON.parse(line) as { type: string; data: { kind?: string; refs?: string[] } })
+    .filter((e) => e.type === "filed" && e.data.kind === kind && (e.data.refs ?? []).includes(ref)).length
+
 test("approving a brief files an epic with refs when pm is installed; approving an epic files a spec_row", () => {
   const dir = project()
   installDomain(dir, "pm", { templates: T })
@@ -143,7 +148,11 @@ test("approving a brief files an epic with refs when pm is installed; approving 
   const epics = b.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id))
   assert.equal(epics.length, 1)
   assert.equal(epics[0]!.title, brief.title)
+  assert.equal(journalFiled(dir, "epic", brief.id), 1)
+  assert.equal(b.events.some((e) => e.type === "handoff_failed"), false)
   const epic = epics[0]!
+  b.sweep()
+  assert.equal(journalFiled(dir, "epic", brief.id), 1)
   for (let i = 0; i < 2; i++) {
     b.claim("roadmapper", { session: `rm${i}`, model: "openai/gpt-6.2-sol", agent: "roadmapper" })
     b.submit(`rm${i}`, epic.id, { summary: i ? "checked" : "draft", ...(i ? { fields: { acceptance: "shipped" } } : {}) })
@@ -154,11 +163,26 @@ test("approving a brief files an epic with refs when pm is installed; approving 
   const specs = b.list().filter((r) => r.kind === "spec_row" && r.refs?.includes(epic.id))
   assert.equal(specs.length, 1)
   assert.equal(specs[0]!.title, epic.title)
+  assert.equal(journalFiled(dir, "spec_row", epic.id), 1)
+  assert.equal(journalFiled(dir, "epic", brief.id), 1)
   assert.equal(b.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
   b.close()
   const reopened = boardOf(dir)
   assert.equal(reopened.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
   assert.equal(reopened.list().filter((r) => r.kind === "spec_row" && r.refs?.includes(epic.id)).length, 1)
+  assert.equal(journalFiled(dir, "epic", brief.id), 1)
+  assert.equal(journalFiled(dir, "spec_row", epic.id), 1)
+  reopened.sweep()
+  assert.equal(journalFiled(dir, "epic", brief.id), 1)
+  assert.equal(journalFiled(dir, "spec_row", epic.id), 1)
+  const brief2 = reopened.file({ kind: "brief", title: "Second brief" }, "strategist")
+  reopened.claim("strategist", { session: "s3", model: "openai/gpt-6.2-sol", agent: "strategist" })
+  reopened.submit("s3", brief2.id, { summary: "draft" })
+  reopened.claim("critic", { session: "s4", model: "anthropic/claude-opus-5-5", agent: "critic" })
+  reopened.verify("s4", brief2.id, { verdict: "accept" })
+  reopened.decide(brief2.id, "approve")
+  assert.equal(journalFiled(dir, "epic", brief.id), 1)
+  assert.equal(journalFiled(dir, "epic", brief2.id), 1)
   reopened.close()
 })
 
@@ -337,7 +361,7 @@ test("manifest screens: three layouts render, pm Roadmap/Releases leave More, ti
   b.close()
 })
 
-test("failed handoff is journaled, reported by doctor, and retried without duplicates", () => {
+test("failed handoff is derived pending, reported by doctor, and retried without duplicates", () => {
   const dir = project()
   installDomain(dir, "product", { templates: T })
   installDomain(dir, "pm", { templates: T })
@@ -352,19 +376,21 @@ test("failed handoff is journaled, reported by doctor, and retried without dupli
   broken.verify("s2", brief.id, { verdict: "accept" })
   broken.decide(brief.id, "approve")
   assert.equal(broken.list().filter((r) => r.kind === "epic").length, 0)
-  assert.ok(broken.events.some((e) => e.type === "handoff_failed" && e.data.id === brief.id && e.data.kind === "epic"))
+  assert.equal(broken.events.some((e) => e.type === "handoff_failed"), false)
+  assert.equal(journalFiled(dir, "epic", brief.id), 0)
   assert.deepEqual(broken.pendingHandoffs(), [{ id: brief.id, to: "epic" }])
   broken.close()
   const p = tmpProject()
-  // doctor on the broken board
   const doctor = p.cli(["doctor"], {}, dir)
   assert.match(doctor.out, /handoff/)
   assert.match(doctor.out, /pending/)
   const fixed = Board.open(log, loadConfig(join(dir, ".board")))
   fixed.sweep()
   assert.equal(fixed.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
+  assert.equal(journalFiled(dir, "epic", brief.id), 1)
   fixed.sweep()
   assert.equal(fixed.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
+  assert.equal(journalFiled(dir, "epic", brief.id), 1)
   assert.equal(fixed.pendingHandoffs().length, 0)
   fixed.close()
 })
