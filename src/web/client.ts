@@ -388,7 +388,8 @@ function setStatus(text: string) {
     statusEl.innerHTML = renderBanner(text, bannerWhen)
     return
   }
-  if (text === "journal stopped" || stopped) {
+  const runnerOn = lastRunner?.state === "on"
+  if ((text === "journal stopped" || stopped) && !runnerOn) {
     statusEl.innerHTML = renderBanner("journal stopped", bannerWhen)
     return
   }
@@ -1140,7 +1141,7 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
   }
   if (!primed) return
   if (!activityBaseline) activityBaseline = new Set(seenEvents)
-  const n = countNewActivity(events, activityBaseline, seenEvents, activityShowSystem)
+  const n = countNewActivity(events, activityBaseline, new Set(), activityShowSystem)
   activityNewCount = n
   if (n > 0) activityHoldScroll = true
 }
@@ -1164,6 +1165,7 @@ async function loadOlderActivity(): Promise<void> {
 }
 
 function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } }, board?: unknown): void {
+  if (authDead) return
   lastModel = model
   lastBoard = board
   lastViews = model.views

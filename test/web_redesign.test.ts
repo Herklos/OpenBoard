@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { actionFrom } from "../src/web/server.ts"
 import { pageAssets } from "../src/web/generated.ts"
-import { activityEventKey, activityMatchesFilter, countNewActivity, isProblemActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
-import { densityCompact, duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
+import { activityEventKey, activityMatchesFilter, countNewActivity, isProblemActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderBanner, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
+import { densityCompact, duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, statusStopped, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -318,11 +318,36 @@ test("countNewActivity ignores baseline keys across overlapping refresh windows"
     { ts: "2026-12-11T12:03:00.000Z", verb: "approved", record: "T-1" },
   ]
   assert.equal(countNewActivity(wave2, baseline), 2)
-  const seen = new Set([activityEventKey(wave2[2]!)])
-  assert.equal(countNewActivity(wave2, baseline, seen), 1)
   const wave3 = wave2.slice(1)
   assert.equal(countNewActivity(wave3, baseline), 2)
   assert.equal(countNewActivity(wave2, null), 0)
+})
+
+test("new-events pill count survives a second paint while scrolled away", () => {
+  const wave1 = [
+    { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-1" },
+    { ts: "2026-12-11T12:01:00.000Z", verb: "claimed", record: "T-1" },
+  ]
+  const seen = new Set(wave1.map(activityEventKey))
+  const baseline = new Set(seen)
+  const wave2 = [
+    ...wave1,
+    { ts: "2026-12-11T12:02:00.000Z", verb: "submitted", record: "T-1" },
+  ]
+  assert.equal(countNewActivity(wave2, baseline), 1)
+  for (const event of wave2) {
+    const key = activityEventKey(event)
+    if (key) seen.add(key)
+  }
+  assert.equal(countNewActivity(wave2, baseline), 1)
+  assert.equal(countNewActivity(wave2, baseline, seen), 0)
+  const wave3 = [
+    ...wave2,
+    { ts: "2026-12-11T12:03:00.000Z", verb: "approved", record: "T-1" },
+  ]
+  assert.equal(countNewActivity(wave3, baseline), 2)
+  assert.match(client, /countNewActivity\(events, activityBaseline, new Set\(\)/)
+  assert.doesNotMatch(client, /countNewActivity\(events, activityBaseline, seenEvents/)
 })
 
 test("activity filters hide system events unless showSystem is on", () => {
@@ -393,7 +418,7 @@ test("countNewActivity skips hidden system events when showSystem is off", () =>
   assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
   assert.equal(countNewActivity(wave, baseline, new Set(), true), 2)
   assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
-  assert.match(client, /const n = countNewActivity\(events, activityBaseline, seenEvents/)
+  assert.match(client, /const n = countNewActivity\(events, activityBaseline, new Set\(\)/)
   assert.doesNotMatch(client, /if \(n > 0\) \{\s*\n\s*activityNewCount = n/)
 })
 
@@ -427,6 +452,11 @@ test("postAction and cancelInbox call sites catch network rejections", () => {
 test("missing-token bootstrap uses killAuth like the expired path", () => {
   assert.match(client, /if \(!token\) \{\s*killAuth\("missing"\)/s)
   assert.doesNotMatch(client, /if \(!token\) \{\s*setStatus\("token missing"\)\s*\n\s*renderAuthScreen\("missing"\)/s)
+})
+
+test("paint paths share one authDead guard", () => {
+  assert.match(client, /function paint\([^)]*\)\s*:\s*void\s*\{\s*if \(authDead\) return/s)
+  assert.match(client, /function paintLast\(\)\s*:\s*void\s*\{\s*if \(lastModel\) paint\(/s)
 })
 
 test("Questions show requeue only; approve/reject require gate", () => {
@@ -463,6 +493,20 @@ test("offline pill label is Offline and empty needs copy depends on runnerOn", (
   assert.match(client, /navigator\.onLine/)
   assert.match(client, /if \(text === "reconnecting"\) \{\s*statusEl\.innerHTML = renderBanner\("reconnecting"/s)
   assert.match(client, /authDead && text !== "token missing" && text !== "token invalid"/)
+})
+
+test("header pill, rail and empty needs share runnerOn", () => {
+  assert.equal(statusStopped, "Runner stopped")
+  assert.match(renderBanner("journal stopped"), /Runner stopped/)
+  assert.match(emptyNeeds(true), /runner is working/)
+  assert.match(emptyNeeds(false), /runner is off/)
+  assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", true), /runner is working/)
+  assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
+  assert.match(renderRail({ roles: [] }, true, { runnerOn: true }), /data-act="runner_stop"/)
+  assert.match(renderRail({ roles: [] }, true, { runnerOn: false }), /data-act="runner_resume"/)
+  assert.match(client, /const runnerOn = lastRunner\?\.state === "on"/)
+  assert.match(client, /if \(\(text === "journal stopped" \|\| stopped\) && !runnerOn\)/)
+  assert.doesNotMatch(client, /if \(text === "journal stopped" \|\| stopped\) \{/)
 })
 
 test("tokenFromPastedUrl extracts t= and token= from URLs and fragments", () => {
