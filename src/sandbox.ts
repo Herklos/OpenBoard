@@ -8,10 +8,11 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
 export function sandboxUsable(platform = process.platform): boolean {
-  if (platform === "darwin")
-    return spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], { stdio: "ignore" }).status === 0
-  if (platform !== "linux") return false
-  return spawnSync("bwrap", ["--dev-bind", "/", "/", "--unshare-pid", "--", "true"], { stdio: "ignore" }).status === 0
+  if (platform !== "darwin" && platform !== "linux") return false
+  const marker = "ob-sb-ok"
+  const wrapped = wrapShell(`printf '%s\\n' ${marker}`, "/bin/sh", [], platform)
+  const r = spawnSync("/bin/sh", ["-c", wrapped], { encoding: "utf8", env: { ...process.env, ...sandboxEnv([], platform) } })
+  return r.status === 0 && r.stdout.trim() === marker
 }
 
 /** opencode's own config, data and state directories for this environment. */
@@ -206,7 +207,7 @@ function sandboxReadsCheckUnchecked(active: string[], platform: string): "ok" | 
 export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = []): string {
   if (platform === "darwin")
     return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
-  return `exec /bin/sh -c '${stripOpencode}shell=$1; cmd=$2; set -f; IFS=$(printf "\\n"); set -- $${SB_ARGS}; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
+  return `exec /bin/sh -c '${stripOpencode}shell=$1; cmd=$2; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {

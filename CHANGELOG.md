@@ -13,6 +13,7 @@
 
 ### Fixed
 
+- Linux bubblewrap: `wrapShell` splits `OB_SB_ARGS` on newlines under dash/bash (command substitution no longer empties `IFS`), and `sandboxUsable` / `openboard doctor` probe the real wrapped invocation.
 - Inbox and web file actions keep multi-line bodies (newlines and tabs); other C0/C1 controls stay rejected, and titles remain single-line.
 - Activity actors use by/lease/last roles (`You` / `You (web)` / `You (cli)`, `Runner`, `System`) and optional event titles; claimed/advanced/held follow the active lease; filters are All / You / Agents / Problems with a Show system events toggle (off by default); `inbox_refused` and overlay rejections stay visible as Problems; the rail hides the same system rows; `countNewActivity` matches visible rows.
 - Needs commands come from park helpers: gates keep approve/reject; held and blocked cards expose requeue only. Non-gate awaiting_approval park reason shows the question summary.
