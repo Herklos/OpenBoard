@@ -1,6 +1,6 @@
 import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, resolveBoardKind, SCREENS, selectDecide, type DomainInfo, type DomainScreen, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
-import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
+import { ACTIVITY_LIMIT, SCHEME_KEY, canonicalDomain, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -86,7 +86,7 @@ function consumeHash(): void {
   const record = hashParams.get("record")
   pendingRecord = record
   const domain = hashParams.get("domain")
-  if (domain) selectedDomain = domain
+  if (domain) selectedDomain = canonicalDomain(domain)
   const dscreen = hashParams.get("dscreen")
   if (dscreen) {
     domainScreenId = dscreen
@@ -114,7 +114,6 @@ let pendingRecord: string | null = null
 let detailReturn: HTMLElement | null = null
 let detailPushed = false
 const RAIL_KEY = "openboard-rail"
-const DENSITY_KEY = "ob-d"
 const searchParam = (key: string) => {
   try {
     return new URLSearchParams(location.search).get(key) || ""
@@ -131,16 +130,6 @@ try {
   if (saved === "0") railOpen = false
   if (saved === "1") railOpen = true
 } catch { /* ignore */ }
-function applyBoardDensity(root: ParentNode | null): void {
-  let c = false
-  try { c = localStorage.getItem(DENSITY_KEY) === "1" } catch {}
-  const b = root?.querySelector(".board")
-  if (!(b instanceof HTMLElement)) return
-  b.dataset.density = c ? "compact" : "comfortable"
-  const toggle = contextHost?.querySelector("[data-density-toggle]") ?? root?.querySelector("[data-density-toggle]")
-  toggle?.setAttribute("aria-pressed", `${c}`)
-}
-
 function syncStick(): void {
   document.documentElement?.style?.setProperty("--stick", `${chromeEl?.offsetHeight ?? 0}px`)
 }
@@ -388,7 +377,7 @@ function applyNeeds(root: ParentNode | null): void {
 function applyRail(): void {
   const node = railEl?.querySelector("details.rail")
   if (!(node instanceof HTMLDetailsElement)) return
-  node.open = railOpen === null ? window.matchMedia("(min-width: 1100px)").matches : railOpen
+  node.open = railOpen ?? true
   node.addEventListener("toggle", () => {
     railOpen = node.open
     try { localStorage.setItem(RAIL_KEY, node.open ? "1" : "0") } catch { /* ignore */ }
@@ -788,11 +777,6 @@ function bind(root: ParentNode | null) {
       void reload().catch(() => setStatus("reconnecting"))
     })
   })
-  root?.querySelector("[data-density-toggle]")?.addEventListener("click", () => {
-    const on = (appEl?.querySelector(".board") as HTMLElement | null)?.dataset.density !== "compact"
-    try { on ? localStorage.setItem(DENSITY_KEY, "1") : localStorage.removeItem(DENSITY_KEY) } catch {}
-    applyBoardDensity(appEl)
-  })
   root?.querySelectorAll("[data-id]").forEach((node) => {
     node.addEventListener("click", (event) => {
       event.stopPropagation()
@@ -1126,6 +1110,8 @@ function renderAuthScreen(kind: "missing" | "invalid"): void {
   if (!appEl) return
   const lead = kind === "invalid" ? invalidTokenText() : missingTokenText()
   appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="text" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p>${copyBlock("openboard web")}</div>`
+  railEl?.replaceChildren()
+  document.body.removeAttribute("data-screen")
   hoistChrome()
   bindCopy(appEl)
   const form = appEl.querySelector("form[data-auth-paste]")
@@ -1318,13 +1304,13 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   if (board) show(renderApp({ views: { board, needs: views?.needs, domains: views?.domains }, journal: model.journal, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, appOpts))
   else show(renderApp({ ...model, views, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, appOpts))
   hoistChrome()
-  show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write, {
+  show(screen === "agents" ? renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write, {
     writer: overlay?.writer ?? inboxOverlay?.writer,
     recent: recentForRail(model.views),
     now: refreshedAt,
     runnerOn,
     showSystem: activityShowSystem,
-  }), railEl)
+  }) : "", railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
   restoreDrafts(composerHost)
@@ -1337,7 +1323,6 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   bind(contextHost)
   bind(appEl)
   bind(railEl)
-  applyBoardDensity(appEl)
   if (listCursor >= 0) paintCursor()
   if (pendingOpen) {
     const id = findQueuedRecord(model.views)

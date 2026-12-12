@@ -19,10 +19,16 @@ export class InitError extends Error {
   }
 }
 
+export function planBackup(root: string, path: string, version: string | undefined, data: string | Buffer): Plan[number] {
+  const bak = `${path}.bak-${version && /^[\w.+-]+$/.test(version) ? version : "unknown"}`
+  if (existsSync(join(root, bak))) throw new InitError("backup_exists", `${bak} already exists. Move it away so ${path} can be backed up before it changes.`)
+  return { path: bak, data }
+}
+
 export type Write = (path: string, data: string | Buffer) => void
-export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write }
+export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write; migrateDomains?: boolean }
 export type DomainReport = { created: string[]; updated: string[]; unchanged: string[]; skipped: { path: string; reason: string }[] }
-export type InitReport = DomainReport & { gitignore: "created" | "appended" | "unchanged"; domains: { code: DomainReport } }
+export type InitReport = DomainReport & { gitignore: "created" | "appended" | "unchanged"; domains: { engineering: DomainReport } }
 export type Plan = { path: string; data?: string | Buffer }[]
 type Installed = { version: string; logFormat: number; files: Record<string, string> }
 
@@ -107,8 +113,8 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
   if (!devEntry) wanted[PLUGIN_PATH] = readFileSync(o.plugin)
   const { plan, files, report } = planFiles(dir, wanted, prev?.files, o.force)
   if (devEntry) report.skipped.unshift({ path: PLUGIN_PATH, reason: `${DEV_ENTRY} is this checkout's own plugin entry` })
-  const domain = planDomain(dir, "code", o, plan, files)
-  const r: InitReport = { ...report, gitignore: "unchanged", domains: { code: domain.report } }
+  const domain = planDomain(dir, "engineering", o, plan, files)
+  const r: InitReport = { ...report, gitignore: "unchanged", domains: { engineering: domain.report } }
   r.skipped.push(...domain.report.skipped)
   const record = JSON.stringify({ version: o.version, logFormat: LOG_FORMAT, files: Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1))) }, null, 2) + "\n"
   if (!prev || record !== readFileSync(join(dir, INSTALL), "utf8")) plan.push({ path: INSTALL, data: record })
@@ -135,7 +141,7 @@ export function init(target: string, o: InitOptions): InitReport {
 }
 
 export function planFiles(dir: string, wanted: Record<string, Buffer>, previous: Record<string, string> = {}, force = false,
-  shared: Record<string, { name: string; hash: string }> = {}, preserveModified = false) {
+  shared: Record<string, { name: string; hash: string }> = {}, preserveModified = false, upgradePath?: string) {
   const files = { ...previous }
   const r: DomainReport = { created: [], updated: [], unchanged: [], skipped: [] }
   const plan: Plan = []
@@ -154,7 +160,7 @@ export function planFiles(dir: string, wanted: Record<string, Buffer>, previous:
     if (other) { r.skipped.push({ path, reason: "modified since install" }); continue }
     if (files[path] === undefined) r.skipped.push({ path, reason: "exists and was not installed by OpenBoard" })
     else if (files[path] !== have) r.skipped.push({ path, reason: "modified since install" })
-    else if (!force) r.skipped.push({ path, reason: "a newer version is available, use --force to replace" })
+    else if (!force && path !== upgradePath) r.skipped.push({ path, reason: "a newer version is available, use --force to replace" })
     else { plan.push({ path, data }); r.updated.push(path) }
   }
   for (const p of [...r.created, ...r.updated]) files[p] = sha(wanted[p]!)

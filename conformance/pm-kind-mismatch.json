@@ -1,6 +1,6 @@
 {
   "name": "workflow kind mismatch",
-  "description": "release-prepare does not apply to an epic. See test/pm.test.ts.",
+  "description": "release-prepare does not apply to an epic. See test/projects.test.ts.",
   "tags": [
     "pm_guards"
   ],

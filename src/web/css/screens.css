@@ -1,11 +1,8 @@
 .filters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; }
 
-.filters [data-density-toggle],
 .filters .activity-system { margin-left: auto; flex: none; }
 .context .filters { margin-bottom: 0; flex-wrap: nowrap; }
 
-.board[data-density="compact"] .cols { gap: var(--space-2); }
-.board[data-density="compact"] .card { padding: var(--space-2) 0; }
 
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); align-items: start; background: transparent; border: 0; padding: 0; }
 

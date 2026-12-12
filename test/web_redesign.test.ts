@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { actionFrom } from "../src/web/server.ts"
 import { pageAssets } from "../src/web/generated.ts"
 import { activityEventKey, activityMatchesFilter, countNewActivity, isProblemActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderBanner, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
-import { densityCompact, duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, statusStopped, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
+import { duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, statusStopped, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -147,7 +147,7 @@ test("needs type filter chips sit above cards and filter by Approval, Question, 
   assert.match(client, /needsFilter/)
 })
 
-test("the rail shows runner state everywhere and controls only in write mode", () => {
+test("the rail shows runner state and controls only in write mode", () => {
   const view = renderRail(agents, false)
   assert.match(view, /<details class="rail"/)
   assert.match(view, /builder/)
@@ -175,10 +175,9 @@ test("active nav uses surface-2 ink weight 600; inactive uses ink-2", () => {
   assert.doesNotMatch(active, /inset 0 -2px 0 var\(--accent\)/)
 })
 
-test("below 1100px the runner rail is an Agents screen section only", () => {
+test("the runner controls are an Agents screen section only", () => {
   assert.match(shellCss, /#rail\s*\{[^}]*display:\s*none/)
   assert.match(shellCss, /body\[data-screen="agents"\]\s+#rail\s*\{[^}]*display:\s*block/)
-  assert.match(shellCss, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*#rail\s*\{[^}]*display:\s*block/)
   assert.match(client, /dataset\.screen\s*=\s*screen|document\.body\.dataset\.screen/)
 })
 
@@ -199,10 +198,8 @@ test("Stop Resume and role start live only in the rail; Agents cards show a shor
   assert.match(client, /data-rail-jump/)
 })
 
-test("unused banner mark CSS is gone and density copy lives in text", () => {
+test("unused banner mark CSS is gone", () => {
   assert.doesNotMatch(shellCss, /\.banner\s+\.mark|\.mark\.live/)
-  assert.match(densityCompact, /\S/)
-  assert.match(readFileSync(new URL("../src/web/render.ts", import.meta.url), "utf8"), /densityCompact/)
 })
 
 test("stats is a screen with throughput, parallelism, occupancy and task durations", () => {

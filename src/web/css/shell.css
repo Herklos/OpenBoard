@@ -13,7 +13,6 @@
 .context .filters { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); width: 100%; margin: 0; padding: 0; background: transparent; border-radius: 0; }
 .context .filters > button { border-color: transparent; background: transparent; white-space: nowrap; height: var(--space-7); min-height: var(--space-7); padding: 0 var(--space-3); }
 .context .filters > button .n { margin-left: var(--space-1); }
-.context .filters [data-density-toggle],
 .context .filters .activity-system { height: var(--space-7); min-height: var(--space-7); align-self: center; }
 
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -166,12 +165,6 @@ article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
   #nav-host { flex: 1 1 0; min-width: 0; }
   #project { max-width: 6rem; }
   nav button, nav summary { padding: 0 var(--space-2); gap: var(--space-1); }
-  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; gap: var(--space-5); }
-  #content { grid-column: 1; grid-row: 1; }
-  #rail,
-  body[data-screen="agents"] #rail { display: block; grid-column: 2; grid-row: 1; position: sticky; top: var(--stick); width: 300px; border-left: 1px solid var(--border); padding-left: var(--space-4); }
-  .rail > summary { display: inline-flex; width: 100%; justify-content: space-between; margin-bottom: var(--space-2); }
-  .rail[open] > summary .icon { transform: rotate(180deg); }
 }
 
 @media (min-width: 721px) and (max-width: 1099px) {

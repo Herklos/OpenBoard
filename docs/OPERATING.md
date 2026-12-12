@@ -18,10 +18,10 @@ The shell permission prompt shows the wrapper, `sandbox-exec -p "$OB_SB_PROFILE"
 
 A record keeps the flow it was filed with. Installing a new `spec-change` does not move a spec that is already `approved`.
 
-`openboard domain install code` copies workflows, the domain file and skills. A file that still matches the hash in `.board/domains/installed.json` and differs from the new template is left alone, with the reason `a newer version is available, use --force to replace`. A file you edited is left alone even with `--force` (`modified since install`). `.board/config.yaml` is not a domain file. Roles in it replace the domain's roles of the same name, so `planner.writes` is the list in `config.yaml`.
+`openboard domain install engineering` copies workflows, the domain file and skills. A file that still matches the hash in `.board/domains/installed.json` and differs from the new template is left alone, with the reason `a newer version is available, use --force to replace`. A file you edited is left alone even with `--force` (`modified since install`). `.board/config.yaml` is not a domain file. Roles in it replace the domain's roles of the same name, so `planner.writes` is the list in `config.yaml`.
 
 ```fish
-openboard domain install code --force
+openboard domain install engineering --force
 ```
 
 Then, if `planner.writes` in `.board/config.yaml` does not already include `task`, add it there. Do not replace the whole file: it holds your runner settings and any other edit.
@@ -29,7 +29,7 @@ Then, if `planner.writes` in `.board/config.yaml` does not already include `task
 `openboard doctor` warns, and does not fail, when `.board/workflows/spec-change.yaml` has no `planner.split_tasks` and the template does:
 
 ```
-warn  workflow: workflow spec-change older than the template. Run `openboard domain install code --force`
+warn  workflow: workflow spec-change older than the template. Run `openboard domain install engineering --force`
 ```
 
 It also warns, without failing, when the planner role in `.board/config.yaml` has no `task` in its writes (`warn  roles: planner cannot write task records, so planner.split_tasks cannot file tasks. Add `task` to roles.planner.writes in .board/config.yaml`).
@@ -312,7 +312,7 @@ sandbox:
 
 For an emergency stop, create `.board/runner.stop`. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures resumes when `until` is reached, when the config or model fingerprint changes, or when the owner calls `board_runner_resume`.
 
-In the PM workflow `roadmap-planning`, the roadmapper drafts the phase, the challenger reviews it, and the owner approves it. Custom workflows with `file:` flow entries are refused with `workflow_unsupported`.
+In the Projects workflow `roadmap-planning`, the roadmapper drafts the phase, the challenger reviews it, and the owner approves it. Custom workflows with `file:` flow entries are refused with `workflow_unsupported`.
 
 Resume after a stop file is removed, after `until` (backoff), after the config or model fingerprint changes, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
 
@@ -355,11 +355,13 @@ After you change the opencode version, re-run the targeted spikes:
 
 `openboard doctor` prints one line per check. `ok` is fine. `warn` does not by itself make the command fail. `FAIL` makes it exit 1. Plain `doctor` only reads.
 
-`openboard doctor --fix` writes the plan from `init --force`: installed files that still match `.board/install.json` or `.board/domains/installed.json` and differ from the templates are replaced; a file you edited is kept and named. Missing `.gitignore` lines are appended. It does not take the journal lock and it does not write `.board/log/`. `openboard doctor --fix --dry-run` prints that plan and writes nothing. `--dry-run` without `--fix` is an error. After a plan is applied the command prints `restart opencode to reload the config`, then the same report as plain `doctor`. Its exit code is that report.
+`openboard doctor --fix` writes the plan from `init --force`: installed files that still match `.board/install.json` or `.board/domains/installed.json` and differ from the templates are replaced; a file you edited is kept and named. Missing `.gitignore` lines are appended. It refuses to apply changes while a writer holds the journal lock and leaves the journal untouched. `openboard doctor --fix --dry-run` prints that plan and writes nothing. `--dry-run` without `--fix` is an error. After a plan is applied the command prints `restart opencode to reload the config`, then the same report as plain `doctor`. Its exit code is that report.
 
-When the installed `spec-change` workflow or `templates/domains/code/workflows/spec-change.yaml` contains `planner.split_tasks`, and `roles.planner.writes` in `.board/config.yaml` has no `task`, `--fix` saves the current config as `.board/config.yaml.bak-<version>` (the version in `.board/install.json`, or `unknown`) and adds `task` on the writes list. Comments and the flow style of that list stay. If `.board/config.yaml.bak-<version>` already exists, `doctor --fix` refuses and writes nothing (exit 1). An aliased or unparseable writes list is reported as `kept` for a hand edit. When `.board/config.yaml` has no `runner` key, `--fix` adds `runner:\n  enabled: true` the same way. An explicit `runner.enabled: false` is left alone.
+When the installed `spec-change` workflow or `templates/domains/engineering/workflows/spec-change.yaml` contains `planner.split_tasks`, and `roles.planner.writes` in `.board/config.yaml` has no `task`, `--fix` saves the current config as `.board/config.yaml.bak-<version>` (the version in `.board/install.json`, or `unknown`) and adds `task` on the writes list. Comments and the flow style of that list stay. If `.board/config.yaml.bak-<version>` already exists, `doctor --fix` refuses and writes nothing (exit 1). An aliased or unparseable writes list is reported as `kept` for a hand edit. When `.board/config.yaml` has no `runner` key, `--fix` adds `runner:\n  enabled: true` the same way. An explicit `runner.enabled: false` is left alone.
 
-When `.board/config.yaml` still embeds the v0.3.4 roadmapper / releaser / challenger roles, doctor warns. `--fix` removes those role blocks only when they match the v0.3.4 template bodies (YAML-preserving edit), installs the `pm` domain if missing, and reports customised roles as `kept` instead of overwriting them. Journal and snapshot formats stay unchanged.
+For legacy `code` and `pm` installs, `--fix` backs up the old descriptors as `<path>.bak-<domain-version>`, renames them to `engineering.yaml` and `projects.yaml`, and updates the manifest. It upgrades unchanged descriptors and keeps edited descriptors, including their titles. The next writer startup records the renames in the journal.
+
+When `.board/config.yaml` still embeds the v0.3.4 roadmapper / releaser / challenger roles, doctor warns. `--fix` removes those role blocks only when they match the v0.3.4 template bodies (YAML-preserving edit), installs the `projects` domain if missing, and reports customised roles as `kept` instead of overwriting them. Journal and snapshot formats stay unchanged.
 
 These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugin`), provider presence (`providers`), and git-tracked state files (`.board/runner.stop`, `.board/log/.lock`, `.board/inbox`). The report names a tracked file and the `git rm --cached` command. Untrack it yourself.
 

@@ -1,0 +1,9 @@
+name: spec-change
+applies_to: spec_row
+flow:
+  - step: planner.draft_spec
+  - step: reviewer.critique
+  - gate: human.approve
+    then: { status: approved }
+  - step: planner.split_tasks
+    requires: [tasks_cite_spec]

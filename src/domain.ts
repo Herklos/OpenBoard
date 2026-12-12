@@ -2,7 +2,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { dirname, join, relative } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { loadConfig, parseDomain, type Domain, type Role } from "./config.ts"
-import { applyPlan, planFiles, sha, type DomainReport, type Plan, type Write } from "./install.ts"
+import { canonicalDomain, resolveInstalled } from "./domain-alias.ts"
+import { applyPlan, InitError, planBackup, planFiles, sha, type DomainReport, type Plan, type Write } from "./install.ts"
 import { Board } from "./store.ts"
 
 export class DomainError extends Error {
@@ -29,9 +30,10 @@ export function ownershipMap(domains: Iterable<Pick<Domain, "name" | "owns">>): 
 
 type InstalledDomain = Pick<Domain, "version" | "content"> & { files: Record<string, string> }
 type Manifest = { format: 1; domains: Record<string, InstalledDomain> }
-type Options = { templates: string; force?: boolean; write?: Write }
+type Options = { templates: string; force?: boolean; write?: Write; migrateDomains?: boolean }
 type AuditData = Pick<Domain, "name" | "version"> & Partial<Pick<Domain, "content">>
-type Audit = { type: "domain_installed" | "domain_removed"; data: AuditData }
+type Audit = { type: "domain_installed" | "domain_removed"; data: { name: string; version?: number; content?: Domain["content"] } }
+  | { type: "domain_renamed"; data: { from: string; to: string } }
 
 const MANIFEST = ".board/domains/installed.json"
 const descriptor = (name: string) => `.board/domains/${name}.yaml`
@@ -45,6 +47,7 @@ const invalid = (name: string, e: unknown) =>
   new DomainError("invalid_domain", `Invalid domain ${name}: ${String(e instanceof Error ? e.message : e).split("\n")[0]}`)
 
 function templateDomain(templates: string, name: string) {
+  name = canonicalDomain(name)
   if (!names(templates).includes(name)) throw new DomainError("unknown_domain", `Unknown domain ${name}.`)
   try { return parseDomain(name, readFileSync(join(templates, "domains", name, "domain.yaml"), "utf8")) }
   catch (e) { throw invalid(name, e) }
@@ -54,7 +57,9 @@ export function availableDomains(templates: string): Domain[] {
   return names(templates).map((name) => templateDomain(templates, name))
 }
 
-function readManifest(root: string): Manifest {
+function readManifest(root: string, plan: Plan = []): Manifest {
+  const planned = plan.findLast((entry) => entry.path === MANIFEST)?.data
+  if (planned !== undefined) return JSON.parse(planned.toString())
   const path = join(root, MANIFEST)
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : { format: 1, domains: {} }
 }
@@ -112,18 +117,20 @@ export function checkDomainFiles(root: string):
 export function listDomains(root: string, templates: string) {
   const { domains } = readManifest(root)
   const available = new Set(names(templates))
-  return [...new Set([...available, ...Object.keys(domains)])].sort().map((name) => {
-    const installed = Object.hasOwn(domains, name)
+  return [...new Set([...available, ...Object.keys(domains).map(canonicalDomain)])].sort().map((name) => {
+    const key = resolveInstalled(Object.keys(domains), name)
+    const entry = Object.hasOwn(domains, key) ? domains[key] : undefined
+    const path = descriptor(key)
     const { title, summary, content } = available.has(name)
       ? templateDomain(templates, name)
-      : { title: name, summary: "", content: domains[name]!.content }
+      : { title: name, summary: "", content: entry!.content }
     const modified: string[] = [], missing: string[] = []
-    for (const [file, hash] of Object.entries(domains[name]?.files ?? {})) {
+    for (const [file, hash] of Object.entries(entry?.files ?? {})) {
       const state = fileState(root, file, hash)
       if (state === "missing") missing.push(file)
       if (state === "modified") modified.push(file)
     }
-    return { name, title, summary, content: installed ? domains[name]!.content : content, installed, modified, missing }
+    return { name, title, summary, path, content: entry?.content ?? content, installed: entry !== undefined, modified, missing }
   })
 }
 
@@ -159,8 +166,9 @@ function validate(root: string, domain: Domain, plan: Plan) {
     }
     const planned = new Map(plan.map(({ path, data }) => [path, data]))
     for (const [path, data] of planned) {
-      if (!path.startsWith(".board/") || data === undefined) continue
+      if (!path.startsWith(".board/")) continue
       const dest = join(staged, path.slice(".board/".length))
+      if (data === undefined) { rmSync(dest, { force: true }); continue }
       mkdirSync(dirname(dest), { recursive: true })
       writeFileSync(dest, data)
     }
@@ -207,25 +215,34 @@ function validate(root: string, domain: Domain, plan: Plan) {
 export function planDomain(root: string, name: string, o: Options, base: Plan = [], legacy?: Record<string, string>) {
   const domain = templateDomain(o.templates, name)
   try {
-    const manifest = readManifest(root)
+    name = domain.name
+    const manifest = readManifest(root, base)
+    const key = resolveInstalled(Object.keys(manifest.domains), name)
+    const previous = Object.hasOwn(manifest.domains, key) ? manifest.domains[key] : undefined
+    const path = descriptor(key)
+    const target = descriptor(name)
+    const migrate = key !== name && o.migrateDomains === true
+    if (key !== name && existsSync(join(root, target))) {
+      throw new Error(`domain ${name} is defined twice (${key}.yaml, ${name}.yaml)`)
+    }
     const installed = Object.entries(manifest.domains)
-      .filter(([other]) => other !== name)
+      .filter(([other]) => other !== key)
       .map(([other]) => {
         const path = join(root, descriptor(other))
-        return existsSync(path) ? parseDomain(other, readFileSync(path, "utf8")) : { name: other, owns: [] as string[] }
+        return existsSync(path) ? parseDomain(canonicalDomain(other), readFileSync(path, "utf8")) : { name: canonicalDomain(other), owns: [] as string[] }
       })
     ownershipMap([...installed, domain])
-    const previous = Object.hasOwn(manifest.domains, name) ? manifest.domains[name] : undefined
     const wanted = templateFiles(o.templates, name)
+    if (key !== name) { wanted[path] = wanted[target]!; delete wanted[target] }
     const shared: Record<string, { name: string; hash: string }> = Object.create(null)
     for (const [other, installed] of Object.entries(manifest.domains)) {
-      if (other === name) continue
-      for (const [path, hash] of Object.entries(installed.files)) shared[path] ??= { name: other, hash }
+      if (other === key) continue
+      for (const [path, hash] of Object.entries(installed.files)) shared[path] ??= { name: canonicalDomain(other), hash }
     }
     for (const skill of [...Object.values(domain.skills), ...Object.values(domain.roles ?? {}).map((role) => role.skill)]) {
       if (!skill || !/^[\w-]+$/.test(skill)) continue
       const path = skillPath(skill)
-      const fallback = join(o.templates, "domains", "code", path.replace(".opencode/", ""))
+      const fallback = join(o.templates, "domains", "engineering", path.replace(".opencode/", ""))
       if (Object.hasOwn(wanted, path)) continue
       if (shared[path] && fileState(root, path, shared[path].hash) === "ok") wanted[path] = readFileSync(join(root, path))
       else if (existsSync(fallback)) wanted[path] = readFileSync(fallback)
@@ -234,15 +251,34 @@ export function planDomain(root: string, name: string, o: Options, base: Plan = 
     for (const path of Object.keys(wanted)) {
       if (legacy && Object.hasOwn(legacy, path)) originals[path] ??= legacy[path]!
     }
-    const { plan, report, files } = planFiles(root, wanted, originals, o.force, shared, true)
+    const { plan, report, files } = planFiles(root, wanted, originals, migrate ? false : o.force, shared, true, migrate ? path : undefined)
+    if (migrate) {
+      const full = join(root, path)
+      const current = existsSync(full) ? readFileSync(full) : undefined
+      const update = plan.find((entry) => entry.path === path)
+      if (current) {
+        plan.unshift(planBackup(root, path, String(previous!.version), current))
+        plan.push({ path })
+      }
+      if (update) update.path = target
+      else if (current) plan.push({ path: target, data: current })
+      const skipped = report.skipped.find((entry) => entry.path === path)
+      if (skipped?.reason === "modified since install") {
+        skipped.path = target
+        skipped.reason = "modified (yours)"
+      }
+      files[target] = files[path]!
+      delete files[path]
+      delete manifest.domains[key]
+    }
     const result = validate(root, domain, [...base, ...plan])
     for (const path of Object.keys(files)) {
       if (legacy) delete legacy[path]
     }
-    manifest.domains[name] = { version: result.version, content: result.content, files: sorted(files) }
+    manifest.domains[migrate ? name : key] = { version: result.version, content: result.content, files: sorted(files) }
     return { plan: [...plan, ...manifestPlan(root, manifest)], report }
   } catch (e) {
-    if (e instanceof DomainError) throw e
+    if (e instanceof DomainError || e instanceof InitError) throw e
     throw invalid(name, e)
   }
 }
@@ -255,9 +291,11 @@ export function installDomain(root: string, name: string, options: Options): Dom
 
 export function removeDomain(root: string, name: string) {
   const manifest = readManifest(root)
-  if (!Object.hasOwn(manifest.domains, name)) throw new DomainError("not_installed", `Domain ${name} is not installed.`)
-  const installed = manifest.domains[name]!
-  delete manifest.domains[name]
+  const key = resolveInstalled(Object.keys(manifest.domains), name)
+  name = canonicalDomain(name)
+  if (!Object.hasOwn(manifest.domains, key)) throw new DomainError("not_installed", `Domain ${name} is not installed.`)
+  const installed = manifest.domains[key]!
+  delete manifest.domains[key]
   const removed: string[] = [], kept: DomainReport["skipped"] = []
   const workflows = new Set<string>()
   const cfg = loadConfig(join(root, ".board"))
@@ -300,8 +338,12 @@ export function removeDomain(root: string, name: string) {
 }
 
 export function reconcileAudit(installed: AuditData[], events: readonly { type: string; data: Record<string, unknown> }[]): Audit[] {
-  const seen = new Map<string, Map<number, AuditData>>()
+  const seen = new Map<string, Map<number, AuditData> | undefined>()
   for (const { type, data } of events) {
+    if (type === "domain_renamed" && typeof data.from === "string" && typeof data.to === "string") {
+      seen.delete(data.from)
+      seen.set(data.to, undefined)
+    }
     if (typeof data.name !== "string") continue
     if (type === "domain_removed") seen.delete(data.name)
     if (type === "domain_installed" && typeof data.version === "number") {
@@ -311,17 +353,28 @@ export function reconcileAudit(installed: AuditData[], events: readonly { type: 
       seen.set(data.name, versions)
     }
   }
-  const audit: Audit[] = installed.filter((d) => !seen.get(d.name)?.has(d.version))
-    .map((data) => ({ type: "domain_installed", data }))
+  const audit: Audit[] = []
   const names = new Set(installed.map((d) => d.name))
+  for (const data of installed) {
+    const { name, version } = data
+    const alias = !seen.has(name) && [...seen.keys()].find((key) => !names.has(key) && canonicalDomain(key) === name)
+    if (alias) {
+      audit.push({ type: "domain_renamed", data: { from: alias, to: name } })
+      seen.delete(alias)
+    } else if (!seen.has(name) || seen.get(name)?.has(version) === false) {
+      audit.push({ type: "domain_installed", data })
+    }
+  }
   for (const [name, versions] of seen) {
-    if (!names.has(name)) audit.push({ type: "domain_removed", data: [...versions.values()].at(-1)! })
+    if (!names.has(name)) audit.push({ type: "domain_removed", data: [...(versions?.values() ?? [])].at(-1) ?? { name } })
   }
   return audit
 }
 
 export function domainCommand(args: string[], root: string, templates: string, out: (s: string) => void): number {
-  const [cmd, name, force] = args
+  const [cmd, requested, force] = args
+  const name = requested && canonicalDomain(requested)
+  if (name && name !== requested && ["show", "install", "remove"].includes(cmd!)) out(`${requested} is now ${name}`)
   const lines = (entries: DomainReport["skipped"], label: string) => {
     for (const { path, reason } of entries) out(`  ${label}  ${path}: ${reason}`)
   }
@@ -330,7 +383,7 @@ export function domainCommand(args: string[], root: string, templates: string, o
     for (const d of listDomains(root, templates)) {
       const changes = [d.modified.length && "modified", d.missing.length && "missing"].filter(Boolean)
       out(`${d.name}  ${d.content}  ${d.installed ? "installed" : "available"}  ${d.title}${changes.length ? ` (${changes.join(", ")})` : ""}`)
-      const path = join(root, descriptor(d.name))
+      const path = join(root, d.path)
       let detail: ReturnType<typeof parseDomain> | undefined
       try {
         detail = d.installed && existsSync(path)
@@ -346,7 +399,7 @@ export function domainCommand(args: string[], root: string, templates: string, o
     }
   } else if (cmd === "show" && name && args.length === 2) {
     const state = listDomains(root, templates).find((d) => d.name === name)
-    const path = join(root, descriptor(name))
+    const path = join(root, state?.path ?? descriptor(name))
     const d = state?.installed && existsSync(path)
       ? parseDomain(name, readFileSync(path, "utf8")) : templateDomain(templates, name)
     out(`${d.title}\n${d.summary}\nContent: ${d.content}\nWorkflows: ${d.workflows.join(", ")}`)
@@ -355,7 +408,8 @@ export function domainCommand(args: string[], root: string, templates: string, o
     out(`Screens: ${(d.screens ?? []).map((s) => s.title).join(", ") || "none"}`)
     out(`Handoffs: ${(d.handoffs ?? []).map((h) => `${h.kind} on ${h.on} → ${h.to}`).join(", ") || "none"}`)
     out(`Ready: ${d.ready}\nDone: ${d.done}\nFiles: ${state?.installed ? "installed" : "available"}`)
-    const files = readManifest(root).domains[name]?.files
+    const manifest = readManifest(root)
+    const files = manifest.domains[resolveInstalled(Object.keys(manifest.domains), name)]?.files
     for (const [path, hash] of Object.entries(files ?? {})) out(`  ${fileState(root, path, hash)}  ${path}`)
   } else if (cmd === "install" && name && (args.length === 2 || (args.length === 3 && force === "--force"))) {
     const r = installDomain(root, name, { templates, force: force === "--force" })

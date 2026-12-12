@@ -6,6 +6,15 @@
 
 - `openboard up` streams structured journal logs with `--quiet` and `--verbose` controls.
 
+### Changed
+
+- Renamed `code` to `engineering` and `pm` to `projects`. Legacy IDs still work. `openboard doctor --fix` migrates installed descriptors and preserves local edits.
+
+### Removed
+
+- Removed the Compact toggle and kept the default card spacing.
+- Removed the desktop right rail. Runner controls, writer status, and recent activity are on Agents at every width.
+
 ## 0.4.1 - 2026-12-12
 
 ### Changed
@@ -224,7 +233,7 @@ First published tree of OpenBoard: an HBoard-style board on opencode V2, with st
 - Reads do not renew the lease. `board_get` and `board_list` do not call the in-memory renewal used by claim, submit, verify and request-approval (`src/store.ts`, `test/board.test.ts`).
 - `spikes/run_all.sh` deletes `evidence/*.json` at the start. That glob includes `*.rows.json`. A Linux run replaces the evidence of `t12_seatbelt` with `SKIP` (`spikes/tests/t12_seatbelt.mjs` exits before the Mac rows file) and so deletes the Mac `*.rows.json`. Never commit the evidence of a Linux run as is. Redo `t12` on a Mac, then commit only the files you re-checked.
 - Push: the notification is not cleared when the record is decided (`push.clear` is not called; `src/push.ts` only sends). The TUI has no rejection note (`docs/DESIGN.md`, Clients and push). Delivery to a real phone, the mobile form rendering, the TUI dialogs driven by a person, and the desktop GUI are not verified.
-- Runner: `max_sessions_per_day` counts a UTC day (`src/runner.ts`, `docs/DESIGN.md`). `roadmap-planning` (a `file:` flow entry) is refused with `workflow_unsupported` (`test/pm.test.ts`). Lease renewals are not journaled, so the displayed expiry can be behind the in-memory one (`docs/DESIGN.md`). The runner refuses to run without an enforced sandbox, including when `OPENBOARD_UNSAFE_NO_SANDBOX` is set (`test/runner.test.ts`).
+- Runner: `max_sessions_per_day` counts a UTC day (`src/runner.ts`, `docs/DESIGN.md`). `roadmap-planning` (a `file:` flow entry) is refused with `workflow_unsupported` (`test/projects.test.ts`). Lease renewals are not journaled, so the displayed expiry can be behind the in-memory one (`docs/DESIGN.md`). The runner refuses to run without an enforced sandbox, including when `OPENBOARD_UNSAFE_NO_SANDBOX` is set (`test/runner.test.ts`).
 - `t7_second_machine` still loads the old spike view (`spikes/client-plugin/boardview`, `spikes/tests/t7_second_machine.mjs`). The supported view is verified by `t18_clients_push` (`spikes/tests/t18_clients_push.mjs`).
 - No real model, real phone or second machine was used (`docs/DESIGN.md`, `spikes/REPORT.md`). Options C (several machines) and S1 (paid) are non-goals (`docs/DESIGN.md`, `spikes/PLAN.md`).
 - The shell permission prompt shows the Seatbelt or bubblewrap profile. The command is at the end of that text. opencode does not give the plugin a separate display string (`README.md`, `docs/OPERATING.md`).

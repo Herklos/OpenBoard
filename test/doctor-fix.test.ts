@@ -28,7 +28,7 @@ function oldProject() {
   const oldFlow = readFileSync(at(flow), "utf8").split("  - step: planner.split_tasks")[0]!
   writeFileSync(at(flow), oldFlow)
   const manifest = JSON.parse(readFileSync(at(".board/domains/installed.json"), "utf8"))
-  manifest.domains.code.files[flow] = sha(oldFlow)
+  manifest.domains.engineering.files[flow] = sha(oldFlow)
   writeFileSync(at(".board/domains/installed.json"), JSON.stringify(manifest, null, 2) + "\n")
 
   const config = readFileSync(at(".board/config.yaml"), "utf8")

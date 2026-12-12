@@ -8,6 +8,7 @@ import { canonical, EventLog, type BoardEvent } from "./events.ts"
 import { holderAdvice, lockedMessage, LockHeld, processCommand } from "./lock.ts"
 import { sanitizeProviderText, type Cause } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
+import { canonicalDomain } from "./domain-alias.ts"
 
 import { checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
 
@@ -446,6 +447,7 @@ export class Board {
         || (lease !== undefined && (!isObject(lease) || typeof lease.session !== "string" || typeof lease.expiresAt !== "string"
           || typeof lease.role !== "string" || typeof lease.model !== "string" || typeof lease.family !== "string" || state.sessions.has(lease.session)))
         || (run.phase === "leased") !== !!lease) throw new Error("Invalid snapshot record")
+      if (record.domain !== undefined) record.domain = canonicalDomain(record.domain)
       state.records.set(id, { ...record, run: { ...run, lease } })
       state.history.set(id, history as History)
       if (lease) {
@@ -549,7 +551,7 @@ export class Board {
         break
       case "filed":
         s.records.set(d.id, {
-          id: d.id, kind: d.kind, title: d.title, body: d.body ?? "", status: "open", workflow: d.workflow, ...(d.domain === undefined ? {} : { domain: d.domain }), flow: d.flow,
+          id: d.id, kind: d.kind, title: d.title, body: d.body ?? "", status: "open", workflow: d.workflow, ...(d.domain === undefined ? {} : { domain: canonicalDomain(d.domain) }), flow: d.flow,
           cites: d.cites ?? [], ...(Array.isArray(d.refs) && d.refs.length ? { refs: d.refs as string[] } : {}),
           links: d.links ?? (d.dependsOn ?? []).map((target: string) => ({ type: "depends_on", target })),
           tags: [], fields: d.fields ?? {}, run: { pos: 0, phase: "queued", loops: 0 }, seq: e.seq,
@@ -760,7 +762,8 @@ export class Board {
         throw new BoardError("role_cannot_write", `Role ${actorRole} may not file ${input.kind}.`, "Ask a role that writes this kind, or ask the owner (/file in the owner agent).")
     }
     const applies = (w: Config["workflows"][string]) => w.applies_to.split(",").some((kind) => kind.trim() === input.kind)
-    const domain = input.domain === undefined ? undefined : Object.hasOwn(this.config.domains, input.domain) ? this.config.domains[input.domain] : undefined
+    const name = input.domain === undefined ? undefined : canonicalDomain(input.domain)
+    const domain = name !== undefined && Object.hasOwn(this.config.domains, name) ? this.config.domains[name] : undefined
     if (input.domain !== undefined && !domain)
       throw new BoardError("unknown_domain", `Domain ${input.domain} is not installed.`, "Install it with openboard domain install.")
     const inDomain = (w: Config["workflows"][string]) => !domain || domain.workflows.includes(w.name)
@@ -797,14 +800,14 @@ export class Board {
     })()
     return {
       kind: input.kind, title: input.title, body: input.body, workflow: wf.name,
-      ...(input.domain === undefined ? {} : { domain: input.domain }), flow: wf.flow, cites,
+      ...(domain ? { domain: domain.name } : {}), flow: wf.flow, cites,
       ...(refs && refs.length ? { refs } : {}), fields, links: [] as Link[],
     }
   }
 
   private ownerOfKind(kind: string): string | undefined {
     for (const domain of Object.values(this.config.domains)) {
-      if ((domain.owns ?? []).includes(kind)) return domain.name
+      if ((domain.owns ?? []).includes(kind)) return canonicalDomain(domain.name)
     }
     return undefined
   }

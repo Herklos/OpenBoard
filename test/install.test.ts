@@ -28,7 +28,7 @@ test("init installs the templates, the plugin bundle and install.json with a SHA
   assert.ok(Object.keys(inst.files).includes(".opencode/plugins/openboard.js"))
   for (const [p, h] of Object.entries(inst.files)) assert.equal(sha(join(dir, p)), h, p)
   assert.equal(r.created.length, Object.keys(inst.files).length)
-  assert.ok(existsSync(join(dir, ".board/domains/installed.json")), "the code domain comes with init")
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, ".board/domains/installed.json"), "utf8")).domains), ["engineering"])
   const ig = readFileSync(join(dir, ".gitignore"), "utf8")
   assert.match(ig, /^\.board\/state\/$/m)
   assert.doesNotMatch(ig, /^dist$/m)

@@ -12,8 +12,8 @@ export function tmpBoard(now: () => Date = () => new Date()) {
   cpSync(new URL("../templates/board", import.meta.url).pathname, join(dir, "b"), { recursive: true })
   const boardDir = join(dir, "b")
   mkdirSync(join(boardDir, "domains"), { recursive: true })
-  // Code + pm domains (workflows and role-bearing domain.yaml). Growth/ops skeletons stay optional.
-  for (const domain of ["code", "pm"]) {
+  // Code + projects domains (workflows and role-bearing domain.yaml). Growth/ops skeletons stay optional.
+  for (const domain of ["engineering", "projects"]) {
     const base = new URL(`../templates/domains/${domain}`, import.meta.url).pathname
     cpSync(join(base, "workflows"), join(boardDir, "workflows"), { recursive: true })
     cpSync(join(base, "domain.yaml"), join(boardDir, "domains", `${domain}.yaml`))

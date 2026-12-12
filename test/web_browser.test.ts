@@ -649,12 +649,12 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
   }
 })
 
-test("multi-domain top bar stays one row at 1440 with PM selected", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("multi-domain top bar stays one row at 1440 with Projects selected", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
-  assert.equal(p.cli(["domain", "install", "pm"]).code, 0)
+  assert.equal(p.cli(["domain", "install", "projects"]).code, 0)
   assert.equal(p.cli(["domain", "install", "product"]).code, 0)
   const boardDir = join(p.dir, ".board")
   const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
@@ -663,10 +663,9 @@ test("multi-domain top bar stays one row at 1440 with PM selected", { skip: chro
   const page = await openChrome(browser)
   const { send, read, until } = page
   try {
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&domain=pm&dscreen=roadmap` })
     assert.ok(await until(`!!document.querySelector("[data-domain-switch]")`), "domain switcher")
-    await read(`document.querySelector('[data-domain="pm"]')?.click()`)
-    assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "PM"`), "PM compact label")
+    assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "Projects"`), "Projects domain label")
     await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await new Promise((resolve) => setTimeout(resolve, 120))
     const row = await read(`(() => {
@@ -687,7 +686,7 @@ test("multi-domain top bar stays one row at 1440 with PM selected", { skip: chro
       const topH = document.querySelector(".top")?.getBoundingClientRect().height ?? 0
       return { identity, status, compose, theme, switcher, sameRow: row1.length === 4 && hi - lo < 28, caretInside, topH, label: document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent }
     })()`) as { sameRow: boolean; caretInside: boolean; label: string; topH: number }
-    assert.equal(row.label, "PM", JSON.stringify(row))
+    assert.equal(row.label, "Projects", JSON.stringify(row))
     assert.equal(row.sameRow, true, `1440 header row: ${JSON.stringify(row)}`)
     assert.equal(row.caretInside, true, `caret in pill: ${JSON.stringify(row)}`)
     assert.ok(row.topH <= 64, `top bar height: ${JSON.stringify(row)}`)

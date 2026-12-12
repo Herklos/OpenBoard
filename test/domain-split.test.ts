@@ -43,7 +43,7 @@ test("shipped agent models have the expected defaults and independent validator 
   }
   assert.deepEqual(models, expected)
   const dir = project()
-  for (const domain of ["pm", "product"]) installDomain(dir, domain, { templates: T })
+  for (const domain of ["projects", "product"]) installDomain(dir, domain, { templates: T })
   const { roles, families } = loadConfig(join(dir, ".board"))
   for (const [name, role] of Object.entries(roles)) {
     if (!role.independent_of) continue
@@ -51,26 +51,26 @@ test("shipped agent models have the expected defaults and independent validator 
   }
 })
 
-test("templates ship code, pm and product as full domains with owns, screens and handoffs", () => {
+test("templates ship engineering, projects and product as full domains with owns, screens and handoffs", () => {
   const all = availableDomains(T)
-  assert.deepEqual(all.map((d) => d.name), ["code", "growth", "ops", "pm", "product", "security"])
+  assert.deepEqual(all.map((d) => d.name), ["engineering", "growth", "ops", "product", "projects", "security"])
   const by = Object.fromEntries(all.map((d) => [d.name, d]))
-  assert.equal(by.code!.content, "full")
-  assert.equal(by.pm!.content, "full")
+  assert.equal(by.engineering!.content, "full")
+  assert.equal(by.projects!.content, "full")
   assert.equal(by.product!.content, "full")
-  assert.deepEqual(by.code!.owns, ["spec_row", "task", "decision"])
-  assert.deepEqual(by.pm!.owns, ["roadmap_phase", "epic", "milestone", "risk", "release"])
+  assert.deepEqual(by.engineering!.owns, ["spec_row", "task", "decision"])
+  assert.deepEqual(by.projects!.owns, ["roadmap_phase", "epic", "milestone", "risk", "release"])
   assert.deepEqual(by.product!.owns, ["idea", "feedback", "persona", "vision", "experience", "goal", "brief"])
-  assert.ok(by.pm!.screens!.some((s) => s.id === "roadmap" && s.layout === "timeline"))
+  assert.ok(by.projects!.screens!.some((s) => s.id === "roadmap" && s.layout === "timeline"))
   assert.ok(by.product!.handoffs!.some((h) => h.kind === "brief" && h.on === "approved" && h.to === "epic"))
-  assert.ok(by.pm!.handoffs!.some((h) => h.kind === "epic" && h.to === "spec_row"))
+  assert.ok(by.projects!.handoffs!.some((h) => h.kind === "epic" && h.to === "spec_row"))
   for (const name of ["growth", "ops", "security"] as const) assert.equal((by[name]!.owns ?? []).length, 0)
 })
 
-test("fresh init installs only code; config.yaml has no embedded PM roles", () => {
+test("fresh init installs only engineering; config.yaml has no embedded PM roles", () => {
   const dir = project()
   const m = JSON.parse(readFileSync(join(dir, ".board/domains/installed.json"), "utf8"))
-  assert.deepEqual(Object.keys(m.domains).sort(), ["code"])
+  assert.deepEqual(Object.keys(m.domains).sort(), ["engineering"])
   const cfg = readFileSync(join(dir, ".board/config.yaml"), "utf8")
   assert.doesNotMatch(cfg, /^ {2}roadmapper:/m)
   assert.doesNotMatch(cfg, /^ {2}releaser:/m)
@@ -81,13 +81,13 @@ test("fresh init installs only code; config.yaml has no embedded PM roles", () =
   assert.equal(loaded.roles.roadmapper, undefined)
 })
 
-test("installing pm + product + code lists owns, screens and handoffs on show", () => {
+test("installing projects, product and engineering lists owns, screens and handoffs on show", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
-  assert.equal(p.cli(["domain", "install", "pm"]).code, 0, p.cli(["domain", "install", "pm"]).out)
+  assert.equal(p.cli(["domain", "install", "projects"]).code, 0, p.cli(["domain", "install", "projects"]).out)
   assert.equal(p.cli(["domain", "install", "product"]).code, 0)
   const list = p.cli(["domain", "list"])
-  assert.match(list.out, /pm\s+full\s+installed/)
+  assert.match(list.out, /projects\s+full\s+installed/)
   assert.match(list.out, /product\s+full\s+installed/)
   assert.match(list.out, /roles:\s*roadmapper,\s*releaser,\s*challenger/)
   assert.match(list.out, /owns:\s*roadmap_phase,\s*epic/)
@@ -95,7 +95,7 @@ test("installing pm + product + code lists owns, screens and handoffs on show", 
   assert.match(list.out, /handoffs:\s*epic on approved/)
   assert.match(list.out, /roles:\s*strategist,\s*analyst,\s*critic/)
   assert.match(list.out, /owns:\s*idea,\s*feedback/)
-  const pm = p.cli(["domain", "show", "pm"])
+  const pm = p.cli(["domain", "show", "projects"])
   assert.match(pm.out, /Owns:/)
   assert.match(pm.out, /epic/)
   assert.match(pm.out, /Screens:/)
@@ -108,12 +108,12 @@ test("installing pm + product + code lists owns, screens and handoffs on show", 
 
 test("installing a domain whose owns overlaps another installed domain is refused", () => {
   const dir = project()
-  installDomain(dir, "pm", { templates: T })
+  installDomain(dir, "projects", { templates: T })
   const conflict = customOverlap()
   assert.equal(code(() => installDomain(dir, "overlap", { templates: conflict })), "owns_conflict")
   const msg = errMsg(() => installDomain(dir, "overlap", { templates: conflict }))
   assert.match(msg, /epic/)
-  assert.match(msg, /pm/)
+  assert.match(msg, /projects/)
   assert.match(msg, /overlap/)
 })
 
@@ -145,13 +145,13 @@ roles:
     writes: []
     independent_of: roadmapper
 `)
-  cpSync(join(T, "domains/pm/workflows/roadmap-change.yaml"), join(t, "domains/overlap/workflows/roadmap-change.yaml"))
+  cpSync(join(T, "domains/projects/workflows/roadmap-change.yaml"), join(t, "domains/overlap/workflows/roadmap-change.yaml"))
   return t
 }
 
 test("refs round-trip through file, journal and reopen; invalid refs are refused", () => {
   const dir = project()
-  installDomain(dir, "pm", { templates: T })
+  installDomain(dir, "projects", { templates: T })
   const b = boardOf(dir)
   const epic = b.file({ kind: "epic", title: "Ship domains", fields: { acceptance: "done" } }, "roadmapper")
   const row = b.file({ kind: "spec_row", title: epic.title, refs: [epic.id] }, "planner")
@@ -168,7 +168,7 @@ const journalFiled = (dir: string, kind: string, ref: string) =>
 
 test("approval hands off content from brief to epic to spec row exactly once", () => {
   const dir = project()
-  installDomain(dir, "pm", { templates: T })
+  installDomain(dir, "projects", { templates: T })
   installDomain(dir, "product", { templates: T })
   const b = boardOf(dir)
   const fields = { acceptance: "Switching preserves the selected view.", priority: 2 }
@@ -186,7 +186,7 @@ test("approval hands off content from brief to epic to spec row exactly once", (
   assert.deepEqual(b.events.find((e) => e.type === "filed" && e.data.id === epics[0]!.id)?.data.handoff, { from: brief.id })
   assert.equal(b.events.some((e) => e.type === "handoff_failed"), false)
   const epic = epics[0]!
-  assert.equal(epic.domain, "pm")
+  assert.equal(epic.domain, "projects")
   assert.equal(epic.body, `From ${brief.id} (brief): ${brief.title}\n\n${brief.body}\n\nAcceptance criteria:\n${fields.acceptance}`)
   assert.deepEqual(epic.fields, fields)
   assert.deepEqual(epic.refs, [brief.id])
@@ -204,7 +204,7 @@ test("approval hands off content from brief to epic to spec row exactly once", (
   assert.equal(specs.length, 1)
   const spec = specs[0]!
   assert.equal(spec.title, epic.title)
-  assert.equal(spec.domain, "code")
+  assert.equal(spec.domain, "engineering")
   assert.equal(spec.body, `From ${epic.id} (epic): ${epic.title}\n\n${epic.body}\n\nAcceptance criteria:\n${fields.acceptance}`)
   assert.deepEqual(spec.fields, fields)
   assert.deepEqual(spec.refs, [epic.id])
@@ -244,7 +244,7 @@ test("handoff is skipped when the target domain is not installed", () => {
   const dir = project()
   installDomain(dir, "product", { templates: T })
   const b = boardOf(dir)
-  const brief = b.file({ kind: "brief", title: "No pm yet" }, "strategist")
+  const brief = b.file({ kind: "brief", title: "No projects domain yet" }, "strategist")
   b.claim("strategist", { session: "s1", model: "openai/gpt-6.2-sol", agent: "strategist" })
   b.submit("s1", brief.id, { summary: "draft" })
   b.claim("critic", { session: "s2", model: "anthropic/claude-opus-5-5", agent: "critic" })
@@ -270,7 +270,7 @@ test("a v0.3.4 board with embedded PM roles keeps working until doctor --fix mig
   const cfg = readFileSync(join(p.dir, ".board/config.yaml"), "utf8")
   assert.doesNotMatch(cfg, /^ {2}roadmapper:/m)
   const installed = JSON.parse(readFileSync(join(p.dir, ".board/domains/installed.json"), "utf8"))
-  assert.ok(installed.domains.pm)
+  assert.ok(installed.domains.projects)
   assert.ok(loadConfig(join(p.dir, ".board")).roles.roadmapper)
 })
 
@@ -287,13 +287,13 @@ test("doctor --fix reports customised embedded PM roles instead of overwriting t
 
 test("views expose domains and records; NAME_LOCK lists them", () => {
   const dir = project()
-  installDomain(dir, "pm", { templates: T })
+  installDomain(dir, "projects", { templates: T })
   installDomain(dir, "product", { templates: T })
   const b = boardOf(dir)
-  b.file({ kind: "epic", title: "E", domain: "pm", fields: { acceptance: "a" } }, "roadmapper")
+  b.file({ kind: "epic", title: "E", domain: "projects", fields: { acceptance: "a" } }, "roadmapper")
   const result = viewsFromBoard(b, { now: new Date(), view: "domains" }) as { domains: { items: { name: string; title: string; owns: string[]; screens: unknown[]; badge: number }[] } }
-  assert.ok(result.domains.items.some((d) => d.name === "pm"))
-  assert.ok(result.domains.items.some((d) => d.name === "code"))
+  assert.ok(result.domains.items.some((d) => d.name === "projects"))
+  assert.ok(result.domains.items.some((d) => d.name === "engineering"))
   const records = viewsFromBoard(b, { now: new Date(), view: "records", kind: "epic" }) as { records: { items: { id: string; kind: string; domain: string | null; refs: string[] }[] } }
   assert.ok(records.records.items.length >= 1)
   assert.equal(records.records.items[0]!.kind, "epic")
@@ -308,7 +308,7 @@ test("default web snapshot keeps domains and omits records; /api/view/records st
   const { startWeb } = await import("../src/web/server.ts")
   const http = await import("node:http")
   const dir = project()
-  installDomain(dir, "pm", { templates: T })
+  installDomain(dir, "projects", { templates: T })
   const web = await startWeb({ root: dir, host: "127.0.0.1", port: 0 })
   const get = (path: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
     http.get({ hostname: "127.0.0.1", port: web.port, path, headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` } }, (res) => {
@@ -335,26 +335,25 @@ test("default web snapshot keeps domains and omits records; /api/view/records st
 test("web helpers: multi-domain switcher and chips; single-domain render stays without them", () => {
   const switcher = (render as { renderDomainSwitcher?: Function }).renderDomainSwitcher
   const chip = (render as { renderDomainChip?: Function }).renderDomainChip
-  const compact = (render as { domainCompactLabel?: Function }).domainCompactLabel
+  const { domainLabel } = render
   assert.equal(typeof switcher, "function")
   assert.equal(typeof chip, "function")
-  assert.equal(compact!("pm", "Project Management"), "PM")
-  assert.equal(compact!("code", "Code"), "Code")
+  assert.equal(domainLabel("pm"), "Projects")
+  assert.equal(domainLabel("engineering", " Engineering "), "Engineering")
   const domains = [
-    { name: "code", title: "Code", icon: "code", owns: ["task"], screens: [{ id: "board", title: "Board", layout: "board", builtin: "board" }], badge: 1 },
-    { name: "pm", title: "Project Management", icon: "board", owns: ["epic"], screens: [{ id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["epic"] }], badge: 2 },
+    { name: "engineering", title: "Engineering", icon: "code", owns: ["task"], screens: [{ id: "board", title: "Board", layout: "board", builtin: "board" }], badge: 1 },
+    { name: "projects", title: "Projects", icon: "board", owns: ["epic"], screens: [{ id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["epic"] }], badge: 2 },
   ]
-  const pmSwitch = switcher!(domains, "pm")
+  const pmSwitch = switcher!(domains, "projects")
   assert.match(pmSwitch, /data-domain-switch|domain-switch/)
-  assert.match(pmSwitch, /domain-switch-label">PM</)
-  assert.match(pmSwitch, /aria-label="Project Management"/)
-  assert.match(pmSwitch, /menuitemradio[^>]*>Project Management/)
+  assert.match(pmSwitch, /domain-switch-label">Projects</)
+  assert.match(pmSwitch, /aria-label="Projects"/)
+  assert.match(pmSwitch, /menuitemradio[^>]*>Projects/)
   assert.match(pmSwitch, /class="caret"/)
-  const pmChip = chip!("pm", "Project Management")
+  const pmChip = chip!("projects", "Projects")
   assert.match(pmChip, /domain-chip/)
-  assert.match(pmChip, />PM</)
-  assert.doesNotMatch(pmChip, />Project Managem/)
-  assert.match(pmChip, /title="Project Management"/)
+  assert.match(pmChip, />Projects</)
+  assert.doesNotMatch(pmChip, /title=/)
   const list = render.renderDomainScreen({ id: "epics", title: "Epics", layout: "list", kinds: ["epic"] }, [
     { id: "E-1", title: "One", kind: "epic", status: "open", column: "queued", role: "roadmapper", step: "draft" },
   ])
@@ -367,7 +366,7 @@ test("web helpers: multi-domain switcher and chips; single-domain render stays w
   assert.doesNotMatch(one, /domain-chip|data-domain-switch/)
   const many = renderApp({
     views: {
-      needs: { items: [{ id: "T-1", title: "Wait", kind: "task", domain: "code", reply: "x", summary: "s" }] },
+      needs: { items: [{ id: "T-1", title: "Wait", kind: "task", domain: "engineering", reply: "x", summary: "s" }] },
       domains: { items: domains },
     },
   }, "needs", 0, false, null, {}, new Set(), "all", "7d", "all", 0, { multiDomain: true })
@@ -396,26 +395,26 @@ function fileOwnedKinds(dir: string, domains: string[]) {
   return kinds
 }
 
-test("code+pm+product: every owned kind files without naming a workflow", () => {
+test("engineering + projects + product: every owned kind files without naming a workflow", () => {
   const dir = project()
-  installDomain(dir, "pm", { templates: T })
+  installDomain(dir, "projects", { templates: T })
   installDomain(dir, "product", { templates: T })
-  const kinds = fileOwnedKinds(dir, ["code", "pm", "product"])
+  const kinds = fileOwnedKinds(dir, ["engineering", "projects", "product"])
   assert.ok(kinds.includes("idea"))
   assert.ok(kinds.includes("release"))
   assert.ok(kinds.includes("decision"))
 })
 
-test("code+pm: every owned kind files without naming a workflow", () => {
+test("engineering + projects: every owned kind files without naming a workflow", () => {
   const dir = project()
-  installDomain(dir, "pm", { templates: T })
-  const kinds = fileOwnedKinds(dir, ["code", "pm"])
+  installDomain(dir, "projects", { templates: T })
+  const kinds = fileOwnedKinds(dir, ["engineering", "projects"])
   assert.ok(kinds.includes("roadmap_phase"))
   assert.ok(kinds.includes("task"))
   assert.ok(!kinds.includes("brief"))
 })
 
-test("manifest screens: three layouts render, pm Roadmap/Releases leave More, timeline orders by date", () => {
+test("manifest screens: three layouts render, Projects Roadmap/Releases leave More, timeline orders by date", () => {
   const rows = [
     { id: "M-1", title: "Late", kind: "milestone", status: "open", column: "queued", fields: { date: "2026-09-01" } },
     { id: "P-1", title: "Early", kind: "roadmap_phase", status: "open", column: "queued", fields: { date: "2026-01-01" } },
@@ -437,7 +436,7 @@ test("manifest screens: three layouts render, pm Roadmap/Releases leave More, ti
     { id: "epics", title: "Epics" },
     { id: "releases", title: "Releases" },
   ]
-  const nav = render.renderNav("roadmap", 0, 0, { domainScreens: pmScreens, hidePm: true, domain: "pm" })
+  const nav = render.renderNav("roadmap", 0, 0, { domainScreens: pmScreens, hideProjects: true, domain: "projects" })
   assert.match(nav, /nav-desk domain-tab[^>]*data-screen="roadmap"/)
   assert.match(nav, /nav-desk domain-tab[^>]*data-screen="releases"/)
   const more = nav.match(/<div class="more-panel">([\s\S]*?)<\/div>/)?.[1] ?? ""
@@ -445,7 +444,7 @@ test("manifest screens: three layouts render, pm Roadmap/Releases leave More, ti
   assert.doesNotMatch(more, /data-screen="release"/)
   assert.ok([...more.matchAll(/<button\b[^>]*data-screen="roadmap"[^>]*>/g)].every((m) => m[0].includes("data-domain-screen")))
   const dir = project()
-  installDomain(dir, "pm", { templates: T })
+  installDomain(dir, "projects", { templates: T })
   const b = boardOf(dir)
   b.file({ kind: "roadmap_phase", title: "Later", fields: { date: "2026-12-01" } }, "roadmapper")
   b.file({ kind: "roadmap_phase", title: "Sooner", fields: { date: "2026-02-01" } }, "roadmapper")
@@ -465,7 +464,7 @@ test("manifest screens: three layouts render, pm Roadmap/Releases leave More, ti
 test("failed handoff is derived pending, reported by doctor, and retried without duplicates", () => {
   const dir = project()
   installDomain(dir, "product", { templates: T })
-  installDomain(dir, "pm", { templates: T })
+  installDomain(dir, "projects", { templates: T })
   const cfg = loadConfig(join(dir, ".board"))
   delete cfg.workflows["roadmap-change"]
   const log = join(dir, ".board/log/events.ndjson")

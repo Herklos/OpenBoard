@@ -1,3 +1,4 @@
+export { canonicalDomain, DOMAIN_ALIASES } from "../domain-alias.ts"
 export type ScreenName = "needs" | "board" | "agents" | "failures" | "roadmap" | "release" | "activity" | "stats"
 
 export const SCREEN_LABEL: Record<ScreenName, string> = {
@@ -59,7 +60,7 @@ export const EMPTY: Record<ScreenName, string> = {
 export function emptyNeeds(runnerOn: boolean): string {
   return runnerOn
     ? "Nothing needs you. The runner is working. New approvals appear here the moment an agent asks."
-    : "Nothing needs you. The runner is off. Start or resume it from the runner rail when you want agents to work."
+    : "Nothing needs you. The runner is off. Start or resume it from the Agents screen when you want agents to work."
 }
 
 export const COLUMN_LABEL: Record<string, { label: string; icon: string }> = {
@@ -178,7 +179,6 @@ export const kpiWindow = "Window"
 export const statusLive = "Live"
 export const statusOffline = "Offline"
 export const statusStopped = "Runner stopped"
-export const densityCompact = "Compact"
 export const railJumpLabel = "Runner controls"
 export const writerTitle = "Writer"
 export const writerAliveLabel = "Writing"

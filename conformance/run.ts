@@ -28,11 +28,11 @@ function openBoard(now: () => Date): { dir: string; board: Board } {
   const boardDir = join(dir, "b")
   cpSync(new URL("../templates/board", import.meta.url).pathname, boardDir, { recursive: true })
   mkdirSync(join(boardDir, "domains"), { recursive: true })
-  for (const domain of ["code", "pm", "growth", "ops"]) {
+  for (const domain of ["engineering", "projects", "growth", "ops"]) {
     const root = new URL(`../templates/domains/${domain}`, import.meta.url).pathname
     cpSync(join(root, "workflows"), join(boardDir, "workflows"), { recursive: true })
   }
-  for (const domain of ["code", "pm"]) {
+  for (const domain of ["engineering", "projects"]) {
     const root = new URL(`../templates/domains/${domain}`, import.meta.url).pathname
     cpSync(join(root, "domain.yaml"), join(boardDir, "domains", `${domain}.yaml`))
   }
