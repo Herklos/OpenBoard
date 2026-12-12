@@ -35,6 +35,7 @@ let lastRunner: { state: string; why: string } | undefined
 let authDead = false
 let reconnectDelay = 1000
 let loopAbort: AbortController | null = null
+let loopGen = 0
 let pendingOpen: { kind: string; title: string; before: Set<string> } | null = null
 let started = false
 
@@ -371,6 +372,7 @@ function offlineNow(): boolean {
 }
 
 function setStatus(text: string) {
+  if (authDead && text !== "token missing" && text !== "token invalid") return
   if (text === "reconnecting") streamLive = false
   if (text === "live" && offlineNow()) {
     streamLive = false
@@ -1137,10 +1139,8 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
   if (!primed) return
   if (!activityBaseline) activityBaseline = new Set(seenEvents)
   const n = countNewActivity(events, activityBaseline, new Set(), activityShowSystem)
-  if (n > 0) {
-    activityNewCount = n
-    activityHoldScroll = true
-  }
+  activityNewCount = n
+  if (n > 0) activityHoldScroll = true
 }
 
 async function loadOlderActivity(): Promise<void> {
@@ -1325,21 +1325,22 @@ async function stream() {
 }
 
 async function loop() {
+  const gen = ++loopGen
   loopAbort?.abort()
   loopAbort = new AbortController()
   for (;;) {
-    if (authDead) return
+    if (authDead || gen !== loopGen) return
     try {
       await reload()
-      if (authDead) return
+      if (authDead || gen !== loopGen) return
       await stream()
-      if (authDead) return
+      if (authDead || gen !== loopGen) return
     } catch (error) {
       streamLive = false
-      if (authDead || (error instanceof Error && error.message === "auth")) return
-      if (error instanceof DOMException && error.name === "AbortError") return
+      if (authDead || gen !== loopGen) return
+      if (error instanceof Error && error.message === "auth") return
     }
-    if (authDead) return
+    if (authDead || gen !== loopGen) return
     setStatus("reconnecting")
     const wait = reconnectDelay
     reconnectDelay = Math.min(reconnectDelay * 2, 15_000)
@@ -1348,6 +1349,7 @@ async function loop() {
 }
 
 setInterval(() => {
+  if (authDead) return
   if (offlineNow()) {
     streamLive = false
     setStatus("reconnecting")
@@ -1357,8 +1359,16 @@ setInterval(() => {
 }, 1000)
 
 window.addEventListener("offline", () => {
+  if (authDead) return
   streamLive = false
   setStatus("reconnecting")
+  loopAbort?.abort()
+})
+
+window.addEventListener("online", () => {
+  if (authDead || !started) return
+  reconnectDelay = 1000
+  void loop()
 })
 
 document.addEventListener("visibilitychange", () => {

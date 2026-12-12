@@ -167,7 +167,9 @@ Next:
               ? { mode: "reader", holder: { pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand }, retry }
               : { mode: "writer", pid: holder.pid, since: holder.start, command: processCommand(holder.pid) ?? journalCommand }
             : { mode: "none" }
-          if (facts.server.mode === "none")
+          if (facts.stopFile)
+            facts.runner = { state: "off", why: "stop file" }
+          else if (facts.server.mode === "none")
             facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
           board.sweep()
           facts.inbox = summaryOf(boardDir, board)

@@ -235,19 +235,27 @@ function roleFrom(value: unknown): string | undefined {
   if (typeof value.role === "string" && value.role) return value.role
 }
 
+function ownerLabel(via: unknown): string {
+  if (via === "web") return "You (web)"
+  if (via === "cli") return "You (cli)"
+  return "You"
+}
+
 /** Actor label for activity rows. Reuses the same by/lease/last attribution as record history. */
 export function actorOf(type: string, data: Record<string, unknown>): string {
-  if (typeof data.actor === "string" && data.actor) return data.actor
-  if (isObject(data.actor) && typeof data.actor.role === "string") return data.actor.role
+  if (typeof data.actor === "string" && data.actor) {
+    if (data.actor === "owner") return ownerLabel(data.via)
+    return data.actor
+  }
+  if (isObject(data.actor) && typeof data.actor.role === "string") {
+    if (data.actor.role === "owner") return ownerLabel(data.via)
+    return data.actor.role
+  }
   if (type.startsWith("runner_")) return "Runner"
   if (SYSTEM_EVENTS.has(type)) return "System"
   const role = roleFrom(data.by) ?? roleFrom(data.lease) ?? roleFrom(data.last)
     ?? (typeof data.role === "string" && data.role ? data.role : undefined)
-  if (role === "owner") {
-    if (data.via === "web") return "You (web)"
-    if (data.via === "cli") return "You (cli)"
-    return "You"
-  }
+  if (role === "owner") return ownerLabel(data.via)
   if (role) return role
   return "System"
 }

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import vm from "node:vm"
 import { loadConfig } from "../src/config.ts"
+import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
 import { A, B, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
@@ -471,10 +472,43 @@ test("a 401 from /api/action or inbox DELETE kills auth and schedules no further
     assert.ok(await until(`/This link is invalid or expired/.test(document.querySelector(".auth-screen")?.textContent || "")`), "auth screen after inbox DELETE 401")
     await new Promise((resolve) => setTimeout(resolve, 400))
     assert.deepEqual(await read(furtherApi), [], `delete: ${JSON.stringify(await read(furtherApi))}`)
+    await read(`window.dispatchEvent(new Event("offline"))`)
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    const header = String(await read(`document.querySelector("#status")?.innerText || ""`) ?? "")
+    assert.match(header, /Link expired|invalid or expired|No token/i, header)
+    assert.doesNotMatch(header, /^Offline$/m, header)
+    assert.equal(/Offline/.test(header) && !/Link expired|invalid|No token/i.test(header), false, header)
   } finally {
     await page.close()
     await web.close()
     board.close()
+  }
+})
+
+test("offline then online returns the header to Live", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
+  const lock = acquireLock(join(p.dir, ".board", "log"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  const statusText = `document.querySelector("#status")?.innerText || ""`
+  try {
+    await send("Network.enable")
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("h1")`), "loaded")
+    assert.ok(await until(`/Live/.test(${statusText})`), `live first: ${await read(statusText)}`)
+    await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    assert.ok(await until(`/Offline/.test(${statusText})`), `offline: ${await read(statusText)}`)
+    await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    assert.ok(await until(`/Live/.test(${statusText})`), `live again: ${await read(statusText)}`)
+  } finally {
+    await page.close()
+    await web.close()
+    lock.release()
   }
 })
 

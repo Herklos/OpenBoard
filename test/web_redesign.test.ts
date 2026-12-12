@@ -391,6 +391,9 @@ test("countNewActivity skips hidden system events when showSystem is off", () =>
   const wave = [filed, applied, filed2, applied2]
   assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
   assert.equal(countNewActivity(wave, baseline, new Set(), true), 2)
+  assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
+  assert.match(client, /const n = countNewActivity\([\s\S]*?\n\s*activityNewCount = n\n/)
+  assert.doesNotMatch(client, /if \(n > 0\) \{\s*\n\s*activityNewCount = n/)
 })
 
 test("offline pill label is Offline and empty needs copy depends on runnerOn", () => {
@@ -402,8 +405,10 @@ test("offline pill label is Offline and empty needs copy depends on runnerOn", (
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
   assert.match(client, /\.catch\(\(\) => setStatus\("reconnecting"\)\)/)
   assert.match(client, /addEventListener\("offline"/)
+  assert.match(client, /addEventListener\("online"/)
   assert.match(client, /navigator\.onLine/)
   assert.match(client, /if \(text === "reconnecting"\) \{\s*statusEl\.innerHTML = renderBanner\("reconnecting"/s)
+  assert.match(client, /authDead && text !== "token missing" && text !== "token invalid"/)
 })
 
 test("tokenFromPastedUrl extracts t= and token= from URLs and fragments", () => {

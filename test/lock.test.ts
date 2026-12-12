@@ -236,6 +236,26 @@ test("status does not claim a first write when a live holder has no reader state
   assert.doesNotMatch(status, /OPENBOARD_RUNNER=1 is ignored/)
 })
 
+test("status with a live lock and runner.stop reports Runner: off (stop file)", (t) => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
+  t.after(() => { holder.kill(); rmSync(p.dir, { recursive: true, force: true }) })
+  const start = processStart(holder.pid!)
+  assert.ok(start)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  board.note("server_started", { pid: holder.pid, runner: "on", why: "enabled in config", command: "opencode serve" })
+  board.close()
+  const logDir = join(p.dir, ".board/log")
+  mkdirSync(logDir, { recursive: true })
+  writeFileSync(join(logDir, ".lock"), JSON.stringify({ pid: holder.pid, start, id: "other" }))
+  writeFileSync(join(p.dir, ".board", "runner.stop"), "")
+  const status = p.cli(["status"]).out
+  assert.match(status, /Runner: off \(stop file\)/)
+  assert.match(status, /stopped: stop file/)
+  assert.doesNotMatch(status, /^Runner: on /m)
+})
+
 test("linux start ticks display as a UTC clock and the raw field stays the identity", () => {
   const shown = formatProcessStart("6000", "btime 86400\n", 100)
   assert.equal(shown, "00:01 UTC")
