@@ -330,6 +330,19 @@ export function domainCommand(args: string[], root: string, templates: string, o
     for (const d of listDomains(root, templates)) {
       const changes = [d.modified.length && "modified", d.missing.length && "missing"].filter(Boolean)
       out(`${d.name}  ${d.content}  ${d.installed ? "installed" : "available"}  ${d.title}${changes.length ? ` (${changes.join(", ")})` : ""}`)
+      const path = join(root, descriptor(d.name))
+      let detail: ReturnType<typeof parseDomain> | undefined
+      try {
+        detail = d.installed && existsSync(path)
+          ? parseDomain(d.name, readFileSync(path, "utf8"))
+          : templateDomain(templates, d.name)
+      } catch { /* unavailable or invalid */ }
+      if (detail) {
+        out(`  roles: ${Object.keys(detail.roles ?? {}).join(", ") || "none"}`)
+        out(`  owns: ${(detail.owns ?? []).join(", ") || "none"}`)
+        out(`  screens: ${(detail.screens ?? []).map((s) => s.title).join(", ") || "none"}`)
+        out(`  handoffs: ${(detail.handoffs ?? []).map((h) => `${h.kind} on ${h.on} → ${h.to}`).join(", ") || "none"}`)
+      }
     }
   } else if (cmd === "show" && name && args.length === 2) {
     const state = listDomains(root, templates).find((d) => d.name === name)

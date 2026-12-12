@@ -93,6 +93,17 @@ test("narrow desktop header keeps actions on the first row and wraps nav", () =>
   assert.doesNotMatch(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*overflow-x:\s*auto/)
 })
 
+test("domain switcher and chips stay compact; list meta stays in the row body", () => {
+  assert.match(css, /\.domain-switch-label/)
+  assert.match(css, /\.domain-switch\s*>\s*summary\s*\{[^}]*border-radius:\s*var\(--r-pill\)/)
+  assert.match(css, /\.domain-chip\s*\{[^}]*white-space:\s*nowrap/)
+  assert.doesNotMatch(css, /\.domain-chip\s*\{[^}]*max-width:\s*7rem/)
+  assert.match(css, /\.record-list\s+\.record-body/)
+  assert.match(css, /\.timeline-body\s+\.record-body/)
+  assert.match(css, /\.record-list\s+\.meta\s*\{[^}]*margin:\s*0/)
+  assert.match(css, /\.identity\s*\{[^}]*flex-wrap:\s*nowrap/)
+})
+
 test("auth screen clears hoisted nav and context chrome", () => {
   assert.match(client, /function renderAuthScreen\([\s\S]*?hoistChrome\(\)/)
   assert.match(client, /function hoistChrome\([\s\S]*?navHost\?\.replaceChildren\(\.\.\.\(nav \? \[nav\] : \[\]\)\)/)

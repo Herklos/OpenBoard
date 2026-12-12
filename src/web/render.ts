@@ -5,9 +5,9 @@ import {
   stalledNoWriter, startRole, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, writerAliveLabel, writerStoppedLabel, writerTitle, STATE_TEXT,
 } from "./text.ts"
 import { iconMarkup } from "./icons.ts"
-import { renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
+import { domainCompactLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
 
-export { renderDomainChip, renderDomainSwitcher, renderDomainScreen }
+export { renderDomainChip, renderDomainSwitcher, renderDomainScreen, domainCompactLabel }
 export type { DomainInfo, DomainScreen, RecordRow }
 
 export type OverlayItem = {

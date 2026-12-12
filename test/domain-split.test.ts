@@ -63,6 +63,12 @@ test("installing pm + product + code lists owns, screens and handoffs on show", 
   const list = p.cli(["domain", "list"])
   assert.match(list.out, /pm\s+full\s+installed/)
   assert.match(list.out, /product\s+full\s+installed/)
+  assert.match(list.out, /roles:\s*roadmapper,\s*releaser,\s*challenger/)
+  assert.match(list.out, /owns:\s*roadmap_phase,\s*epic/)
+  assert.match(list.out, /screens:\s*Roadmap/)
+  assert.match(list.out, /handoffs:\s*epic on approved/)
+  assert.match(list.out, /roles:\s*strategist,\s*analyst,\s*critic/)
+  assert.match(list.out, /owns:\s*idea,\s*feedback/)
   const pm = p.cli(["domain", "show", "pm"])
   assert.match(pm.out, /Owns:/)
   assert.match(pm.out, /epic/)
@@ -250,18 +256,65 @@ test("views expose domains and records; NAME_LOCK lists them", () => {
   b.close()
 })
 
+test("default web snapshot keeps domains and omits records; /api/view/records still works", async () => {
+  const { startWeb } = await import("../src/web/server.ts")
+  const http = await import("node:http")
+  const dir = project()
+  installDomain(dir, "pm", { templates: T })
+  const web = await startWeb({ root: dir, host: "127.0.0.1", port: 0 })
+  const get = (path: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+    http.get({ hostname: "127.0.0.1", port: web.port, path, headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` } }, (res) => {
+      let body = ""
+      res.setEncoding("utf8")
+      res.on("data", (chunk) => { body += chunk })
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }))
+    }).on("error", reject)
+  })
+  try {
+    const snap = JSON.parse((await get("/api/snapshot")).body) as { views: Record<string, unknown> }
+    assert.ok(snap.views.domains)
+    assert.equal(snap.views.records, undefined)
+    assert.ok(snap.views.needs)
+    assert.ok(snap.views.board)
+    const records = await get("/api/view/records?kind=epic")
+    assert.equal(records.status, 200)
+    assert.ok("items" in JSON.parse(records.body))
+  } finally {
+    await web.close()
+  }
+})
+
 test("web helpers: multi-domain switcher and chips; single-domain render stays without them", () => {
   const switcher = (render as { renderDomainSwitcher?: Function }).renderDomainSwitcher
   const chip = (render as { renderDomainChip?: Function }).renderDomainChip
+  const compact = (render as { domainCompactLabel?: Function }).domainCompactLabel
   assert.equal(typeof switcher, "function")
   assert.equal(typeof chip, "function")
+  assert.equal(compact!("pm", "Project Management"), "PM")
+  assert.equal(compact!("code", "Code"), "Code")
   const domains = [
     { name: "code", title: "Code", icon: "code", owns: ["task"], screens: [{ id: "board", title: "Board", layout: "board", builtin: "board" }], badge: 1 },
     { name: "pm", title: "Project Management", icon: "board", owns: ["epic"], screens: [{ id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["epic"] }], badge: 2 },
   ]
-  assert.match(switcher!(domains, "pm"), /data-domain-switch|domain-switch/)
-  assert.match(switcher!(domains, "pm"), /Project Management|pm/)
-  assert.match(chip!("pm", "Project Management"), /domain-chip/)
+  const pmSwitch = switcher!(domains, "pm")
+  assert.match(pmSwitch, /data-domain-switch|domain-switch/)
+  assert.match(pmSwitch, /domain-switch-label">PM</)
+  assert.match(pmSwitch, /aria-label="Project Management"/)
+  assert.match(pmSwitch, /menuitemradio[^>]*>Project Management/)
+  assert.match(pmSwitch, /class="caret"/)
+  const pmChip = chip!("pm", "Project Management")
+  assert.match(pmChip, /domain-chip/)
+  assert.match(pmChip, />PM</)
+  assert.doesNotMatch(pmChip, />Project Managem/)
+  assert.match(pmChip, /title="Project Management"/)
+  const list = render.renderDomainScreen({ id: "epics", title: "Epics", layout: "list", kinds: ["epic"] }, [
+    { id: "E-1", title: "One", kind: "epic", status: "open", column: "queued", role: "roadmapper", step: "draft" },
+  ])
+  assert.match(list, /record-body[\s\S]*class="meta"/)
+  const timeline = render.renderDomainScreen({ id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["epic"] }, [
+    { id: "E-1", title: "One", kind: "epic", status: "open", column: "queued", fields: { date: "2026-01-01" } },
+  ])
+  assert.match(timeline, /timeline-body[\s\S]*record-body[\s\S]*class="meta"/)
   const one = renderApp({ views: { needs: { items: [{ id: "T-1", title: "Wait", kind: "task", domain: null, reply: "x", summary: "s" }] } } }, "needs")
   assert.doesNotMatch(one, /domain-chip|data-domain-switch/)
   const many = renderApp({

@@ -18,7 +18,8 @@ import { pageAssets } from "./generated.ts"
 import { openUrl } from "./open.ts"
 
 const GENESIS = "0".repeat(64)
-const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains", "records"] as const
+const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
+const VIEW_NAMES = [...SNAPSHOT_VIEWS, "records"] as const
 export const PING_MS = 20_000
 export const MAX_STREAMS = 20
 const URL_MAX = 2048
@@ -281,7 +282,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         }
       }
       const views: Record<string, unknown> = {}
-      const names = filters?.view ? [filters.view] : [...VIEW_NAMES]
+      const names = filters?.view ? [filters.view] : [...SNAPSHOT_VIEWS]
       for (const name of names) {
         if (!VIEW_NAMES.includes(name as (typeof VIEW_NAMES)[number])) return { missing: true }
         if (name === "stats") {
@@ -340,10 +341,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       }
       board.close()
     } catch { /* chain already checked */ }
-    let touched: string[] = [...VIEW_NAMES]
+    let touched: string[] = [...SNAPSHOT_VIEWS]
     if (previous) {
       const before = JSON.parse(previous) as Record<string, unknown>
-      touched = VIEW_NAMES.filter((name) => JSON.stringify(before[name]) !== JSON.stringify(snap.views[name]))
+      touched = SNAPSHOT_VIEWS.filter((name) => JSON.stringify(before[name]) !== JSON.stringify(snap.views[name]))
     }
     previous = encoded
     lastSeq = seq

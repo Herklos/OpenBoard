@@ -649,6 +649,55 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
   }
 })
 
+test("multi-domain top bar stays one row at 1440 with PM selected", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  assert.equal(p.cli(["domain", "install", "pm"]).code, 0)
+  assert.equal(p.cli(["domain", "install", "product"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  board.file({ kind: "epic", title: "Ship", fields: { acceptance: "ok" } }, "roadmapper")
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("[data-domain-switch]")`), "domain switcher")
+    await read(`document.querySelector('[data-domain="pm"]')?.click()`)
+    assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "PM"`), "PM compact label")
+    await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    const row = await read(`(() => {
+      const topOf = (sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? null
+      const identity = topOf(".identity")
+      const status = topOf("#status")
+      const compose = topOf("#compose-slot")
+      const theme = topOf("[data-theme-toggle]")
+      const switcher = topOf("[data-domain-switch]")
+      const row1 = [identity, status, compose, theme].filter((n) => n != null)
+      const lo = Math.min(...row1)
+      const hi = Math.max(...row1)
+      const summary = document.querySelector("[data-domain-switch] > summary")
+      const caret = document.querySelector("[data-domain-switch] .caret")
+      const sr = summary?.getBoundingClientRect()
+      const cr = caret?.getBoundingClientRect()
+      const caretInside = !!(sr && cr && cr.left >= sr.left - 1 && cr.right <= sr.right + 1)
+      const topH = document.querySelector(".top")?.getBoundingClientRect().height ?? 0
+      return { identity, status, compose, theme, switcher, sameRow: row1.length === 4 && hi - lo < 28, caretInside, topH, label: document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent }
+    })()`) as { sameRow: boolean; caretInside: boolean; label: string; topH: number }
+    assert.equal(row.label, "PM", JSON.stringify(row))
+    assert.equal(row.sameRow, true, `1440 header row: ${JSON.stringify(row)}`)
+    assert.equal(row.caretInside, true, `caret in pill: ${JSON.stringify(row)}`)
+    assert.ok(row.topH <= 64, `top bar height: ${JSON.stringify(row)}`)
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})
+
 test("sticky Activity day headings clear the sticky chrome after scroll", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)

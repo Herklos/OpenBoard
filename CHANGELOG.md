@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-## 0.4.0
-
 ### Added
 
 - Domains: `pm` and full `product` ship beside `code`. `domain.yaml` gains optional `owns`, `screens` (board / list / timeline) and `handoffs`. One writer per kind across installed domains; install and doctor refuse or report overlaps.
@@ -17,7 +15,7 @@
 
 - Fresh `openboard init` still installs only `code`; PM roles leave `templates/board/config.yaml` (and their agent files leave the shared opencode agents folder) for the pm domain.
 - Filing an owned kind without `--workflow` picks the owning domain’s first matching workflow (schedule / `file:` workflows stay opt-in by name).
-- Bundled assets: app.css 43 691 (domain switcher, chips, list/timeline layouts; budget 44 KB), app.js 118 055 (domain routing, records fields; budget 125 KB).
+- Bundled assets: app.css 45 027 (domain switcher, chips, list/timeline layouts; budget 44 KB), app.js 118 469 (domain routing, records fields; budget 125 KB).
 
 ## 0.3.4 - 2026-12-12
 

@@ -43,6 +43,12 @@ function columnLabel(id: string): string {
   return COLUMN_LABEL[id]?.label ?? id
 }
 
+export function domainCompactLabel(name: string, title?: string): string {
+  const full = (title || "").trim()
+  if (full && full.length <= 8) return full
+  return name.toUpperCase()
+}
+
 export function renderDomainSwitcher(domains: DomainInfo[], current: string): string {
   if (domains.length < 2) return ""
   const active = domains.find((d) => d.name === current) ?? domains[0]!
@@ -51,14 +57,17 @@ export function renderDomainSwitcher(domains: DomainInfo[], current: string): st
     const selected = d.name === active.name
     return `<button type="button" role="menuitemradio" data-domain="${esc(d.name)}" aria-checked="${selected ? "true" : "false"}">${esc(d.title)}${badge(d.badge)}</button>`
   }).join("")
+  const compact = domainCompactLabel(active.name, active.title)
   return `<details class="domain-switch" data-domain-switch>
-  <summary aria-haspopup="menu" aria-label="Domain">${esc(active.title)}${badge(active.badge)} <span class="caret" aria-hidden="true">▾</span></summary>
+  <summary aria-haspopup="menu" aria-label="${esc(active.title)}"><span class="domain-switch-label">${esc(compact)}</span>${badge(active.badge)}<span class="caret" aria-hidden="true">▾</span></summary>
   <div class="domain-menu" role="menu">${options}</div>
 </details>`
 }
 
 export function renderDomainChip(name: string, title?: string): string {
-  return `<span class="domain-chip" data-domain-chip="${esc(name)}">${esc(title || name)}</span>`
+  const compact = domainCompactLabel(name, title)
+  const tip = title && title !== compact ? ` title="${titleAttr(title)}"` : ""
+  return `<span class="domain-chip" data-domain-chip="${esc(name)}"${tip}>${esc(compact)}</span>`
 }
 
 function rowMeta(row: RecordRow): string {
@@ -78,8 +87,10 @@ export function renderRecordsList(rows: RecordRow[], emptyText = "Nothing here y
     const refs = row.refs?.length ? `<span class="quiet refs">${row.refs.map((id) => esc(id)).join(" ")}</span>` : ""
     return `<li class="record-row">
   <button type="button" class="chip" data-id="${esc(row.id)}">${esc(row.id)}</button>
-  <span class="title" title="${titleAttr(row.title)}">${esc(row.title)}</span>
-  <span class="meta">${rowMeta(row)}</span>${refs}
+  <div class="record-body">
+    <span class="title" title="${titleAttr(row.title)}">${esc(row.title)}</span>
+    <span class="meta">${rowMeta(row)}</span>
+  </div>${refs}
 </li>`
   }).join("")
   return `<ul class="record-list dense">${items}</ul>`
@@ -120,8 +131,10 @@ export function renderRecordsTimeline(rows: RecordRow[]): string {
   <div class="timeline-mark" aria-hidden="true"></div>
   <div class="timeline-body">
     <button type="button" class="chip" data-id="${esc(row.id)}">${esc(row.id)}</button>
-    <span class="title" title="${titleAttr(row.title)}">${esc(row.title)}</span>
-    <span class="meta">${rowMeta(row)}${when ? ` · ${when}` : ""}</span>
+    <div class="record-body">
+      <span class="title" title="${titleAttr(row.title)}">${esc(row.title)}</span>
+      <span class="meta">${rowMeta(row)}${when ? ` · ${when}` : ""}</span>
+    </div>
   </div>
 </li>`
   }).join("")
