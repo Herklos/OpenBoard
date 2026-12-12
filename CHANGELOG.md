@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-12
+
 ### Added
 
 - Domains: `pm` and full `product` ship beside `code`. `domain.yaml` gains optional `owns`, `screens` (board / list / timeline) and `handoffs`. One writer per kind across installed domains; install and doctor refuse or report overlaps.
