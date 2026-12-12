@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { loadConfig, retrySeconds } from "../src/config.ts"
+import { loadConfig, parseDomain, parseRole, retrySeconds } from "../src/config.ts"
 import { tmp } from "./helpers.ts"
 
 test("server.lock_retry_seconds defaults to 5 and clamps to 1..60", () => {
@@ -26,4 +26,24 @@ test("server.lock_retry_seconds defaults to 5 and clamps to 1..60", () => {
     rmSync(join(dir, "config.yaml"))
     assert.equal(loadConfig(dir).lockRetrySeconds, 5)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("global domains alone allow empty workflows and Home requires its builtin", () => {
+  const base = `
+title: Global
+summary: Questions
+icon: home
+ready: Question
+done: Answer
+skills: {manager: orchestrate, executor: orchestrate, validator: orchestrate}
+grants: {tools: [read], reads: ["*"], writes: []}
+roles: {primary: {class: manager, mode: interactive}}
+screens: [{id: home, title: Home, layout: home, builtin: home}]
+workflows: []
+`
+  assert.equal(parseDomain("general", base + "scope: global\n").roles?.primary?.mode, "interactive")
+  assert.throws(() => parseDomain("general", base))
+  assert.throws(() => parseDomain("general", base.replace(", builtin: home", "") + "scope: global\n"), /screens/)
+  assert.throws(() => parseDomain("general", base + "scope: other\n"))
+  assert.ok(parseRole("primary", { class: "manager", mode: "other" }).error)
 })

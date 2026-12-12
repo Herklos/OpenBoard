@@ -192,6 +192,31 @@ function columnOf(record: BoardRecord, roles: Config["roles"], now: Date): Colum
   return "queued"
 }
 
+export function pulseFromBoard(board: Board, now: Date) {
+  const records = board.records()
+  return {
+    domains: Object.values(board.config.domains).filter((domain) => domain.scope !== "global").map((domain) => {
+      const owned = records.filter((record) => domainOf(record, board.config) === domain.name)
+      const columns = owned.map((record) => columnOf(record, board.config.roles, now))
+      const waiting = columns.filter((column) => column === "needs_you" || column === "held").length
+      const suspended = (role: string) => Object.hasOwn(board.runner.suspended, role)
+      const blocked = Object.keys(domain.roles ?? {}).some(suspended)
+        || domain.workflows.some((name) => board.config.workflows[name]?.flow.some((entry) => {
+          const role = roleOf(entry)
+          return role && suspended(role)
+        }))
+        || owned.some((record) => record.run.phase === "failed" || record.status === "blocked"
+          || record.run.reason?.startsWith("blocked:") || (record.run.phase === "queued" && board.blockedBy(record.id).length > 0))
+      const active = columns.filter((column) => column === "queued" || column === "in_progress" || column === "in_review").length
+      const state = blocked ? "Blocked" : waiting ? "Needs you" : active ? "On track" : "Healthy"
+      return {
+        name: domain.name, title: domain.title, metric: { value: owned.length, label: "Records" },
+        context: domain.summary, state, waiting, screen: domain.screens?.[0]?.id ?? "board",
+      }
+    }),
+  }
+}
+
 function sinceOf(record: BoardRecord, history: ViewsHistory | undefined): string {
   const entries = history?.entries ?? []
   const want = record.run.phase === "awaiting_approval"
@@ -493,7 +518,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const retryAt = state.runner.retryUntil[role]
       const lined = opts.roleLines?.find((item) => item.role === role)
       let agentState: { kind: string; detail: string; until: string | null }
-      if (lined) agentState = stateFromStatusLine(lined.line, suspended?.until ?? null)
+      if (spec.mode === "interactive") agentState = { kind: "interactive", detail: "Primary · chat", until: null }
+      else if (lined) agentState = stateFromStatusLine(lined.line, suspended?.until ?? null)
       else if (opts.stopFile) agentState = { kind: "stopped", detail: "stop file", until: null }
       else if (suspended) agentState = { kind: "suspended", detail: suspended.cause?.kind ?? suspended.reason ?? "suspended", until: suspended.until }
       else if (running.has(role)) agentState = { kind: "running", detail: running.get(role)!, until: null }
@@ -728,6 +754,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       }
       return {
         name: domain.name,
+        scope: domain.scope,
         title: domain.title,
         icon: domain.icon,
         owns: [...owns],
@@ -830,7 +857,7 @@ function stateFromStatusLine(line: string, suspendedUntil: string | null): { kin
 function familiesFromModels(config: Config, models?: Record<string, string | undefined>): Record<string, string | undefined> {
   const families: Record<string, string | undefined> = {}
   for (const [role, spec] of Object.entries(config.roles)) {
-    if (!spec.independent_of) continue
+    if (spec.mode === "interactive" || !spec.independent_of) continue
     const raw = models?.[role]
     families[role] = typeof raw === "string" && raw.includes("/") ? familyOf(raw, config.families) : undefined
   }

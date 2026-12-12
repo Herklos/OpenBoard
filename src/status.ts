@@ -60,6 +60,7 @@ function quote(message: string): string {
 }
 
 function roleLine(board: Board, role: string, facts: StatusFacts): string {
+  if (board.config.roles[role]?.mode === "interactive") return "Primary · chat"
   const runner = board.runner
   const suspended = runner.suspended[role]
   const live = facts.live?.find((item) => item.role === role)

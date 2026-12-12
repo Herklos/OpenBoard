@@ -9,6 +9,7 @@ export type RoleClass = "manager" | "executor" | "validator"
 export type RoleLimits = { max_steps_per_session: number; idle_stop_seconds: number }
 export type Role = {
   class: RoleClass
+  mode?: "interactive"
   description?: string
   skill?: string
   writes: string[]
@@ -28,7 +29,7 @@ export type Workflow = { name: string; applies_to: string; flow: FlowEntry[]; tr
 export type DomainScreen = {
   id: string
   title: string
-  layout: "board" | "list" | "timeline"
+  layout: "board" | "list" | "timeline" | "home"
   kinds?: string[]
   statuses?: string[]
   columns?: string[]
@@ -37,6 +38,7 @@ export type DomainScreen = {
 export type DomainHandoff = { kind: string; on: "approved" | "done"; to: string }
 export type Domain = {
   name: string
+  scope: "global" | "domain"
   version: number
   content: "full" | "skeleton"
   title: string
@@ -200,6 +202,8 @@ const ROLE_KEYS = ["description", "skill", "independent_of", "check"] as const
 export function parseRole(name: string, r: any): Role & { error?: string } {
   if (!r || !["manager", "executor", "validator"].includes(r.class))
     return { class: "executor", writes: [], error: `invalid role ${name}` }
+  if (r.mode !== undefined && r.mode !== "interactive")
+    return { class: r.class, writes: [], error: `roles.${name}.mode is unknown` }
   if (r.isolation !== undefined && r.isolation !== "worktree")
     return { class: r.class, writes: [], error: `roles.${name}.isolation is unknown` }
   if (r.isolation === "worktree" && r.class !== "executor")
@@ -221,7 +225,7 @@ export function parseRole(name: string, r: any): Role & { error?: string } {
   }
   return {
     class: r.class, description: r.description, skill: r.skill, writes: r.writes ?? [], independent_of: r.independent_of, check: r.check,
-    ...(runner ? { runner } : {}), ...(r.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
+    ...(r.mode ? { mode: "interactive" as const } : {}), ...(runner ? { runner } : {}), ...(r.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
   }
 }
 
@@ -292,7 +296,8 @@ function parseScreens(name: string, raw: unknown): DomainScreen[] {
     if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`Invalid screens[${i}] for ${name}.`)
     const row = item as Record<string, unknown>
     if (typeof row.id !== "string" || !row.id || typeof row.title !== "string" || !row.title
-      || (row.layout !== "board" && row.layout !== "list" && row.layout !== "timeline"))
+      || (row.layout !== "board" && row.layout !== "list" && row.layout !== "timeline" && !(row.layout === "home" && row.builtin === "home"))
+      || (row.builtin === "home" && row.layout !== "home"))
       throw new Error(`Invalid screens[${i}] for ${name}.`)
     const strings = (value: unknown) => value === undefined || (Array.isArray(value) && value.every((v) => typeof v === "string" && v))
     if (!strings(row.kinds) || !strings(row.statuses) || !strings(row.columns))
@@ -327,12 +332,14 @@ function parseHandoffs(name: string, raw: unknown): DomainHandoff[] {
 
 export function parseDomain(name: string, text: string): Domain {
   const d = parse(text)
+  const scope = d?.scope === undefined ? "domain" : d.scope
   const version = d?.version === undefined ? 1 : d.version
   const content = d?.content === undefined ? "skeleton" : d.content
   const strings = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === "string")
   if (!d || (!Number.isInteger(version) || version < 1) || !["full", "skeleton"].includes(content)
     || !["title", "summary", "icon", "ready", "done"].every((key) => typeof d[key] === "string")
-    || !strings(d.workflows) || !d.workflows.length
+    || (scope !== "domain" && scope !== "global")
+    || !strings(d.workflows) || (scope === "domain" && !d.workflows.length)
     || !["manager", "executor", "validator"].every((key) => typeof d.skills?.[key] === "string")
     || !["tools", "reads", "writes"].every((key) => strings(d.grants?.[key])))
     throw new Error(`Invalid domain metadata for ${name}.`)
@@ -346,10 +353,11 @@ export function parseDomain(name: string, text: string): Domain {
     d.roles![role] = parsed
   }
   const owns = parseOwns(name, d.owns)
+  if (scope === "global" && owns.length) throw new Error(`Global domain ${name} cannot own record kinds.`)
   const screens = parseScreens(name, d.screens)
   const handoffs = parseHandoffs(name, d.handoffs)
   return {
-    name, version, content, title: d.title, summary: d.summary, icon: d.icon, workflows: d.workflows,
+    name, scope, version, content, title: d.title, summary: d.summary, icon: d.icon, workflows: d.workflows,
     ready: d.ready, done: d.done, skills: d.skills, grants: d.grants, roles: d.roles,
     ...(owns.length ? { owns } : {}), ...(screens.length ? { screens } : {}), ...(handoffs.length ? { handoffs } : {}),
   }

@@ -122,8 +122,9 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
         const existed = existsSync(target)
         const r = init(target, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, force: flag("--force") })
         if (!existed) out(`created ${target}`)
-        const written = r.created.length + r.domains.engineering.created.length
-        out(`openboard ${version}: ${written} created (${r.created.length} files, ${r.domains.engineering.created.length} domain files), ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone (.gitignore ${r.gitignore}).`)
+        const domainFiles = Object.values(r.domains).reduce((sum, domain) => sum + domain.created.length, 0)
+        const written = r.created.length + domainFiles
+        out(`openboard ${version}: ${written} created (${r.created.length} files, ${domainFiles} domain files), ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone (.gitignore ${r.gitignore}).`)
         for (const s of r.skipped) out(`  left alone  ${s.path}: ${s.reason}`)
         out(`
 Next:

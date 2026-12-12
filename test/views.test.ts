@@ -919,8 +919,9 @@ test("view and status RPC answer and do not write the journal", async () => {
       assert.equal(viewed.version, 1)
       assert.equal(typeof status.runner?.state, "string")
       writeFileSync(join(p.dir, ".board", "runner.stop"), "")
-      const stopped = await rpc.get("view")!({ view: "agents" }) as { agents?: { roles: { state: { kind: string; detail: string } }[] } }
-      assert.equal(stopped.agents?.roles.every((role) => role.state.kind === "stopped" && role.state.detail === "stopped: stop file"), true)
+      const stopped = await rpc.get("view")!({ view: "agents" }) as { agents?: { roles: { role: string; state: { kind: string; detail: string } }[] } }
+      assert.equal(stopped.agents?.roles.find((role) => role.role === "primary")?.state.kind, "interactive")
+      assert.equal(stopped.agents?.roles.filter((role) => role.role !== "primary").every((role) => role.state.kind === "stopped" && role.state.detail === "stopped: stop file"), true)
       const activity = await rpc.get("view")!({ view: "activity", type: "runner_refused" }) as { now?: string; activity?: { events: { verb: string }[] } }
       const again = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
       again.sweep()
@@ -1001,7 +1002,7 @@ test("openboard board is read-only, refuses an unknown view and an unknown flag"
     const stopped = p.cli(["board", "agents", "--json"])
     assert.equal(stopped.code, 0, stopped.out)
     const stoppedJson = JSON.parse(stopped.out)
-    assert.equal(stoppedJson.agents.roles.every((role: { state: { detail: string } }) => role.state.detail === "stopped: stop file"), true)
+    assert.equal(stoppedJson.agents.roles.every((role: { role: string; state: { detail: string } }) => role.state.detail === (role.role === "primary" ? "Primary · chat" : "stopped: stop file")), true)
     const status = p.cli(["status"])
     assert.match(status.out, /builder: stopped: stop file/)
   } finally {

@@ -1,5 +1,8 @@
 // The board tools as plain data plus handlers. The opencode glue (.opencode/plugins/board.ts) only adapts these,
 // so the behaviour is tested here without opencode. Errors carry a `next` hint, like HBoard's refusals.
+import { dirname } from "node:path"
+import { ChatStore } from "./chat.ts"
+import type { Role } from "./config.ts"
 import { suspensionLine } from "./cause.ts"
 import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, statusData, statusText, type StatusFacts } from "./status.ts"
@@ -46,7 +49,25 @@ const detailedView = (b: Board, r: BoardRecord) => {
 
 export const READ_TOOLS = new Set(["board_list", "board_get", "board_status"])
 
+export const CHAT_TOOLS: ToolDef[] = [
+  {
+    name: "board_say",
+    description: "Reply to the owner in chat.",
+    input: obj({ text: str("Short answer"), refs: strings }, ["text"]),
+    run: (board, _, input) => new ChatStore(dirname(dirname(board.logPath))).message("assistant", input.text, new Date(), input.refs),
+  },
+  {
+    name: "board_propose",
+    description: "Propose file, approve, reject, requeue, start, runner_stop or runner_resume for the owner to confirm.",
+    input: obj({ action: str("Web action name"), fields, title: str("Short proposal title"), steps: strings }, ["action", "fields", "title", "steps"]),
+    run: (board, _, input) => new ChatStore(dirname(dirname(board.logPath))).propose(board, input, new Date()),
+  },
+]
+
+const chatTools = new Set(CHAT_TOOLS.map((tool) => tool.name))
+
 export const TOOLS: ToolDef[] = [
+  ...CHAT_TOOLS,
   {
     name: "board_file",
     description: "File a new record. Your role decides which kinds you may file.",
@@ -172,11 +193,19 @@ export const OWNER_TOOLS: ToolDef[] = [
   },
 ]
 
+export function checkToolRole(name: string, role?: Role): void {
+  if (role?.mode === "interactive") {
+    if (!READ_TOOLS.has(name) && !chatTools.has(name)) throw new BoardError("primary_read_only", "Interactive roles can only read the board, reply, and propose actions.")
+  } else if (chatTools.has(name)) throw new BoardError("interactive_only", "This tool is only for interactive roles.")
+}
+
 export const OWNER_ONLY = new Set(OWNER_TOOLS.map((tool) => tool.name))
 
 /** Result for a model: JSON text on success, `{error, message, next}` on a board refusal. Other errors propagate. */
 export function runTool(def: ToolDef, board: Board, who: Actor, input: unknown): { ok: boolean; text: string } {
   try {
+    checkToolRole(def.name, board.config.roles[who.agent])
+    if (chatTools.has(def.name) && !board.writable) throw new BoardError("board_locked", "Chat tools require the board writer.")
     return { ok: true, text: JSON.stringify(def.run(board, who, input ?? {}), null, 2) }
   } catch (e) {
     if (e instanceof BoardError) return { ok: false, text: JSON.stringify({ error: e.code, message: e.message, next: e.next }, null, 2) }

@@ -1,0 +1,19 @@
+version: 1
+content: full
+title: General
+summary: Ask the primary agent what is happening and what to do next.
+icon: home
+scope: global
+workflows: []
+ready: The owner asks a question.
+done: The primary agent answers or proposes an action for confirmation.
+skills: {manager: orchestrate, executor: orchestrate, validator: orchestrate}
+grants: {tools: [read], reads: ["*"], writes: []}
+screens:
+  - {id: home, title: Home, layout: home, builtin: home}
+roles:
+  primary:
+    class: manager
+    mode: interactive
+    skill: orchestrate
+    writes: []

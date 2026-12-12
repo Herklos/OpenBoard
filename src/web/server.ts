@@ -1,11 +1,14 @@
 import { timingSafeEqual, randomBytes } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
+import { isDeepStrictEqual } from "node:util"
+import { actionFrom, isChatText } from "../actions.ts"
+import { ChatStore, targetChanged, type Proposal } from "../chat.ts"
 import { basename, dirname, join, resolve, sep } from "node:path"
 import { readAgentModels } from "../agent-models.ts"
 import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
-import { readLock } from "../lock.ts"
+import { acquireLock, readLock, LockHeld } from "../lock.ts"
 import { cancelInboxItem, deposit, inboxOverlay, inboxSignature, pendingHash, waitingItems } from "../inbox.ts"
 import { pluginDrift } from "../install.ts"
 import { Board, BoardError, stepLabel } from "../store.ts"
@@ -13,8 +16,9 @@ import { boardStats, verifierRoles } from "../stats.ts"
 import { runnerAvailability } from "../runner.ts"
 import { sandboxUsable } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
-import { viewsFromBoard } from "../views.ts"
+import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { pageAssets } from "./generated.ts"
+import { isQueuedStalled } from "./render.ts"
 import { openUrl } from "./open.ts"
 
 const GENESIS = "0".repeat(64)
@@ -60,89 +64,6 @@ export type WebOptions = {
 export const ACTION_MAX = 8192
 const ACTION_WINDOW_MS = 60_000
 const ACTION_LIMIT = 30
-
-type Seen = { phase: string; step: string; pendingHash: string }
-export type WebAction = { action: string; args: Record<string, unknown>; seen?: Seen }
-
-function flatten(value: string): string {
-  return value.replace(/\p{Cc}+/gu, " ").trim()
-}
-
-function bodyText(value: string): string | null {
-  const normalized = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n")
-  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/u.test(normalized)) return null
-  return normalized
-}
-
-export function actionFrom(body: unknown): WebAction | { error: string } {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "invalid" }
-  const raw = body as Record<string, unknown>
-  if (typeof raw.action !== "string") return { error: "invalid" }
-  const text = (key: string): string | undefined | null => {
-    if (raw[key] === undefined) return undefined
-    if (typeof raw[key] !== "string") return null
-    return flatten(raw[key] as string)
-  }
-  const plain = (key: string): string | undefined | null => {
-    if (raw[key] === undefined) return undefined
-    if (typeof raw[key] !== "string") return null
-    const value = (raw[key] as string).trim()
-    if (/\p{Cc}/u.test(value)) return null
-    return value
-  }
-  const seenOf = (): Seen | undefined | null => {
-    if (raw.seen === undefined) return undefined
-    if (!raw.seen || typeof raw.seen !== "object" || Array.isArray(raw.seen)) return null
-    const row = raw.seen as Record<string, unknown>
-    if (typeof row.phase !== "string" || typeof row.step !== "string" || typeof row.pendingHash !== "string") return null
-    return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
-  }
-  const action = raw.action
-  if (action === "approve" || action === "reject" || action === "requeue") {
-    const id = plain("id")
-    if (!id) return { error: "invalid" }
-    const note = text("note")
-    if (note === null) return { error: "invalid" }
-    const seen = seenOf()
-    if (seen === null) return { error: "invalid" }
-    if ((action === "approve" || action === "reject") && !seen) return { error: "invalid" }
-    if (action === "reject" && !note) return { error: "note_required" }
-    if (note && note.length > Board.NOTE_MAX) return { error: "too_large" }
-    const args: Record<string, unknown> = { id }
-    if (note) args.note = note
-    return { action, args, ...(seen ? { seen } : {}) }
-  }
-  if (action === "file") {
-    const kind = raw.kind
-    const title = plain("title")
-    let filedBody: string | undefined | null
-    if (raw.body === undefined) filedBody = undefined
-    else if (typeof raw.body !== "string") filedBody = null
-    else filedBody = bodyText(raw.body)
-    if (kind !== "spec_row" && kind !== "task") return { error: "invalid" }
-    if (title === null || !title || filedBody === null) return { error: "invalid" }
-    const args: Record<string, unknown> = { kind, title }
-    if (filedBody) args.body = filedBody
-    return { action, args }
-  }
-  if (action === "start") {
-    const role = plain("role")
-    const id = plain("id")
-    if (!role || id === null) return { error: "invalid" }
-    const args: Record<string, unknown> = { role }
-    if (id) args.id = id
-    return { action, args }
-  }
-  if (action === "runner_stop") return { action, args: {} }
-  if (action === "runner_resume") {
-    const role = plain("role")
-    if (role === null) return { error: "invalid" }
-    const args: Record<string, unknown> = {}
-    if (role) args.role = role
-    return { action, args }
-  }
-  return { error: "unknown_action" }
-}
 
 function loopback(host: string): boolean {
   return host === "127.0.0.1" || host === "localhost" || host === "::1"
@@ -233,6 +154,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const logDir = join(boardDir, "log")
   const logPath = join(logDir, "events.ndjson")
   const config = loadConfig(boardDir)
+  const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
   const write = Boolean(options.write)
   const accepted: number[] = []
@@ -411,14 +333,66 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     req.on("error", (error) => { if (!done) reject(error) })
   })
 
-  const handleAction = async (req: IncomingMessage, res: ServerResponse) => {
-    const fail = (status: number) => empty(res, status)
+  const writeChecks = (req: IncomingMessage, res: ServerResponse): boolean => {
     const header = req.headers.authorization ?? ""
-    if (!same(header, `Bearer ${token}`)) return fail(401)
+    if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
     const origin = req.headers.origin
-    if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) return fail(403)
+    if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) { empty(res, 403); return false }
     const site = req.headers["sec-fetch-site"]
-    if (site !== undefined && site !== "same-origin") return fail(403)
+    if (site !== undefined && site !== "same-origin") { empty(res, 403); return false }
+    return true
+  }
+
+  const acceptWrite = (res: ServerResponse): boolean => {
+    const now = Date.now()
+    while (accepted.length && now - accepted[0]! >= ACTION_WINDOW_MS) accepted.shift()
+    if (accepted.length >= ACTION_LIMIT) { empty(res, 429); return false }
+    accepted.push(now)
+    return true
+  }
+
+  const chatView = (now: Date) => {
+    const waiting = waitingItems(boardDir)
+    const overlay = inboxOverlay(boardDir, now)
+    const { messages, proposals, resolutions } = chat.read()
+    const board = Board.openReadOnly(logPath, config)
+    try {
+      const used = new Set(messages.map((message) => message.id))
+      const pending = waiting.filter(({ item }) => item.action === "chat" && !used.has(item.id)).map(({ item }) => ({
+        type: "message", id: item.id, role: "user", text: item.args.text, at: item.created_at, pending: true,
+      }))
+      const audited = new Map<string, { state: "Applied" | "Refused"; reason?: string }>()
+      for (const { type, data } of board.events) {
+        if (typeof data.proposalId !== "string") continue
+        if (type === "inbox_refused") audited.set(data.proposalId, { state: "Refused", reason: (data.error as { code?: string } | undefined)?.code })
+        else audited.set(data.proposalId, { state: "Applied" })
+      }
+      return {
+        session: chat.session,
+        messages: [...messages, ...pending],
+        proposals: proposals.map((proposal) => {
+          const terminal = resolutions.get(proposal.id) ?? audited.get(proposal.id)
+          if (terminal) return { ...proposal, state: terminal.state, ...(terminal.reason ? { reason: terminal.reason } : {}) }
+          const queued = overlay.items.find((item) => item.proposalId === proposal.id)
+          if (queued?.state === "refused") return { ...proposal, state: "Refused", reason: queued.error?.code }
+          if (queued?.state === "done") return { ...proposal, state: "Applied" }
+          if (queued?.state === "queued") {
+            if (isQueuedStalled(now.getTime() - queued.ageMs, now.getTime(), overlay.writer.alive)) return { ...proposal, state: "Stalled", reason: "waiting_for_writer" }
+            return { ...proposal, state: "Queued" }
+          }
+          if (Date.parse(proposal.expiresAt) <= now.getTime()) return { ...proposal, state: "Stale", reason: "expired" }
+          if (targetChanged(board, proposal)) return { ...proposal, state: "Stale", reason: "target_changed" }
+          return { ...proposal, state: "Pending" }
+        }),
+        write,
+      }
+    } finally { board.close() }
+  }
+
+  const handleWrite = async (req: IncomingMessage, res: ServerResponse, isChat: boolean) => {
+    const fail = (status: number) => empty(res, status)
+    if (!writeChecks(req, res)) return
+    if (isChat && !write) return fail(403)
     const type = String(req.headers["content-type"] ?? "")
     if (!/^application\/json(?:\s*;\s*charset=\S+)?$/i.test(type)) return fail(415)
     const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
@@ -430,13 +404,37 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     const raw = await readLimited(req, ACTION_MAX)
     if (raw === null) return fail(413)
-    const now = Date.now()
-    while (accepted.length && now - accepted[0]! >= ACTION_WINDOW_MS) accepted.shift()
-    if (accepted.length >= ACTION_LIMIT) return fail(429)
-    accepted.push(now)
+    if (!acceptWrite(res)) return
     let parsed: unknown
     try { parsed = JSON.parse(raw.toString("utf8")) } catch { return json(res, 400, { error: "invalid" }) }
-    const action = actionFrom(parsed)
+    const payload = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+    if (isChat) {
+      if (Object.keys(payload).length !== 1 || !isChatText(payload.text)) return json(res, 400, { error: "invalid" })
+      const queued = deposit(boardDir, "chat", { text: payload.text }, undefined, new Date(), "web")
+      return json(res, 202, { queued: queued.name, requestId: queued.item.id })
+    }
+    if (!write) return payload.proposalId === undefined ? empty(res, 405, { Allow: "GET, HEAD" }) : fail(403)
+    let lock
+    try { lock = acquireLock(join(boardDir, "inbox")) } catch (error) {
+      if (error instanceof LockHeld) return json(res, 409, { error: "already_queued" })
+      throw error
+    }
+    try { return queueAction(res, payload) }
+    finally { lock.release() }
+  }
+
+  const queueAction = (res: ServerResponse, payload: Record<string, unknown>) => {
+    const { action: name, proposalId, via, ...fields } = payload
+    let proposal: Proposal | undefined
+    if (proposalId !== undefined) {
+      if (typeof proposalId !== "string" || via !== "web") return json(res, 400, { error: "invalid" })
+      const stored = chatView(new Date()).proposals.find((item) => item.id === proposalId)
+      if (!stored || stored.state === "Stale") return json(res, 409, { error: "stale_proposal" })
+      if (stored.state !== "Pending") return json(res, 409, { error: "already_queued" })
+      if (stored.action !== name || !isDeepStrictEqual(stored.fields, fields)) return json(res, 409, { error: "proposal_mismatch" })
+      proposal = stored
+    }
+    const action = actionFrom(payload)
     if ("error" in action) return json(res, 400, { error: action.error })
     if (action.action === "approve" || action.action === "reject") {
       const id = String(action.args.id)
@@ -444,50 +442,51 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       try {
         let record
         try { record = board.get(id) } catch (error) {
-          if (error instanceof BoardError && error.code === "not_found") return json(res, 404, { error: "not_found" })
+          if (error instanceof BoardError && error.code === "not_found")
+            return proposal ? json(res, 409, { error: "stale_proposal" }) : json(res, 404, { error: "not_found" })
           throw error
         }
         const step = stepLabel(record.flow[record.run.pos]) ?? ""
         const seen = action.seen
+        if (proposal?.targetHash && proposal.targetHash !== pendingHash(record)) return json(res, 409, { error: "stale_proposal" })
         if (record.run.phase !== "awaiting_approval" || !record.run.pending || !seen || seen.phase !== record.run.phase || seen.step !== step || seen.pendingHash !== pendingHash(record))
           return json(res, 409, { error: "stale_approval" })
       } finally { board.close() }
     }
-    if (action.action === "approve" || action.action === "reject" || action.action === "requeue") {
+    const decisionAction = action.action === "approve" || action.action === "reject" || action.action === "requeue"
+    if (proposal || decisionAction || action.action === "start") {
       const targetId = typeof action.args.id === "string" ? action.args.id : undefined
       const wantHash = action.seen?.pendingHash
       for (const waiting of waitingItems(boardDir)) {
         const otherId = typeof waiting.item.args.id === "string" ? waiting.item.args.id : undefined
-        if (targetId !== undefined && otherId === targetId && waiting.item.action !== action.action)
+        if (targetId !== undefined && otherId === targetId
+          && (proposal || waiting.item.proposalId || (decisionAction && waiting.item.action !== action.action)))
           return json(res, 409, { error: "already_queued", action: waiting.item.action, requestId: waiting.item.id })
-        if (waiting.item.via !== "web") continue
+        if ((!proposal && !decisionAction) || waiting.item.via !== "web") continue
         if (waiting.item.action !== action.action) continue
         if (otherId !== targetId) continue
         const haveHash = waiting.item.seen?.pendingHash
         if (haveHash !== wantHash) continue
-        return json(res, 200, { duplicate: true, requestId: waiting.item.id })
+        return proposal
+          ? json(res, 409, { error: "already_queued", requestId: waiting.item.id })
+          : json(res, 200, { duplicate: true, requestId: waiting.item.id })
       }
     }
-    const queued = deposit(boardDir, action.action, action.args, action.seen, new Date(), "web")
+    let seen = action.seen
+    if (proposal?.targetHash && !seen) {
+      const board = Board.openReadOnly(logPath, config)
+      try {
+        if (targetChanged(board, proposal)) return json(res, 409, { error: "stale_proposal" })
+        const record = board.get(String(action.args.id))
+        seen = { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: proposal.targetHash }
+      } finally { board.close() }
+    }
+    const queued = deposit(boardDir, action.action, action.args, seen, new Date(), "web", proposal?.id)
     return json(res, 202, { queued: queued.name, requestId: queued.item.id })
   }
 
-  const writeChecks = (req: IncomingMessage, res: ServerResponse): boolean => {
-    const header = req.headers.authorization ?? ""
-    if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
-    const origin = req.headers.origin
-    if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) { empty(res, 403); return false }
-    const site = req.headers["sec-fetch-site"]
-    if (site !== undefined && site !== "same-origin") { empty(res, 403); return false }
-    const now = Date.now()
-    while (accepted.length && now - accepted[0]! >= ACTION_WINDOW_MS) accepted.shift()
-    if (accepted.length >= ACTION_LIMIT) { empty(res, 429); return false }
-    accepted.push(now)
-    return true
-  }
-
   const handleCancel = (req: IncomingMessage, res: ServerResponse, requestId: string) => {
-    if (!writeChecks(req, res)) return
+    if (!writeChecks(req, res) || !acceptWrite(res)) return
     const result = cancelInboxItem(boardDir, requestId)
     if (result === "bad_id") return json(res, 400, { error: "invalid" })
     if (result === "not_found") return json(res, 404, { error: "not_found" })
@@ -519,8 +518,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
-      if (write && method === "POST" && path === "/api/action") {
-        void handleAction(req, res).catch(() => { if (!res.headersSent) empty(res, 500) })
+      if (method === "POST" && (path === "/api/chat" || path === "/api/action")) {
+        void handleWrite(req, res, path === "/api/chat").catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       const cancel = write ? /^\/api\/inbox\/([^/]+)$/.exec(path) : null
@@ -543,6 +542,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/favicon.ico") return empty(res, 204)
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
+      if (path === "/api/chat") return json(res, 200, chatView(new Date()))
+      if (path === "/api/pulse") {
+        const board = Board.openReadOnly(logPath, config)
+        try { return json(res, 200, pulseFromBoard(board, new Date())) } finally { board.close() }
+      }
       if (path === "/api/inbox") {
         return send(res, 200, JSON.stringify(inboxPayload()), "application/json; charset=utf-8")
       }
@@ -627,11 +631,25 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     })
     return bits.sort().join("|")
   }
-  const pollState = { key: stamp() }
+  const chatStamp = () => {
+    try {
+      const stat = statSync(chat.path)
+      return `${stat.ino}:${stat.size}:${stat.mtimeMs}`
+    } catch { return "" }
+  }
+  const pollState = { key: stamp(), chat: chatStamp() }
   poll = setInterval(() => {
     try {
       const key = stamp()
       if (key !== pollState.key) { pollState.key = key; schedule() }
+      const chatKey = chatStamp()
+      if (chatKey !== pollState.chat) {
+        pollState.chat = chatKey
+        for (const res of clients) {
+          try { writeEvent(res, "changed", { seq: lastSeq, ids: [], views: [], journal: lastJournal, chat: true }) }
+          catch { clients.delete(res) }
+        }
+      }
     } catch { /* next poll */ }
   }, POLL_MS)
   poll.unref()

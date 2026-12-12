@@ -9,7 +9,7 @@ export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
 const DEV_ENTRY = ".opencode/plugins/board.ts"
 const INSTALL = ".board/install.json"
-const IGNORE = [".board/state/", ".board/records/", ".board/BOARD.md", ".board/log/*.tmp", ".board/runner.stop", ".board/log/.lock", ".board/inbox/"]
+const IGNORE = [".board/state/", ".board/records/", ".board/BOARD.md", ".board/log/*.tmp", ".board/runner.stop", ".board/log/.lock", ".board/inbox/", ".board/chat/"]
 
 export class InitError extends Error {
   readonly code: string
@@ -28,7 +28,7 @@ export function planBackup(root: string, path: string, version: string | undefin
 export type Write = (path: string, data: string | Buffer) => void
 export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write; migrateDomains?: boolean }
 export type DomainReport = { created: string[]; updated: string[]; unchanged: string[]; skipped: { path: string; reason: string }[] }
-export type InitReport = DomainReport & { gitignore: "created" | "appended" | "unchanged"; domains: { engineering: DomainReport } }
+export type InitReport = DomainReport & { gitignore: "created" | "appended" | "unchanged"; domains: { engineering: DomainReport; general?: DomainReport } }
 export type Plan = { path: string; data?: string | Buffer }[]
 type Installed = { version: string; logFormat: number; files: Record<string, string> }
 
@@ -114,8 +114,9 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
   const { plan, files, report } = planFiles(dir, wanted, prev?.files, o.force)
   if (devEntry) report.skipped.unshift({ path: PLUGIN_PATH, reason: `${DEV_ENTRY} is this checkout's own plugin entry` })
   const domain = planDomain(dir, "engineering", o, plan, files)
-  const r: InitReport = { ...report, gitignore: "unchanged", domains: { engineering: domain.report } }
-  r.skipped.push(...domain.report.skipped)
+  const general = o.migrateDomains ? undefined : planDomain(dir, "general", o, [...plan, ...domain.plan], files)
+  const r: InitReport = { ...report, gitignore: "unchanged", domains: { engineering: domain.report, ...(general ? { general: general.report } : {}) } }
+  r.skipped.push(...domain.report.skipped, ...(general?.report.skipped ?? []))
   const record = JSON.stringify({ version: o.version, logFormat: LOG_FORMAT, files: Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1))) }, null, 2) + "\n"
   if (!prev || record !== readFileSync(join(dir, INSTALL), "utf8")) plan.push({ path: INSTALL, data: record })
 
@@ -128,7 +129,7 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
     r.gitignore = old ? "appended" : "created"
   }
 
-  return { plan: [...plan, ...domain.plan], report: r }
+  return { plan: [...plan, ...domain.plan, ...(general?.plan ?? [])], report: r }
 }
 
 export function init(target: string, o: InitOptions): InitReport {

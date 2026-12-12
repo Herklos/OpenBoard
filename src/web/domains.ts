@@ -6,7 +6,7 @@ const esc = (value: unknown) => String(value ?? "")
 export type DomainScreen = {
   id: string
   title: string
-  layout: "board" | "list" | "timeline"
+  layout: "board" | "list" | "timeline" | "home"
   kinds?: string[]
   statuses?: string[]
   columns?: string[]
@@ -15,6 +15,7 @@ export type DomainScreen = {
 
 export type DomainInfo = {
   name: string
+  scope?: "global" | "domain"
   title: string
   icon?: string
   owns?: string[]

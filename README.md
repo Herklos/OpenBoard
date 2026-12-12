@@ -158,7 +158,7 @@ What does not run by itself: `human.approve` and `/approve`. There is no auto-ap
 
 ## Domains
 
-A domain is a folder of workflows, skills, roles and optional screens. `openboard init` installs `engineering`. Full domains also ship as `projects` (roadmap, epics, releases) and `product` (ideas, feedback, briefs). Others are skeletons. Existing `code` and `pm` installations and commands still work. Run `openboard doctor --fix` to migrate installed descriptors.
+A domain is a folder of workflows, skills, roles and optional screens. `openboard init` installs `engineering` and `general`. General provides the read-only primary agent, which answers board questions and proposes actions for the owner to confirm through the web API. On an existing board, run `openboard domain install general` and restart opencode. The bearer-authenticated `/api/pulse` and `/api/chat` endpoints are described in [Operating OpenBoard](docs/OPERATING.md#pulse-and-primary-chat). Full record domains also ship as `projects` (roadmap, epics, releases) and `product` (ideas, feedback, briefs). Others are skeletons. Existing `code` and `pm` installations and commands still work. Run `openboard doctor --fix` to migrate installed descriptors.
 
 `domain.yaml` may declare `owns` (kinds this domain writes), `screens` (board / list / timeline layouts for the web UI) and `handoffs` (when a source kind is approved or done, file a target kind with `refs: [sourceId]`). One installed domain may own a given kind. Installing a second owner is refused.
 

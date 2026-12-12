@@ -143,7 +143,7 @@ export class Runner {
       && (board.runner.days[now().toISOString().slice(0, 10)] ?? 0) < cfg.max_sessions_per_day) {
       let next: { role: string; skill?: string; seq: number } | undefined
       for (const [role, def] of Object.entries(board.config.roles)) {
-        if (role === "owner" || Object.hasOwn(board.runner.suspended, role)) continue
+        if (role === "owner" || def.mode === "interactive" || Object.hasOwn(board.runner.suspended, role)) continue
         const retryAt = board.runner.retryUntil[role]
         if (retryAt && Date.parse(retryAt) > now().getTime()) continue
         const sessions = [...this.active.entries()].filter(([, session]) => session.role === role)
@@ -182,6 +182,8 @@ export class Runner {
 
   private async forceStartNow(role: string, id?: string): Promise<StartResult> {
     if (role === "owner") return { ok: false, code: "owner_only", message: "The owner role is never started.", next: "Choose a work role." }
+    if (this.deps.board.config.roles[role]?.mode === "interactive")
+      return { ok: false, code: "interactive_role", message: `Role ${role} is interactive.`, next: "Choose a work role." }
     const cfg = this.config()
     const gate = this.gate(cfg)
     if (gate.runner !== "on") {

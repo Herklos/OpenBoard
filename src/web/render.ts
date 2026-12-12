@@ -687,17 +687,20 @@ function agentClass(kind: string): string {
 
 function roleState(role: Record<string, unknown>): { cls: string; icon: string; label: string; detail: string } {
   const state = role.state && typeof role.state === "object" ? role.state as { kind?: string; detail?: string } : { kind: "off", detail: "" }
+  if (state.kind === "interactive") return { cls: "off", icon: "agents", label: "Chat", detail: String(state.detail ?? "") }
   const cls = agentClass(String(state.kind ?? "off"))
   const look = AGENT_LOOK[cls] ?? AGENT_LOOK.off!
   return { cls: look.cls, icon: look.icon, label: look.label, detail: String(state.detail || noDetail).replace(/\s*Fix:\s*undefined\s*$/, "") }
 }
 
 function roleActions(role: Record<string, unknown>): string {
+  if ((role.state as { kind?: string } | undefined)?.kind === "interactive") return ""
   const name = esc(role.role)
   return `<span class="role-actions"><button type="button" class="ghost" data-act="start" data-role="${name}" aria-label="${esc(startRole(String(role.role ?? "")))}">${ACTION_TEXT.start}</button><button type="button" class="ghost" data-act="runner_resume" data-role="${name}" aria-label="${esc(resumeRole(String(role.role ?? "")))}">${ACTION_TEXT.resume}</button></span>`
 }
 
 function roleShortcut(role: Record<string, unknown>): string {
+  if ((role.state as { kind?: string } | undefined)?.kind === "interactive") return ""
   const name = esc(role.role)
   return `<span class="role-actions"><button type="button" class="ghost" data-rail-jump data-role="${name}">${esc(railJumpLabel)}</button></span>`
 }
@@ -1195,7 +1198,7 @@ export function renderApp(
   },
 ): string {
   const domainsView = model.views?.domains as { items?: DomainInfo[] } | undefined
-  const domainItems = Array.isArray(domainsView?.items) ? domainsView.items : []
+  const domainItems = Array.isArray(domainsView?.items) ? domainsView.items.filter((domain) => domain.scope !== "global") : []
   const isMulti = opts?.multiDomain ?? domainItems.length >= 2
   const domainTitles = Object.fromEntries(domainItems.map((d) => [d.name, d.title]))
   const selectedDomain = opts?.domain ?? domainItems[0]?.name

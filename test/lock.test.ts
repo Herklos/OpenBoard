@@ -355,6 +355,7 @@ test("the plugin serves current reads and refuses writes while another writer ho
       if (name === "board_list" || name === "board_get" || name === "board_status") continue
       await assert.rejects(call(name), (e: Error) => {
         const r = JSON.parse(e.message)
+        if (name === "board_say" || name === "board_propose") return r.error === "interactive_only"
         return r.error === "board_locked" && r.message.includes(String(process.pid)) && r.message.includes("read-only") && r.message.includes("retries every 5 s and takes over when the holder exits") && typeof r.next === "string" && r.next.length > 0
       })
     }
