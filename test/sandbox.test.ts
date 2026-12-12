@@ -107,6 +107,41 @@ test("the wrapper makes the protected paths read-only, drops the PID namespace a
   assert.ok(!args.includes(join(dir, "absent")))
 })
 
+test("a wrapped linux command with several protected dirs runs and splits OB_SB_ARGS", () => {
+  if (process.platform !== "linux") return
+  const dir = mkdtempSync(join(tmpdir(), "ob-split-"))
+  try {
+    const a = join(dir, "prot-a")
+    const b = join(dir, "prot b")
+    mkdirSync(a)
+    mkdirSync(b)
+    const guarded = [a, b]
+    const wrapped = wrapShell("printf 'split-ok\\n'", "/bin/sh", guarded, "linux")
+    const r = spawnSync("/bin/sh", ["-c", wrapped], { encoding: "utf8", env: { ...process.env, ...sandboxEnv(guarded, "linux") } })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout, "split-ok\n")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("sandboxUsable probes the wrapped invocation and stays false on win32", () => {
+  assert.equal(sandboxUsable("win32"), false)
+  if (process.platform !== "linux") return
+  const bin = mkdtempSync(join(tmpdir(), "ob-fake-bwrap-"))
+  const prev = process.env.PATH
+  try {
+    writeFileSync(join(bin, "bwrap"), "#!/bin/sh\nexit 0\n")
+    chmodSync(join(bin, "bwrap"), 0o755)
+    process.env.PATH = `${bin}:${prev}`
+    assert.equal(sandboxUsable("linux"), false)
+  } finally {
+    process.env.PATH = prev
+    rmSync(bin, { recursive: true, force: true })
+  }
+  assert.equal(sandboxUsable(), true)
+})
+
 test("opencode dirs ignore empty and relative XDG paths and use absolute overrides", () => {
   const home = tmp()
   const env = { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "relative/dir" }
