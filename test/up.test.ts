@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { basename, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { acquireLock, readLock } from "../src/lock.ts"
@@ -14,7 +14,7 @@ function fakeOpencode(dir: string, mode: "lock" | "nolock" = "lock"): string {
   const script = join(dir, mode === "lock" ? "fake-opencode.ts" : "fake-opencode-nolock.ts")
   const body = mode === "lock"
     ? `import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { acquireLock } from ${JSON.stringify(lockMod)};
 const logDir = join(process.cwd(), ".board/log");
 mkdirSync(logDir, { recursive: true });
@@ -184,4 +184,53 @@ test("openboard up prints a plugin drift warning and keeps running", async (t) =
   child.kill("SIGTERM")
   await waitFor(() => child.exitCode !== null || child.signalCode !== null)
   assert.equal(child.exitCode, 0)
+})
+
+test("openboard up streams journal events and reports SIGINT shutdown", async (t) => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const bin = fakeOpencode(p.dir)
+  const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_LOG: "info" })
+  t.after(async () => {
+    child.kill("SIGTERM")
+    await waitFor(() => child.exitCode !== null || child.signalCode !== null)
+    rmSync(p.dir, { recursive: true, force: true })
+  })
+  await waitFor(() => out().includes("Ctrl+C stops both"))
+  const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
+  assert.ok(out().includes(`OpenBoard ${version} · ${basename(p.dir)}\n`))
+  assert.match(out(), /^OpenBoard \S+ · .+\n  domains +.+\n  models +.+\n  runner +.+\n.*opencode: pid /m)
+  const token = /#t=([^\s]+)/.exec(out())?.[1]
+  assert.ok(token)
+  const ts = new Date().toISOString()
+  appendFileSync(p.log, [
+    { ts, type: "runner_started", data: { role: "builder", session: "ses_fake" } },
+    { ts, type: "runner_stopped", data: { role: "builder", session: "ses_fake", steps: 14, outcome: "advanced" } },
+    { ts, type: "filed", data: { id: "T-1", kind: "task", title: `token ${token}` } },
+  ].map((e) => JSON.stringify(e) + "\n").join(""))
+  await waitFor(() => out().includes("filed T-1"))
+  assert.equal(out().split(token).length, 2)
+  assert.match(out(), /runner +builder started \(ses_fake\)/)
+  assert.match(out(), /runner +builder done · advanced · 14 steps · 0s/)
+  child.kill("SIGINT")
+  await waitFor(() => child.exitCode !== null || child.signalCode !== null)
+  assert.equal(child.exitCode, 0)
+  assert.match(out(), /up +stopping: web closed/)
+  assert.match(out(), /up +stopping opencode \(pid \d+\)…/)
+  assert.match(out(), /up +stopped in [\d.]+s/)
+})
+
+test("up logging flags override the environment and are exclusive to up", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  assert.match(p.cli(["up", "--quiet", "--verbose"]).out, /cannot be combined/)
+  assert.match(p.cli(["web", "--quiet"]).out, /Unknown flag --quiet/)
+  const { child, out } = runUp(p.dir, ["--quiet", "--no-opencode"], { OPENBOARD_LOG: "verbose" })
+  t.after(() => child.kill("SIGTERM"))
+  await waitFor(() => out().includes("Ctrl+C stops the web page"))
+  child.kill("SIGTERM")
+  await waitFor(() => child.exitCode !== null || child.signalCode !== null)
+  assert.equal(child.exitCode, 0)
+  assert.doesNotMatch(out(), /^OpenBoard |  (domains|models|runner|stopping|stopped) /m)
 })

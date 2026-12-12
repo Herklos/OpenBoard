@@ -1,0 +1,106 @@
+import assert from "node:assert/strict"
+import { appendFileSync, rmSync, writeFileSync } from "node:fs"
+import { setTimeout as delay } from "node:timers/promises"
+import { join } from "node:path"
+import { test } from "node:test"
+import { startUpLog } from "../src/up-log.ts"
+import { tmp } from "./helpers.ts"
+
+const ts = "2026-12-12T10:00:00.000Z"
+const line = (type: string, data: Record<string, unknown>, at = ts) => JSON.stringify({ ts: at, type, data }) + "\n"
+
+async function waitForLine(lines: string[], text: string) {
+  for (let i = 0; i < 80 && !lines.some((s) => s.includes(text)); i++) await delay(25)
+  assert.ok(lines.some((s) => s.includes(text)), `missing log line containing ${text}`)
+}
+
+for (const level of ["quiet", "info", "verbose"] as const) {
+  test(`up journal output at ${level} level`, async (t) => {
+    const root = tmp()
+    const logPath = join(root, "events.ndjson")
+    writeFileSync(logPath, line("filed", { id: "B-3", kind: "brief", domain: "product", title: "history" }))
+    const lines: string[] = []
+    const log = startUpLog({
+      root, logPath, level, out: (s) => lines.push(s), now: () => new Date(ts),
+      domainTitles: new Map([["product", "Product"], ["projects", "Projects"]]),
+    })
+    t.after(() => { log.stop(); rmSync(root, { recursive: true, force: true }) })
+    appendFileSync(logPath, [
+      line("server_started", { runner: "on", why: "enabled" }),
+      line("filed", { id: "E-1", kind: "epic", domain: "projects", handoff: { from: "B-3" } }),
+      line("filed", { id: "T-4", kind: "task", title: "Add \x1b]0;unsafe title\x07\x1b[31mretry\n", body: "secret evidence" }),
+      line("claimed", { id: "E-1", lease: { session: "ses_ab12", role: "builder" } }),
+      line("runner_started", { role: "builder", session: "ses_ab12" }),
+      line("released", { id: "E-1", session: "ses_ab12" }),
+      line("runner_stopped", { role: "builder", session: "ses_ab12", outcome: "advanced", steps: 14 }, "2026-12-12T10:03:12.000Z"),
+      line("runner_stopped", { role: "builder", reason: "idle", idle_seconds: 120 }),
+      line("runner_stopped", { role: "builder", reason: "step_limit", limit: 30 }),
+      line("runner_stopped", { role: "builder", outcome: "failed", cause: { kind: "auth", message: "Authorization: Basic secret" } }),
+      line("runner_suspended", { role: "builder", until: ts, cause: { kind: "quota", message: "slow down" } }),
+      line("runner_refused", { cause: { kind: "auth", message: "Bearer secret" } }),
+      line("runner_model", { role: "builder", kind: "mismatch", message: "configured model differs" }),
+      line("advanced", { id: "E-1", pos: 2, phase: "awaiting_approval", last: { summary: "secret" } }),
+      line("held", { id: "T-4", phase: "held", reason: "secret" }),
+      line("decided", { id: "E-1", via: "form" }),
+      line("inbox_applied", { action: "approve", result: { id: "E-1" }, via: "web" }),
+      line("inbox_refused", { error: { code: "stale_approval", message: "secret" } }),
+      line("chat_message", { text: "secret chat" }),
+      line("filed", { id: "T-5", kind: "task", title: "long ".repeat(20) }),
+      line("filed", { id: "T-6", kind: "task", title: "torn" }).trimEnd(),
+    ].join(""))
+    if (level !== "quiet") await waitForLine(lines, "T-5")
+    const expected = [
+      ["up", "server ready · runner on (enabled)"],
+      ["handoff", "B-3 (brief, Product) → E-1 (epic, Projects)"],
+      ["flow", "filed T-4 task “Add retry” by owner"],
+      ...(level === "verbose" ? [["flow", "builder claimed E-1"]] : []),
+      ["runner", "builder started E-1 (ses_ab12)"],
+      ...(level === "verbose" ? [["flow", "released E-1"]] : []),
+      ["runner", "builder done E-1 · advanced · 14 steps · 3m12s"],
+      ["runner", "builder timed out: no activity for 120s"],
+      ["runner", "builder hit the 30 step limit"],
+      ["runner", "builder failed: auth Authorization: [redacted]"],
+      ["runner", `builder suspended until ${ts}: quota slow down`],
+      ["runner", "runner refused: auth Bearer [redacted]"],
+      ["runner", "builder model mismatch: configured model differs"],
+      ["flow", "E-1 · approval needed from you"],
+      ["flow", "T-4 · held"],
+      ["flow", "E-1 decided via form"],
+      ["inbox", "approve E-1 via web"],
+      ["inbox", "rejected: stale_approval"],
+      ["flow", `filed T-5 task “${"long ".repeat(12)}” by owner`],
+    ]
+    assert.deepEqual(lines.filter((s) => !/  (pulse ·|tick:)/.test(s)), level === "quiet" ? [] : expected.map(([tag, message]) =>
+      `2026-12-12T${message!.includes("3m12s") ? "10:03:12" : "10:00:00"}.000+00:00  ${tag!.padEnd(8)}  ${message}`))
+    assert.ok(lines.every((s) => s.length <= 200 && !/secret|[\x00-\x1f]/.test(s)))
+    if (level !== "quiet") {
+      appendFileSync(logPath, "\n")
+      await waitForLine(lines, "T-6")
+      assert.equal(lines.filter((s) => s.includes("T-6")).length, 1)
+    }
+  })
+}
+
+test("up samples verbose ticks and changed pulses at their respective intervals", async (t) => {
+  const root = tmp()
+  const logPath = join(root, "events.ndjson")
+  let clock = Date.parse(ts)
+  const lines: string[] = []
+  const log = startUpLog({ root, logPath, level: "verbose", out: (s) => lines.push(s), now: () => new Date(clock) })
+  t.after(() => { log.stop(); rmSync(root, { recursive: true, force: true }) })
+
+  appendFileSync(logPath, line("filed", { id: "T-1", kind: "task", title: "Work" }))
+  await waitForLine(lines, "pulse · 0 running · 0 need you · 1 queued")
+  clock += 30_000
+  appendFileSync(logPath, line("held", { id: "T-1", phase: "awaiting_approval" }))
+  await waitForLine(lines, "tick: 0 running, 0 queued")
+  assert.equal(lines.filter((s) => s.includes("pulse")).length, 1)
+  appendFileSync(logPath, line("claimed", { id: "T-2", lease: { role: "builder" } }))
+  await waitForLine(lines, "claimed T-2")
+  assert.equal(lines.filter((s) => s.includes("tick:")).length, 1)
+  clock += 30_000
+  appendFileSync(logPath, line("runner_started", { role: "builder", session: "ses_1" }))
+  await waitForLine(lines, "pulse · 1 running · 1 need you · 0 queued · 1")
+  assert.equal(lines.filter((s) => s.includes("tick:")).length, 2)
+  assert.equal(lines.filter((s) => s.includes("pulse")).length, 2)
+})

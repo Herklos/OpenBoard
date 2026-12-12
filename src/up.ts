@@ -1,10 +1,18 @@
 import { spawn, type ChildProcess } from "node:child_process"
 import { randomBytes } from "node:crypto"
+import { existsSync } from "node:fs"
 import { createServer } from "node:net"
+import { basename, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { readAgentModels } from "./agent-models.ts"
+import { loadConfig } from "./config.ts"
+import { listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
+import { runnerAvailability } from "./runner.ts"
+import { sandboxUsable } from "./sandbox.ts"
+import { logText } from "./tail.ts"
+import { startUpLog, upLine, type UpLogLevel } from "./up-log.ts"
 import { startWeb, type WebHandle } from "./web/server.ts"
-
-const TAIL = 8 * 1024
 
 export type UpWebOptions = {
   host: string
@@ -17,6 +25,7 @@ export type UpWebOptions = {
 export type UpOptions = UpWebOptions & {
   root: string
   logDir: string
+  logLevel?: UpLogLevel
   noOpencode?: boolean
   opencodePort?: number
   out: (s: string) => void
@@ -36,11 +45,6 @@ function freePort(): Promise<number> {
       server.close((e) => e ? reject(e) : resolve(port))
     })
   })
-}
-
-function appendTail(buf: { text: string }, chunk: Buffer | string) {
-  const next = buf.text + (typeof chunk === "string" ? chunk : chunk.toString("utf8"))
-  buf.text = next.length > TAIL ? next.slice(next.length - TAIL) : next
 }
 
 function basicAuth(password: string): string {
@@ -90,19 +94,33 @@ function loopbackHost(host: string): boolean {
 }
 
 export async function runUp(opts: UpOptions): Promise<number> {
-  const { root, logDir, out, err, warn } = opts
+  const { root, logDir, out, warn, logLevel = "info" } = opts
+  const secrets = [process.env.OPENCODE_SERVER_PASSWORD ?? ""]
+  const clean = (value: unknown) => logText(value, undefined, secrets)
+  const err = (line: string) => opts.err(clean(line))
+  const status = (message: string) => {
+    if (logLevel !== "quiet") out(upLine(new Date(), "up", clean(message)))
+  }
   let child: ChildProcess | undefined
   let spawned = false
   let web: WebHandle | undefined
   let stopping = false
   let onChildExit: ((code: number | null) => void) | undefined
-  const tail = { text: "" }
+  let journal: ReturnType<typeof startUpLog> | undefined
+  let opencodeLine: (() => string) | undefined
+  let removeSignals: (() => void) | undefined
 
   const shutdown = async (code: number) => {
     if (stopping) return code
     stopping = true
-    if (web) await web.close().catch(() => {})
+    const started = Date.now()
+    journal?.stop()
+    if (web) {
+      await web.close().catch(() => {})
+      status("stopping: web closed")
+    }
     if (spawned && child) {
+      if (!childGone()) status(`stopping opencode (pid ${child.pid})…`)
       await stopChild(child)
       const deadline = Date.now() + 5000
       while (Date.now() < deadline) {
@@ -110,25 +128,52 @@ export async function runUp(opts: UpOptions): Promise<number> {
         await new Promise((r) => setTimeout(r, 50))
       }
     }
+    if (web) status(`stopped in ${((Date.now() - started) / 1000).toFixed(1)}s`)
+    removeSignals?.()
     return code
   }
 
   const childGone = () => child !== undefined && (child.exitCode !== null || child.signalCode !== null)
+  const reportExit = (code: number | null) => {
+    const message = `opencode exited (code ${clean(code ?? 0)})`
+    if (logLevel === "quiet") err(message)
+    else opts.err(upLine(new Date(), "up", `${message}; shutting down`))
+  }
 
   if (opts.write && !loopbackHost(opts.host)) {
     err("Pass --read-only to serve a non-loopback host; write mode is loopback only.")
     return 1
   }
 
+  const boardDir = join(root, ".board")
+  const domains = logLevel === "quiet" ? [] : listDomains(root, fileURLToPath(new URL("../templates", import.meta.url)))
+  const domainTitles = new Map(domains.map(({ name, title }) => [name, title]))
+  const config = logLevel === "quiet" ? undefined : loadConfig(boardDir)
+  const models = config ? readAgentModels(root, [...new Set([...Object.keys(config.roles), "primary"])]) : {}
+  const startup = () => {
+    if (!config) return
+    const available = domains.filter((d) => !d.installed).map((d) => clean(d.title)).join(" · ")
+    const installed = domains.filter((d) => d.installed).map((d) => clean(d.title)).join(" · ")
+    const modelList = Object.entries(models).filter(([, model]) => model).map(([role, model]) => `${clean(role)} ${clean(model)}`)
+    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+    const gate = runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
+    const { max_concurrent, max_per_role, max_sessions_per_day } = config.runner
+    out(`OpenBoard ${clean(opts.version ?? "dev")} · ${clean(basename(root))}`)
+    out(`  domains   ${installed || "none"}${available ? `   (available: ${available})` : ""}`)
+    out(`  models    ${modelList.join(" · ") || "none configured"}`)
+    out(`  runner    ${clean(gate.runner)}${gate.runner === "off" ? ` (${clean(gate.why)})` : ""} · ${clean(max_concurrent)} concurrent · ${clean(max_per_role)} per role · ${clean(max_sessions_per_day)} sessions/day · sandbox ${clean(sandbox)}`)
+  }
+
   if (!opts.noOpencode) {
     const holder = readLock(logDir)
     if (holder) {
       const cmd = processCommand(holder.pid)
-      out(`opencode: already running here (pid ${holder.pid}${cmd ? `, ${cmd}` : ""}); not starting another`)
+      opencodeLine = () => `opencode: already running here (pid ${clean(holder.pid)}${cmd ? `, ${clean(cmd)}` : ""}); not starting another`
     } else {
       const port = opts.opencodePort !== undefined && opts.opencodePort > 0 ? opts.opencodePort : await freePort()
       const bin = process.env.OPENBOARD_OPENCODE_BIN || "opencode"
       const password = randomBytes(12).toString("hex")
+      secrets.push(password)
       try {
         child = spawn(bin, ["serve", "--hostname", "127.0.0.1", "--port", String(port)], {
           cwd: root,
@@ -145,8 +190,8 @@ export async function runUp(opts: UpOptions): Promise<number> {
       }
       spawned = true
       let spawnFailed = false
-      child.stdout?.on("data", (c) => appendTail(tail, c))
-      child.stderr?.on("data", (c) => appendTail(tail, c))
+      child.stdout?.resume()
+      child.stderr?.resume()
       await new Promise<void>((resolve, reject) => {
         const onError = (e: NodeJS.ErrnoException) => {
           if (e.code === "ENOENT") {
@@ -184,17 +229,17 @@ export async function runUp(opts: UpOptions): Promise<number> {
       }
 
       if (!ready) {
-        const seconds = Math.round(timeoutMs / 1000)
-        err(`opencode did not take the board within ${seconds}s`)
-        if (tail.text) err(tail.text)
+        if (childGone()) reportExit(child.exitCode)
+        else err(`opencode did not take the board within ${clean(Math.round(timeoutMs / 1000))}s`)
         await stopChild(child)
         spawned = false
         return 1
       }
 
-      out(`opencode: pid ${child.pid} on http://127.0.0.1:${port} (started by openboard up)`)
+      opencodeLine = () => `opencode: pid ${clean(child?.pid)} on http://127.0.0.1:${clean(port)} (started by openboard up)`
       if (childGone()) {
-        err(`opencode exited (code ${child.exitCode ?? 0})`)
+        out(opencodeLine())
+        reportExit(child.exitCode)
         return await shutdown(1)
       }
     }
@@ -208,31 +253,41 @@ export async function runUp(opts: UpOptions): Promise<number> {
       allowLan: opts.allowLan,
       tokenFile: opts.tokenFile,
       write: opts.write,
-      warn: warn ?? err,
+      warn: (line) => (warn ?? opts.err)(clean(line)),
       version: opts.version,
       plugin: opts.plugin,
     })
   } catch (e) {
+    if (opencodeLine) out(opencodeLine())
     err(e instanceof Error ? e.message : String(e))
     return await shutdown(1)
   }
+  secrets.push(web.token)
   if (spawned && childGone()) {
-    err(`opencode exited (code ${child!.exitCode ?? 0})`)
+    if (opencodeLine) out(opencodeLine())
+    reportExit(child!.exitCode)
     return await shutdown(1)
   }
+  startup()
+  if (opencodeLine) out(opencodeLine())
+  journal = startUpLog({ root, logPath: join(logDir, "events.ndjson"), level: logLevel, out, now: () => new Date(), domainTitles, secrets })
   out(`web: ${web.url}`)
   out(spawned
     ? "Ctrl+C stops both"
     : "Ctrl+C stops the web page; the existing opencode keeps running")
 
   return await new Promise<number>((resolve) => {
-    const onSignal = () => { void shutdown(0).then(resolve) }
-    process.once("SIGINT", onSignal)
-    process.once("SIGTERM", onSignal)
+    const onSignal = () => { if (!stopping) void shutdown(0).then(resolve) }
+    process.on("SIGINT", onSignal)
+    process.on("SIGTERM", onSignal)
+    removeSignals = () => {
+      process.off("SIGINT", onSignal)
+      process.off("SIGTERM", onSignal)
+    }
     if (spawned && child) {
       const gone = (code: number | null) => {
         if (stopping) return
-        err(`opencode exited (code ${code ?? 0})`)
+        reportExit(code)
         void shutdown(1).then(resolve)
       }
       if (childGone()) gone(child.exitCode)

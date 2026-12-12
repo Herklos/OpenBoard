@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `openboard up` streams structured journal logs with `--quiet` and `--verbose` controls.
+
 ## 0.4.1 - 2026-12-12
 
 ### Changed
