@@ -1,4 +1,4 @@
-import { ago, activityEventKey, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
 import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
@@ -371,6 +371,12 @@ function offlineNow(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false
 }
 
+function paintStatus(html: string) {
+  if (!statusEl) return
+  statusEl.innerHTML = html
+  bindCopy(statusEl)
+}
+
 function setStatus(text: string) {
   if (authDead && text !== "token missing" && text !== "token invalid") return
   if (text === "reconnecting") streamLive = false
@@ -381,40 +387,40 @@ function setStatus(text: string) {
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
   if (!statusEl) return
   if (text === "reconnecting") {
-    statusEl.innerHTML = renderBanner("reconnecting", bannerWhen)
+    paintStatus(renderBanner("reconnecting", bannerWhen))
     return
   }
   if (text === "token missing" || text === "token invalid") {
-    statusEl.innerHTML = renderBanner(text, bannerWhen)
+    paintStatus(renderBanner(text, bannerWhen))
     return
   }
   const runnerOn = lastRunner?.state === "on"
   if ((text === "journal stopped" || stopped) && !runnerOn) {
-    statusEl.innerHTML = renderBanner("journal stopped", bannerWhen)
+    paintStatus(renderBanner("journal stopped", bannerWhen))
     return
   }
   const overlay = overlayForPaint()
   const refusedItems = (overlay?.items ?? []).filter((item) => item.state === "refused")
   if (refusedItems.length > 0) {
-    statusEl.innerHTML = renderStatusPill({
+    paintStatus(renderStatusPill({
       severity: "rejected",
       label: `${refusedItems.length} rejected`,
       detail: refusedItems.at(-1)?.error?.message ?? "",
       command: "openboard inbox --clear-rejected",
       reasons: refusedItems.map((item) => item.error?.message ?? item.file ?? item.requestId),
-    })
+    }))
     return
   }
   if (overlay?.drift) {
-    statusEl.innerHTML = renderStatusPill({
+    paintStatus(renderStatusPill({
       severity: "drift",
       label: "Plugin drift",
       detail: `Installed ${overlay.drift.installed}, CLI ${overlay.drift.current}.`,
       command: "openboard doctor --fix",
-    })
+    }))
     return
   }
-  statusEl.innerHTML = renderBanner("live", bannerWhen)
+  paintStatus(renderBanner("live", bannerWhen))
 }
 
 function show(html: string, target: Element | null = appEl) {
@@ -649,6 +655,26 @@ function paintCompose(write: boolean): void {
   if (!write) closeComposer()
 }
 
+function bindCopy(root: ParentNode | null) {
+  root?.querySelectorAll("[data-copy]").forEach((node) => {
+    node.addEventListener("click", async () => {
+      const text = (node as HTMLElement).dataset.copy ?? ""
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch {
+        const code = (node as HTMLElement).parentElement?.querySelector("code")
+        const sel = window.getSelection()
+        if (code && sel) {
+          const range = document.createRange()
+          range.selectNodeContents(code)
+          sel.removeAllRanges()
+          sel.addRange(range)
+        }
+      }
+    })
+  })
+}
+
 function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-screen]").forEach((node) => {
     node.addEventListener("click", () => {
@@ -738,23 +764,7 @@ function bind(root: ParentNode | null) {
       else node.textContent = showMore(Math.min(50, left))
     })
   })
-  root?.querySelectorAll("[data-copy]").forEach((node) => {
-    node.addEventListener("click", async () => {
-      const text = (node as HTMLElement).dataset.copy ?? ""
-      try {
-        await navigator.clipboard.writeText(text)
-      } catch {
-        const code = (node as HTMLElement).parentElement?.querySelector("code")
-        const sel = window.getSelection()
-        if (code && sel) {
-          const range = document.createRange()
-          range.selectNodeContents(code)
-          sel.removeAllRanges()
-          sel.addRange(range)
-        }
-      }
-    })
-  })
+  bindCopy(root)
   root?.querySelectorAll("[data-back]").forEach((node) => {
     node.addEventListener("click", () => closeDetail())
   })
@@ -1017,7 +1027,8 @@ function markFresh() {
 function renderAuthScreen(kind: "missing" | "invalid"): void {
   if (!appEl) return
   const lead = kind === "invalid" ? invalidTokenText() : missingTokenText()
-  appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="url" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p><span class="copy"><code class="cmd">openboard web</code></span></div>`
+  appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="url" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p>${copyBlock("openboard web")}</div>`
+  bindCopy(appEl)
   const form = appEl.querySelector("form[data-auth-paste]")
   form?.addEventListener("submit", (event) => {
     event.preventDefault()

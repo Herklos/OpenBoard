@@ -186,7 +186,7 @@ function empty(screen: (typeof SCREENS)[number], runnerOn = true): string {
   return `<p class="empty">${mark}${esc(text)}</p>`
 }
 
-function copyBlock(command: string): string {
+export function copyBlock(command: string): string {
   if (!command) return ""
   const shown = htmlEscape(neutralize(command, false))
   return `<span class="copy"><code class="cmd">${shown}</code><button type="button" class="ghost" data-copy="${shown}" aria-label="${esc(copyLabel)}">${iconMarkup("copy")} ${esc(copyLabel)}</button></span>`

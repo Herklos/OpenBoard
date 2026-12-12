@@ -401,6 +401,40 @@ test("the composer ignores n while open and repeated submits, and shows the reop
   }
 })
 
+test("re-auth screen and header banner Copy controls copy openboard web", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/` })
+    assert.ok(await until(`!!document.querySelector(".auth-screen [data-copy]")`), "auth Copy")
+    assert.ok(await until(`!!document.querySelector("#status [data-copy]")`), "status Copy")
+    const authCopied = await read(`(async () => {
+      const out = []
+      navigator.clipboard.writeText = (text) => { out.push(text); return Promise.resolve() }
+      document.querySelector(".auth-screen [data-copy]").click()
+      await Promise.resolve()
+      return out
+    })()`)
+    assert.deepEqual(authCopied, ["openboard web"], `auth: ${JSON.stringify(authCopied)}`)
+    const statusCopied = await read(`(async () => {
+      const out = []
+      navigator.clipboard.writeText = (text) => { out.push(text); return Promise.resolve() }
+      document.querySelector("#status [data-copy]").click()
+      await Promise.resolve()
+      return out
+    })()`)
+    assert.deepEqual(statusCopied, ["openboard web"], `status: ${JSON.stringify(statusCopied)}`)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
 test("a 401 from /api/action or inbox DELETE kills auth and schedules no further requests", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)

@@ -497,6 +497,18 @@ test("missing-token bootstrap uses killAuth like the expired path", () => {
   assert.doesNotMatch(client, /if \(!token\) \{\s*setStatus\("token missing"\)\s*\n\s*renderAuthScreen\("missing"\)/s)
 })
 
+test("re-auth screen and token banner share copyBlock and bindCopy for openboard web", () => {
+  assert.match(renderBanner("token invalid"), /data-copy="openboard web"/)
+  assert.match(renderBanner("token missing"), /data-copy="openboard web"/)
+  assert.match(client, /copyBlock\("openboard web"\)/)
+  assert.doesNotMatch(client, /auth-screen[\s\S]*?<span class="copy"><code class="cmd">openboard web<\/code><\/span>/)
+  assert.match(client, /function bindCopy\(/)
+  assert.match(client, /function paintStatus\(/)
+  assert.match(client, /paintStatus\([\s\S]*?\)[\s\S]*?bindCopy\(statusEl\)/)
+  assert.match(client, /renderAuthScreen[\s\S]*?bindCopy\(appEl\)/)
+  assert.match(client, /function bind\([^)]*\)[\s\S]*?bindCopy\(root\)/)
+})
+
 test("paint paths share one authDead guard", () => {
   assert.match(client, /function paint\([^)]*\)\s*:\s*void\s*\{\s*if \(authDead\) return/s)
   assert.match(client, /function paintLast\(\)\s*:\s*void\s*\{\s*if \(lastModel\) paint\(/s)
@@ -534,7 +546,7 @@ test("offline pill label is Offline and empty needs copy depends on runnerOn", (
   assert.match(client, /addEventListener\("offline"/)
   assert.match(client, /addEventListener\("online"/)
   assert.match(client, /navigator\.onLine/)
-  assert.match(client, /if \(text === "reconnecting"\) \{\s*statusEl\.innerHTML = renderBanner\("reconnecting"/s)
+  assert.match(client, /if \(text === "reconnecting"\) \{\s*paintStatus\(renderBanner\("reconnecting"/s)
   assert.match(client, /authDead && text !== "token missing" && text !== "token invalid"/)
 })
 
