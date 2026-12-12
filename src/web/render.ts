@@ -550,7 +550,7 @@ export function renderBoard(view: { kind?: string; counts?: Record<string, numbe
   const body = mainHtml || restHtml
     ? `${mainHtml ? `<div class="cols">${mainHtml}</div>` : ""}${restHtml ? `<div class="rest">${restHtml}</div>` : ""}`
     : empty("board")
-  return `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${buttons.join("")}</div>${body}${flag(view)}`
+  return `<div class="board"><div class="filters" role="group" aria-label="${esc(filtersLabel)}">${buttons.join("")}<button type="button" data-density-toggle>${esc("Compact")}</button></div>${body}${flag(view)}</div>`
 }
 
 function agentClass(kind: string): string {
@@ -765,8 +765,10 @@ export function renderRecord(record: Record<string, unknown> | undefined): strin
     const parsed = Date.parse(ts)
     const shown = Number.isFinite(parsed) ? formatUtc(parsed) : esc(ts)
     const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
-    const notes = entry.owner_notes ?? entry.reason ?? ""
-    const note = notes ? `<span class="${entry.owner_notes ? "owner-note" : ""}">${esc(notes)}</span>` : ""
+    const reason = String(entry.reason ?? "")
+    const by = entry.by && typeof entry.by === "object" ? (entry.by as { role?: unknown }).role : ""
+    const owner = by === "owner" || reason.startsWith("rejected:")
+    const note = reason ? `<span class="${owner ? "owner-note" : ""}">${esc(reason)}</span>` : ""
     return `<li><time title="${esc(title)}">${shown}</time> ${esc(entry.event)} ${note}</li>`
   }).join("")
   const branch = record.branch && typeof record.branch === "object" ? record.branch as Record<string, unknown> : undefined
@@ -851,20 +853,19 @@ const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: numbe
   release: renderRelease,
 }
 
-function navButton(name: (typeof SCREENS)[number], current: string, needsCount: number, cls = ""): string {
-  const badge = name === "needs" && needsCount > 0 ? `<span class="badge">${needsCount}</span>` : ""
-  const icon = NAV_ICON[name] ? `<span class="nav-ic">${iconMarkup(NAV_ICON[name]!)}</span>` : ""
-  const klass = cls ? ` class="${cls}"` : ""
-  return `<button type="button"${klass} data-screen="${name}"${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${SCREEN_LABEL[name]}</span>${badge}</button>`
-}
-
-export function renderNav(current: string, needsCount = 0): string {
-  const bar = NAV_BAR.map((name) => navButton(name, current, needsCount)).join("")
-  const deskStats = navButton("stats", current, needsCount, "nav-desk")
+export function renderNav(current: string, needsCount = 0, queuedCount = 0): string {
+  const badge = needsCount > 0 ? `<span class="badge">${needsCount}</span>` : ""
+  const queued = queuedCount > 0 ? ` <span class="quiet">${esc(queuedCountLabel(queuedCount))}</span>` : ""
+  const btn = (name: (typeof SCREENS)[number], cls = "") => {
+    const icon = NAV_ICON[name] ? `<span class="nav-ic">${iconMarkup(NAV_ICON[name]!)}</span>` : ""
+    const klass = cls ? ` class="${cls}"` : ""
+    return `<button type="button"${klass} data-screen="${name}"${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${SCREEN_LABEL[name]}${name === "needs" ? queued : ""}</span>${name === "needs" ? badge : ""}</button>`
+  }
+  const bar = NAV_BAR.map((name) => btn(name)).join("")
   const moreActive = current === "stats" || (NAV_MORE as readonly string[]).includes(current)
-  const more = `${navButton("stats", current, needsCount, "nav-phone")}${NAV_MORE.map((name) => navButton(name, current, needsCount)).join("")}`
+  const more = `${btn("stats", "nav-phone")}${NAV_MORE.map((name) => btn(name)).join("")}`
   const sheet = `<details class="more"><summary${moreActive ? ` aria-current="page"` : ""}><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
-  return `<nav aria-label="${esc(screensLabel)}">${bar}${deskStats}${sheet}</nav>`
+  return `<nav aria-label="${esc(screensLabel)}">${bar}${btn("stats", "nav-desk")}${sheet}</nav>`
 }
 
 export function renderApp(
@@ -888,12 +889,9 @@ export function renderApp(
     : name === "stats" ? renderStats(view as Record<string, unknown> | undefined)
     : name === "board" ? renderBoard(view, now)
     : RENDER[name]!(view, now)
-  const queued = counts.queued > 0 ? ` <span class="quiet">${esc(queuedCountLabel(counts.queued))}</span>` : ""
-  const countMark = name === "needs" && (counts.active > 0 || counts.queued > 0)
-    ? ` <span class="n">${counts.active}</span>${queued}`
-    : ""
+  const countMark = name === "needs" && counts.active > 0 ? ` <span class="n">${counts.active}</span>` : ""
   const oldest = name === "needs" && counts.oldestAgeSeconds !== undefined
     ? `<p class="oldest-meta">${esc(oldestWaitingLine(ago(counts.oldestAgeSeconds)))}</p>`
     : ""
-  return `${renderNav(name, counts.active)}<div class="screen"><div class="screen-head"><h1>${SCREEN_LABEL[name]}${countMark}</h1>${oldest}</div>${body}</div>`
+  return `${renderNav(name, counts.active, counts.queued)}<div class="screen"><div class="screen-head"><h1>${SCREEN_LABEL[name]}${countMark}</h1>${oldest}</div>${body}</div>`
 }

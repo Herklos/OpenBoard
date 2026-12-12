@@ -64,6 +64,7 @@ function consumeHash(): void {
 let pendingRecord: string | null = null
 let detailReturn: HTMLElement | null = null
 const RAIL_KEY = "openboard-rail"
+const DENSITY_KEY = "ob-d"
 const kindFromSearch = () => {
   try {
     return new URLSearchParams(location.search).get("kind") || ""
@@ -81,6 +82,14 @@ try {
   if (saved === "0") railOpen = false
   if (saved === "1") railOpen = true
 } catch { /* ignore */ }
+function applyBoardDensity(root: ParentNode | null): void {
+  let c = false
+  try { c = localStorage.getItem(DENSITY_KEY) === "1" } catch {}
+  const b = root?.querySelector(".board")
+  if (!(b instanceof HTMLElement)) return
+  b.dataset.density = c ? "compact" : "comfortable"
+  b.querySelector("[data-density-toggle]")?.setAttribute("aria-pressed", `${c}`)
+}
 let toastTimer = 0
 let relativeTimer = 0
 let inboxOverlay: InboxOverlay | null = null
@@ -599,6 +608,11 @@ function bind(root: ParentNode | null) {
       void reload()
     })
   })
+  root?.querySelector("[data-density-toggle]")?.addEventListener("click", () => {
+    const on = (appEl?.querySelector(".board") as HTMLElement | null)?.dataset.density !== "compact"
+    try { on ? localStorage.setItem(DENSITY_KEY, "1") : localStorage.removeItem(DENSITY_KEY) } catch {}
+    applyBoardDensity(appEl)
+  })
   root?.querySelectorAll("[data-id]").forEach((node) => {
     node.addEventListener("click", (event) => {
       event.stopPropagation()
@@ -951,6 +965,7 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   }
   bind(appEl)
   bind(railEl)
+  applyBoardDensity(appEl)
   if (pendingOpen) {
     const id = findQueuedRecord(model.views)
     if (id) {

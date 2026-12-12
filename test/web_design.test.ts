@@ -251,6 +251,34 @@ test("the page shell and CSS stay inside the CSP", () => {
   }
 })
 
+test("history highlights owner notes from real HistoryEntry fields", () => {
+  const html = renderRecord({
+    id: "T-1",
+    title: "Bound retries",
+    history: [
+      { seq: 10, ts: "2026-12-10T16:00:00.000Z", event: "submitted", step: "builder.implement", summary: "built it", by: { role: "builder", model: "m" } },
+      { seq: 12, ts: "2026-12-10T16:10:00.000Z", event: "requeued", step: "builder.implement", reason: "look at the index", by: { role: "owner" } },
+      { seq: 15, ts: "2026-12-10T16:20:00.000Z", event: "held", step: "builder.implement", reason: "rejected: not this scope" },
+    ],
+  })
+  assert.match(html, /<span class="owner-note">look at the index<\/span>/)
+  assert.match(html, /<span class="owner-note">rejected: not this scope<\/span>/)
+  assert.doesNotMatch(html, /owner-note">built it/)
+  assert.doesNotMatch(html, /class="owner-note"><\/span>/)
+})
+
+test("board density toggle uses data-density and compact CSS", () => {
+  const html = renderBoard({ kind: "task", counts: { task: 1 }, columns: [{ id: "queued", cards: [{ id: "T-1", title: "One" }] }] })
+  assert.match(html, /class="board"/)
+  assert.match(html, /data-density-toggle/)
+  assert.match(css, /\.board\[data-density=["']?compact["']?\]\s*\.card\s*\{/)
+  const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
+  assert.match(client, /ob-d/)
+  assert.match(client, /dataset\.density = .*\? "compact" : "comfortable"/)
+  assert.match(client, /localStorage\.setItem\(DENSITY_KEY/)
+  assert.match(client, /localStorage\.getItem\(DENSITY_KEY/)
+})
+
 test("a stale dist warns once, and a release tree does not", () => {
   const stale = mkdtempSync(join(tmpdir(), "ob-stale-"))
   mkdirSync(join(stale, "src", "web"), { recursive: true })
