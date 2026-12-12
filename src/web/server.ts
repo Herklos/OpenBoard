@@ -227,7 +227,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let seenHash = ""
   const clients = new Set<ServerResponse>()
 
-  const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string }): Snap | { missing: true } | { broken: true } => {
+  const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string }): Snap | { missing: true } | { broken: true } => {
     const checked = EventLog.verify(logPath)
     if (!checked.ok) return { broken: true }
     const board = Board.openReadOnly(logPath, config)
@@ -258,7 +258,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       for (const name of names) {
         if (!VIEW_NAMES.includes(name as (typeof VIEW_NAMES)[number])) return { missing: true }
         if (name === "stats") {
-          const stats = boardStats(board.events, { verifiers: verifierRoles(board.config.roles) })
+          const raw = filters?.since
+          const since = raw === "7d" || raw === "30d"
+            ? new Date(Date.now() - (raw === "30d" ? 30 : 7) * 864e5).toISOString()
+            : raw && Number.isFinite(Date.parse(raw)) ? raw : undefined
+          const stats = boardStats(board.events, { since, verifiers: verifierRoles(board.config.roles) })
           views.stats = { ...stats, tasks: stats.tasks.slice(-50) }
           continue
         }
@@ -514,13 +518,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         return send(res, 200, JSON.stringify(inboxPayload()), "application/json; charset=utf-8")
       }
       if (path === "/api/snapshot") {
-        const snap = snapshot()
+        const snap = snapshot({ since: search.get("since") ?? undefined })
         if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
         return send(res, 200, JSON.stringify(snap), "application/json; charset=utf-8")
       }
       const view = /^\/api\/view\/([A-Za-z0-9_-]+)$/.exec(decoded)
       if (view) {
-        const snap = snapshot({ view: view[1], kind: search.get("kind") ?? undefined, tag: search.get("tag") ?? undefined, role: search.get("role") ?? undefined })
+        const snap = snapshot({ view: view[1], kind: search.get("kind") ?? undefined, tag: search.get("tag") ?? undefined, role: search.get("role") ?? undefined, since: search.get("since") ?? undefined })
         if ("missing" in snap || "broken" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
         const name = view[1]!
         return send(res, 200, JSON.stringify(snap.views[name]), "application/json; charset=utf-8")

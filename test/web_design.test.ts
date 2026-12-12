@@ -137,8 +137,9 @@ test("the status banner keeps a compact command row", () => {
 })
 
 test("evidence entries and the actions row stay visually separated", () => {
-  assert.match(css, /\.evidence \.dot \+ \.bit \{[^}]*margin-left/)
+  assert.match(css, /\.evidence \{[^}]*gap:/)
   assert.match(css, /\.actions \.ghost \{[^}]*border-color/)
+  assert.doesNotMatch(css, /\.evidence \.dot|\.sr,\s*\.dot/)
 })
 
 test("the status banner explains each state and names a command", () => {

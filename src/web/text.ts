@@ -70,7 +70,6 @@ export const AGENT_LOOK: Record<string, { label: string; icon: string; cls: stri
 }
 
 export const copyLabel = "Copy"
-export const backLabel = "Back"
 export const allLabel = "All"
 export const moreLabel = "More"
 export const replyTitle = "Reply"
@@ -113,7 +112,8 @@ export const moreCaret = "▾"
 export const railSummary = "Runner"
 export const runnerTitle = "Runner"
 export const newLabel = "New"
-export const readOnlyNewTitle = "Read-only link. Restart with --write"
+export const composerReadOnly = "Read-only link"
+export const readOnlyNewTitle = `${composerReadOnly}. Restart with --write`
 export const composerTitle = "New spec"
 export const composerTitleTask = "New task"
 export const composerSpecHint = "A spec row goes to the planner, then waits for your approval."
@@ -124,13 +124,13 @@ export const composerQueuing = "Filing…"
 export const composerQueued = "Queued for the board"
 export const composerFileAnother = "File another"
 export const composerSubmit = "File to inbox"
-export const composerReadOnly = "Read-only link"
 export const composerSpecLabel = "Spec"
 export const composerTaskLabel = "Task"
 export const showMoreLabel = "Show more"
 export const nothingHereYet = "Nothing here yet"
-export const colBacklog = "Backlog"
 export const activityYou = "You"
+export const stats7d = "7 d"
+export const stats30d = "30 d"
 export const activityAgents = "Agents"
 export const activityFailures = "Failures"
 export const approvalType = "Approval"
@@ -372,16 +372,8 @@ export function relativeFromTs(dataTs: string, now: number): string | null {
   return ago((now - ms) / 1000)
 }
 
-export function statsThroughput(rate: string, held: string, requeued: string, window: string): string {
-  return `${rate} tasks an hour, ${held} held, ${requeued} requeued, window ${window}.`
-}
-
 export function statsSpan(since: string, until: string): string {
   return `since ${since} until ${until}`
-}
-
-export function statsParallel(max: string, average: string): string {
-  return `max ${max}, average ${average}`
 }
 
 export function statsRoleMeta(sessions: string, idle: string, limit: string, failures: string): string {

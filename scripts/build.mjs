@@ -18,6 +18,7 @@ const page = await build({
   format: "esm",
   target: "es2022",
   legalComments: "none",
+  minifyWhitespace: true,
   logLevel: "warning",
 })
 const theme = await build({

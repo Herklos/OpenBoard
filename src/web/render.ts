@@ -1,8 +1,8 @@
 import {
   ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityFailures, activityYou, allLabel, approvalType, blockedType,
-  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerSpecHint, composerSpecLabel, composerSubmit, composerTaskHint, composerTaskLabel, composerTitle, composerTitleError, copyLabel, countText, decideHint, doneStep, driftBanner, duration, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
+  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSpecHint, composerSpecLabel, composerSubmit, composerTaskHint, composerTaskLabel, composerTitle, composerTitleError, copyLabel, countText, decideHint, doneStep, driftBanner, duration, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
   moreCaret, moreLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, railSummary, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, runnerTitle, screensLabel, showMore, showMoreLabel,
-  stalledNoWriter, startRole, statsParallel, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
+  stalledNoWriter, startRole, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 import { iconMarkup } from "./icons.ts"
 
@@ -408,8 +408,9 @@ export function renderNewButton(write = false): string {
   return `<button type="button" class="primary" data-compose-open aria-label="${esc(newLabel)}">${body}</button>`
 }
 
-export function renderComposer(): string {
-  return `<dialog id="composer" class="composer composer-drawer" aria-labelledby="composer-title"><form data-file method="dialog" class="composer-card" novalidate><div class="composer-head"><h2 id="composer-title" data-compose-title>${esc(composerTitle)}</h2><button type="button" class="ghost" data-compose-close aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><div class="composer-body"><fieldset class="segment"><legend class="sr">${esc(ACTION_TEXT.kind)}</legend><label class="segment-item"><input type="radio" name="kind" value="spec_row" data-draft="file:kind" checked> ${esc(composerSpecLabel)}</label><label class="segment-item"><input type="radio" name="kind" value="task" data-draft="file:kind"> ${esc(composerTaskLabel)}</label></fieldset><p class="composer-hint" data-compose-hint="spec_row">${esc(composerSpecHint)}</p><p class="composer-hint" data-compose-hint="task" hidden>${esc(composerTaskHint)}</p><label class="field">${esc(ACTION_TEXT.title)} <input name="title" data-draft="file:title" required maxlength="200" aria-describedby="title-count title-error"><span class="count" id="title-count" data-count="title">0/200</span></label><p class="field-error" id="title-error" data-compose-title-error hidden>${esc(composerTitleError)}</p><label class="field">${esc(ACTION_TEXT.body)} <textarea name="body" data-draft="file:body" rows="6" maxlength="8000" aria-describedby="body-count body-hint"></textarea><span class="count" id="body-count" data-count="body">0/8000</span></label><p class="composer-hint" id="body-hint">${esc(composerBodyHint)}</p><p class="field-error" data-compose-error hidden></p></div><div class="composer-success" data-compose-success hidden><p>${esc(composerQueued)}</p><p data-compose-queued-line></p><p class="quiet" data-compose-queued-name></p><div class="actions"><button type="button" class="primary" data-compose-open-id hidden></button><button type="button" class="ghost" data-compose-another>${esc(composerFileAnother)}</button><button type="button" class="ghost" data-compose-close>${esc(closeLabel)}</button></div></div><div class="composer-actions" data-compose-actions><button type="submit" class="primary" data-compose-submit disabled>${esc(composerSubmit)}</button></div></form></dialog>`
+export function renderComposer(write = true): string {
+  const readonly = write ? "" : `<p class="quiet" data-compose-readonly>${esc(composerReadOnly)}</p>`
+  return `<dialog id="composer" class="composer composer-drawer" aria-labelledby="composer-title"><form data-file method="dialog" class="composer-card" novalidate><div class="composer-head"><h2 id="composer-title" data-compose-title>${esc(composerTitle)}</h2><button type="button" class="ghost" data-compose-close aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><div class="composer-body"><fieldset class="segment"><legend class="sr">${esc(ACTION_TEXT.kind)}</legend><label class="segment-item"><input type="radio" name="kind" value="spec_row" data-draft="file:kind" checked> ${esc(composerSpecLabel)}</label><label class="segment-item"><input type="radio" name="kind" value="task" data-draft="file:kind"> ${esc(composerTaskLabel)}</label></fieldset><p class="composer-hint" data-compose-hint="spec_row">${esc(composerSpecHint)}</p><p class="composer-hint" data-compose-hint="task" hidden>${esc(composerTaskHint)}</p><label class="field">${esc(ACTION_TEXT.title)} <input name="title" data-draft="file:title" required maxlength="200" aria-describedby="title-count title-error"><span class="count" id="title-count" data-count="title">0/200</span></label><p class="field-error" id="title-error" data-compose-title-error hidden>${esc(composerTitleError)}</p><label class="field">${esc(ACTION_TEXT.body)} <textarea name="body" data-draft="file:body" rows="6" maxlength="8000" aria-describedby="body-count body-hint"></textarea><span class="count" id="body-count" data-count="body">0/8000</span></label><p class="composer-hint" id="body-hint">${esc(composerBodyHint)}</p>${readonly}<p class="field-error" data-compose-error hidden></p></div><div class="composer-success" data-compose-success hidden><p>${esc(composerQueued)}</p><p data-compose-queued-line></p><p class="quiet" data-compose-queued-name></p><div class="actions"><button type="button" class="primary" data-compose-open-id hidden></button><button type="button" class="ghost" data-compose-another>${esc(composerFileAnother)}</button><button type="button" class="ghost" data-compose-close>${esc(closeLabel)}</button></div></div><div class="composer-actions" data-compose-actions><button type="submit" class="primary" data-compose-submit disabled>${esc(composerSubmit)}</button></div></form></dialog>`
 }
 
 export function needsCounts(items: Record<string, unknown>[], overlay?: InboxOverlay | null): { active: number; queued: number; oldestAgeSeconds?: number } {
@@ -793,7 +794,7 @@ function kpiTile(label: string, value: string): string {
   return `<div class="kpi"><span class="quiet">${esc(label)}</span><span class="kpi-value">${esc(value)}</span></div>`
 }
 
-function renderStats(view: Record<string, unknown> | undefined): string {
+function renderStats(view: Record<string, unknown> | undefined, since = "7d"): string {
   const rate = shownAmount(view?.tasksPerHour)
   const held = shownAmount(view?.held)
   const requeued = shownAmount(view?.requeued)
@@ -801,10 +802,11 @@ function renderStats(view: Record<string, unknown> | undefined): string {
   const span = window && typeof window === "object"
     ? statsSpan(formatUtc(Date.parse(String((window as { since?: unknown }).since))), formatUtc(Date.parse(String((window as { until?: unknown }).until))))
     : asText(window)
+  const chip = (id: string, label: string) => `<button type="button" data-since="${id}" aria-pressed="${since === id ? "true" : "false"}">${esc(label)}</button>`
+  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("7d", stats7d)}${chip("30d", stats30d)}</div>`
   const tiles = `<div class="kpi-grid">${kpiTile(kpiRate, rate)}${kpiTile(kpiHeld, held)}${kpiTile(kpiRequeued, requeued)}${kpiTile(kpiWindow, span || "—")}</div>`
   const parallel = view?.parallelism
   let parallelBody = ""
-  let bars = ""
   if (typeof parallel === "string") parallelBody = `<p>${esc(parallel)}</p>`
   else if (parallel && typeof parallel === "object") {
     parallelBody = Object.entries(parallel as Record<string, unknown>).map(([role, value]) => {
@@ -812,8 +814,7 @@ function renderStats(view: Record<string, unknown> | undefined): string {
       const row = value && typeof value === "object" ? value as { max?: unknown; average?: unknown } : {}
       const avg = Number(row.average) || 0
       const max = Number(row.max) || 1
-      bars += `<div class="hbar"><span>${esc(role)}</span><progress max="${max}" value="${avg}"></progress><span class="num">${esc(shownAmount(row.average))}</span></div>`
-      return `<p class="stat-line"><span>${esc(role)}</span> <span class="num">${esc(statsParallel(shownAmount(row.max), shownAmount(row.average)))}</span></p>`
+      return `<div class="hbar"><span>${esc(role)}</span><progress max="${max}" value="${avg}"></progress><span class="num">${esc(shownAmount(row.average))}</span></div>`
     }).join("")
   }
   const roles = view?.roles
@@ -843,7 +844,7 @@ function renderStats(view: Record<string, unknown> | undefined): string {
   const table = newest.length
     ? `<div class="ledger-wrap sr"><table class="ledger"><caption>${esc(latestTitle)}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
     : empty("stats")
-  return `${tiles}${bars}<section><h2>${esc(parallelTitle)}</h2>${parallelBody}</section><section><h2>${esc(occupancyTitle)}</h2>${roleBody}</section><section>${table}</section>`
+  return `${filters}${tiles}<section><h2>${esc(parallelTitle)}</h2>${parallelBody}</section><section><h2>${esc(occupancyTitle)}</h2>${roleBody}</section><section>${table}</section>`
 }
 
 const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: number) => string>> = {
@@ -877,6 +878,7 @@ export function renderApp(
   refused: Record<string, string> = {},
   dismissedRefused: ReadonlySet<string> = new Set(),
   activityFilter = "all",
+  since = "7d",
 ): string {
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : "needs"
   const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
@@ -886,7 +888,7 @@ export function renderApp(
   const body = name === "agents" ? renderAgents(view, now, write)
     : name === "activity" ? renderActivity(view, now, activityFilter)
     : name === "needs" ? renderNeeds(view, write, overlay, now, refused, dismissedRefused)
-    : name === "stats" ? renderStats(view as Record<string, unknown> | undefined)
+    : name === "stats" ? renderStats(view as Record<string, unknown> | undefined, since)
     : name === "board" ? renderBoard(view, now)
     : RENDER[name]!(view, now)
   const countMark = name === "needs" && counts.active > 0 ? ` <span class="n">${counts.active}</span>` : ""

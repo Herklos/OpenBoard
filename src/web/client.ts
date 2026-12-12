@@ -63,11 +63,12 @@ function consumeHash(): void {
 
 let pendingRecord: string | null = null
 let detailReturn: HTMLElement | null = null
+let detailPushed = false
 const RAIL_KEY = "openboard-rail"
 const DENSITY_KEY = "ob-d"
-const kindFromSearch = () => {
+const searchParam = (key: string) => {
   try {
-    return new URLSearchParams(location.search).get("kind") || ""
+    return new URLSearchParams(location.search).get(key) || ""
   } catch {
     return ""
   }
@@ -212,14 +213,20 @@ function toggleScheme(): void {
 schemeLabel()
 document.querySelector("[data-theme-toggle]")?.addEventListener("click", () => toggleScheme())
 
-function syncKindUrl(): void {
+let since = "7d"
+const searchSince = searchParam("since")
+if (searchSince === "30d" || searchSince === "7d") since = searchSince
+
+function syncSearchUrl(): void {
   const url = new URL(location.href)
   if (kind && kind !== "task") url.searchParams.set("kind", kind)
   else url.searchParams.delete("kind")
+  if (since === "30d") url.searchParams.set("since", "30d")
+  else url.searchParams.delete("since")
   history.replaceState(null, "", url.pathname + url.search + location.hash)
 }
 
-const searchKind = kindFromSearch()
+const searchKind = searchParam("kind")
 if (searchKind) kind = searchKind
 
 function fieldValue(node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): { value: string; start: number | null; end: number | null } {
@@ -446,7 +453,7 @@ function resetComposer(form: HTMLFormElement): void {
 
 function openComposer(): void {
   if (!writeMode) return
-  ensureComposer()
+  ensureComposer(true)
   const dialog = composerDialog()
   const form = dialog?.querySelector("form[data-file]")
   if (!(dialog && form instanceof HTMLFormElement) || dialog.open) return
@@ -466,12 +473,11 @@ function closeComposer(): void {
   if (!detailEl || detailEl.hasAttribute("hidden")) setBackdrop(false)
 }
 
-function ensureComposer(): void {
+function ensureComposer(write = writeMode): void {
   if (!composerHost) return
-  if (!composerHost.querySelector("#composer")) {
-    composerHost.innerHTML = renderComposer()
-    bindComposer(composerHost)
-  }
+  if (composerHost.querySelector("#composer") && Boolean(composerHost.querySelector("[data-compose-readonly]")) === !write) return
+  composerHost.innerHTML = renderComposer(write)
+  if (write) bindComposer(composerHost)
 }
 
 function bindComposer(root: ParentNode): void {
@@ -584,11 +590,8 @@ function paintCompose(write: boolean): void {
   composeSlot?.querySelector("[data-compose-open]")?.addEventListener("click", () => {
     if (writeMode) openComposer()
   })
-  if (write) ensureComposer()
-  else {
-    closeComposer()
-    if (composerHost) composerHost.innerHTML = ""
-  }
+  ensureComposer(write)
+  if (!write) closeComposer()
 }
 
 function bind(root: ParentNode | null) {
@@ -601,10 +604,12 @@ function bind(root: ParentNode | null) {
       }
     })
   })
-  root?.querySelectorAll("[data-kind]").forEach((node) => {
+  root?.querySelectorAll("[data-kind], [data-since]").forEach((node) => {
     node.addEventListener("click", () => {
-      kind = kindFromCode((node as HTMLElement).dataset.kind || "0")
-      syncKindUrl()
+      const el = node as HTMLElement
+      if (el.dataset.since) since = el.dataset.since === "30d" ? "30d" : "7d"
+      else kind = kindFromCode(el.dataset.kind || "0")
+      syncSearchUrl()
       void reload()
     })
   })
@@ -869,7 +874,7 @@ function trapFocus(root: HTMLElement, event: KeyboardEvent): void {
   }
 }
 
-function closeDetail() {
+function clearDetailUi() {
   if (detailEl) {
     detailEl.innerHTML = ""
     detailEl.setAttribute("hidden", "")
@@ -877,15 +882,23 @@ function closeDetail() {
     detailEl.removeAttribute("role")
   }
   setBackdrop(false)
-  const params = hashParamsOf(location.hash)
-  if (params.has("record")) {
-    params.delete("record")
-    const rest = params.toString()
-    history.pushState(null, "", location.pathname + location.search + (rest ? `#${rest}` : location.hash.includes("debug") ? `#${rest}` : ""))
-  }
-  pendingRecord = null
   detailReturn?.focus()
   detailReturn = null
+  pendingRecord = null
+}
+
+function closeDetail() {
+  const params = hashParamsOf(location.hash)
+  const pushed = detailPushed
+  detailPushed = false
+  clearDetailUi()
+  if (!params.has("record")) return
+  if (pushed) history.back()
+  else {
+    params.delete("record")
+    const rest = params.toString()
+    history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""))
+  }
 }
 
 function markFresh() {
@@ -952,8 +965,8 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter))
-  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter))
+  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since))
+  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since))
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
@@ -993,11 +1006,7 @@ function paintLast(): void {
 }
 
 async function reload() {
-  if (screen !== "board") {
-    const res = await api(`/api/view/${screen}`)
-    if (res.status === 401) { setStatus("token missing"); return }
-  }
-  const snapRes = await api("/api/snapshot")
+  const snapRes = await api(`/api/snapshot?since=${since}`)
   if (snapRes.status === 401) { setStatus("token missing"); return }
   const snap = await snapRes.json() as { seq: number; journal: string; write?: boolean; project?: string; views: Record<string, unknown> }
   seq = snap.seq
@@ -1035,6 +1044,7 @@ async function openRecord(id: string, tab?: string) {
   if (params.get("record") !== id) {
     params.set("record", id)
     history.pushState(null, "", location.pathname + location.search + `#${params.toString()}`)
+    detailPushed = true
   }
   pendingRecord = id
   const closeBtn = detailEl.querySelector<HTMLElement>("[data-back], [data-detail-close]")
@@ -1217,19 +1227,10 @@ if (typeof listen === "function") listen("hashchange", () => {
 })
 
 window.addEventListener("popstate", () => {
-  const params = hashParamsOf(location.hash)
-  const record = params.get("record")
+  const record = hashParamsOf(location.hash).get("record")
   if (!record && detailEl && !detailEl.hasAttribute("hidden")) {
-    if (detailEl) {
-      detailEl.innerHTML = ""
-      detailEl.setAttribute("hidden", "")
-      detailEl.removeAttribute("aria-modal")
-      detailEl.removeAttribute("role")
-    }
-    setBackdrop(false)
-    detailReturn?.focus()
-    detailReturn = null
-    pendingRecord = null
+    detailPushed = false
+    clearDetailUi()
   } else if (record) void openRecord(record)
 })
 

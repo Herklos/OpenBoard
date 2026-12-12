@@ -34,7 +34,7 @@ body {
 
 .skip:focus { top: var(--space-2); }
 
-.sr, .dot {
+.sr {
   position: absolute;
   width: 1px;
   height: 1px;
