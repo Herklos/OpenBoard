@@ -370,14 +370,16 @@ function columnBlock(column: { id: string; cards?: Record<string, unknown>[]; tr
 
 function decisionForm(item: Record<string, unknown>): string {
   const seen = item.seen && typeof item.seen === "object" ? item.seen as { phase?: unknown; step?: unknown; pendingHash?: unknown } : undefined
-  if (!seen && item.requeueable !== true) return ""
+  const gate = item.gate === true
+  if (!gate && item.requeueable !== true) return ""
+  if (gate && !seen) return ""
   const target = `data-target="${esc(item.id)}"`
   const attrs = seen ? `${target} data-phase="${esc(seen.phase)}" data-step="${esc(seen.step)}" data-hash="${esc(seen.pendingHash)}"` : target
   const noteId = `note-error-${esc(item.id)}`
   const radioName = `decide-action-${esc(item.id)}`
   const radios: string[] = []
   const buttons: string[] = []
-  if (seen) {
+  if (gate && seen) {
     radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="approve" data-decide-action="approve"> ${ACTION_TEXT.approve}</label>`)
     radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="reject" data-decide-action="reject"> ${ACTION_TEXT.reject}</label>`)
     buttons.push(`<button type="button" class="primary" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button>`)

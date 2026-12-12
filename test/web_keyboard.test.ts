@@ -17,7 +17,8 @@ const need = {
   summary: "First question?\n\nMore detail.",
   evidence: { check: "npm test" },
   commands: ["openboard approve T-4", "openboard reject T-4 --note \"…\""],
-  requeueable: true,
+  gate: true,
+  requeueable: false,
   seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) },
 }
 

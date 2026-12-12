@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { approvedSpecAndTask, A, B, PASS, tmp, tmpBoard, tmpProject } from "./helpers.ts"
-import { BoardError, type BoardRecord } from "../src/store.ts"
+import { BoardError, historyActorOf, type BoardRecord } from "../src/store.ts"
 import { renderViews as sharedRender } from "../clients/shared/render.ts"
 import { actorOf, BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard, viewsStatusFacts } from "../src/views.ts"
 import { statusData } from "../src/status.ts"
@@ -645,6 +645,27 @@ test("actorOf labels owner via, runner_*, system events and by/lease/last roles"
   assert.equal(actorOf("inbox_applied", { by: { role: "owner" }, via: "cli" }), "System")
   assert.equal(actorOf("server_started", {}), "System")
   assert.equal(actorOf("filed", { id: "T-1", title: "Hello" }), "System")
+})
+
+test("historyActorOf shares record-history by/lease/last rules with activity", () => {
+  assert.deepEqual(historyActorOf("filed", { by: { role: "owner", via: "cli" } }, undefined), { role: "owner" })
+  assert.deepEqual(
+    historyActorOf("claimed", { lease: { role: "builder", model: "m", family: "f" } }, undefined),
+    { role: "builder", model: "m", family: "f" },
+  )
+  assert.deepEqual(historyActorOf("held", { id: "T-1" }, { role: "builder" }), { role: "builder" })
+  assert.deepEqual(
+    historyActorOf("advanced", { last: { role: "builder", summary: "done" } }, { role: "reviewer" }),
+    { role: "builder" },
+  )
+  assert.deepEqual(historyActorOf("advanced", { id: "T-1" }, { role: "reviewer" }), { role: "reviewer" })
+  assert.deepEqual(historyActorOf("released", { id: "T-1" }, { role: "builder" }), { role: "builder" })
+  assert.deepEqual(historyActorOf("requeued", { id: "T-1" }, { role: "builder" }), { role: "owner" })
+  assert.equal(historyActorOf("server_started", {}, undefined), undefined)
+  assert.equal(actorOf("held", { id: "T-1" }, { role: "builder" }), "builder")
+  const viewsSrc = readFileSync(new URL("../src/views.ts", import.meta.url), "utf8")
+  assert.match(viewsSrc, /historyActorOf\(/)
+  assert.doesNotMatch(viewsSrc, /leases\.set\([^,]+,\s*role\)/)
 })
 
 test("activity attributes claimed, advanced, submitted and held to the lease role", () => {

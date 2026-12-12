@@ -6,7 +6,7 @@ import { published } from "./guards.ts"
 import { pendingHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
-import { BoardError, stepLabel, type Board, type BoardRecord, type HistoryEntry, type RunnerState } from "./store.ts"
+import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type RunnerState } from "./store.ts"
 import { branchView } from "./worktree.ts"
 
 export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record"] as const
@@ -241,8 +241,7 @@ function ownerLabel(via: unknown): string {
   return "You"
 }
 
-/** Actor label for activity rows. Reuses the same by/lease/last attribution as record history. */
-export function actorOf(type: string, data: Record<string, unknown>): string {
+export function actorOf(type: string, data: Record<string, unknown>, hist?: HistoryBy | null): string {
   if (typeof data.actor === "string" && data.actor) {
     if (data.actor === "owner") return ownerLabel(data.via)
     return data.actor
@@ -253,7 +252,8 @@ export function actorOf(type: string, data: Record<string, unknown>): string {
   }
   if (type.startsWith("runner_")) return "Runner"
   if (SYSTEM_EVENTS.has(type)) return "System"
-  const role = roleFrom(data.by) ?? roleFrom(data.lease) ?? roleFrom(data.last)
+  const role = hist?.role
+    ?? roleFrom(data.by) ?? roleFrom(data.lease) ?? roleFrom(data.last)
     ?? (typeof data.role === "string" && data.role ? data.role : undefined)
   if (role === "owner") return ownerLabel(data.via)
   if (role) return role
@@ -645,24 +645,20 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const requested = opts.n === undefined ? BOUNDS.activityDefault : Math.min(Math.max(0, Math.floor(opts.n)), BOUNDS.activityMax)
     let detailCut = false
     const rows = []
-    const leases = new Map<string, string>()
+    const leases = new Map<string, HistoryBy>()
     for (const event of index.events) {
       const data = event.data
       const record = recordOf(data)
-      if (event.type === "claimed" && typeof data.id === "string") {
-        const role = roleFrom(data.lease)
-        if (role) leases.set(data.id, role)
-      }
-      let actor = actorOf(event.type, data)
-      if (actor === "System" && typeof data.id === "string" && leases.has(data.id)
-        && (event.type === "advanced" || event.type === "held" || event.type === "released"
-          || event.type === "lease_expired" || event.type === "lease_released")) {
-        actor = leases.get(data.id)!
-      }
-      if (typeof data.id === "string"
-        && (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released"
-          || event.type === "advanced" || event.type === "held")) {
-        leases.delete(data.id)
+      const id = typeof data.id === "string" ? data.id : undefined
+      const lease = id ? leases.get(id) : undefined
+      const hist = historyActorOf(event.type, data, lease)
+      const actor = actorOf(event.type, data, hist)
+      if (id && event.type === "claimed") {
+        const next = historyActorOf("claimed", data, undefined)
+        if (next) leases.set(id, next)
+      } else if (id && (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released"
+        || event.type === "advanced" || event.type === "held")) {
+        leases.delete(id)
       }
       if (opts.id && record !== opts.id) continue
       if (opts.role && actor !== opts.role && data.role !== opts.role) continue

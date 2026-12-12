@@ -15,7 +15,7 @@ const screensCss = readFileSync(new URL("../src/web/css/screens.css", import.met
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 const shell = pageAssets["/"]!.body
 
-const need = { id: "T-4", title: "Decide the empty copy", kind: "task", ageSeconds: 240, summary: "Para one.\n\nPara two.", evidence: { check: "npm test" }, commands: ["openboard approve T-4", "openboard reject T-4 --note \"…\""], requeueable: true, seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }
+const need = { id: "T-4", title: "Decide the empty copy", kind: "task", ageSeconds: 240, summary: "Para one.\n\nPara two.", evidence: { check: "npm test" }, commands: ["openboard approve T-4", "openboard reject T-4 --note \"…\""], gate: true, requeueable: false, seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }
 const agents = { roles: [{ role: "builder", state: { kind: "running", detail: "T-1" }, model: "m" }, { role: "<img src=x>", state: { kind: "off", detail: "" }, model: "m" }] }
 const stats = {
   window: { since: "2026-12-10T10:00:00.000Z", until: "2026-12-10T12:00:00.000Z" },
@@ -100,7 +100,8 @@ test("needs cards expand, keep paragraphs and one Copy row per command, and keep
   assert.match(html, /\n\n/)
   assert.match(html, /Show more/)
   assert.match(html, /<textarea[^>]*data-draft="note:T-4"/)
-  for (const act of ["approve", "reject", "requeue"]) assert.match(html, new RegExp(`data-act="${act}"`))
+  for (const act of ["approve", "reject"]) assert.match(html, new RegExp(`data-act="${act}"`))
+  assert.doesNotMatch(html, /data-act="requeue"/)
   assert.match(html, /name="decide-action-T-4"/)
   const commands = html.indexOf(`<details class="reply-commands"`)
   assert.ok(commands > html.indexOf("<form data-decide"), "the action form comes first")
@@ -392,8 +393,61 @@ test("countNewActivity skips hidden system events when showSystem is off", () =>
   assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
   assert.equal(countNewActivity(wave, baseline, new Set(), true), 2)
   assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
-  assert.match(client, /const n = countNewActivity\([\s\S]*?\n\s*activityNewCount = n\n/)
+  assert.match(client, /const n = countNewActivity\(events, activityBaseline, seenEvents/)
   assert.doesNotMatch(client, /if \(n > 0\) \{\s*\n\s*activityNewCount = n/)
+})
+
+test("loadOlder historical rows do not inflate the new-events pill", () => {
+  const recent = [
+    { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-50" },
+    { ts: "2026-12-11T12:01:00.000Z", verb: "claimed", record: "T-50" },
+  ]
+  const older = Array.from({ length: 3 }, (_, i) => ({
+    ts: `2026-12-11T11:0${i}:00.000Z`,
+    verb: "filed",
+    record: `T-${i}`,
+  }))
+  const baseline = new Set(recent.map(activityEventKey))
+  const expanded = [...older, ...recent]
+  assert.equal(countNewActivity(expanded, baseline), 3)
+  const folded = new Set([...baseline, ...older.map(activityEventKey)])
+  assert.equal(countNewActivity(expanded, folded), 0)
+  const withFresh = [...expanded, { ts: "2026-12-11T12:02:00.000Z", verb: "submitted", record: "T-50" }]
+  assert.equal(countNewActivity(withFresh, folded), 1)
+  assert.match(client, /activityBaseline\.add\(key\)/)
+  assert.match(client, /seenEvents\.add\(key\)/)
+  assert.match(client, /loadOlderActivity/)
+})
+
+test("postAction and cancelInbox call sites catch network rejections", () => {
+  assert.match(client, /void postAction\(payload\)\s*\n\s*\.catch\(\(\) => setStatus\("reconnecting"\)\)/)
+  assert.match(client, /void cancelInbox\(id\)\.catch\(\(\) => setStatus\("reconnecting"\)\)/)
+})
+
+test("missing-token bootstrap uses killAuth like the expired path", () => {
+  assert.match(client, /if \(!token\) \{\s*killAuth\("missing"\)/s)
+  assert.doesNotMatch(client, /if \(!token\) \{\s*setStatus\("token missing"\)\s*\n\s*renderAuthScreen\("missing"\)/s)
+})
+
+test("Questions show requeue only; approve/reject require gate", () => {
+  const question = {
+    id: "T-q",
+    title: "Ask",
+    kind: "task",
+    ageSeconds: 10,
+    summary: "What next?",
+    gate: false,
+    requeueable: true,
+    seen: { phase: "awaiting_approval", step: "builder.ask", pendingHash: "b".repeat(64) },
+    commands: [`/requeue T-q "…"`, "openboard requeue T-q"],
+  }
+  const html = renderNeeds({ items: [question] }, true)
+  assert.match(html, /data-act="requeue"/)
+  assert.doesNotMatch(html, /data-act="approve"|data-act="reject"/)
+  const gate = renderNeeds({ items: [need] }, true)
+  assert.match(gate, /data-act="approve"/)
+  assert.match(gate, /data-act="reject"/)
+  assert.doesNotMatch(gate, /data-act="requeue"/)
 })
 
 test("offline pill label is Offline and empty needs copy depends on runnerOn", () => {

@@ -785,9 +785,11 @@ function bind(root: ParentNode | null) {
       if (note instanceof HTMLTextAreaElement && note.value) payload.note = note.value
       const buttons = card?.querySelectorAll("[data-act]") ?? []
       buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = true })
-      void postAction(payload).finally(() => {
-        buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = false })
-      })
+      void postAction(payload)
+        .catch(() => setStatus("reconnecting"))
+        .finally(() => {
+          buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = false })
+        })
     })
   })
   root?.querySelectorAll("textarea[data-note]").forEach((node) => {
@@ -815,7 +817,7 @@ function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-cancel]").forEach((node) => {
     node.addEventListener("click", () => {
       const id = (node as HTMLElement).dataset.cancel ?? ""
-      if (id) void cancelInbox(id)
+      if (id) void cancelInbox(id).catch(() => setStatus("reconnecting"))
     })
   })
   root?.querySelectorAll("[data-refused-dismiss]").forEach((node) => {
@@ -1138,7 +1140,7 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
   }
   if (!primed) return
   if (!activityBaseline) activityBaseline = new Set(seenEvents)
-  const n = countNewActivity(events, activityBaseline, new Set(), activityShowSystem)
+  const n = countNewActivity(events, activityBaseline, seenEvents, activityShowSystem)
   activityNewCount = n
   if (n > 0) activityHoldScroll = true
 }
@@ -1148,6 +1150,12 @@ async function loadOlderActivity(): Promise<void> {
   const res = await api(`/api/view/activity?n=${activityN}`)
   if (!res.ok || !lastModel) return
   const body = await res.json() as { events?: Record<string, unknown>[]; truncated?: boolean }
+  for (const event of body.events ?? []) {
+    const key = activityEventKey(event)
+    if (!key) continue
+    seenEvents.add(key)
+    if (activityBaseline) activityBaseline.add(key)
+  }
   lastModel = {
     ...lastModel,
     views: { ...lastModel.views, activity: body },
@@ -1503,8 +1511,7 @@ window.addEventListener("popstate", () => {
 })
 
 if (!token) {
-  setStatus("token missing")
-  renderAuthScreen("missing")
+  killAuth("missing")
   probe()
 } else {
   started = true

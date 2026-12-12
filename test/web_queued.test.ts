@@ -34,7 +34,8 @@ const need = {
   summary: "please",
   evidence: { check: "npm test" },
   commands: ["openboard approve T-4"],
-  requeueable: true,
+  gate: true,
+  requeueable: false,
   seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) },
 }
 
@@ -45,7 +46,8 @@ const other = {
   ageSeconds: 60,
   summary: "later",
   commands: ["openboard approve T-5"],
-  requeueable: true,
+  gate: true,
+  requeueable: false,
   seen: { phase: "awaiting_approval", step: "approve", pendingHash: "b".repeat(64) },
 }
 

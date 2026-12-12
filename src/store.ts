@@ -64,6 +64,50 @@ export type HistoryEntry = {
   by?: { role: string; model?: string; family?: string }
   reason?: string; summary?: string; commit?: string; evidence?: unknown
 }
+export type HistoryBy = NonNullable<HistoryEntry["by"]>
+
+export function historyByOf(actor: unknown): HistoryBy | undefined {
+  if (!actor || typeof actor !== "object") return
+  const role = (actor as { role?: unknown }).role
+  if (typeof role !== "string" || !role) return
+  const by: HistoryBy = { role }
+  const model = (actor as { model?: unknown }).model
+  const family = (actor as { family?: unknown }).family
+  if (typeof model === "string") by.model = model
+  if (typeof family === "string") by.family = family
+  return by
+}
+
+export function historyActorOf(
+  type: string,
+  data: Record<string, unknown>,
+  lease: HistoryBy | undefined,
+): HistoryBy | undefined {
+  let actor: unknown = lease
+  switch (type) {
+    case "filed":
+      actor = data.by
+      break
+    case "claimed":
+      actor = data.lease
+      break
+    case "released":
+    case "lease_expired":
+    case "lease_released":
+      break
+    case "advanced":
+      if (data.last) actor = data.last
+      break
+    case "held":
+      break
+    case "requeued":
+      actor = { role: "owner" }
+      break
+    default:
+      return undefined
+  }
+  return historyByOf(actor)
+}
 export type OwnerNote = {
   at: string
   /** Absent unless the event's via is owner_agent, form, cli, or web. */
@@ -443,16 +487,17 @@ export class Board {
     const r = records.get(d.id)
     const entry: HistoryEntry = { seq: e.seq, ts: e.ts, event: e.type, step: r && stepLabel(this.entry(r)) }
     const lease = logged.get(d.id)
-    let actor = lease
     switch (e.type) {
-      case "filed": actor = d.by; break
-      case "claimed": actor = d.lease; break
-      case "released": case "lease_expired": case "lease_released": break
+      case "filed":
+      case "claimed":
+      case "released":
+      case "lease_expired":
+      case "lease_released":
+        break
       case "advanced":
         if (d.last) {
           const { summary, commit, evidence } = d.last
           Object.assign(entry, { event: "submitted", summary, commit, evidence })
-          actor = d.last
         } else {
           entry.event = lease ? d.reason ? "rejected" : "accepted" : "approved"
           entry.reason = d.reason
@@ -466,16 +511,11 @@ export class Board {
       case "requeued":
         entry.event = "requeued"
         entry.reason = typeof d.note === "string" ? d.note : undefined
-        actor = { role: "owner" }
         break
       default: return
     }
-    if (actor && typeof actor.role === "string") {
-      const by: NonNullable<HistoryEntry["by"]> = { role: actor.role }
-      if (typeof actor.model === "string") by.model = actor.model
-      if (typeof actor.family === "string") by.family = actor.family
-      entry.by = by
-    }
+    const by = historyActorOf(e.type, d, historyByOf(lease))
+    if (by) entry.by = by
     record.entries.push(entry)
   }
 
