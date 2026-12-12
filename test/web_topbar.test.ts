@@ -87,6 +87,14 @@ test("in-page sticky elements clear the sticky chrome", () => {
   assert.match(client, /offsetHeight/)
 })
 
-test("narrow desktop header keeps actions on the first row and scrolls nav", () => {
-  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*order:\s*1[^}]*flex:\s*1\s+1\s+100%[^}]*overflow-x:\s*auto/)
+test("narrow desktop header keeps actions on the first row and wraps nav", () => {
+  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*order:\s*1[^}]*flex:\s*1\s+1\s+100%/)
+  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s+nav\s*\{[^}]*flex-wrap:\s*wrap/)
+  assert.doesNotMatch(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*overflow-x:\s*auto/)
+})
+
+test("auth screen clears hoisted nav and context chrome", () => {
+  assert.match(client, /function renderAuthScreen\([\s\S]*?hoistChrome\(\)/)
+  assert.match(client, /function hoistChrome\([\s\S]*?navHost\?\.replaceChildren\(\.\.\.\(nav \? \[nav\] : \[\]\)\)/)
+  assert.match(client, /function hoistChrome\([\s\S]*?contextHost\.replaceChildren\(\.\.\.\(filters \? \[filters\] : \[\]\)\)[\s\S]*?contextHost\.hidden = !filters/)
 })

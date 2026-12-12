@@ -119,16 +119,12 @@ function syncStick(): void {
 
 function hoistChrome(): void {
   const nav = appEl?.querySelector(":scope > nav")
-  if (nav && navHost) navHost.replaceChildren(nav)
+  navHost?.replaceChildren(...(nav ? [nav] : []))
   const ctx = appEl?.querySelector(":scope > .context")
-  if (!contextHost) { ctx?.remove(); syncStick(); return }
   const filters = ctx?.querySelector(".filters")
-  if (filters) {
-    contextHost.replaceChildren(filters)
-    contextHost.hidden = false
-  } else {
-    contextHost.replaceChildren()
-    contextHost.hidden = true
+  if (contextHost) {
+    contextHost.replaceChildren(...(filters ? [filters] : []))
+    contextHost.hidden = !filters
   }
   ctx?.remove()
   syncStick()
@@ -1068,6 +1064,7 @@ function renderAuthScreen(kind: "missing" | "invalid"): void {
   if (!appEl) return
   const lead = kind === "invalid" ? invalidTokenText() : missingTokenText()
   appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="text" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p>${copyBlock("openboard web")}</div>`
+  hoistChrome()
   bindCopy(appEl)
   const form = appEl.querySelector("form[data-auth-paste]")
   form?.addEventListener("submit", (event) => {
