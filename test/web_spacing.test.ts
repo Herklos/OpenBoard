@@ -620,6 +620,42 @@ test("spacing polish: detail drawer outline/tabs/padding, needs approve/reject g
   }
 })
 
+const headerControlsScript = `(() => {
+  const selectors = [
+    ".identity", "#status .status-pill", "[data-compose-open]", "[data-theme-toggle]",
+    "nav > button", "nav > .more > summary",
+  ]
+  const controls = selectors.flatMap(selector => [...document.querySelectorAll(selector)]
+    .filter(node => node.getClientRects().length)
+    .map(node => ({ selector, node, rect: node.getBoundingClientRect() })))
+  const failures = []
+  for (const selector of selectors.filter(selector => selector !== "nav > button")) {
+    if (!controls.some(control => control.selector === selector)) failures.push("missing " + selector)
+  }
+  for (const [index, { selector, node, rect }] of controls.entries()) {
+    if (getComputedStyle(node).visibility !== "visible" || rect.width <= 0 || rect.height <= 0 ||
+        rect.left < 0 || rect.right > innerWidth || rect.top < 0 || rect.bottom > innerHeight ||
+        node.scrollWidth > node.clientWidth) failures.push("clipped " + selector)
+    for (const other of controls.slice(index + 1)) {
+      if (rect.left < other.rect.right && other.rect.left < rect.right &&
+          rect.top < other.rect.bottom && other.rect.top < rect.bottom) {
+        failures.push("overlap " + selector + " / " + other.selector)
+      }
+    }
+  }
+  const nav = controls.filter(({ selector }) => selector.startsWith("nav"))
+  const currentBackground = getComputedStyle(document.querySelector(".domain-switch > summary")).backgroundColor
+  const selected = nav.filter(({ node }) => node.matches('[aria-current="page"]') ||
+    getComputedStyle(node).backgroundColor === currentBackground)
+  const screen = document.body.dataset.screen
+  const direct = nav.find(({ node }) => node.dataset.screen === screen)
+  const expected = direct?.node ?? document.querySelector("nav .more > summary")
+  if (selected.length !== 1 || selected[0].node !== expected) {
+    failures.push("current nav: " + selected.map(({ node }) => node.textContent.trim()).join(", "))
+  }
+  return failures
+})()`
+
 test("full domain labels fit and runner controls stay on Agents", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
@@ -643,6 +679,7 @@ test("full domain labels fit and runner controls stay on Agents", { skip: chrome
   try {
     await send("Page.navigate", { url: `${web.url}&domain=code` })
     assert.ok(await until(`document.querySelector(".domain-switch-label")?.textContent === "Engineering"`))
+    const headerFailures: string[] = []
     for (const width of WIDTHS) {
       await setWidth(send, width)
       await read(`document.querySelector('#nav-host [data-screen="needs"]').click()`)
@@ -676,6 +713,35 @@ test("full domain labels fit and runner controls stay on Agents", { skip: chrome
             }
           })()`)
           assert.deepEqual(sizes, { header: true, labels: true }, `${name} at ${width}px in ${theme}`)
+          for (const screen of ["needs", "agents"]) {
+            await read(`document.querySelector('#nav-host [data-screen="${screen}"]').click()`)
+            assert.ok(await until(`document.body.dataset.screen === "${screen}"`))
+            if (width === 820 && name === "engineering" && screen === "agents") {
+              const point = await read(`(() => {
+                const rect = document.querySelector('nav > [data-screen="board"]').getBoundingClientRect()
+                return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+              })()`) as { x: number; y: number }
+              await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point })
+              const boardBackground = await read(`getComputedStyle(document.querySelector('nav > [data-screen="board"]')).backgroundColor`)
+              if (boardBackground !== "rgba(0, 0, 0, 0)") headerFailures.push(`engineering@820 ${theme}: hovered Board has a selection fill on Agents`)
+              await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 })
+            }
+            const failures = await read(headerControlsScript) as string[]
+            headerFailures.push(...failures.map(failure => `${name}@${width} ${theme} ${screen}: ${failure}`))
+          }
+          if (name === "projects") {
+            await read(`(() => {
+              const direct = document.querySelector('nav > [data-screen="roadmap"]')
+              if (direct.getClientRects().length) direct.click()
+              else {
+                document.querySelector("nav .more").open = true
+                document.querySelector('nav .more [data-screen="roadmap"]').click()
+              }
+            })()`)
+            assert.ok(await until(`document.body.dataset.screen === "roadmap"`))
+            const failures = await read(headerControlsScript) as string[]
+            headerFailures.push(...failures.map(failure => `${name}@${width} ${theme} roadmap: ${failure}`))
+          }
         }
       }
       await read(`document.querySelector('#nav-host [data-screen="agents"]').click()`)
@@ -686,6 +752,7 @@ test("full domain labels fit and runner controls stay on Agents", { skip: chrome
         return document.querySelector("#rail").contains(document.activeElement)
       })()`), `Runner controls jump at ${width}px`)
     }
+    assert.deepEqual(headerFailures, [])
   } finally {
     await page.close()
     await web.close()

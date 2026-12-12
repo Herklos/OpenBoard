@@ -168,7 +168,7 @@ test("offline status pill uses danger styling", () => {
 
 test("active nav uses surface-2 ink weight 600; inactive uses ink-2", () => {
   assert.match(shellCss, /nav button,\s*nav summary\s*\{[^}]*color:\s*var\(--ink-2\)/)
-  const active = shellCss.match(/nav button\[aria-current="page"\],\s*nav summary\[aria-current="page"\]\s*\{([^}]+)\}/)?.[1] ?? ""
+  const active = shellCss.match(/nav button\[aria-current="page"\],[^{}]+\{([^}]+)\}/)?.[1] ?? ""
   assert.match(active, /background:\s*var\(--surface-2\)/)
   assert.match(active, /color:\s*var\(--ink\)/)
   assert.match(active, /font-weight:\s*600/)

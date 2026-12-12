@@ -1165,11 +1165,10 @@ export function renderNav(
   const bar = domainScreens.length
     ? `${btn("needs", SCREEN_LABEL.needs)}${btn("activity", SCREEN_LABEL.activity)}${btn("agents", SCREEN_LABEL.agents)}`
     : NAV_BAR.map((name) => btn(name, SCREEN_LABEL[name])).join("")
-  const moreNames = (NAV_MORE as readonly string[]).filter((name) => !(opts?.hideProjects && (name === "roadmap" || name === "release")))
-  const moreActive = current === "stats" || moreNames.includes(current) || domainScreens.some((s) => s.id === current)
+  const moreNames = (NAV_MORE as readonly string[]).filter((name) => !domainIds.has(name) && !(opts?.hideProjects && (name === "roadmap" || name === "release")))
   const domainMore = domainScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
   const more = `${btn("stats", SCREEN_LABEL.stats, "nav-phone")}${moreNames.map((name) => btn(name, SCREEN_LABEL[name as (typeof SCREENS)[number]])).join("")}${domainMore}`
-  const sheet = `<details class="more"><summary${moreActive ? ` aria-current="page"` : ""}><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
+  const sheet = `<details class="more"><summary><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
   const deskScreens = domainScreens.map((s) => btn(s.id, esc(s.title), "nav-desk domain-tab")).join("")
   return `<nav aria-label="${esc(screensLabel)}">${bar}${deskScreens}${btn("stats", SCREEN_LABEL.stats, "nav-desk")}${sheet}</nav>`
 }

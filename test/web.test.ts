@@ -627,11 +627,17 @@ test("web stops on SIGTERM", async () => {
   child.stdout.setEncoding("utf8")
   child.stdout.on("data", (chunk) => { out += chunk })
   const started = Date.now()
-  while (!out.includes("#t=") && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
-  assert.match(out, /^OpenBoard web: http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}\nread-only · Ctrl\+C stops\n$/)
-  child.kill("SIGTERM")
-  const code = await new Promise<number | null>((resolve) => child.on("exit", resolve))
-  assert.equal(code, 0)
+  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()))
+  try {
+    while (!out.includes("read-only · Ctrl+C stops\n") && Date.now() - started < STATE_CEILING_MS) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    assert.match(out, /^OpenBoard web: http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]{22}\nread-only · Ctrl\+C stops\n$/)
+  } finally {
+    child.kill("SIGTERM")
+    await exited
+  }
+  assert.equal(child.exitCode, 0)
 })
 
 test("render escapes a hostile title from a real view and shows truncation", () => {
