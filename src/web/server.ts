@@ -110,7 +110,7 @@ export function actionFrom(body: unknown): WebAction | { error: string } {
   }
   if (action === "file") {
     const kind = raw.kind
-    const title = text("title")
+    const title = plain("title")
     let filedBody: string | undefined | null
     if (raw.body === undefined) filedBody = undefined
     else if (typeof raw.body !== "string") filedBody = null

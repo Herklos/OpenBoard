@@ -183,7 +183,9 @@ test("a web approve is queued in the inbox only, flattens the note and is applie
 test("web files a spec and queues requeue, start, runner_stop and runner_resume", async () => {
   const w = await writable()
   try {
-    const filed = await w.post({ action: "file", kind: "spec_row", title: "From\nthe web", body: "first\nsecond" })
+    const rejected = await w.post({ action: "file", kind: "spec_row", title: "From\nthe web", body: "first\nsecond" })
+    assert.equal(rejected.status, 400, rejected.body)
+    const filed = await w.post({ action: "file", kind: "spec_row", title: "From the web", body: "first\nsecond" })
     assert.equal(filed.status, 202, filed.body)
     const shapes: [Record<string, unknown>, string, Record<string, unknown>][] = [
       [{ action: "requeue", id: w.id, note: "again\nplease" }, "requeue", { id: w.id, note: "again please" }],

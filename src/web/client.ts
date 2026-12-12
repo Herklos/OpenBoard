@@ -1028,7 +1028,7 @@ function markFresh() {
 function renderAuthScreen(kind: "missing" | "invalid"): void {
   if (!appEl) return
   const lead = kind === "invalid" ? invalidTokenText() : missingTokenText()
-  appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="url" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p>${copyBlock("openboard web")}</div>`
+  appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="text" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p>${copyBlock("openboard web")}</div>`
   bindCopy(appEl)
   const form = appEl.querySelector("form[data-auth-paste]")
   form?.addEventListener("submit", (event) => {
@@ -1056,6 +1056,8 @@ function killAuth(kind: "missing" | "invalid" = "invalid"): void {
   streamLive = false
   loopAbort?.abort()
   loopAbort = null
+  closeComposer()
+  clearDetailUi()
   setStatus(kind === "missing" ? "token missing" : "token invalid")
   renderAuthScreen(kind)
 }

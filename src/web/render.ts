@@ -833,11 +833,11 @@ export function countNewActivity(
 }
 
 export function activityMatchesFilter(event: Record<string, unknown>, filter: string, showSystem: boolean): boolean {
+  if (filter === "problems" || filter === "failures") return isProblemActivity(event)
   if (!showSystem && isSystemActivityEvent(event)) return false
   if (filter === "all") return true
   if (filter === "you") return isYouActor(event.actor)
   if (filter === "agents") return isAgentActor(event.actor)
-  if (filter === "problems" || filter === "failures") return isProblemActivity(event)
   return true
 }
 

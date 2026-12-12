@@ -31,6 +31,9 @@ test("the web file action accepts only owner-filable kinds", () => {
   assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "One" }), { action: "file", args: { kind: "spec_row", title: "One" } })
   assert.deepEqual(actionFrom({ action: "file", kind: "task", title: "One" }), { action: "file", args: { kind: "task", title: "One" } })
   for (const kind of ["risk", "release", "nope", "Task", "spec_row "]) assert.ok("error" in actionFrom({ action: "file", kind, title: "One" }), kind)
+  assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "From\nthe web" }), { error: "invalid" })
+  assert.deepEqual(actionFrom({ action: "file", kind: "task", title: "tab\there" }), { error: "invalid" })
+  assert.deepEqual(actionFrom({ action: "file", kind: "spec_row", title: "Ok", body: "a\nb" }), { action: "file", args: { kind: "spec_row", title: "Ok", body: "a\nb" } })
 })
 
 test("the scheme comes from the saved choice, then the system preference, and defaults to dark", () => {
@@ -586,8 +589,15 @@ test("tokenFromPastedUrl extracts t= and token= from URLs and fragments", () => 
   assert.equal(tokenFromPastedUrl("https://example/#token=legacy"), "legacy")
   assert.equal(tokenFromPastedUrl("#t=bare-fragment"), "bare-fragment")
   assert.equal(tokenFromPastedUrl("t=only-param"), "only-param")
+  assert.equal(tokenFromPastedUrl("127.0.0.1:7420/#t=schemeless"), "schemeless")
   assert.equal(tokenFromPastedUrl("  "), "")
   assert.equal(tokenFromPastedUrl("https://example/no-token"), "")
+  assert.match(client, /form data-auth-paste[\s\S]*?<input name="url" type="text"/)
+  assert.doesNotMatch(client, /form data-auth-paste[\s\S]*?<input name="url" type="url"/)
+})
+
+test("killAuth closes composer and detail before the re-auth screen", () => {
+  assert.match(client, /function killAuth\([\s\S]*?closeComposer\(\)[\s\S]*?clearDetailUi\(\)[\s\S]*?renderAuthScreen\(/)
 })
 
 test("Problems matches event verbs, not detail text", () => {
@@ -614,25 +624,28 @@ test("Problems uses an explicit verb set and excludes worktree_unblocked", () =>
   const included = ["blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error", "runner_refused"]
   for (const verb of included) {
     assert.equal(isProblemActivity({ verb }), true, verb)
-    assert.equal(activityMatchesFilter({ verb, actor: "builder" }, "problems", true), true, verb)
+    assert.equal(activityMatchesFilter({ verb, actor: "builder" }, "problems", false), true, verb)
   }
+  assert.equal(activityMatchesFilter({ verb: "runner_refused", actor: "Runner" }, "problems", false), true)
+  assert.equal(activityMatchesFilter({ verb: "runner_refused", actor: "Runner" }, "all", false), false)
   assert.equal(isProblemActivity({ verb: "worktree_unblocked" }), false)
-  assert.equal(activityMatchesFilter({ verb: "worktree_unblocked", actor: "System", record: "T-1" }, "problems", true), false)
+  assert.equal(activityMatchesFilter({ verb: "worktree_unblocked", actor: "System", record: "T-1" }, "problems", false), false)
   assert.equal(isProblemActivity({ verb: "worktree_waiting" }), false)
   assert.equal(isProblemActivity({ verb: "advanced" }), false)
   const events = [
     { ts: "2026-12-11T12:00:00.000Z", actor: "System", verb: "worktree_unblocked", record: "T-1", detail: "" },
     ...included.map((verb, i) => ({
       ts: `2026-12-11T12:0${i + 1}:00.000Z`,
-      actor: "builder",
+      actor: verb === "runner_refused" ? "Runner" : "builder",
       verb,
       record: `T-${i + 2}`,
       detail: "",
     })),
   ]
-  const html = renderActivity({ events }, Date.parse("2026-12-11T12:20:00.000Z"), "problems", { showSystem: true })
+  const html = renderActivity({ events }, Date.parse("2026-12-11T12:20:00.000Z"), "problems")
   assert.match(html, new RegExp(`Problems[^<]*<span class="badge">${included.length}</span>`))
   assert.equal([...html.matchAll(/data-event=/g)].length, included.length)
+  assert.match(html, /runner_refused/)
   assert.doesNotMatch(html, /worktree_unblocked/)
 })
 

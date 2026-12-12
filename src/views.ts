@@ -649,6 +649,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     for (const event of index.events) {
       const data = event.data
       const record = recordOf(data)
+      const resultId = isObject(data.result) && typeof data.result.id === "string" ? data.result.id : null
+      const recordId = record ?? resultId
       const id = typeof data.id === "string" ? data.id : undefined
       const lease = id ? leases.get(id) : undefined
       const hist = historyActorOf(event.type, data, lease)
@@ -660,14 +662,17 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         || event.type === "advanced" || event.type === "held")) {
         leases.delete(id)
       }
-      if (opts.id && record !== opts.id) continue
-      if (opts.role && actor !== opts.role && data.role !== opts.role) continue
+      if (opts.id && recordId !== opts.id) continue
+      if (opts.role) {
+        const filterRole = hist?.role
+          ?? roleFrom(data.by) ?? roleFrom(data.lease) ?? roleFrom(data.last)
+          ?? (typeof data.role === "string" && data.role ? data.role : undefined)
+        if (actor !== opts.role && filterRole !== opts.role) continue
+      }
       if (opts.type && event.type !== opts.type) continue
       const found = providerText(data)
       const cutText = cutDetail(found?.text ?? "")
       if (cutText.cut) detailCut = true
-      const resultId = isObject(data.result) && typeof data.result.id === "string" ? data.result.id : null
-      const recordId = record ?? resultId
       const live = recordId ? byId.get(recordId) : undefined
       const title = typeof data.title === "string" && data.title ? data.title : live?.title
       const item = typeof data.item === "string" ? data.item : undefined

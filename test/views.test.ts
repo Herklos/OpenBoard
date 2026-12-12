@@ -668,6 +668,58 @@ test("historyActorOf shares record-history by/lease/last rules with activity", (
   assert.doesNotMatch(viewsSrc, /leases\.set\([^,]+,\s*role\)/)
 })
 
+test("activity role=owner matches owner-authored You rows", () => {
+  const t = tmpBoard(() => NOW)
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "filed", data: { id: "T-1", title: "Hello", by: { role: "owner" }, via: "web" } },
+    { ts: "2026-12-10T12:01:00.000Z", type: "approved", data: { id: "T-1", by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:02:00.000Z", type: "claimed", data: { id: "T-1", lease: { role: "builder", session: "s1", model: "m", family: "f" } } },
+    { ts: "2026-12-10T12:03:00.000Z", type: "requeued", data: { id: "T-1", via: "cli" } },
+  ]
+  const owner = views({
+    records: [],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity", role: "owner" }) as { activity: { events: { verb: string; actor: string; record: string | null }[] } }
+  const verbs = owner.activity.events.map((row) => row.verb)
+  assert.deepEqual(verbs, ["filed", "approved", "requeued"])
+  assert.equal(owner.activity.events[0]!.actor, "You (web)")
+  assert.equal(owner.activity.events[1]!.actor, "You (cli)")
+  assert.equal(owner.activity.events[2]!.actor, "You (cli)")
+  const builders = views({
+    records: [],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity", role: "builder" }) as { activity: { events: { verb: string; actor: string }[] } }
+  assert.deepEqual(builders.activity.events.map((row) => row.verb), ["claimed"])
+})
+
+test("activity id filter uses emitted record including result.id", () => {
+  const t = tmpBoard(() => NOW)
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "filed", data: { id: "T-1", title: "Hello", by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:01:00.000Z", type: "inbox_applied", data: { item: "i1", action: "file", result: { id: "T-1" }, by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:02:00.000Z", type: "inbox_applied", data: { item: "i2", action: "file", result: { id: "T-2" }, by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:03:00.000Z", type: "filed", data: { id: "T-2", title: "Other", by: { role: "owner" }, via: "cli" } },
+  ]
+  const filtered = views({
+    records: [fake("T-1", { title: "Hello" }), fake("T-2", { title: "Other" })],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity", id: "T-1" }) as { activity: { events: { verb: string; record: string | null; title?: string }[] } }
+  assert.deepEqual(filtered.activity.events.map((row) => [row.verb, row.record]), [
+    ["filed", "T-1"],
+    ["inbox_applied", "T-1"],
+  ])
+  assert.equal(filtered.activity.events[1]!.title, "Hello")
+})
+
 test("activity attributes claimed, advanced, submitted and held to the lease role", () => {
   const lease = { role: "builder", session: "s1", agent: "builder", model: "m", family: "f", expiresAt: "2099-01-01T00:00:00.000Z" }
   const events = [

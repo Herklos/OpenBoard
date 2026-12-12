@@ -351,7 +351,7 @@ test("in write mode a note draft survives a re-render, the action toast outlasts
   }
 })
 
-test("the composer ignores n while open and repeated submits, and shows the reopen hint on a 401", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the composer ignores n while open, dedupes submits, shows network errors, and a 401 opens re-auth", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
@@ -373,8 +373,10 @@ test("the composer ignores n while open and repeated submits, and shows the reop
       window.fetch = (url, init) => {
         if (url !== "/api/action") return real(url, init)
         window.calls++
+        if (window.mode === "offline") return Promise.reject(new TypeError("offline"))
         return new Promise((resolve) => { window.release = () => resolve(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })) })
       }
+      window.mode = "offline"
       document.querySelector("[data-compose-open]").click()
     })()`)
     assert.equal(await read(`document.querySelector("#composer").open`), true)
@@ -385,16 +387,22 @@ test("the composer ignores n while open and repeated submits, and shows the reop
     await read(`(() => {
       const form = document.querySelector("#composer form")
       form.querySelector('input[name="title"]').value = "Once"
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
+    })()`)
+    assert.ok(await until(`document.querySelector("[data-compose-error]").textContent === "network error"`), "network error shown")
+    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
+    await read(`(() => {
+      window.mode = "auth"
+      window.calls = 0
+      const form = document.querySelector("#composer form")
+      form.querySelector('input[name="title"]').value = "Once"
       for (let i = 0; i < 2; i++) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
     })()`)
     assert.equal(await read(`window.calls`), 1)
     await read(`window.release()`)
-    assert.ok(await until(`/open the URL printed by openboard web again/.test(document.querySelector("[data-compose-error]").textContent)`), "expired hint")
-    assert.equal(await read(`document.querySelector("[data-compose-error]").textContent`), "session expired: open the URL printed by openboard web again")
-    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
-    await read(`(() => { window.fetch = (url) => url === "/api/action" ? Promise.reject(new TypeError("offline")) : Promise.resolve(new Response("{}", { status: 500 })); document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })) })()`)
-    assert.ok(await until(`document.querySelector("[data-compose-error]").textContent === "network error"`), "network error shown")
-    assert.equal(await read(`document.querySelector("[data-compose-submit]").disabled`), false)
+    assert.ok(await until(`/This link is invalid or expired/.test(document.querySelector(".auth-screen")?.textContent || "")`), "re-auth screen")
+    assert.equal(await read(`document.querySelector("#composer")?.open ?? false`), false)
+    assert.ok(await until(`!!document.querySelector("form[data-auth-paste] input[name=url]")`), "paste field")
   } finally {
     await page.close()
     await web.close()
