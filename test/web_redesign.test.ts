@@ -328,26 +328,42 @@ test("new-events pill count survives a second paint while scrolled away", () => 
     { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-1" },
     { ts: "2026-12-11T12:01:00.000Z", verb: "claimed", record: "T-1" },
   ]
-  const seen = new Set(wave1.map(activityEventKey))
-  const baseline = new Set(seen)
+  const baseline = new Set(wave1.map(activityEventKey))
+  const accumulated = new Set<string>()
   const wave2 = [
     ...wave1,
     { ts: "2026-12-11T12:02:00.000Z", verb: "submitted", record: "T-1" },
   ]
-  assert.equal(countNewActivity(wave2, baseline), 1)
-  for (const event of wave2) {
-    const key = activityEventKey(event)
-    if (key) seen.add(key)
-  }
-  assert.equal(countNewActivity(wave2, baseline), 1)
-  assert.equal(countNewActivity(wave2, baseline, seen), 0)
+  assert.equal(countNewActivity(wave2, baseline, accumulated), 1)
+  assert.equal(countNewActivity(wave2, baseline, accumulated), 1)
   const wave3 = [
     ...wave2,
     { ts: "2026-12-11T12:03:00.000Z", verb: "approved", record: "T-1" },
   ]
-  assert.equal(countNewActivity(wave3, baseline), 2)
-  assert.match(client, /countNewActivity\(events, activityBaseline, new Set\(\)/)
+  assert.equal(countNewActivity(wave3, baseline, accumulated), 2)
+  assert.match(client, /countNewActivity\(events, activityBaseline, activityNewKeys/)
+  assert.doesNotMatch(client, /countNewActivity\(events, activityBaseline, new Set\(\)/)
   assert.doesNotMatch(client, /countNewActivity\(events, activityBaseline, seenEvents/)
+})
+
+test("new-events pill count does not drop when earlier-new events leave the window", () => {
+  const seed = { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-0" }
+  const baseline = new Set([activityEventKey(seed)])
+  const accumulated = new Set<string>()
+  const early = [
+    { ts: "2026-12-11T12:01:00.000Z", verb: "filed", record: "T-1", actor: "You (cli)" },
+    { ts: "2026-12-11T12:01:30.000Z", verb: "claimed", record: "T-9", actor: "builder" },
+    { ts: "2026-12-11T12:02:00.000Z", verb: "released", record: "T-9", actor: "builder" },
+    { ts: "2026-12-11T12:02:30.000Z", verb: "claimed", record: "T-10", actor: "reviewer" },
+  ]
+  const wave1 = [seed, ...early]
+  assert.equal(countNewActivity(wave1, baseline, accumulated, false, "all"), 4)
+  const late = { ts: "2026-12-11T12:03:30.000Z", verb: "filed", record: "T-2", actor: "You (cli)" }
+  const wave2 = [seed, early[3]!, late]
+  assert.equal(countNewActivity(wave2, baseline, new Set(), false, "all"), 2)
+  assert.equal(countNewActivity(wave2, baseline, accumulated, false, "all"), 5)
+  assert.match(client, /activityNewKeys/)
+  assert.match(client, /activityNewCount = countNewActivity/)
 })
 
 test("activity filters hide system events unless showSystem is on", () => {
@@ -418,8 +434,8 @@ test("countNewActivity skips hidden system events when showSystem is off", () =>
   assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
   assert.equal(countNewActivity(wave, baseline, new Set(), true), 2)
   assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
-  assert.match(client, /const n = countNewActivity\(events, activityBaseline, new Set\(\)/)
-  assert.doesNotMatch(client, /if \(n > 0\) \{\s*\n\s*activityNewCount = n/)
+  assert.match(client, /activityNewCount = countNewActivity\(events, activityBaseline, activityNewKeys/)
+  assert.doesNotMatch(client, /const n = countNewActivity\(/)
 })
 
 test("countNewActivity matches rendered Activity rows for filed+inbox_applied+runner waves", () => {
@@ -462,7 +478,7 @@ test("countNewActivity matches rendered Activity rows for filed+inbox_applied+ru
   assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "agents"), newRendered(withHeld, "agents", false))
   assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "problems"), 1)
   assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "problems"), newRendered(withHeld, "problems", false))
-  assert.match(client, /countNewActivity\(events, activityBaseline, new Set\(\), activityShowSystem, activityFilter\)/)
+  assert.match(client, /countNewActivity\(events, activityBaseline, activityNewKeys, activityShowSystem, activityFilter\)/)
 })
 
 test("loadOlder historical rows do not inflate the new-events pill", () => {

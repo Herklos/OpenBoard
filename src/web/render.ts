@@ -815,23 +815,21 @@ export function isProblemActivity(event: Record<string, unknown>): boolean {
   return PROBLEM_VERBS.has(String(event.verb ?? "").toLowerCase())
 }
 
-/** Count journal events that arrived after `baseline` (keys present when the user scrolled away). */
 export function countNewActivity(
   events: Record<string, unknown>[],
   baseline: ReadonlySet<string> | null,
-  seen: ReadonlySet<string> = new Set(),
+  accumulated: Set<string> = new Set(),
   showSystem = false,
   filter = "all",
 ): number {
-  if (!baseline) return 0
-  let n = 0
+  if (!baseline) return accumulated.size
   for (const event of events) {
     if (!activityMatchesFilter(event, filter, showSystem)) continue
     const key = activityEventKey(event)
-    if (!key || baseline.has(key) || seen.has(key)) continue
-    n++
+    if (!key || baseline.has(key)) continue
+    accumulated.add(key)
   }
-  return n
+  return accumulated.size
 }
 
 export function activityMatchesFilter(event: Record<string, unknown>, filter: string, showSystem: boolean): boolean {

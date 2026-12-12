@@ -27,8 +27,8 @@ let activityNewCount = 0
 let activityHoldScroll = false
 let activityShowSystem = false
 const seenEvents = new Set<string>()
-/** Keys present when the user scrolled away from the top; new events are counted against this. */
 let activityBaseline: Set<string> | null = null
+const activityNewKeys = new Set<string>()
 let primed = false
 let lastViews: Record<string, unknown> | undefined
 let lastRunner: { state: string; why: string } | undefined
@@ -711,6 +711,7 @@ function bind(root: ParentNode | null) {
       const next = (node as HTMLElement).dataset.activityFilter || "all"
       activityFilter = next === "failures" ? "problems" : next
       activityNewCount = 0
+      activityNewKeys.clear()
       paintLast()
     })
   })
@@ -723,6 +724,7 @@ function bind(root: ParentNode | null) {
     activityNewCount = 0
     activityHoldScroll = false
     activityBaseline = null
+    activityNewKeys.clear()
     window.scrollTo(0, 0)
     paintLast()
   })
@@ -1136,6 +1138,7 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
     activityNewCount = 0
     activityHoldScroll = false
     activityBaseline = null
+    activityNewKeys.clear()
     return
   }
   const events = activityEventsOf(views)
@@ -1143,6 +1146,7 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
   if (!scrolled) {
     activityNewCount = 0
     activityBaseline = null
+    activityNewKeys.clear()
     for (const event of events) {
       const key = activityEventKey(event)
       if (key) seenEvents.add(key)
@@ -1151,9 +1155,8 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
   }
   if (!primed) return
   if (!activityBaseline) activityBaseline = new Set(seenEvents)
-  const n = countNewActivity(events, activityBaseline, new Set(), activityShowSystem, activityFilter)
-  activityNewCount = n
-  if (n > 0) activityHoldScroll = true
+  activityNewCount = countNewActivity(events, activityBaseline, activityNewKeys, activityShowSystem, activityFilter)
+  if (activityNewCount > 0) activityHoldScroll = true
 }
 
 async function loadOlderActivity(): Promise<void> {
