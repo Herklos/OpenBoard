@@ -1,4 +1,4 @@
-import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type JumpItem, type OverlayItem } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, selectDecide, type InboxOverlay, type JumpItem, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
 import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
@@ -1437,38 +1437,24 @@ function paintCursor(): void {
   if (!items.length) { listCursor = -1; return }
   if (listCursor < 0) listCursor = 0
   if (listCursor >= items.length) listCursor = items.length - 1
-  items.forEach((el, i) => {
-    if (i === listCursor) {
-      el.setAttribute("aria-current", "true")
-      el.classList.add("is-cursor")
-      el.scrollIntoView({ block: "nearest" })
-    } else {
-      el.removeAttribute("aria-current")
-      el.classList.remove("is-cursor")
-    }
-  })
+  paintListCursor(items, listCursor)
 }
 
 function moveCursor(delta: number): void {
   const items = cursorItems()
   if (!items.length) return
-  listCursor = listCursor < 0 ? (delta > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, listCursor + delta))
+  listCursor = nextListCursor(items.length, listCursor, delta)
   paintCursor()
 }
 
 function openCursor(): void {
-  cursorItems()[listCursor]?.querySelector<HTMLElement>("[data-id]")?.click()
+  openListItem(cursorItems()[listCursor])
 }
 
 function decideOnCursor(action: "approve" | "reject"): void {
   const form = cursorItems()[listCursor]?.querySelector("form[data-decide]")
   if (!(form instanceof HTMLFormElement)) return
-  const radio = form.querySelector<HTMLInputElement>(`input[name^="decide-action-"][value="${action}"]`)
-  if (radio) {
-    radio.checked = true
-    radio.dispatchEvent(new Event("change", { bubbles: true }))
-  }
-  form.querySelector<HTMLTextAreaElement>("textarea[data-note]")?.focus()
+  selectDecide(form, action)
 }
 
 function jumpUniverse(): JumpItem[] {

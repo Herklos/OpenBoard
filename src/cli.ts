@@ -335,7 +335,7 @@ Next:
         return await gesture(cmd, rest, root, boardDir, out, err)
       case "web": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-        const webFlags = parseWebFlags(rest, flag, value)
+        const webFlags = parseWebFlags(rest, flag, value, ["--open"])
         const pluginBuf = readFileSync(here("../dist/plugin.js"))
         warnPluginDrift(root, version, pluginBuf, err)
         const started = await startWeb({
@@ -531,7 +531,7 @@ function knownFlags(rest: string[], known: Set<string>) {
   for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
 }
 function parseWebFlags(rest: string[], flag: (n: string) => boolean, value: (n: string) => string | undefined, extraKnown: string[] = []) {
-  const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write", "--read-only", "--open", ...extraKnown])
+  const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write", "--read-only", ...extraKnown])
   for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
   if (flag("--write") && flag("--read-only")) throw new InitError("usage", "--write and --read-only cannot be combined.\n\n" + HELP)
   for (const name of ["--port", "--host", "--token-file"]) {

@@ -129,6 +129,54 @@ export function keyAction(key: string, opts: { typing: boolean; modalOpen: boole
   return null
 }
 
+export function nextListCursor(len: number, cursor: number, delta: number): number {
+  if (!len) return -1
+  if (cursor < 0) return delta > 0 ? 0 : len - 1
+  return Math.max(0, Math.min(len - 1, cursor + delta))
+}
+
+export type CursorEl = {
+  setAttribute(name: string, value: string): void
+  removeAttribute(name: string): void
+  classList: { add(name: string): void; remove(name: string): void }
+  scrollIntoView(opts?: { block?: string }): void
+}
+
+export function paintListCursor(items: readonly CursorEl[], cursor: number): void {
+  items.forEach((el, i) => {
+    if (i === cursor) {
+      el.setAttribute("aria-current", "true")
+      el.classList.add("is-cursor")
+      el.scrollIntoView({ block: "nearest" })
+    } else {
+      el.removeAttribute("aria-current")
+      el.classList.remove("is-cursor")
+    }
+  })
+}
+
+export function openListItem(item: { querySelector(sel: string): { click(): void } | null } | undefined): void {
+  item?.querySelector("[data-id]")?.click()
+}
+
+export function selectDecide(
+  form: {
+    querySelector(sel: string): {
+      checked?: boolean
+      focus?(): void
+      dispatchEvent?(event: Event): boolean
+    } | null
+  },
+  action: "approve" | "reject",
+): void {
+  const radio = form.querySelector(`input[name^="decide-action-"][value="${action}"]`)
+  if (radio) {
+    radio.checked = true
+    radio.dispatchEvent?.(new Event("change", { bubbles: true }))
+  }
+  form.querySelector("textarea[data-note]")?.focus?.()
+}
+
 export function jumpQuery(items: readonly JumpItem[], q: string): JumpItem[] {
   const needle = q.trim().toLowerCase()
   if (!needle) return items.slice(0, 40)

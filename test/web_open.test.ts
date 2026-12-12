@@ -18,6 +18,9 @@ test("openboard web --open is documented and accepted", () => {
   const unknown = p.cli(["web", "--openn"])
   assert.equal(unknown.code, 1)
   assert.match(unknown.out, /Unknown flag/)
+  const upOpen = p.cli(["up", "--open", "--no-opencode"])
+  assert.equal(upOpen.code, 1)
+  assert.match(upOpen.out, /Unknown flag --open/)
 })
 
 test("startWeb --open calls the injectable opener with the fragment URL", async () => {

@@ -7,8 +7,12 @@ import {
   jumpQuery,
   KEY_SCREENS,
   keyAction,
+  nextListCursor,
+  openListItem,
+  paintListCursor,
   renderNeeds,
   searchLoadedLabel,
+  selectDecide,
 } from "../src/web/render.ts"
 import { ACTION_TEXT, decideHint, helpTitle, noteRequired } from "../src/web/text.ts"
 
@@ -16,6 +20,24 @@ const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "u
 const css = pageAssets["/app.css"]!.body
 const shell = pageAssets["/"]!.body
 const text = readFileSync(new URL("../src/web/text.ts", import.meta.url), "utf8")
+
+function cursorEl() {
+  const attrs = new Map<string, string>()
+  const classes = new Set<string>()
+  let scrolled = 0
+  return {
+    attrs,
+    classes,
+    scrolled: () => scrolled,
+    setAttribute(name: string, value: string) { attrs.set(name, value) },
+    removeAttribute(name: string) { attrs.delete(name) },
+    classList: {
+      add(name: string) { classes.add(name) },
+      remove(name: string) { classes.delete(name) },
+    },
+    scrollIntoView() { scrolled++ },
+  }
+}
 
 const need = {
   id: "T-4",
@@ -81,14 +103,64 @@ test("keyAction does nothing while typing or (except Esc) while a modal is open"
   assert.deepEqual(keyAction("Escape", { typing: false, modalOpen: true }), { close: true })
 })
 
-test("client moves a visible list cursor with j/k, opens on Enter, and a/r only select decide", () => {
-  assert.match(client, /aria-current|is-cursor/)
-  assert.match(client, /scrollIntoView/)
-  assert.match(client, /move/)
-  assert.match(client, /"approve"|"reject"|decide/)
+test("list cursor j/k paints aria-current, Enter opens, and a/r only select decide", () => {
+  const down = keyAction("j", { typing: false, modalOpen: false })
+  const up = keyAction("k", { typing: false, modalOpen: false })
+  assert.ok(down && "move" in down)
+  assert.ok(up && "move" in up)
+  assert.equal(nextListCursor(3, -1, down.move), 0)
+  assert.equal(nextListCursor(3, 0, down.move), 1)
+  assert.equal(nextListCursor(3, 2, down.move), 2)
+  assert.equal(nextListCursor(3, -1, up.move), 2)
+  assert.equal(nextListCursor(0, -1, 1), -1)
+  const a = cursorEl()
+  const b = cursorEl()
+  const cursor = nextListCursor(2, -1, 1)
+  paintListCursor([a, b], cursor)
+  assert.equal(a.attrs.get("aria-current"), "true")
+  assert.equal(a.classes.has("is-cursor"), true)
+  assert.equal(a.scrolled(), 1)
+  assert.equal(b.attrs.get("aria-current"), undefined)
+  assert.equal(b.classes.has("is-cursor"), false)
+  paintListCursor([a, b], nextListCursor(2, cursor, 1))
+  assert.equal(a.attrs.get("aria-current"), undefined)
+  assert.equal(b.attrs.get("aria-current"), "true")
+  assert.equal(b.scrolled(), 1)
+  const opened: string[] = []
+  openListItem({
+    querySelector(sel: string) {
+      if (sel === "[data-id]") return { click() { opened.push("card") } }
+      return null
+    },
+  })
+  assert.deepEqual(opened, ["card"])
+  assert.deepEqual(keyAction("Enter", { typing: false, modalOpen: false }), { open: true })
+  const focused: string[] = []
+  const clicks: string[] = []
+  const approve = { checked: false, dispatchEvent() { return true } }
+  const reject = { checked: false, dispatchEvent() { return true } }
+  const form = {
+    querySelector(sel: string) {
+      if (sel.includes('value="approve"')) return approve
+      if (sel.includes('value="reject"')) return reject
+      if (sel.includes("textarea[data-note]")) return { focus() { focused.push("note") } }
+      if (sel.includes("data-act")) return { click() { clicks.push("submit") } }
+      return null
+    },
+  }
+  assert.deepEqual(keyAction("a", { typing: false, modalOpen: false }), { decide: "approve" })
+  selectDecide(form, "approve")
+  assert.equal(approve.checked, true)
+  assert.deepEqual(focused, ["note"])
+  assert.deepEqual(clicks, [])
+  assert.deepEqual(keyAction("r", { typing: false, modalOpen: false }), { decide: "reject" })
+  selectDecide(form, "reject")
+  assert.equal(reject.checked, true)
+  assert.deepEqual(focused, ["note", "note"])
+  assert.deepEqual(clicks, [])
+  assert.match(client, /paintListCursor|nextListCursor/)
+  assert.match(client, /selectDecide|openListItem/)
   assert.match(client, /metaKey \|\| event\.ctrlKey/)
-  assert.doesNotMatch(client, /keyAction\([^\)]*"a"[^\)]*\).*postAction|one-?key approve/i)
-  assert.match(client, /keydown/)
 })
 
 test("Note Cmd/Ctrl+Enter runs only the selected segmented action", () => {
