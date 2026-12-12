@@ -240,6 +240,20 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
         if (width === 820) {
           assert.equal(m.navSameRow, true, `${tag} nav one row`)
           assert.ok(m.themeRight != null && Math.abs(m.themeRight - (m.viewport - m.gutter)) <= 1, `${tag} theme right ${m.themeRight} expected ${m.viewport - m.gutter}`)
+          const navGaps = await read(`(() => {
+            const items = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")]
+              .map((n) => n.getBoundingClientRect())
+              .filter((b) => b.width > 0)
+            if (items.length < 2) return { ok: false, reason: "few", gaps: [], tops: [] }
+            const tops = items.map((b) => b.top)
+            const sameRow = Math.max(...tops) - Math.min(...tops) < 2
+            const gaps = []
+            for (let i = 0; i < items.length - 1; i++) gaps.push(items[i + 1].left - items[i].right)
+            const gapOk = gaps.every((g) => g >= 4)
+            const overflow = document.documentElement.scrollWidth - window.innerWidth
+            return { ok: sameRow && gapOk && overflow <= 1, sameRow, gapOk, gaps, tops, overflow }
+          })()`) as { ok: boolean; sameRow: boolean; gapOk: boolean; gaps: number[]; overflow: number }
+          assert.equal(navGaps.ok, true, `${tag} nav gaps ${JSON.stringify(navGaps)}`)
         }
         if (m.filterCount >= 2) {
           assert.equal(m.filterGapOk, true, `${tag} filter gap`)
@@ -295,6 +309,45 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
       assert.ok(Math.abs(activityRow!.iconTop! - activityRow!.timeTop!) <= 4, `${kind}: activity icon/time ${JSON.stringify(activityRow)}`)
 
       if (kind === "multi") {
+        // Domain compact labels must stay whole at 390 (project truncates first)
+        await setWidth(send, 390)
+        for (const [domain, label] of [["code", "Code"], ["pm", "PM"], ["product", "Product"]] as const) {
+          await read(`document.querySelector('[data-domain="${domain}"]')?.click()`)
+          assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "${label}"`), `${domain} label text`)
+          const labelFit = await read(`(() => {
+            const el = document.querySelector("[data-domain-switch] .domain-switch-label")
+            if (!el) return null
+            return { text: el.textContent, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }
+          })()`) as { text: string; scrollWidth: number; clientWidth: number } | null
+          assert.ok(labelFit, `${domain}@390 domain label missing`)
+          assert.ok(labelFit!.scrollWidth <= labelFit!.clientWidth, `${domain}@390 domain label truncated ${JSON.stringify(labelFit)}`)
+        }
+
+        // Tightest nav row: PM domain screens at 820 with gap + padding, one row
+        await read(`document.querySelector('[data-domain="pm"]')?.click()`)
+        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "PM"`), "pm for nav gaps")
+        await setWidth(send, 820)
+        const pmNav = await read(`(() => {
+          const items = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")]
+            .map((n) => n.getBoundingClientRect())
+            .filter((b) => b.width > 0)
+          const tops = items.map((b) => b.top)
+          const sameRow = items.length > 1 && Math.max(...tops) - Math.min(...tops) < 2
+          const gaps = []
+          for (let i = 0; i < items.length - 1; i++) gaps.push(items[i + 1].left - items[i].right)
+          return {
+            n: items.length,
+            sameRow,
+            gapOk: gaps.every((g) => g >= 4),
+            gaps,
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
+          }
+        })()`) as { n: number; sameRow: boolean; gapOk: boolean; gaps: number[]; overflow: number }
+        assert.ok(pmNav.n >= 4, `pm@820 nav count ${pmNav.n}`)
+        assert.equal(pmNav.sameRow, true, `pm@820 nav one row ${JSON.stringify(pmNav)}`)
+        assert.equal(pmNav.gapOk, true, `pm@820 nav gaps ${JSON.stringify(pmNav)}`)
+        assert.ok(pmNav.overflow <= 1, `pm@820 overflow ${pmNav.overflow}`)
+
         // List: Ideas (product)
         await read(`document.querySelector('[data-domain="product"]')?.click()`)
         assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "Product"`), "product domain")
