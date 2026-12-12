@@ -15,9 +15,9 @@ const owner = { session: "o", model: "", agent: "owner" }
 
 test("the three project-management roles are configured, with an independent challenger on another family", () => {
   const cfg = loadConfig(ROOT + "templates/board")
-  // Fresh board config has code roles only; pm roles live on the pm domain.
+  // Fresh board config has engineering roles only; project roles live on the Projects domain.
   assert.equal(cfg.roles.roadmapper, undefined)
-  const pm = parse(readFileSync(`${ROOT}templates/domains/pm/domain.yaml`, "utf8"))
+  const pm = parse(readFileSync(`${ROOT}templates/domains/projects/domain.yaml`, "utf8"))
   assert.deepEqual(pm.roles.roadmapper.writes.sort(), ["epic", "idea", "milestone", "risk", "roadmap_phase"])
   assert.deepEqual(pm.roles.releaser.writes, ["release"])
   assert.equal(pm.roles.challenger.class, "validator")
@@ -25,21 +25,21 @@ test("the three project-management roles are configured, with an independent cha
   assert.deepEqual(pm.roles.challenger.writes, [])
   for (const r of ["roadmapper", "releaser"]) assert.equal(pm.roles[r].skill, "plan")
   assert.equal(pm.roles.challenger.skill, "verify")
-  const fam = (a: string) => familyOf(parse(/^---\n([\s\S]*?)\n---/.exec(readFileSync(`${ROOT}templates/domains/pm/agents/${a}.md`, "utf8"))![1]!).model, cfg.families)
-  for (const a of ["roadmapper", "releaser", "challenger"]) assert.ok(existsSync(`${ROOT}templates/domains/pm/agents/${a}.md`), a)
+  const fam = (a: string) => familyOf(parse(/^---\n([\s\S]*?)\n---/.exec(readFileSync(`${ROOT}templates/domains/projects/agents/${a}.md`, "utf8"))![1]!).model, cfg.families)
+  for (const a of ["roadmapper", "releaser", "challenger"]) assert.ok(existsSync(`${ROOT}templates/domains/projects/agents/${a}.md`), a)
   assert.notEqual(fam("challenger"), fam("roadmapper"))
   assert.notEqual(fam("challenger"), fam("releaser"))
 })
 
 test("the six project-management workflows ship and load", () => {
-  const cfg = tmpBoard().board.config // code + pm domain workflows
+  const cfg = tmpBoard().board.config // code + projects domain workflows
   for (const n of ["roadmap-change", "roadmap-planning", "roadmap-review", "release-prepare", "release-run", "release-initial"]) assert.ok(cfg.workflows[n], n)
   assert.equal(cfg.workflows["roadmap-change"]!.applies_to, "roadmap_phase,epic,milestone,risk,idea")
   assert.ok(cfg.roles.roadmapper)
 })
 
 test("shipped PM workflows use only PM roles and never file from a flow", () => {
-  const pm = `${ROOT}templates/domains/pm`
+  const pm = `${ROOT}templates/domains/projects`
   const { roles } = parse(readFileSync(`${pm}/domain.yaml`, "utf8"))
   for (const file of readdirSync(`${pm}/workflows`)) {
     const { flow } = parse(readFileSync(`${pm}/workflows/${file}`, "utf8"))

@@ -166,7 +166,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
     const p = tmpProject()
     assert.equal(p.cli(["init"]).code, 0)
     if (kind === "multi") {
-      assert.equal(p.cli(["domain", "install", "pm"]).code, 0)
+      assert.equal(p.cli(["domain", "install", "projects"]).code, 0)
       assert.equal(p.cli(["domain", "install", "product"]).code, 0)
     }
     const boardDir = join(p.dir, ".board")
@@ -365,7 +365,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
 
         // Domain compact labels must stay whole at 390 (project truncates first)
         await setWidth(send, 390)
-        for (const [domain, label] of [["code", "Code"], ["pm", "PM"], ["product", "Product"]] as const) {
+        for (const [domain, label] of [["engineering", "Engineering"], ["projects", "Projects"], ["product", "Product"]] as const) {
           await read(`document.querySelector('[data-domain="${domain}"]')?.click()`)
           assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "${label}"`), `${domain} label text`)
           const labelFit = await read(`(() => {
@@ -377,9 +377,9 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
           assert.ok(labelFit!.scrollWidth <= labelFit!.clientWidth, `${domain}@390 domain label truncated ${JSON.stringify(labelFit)}`)
         }
 
-        // Tightest nav row: PM domain screens at 820 with gap + padding, one row
-        await read(`document.querySelector('[data-domain="pm"]')?.click()`)
-        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "PM"`), "pm for nav gaps")
+        // Tightest nav row: Projects domain screens at 820 with gap + padding, one row
+        await read(`document.querySelector('[data-domain="projects"]')?.click()`)
+        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "Projects"`), "Projects for nav gaps")
         await setWidth(send, 820)
         const pmNav = await read(`(() => {
           const items = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")]
@@ -423,8 +423,8 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
         assert.equal(listAlign.titleLeftEqual, true, `list title left ${JSON.stringify(listAlign)}`)
 
         // Timeline: Roadmap (pm)
-        await read(`document.querySelector('[data-domain="pm"]')?.click()`)
-        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "PM"`), "pm domain")
+        await read(`document.querySelector('[data-domain="projects"]')?.click()`)
+        assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "Projects"`), "Projects domain")
         await read(`document.querySelector('[data-screen="roadmap"]')?.click()`)
         assert.ok(await until(`!!document.querySelector(".timeline-item")`), "roadmap timeline")
         await setWidth(send, 390)
@@ -613,6 +613,146 @@ test("spacing polish: detail drawer outline/tabs/padding, needs approve/reject g
     const phone = await padAt(390)
     assert.ok(phone.detailPad != null && Math.abs(phone.detailPad - phone.space4) <= 0.5, `detail pad phone ${JSON.stringify(phone)}`)
     assert.ok(phone.composerPad != null && Math.abs(phone.composerPad - phone.space4) <= 0.5, `composer pad phone ${JSON.stringify(phone)}`)
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})
+
+const headerControlsScript = `(() => {
+  const selectors = [
+    ".identity", "#status .status-pill", "[data-compose-open]", "[data-theme-toggle]",
+    "nav > button", "nav > .more > summary",
+  ]
+  const controls = selectors.flatMap(selector => [...document.querySelectorAll(selector)]
+    .filter(node => node.getClientRects().length)
+    .map(node => ({ selector, node, rect: node.getBoundingClientRect() })))
+  const failures = []
+  for (const selector of selectors.filter(selector => selector !== "nav > button")) {
+    if (!controls.some(control => control.selector === selector)) failures.push("missing " + selector)
+  }
+  for (const [index, { selector, node, rect }] of controls.entries()) {
+    if (getComputedStyle(node).visibility !== "visible" || rect.width <= 0 || rect.height <= 0 ||
+        rect.left < 0 || rect.right > innerWidth || rect.top < 0 || rect.bottom > innerHeight ||
+        node.scrollWidth > node.clientWidth) failures.push("clipped " + selector)
+    for (const other of controls.slice(index + 1)) {
+      if (rect.left < other.rect.right && other.rect.left < rect.right &&
+          rect.top < other.rect.bottom && other.rect.top < rect.bottom) {
+        failures.push("overlap " + selector + " / " + other.selector)
+      }
+    }
+  }
+  const nav = controls.filter(({ selector }) => selector.startsWith("nav"))
+  const currentBackground = getComputedStyle(document.querySelector(".domain-switch > summary")).backgroundColor
+  const selected = nav.filter(({ node }) => node.matches('[aria-current="page"]') ||
+    getComputedStyle(node).backgroundColor === currentBackground)
+  const screen = document.body.dataset.screen
+  const direct = nav.find(({ node }) => node.dataset.screen === screen)
+  const expected = direct?.node ?? document.querySelector("nav .more > summary")
+  if (selected.length !== 1 || selected[0].node !== expected) {
+    failures.push("current nav: " + selected.map(({ node }) => node.textContent.trim()).join(", "))
+  }
+  return failures
+})()`
+
+test("full domain labels fit and runner controls stay on Agents", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  for (const name of ["projects", "product", "ops"]) {
+    const result = p.cli(["domain", "install", name])
+    assert.equal(result.code, 0, result.out)
+  }
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  for (const [kind, domain, role] of [
+    ["spec_row", "engineering", "planner"], ["epic", "projects", "roadmapper"],
+    ["idea", "product", "strategist"], ["release", "ops", "releaser"],
+  ] as const) {
+    const { id } = board.file({ kind, domain, title: `Review ${domain}` }, role)
+    const session = `s-${domain}`
+    board.claim(role, { agent: role, model: "openai/gpt-6.2-sol", session }, id)
+    board.requestApproval(session, id, "Ready")
+  }
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(findChrome()!)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: `${web.url}&domain=code` })
+    assert.ok(await until(`document.querySelector(".domain-switch-label")?.textContent === "Engineering"`))
+    const headerFailures: string[] = []
+    for (const width of WIDTHS) {
+      await setWidth(send, width)
+      await read(`document.querySelector('#nav-host [data-screen="needs"]').click()`)
+      assert.ok(await until(`document.body.dataset.screen === "needs"`))
+      const layout = await read(`(() => {
+        const stage = document.querySelector(".stage")
+        const gutter = parseFloat(getComputedStyle(stage).paddingLeft)
+        return {
+          hidden: getComputedStyle(document.querySelector("#rail")).display === "none",
+          fillsStage: Math.abs(document.querySelector("#content").getBoundingClientRect().width - (stage.clientWidth - 2 * gutter)) <= 1,
+        }
+      })()`)
+      assert.deepEqual(layout, { hidden: true, fillsStage: true }, `Needs me at ${width}px`)
+      for (const theme of ["dark", "light"]) {
+        await read(`document.documentElement.dataset.theme = "${theme}"`)
+        for (const [name, title] of [["engineering", "Engineering"], ["projects", "Projects"], ["product", "Product"], ["ops", "Ops"]]) {
+          await read(`document.querySelector('[data-domain="${name}"]')?.click()`)
+          assert.ok(await until(`document.querySelector(".domain-switch-label")?.textContent === "${title}"`), title)
+          await read(`document.querySelector('#nav-host [data-screen="needs"]').click()`)
+          assert.ok(await until(`document.querySelector('[data-domain-chip="${name}"]')?.textContent === "${title}"`))
+          const sizes = await read(`(() => {
+            const header = document.querySelector("header")
+            const labels = [...document.querySelectorAll(".domain-switch-label, .domain-chip")]
+            const controlHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--control-h"))
+            return {
+              header: header.scrollWidth === header.clientWidth,
+              labels: labels.every(node => {
+                const rect = node.getBoundingClientRect()
+                return node.scrollWidth <= node.clientWidth && rect.height <= controlHeight && rect.right <= innerWidth
+              }),
+            }
+          })()`)
+          assert.deepEqual(sizes, { header: true, labels: true }, `${name} at ${width}px in ${theme}`)
+          for (const screen of ["needs", "agents"]) {
+            await read(`document.querySelector('#nav-host [data-screen="${screen}"]').click()`)
+            assert.ok(await until(`document.body.dataset.screen === "${screen}"`))
+            if (width === 820 && name === "engineering" && screen === "agents") {
+              const point = await read(`(() => {
+                const rect = document.querySelector('nav > [data-screen="board"]').getBoundingClientRect()
+                return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+              })()`) as { x: number; y: number }
+              await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point })
+              const boardBackground = await read(`getComputedStyle(document.querySelector('nav > [data-screen="board"]')).backgroundColor`)
+              if (boardBackground !== "rgba(0, 0, 0, 0)") headerFailures.push(`engineering@820 ${theme}: hovered Board has a selection fill on Agents`)
+              await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 })
+            }
+            const failures = await read(headerControlsScript) as string[]
+            headerFailures.push(...failures.map(failure => `${name}@${width} ${theme} ${screen}: ${failure}`))
+          }
+          if (name === "projects") {
+            await read(`(() => {
+              const direct = document.querySelector('nav > [data-screen="roadmap"]')
+              if (direct.getClientRects().length) direct.click()
+              else {
+                document.querySelector("nav .more").open = true
+                document.querySelector('nav .more [data-screen="roadmap"]').click()
+              }
+            })()`)
+            assert.ok(await until(`document.body.dataset.screen === "roadmap"`))
+            const failures = await read(headerControlsScript) as string[]
+            headerFailures.push(...failures.map(failure => `${name}@${width} ${theme} roadmap: ${failure}`))
+          }
+        }
+      }
+      await read(`document.querySelector('#nav-host [data-screen="agents"]').click()`)
+      assert.ok(await until(`document.querySelector("#rail [data-act^=runner_]")?.getBoundingClientRect().height > 0`))
+      assert.ok(await read(`document.querySelector("#rail").getBoundingClientRect().top >= document.querySelector("#content").getBoundingClientRect().bottom`))
+      assert.ok(await read(`(() => {
+        document.querySelector("[data-rail-jump]").click()
+        return document.querySelector("#rail").contains(document.activeElement)
+      })()`), `Runner controls jump at ${width}px`)
+    }
+    assert.deepEqual(headerFailures, [])
   } finally {
     await page.close()
     await web.close()

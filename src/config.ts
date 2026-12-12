@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { isSeq, parse, parseDocument } from "yaml"
+import { canonicalDomain } from "./domain-alias.ts"
 
 export type RoleClass = "manager" | "executor" | "validator"
 export type RoleLimits = { max_steps_per_session: number; idle_stop_seconds: number }
@@ -429,8 +430,12 @@ export function loadConfig(boardDir: string): Config {
   const domains: Record<string, Domain> = Object.create(null)
   const domainsDir = join(boardDir, "domains")
   if (existsSync(domainsDir)) {
+    const descriptors = new Map<string, string>()
     for (const f of readdirSync(domainsDir).filter((n) => n.endsWith(".yaml")).sort()) {
-      const name = f.slice(0, -5)
+      const name = canonicalDomain(f.slice(0, -5))
+      const previous = descriptors.get(name)
+      if (previous) throw new Error(`domain ${name} is defined twice (${previous}, ${f})`)
+      descriptors.set(name, f)
       domains[name] = parseDomain(name, readFileSync(join(domainsDir, f), "utf8"))
     }
   }

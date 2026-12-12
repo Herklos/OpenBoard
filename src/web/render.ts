@@ -1,13 +1,13 @@
 import {
   ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
   blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSpecHint, composerSpecLabel, composerSubmit, composerTaskHint, composerTaskLabel, composerTitle, composerTitleError, copyLabel, countText, decideHint, doneStep, driftBanner, duration, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, densityCompact, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, railJumpLabel, railSummary, recentActivityTitle, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, resumeRunner, runnerTitle, screensLabel, showMore, showMoreLabel, showSystemEvents,
+  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, railJumpLabel, railSummary, recentActivityTitle, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, resumeRunner, runnerTitle, screensLabel, showMore, showMoreLabel, showSystemEvents,
   stalledNoWriter, startRole, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, writerAliveLabel, writerStoppedLabel, writerTitle, STATE_TEXT,
 } from "./text.ts"
 import { iconMarkup } from "./icons.ts"
-import { domainCompactLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
+import { domainLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
 
-export { renderDomainChip, renderDomainSwitcher, renderDomainScreen, domainCompactLabel }
+export { renderDomainChip, renderDomainSwitcher, renderDomainScreen, domainLabel }
 export type { DomainInfo, DomainScreen, RecordRow }
 
 export type OverlayItem = {
@@ -677,7 +677,7 @@ export function renderBoard(view: { kind?: string; counts?: Record<string, numbe
   const body = mainHtml || restHtml
     ? `${mainHtml ? `<div class="cols">${mainHtml}</div>` : ""}${restHtml ? `<div class="rest">${restHtml}</div>` : ""}`
     : empty("board")
-  return `<div class="board"><div class="filters" role="group" aria-label="${esc(filtersLabel)}">${buttons.join("")}<button type="button" data-density-toggle>${esc(densityCompact)}</button></div>${body}${flag(view)}</div>`
+  return `<div class="board"><div class="filters" role="group" aria-label="${esc(filtersLabel)}">${buttons.join("")}</div>${body}${flag(view)}</div>`
 }
 
 function agentClass(kind: string): string {
@@ -1150,7 +1150,7 @@ export function renderNav(
   current: string,
   needsCount = 0,
   queuedCount = 0,
-  opts?: { domainScreens?: { id: string; title: string }[]; hidePm?: boolean; domain?: string },
+  opts?: { domainScreens?: { id: string; title: string }[]; hideProjects?: boolean; domain?: string },
 ): string {
   const badge = needsCount > 0 ? `<span class="badge">${needsCount}</span>` : ""
   const queued = queuedCount > 0 ? ` <span class="quiet">${esc(queuedCountLabel(queuedCount))}</span>` : ""
@@ -1163,13 +1163,12 @@ export function renderNav(
     return `<button type="button"${klass} data-screen="${esc(name)}"${domainAttr}${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${label}${name === "needs" ? queued : ""}</span>${name === "needs" ? badge : ""}</button>`
   }
   const bar = domainScreens.length
-    ? `${btn("needs", SCREEN_LABEL.needs)}${btn("activity", SCREEN_LABEL.activity)}`
+    ? `${btn("needs", SCREEN_LABEL.needs)}${btn("activity", SCREEN_LABEL.activity)}${btn("agents", SCREEN_LABEL.agents)}`
     : NAV_BAR.map((name) => btn(name, SCREEN_LABEL[name])).join("")
-  const moreNames = (NAV_MORE as readonly string[]).filter((name) => !(opts?.hidePm && (name === "roadmap" || name === "release")))
-  const moreActive = current === "stats" || moreNames.includes(current) || domainScreens.some((s) => s.id === current)
+  const moreNames = (NAV_MORE as readonly string[]).filter((name) => !domainIds.has(name) && !(opts?.hideProjects && (name === "roadmap" || name === "release")))
   const domainMore = domainScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
   const more = `${btn("stats", SCREEN_LABEL.stats, "nav-phone")}${moreNames.map((name) => btn(name, SCREEN_LABEL[name as (typeof SCREENS)[number]])).join("")}${domainMore}`
-  const sheet = `<details class="more"><summary${moreActive ? ` aria-current="page"` : ""}><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
+  const sheet = `<details class="more"><summary><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
   const deskScreens = domainScreens.map((s) => btn(s.id, esc(s.title), "nav-desk domain-tab")).join("")
   return `<nav aria-label="${esc(screensLabel)}">${bar}${deskScreens}${btn("stats", SCREEN_LABEL.stats, "nav-desk")}${sheet}</nav>`
 }
@@ -1201,7 +1200,7 @@ export function renderApp(
   const domainTitles = Object.fromEntries(domainItems.map((d) => [d.name, d.title]))
   const selectedDomain = opts?.domain ?? domainItems[0]?.name
   const domainInfo = domainItems.find((d) => d.name === selectedDomain)
-  const hasPm = domainItems.some((d) => d.name === "pm")
+  const hasProjects = domainItems.some((d) => d.name === "projects")
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : screen
   const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
   const items = Array.isArray(needsView?.items) ? needsView.items : []
@@ -1229,6 +1228,6 @@ export function renderApp(
     : ""
   const { filters, body: main } = pullFilters(body)
   const context = filters ? `<div class="context">${filters}</div>` : ""
-  const domainScreens = isMulti && domainInfo ? (domainInfo.screens ?? []).map((s) => ({ id: s.id, title: s.title })) : []
-  return `${renderNav(name, counts.active, counts.queued, { domainScreens, hidePm: hasPm && isMulti, domain: selectedDomain })}${context}<div class="screen"><h1 class="sr">${esc(label)}${countMark}</h1>${oldest}${main}</div>`
+  const domainScreens = isMulti && domainInfo ? (domainInfo.screens ?? []).filter((s) => s.id !== "agents").map((s) => ({ id: s.id, title: s.title })) : []
+  return `${renderNav(name, counts.active, counts.queued, { domainScreens, hideProjects: hasProjects && isMulti, domain: selectedDomain })}${context}<div class="screen"><h1 class="sr">${esc(label)}${countMark}</h1>${oldest}${main}</div>`
 }

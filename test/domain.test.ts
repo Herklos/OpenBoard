@@ -30,27 +30,27 @@ const customTemplates = (edit: (root: string) => void) => {
 }
 const installed = (dir: string) => JSON.parse(readFileSync(join(dir, ".board/domains/installed.json"), "utf8"))
 
-test("the templates offer code, pm and product in full and three skeletons, each a complete domain.yaml", () => {
+test("the templates offer engineering, projects and product in full and three skeletons, each a complete domain.yaml", () => {
   const all = availableDomains(T)
-  assert.deepEqual(all.map((d) => d.name), ["code", "growth", "ops", "pm", "product", "security"])
-  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { code: "full", growth: "skeleton", ops: "skeleton", pm: "full", product: "full", security: "skeleton" })
+  assert.deepEqual(all.map((d) => d.name), ["engineering", "growth", "ops", "product", "projects", "security"])
+  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { engineering: "full", growth: "skeleton", ops: "skeleton", projects: "full", product: "full", security: "skeleton" })
   for (const d of all) {
     for (const k of ["title", "summary", "ready", "done"] as const) assert.ok(d[k], `${d.name}.${k}`)
     assert.ok(d.workflows.length > 0 && d.skills.manager && d.skills.executor && d.skills.validator, d.name)
   }
 })
 
-test("init installs the code domain: skills, workflows, domain file and manifest", () => {
+test("init installs the engineering domain: skills, workflows, domain file and manifest", () => {
   const dir = project()
-  for (const f of [".opencode/skills/plan/SKILL.md", ".opencode/skills/build/SKILL.md", ".opencode/skills/verify/SKILL.md", ".board/workflows/coding-task.yaml", ".board/workflows/spec-change.yaml", ".board/workflows/decision-record.yaml", ".board/domains/code.yaml"])
+  for (const f of [".opencode/skills/plan/SKILL.md", ".opencode/skills/build/SKILL.md", ".opencode/skills/verify/SKILL.md", ".board/workflows/coding-task.yaml", ".board/workflows/spec-change.yaml", ".board/workflows/decision-record.yaml", ".board/domains/engineering.yaml"])
     assert.ok(existsSync(join(dir, f)), f)
-  const m = installed(dir).domains.code
+  const m = installed(dir).domains.engineering
   assert.equal(m.content, "full")
   assert.ok(m.version)
   for (const [p, h] of Object.entries(m.files)) assert.equal(sha(join(dir, p)), h, p)
   const cfg = loadConfig(join(dir, ".board"))
-  assert.equal(cfg.domains.code!.title, "Code")
-  assert.deepEqual(cfg.domains.code!.workflows, ["coding-task", "spec-change", "decision-record"])
+  assert.equal(cfg.domains.engineering!.title, "Engineering")
+  assert.deepEqual(cfg.domains.engineering!.workflows, ["coding-task", "spec-change", "decision-record"])
 })
 
 test("installing a skeleton domain adds its workflows and roles, marked skeleton in the manifest", () => {
@@ -77,15 +77,15 @@ test("a file the person changed survives a reinstall, even with force, and stays
   const dir = project()
   const p = join(dir, ".opencode/skills/plan/SKILL.md")
   writeFileSync(p, "my planner\n")
-  const r = installDomain(dir, "code", { templates: T, force: true })
+  const r = installDomain(dir, "engineering", { templates: T, force: true })
   assert.equal(readFileSync(p, "utf8"), "my planner\n")
   assert.ok(r.skipped.some((s) => s.path === ".opencode/skills/plan/SKILL.md" && /modified/.test(s.reason)))
-  const out = removeDomain(dir, "code")
+  const out = removeDomain(dir, "engineering")
   assert.equal(readFileSync(p, "utf8"), "my planner\n")
   assert.ok(out.kept.some((k) => k.path === ".opencode/skills/plan/SKILL.md" && /modified/.test(k.reason)))
   assert.ok(!existsSync(join(dir, ".opencode/skills/build/SKILL.md")))
-  assert.ok(!existsSync(join(dir, ".board/domains/code.yaml")))
-  assert.equal(installed(dir).domains.code, undefined)
+  assert.ok(!existsSync(join(dir, ".board/domains/engineering.yaml")))
+  assert.equal(installed(dir).domains.engineering, undefined)
 })
 
 test("a newer template replaces an untouched original only with force", () => {
@@ -134,7 +134,7 @@ test("two domains may share a workflow; removing one keeps it for the other", ()
   installDomain(dir, "security", { templates: T })
   const out = removeDomain(dir, "security")
   assert.ok(existsSync(join(dir, ".board/workflows/coding-task.yaml")))
-  assert.ok(out.kept.some((k) => k.path === ".board/workflows/coding-task.yaml" && /code/.test(k.reason)))
+  assert.ok(out.kept.some((k) => k.path === ".board/workflows/coding-task.yaml" && /engineering/.test(k.reason)))
   assert.ok(!existsSync(join(dir, ".board/domains/security.yaml")))
 })
 
@@ -155,13 +155,13 @@ test("a domain cannot be removed while an unfinished record uses one of its work
   const b2 = boardOf(dir)
   b2.file({ kind: "task", title: "t" })
   b2.close()
-  assert.equal(code(() => removeDomain(dir, "code")), "domain_in_use")
+  assert.equal(code(() => removeDomain(dir, "engineering")), "domain_in_use")
   assert.equal(code(() => removeDomain(dir, "product")), "not_installed")
   installDomain(dir, "security", { templates: T })
-  assert.equal(code(() => removeDomain(dir, "code")), "domain_in_use", "a shared workflow does not lift the refusal")
+  assert.equal(code(() => removeDomain(dir, "engineering")), "domain_in_use", "a shared workflow does not lift the refusal")
 })
 
-test("a skeleton domain installs on a project without code: its skills come from the code template", () => {
+test("a skeleton domain installs on a project without engineering and uses its template skills", () => {
   const dir = tmp()
   const r = installDomain(dir, "product", { templates: T })
   assert.ok(r.created.includes(".opencode/skills/plan/SKILL.md") && r.created.includes(".opencode/skills/verify/SKILL.md"))
@@ -174,16 +174,16 @@ test("the engine loads installed domains and board_file carries the domain on th
   const b = boardOf(dir)
   const plain = b.file({ kind: "task", title: "plain" })
   assert.equal(plain.domain, undefined)
-  const t = b.file({ kind: "task", title: "in code", domain: "code" })
-  assert.equal(t.domain, "code")
+  const t = b.file({ kind: "task", title: "in engineering", domain: "engineering" })
+  assert.equal(t.domain, "engineering")
   assert.equal(b.file({ kind: "release", title: "v2", domain: "ops", workflow: "release-prepare" }).workflow, "release-prepare")
   assert.throws(() => b.file({ kind: "task", title: "x", domain: "product" }), (e: BoardError) => e.code === "unknown_domain")
-  assert.throws(() => b.file({ kind: "release", title: "x", domain: "code" }), (e: BoardError) => e.code === "no_workflow")
+  assert.throws(() => b.file({ kind: "release", title: "x", domain: "engineering" }), (e: BoardError) => e.code === "no_workflow")
   b.close()
-  assert.equal(boardOf(dir).get(t.id).domain, "code")
+  assert.equal(boardOf(dir).get(t.id).domain, "engineering")
 })
 
-test("the code domain follows the reference: same section titles and the three skills, adapted to board_* tools", () => {
+test("the engineering domain follows the reference: same section titles and the three skills, adapted to board_* tools", () => {
   const dir = project()
   const heads = (s: string) => s.split("\n").filter((l) => /^#{1,3} /.test(l))
   const REMOVED = new Set(["## Landing"])
@@ -206,12 +206,12 @@ test("the code domain follows the reference: same section titles and the three s
 
 test("audit lines are derived from the manifest by the plugin at start, not written by the CLI", () => {
   const ev = (type: string, name: string, version = 1) => ({ type, data: { name, version } })
-  const now = [{ name: "code", version: 1 }, { name: "ops", version: 1 }]
-  assert.deepEqual(reconcileAudit(now, []).map((a) => `${a.type}:${a.data.name}`), ["domain_installed:code", "domain_installed:ops"])
-  assert.deepEqual(reconcileAudit(now, [ev("domain_installed", "code"), ev("domain_installed", "ops")]), [])
-  assert.deepEqual(reconcileAudit([{ name: "code", version: 2 }], [ev("domain_installed", "code")]).map((a) => a.type), ["domain_installed"])
-  assert.deepEqual(reconcileAudit([{ name: "code", version: 1 }], [ev("domain_installed", "code"), ev("domain_installed", "ops")]).map((a) => `${a.type}:${a.data.name}`), ["domain_removed:ops"])
-  assert.deepEqual(reconcileAudit([{ name: "code", version: 1 }], [ev("domain_installed", "ops"), ev("domain_removed", "ops"), ev("domain_installed", "code")]), [])
+  const now = [{ name: "engineering", version: 1 }, { name: "ops", version: 1 }]
+  assert.deepEqual(reconcileAudit(now, []).map((a) => `${a.type}:${("name" in a.data ? a.data.name : a.data.to)}`), ["domain_installed:engineering", "domain_installed:ops"])
+  assert.deepEqual(reconcileAudit(now, [ev("domain_installed", "engineering"), ev("domain_installed", "ops")]), [])
+  assert.deepEqual(reconcileAudit([{ name: "engineering", version: 2 }], [ev("domain_installed", "engineering")]).map((a) => a.type), ["domain_installed"])
+  assert.deepEqual(reconcileAudit([{ name: "engineering", version: 1 }], [ev("domain_installed", "engineering"), ev("domain_installed", "ops")]).map((a) => `${a.type}:${("name" in a.data ? a.data.name : a.data.to)}`), ["domain_removed:ops"])
+  assert.deepEqual(reconcileAudit([{ name: "engineering", version: 1 }], [ev("domain_installed", "ops"), ev("domain_removed", "ops"), ev("domain_installed", "engineering")]), [])
 })
 
 test("listDomains tells installed from available and spots modified or missing files", () => {
@@ -219,9 +219,9 @@ test("listDomains tells installed from available and spots modified or missing f
   rmSync(join(dir, ".opencode/skills/build/SKILL.md"))
   writeFileSync(join(dir, ".opencode/skills/plan/SKILL.md"), "x")
   const l = Object.fromEntries(listDomains(dir, T).map((d) => [d.name, d]))
-  assert.equal(l.code!.installed, true)
-  assert.deepEqual(l.code!.modified, [".opencode/skills/plan/SKILL.md"])
-  assert.deepEqual(l.code!.missing, [".opencode/skills/build/SKILL.md"])
+  assert.equal(l.engineering!.installed, true)
+  assert.deepEqual(l.engineering!.modified, [".opencode/skills/plan/SKILL.md"])
+  assert.deepEqual(l.engineering!.missing, [".opencode/skills/build/SKILL.md"])
   assert.equal(l.ops!.installed, false)
 })
 
@@ -235,7 +235,7 @@ test("openboard domain list, show, install and remove through the CLI, without t
   const list = p.cli(["domain", "list"])
   assert.equal(list.code, 0, list.out)
   assert.match(list.out, /^name {2}content {2}status {2}title$/m)
-  assert.match(list.out, /code\s+full\s+installed/)
+  assert.match(list.out, /engineering\s+full\s+installed/)
   assert.match(list.out, /ops\s+skeleton\s+available/)
   const show = p.cli(["domain", "show", "ops"])
   assert.match(show.out, /release-prepare/)
@@ -248,7 +248,7 @@ test("openboard domain list, show, install and remove through the CLI, without t
   const rem = p.cli(["domain", "remove", "ops"])
   assert.equal(rem.code, 0, rem.out)
   assert.match(p.cli(["domain", "list"]).out, /ops\s+skeleton\s+available/)
-  const busy = p.cli(["domain", "remove", "code"])
+  const busy = p.cli(["domain", "remove", "engineering"])
   assert.equal(busy.code, 1)
   assert.match(busy.out, /T-1/)
   assert.equal(p.cli(["domain", "install", "nope"]).code, 1)
@@ -256,19 +256,19 @@ test("openboard domain list, show, install and remove through the CLI, without t
   assert.deepEqual(readFileSync(p.log), bytes)
 })
 
-test("removing code warns which kinds lose a workflow; keeping the workflow files does not", () => {
+test("removing engineering warns which kinds lose a workflow; keeping the workflow files does not", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
-  const gone = p.cli(["domain", "remove", "code"])
+  const gone = p.cli(["domain", "remove", "engineering"])
   assert.equal(gone.code, 0, gone.out)
   assert.match(gone.out, /warn:.*spec_row/)
   assert.match(gone.out, /task/)
-  assert.match(gone.out, /openboard domain install code/)
+  assert.match(gone.out, /openboard domain install engineering/)
   const q = tmpProject()
   assert.equal(q.cli(["init", q.dir]).code, 0)
   for (const name of readdirSync(join(q.dir, ".board/workflows")))
     writeFileSync(join(q.dir, ".board/workflows", name), readFileSync(join(q.dir, ".board/workflows", name), "utf8") + "\n")
-  const kept = q.cli(["domain", "remove", "code"])
+  const kept = q.cli(["domain", "remove", "engineering"])
   assert.equal(kept.code, 0, kept.out)
   assert.doesNotMatch(kept.out, /warn:/)
 })

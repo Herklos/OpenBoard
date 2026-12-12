@@ -63,16 +63,16 @@ test("PLAN-STATUS verdict paths exist, and OB22 is this unmerged branch", () => 
 
 test("the JSX note ends the build skill", () => {
   const note = "A client plugin that renders JSX has to compile that JSX for the host. That cost is not proven. Use the dialogs and the status slot measured by t27 unless a spike measures the JSX.\n"
-  assert.ok(read("templates/domains/code/skills/build/SKILL.md").endsWith(note))
+  assert.ok(read("templates/domains/engineering/skills/build/SKILL.md").endsWith(note))
 })
 
-test("the repo skills are the code domain skills", () => {
+test("the repo skills are the engineering domain skills", () => {
   for (const skill of ["plan", "build", "verify"])
-    assert.equal(read(`.opencode/skills/${skill}/SKILL.md`), read(`templates/domains/code/skills/${skill}/SKILL.md`), skill)
+    assert.equal(read(`.opencode/skills/${skill}/SKILL.md`), read(`templates/domains/engineering/skills/${skill}/SKILL.md`), skill)
 })
 
 test("the plan skill files tasks in more calls and never asks for a split after approval", () => {
-  const plan = read("templates/domains/code/skills/plan/SKILL.md")
+  const plan = read("templates/domains/engineering/skills/plan/SKILL.md")
   assert.doesNotMatch(plan, /ask for the spec to be split/)
   assert.match(plan, /One `board_file` call per task, each with `cites: \[S-n\]`/)
   assert.match(plan, /never ask for a split after approval/i)

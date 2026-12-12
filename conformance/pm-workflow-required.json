@@ -1,6 +1,6 @@
 {
   "name": "workflow default for release",
-  "description": "A release files without naming a workflow (default release-prepare). See test/pm.test.ts.",
+  "description": "A release files without naming a workflow (default release-prepare). See test/projects.test.ts.",
   "tags": [
     "pm_guards"
   ],

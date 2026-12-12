@@ -376,7 +376,7 @@ test("openboard web prints a plugin drift warning and keeps serving", async () =
 test("file queues typed fields and refs and refuses invalid input", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
-  for (const domain of ["pm", "product"]) assert.equal(p.cli(["domain", "install", domain]).code, 0)
+  for (const domain of ["projects", "product"]) assert.equal(p.cli(["domain", "install", domain]).code, 0)
   const boardDir = join(p.dir, ".board")
   const board = Board.open(p.log, loadConfig(boardDir))
   try {

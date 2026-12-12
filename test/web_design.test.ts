@@ -114,7 +114,7 @@ test("empty states are sentences and empty columns stay compact", () => {
   assert.match(html, /Nothing here yet/)
   assert.doesNotMatch(html, /col-empty[\s\S]*?<ul/)
   const phrases: Record<(typeof SCREENS)[number], string> = {
-    needs: "Nothing needs you. The runner is off. Start or resume it from the runner rail when you want agents to work.",
+    needs: "Nothing needs you. The runner is off. Start or resume it from the Agents screen when you want agents to work.",
     board: "No cards on this board.",
     agents: "No roles configured.",
     failures: "No failures recorded.",
@@ -269,18 +269,6 @@ test("history highlights owner notes from real HistoryEntry fields", () => {
   assert.match(html, /<span class="owner-note">rejected: not this scope<\/span>/)
   assert.doesNotMatch(html, /owner-note">built it/)
   assert.doesNotMatch(html, /class="owner-note"><\/span>/)
-})
-
-test("board density toggle uses data-density and compact CSS", () => {
-  const html = renderBoard({ kind: "task", counts: { task: 1 }, columns: [{ id: "queued", cards: [{ id: "T-1", title: "One" }] }] })
-  assert.match(html, /class="board"/)
-  assert.match(html, /data-density-toggle/)
-  assert.match(css, /\.board\[data-density=["']?compact["']?\]\s*\.card\s*\{/)
-  const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
-  assert.match(client, /ob-d/)
-  assert.match(client, /dataset\.density = .*\? "compact" : "comfortable"/)
-  assert.match(client, /localStorage\.setItem\(DENSITY_KEY/)
-  assert.match(client, /localStorage\.getItem\(DENSITY_KEY/)
 })
 
 test("a stale dist warns once, and a release tree does not", () => {

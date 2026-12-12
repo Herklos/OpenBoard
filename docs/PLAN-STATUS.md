@@ -15,7 +15,7 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | Live evidence and bypass spikes kept with the tree | OB2b | `0ae6e4c` | verified by `spikes/tests/t4_bypass.mjs` and `spikes/tests/t23_guards.mjs`. |
 | Seatbelt, the journal lock, two servers on one board | OB8 | `6b8a715` | verified by `test/lock.test.ts`, `test/sandbox.test.ts` and `spikes/tests/t12_seatbelt.mjs` (Mac) and `spikes/tests/t13_two_servers.mjs`. OB8 was a fast-forward: `6b8a715` is the last commit of the lot, not a merge commit. |
 | Relative or empty `XDG_*_HOME` falls back to the HOME default | OB8b | `e645f00` | verified by `test/sandbox.test.ts`. |
-| Links, tags, project-management kinds and guards | OB4 | `3aac5f5` | verified by `test/pm.test.ts`, `test/links.test.ts`, `test/tags.test.ts` and `test/guards.test.ts`. |
+| Links, tags, project-management kinds and guards | OB4 | `3aac5f5` | verified by `test/projects.test.ts`, `test/links.test.ts`, `test/tags.test.ts` and `test/guards.test.ts`. |
 | Domains, `board_file` domain argument | OB3 | `328b72f` | verified by `test/domain.test.ts` and `spikes/tests/t15_domains.mjs`. |
 | Link permission uses the source kind; empty release refused | OB4b | `2de7379` | verified by `test/links.test.ts` and `spikes/tests/t14_pm_tools.mjs`. |
 | Readable projections and snapshot format 2 | OB5 | `6e8d534` | verified by `test/projections.test.ts` and `spikes/tests/t16_projections.mjs`. |

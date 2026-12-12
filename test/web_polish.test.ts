@@ -69,9 +69,9 @@ test("render and client templates do not carry literal labels", () => {
   assert.match(client, /missingTokenText\(\)|invalidTokenText\(\)/)
 })
 
-test("the nav never scrolls sideways and the content column stays bounded", () => {
+test("the nav never scrolls sideways and the content column fills the stage", () => {
   assert.doesNotMatch(css, /nav[^{]*\{[^}]*overflow-x:\s*auto/)
-  assert.match(css, /#content\s*\{[^}]*max-width:\s*75rem/)
+  assert.match(css, /#content\s*\{[^}]*width:\s*100%/)
 })
 
 test("scheme in the fragment is ignored unless debug=layout", () => {

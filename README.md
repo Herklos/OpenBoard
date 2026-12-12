@@ -4,7 +4,7 @@ OpenBoard is a board inside [opencode](https://opencode.ai) V2. It tracks record
 
 One project has one `.board`, in the main checkout. An executor with `isolation: worktree` works on `board/<id>-<slug>` in a worktree beside the checkout. A person merges that branch. The journal is not merged.
 
-`openboard web` shows the same views in a browser on this machine. Write mode is the default on loopback: one 128-bit token in the URL fragment authorizes reads and inbox-only writes, and the page does not use the opencode password. `--read-only` opts out (that token cannot write, and `POST /api/action` is refused) and is required on a non-loopback host together with `--allow-lan`. `--open` opens the printed URL in the default browser after the server starts. A phone over a non-loopback host must use `--read-only`. Over an SSH tunnel to loopback write mode works. not verified on a phone (`docs/OPERATING.md`). The desktop client in `clients/gui/` is compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
+`openboard web` shows the same views in a browser on this machine. Open **Agents** for runner controls, writer status, and recent activity. Write mode is the default on loopback: one 128-bit token in the URL fragment authorizes reads and inbox-only writes, and the page does not use the opencode password. `--read-only` opts out (that token cannot write, and `POST /api/action` is refused) and is required on a non-loopback host together with `--allow-lan`. `--open` opens the printed URL in the default browser after the server starts. A phone over a non-loopback host must use `--read-only`. Over an SSH tunnel to loopback write mode works. not verified on a phone (`docs/OPERATING.md`). The desktop client in `clients/gui/` is compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
 
 It is early. `npm test` covers the engine with Node alone. The spikes under `spikes/` run the plugin on opencode 2.5.1, 2.5.0, or 2.4.6 with a scripted model. A real model, a real phone and a second machine are not verified. Lot verdicts are in `docs/PLAN-STATUS.md`. The design notes are in `docs/DESIGN.md`.
 
@@ -105,11 +105,11 @@ After `openboard init`, `openboard up` starts `opencode serve` in this directory
 
 | Record state | Who acts |
 | --- | --- |
-| `queued` on `planner.draft_spec` or `planner.split_tasks` | planner agent (`templates/domains/code/workflows/spec-change.yaml`) |
+| `queued` on `planner.draft_spec` or `planner.split_tasks` | planner agent (`templates/domains/engineering/workflows/spec-change.yaml`) |
 | `queued` on `reviewer.critique` or a verification step | reviewer agent (`test/readme-flow.test.ts`) |
 | `awaiting_approval` with a gate | owner, `/approve` or the approval form (`docs/OPERATING.md`) |
 | `held`, or `awaiting_approval` without a gate | owner, `/requeue <id> [note]` or `openboard requeue <id>` (`docs/OPERATING.md`) |
-| `queued` on the builder step | builder agent (`templates/domains/code/workflows/coding-task.yaml`) |
+| `queued` on the builder step | builder agent (`templates/domains/engineering/workflows/coding-task.yaml`) |
 | `done` | nobody (`test/readme-flow.test.ts`) |
 
 Slash commands are TUI-only. The Seatbelt or bubblewrap profile is what the permission prompt shows; the command you typed is at the end of that line (`src/plugin.ts`). Same-family review is refused at `board_verify` (`same_family`), not at claim. The lease lasts `lease_minutes` until then (`templates/board/config.yaml`, `src/store.ts`). `openboard doctor` warns when the two families match, when a family is `unknown:<provider>`, or when an agent has no model (`src/cli.ts`).
@@ -144,7 +144,7 @@ A reader (`reader.json`) is waited on like a writer. `--wait 0` does not wait. W
 
 Defaults: one session at a time, one per role, 20 starts per UTC day, 30 tool calls per session, 120 seconds idle. A session that claims nothing is not a failure. A session that claimed and then stopped without submitting, verifying or asking for approval is one.
 
-In the PM workflow `roadmap-planning`, the roadmapper drafts, the challenger reviews, and the owner approves. Custom workflows with `file:` flow entries are refused with `workflow_unsupported`.
+In the Projects workflow `roadmap-planning`, the roadmapper drafts, the challenger reviews, and the owner approves. Custom workflows with `file:` flow entries are refused with `workflow_unsupported`.
 
 What runs by itself: claiming the next record, retrying after a failure (30 seconds, then 2 minutes, then a suspension), and lifting a suspension when its time is up or when `.board/config.yaml` or the role's model changes. After a person approves a spec, the runner starts the planner on `split_tasks`, then the builder and the reviewer on the tasks that planner filed. A failed start counts toward `max_sessions_per_day`, so the daily cap also stops automatic retries.
 
@@ -158,21 +158,21 @@ What does not run by itself: `human.approve` and `/approve`. There is no auto-ap
 
 ## Domains
 
-A domain is a folder of workflows, skills, roles and optional screens. `openboard init` installs `code`. Full domains also ship as `pm` (roadmap, epics, releases) and `product` (ideas, feedback, briefs). Others are skeletons.
+A domain is a folder of workflows, skills, roles and optional screens. `openboard init` installs `engineering`. Full domains also ship as `projects` (roadmap, epics, releases) and `product` (ideas, feedback, briefs). Others are skeletons. Existing `code` and `pm` installations and commands still work. Run `openboard doctor --fix` to migrate installed descriptors.
 
 `domain.yaml` may declare `owns` (kinds this domain writes), `screens` (board / list / timeline layouts for the web UI) and `handoffs` (when a source kind is approved or done, file a target kind with `refs: [sourceId]`). One installed domain may own a given kind. Installing a second owner is refused.
 
 ```sh
 openboard domain list
-openboard domain show pm
-openboard domain install pm
+openboard domain show projects
+openboard domain install projects
 openboard domain install product
 openboard domain remove ops
 ```
 
 Install checks the result, then writes files and `.board/domains/installed.json`. It does not replace a file you changed. `remove` keeps a file another domain still lists, and refuses while an unfinished record uses one of the domain's workflows. The CLI does not write the journal; the plugin records the install or removal at its next start.
 
-A v0.3.4 board that still embeds roadmapper / releaser / challenger in `config.yaml` keeps working. `openboard doctor` warns; `openboard doctor --fix` moves matching roles into the `pm` domain and reports customised roles instead of overwriting them.
+A v0.3.4 board that still embeds roadmapper / releaser / challenger in `config.yaml` keeps working. `openboard doctor` warns; `openboard doctor --fix` moves matching roles into the `projects` domain and reports customised roles instead of overwriting them.
 
 With two or more domains installed, the web UI shows a domain switcher and per-item domain chips. Needs me and Activity stay global. A single-domain board looks the same as v0.3.4.
 

@@ -2,8 +2,9 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
 import { addPlannerTaskWrite, enableRunnerInConfig, removeMatchingRoles, splitsTasks } from "./config.ts"
+import { resolveInstalled } from "./domain-alias.ts"
 import { installedDomains, planDomain } from "./domain.ts"
-import { InitError, planInit, readInstall, type Plan } from "./install.ts"
+import { planBackup, planInit, readInstall, type Plan } from "./install.ts"
 
 const FLOW = ".board/workflows/spec-change.yaml"
 const CONFIG = ".board/config.yaml"
@@ -42,8 +43,8 @@ export function embeddedPmRoles(configText: string): string[] {
 }
 
 export function planFix(root: string, o: { templates: string; plugin: string; version: string; dryRun?: boolean }): { lines: string[]; plan: Plan } {
-  const { plan, report } = planInit(root, { templates: o.templates, plugin: o.plugin, version: o.version, force: true })
-  const split = [join(root, FLOW), join(o.templates, "domains/code/workflows/spec-change.yaml")].some((f) => existsSync(f) && splitsTasks(readFileSync(f, "utf8")))
+  const { plan, report } = planInit(root, { templates: o.templates, plugin: o.plugin, version: o.version, force: true, migrateDomains: true })
+  const split = [join(root, FLOW), join(o.templates, "domains/engineering/workflows/spec-change.yaml")].some((f) => existsSync(f) && splitsTasks(readFileSync(f, "utf8")))
   const configPath = join(root, CONFIG)
   const refreshed = plan.findIndex((e) => e.path === CONFIG)
   let edited = false
@@ -72,28 +73,31 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
     if (refreshed < 0 && split && plannerEdit === undefined && Array.isArray(writes) && !writes.includes("task")) hand = true
     const changed = next !== original
     if (refreshed >= 0 || changed) {
-      const version = readInstall(root)?.version
-      const bak = `${CONFIG}.bak-${version && /^[\w.+-]+$/.test(version) ? version : "unknown"}`
-      if (existsSync(join(root, bak))) throw new InitError("backup_exists", `${bak} already exists. Move it away so ${CONFIG} can be backed up before it changes.`)
-      plan.splice(refreshed >= 0 ? refreshed : plan.length, 0, { path: bak, data: original })
+      const backup = planBackup(root, CONFIG, readInstall(root)?.version, original)
+      plan.splice(refreshed >= 0 ? refreshed : plan.length, 0, backup)
       if (changed) { plan.push({ path: CONFIG, data: next }); edited = true }
     }
   }
-  const hasPm = installedDomains(root).some((d) => d.name === "pm")
-  const needPm = hadEmbedded && !hasPm
-  if (needPm) {
-    const domain = planDomain(root, "pm", { templates: o.templates, force: true }, plan)
-    plan.push(...domain.plan)
+  const installed = installedDomains(root).map((d) => d.name)
+  const projects = resolveInstalled(installed, "projects")
+  const needProjects = hadEmbedded && !installed.includes(projects)
+  if (needProjects || projects !== "projects") {
+    const domain = planDomain(root, "projects", { templates: o.templates, force: needProjects, migrateDomains: true }, plan)
+    for (const entry of domain.plan) {
+      const prior = plan.findIndex((e) => e.path === entry.path)
+      if (prior >= 0) plan.splice(prior, 1)
+      plan.push(entry)
+    }
     report.skipped.push(...domain.report.skipped)
   }
   const prefix = o.dryRun ? "would fix" : "fix"
   const lines: string[] = []
   if (plan.length === 0 && !pmCustom.length) lines.push("nothing to fix")
-  else for (const entry of plan) lines.push(`${prefix} ${entry.path}: ${existsSync(join(root, entry.path)) ? "updated" : "created"}`)
+  else for (const entry of plan) lines.push(`${prefix} ${entry.path}: ${entry.data === undefined ? "removed" : existsSync(join(root, entry.path)) ? "updated" : "created"}`)
   for (const s of report.skipped) if (!(edited && s.path === CONFIG)) lines.push(`kept ${s.path}: ${s.reason}`)
   if (hand) lines.push(`kept ${CONFIG}: add task to roles.planner.writes by hand`)
   if (pmCustom.length) lines.push(`kept ${CONFIG}: customised PM roles (${pmCustom.join(", ")}); not overwritten`)
   if (pmRemoved.length) lines.push(`${prefix} ${CONFIG}: removed embedded PM roles (${pmRemoved.join(", ")})`)
-  if (needPm) lines.push(`${prefix} pm domain: ${hasPm ? "unchanged" : "installed"}`)
+  if (needProjects) lines.push(`${prefix} projects domain: installed`)
   return { lines, plan }
 }

@@ -21,8 +21,8 @@ const waitAudit = async (pred) => {
 }
 let h = await startHost({ runDir, proj, version, mockUrl: mock.url })
 const p = (await session(h, "planner")).id
-const filed = (await call(h, p, "board_file", { kind: "spec_row", title: "in code", domain: "code" })).json()
-const first = await waitAudit((a) => a.includes("domain_installed:code"))
+const filed = (await call(h, p, "board_file", { kind: "spec_row", title: "in code", domain: "engineering" })).json()
+const first = await waitAudit((a) => a.includes("domain_installed:engineering"))
 const refused = await call(h, p, "board_file", { kind: "spec_row", title: "x", domain: "ops" })
 const before = journal()
 const install = execSync(`node ${REPO}/bin/openboard domain install ops`, { cwd: proj }).toString()
@@ -33,6 +33,6 @@ await call(h, (await session(h, "planner")).id, "board_claim", {})
 const second = await waitAudit((a) => a.includes("domain_installed:ops"))
 const listed = execSync(`node ${REPO}/bin/openboard domain list`, { cwd: proj }).toString()
 h.stop()
-const pass = first.join() === "domain_installed:code" && filed?.domain === "code" && refused.text.includes("unknown_domain") && untouched && second.join() === "domain_installed:code,domain_installed:ops" && /ops\s+skeleton\s+installed/.test(listed)
+const pass = first.join() === "domain_installed:engineering" && filed?.domain === "engineering" && refused.text.includes("unknown_domain") && untouched && second.join() === "domain_installed:engineering,domain_installed:ops" && /ops\s+skeleton\s+installed/.test(listed)
 result("t15_domains-" + version, pass ? "PASS" : "FAIL", "init installed code and the plugin logged it; board_file carried the domain and refused an uninstalled one; the CLI install left the journal byte for byte identical; the next start logged domain_installed for ops", { first, filed: filed?.domain, refused: refused.text.slice(0, 200), untouched, second, install: install.split("\n")[0], listed })
 process.exit(0)

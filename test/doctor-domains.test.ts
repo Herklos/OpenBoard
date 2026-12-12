@@ -45,8 +45,8 @@ test("doctor: a path shared by two domains is one file, and one missing line", (
     for (const file of Object.keys(domain.files)) { paths.add(file); listed++ }
   }
   const shared = ".board/workflows/coding-task.yaml"
-  assert.ok(listed > paths.size, "code and security both list a file")
-  assert.ok(Object.hasOwn(manifest.domains.code.files, shared) && Object.hasOwn(manifest.domains.security.files, shared))
+  assert.ok(listed > paths.size, "engineering and security both list a file")
+  assert.ok(Object.hasOwn(manifest.domains.engineering.files, shared) && Object.hasOwn(manifest.domains.security.files, shared))
   const ok = lines(p.cli(["doctor"]).out)
   assert.equal(ok.length, 1, ok.join("\n"))
   assert.match(ok[0]!, new RegExp(`^ok\\s+domains: ${paths.size} files match installed\\.json`))
@@ -61,7 +61,7 @@ test("doctor: a path shared by two domains is one file, and one missing line", (
 test("doctor: a domain file that is a symlink to the same content is ok", () => {
   const p = project()
   const manifest = JSON.parse(readFileSync(join(p.dir, ".board/domains/installed.json"), "utf8"))
-  const file = Object.keys(manifest.domains.code.files).find((f: string) => f.endsWith(".yaml"))!
+  const file = Object.keys(manifest.domains.engineering.files).find((f: string) => f.endsWith(".yaml"))!
   const full = join(p.dir, file)
   const aside = join(p.dir, "same-content.yaml")
   writeFileSync(aside, readFileSync(full))

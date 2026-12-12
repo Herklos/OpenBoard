@@ -14,7 +14,7 @@ HBoard is the Rust daemon (Herklos/Board). OpenBoard keeps its **model** and rep
 | Workflow snapshot pinned at filing (C4) | `filed` event carries the flow | reused |
 | Events as the audit trail, one transaction per move | one fsynced NDJSON line per move, hash-chained | replaced storage |
 | Skills `plan`, `build`, `verify` | `.opencode/skills/*/SKILL.md`, rewritten for `board_*` tools; the untrusted-text rule is kept | adapted |
-| Domain content for the `code` domain (L8b) | `templates/domains/code/` (`domain.yaml`, workflows, skills). Each domain is its own directory; there is no single `domains.yaml` | present, `content: full` |
+| Domain content for the `engineering` domain (L8b) | `templates/domains/engineering/` (`domain.yaml`, workflows, skills). Each domain is its own directory; there is no single `domains.yaml` | present, `content: full` |
 | `docs/THREAT_MODEL.md`, `docs/agents/REVIEW.md` review checklist | adapted for this plugin and file journal | written |
 | Test ideas (`TEST_MATRIX.md`, `CRASH_MATRIX.md`, c2 atomicity, h1 crash) | `test/board.test.ts` covers claim exclusivity, evidence, families, loops, lease expiry, replay, torn tail, tamper detection | covered there |
 

@@ -35,7 +35,7 @@ test("renderApp moves filters into context and hides the screen title", () => {
   assert.doesNotMatch(board, /screen-head/)
   const boardOnly = board.slice(board.indexOf('<div class="board"'))
   assert.doesNotMatch(boardOnly, /class="filters"|data-density-toggle/)
-  assert.match(board, /data-density-toggle/)
+  for (const asset of [board, css, pageAssets["/app.js"]!.body]) assert.doesNotMatch(asset, /data-density|ob-d|\bCompact\b/)
 
   const activity = renderApp({
     views: { activity: { events: [{ ts: "2026-12-10T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "x" }] } },
@@ -81,7 +81,8 @@ test("in-page sticky elements clear the sticky chrome", () => {
   assert.match(css, /--stick:\s*6rem/)
   assert.match(css, /\.screen\s*>\s*section\s*>\s*h2\s*\{[^}]*top:\s*var\(--stick\)/)
   assert.match(css, /\.col\s*>\s*summary\s*\{[\s\S]*?top:\s*var\(--stick\)/)
-  assert.match(css, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*#rail[\s\S]*?top:\s*var\(--stick\)/)
+  assert.doesNotMatch(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s*300px/)
+  assert.match(css, /body\[data-screen="?agents"?\] #rail\s*\{[^}]*display:\s*block/)
   assert.match(css, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*>\s*summary\s*\{[^}]*top:\s*0/)
   assert.match(client, /setProperty\("--stick"/)
   assert.match(client, /offsetHeight/)
@@ -93,7 +94,7 @@ test("narrow desktop header keeps actions on the first row and keeps nav on one 
   assert.doesNotMatch(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*overflow-x:\s*auto/)
 })
 
-test("domain switcher and chips stay compact; list meta stays in the row body", () => {
+test("domain switcher and chips keep labels on one line; list meta stays in the row body", () => {
   assert.match(css, /\.domain-switch-label/)
   assert.match(css, /\.domain-switch\s*>\s*summary\s*\{[^}]*border-radius:\s*var\(--r-pill\)/)
   assert.match(css, /\.domain-chip\s*\{[^}]*white-space:\s*nowrap/)

@@ -5,10 +5,11 @@ import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig, splitsTasks } from "./config.ts"
+import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { projectionFacts, statusData, statusText } from "./status.ts"
 import { formatEvent } from "./tail.ts"
-import { checkDomainFiles, domainCommand, ownershipMap } from "./domain.ts"
+import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, PLUGIN_PATH, pluginDrift, tuiPluginStatus } from "./install.ts"
@@ -121,8 +122,8 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
         const existed = existsSync(target)
         const r = init(target, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, force: flag("--force") })
         if (!existed) out(`created ${target}`)
-        const written = r.created.length + r.domains.code.created.length
-        out(`openboard ${version}: ${written} created (${r.created.length} files, ${r.domains.code.created.length} domain files), ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone (.gitignore ${r.gitignore}).`)
+        const written = r.created.length + r.domains.engineering.created.length
+        out(`openboard ${version}: ${written} created (${r.created.length} files, ${r.domains.engineering.created.length} domain files), ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone (.gitignore ${r.gitignore}).`)
         for (const s of r.skipped) out(`  left alone  ${s.path}: ${s.reason}`)
         out(`
 Next:
@@ -315,6 +316,7 @@ Next:
         if (flag("--dry-run") && !flag("--fix")) throw new InitError("usage", "`--dry-run` requires `--fix`.")
         if (flag("--fix")) {
           if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+          if (!flag("--dry-run") && readLock(logDir)) throw new InitError("server_running", "stop openboard up, then retry")
           const fix = planFix(root, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, dryRun: flag("--dry-run") })
           for (const line of fix.lines) out(line)
           if (!flag("--dry-run")) {
@@ -440,7 +442,8 @@ Next:
     }
   } catch (e) {
     const x = e as { message: string; code?: string; next?: string }
-    err(`${x.message}${x.next ? ` ${x.next}` : ""}`)
+    const prefix = x.code === "server_running" || x.code === "backup_exists" ? `${x.code}: ` : ""
+    err(`${prefix}${x.message}${x.next ? ` ${x.next}` : ""}`)
     return 1
   }
 }
@@ -756,7 +759,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
           line("warn", "runner", `trigger matches no workflow step (${trigger.step})`)
       }
     }
-  } catch (e) { line("warn", "runner", `invalid: ${e instanceof Error ? e.message : String(e)}`) }
+  } catch (e) { line("FAIL", "config", e instanceof Error ? e.message : String(e)) }
 
   try {
     const tracked = execFileSync("git", ["ls-files", "--", ".board/runner.stop", ".board/log/.lock", ".board/inbox"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
@@ -820,6 +823,10 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       const prev = unique.get(f.path)
       if (!prev || rank[f.state] > rank[prev.state]) unique.set(f.path, f)
     }
+    for (const { name } of installedDomains(root)) {
+      const canonical = canonicalDomain(name)
+      if (canonical !== name) line("warn", "domains", `${name} is now ${canonical}; run openboard doctor --fix`)
+    }
     const files = [...unique.values()]
     for (const f of files) {
       if (f.state === "missing") line("FAIL", "domains", `${f.path} is missing`)
@@ -834,7 +841,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     if (existsSync(join(root, ".board/config.yaml"))) {
       const embedded = embeddedPmRoles(readFileSync(join(root, ".board/config.yaml"), "utf8"))
       if (embedded.length)
-        line("warn", "roles", `config.yaml still embeds ${embedded.join(", ")}; run openboard doctor --fix to move them into the pm domain`)
+        line("warn", "roles", `config.yaml still embeds ${embedded.join(", ")}; run openboard doctor --fix to move them into the projects domain`)
     }
   } catch { /* config already reported */ }
 
@@ -941,11 +948,11 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     }
   } catch (e) { line("warn", "families", e instanceof Error ? e.message : String(e)) }
   const installedFlow = join(root, ".board/workflows/spec-change.yaml")
-  const templateFlow = here("../templates/domains/code/workflows/spec-change.yaml")
+  const templateFlow = here("../templates/domains/engineering/workflows/spec-change.yaml")
   if (existsSync(installedFlow) && existsSync(templateFlow)
     && splitsTasks(readFileSync(templateFlow, "utf8"))
     && !splitsTasks(readFileSync(installedFlow, "utf8")))
-    line("warn", "workflow", "workflow spec-change older than the template. Run `openboard domain install code --force`")
+    line("warn", "workflow", "workflow spec-change older than the template. Run `openboard domain install engineering --force`")
   try {
     const planner = loadConfig(join(root, ".board")).roles.planner
     if (planner && !planner.writes.includes("task")

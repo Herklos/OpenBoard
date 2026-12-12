@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "domains": {
+    "code": {
+      "version": 1,
+      "content": "full",
+      "files": {
+        ".board/domains/code.yaml": "9095110124063975337652e8363a515a364eb2ee6e80ae75a83f0f157ee9e3f3",
+        ".board/workflows/coding-task.yaml": "79ed750c0229d24d340590eec9482c6d1fc9c48a64824cc4f3edfa54aa916322",
+        ".board/workflows/decision-record.yaml": "fd898989c27dcc2f6f845756e56dede37dc657c0676a5556046bcd71fc7ca580",
+        ".board/workflows/spec-change.yaml": "fad2d891b07a33a484413855a8dc2f50c49e4c0dbdbb1fe05127f997bfa15537",
+        ".opencode/skills/build/SKILL.md": "9784569e85faf7a9acfb396d6f0643fdaa5d65e18b3797b300df455c0ec32104",
+        ".opencode/skills/plan/SKILL.md": "6d25b5b6a003f392c5d9f90afe148fefec4b4719fcde480ee68ff8d946b43291",
+        ".opencode/skills/verify/SKILL.md": "cc84b40a1493dc4471ab57e2a20eecaa924ebfee305a6d8fa58ba84e4362e3ad"
+      }
+    },
+    "pm": {
+      "version": 1,
+      "content": "full",
+      "files": {
+        ".board/domains/pm.yaml": "43753b5c47096cc87dc088f21c950bc107992a918f97c277943309f487a3441c",
+        ".board/workflows/release-initial.yaml": "5ff3867cc3c903cc9213ffcb1566bcb2d65bcb271f472e8144d942608e01564c",
+        ".board/workflows/release-prepare.yaml": "51d455c3f5d43b4aac30df5d977c246f8d6430152635140bc031e7a7f908cfff",
+        ".board/workflows/release-run.yaml": "85a273666d2061860f8e77f2e531912115acdc5a2499e18a520040d398880008",
+        ".board/workflows/roadmap-change.yaml": "4846de7ef90623a15e2f97733a8b3d8bf64cbd5ec0a5d081dbf7fb1461ce91c8",
+        ".board/workflows/roadmap-planning.yaml": "451f5b2c6650cb2d7cd5a10024d268c238b9eff895df0b412acb8904b20324dc",
+        ".board/workflows/roadmap-review.yaml": "0dfba4bdd21a9b329c883f3ceb9f9a3ebfbec42194efdf78e499b10bd8b50208",
+        ".opencode/agents/challenger.md": "5d3135070254bbe98e0919cd3d29f1bd44485442a168caa72dbe05d4e7351759",
+        ".opencode/agents/releaser.md": "79239b952b679141342c87b60fd6927642dc2d56d8f139682058726fd60aaed1",
+        ".opencode/agents/roadmapper.md": "97a567544331b48cf9fe8d3770df18d06b8ef3316186845f8efae0b42f9182c7",
+        ".opencode/skills/build/SKILL.md": "9784569e85faf7a9acfb396d6f0643fdaa5d65e18b3797b300df455c0ec32104",
+        ".opencode/skills/plan/SKILL.md": "6d25b5b6a003f392c5d9f90afe148fefec4b4719fcde480ee68ff8d946b43291",
+        ".opencode/skills/verify/SKILL.md": "cc84b40a1493dc4471ab57e2a20eecaa924ebfee305a6d8fa58ba84e4362e3ad"
+      }
+    },
+    "product": {
+      "version": 1,
+      "content": "full",
+      "files": {
+        ".board/domains/product.yaml": "456dc9e381c380fb433a5ed62a586cebb14d3bc14b9d56fc9de27acf9f19b83a",
+        ".board/workflows/discovery.yaml": "458f3c244cd8735a5caf24f5006fcf6b37c5c92ff7ec5122caf1a5bdf7b2115d",
+        ".board/workflows/product-change.yaml": "312866d7e7fbde31a82d6dcff68fe5a22f81dd31f85b74d33357b1b281fc8c97",
+        ".opencode/agents/analyst.md": "c238c23893c41764f420dafd9a3068ddb4aee0b4279cd61804ab2f2a04f034af",
+        ".opencode/agents/critic.md": "5969b44a15294c6d71bad1b52832f1cc67f5fc21443feeb7755ccdf153d5effe",
+        ".opencode/agents/strategist.md": "cb79b89396d0fb28380ae492a84caea2861701bc938800b6718146d81ba4dc80",
+        ".opencode/skills/build/SKILL.md": "9784569e85faf7a9acfb396d6f0643fdaa5d65e18b3797b300df455c0ec32104",
+        ".opencode/skills/plan/SKILL.md": "6d25b5b6a003f392c5d9f90afe148fefec4b4719fcde480ee68ff8d946b43291",
+        ".opencode/skills/verify/SKILL.md": "cc84b40a1493dc4471ab57e2a20eecaa924ebfee305a6d8fa58ba84e4362e3ad"
+      }
+    }
+  }
+}

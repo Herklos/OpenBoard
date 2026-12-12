@@ -1,4 +1,4 @@
-import { COLUMN_LABEL, kindLabel } from "./text.ts"
+import { canonicalDomain, COLUMN_LABEL, kindLabel } from "./text.ts"
 
 const esc = (value: unknown) => String(value ?? "")
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
@@ -43,10 +43,9 @@ function columnLabel(id: string): string {
   return COLUMN_LABEL[id]?.label ?? id
 }
 
-export function domainCompactLabel(name: string, title?: string): string {
-  const full = (title || "").trim()
-  if (full && full.length <= 8) return full
-  return name.toUpperCase()
+export function domainLabel(name: string, title?: string): string {
+  const canonical = canonicalDomain(name)
+  return title?.trim() || (canonical.charAt(0).toUpperCase() + canonical.slice(1))
 }
 
 export function renderDomainSwitcher(domains: DomainInfo[], current: string): string {
@@ -55,19 +54,17 @@ export function renderDomainSwitcher(domains: DomainInfo[], current: string): st
   const badge = (n: number) => n > 0 ? `<span class="badge">${n}</span>` : ""
   const options = domains.map((d) => {
     const selected = d.name === active.name
-    return `<button type="button" role="menuitemradio" data-domain="${esc(d.name)}" aria-checked="${selected ? "true" : "false"}">${esc(d.title)}${badge(d.badge)}</button>`
+    return `<button type="button" role="menuitemradio" data-domain="${esc(d.name)}" aria-checked="${selected ? "true" : "false"}">${esc(domainLabel(d.name, d.title))}${badge(d.badge)}</button>`
   }).join("")
-  const compact = domainCompactLabel(active.name, active.title)
+  const label = esc(domainLabel(active.name, active.title))
   return `<details class="domain-switch" data-domain-switch>
-  <summary aria-haspopup="menu" aria-label="${esc(active.title)}"><span class="domain-switch-label">${esc(compact)}</span>${badge(active.badge)}<span class="caret" aria-hidden="true">▾</span></summary>
+  <summary aria-haspopup="menu" aria-label="${label}"><span class="domain-switch-label">${label}</span>${badge(active.badge)}<span class="caret" aria-hidden="true">▾</span></summary>
   <div class="domain-menu" role="menu">${options}</div>
 </details>`
 }
 
 export function renderDomainChip(name: string, title?: string): string {
-  const compact = domainCompactLabel(name, title)
-  const tip = title && title !== compact ? ` title="${titleAttr(title)}"` : ""
-  return `<span class="domain-chip" data-domain-chip="${esc(name)}"${tip}>${esc(compact)}</span>`
+  return `<span class="domain-chip" data-domain-chip="${esc(name)}">${esc(domainLabel(name, title))}</span>`
 }
 
 function rowMeta(row: RecordRow): string {

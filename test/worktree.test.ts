@@ -260,7 +260,7 @@ test("record.branch is the git view of the card worktree without a passed projec
   gitInit(project)
   const boardDir = join(project, ".board")
   cpSync(new URL("../templates/board", import.meta.url).pathname, boardDir, { recursive: true })
-  for (const domain of ["code", "growth", "ops"])
+  for (const domain of ["engineering", "growth", "ops"])
     cpSync(new URL(`../templates/domains/${domain}/workflows`, import.meta.url).pathname, join(boardDir, "workflows"), { recursive: true })
   const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
   const filed = board.file({ kind: "spec_row", title: "Ship the card" }, "planner")

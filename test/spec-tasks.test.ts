@@ -96,7 +96,7 @@ test("a spec filed on the previous workflow stays finished at the gate", () => {
   assert.equal(board.get(s.id).run.phase, "done")
   assert.equal(board.get(s.id).flow.length, 3)
   board.close()
-  writeFileSync(join(t.dir, "b/workflows/spec-change.yaml"), readFileSync(join(ROOT, "templates/domains/code/workflows/spec-change.yaml")))
+  writeFileSync(join(t.dir, "b/workflows/spec-change.yaml"), readFileSync(join(ROOT, "templates/domains/engineering/workflows/spec-change.yaml")))
   const again = t.reopen()
   assert.equal(again.get(s.id).flow.length, 3)
   assert.equal(again.get(s.id).run.phase, "done")
@@ -112,7 +112,7 @@ test("doctor warns when spec-change has no split_tasks and does not fail the run
   writeFileSync(join(p.dir, ".board/workflows/spec-change.yaml"), readFileSync(join(ROOT, "test/fixtures/spec-change-before-split.yaml")))
   const warned = p.cli(["doctor"])
   assert.equal(warned.code, 0, warned.out)
-  assert.match(warned.out, /warn\s+workflow: workflow spec-change older than the template\. Run `openboard domain install code --force`/)
+  assert.match(warned.out, /warn\s+workflow: workflow spec-change older than the template\. Run `openboard domain install engineering --force`/)
 })
 
 test("doctor warns when the planner cannot write task records and does not fail the run", () => {

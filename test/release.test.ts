@@ -14,6 +14,7 @@ test("version 0.4.1 and a dated changelog with Known limitations", () => {
   assert.equal(JSON.parse(read("package.json")).version, "0.4.1")
   const c = read("CHANGELOG.md")
   assert.match(c, /^## Unreleased\n(?:^(?!## ).*\n)*^## 0\.4\.1 - 2026-12-12\n[\s\S]*?^## 0\.4\.0 - 2026-12-12\n[\s\S]*?^## 0\.3\.4 - 2026-12-12\n[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
+  assert.match(c.split(/^## 0\.4\.1/m)[0]!, /engineering[\s\S]*?projects[\s\S]*?doctor --fix[\s\S]*?Compact[\s\S]*?desktop right rail/)
   assert.match(c, /^## 0\.4\.1 - 2026-12-12\n[\s\S]*?--field[\s\S]*?^## 0\.4\.0 - 2026-12-12$/m)
   assert.match(c, /^## 0\.4\.0 - 2026-12-12\n[\s\S]*?(?:Domains: `pm`|domain switcher)[\s\S]*?^## 0\.3\.4 - 2026-12-12$/m)
   assert.match(c, /^## 0\.3\.4 - 2026-12-12\n[\s\S]*?(?:bubblewrap|quick-jump|keyboard list cursor)[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
