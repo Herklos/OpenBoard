@@ -314,16 +314,6 @@
 .reply-commands:not([open]) > summary::after { transform: rotate(-90deg); }
 .reply-commands > p { margin: var(--space-2) 0; }
 
-.need-detail { margin-top: var(--space-3); }
-.need-detail > summary {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  padding-left: 0;
-  padding-right: 0;
-  width: auto;
-}
-
 .occ {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

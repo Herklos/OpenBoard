@@ -17,7 +17,6 @@ import {
 import {
   ago,
   noteRequired,
-  replyWriteLead,
   toastQueued,
   ACTION_TEXT,
 } from "../src/web/text.ts"
@@ -310,12 +309,6 @@ test("toast wording says waiting for the board server", () => {
   assert.match(toastQueued(ACTION_TEXT.approve, "T-4"), /Approve queued for T-4\. Waiting for the board server\./)
   assert.match(renderToast("approve", "T-4", "queued"), /Waiting for the board server/)
   assert.doesNotMatch(toastQueued(ACTION_TEXT.approve, "T-4"), /The board applies it in a moment/)
-})
-
-test("replyWriteLead says note is optional for Approve and Requeue and required for Reject", () => {
-  assert.match(replyWriteLead, /optional for Approve and Requeue/i)
-  assert.match(replyWriteLead, /required for Reject/i)
-  assert.equal(noteRequired, "Add a note so the next agent knows what to change.")
 })
 
 test("empty or whitespace Reject is blocked and note_required shows the same error", () => {

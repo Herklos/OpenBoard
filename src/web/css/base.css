@@ -75,11 +75,11 @@ body {
 .lead { margin: 0 0 var(--space-3); }
 
 .quiet, .empty, .k, .cut,
-.meta, .reply > p, .reply-commands > p, .need-detail > summary {
+.meta, .reply > p, .reply-commands > p {
   color: var(--ink-3);
 }
 
-.reply > p, .reply-commands > p, .meta, .quiet, .need-detail > summary {
+.reply > p, .reply-commands > p, .meta, .quiet {
   font: 450 var(--t-meta) var(--font-sans);
 }
 
