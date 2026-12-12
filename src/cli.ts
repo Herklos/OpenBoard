@@ -65,8 +65,8 @@ const HELP = `openboard ${version}
   openboard runner stop [--wait <s>]
   openboard runner resume <role> [--wait <s>]
   openboard inbox [--clear-rejected]
-  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only]
-                                        board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; default port 0, host 127.0.0.1
+  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--open]
+                                        board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; --open opens the printed URL in the default browser; default port 0, host 127.0.0.1
   openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode]
                                         start opencode serve in this directory and the web page together
 
@@ -345,6 +345,7 @@ Next:
           allowLan: webFlags.allowLan,
           tokenFile: webFlags.tokenFile,
           write: webFlags.write,
+          open: webFlags.open,
           warn: err,
           version,
           plugin: pluginBuf,
@@ -530,7 +531,7 @@ function knownFlags(rest: string[], known: Set<string>) {
   for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
 }
 function parseWebFlags(rest: string[], flag: (n: string) => boolean, value: (n: string) => string | undefined, extraKnown: string[] = []) {
-  const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write", "--read-only", ...extraKnown])
+  const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write", "--read-only", "--open", ...extraKnown])
   for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
   if (flag("--write") && flag("--read-only")) throw new InitError("usage", "--write and --read-only cannot be combined.\n\n" + HELP)
   for (const name of ["--port", "--host", "--token-file"]) {
@@ -547,6 +548,7 @@ function parseWebFlags(rest: string[], flag: (n: string) => boolean, value: (n: 
     allowLan: flag("--allow-lan"),
     tokenFile: value("--token-file"),
     write: !flag("--read-only"),
+    open: flag("--open"),
   }
 }
 function waitSeconds(rest: string[]): number {

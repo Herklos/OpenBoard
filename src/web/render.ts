@@ -104,18 +104,38 @@ export type KeyAction =
   | { compose: true }
   | { help: true }
   | { close: true }
+  | { move: 1 | -1 }
+  | { open: true }
+  | { search: true }
+  | { decide: "approve" | "reject" }
+
+export type JumpItem = { id: string; title: string; actor?: string; record?: string }
 
 export function keyAction(key: string, opts: { typing: boolean; modalOpen: boolean }): KeyAction | null {
   if (key === "Escape") return { close: true }
   if (opts.typing || opts.modalOpen) return null
   if (key === "n" || key === "N") return { compose: true }
   if (key === "?") return { help: true }
+  if (key === "j" || key === "J") return { move: 1 }
+  if (key === "k" || key === "K") return { move: -1 }
+  if (key === "Enter") return { open: true }
+  if (key === "/") return { search: true }
+  if (key === "a" || key === "A") return { decide: "approve" }
+  if (key === "r" || key === "R") return { decide: "reject" }
   if (key >= "1" && key <= "8") {
     const screen = KEY_SCREENS[Number(key) - 1]
     return screen ? { screen } : null
   }
   return null
 }
+
+export function jumpQuery(items: readonly JumpItem[], q: string): JumpItem[] {
+  const needle = q.trim().toLowerCase()
+  if (!needle) return items.slice(0, 40)
+  return items.filter((item) => `${item.id} ${item.title} ${item.actor ?? ""}`.toLowerCase().includes(needle)).slice(0, 40)
+}
+
+export { searchLoadedLabel } from "./text.ts"
 
 export { KIND_KEYS, STATE_TEXT, kindLabel, ago }
 

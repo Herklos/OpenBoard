@@ -15,6 +15,7 @@ import { sandboxUsable } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { viewsFromBoard } from "../views.ts"
 import { pageAssets } from "./generated.ts"
+import { openUrl } from "./open.ts"
 
 const GENESIS = "0".repeat(64)
 const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats"] as const
@@ -51,6 +52,8 @@ export type WebOptions = {
   warn?: (line: string) => void
   version?: string
   plugin?: Buffer
+  open?: boolean
+  opener?: (url: string) => void | Promise<void>
 }
 
 export const ACTION_MAX = 8192
@@ -656,6 +659,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
   const url = `http://${shownHost}:${actual}/#t=${token}`
+  if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {
     port: actual,
     token,

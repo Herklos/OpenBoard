@@ -101,8 +101,26 @@ export const otherKind = "Other"
 export const doneStep = "Done"
 export const todoStep = "To do"
 export const skipLabel = "Skip to content"
-export const helpText = "N: new. Keys 1 to 8: screens. ?: this help. Escape: close."
+export const helpTitle = "Keyboard shortcuts"
+export const HELP_ROWS = [
+  ["j / k", "Move list cursor"],
+  ["Enter", "Open card"],
+  ["/", "Quick jump"],
+  ["N", "New record"],
+  ["1–5", "Main screens"],
+  ["6–8", "More screens"],
+  ["a", "Approve · focus Note"],
+  ["r", "Reject · focus Note"],
+  ["⌘/Ctrl+Enter", "Submit decision"],
+  ["?", "This sheet"],
+  ["Esc", "Close"],
+] as const
+export const jumpTitle = "Quick jump"
+export const jumpInputLabel = "Search loaded cards and activity"
 export const closeLabel = "Close"
+export function searchLoadedLabel(n: number): string {
+  return `Searching ${n} loaded items`
+}
 export const cancelLabel = "Cancel"
 export const noteRequired = "Add a note so the next agent knows what to change."
 export const decideHint = "Select Approve, Reject, or Requeue, then press Cmd or Ctrl+Enter."

@@ -2,11 +2,19 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
-import { decideShortcut, KEY_SCREENS, keyAction, renderNeeds } from "../src/web/render.ts"
-import { ACTION_TEXT, decideHint, noteRequired } from "../src/web/text.ts"
+import {
+  decideShortcut,
+  jumpQuery,
+  KEY_SCREENS,
+  keyAction,
+  renderNeeds,
+  searchLoadedLabel,
+} from "../src/web/render.ts"
+import { ACTION_TEXT, decideHint, helpTitle, noteRequired } from "../src/web/text.ts"
 
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 const css = pageAssets["/app.css"]!.body
+const shell = pageAssets["/"]!.body
 const text = readFileSync(new URL("../src/web/text.ts", import.meta.url), "utf8")
 
 const need = {
@@ -22,16 +30,36 @@ const need = {
   seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) },
 }
 
-test("shortcut help text names N, 1-8, ?, and Esc", () => {
-  assert.match(text, /helpText\s*=/)
-  assert.match(text, /Keys 1 to 8|1[-–]8|screens/)
+test("shortcut help sheet lists every key and is a real dialog", () => {
+  assert.match(text, /helpTitle/)
+  assert.equal(helpTitle, "Keyboard shortcuts")
+  assert.match(shell, /id="help"/)
+  assert.match(shell, /role="dialog"/)
+  assert.match(shell, /j\s*\/\s*k|Move list cursor|list cursor/i)
+  assert.match(shell, /Enter/)
+  assert.match(shell, /Quick jump|\//)
+  assert.match(shell, /\bN\b/)
+  assert.match(shell, /1\s*[-–]\s*5|1 to 5/)
+  assert.match(shell, /6\s*[-–]\s*8|6 to 8/)
+  assert.match(shell, /\ba\b/i)
+  assert.match(shell, /\br\b/i)
+  assert.match(shell, /Cmd|Ctrl|⌘/)
+  assert.match(shell, /\?/)
+  assert.match(shell, /Esc/)
+  assert.doesNotMatch(shell, /N: new\. Keys 1 to 8/)
 })
 
-test("keyAction maps N, 1-8, ?, and Esc", () => {
+test("keyAction maps list cursor, open, search, decide, N, 1-8, ?, and Esc", () => {
   assert.deepEqual(keyAction("n", { typing: false, modalOpen: false }), { compose: true })
   assert.deepEqual(keyAction("N", { typing: false, modalOpen: false }), { compose: true })
   assert.deepEqual(keyAction("?", { typing: false, modalOpen: false }), { help: true })
   assert.deepEqual(keyAction("Escape", { typing: false, modalOpen: false }), { close: true })
+  assert.deepEqual(keyAction("j", { typing: false, modalOpen: false }), { move: 1 })
+  assert.deepEqual(keyAction("k", { typing: false, modalOpen: false }), { move: -1 })
+  assert.deepEqual(keyAction("Enter", { typing: false, modalOpen: false }), { open: true })
+  assert.deepEqual(keyAction("/", { typing: false, modalOpen: false }), { search: true })
+  assert.deepEqual(keyAction("a", { typing: false, modalOpen: false }), { decide: "approve" })
+  assert.deepEqual(keyAction("r", { typing: false, modalOpen: false }), { decide: "reject" })
   assert.deepEqual(
     [...KEY_SCREENS],
     ["needs", "board", "agents", "activity", "stats", "failures", "roadmap", "release"],
@@ -45,12 +73,22 @@ test("keyAction maps N, 1-8, ?, and Esc", () => {
 })
 
 test("keyAction does nothing while typing or (except Esc) while a modal is open", () => {
-  for (const key of ["n", "N", "?", "1", "8"]) {
+  for (const key of ["n", "N", "?", "1", "8", "j", "k", "Enter", "/", "a", "r"]) {
     assert.equal(keyAction(key, { typing: true, modalOpen: false }), null)
     assert.equal(keyAction(key, { typing: false, modalOpen: true }), null)
   }
   assert.deepEqual(keyAction("Escape", { typing: true, modalOpen: false }), { close: true })
   assert.deepEqual(keyAction("Escape", { typing: false, modalOpen: true }), { close: true })
+})
+
+test("client moves a visible list cursor with j/k, opens on Enter, and a/r only select decide", () => {
+  assert.match(client, /aria-current|is-cursor/)
+  assert.match(client, /scrollIntoView/)
+  assert.match(client, /move/)
+  assert.match(client, /"approve"|"reject"|decide/)
+  assert.match(client, /metaKey \|\| event\.ctrlKey/)
+  assert.doesNotMatch(client, /keyAction\([^\)]*"a"[^\)]*\).*postAction|one-?key approve/i)
+  assert.match(client, /keydown/)
 })
 
 test("Note Cmd/Ctrl+Enter runs only the selected segmented action", () => {
@@ -91,4 +129,22 @@ test("reject without note stays client-side with noteRequired copy", () => {
   const html = renderNeeds({ items: [need] }, true)
   assert.match(html, /data-act="reject"|value="reject"/)
   assert.match(html, new RegExp(ACTION_TEXT.reject))
+})
+
+test("quick-jump overlay searches loaded items and is accessible", () => {
+  assert.equal(searchLoadedLabel(3), "Searching 3 loaded items")
+  assert.match(shell, /id="jump"/)
+  assert.match(shell, /role="dialog"/)
+  assert.match(shell, /role="listbox"|aria-controls/)
+  assert.match(client, /jumpQuery|searchLoadedLabel/)
+  assert.match(client, /aria-selected/)
+  const items = [
+    { id: "T-1", title: "Bound retries", actor: "builder" },
+    { id: "S-2", title: "Spec row", actor: "You" },
+    { id: "T-9", title: "Other", actor: "reviewer" },
+  ]
+  assert.deepEqual(jumpQuery(items, "bound").map((item) => item.id), ["T-1"])
+  assert.deepEqual(jumpQuery(items, "you").map((item) => item.id), ["S-2"])
+  assert.deepEqual(jumpQuery(items, "t-9").map((item) => item.id), ["T-9"])
+  assert.equal(jumpQuery(items, "").length, 3)
 })

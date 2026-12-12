@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, 
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { iconMarkup, iconSymbols } from "../src/web/icons.ts"
-import { closeLabel, helpText, schemeToLight, shellLang, skipLabel } from "../src/web/text.ts"
+import { closeLabel, HELP_ROWS, helpTitle, jumpInputLabel, jumpTitle, schemeToLight, shellLang, skipLabel } from "../src/web/text.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const out = resolve(process.argv[2] ?? join(root, "dist"))
@@ -19,6 +19,7 @@ const page = await build({
   target: "es2022",
   legalComments: "none",
   minifyWhitespace: true,
+  minifySyntax: true,
   logLevel: "warning",
 })
 const theme = await build({
@@ -29,6 +30,7 @@ const theme = await build({
   format: "iife",
   target: "es2022",
   legalComments: "none",
+  minifySyntax: true,
   logLevel: "warning",
 })
 const html = `<!DOCTYPE html>
@@ -49,7 +51,8 @@ const html = `<!DOCTYPE html>
 <aside id="detail" hidden></aside>
 <div id="composer-host"></div>
 <div id="backdrop" hidden></div>
-<div id="help" hidden><p>${helpText}</p><button type="button">${closeLabel}</button></div>
+<div id="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-title"><div class="sheet"><h2 id="help-title">${helpTitle}</h2><dl>${HELP_ROWS.map(([key, label]) => `<dt>${key}</dt><dd>${label}</dd>`).join("")}</dl><button type="button">${closeLabel}</button></div></div>
+<div id="jump" hidden role="dialog" aria-modal="true" aria-labelledby="jump-title"><div class="sheet"><h2 id="jump-title">${jumpTitle}</h2><p class="quiet" data-jump-count></p><input type="search" autocomplete="off" aria-label="${jumpInputLabel}" aria-controls="jump-list"><ul id="jump-list" role="listbox"></ul></div></div>
 <div id="layout-probe" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="/app.js"></script>
