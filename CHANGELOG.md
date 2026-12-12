@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.1 - 2026-12-12
+
 ### Changed
 
 - Shipped agents default to `openai/gpt-6.2-sol` for validators, `xai/grok-4.7` for the builder, and `xai/grok-4.5` for managers.
