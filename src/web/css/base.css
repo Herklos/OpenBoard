@@ -1,0 +1,251 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font: 450 var(--t-body) var(--font-sans);
+}
+
+#content {
+  max-width: 75rem;
+  margin-left: auto;
+  margin-right: auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.skip {
+  position: absolute;
+  left: var(--space-2);
+  top: calc(var(--space-8) * -1);
+  z-index: 7;
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-sm);
+}
+
+.skip:focus { top: var(--space-2); }
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.n, time, .badge, .num, td, .alt, .banner-text, .ledger {
+  font-variant-numeric: tabular-nums;
+}
+
+.id, code.cmd, .chip, .ledger th {
+  font-family: var(--font-mono);
+  font: 450 var(--t-meta) var(--font-mono);
+}
+
+.summary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 68ch;
+  margin: var(--space-3) 0 0;
+}
+
+.lead, .reply > p, .reply-commands > p {
+  overflow-wrap: anywhere;
+  max-width: 68ch;
+}
+
+.lead { margin: 0 0 var(--space-3); }
+
+.quiet, .empty, .k, .cut,
+.meta, .reply > p, .reply-commands > p {
+  color: var(--ink-3);
+}
+
+.reply > p, .reply-commands > p, .meta, .quiet {
+  font: 450 var(--t-meta) var(--font-sans);
+}
+
+h1 {
+  font: 700 var(--t-screen) var(--font-sans);
+  letter-spacing: -0.02em;
+  margin: 0 0 var(--space-4);
+}
+
+h2 {
+  font: 600 var(--t-section) var(--font-sans);
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+h3.title {
+  font: 600 var(--t-card) var(--font-sans);
+  margin: 0;
+}
+
+.card.is-needs_you .title,
+.card.is-needs_you .card-open {
+  font: 600 var(--t-card) var(--font-sans);
+}
+
+h4 {
+  font: 600 var(--t-body) var(--font-sans);
+  margin: 0;
+}
+
+.title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.meta, .idline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  margin: var(--space-2) 0 0;
+}
+
+button, summary, .chip {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: var(--space-2) var(--space-3);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+  padding: var(--space-1) var(--space-2);
+}
+.chip .icon { width: 14px; height: 14px; }
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+button.ghost, .copy button, [data-theme-toggle] {
+  background: transparent;
+  color: var(--ink);
+  border-color: transparent;
+}
+
+button.ghost.danger, button.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: transparent;
+}
+
+button:disabled {
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+
+button:hover, summary:hover {
+  background: var(--surface-3);
+}
+
+button.primary:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button, summary, .chip, a.card-open, .card-open {
+    transition: opacity 140ms ease-out, transform 140ms ease-out;
+  }
+}
+
+label {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  font: 450 var(--t-body) var(--font-sans);
+}
+
+input, textarea, select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: var(--space-2);
+  width: 100%;
+}
+
+input[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+textarea { min-height: calc(var(--space-7) * 2); }
+
+.spinner {
+  display: inline-block;
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  flex: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin 0.9s linear infinite;
+    background: transparent;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+  }
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .spinner {
+    animation: none !important;
+    background: var(--accent);
+    border: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  button, summary, .chip, input, textarea, select {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+button, summary, .chip {
+  min-height: 44px;
+  min-width: 44px;
+}

@@ -1,27 +1,23 @@
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "../src/config.ts"
-import { Board } from "../src/store.ts"
+import { deposit, pendingHash } from "../src/inbox.ts"
+import { acquireLock } from "../src/lock.ts"
+import { Board, stepLabel } from "../src/store.ts"
+import { SHOT_NEED_STATES, SHOT_OVERLAYS, SHOT_SCREENS, SHOT_SIZES, SHOT_THEMES } from "../src/web/shot-plan.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const shots = process.env.SHOTS || mkdtempSync(join(tmpdir(), "ob-web-shots-"))
 console.log(shots)
-const sizes = [[390, 844], [768, 1024], [1280, 800]]
-const schemes = ["light", "dark"]
+const sizes = SHOT_SIZES.map((row) => [...row])
+const schemes = [...SHOT_THEMES]
 const probeSize = [360, 780]
-const screens = [
-  ["needs", "Needs me"],
-  ["board", "Board"],
-  ["agents", "Agents"],
-  ["failures", "Failures"],
-  ["roadmap", "Roadmap"],
-  ["release", "Release"],
-  ["activity", "Activity"],
-  ["stats", "Stats"],
-]
+const screens = SHOT_SCREENS.map((row) => [...row])
+const needStates = [...SHOT_NEED_STATES]
+const overlays = [...SHOT_OVERLAYS]
 
 function findChrome() {
   const candidates = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter(Boolean)
@@ -31,6 +27,37 @@ function findChrome() {
 function cli(dir, args) {
   const child = spawn(process.execPath, [join(root, "src/main.ts"), ...args], { cwd: dir })
   return new Promise((resolve) => child.on("exit", resolve))
+}
+
+function clearInbox(boardDir) {
+  const inbox = join(boardDir, "inbox")
+  mkdirSync(join(inbox, "rejected"), { recursive: true })
+  mkdirSync(join(inbox, "done"), { recursive: true })
+  for (const name of readdirSync(inbox)) {
+    if (name.endsWith(".json")) rmSync(join(inbox, name), { force: true })
+  }
+  for (const bucket of ["rejected", "done"]) {
+    for (const name of readdirSync(join(inbox, bucket))) {
+      if (name.endsWith(".json")) rmSync(join(inbox, bucket, name), { force: true })
+    }
+  }
+}
+
+function dropLock(boardDir) {
+  try { unlinkSync(join(boardDir, "log", ".lock")) } catch { /* none */ }
+}
+
+function seedRefused(boardDir, needsId) {
+  const name = `20260101T120000000Z-${"a".repeat(16)}.json`
+  writeFileSync(join(boardDir, "inbox", "rejected", name), `${JSON.stringify({
+    version: 1,
+    id: "a".repeat(16),
+    created_at: new Date().toISOString(),
+    by: { user: "shots" },
+    action: "approve",
+    args: { id: needsId },
+    error: { code: "stale_approval", message: "changed after it was shown" },
+  })}\n`)
 }
 
 async function fill(dir) {
@@ -85,10 +112,21 @@ async function fill(dir) {
   board.file({ kind: "release", title: "0.1.0", workflow: "release-initial" }, "releaser")
   board.note("runner_stopped", { role: "builder", outcome: "failed", session: "s-old", cause: { kind: "tests_failed", message: "npm test exited 1" } })
   board.note("runner_suspended", { role: "builder", failures: 3, until: new Date(Date.now() + 3600_000).toISOString(), level: 1, cause: { kind: "tests_failed", message: "npm test exited 1" }, fingerprint: { config: "demo", model: "demo" } })
+  const record = board.get(needs.id)
+  const seen = {
+    phase: record.run.phase,
+    step: stepLabel(record.flow[record.run.pos]) ?? "",
+    pendingHash: pendingHash(record),
+  }
+  const needsId = needs.id
+  board.close()
+  return { needsId, seen }
 }
 
 const dir = mkdtempSync(join(tmpdir(), "ob-shots-"))
-try { await fill(dir) } catch (error) { console.error(`fixture: ${error instanceof Error ? error.message : error}`) }
+const boardDir = join(dir, ".board")
+let fixture = { needsId: "", seen: { phase: "awaiting_approval", step: "", pendingHash: "" } }
+try { fixture = await fill(dir) } catch (error) { console.error(`fixture: ${error instanceof Error ? error.message : error}`) }
 
 const web = spawn(process.execPath, [join(root, "src/main.ts"), "web", "--port", "0"], { cwd: dir })
 let out = ""
@@ -182,20 +220,102 @@ if (/(?:^|[?#&])(?:t|token)=/.test(href)) {
 const results = []
 let shotFailed = false
 const verdictOf = (probe, width) => !probe ? "not measured" : probe.innerWidth === width && probe.scrollWidth <= probe.innerWidth && probe.smallTargets.length === 0 && probe.overflowing.length === 0 ? "ok" : "fail"
+
+async function waitTheme(width, scheme) {
+  const sized = Date.now() + 8000
+  let inner = 0
+  while (Date.now() < sized) {
+    inner = Number(await read("window.innerWidth") ?? 0)
+    const got = String(await read("document.documentElement.dataset.theme || ''") ?? "")
+    if (inner === width && got === scheme) break
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return inner
+}
+
+async function capturePng(name, width, height, scheme) {
+  const shot = await send("Page.captureScreenshot", { format: "png" })
+  const file = join(shots, `${name}-${width}x${height}-${scheme}.png`)
+  writeFileSync(file, Buffer.from(shot.result.data, "base64"))
+  return file
+}
+
+async function gotoNeeds(width) {
+  const until = Date.now() + 8000
+  let heading = ""
+  while (Date.now() < until) {
+    const inner = Number(await read("window.innerWidth") ?? 0)
+    await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+    heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
+    if (heading.includes("Needs me") && inner === width) break
+    await new Promise((resolve) => setTimeout(resolve, 150))
+  }
+  return heading
+}
+
+async function closeOverlays() {
+  await read(`document.querySelector('[data-back]')?.click()`)
+  await read(`document.querySelector('[data-compose-close]')?.click()`)
+  await read(`(() => { const d = document.querySelector('#composer'); if (d?.open && typeof d.close === 'function') d.close(); const detail = document.querySelector('#detail'); if (detail && !detail.hasAttribute('hidden')) { detail.innerHTML = ''; detail.setAttribute('hidden', ''); detail.removeAttribute('aria-modal'); detail.removeAttribute('role') } })()`)
+  const until = Date.now() + 4000
+  while (Date.now() < until) {
+    const open = Boolean(await read(`!!(document.querySelector('#composer')?.open || (document.querySelector('#detail') && !document.querySelector('#detail').hasAttribute('hidden')))`))
+    if (!open) break
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+}
+
+async function refreshProbe() {
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  await read(`(() => {
+    const probeEl = document.querySelector('#layout-probe')
+    if (!probeEl) return
+    const overflowing = []
+    const smallTargets = []
+    const insideScroll = (el) => {
+      let node = el.parentElement
+      while (node) {
+        const computed = getComputedStyle(node)
+        if (/(auto|scroll)/.test(computed.overflowX) || /(auto|scroll)/.test(computed.overflowY)) {
+          const rect = node.getBoundingClientRect()
+          if (rect.left >= -1 && rect.right <= window.innerWidth + 1) return true
+        }
+        node = node.parentElement
+      }
+      return false
+    }
+    const selectorOf = (el) => {
+      const id = el.id ? '#' + el.id : ''
+      const cls = [...el.classList].slice(0, 2).map((name) => '.' + name).join('')
+      return el.tagName.toLowerCase() + id + cls
+    }
+    document.querySelectorAll('body *').forEach((el) => {
+      if (el.id === 'layout-probe' || el.closest('#layout-probe') || el.closest('[hidden]')) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width > 0 && (rect.left < -1 || rect.right > window.innerWidth + 1) && !insideScroll(el) && overflowing.length < 20) overflowing.push(selectorOf(el))
+    })
+    document.querySelectorAll('nav button, button, summary, .chip').forEach((el) => {
+      if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return
+      if ((el.offsetWidth > 0 && el.offsetWidth < 44) || (el.offsetHeight > 0 && el.offsetHeight < 44)) {
+        if (smallTargets.length < 20) smallTargets.push(selectorOf(el))
+      }
+    })
+    probeEl.textContent = JSON.stringify({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      overflowing,
+      smallTargets,
+    })
+  })()`)
+}
+
 for (const scheme of schemes) {
   await read(`location.hash = ${JSON.stringify(`debug=layout&scheme=${scheme}`)}`)
   for (const [width, height] of [probeSize, ...sizes]) {
     const capture = sizes.some(([w, h]) => w === width && h === height)
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
     await send("Page.reload", {})
-    const sized = Date.now() + 8000
-    let inner = 0
-    while (Date.now() < sized) {
-      inner = Number(await read("window.innerWidth") ?? 0)
-      const got = String(await read("document.documentElement.dataset.scheme || ''") ?? "")
-      if (inner === width && got === scheme) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+    await waitTheme(width, scheme)
     if (!capture) {
       const probeUntil = Date.now() + 8000
       let probeText = ""
@@ -217,6 +337,7 @@ for (const scheme of schemes) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
       const until = Date.now() + 8000
       let heading = ""
+      let inner = 0
       while (Date.now() < until) {
         inner = Number(await read("window.innerWidth") ?? 0)
         await read(`document.querySelector('[data-screen="${name}"]')?.click()`)
@@ -228,16 +349,132 @@ for (const scheme of schemes) {
       const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
       let probe = null
       try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
-      const shot = await send("Page.captureScreenshot", { format: "png" })
-      const file = join(shots, `${name}-${width}x${height}-${scheme}.png`)
-      writeFileSync(file, Buffer.from(shot.result.data, "base64"))
+      const file = await capturePng(name, width, height, scheme)
       const verdict = verdictOf(probe, width)
       if (verdict !== "ok") shotFailed = true
       results.push({ file, width, scheme, heading, verdict, probe })
       console.log(`${file} ${verdict} ${heading}`)
     }
+
+    await gotoNeeds(width)
+    await closeOverlays()
+    await read(`document.querySelector('.card-open, button[data-id]')?.click()`)
+    const drawerUntil = Date.now() + 8000
+    let drawerOpen = false
+    while (Date.now() < drawerUntil) {
+      drawerOpen = Boolean(await read(`!!document.querySelector('#detail') && !document.querySelector('#detail').hasAttribute('hidden') && document.querySelector('#detail .panel, #detail .drawer-head')`))
+      if (drawerOpen) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    if (!drawerOpen) shotFailed = true
+    await refreshProbe()
+    {
+      const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
+      let probe = null
+      try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
+      const file = await capturePng(overlays[0], width, height, scheme)
+      const verdict = verdictOf(probe, width)
+      if (verdict !== "ok") shotFailed = true
+      results.push({ file, width, scheme, heading: overlays[0], verdict, probe })
+      console.log(`${file} ${verdict} ${overlays[0]}`)
+    }
+    await closeOverlays()
+
+    await read(`document.querySelector('[data-compose-open]')?.click()`)
+    const composerUntil = Date.now() + 8000
+    let composerOpen = false
+    while (Date.now() < composerUntil) {
+      composerOpen = Boolean(await read(`!!document.querySelector('#composer')?.open`))
+      if (composerOpen) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    if (!composerOpen) shotFailed = true
+    await refreshProbe()
+    {
+      const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
+      let probe = null
+      try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
+      const file = await capturePng(overlays[1], width, height, scheme)
+      const verdict = verdictOf(probe, width)
+      if (verdict !== "ok") shotFailed = true
+      results.push({ file, width, scheme, heading: overlays[1], verdict, probe })
+      console.log(`${file} ${verdict} ${overlays[1]}`)
+    }
+    await closeOverlays()
   }
 }
+
+let writerLock = null
+for (const scheme of schemes) {
+  for (const [width, height] of sizes) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
+    await read(`location.hash = ${JSON.stringify(`debug=layout&scheme=${scheme}`)}`)
+
+    for (const state of needStates) {
+      clearInbox(boardDir)
+      if (writerLock) { try { writerLock.release() } catch { /* already */ } writerLock = null }
+      dropLock(boardDir)
+
+      if (state === "queued") {
+        writerLock = acquireLock(join(boardDir, "log"))
+        deposit(boardDir, "approve", { id: fixture.needsId }, fixture.seen, new Date(), "web")
+      } else if (state === "stalled") {
+        deposit(boardDir, "approve", { id: fixture.needsId }, fixture.seen, new Date(), "web")
+      } else if (state === "refused") {
+        seedRefused(boardDir, fixture.needsId)
+      }
+
+      await send("Page.reload", {})
+      await waitTheme(width, scheme)
+      await gotoNeeds(width)
+      await closeOverlays()
+
+      const readyUntil = Date.now() + 8000
+      let ready = false
+      while (Date.now() < readyUntil) {
+        if (state === "queued") {
+          ready = Boolean(await read(`!!document.querySelector('.card.is-queued') && !document.querySelector('.card.is-stalled')`))
+        } else if (state === "stalled") {
+          ready = Boolean(await read(`!!document.querySelector('.card.is-stalled')`))
+        } else if (state === "refused") {
+          ready = Boolean(await read(`!!document.querySelector('.refused, [role="alert"]')`))
+        } else {
+          ready = Boolean(await read(`!!document.querySelector('[data-act="reject"]')`))
+        }
+        if (ready) break
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+
+      if (!ready && state !== "reject-validation") shotFailed = true
+
+      await refreshProbe()
+      const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
+      let probe = null
+      try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
+      if (state === "reject-validation") {
+        await read(`(() => {
+          const detail = document.querySelector('#detail')
+          if (detail && !detail.hasAttribute('hidden')) document.querySelector('[data-back]')?.click()
+          for (const note of document.querySelectorAll('#app textarea[data-note]')) {
+            note.value = ''
+            note.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          document.querySelector('#app [data-act="reject"]')?.click()
+        })()`)
+        const shown = Boolean(await read(`!!document.querySelector('#app [data-note-error]:not([hidden])') && !!document.querySelector('#app textarea[data-note][aria-invalid="true"]')`))
+        if (!shown) shotFailed = true
+      }
+      const file = await capturePng(state, width, height, scheme)
+      const verdict = verdictOf(probe, width)
+      if (verdict !== "ok") shotFailed = true
+      results.push({ file, width, scheme, heading: state, verdict, probe })
+      console.log(`${file} ${verdict} ${state}`)
+    }
+  }
+}
+
+if (writerLock) { try { writerLock.release() } catch { /* ignore */ } }
+
 console.log(JSON.stringify(results.map(({ file, width, verdict, probe }) => ({ file, width, verdict, scrollWidth: probe?.scrollWidth, innerWidth: probe?.innerWidth, overflowing: probe?.overflowing, smallTargets: probe?.smallTargets })), null, 2))
 ws.close()
 chrome.kill("SIGTERM")

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
+import { pageAssets } from "../src/web/generated.ts"
 import { ago, formatUtc, schemeFromHash } from "../src/web/text.ts"
 import { renderActivity, renderAgents, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 
-const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
+const css = pageAssets["/app.css"]!.body
 const render = readFileSync(new URL("../src/web/render.ts", import.meta.url), "utf8")
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 const text = readFileSync(new URL("../src/web/text.ts", import.meta.url), "utf8")
@@ -70,7 +71,7 @@ test("render and client templates do not carry literal labels", () => {
 
 test("the nav never scrolls sideways and the content column stays bounded", () => {
   assert.doesNotMatch(css, /nav[^{]*\{[^}]*overflow-x:\s*auto/)
-  assert.match(css, /#content\s*\{[^}]*max-width:\s*72rem/)
+  assert.match(css, /#content\s*\{[^}]*max-width:\s*75rem/)
 })
 
 test("scheme in the fragment is ignored unless debug=layout", () => {
@@ -79,8 +80,8 @@ test("scheme in the fragment is ignored unless debug=layout", () => {
   assert.equal(schemeFromHash("#debug=layout&scheme=dark"), "dark")
   assert.equal(schemeFromHash("#debug=layout&scheme=light"), "light")
   assert.equal(schemeFromHash("#debug=layout&scheme=nope"), "")
-  assert.match(css, /html\[data-scheme="light"\]/)
-  assert.match(css, /html\[data-scheme="dark"\]/)
+  assert.match(css, /html\[data-theme=?["']?light["']?\]/)
+  assert.match(css, /html\[data-theme=?["']?dark["']?\]/)
   assert.match(client, /schemeFromHash/)
 })
 

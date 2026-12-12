@@ -17,13 +17,14 @@ import {
 import {
   ago,
   noteRequired,
-  replyWriteLead,
   toastQueued,
   ACTION_TEXT,
 } from "../src/web/text.ts"
+import { pageAssets } from "../src/web/generated.ts"
 
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
-const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
+const css = pageAssets["/app.css"]!.body
+const text = readFileSync(new URL("../src/web/text.ts", import.meta.url), "utf8")
 
 const need = {
   id: "T-4",
@@ -62,14 +63,14 @@ const overlayQueued = {
 
 test("queued Needs me card keeps place, dims, and replaces actions with a status row", () => {
   const html = renderNeeds({ items: [need, other] }, true, overlayQueued, Date.parse("2026-12-11T12:00:12.000Z"))
-  assert.match(html, /class="card is-needs_you is-queued"/)
+  assert.match(html, /class="card is-needs_you is-queued is-open"/)
   assert.match(html, /Approve queued/)
   assert.match(html, /data-cancel="0123456789abcdef"/)
   assert.match(html, /Cancel/)
   assert.match(html, /class="spinner"/)
   assert.doesNotMatch(html.slice(html.indexOf("T-4"), html.indexOf("T-5")), /data-act="approve"/)
   assert.match(html, /data-act="approve"[^>]*data-target="T-5"|data-target="T-5"[^>]*data-act="approve"/)
-  assert.match(css, /\.card\.is-queued[^{]*\{[^}]*opacity:\s*0\.7/)
+  assert.match(css, /\.card\.is-queued[^{]*\{[^}]*opacity:\s*0\.78/)
 })
 
 test("stalled without a writer shows the no-server copy and openboard up", () => {
@@ -136,7 +137,7 @@ test("queued wins over refused for the same target and counts agree", () => {
     ],
   }
   const html = renderNeeds({ items: [need] }, true, overlay, Date.now())
-  assert.match(html, /class="card is-needs_you is-queued"/)
+  assert.match(html, /class="card is-needs_you is-queued is-open"/)
   assert.match(html, /Approve queued/)
   assert.match(html, /data-cancel="0123456789abcdef"/)
   assert.doesNotMatch(html, /Not applied: too late|data-act="approve"/)
@@ -214,6 +215,18 @@ test("nav badge and Needs me header exclude queued items and show a muted queued
   assert.match(html, /· 1 queued|1 queued/)
   assert.match(html, /Oldest waiting/)
   assert.doesNotMatch(html, /class="badge">2</)
+  const needsNav = html.match(/data-screen="needs"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ""
+  assert.match(needsNav, /class="quiet"[^>]*>· 1 queued</)
+  const onBoard = renderApp(
+    { views: { needs: { items: [need, other] }, board: { columns: [] } } },
+    "board",
+    Date.parse("2026-12-11T12:00:00.000Z"),
+    true,
+    overlayQueued,
+  )
+  const boardNeedsNav = onBoard.match(/data-screen="needs"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ""
+  assert.match(boardNeedsNav, /class="quiet"[^>]*>· 1 queued</)
+  assert.match(boardNeedsNav, /class="badge">1</)
 })
 
 test("Oldest waiting ignores queued cards", () => {
@@ -298,12 +311,6 @@ test("toast wording says waiting for the board server", () => {
   assert.doesNotMatch(toastQueued(ACTION_TEXT.approve, "T-4"), /The board applies it in a moment/)
 })
 
-test("replyWriteLead says note is optional for Approve and Requeue and required for Reject", () => {
-  assert.match(replyWriteLead, /optional for Approve and Requeue/i)
-  assert.match(replyWriteLead, /required for Reject/i)
-  assert.equal(noteRequired, "Add a note so the next agent knows what to change.")
-})
-
 test("empty or whitespace Reject is blocked and note_required shows the same error", () => {
   assert.equal(rejectNoteError(""), noteRequired)
   assert.equal(rejectNoteError(" \n\t"), noteRequired)
@@ -320,9 +327,9 @@ test("rejectSubmission blocks empty notes before any request and client uses it"
   assert.deepEqual(rejectSubmission(""), { post: false, error: noteRequired })
   assert.deepEqual(rejectSubmission(" \n\t"), { post: false, error: noteRequired })
   assert.deepEqual(rejectSubmission("needs work"), { post: true })
-  assert.match(client, /rejectSubmission\(/)
-  assert.match(client, /!decision\.post/)
-  assert.ok(client.indexOf("rejectSubmission(") < client.indexOf("postAction(payload)"))
+  assert.match(client, /decideShortcut\(/)
+  assert.match(client, /decision\.kind === "error"/)
+  assert.ok(client.indexOf("decideShortcut(") < client.indexOf("postAction(payload)"))
 })
 
 test("queued status data-ts stays on depositedAt across later paints", () => {
@@ -346,6 +353,23 @@ test("queued status data-ts stays on depositedAt across later paints", () => {
   assert.match(client, /rememberDepositedAt/)
 })
 
+test("client fetches inbox, handles cancel, reject note validation, and live relative times", () => {
+  assert.match(client, /\/api\/inbox/)
+  assert.match(client, /event:\s*inbox|event: inbox|"inbox"/)
+  assert.match(client, /DELETE/)
+  assert.match(client, /\/api\/inbox\//)
+  assert.match(client, /note_required/)
+  assert.match(client, /aria-invalid/)
+  assert.match(client, /rejectNoteError|noteRequired/)
+  assert.match(client, /already_queued/)
+  assert.match(client, /stale_approval/)
+  assert.match(client, /duplicate/)
+  assert.match(client, /refreshRelativeLabels|relativeFromTs/)
+  assert.match(client, /visibilitychange/)
+  assert.match(client, /document\.hidden/)
+  assert.match(text, /Waiting for the board server/)
+})
+
 test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot", () => {
   assert.match(css, /\.card\.is-queued/)
   assert.match(css, /\.card\.is-stalled|\.is-stalled/)
@@ -354,6 +378,12 @@ test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot
   assert.match(css, /prefers-reduced-motion:\s*reduce/)
   assert.match(css, /\.refused/)
   assert.ok(css.indexOf(".card.is-stalled") > css.indexOf(".card.is-needs_you"))
+})
+
+test("open Needs me card actions stick above the mobile bottom bar", () => {
+  assert.match(css, /@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*position:\s*sticky/)
+  assert.match(css, /\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*bottom:\s*calc\(56px[\s\S]*var\(--space-/)
+  assert.match(css, /\.card\.is-needs_you:not\(\.is-open\)\s+\.card-body|\.card\.is-needs_you:not\(\.is-open\) \.card-body/)
 })
 
 test("overlay drift banner names installed and CLI versions", () => {

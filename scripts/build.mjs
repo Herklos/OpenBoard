@@ -3,7 +3,8 @@ import { build } from "esbuild"
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { closeLabel, helpText, schemeGlyph, schemeLightWord, schemeToLight, shellLang, skipLabel } from "../src/web/text.ts"
+import { iconMarkup, iconSymbols } from "../src/web/icons.ts"
+import { closeLabel, helpText, schemeToLight, shellLang, skipLabel } from "../src/web/text.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const out = resolve(process.argv[2] ?? join(root, "dist"))
@@ -17,6 +18,7 @@ const page = await build({
   format: "esm",
   target: "es2022",
   legalComments: "none",
+  minifyWhitespace: true,
   logLevel: "warning",
 })
 const theme = await build({
@@ -40,11 +42,13 @@ const html = `<!DOCTYPE html>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">${iconSymbols()}</svg>
 <a class="skip" href="#content">${skipLabel}</a>
-<header class="top"><p class="name">OpenBoard</p><div id="status"></div><span id="compose-slot"></span><button type="button" data-scheme-toggle aria-label="${schemeToLight}" class="ghost">${schemeGlyph} ${schemeLightWord}</button></header>
-<div class="stage"><aside id="rail"></aside><main id="content"><div id="app"></div></main></div>
+<header class="top"><div class="identity"><span class="brand" aria-hidden="true">${iconMarkup("board")}</span><p class="name">OpenBoard</p><span id="project"></span></div><div id="status"></div><span id="compose-slot"></span><button type="button" data-theme-toggle aria-label="${schemeToLight}" class="ghost">${iconMarkup("monitor")}</button></header>
+<div class="stage"><main id="content"><div id="app"></div></main><aside id="rail"></aside></div>
 <aside id="detail" hidden></aside>
 <div id="composer-host"></div>
+<div id="backdrop" hidden></div>
 <div id="help" hidden><p>${helpText}</p><button type="button">${closeLabel}</button></div>
 <div id="layout-probe" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -52,7 +56,13 @@ const html = `<!DOCTYPE html>
 </body>
 </html>
 `
-const css = readFileSync(join(root, "src/web/app.css"), "utf8")
+const cssBundle = await build({
+  entryPoints: [join(root, "src/web/app.css")],
+  bundle: true,
+  write: false,
+  logLevel: "warning",
+})
+const css = cssBundle.outputFiles[0].text
 const manifest = JSON.stringify({ name: "OpenBoard", short_name: "OpenBoard", start_url: "/", display: "standalone" })
 const assets = {
   "/": { type: "text/html; charset=utf-8", body: html },

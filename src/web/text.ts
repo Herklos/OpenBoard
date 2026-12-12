@@ -11,7 +11,7 @@ export const SCREEN_LABEL: Record<ScreenName, string> = {
   stats: "Stats",
 }
 
-export const NAV_MAIN = ["needs", "board", "agents", "activity", "stats"] as const
+export const NAV_BAR = ["needs", "board", "agents", "activity"] as const
 export const NAV_MORE = ["failures", "roadmap", "release"] as const
 
 export const KIND_LABEL: Record<string, string> = {
@@ -42,7 +42,7 @@ export const STATE_TEXT: Record<string, { text: string; command: string; after?:
 }
 
 export const EMPTY: Record<ScreenName, string> = {
-  needs: "Nothing is waiting on you. The agents are working on their own.",
+  needs: "Nothing needs you. The runner is working. New approvals appear here the moment an agent asks.",
   board: "No cards on this board.",
   agents: "No roles configured.",
   failures: "No failures recorded.",
@@ -52,31 +52,29 @@ export const EMPTY: Record<ScreenName, string> = {
   stats: "No finished tasks in this window.",
 }
 
-export const COLUMN_LABEL: Record<string, { label: string; mark: string }> = {
-  queued: { label: "Queued", mark: "○" },
-  in_progress: { label: "In progress", mark: "▶" },
-  in_review: { label: "In review", mark: "◆" },
-  needs_you: { label: "Needs you", mark: "!" },
-  done: { label: "Done", mark: "✓" },
-  held: { label: "Held", mark: "–" },
-  failed: { label: "Failed", mark: "×" },
+export const COLUMN_LABEL: Record<string, { label: string; icon: string }> = {
+  queued: { label: "Backlog", icon: "clock" },
+  in_progress: { label: "In progress", icon: "play" },
+  in_review: { label: "In review", icon: "search" },
+  needs_you: { label: "Needs you", icon: "alert" },
+  done: { label: "Done", icon: "check" },
+  held: { label: "Held", icon: "stop" },
+  failed: { label: "Failed", icon: "x" },
 }
 
-export const AGENT_LOOK: Record<string, { label: string; mark: string; cls: string }> = {
-  running: { label: "Running", mark: "▶", cls: "in_progress" },
-  waiting: { label: "Waiting", mark: "○", cls: "queued" },
-  suspended: { label: "Suspended", mark: "!", cls: "needs_you" },
-  off: { label: "Off", mark: "–", cls: "held" },
+export const AGENT_LOOK: Record<string, { label: string; icon: string; cls: string }> = {
+  running: { label: "Running", icon: "play", cls: "in_progress" },
+  waiting: { label: "Waiting", icon: "clock", cls: "queued" },
+  suspended: { label: "Suspended", icon: "alert", cls: "needs_you" },
+  off: { label: "Off", icon: "stop", cls: "held" },
 }
 
 export const copyLabel = "Copy"
-export const backLabel = "Back"
 export const allLabel = "All"
 export const moreLabel = "More"
 export const replyTitle = "Reply"
 export const replyLead = "This page is read-only. Run this in your terminal or in opencode:"
-export const replyWriteLead = "A note is optional for Approve and Requeue and required for Reject."
-export const commandsLabel = "CLI commands"
+export const commandsLabel = "Or from a terminal"
 export const commandsLead = "Run one of these in your terminal or in opencode:"
 export const remedyTitle = "Remedy"
 export const remedyLead = "Read the cause, then run"
@@ -93,10 +91,11 @@ export const otherKind = "Other"
 export const doneStep = "Done"
 export const todoStep = "To do"
 export const skipLabel = "Skip to content"
-export const helpText = "Keys 1 to 8: screens. ?: this help. Escape: close the detail."
+export const helpText = "N: new. Keys 1 to 8: screens. ?: this help. Escape: close."
 export const closeLabel = "Close"
 export const cancelLabel = "Cancel"
 export const noteRequired = "Add a note so the next agent knows what to change."
+export const decideHint = "Select Approve, Reject, or Requeue, then press Cmd or Ctrl+Enter."
 export const takingLonger = "Taking longer than expected."
 export const upCommand = "openboard up"
 export const clearRejectedHint = "openboard inbox --clear-rejected"
@@ -107,24 +106,60 @@ export const shellLang = "en"
 export const SCHEME_KEY = "openboard-scheme"
 export const schemeToLight = "Switch to light theme"
 export const schemeToDark = "Switch to dark theme"
-export const schemeLightWord = "Light"
-export const schemeDarkWord = "Dark"
-export const schemeGlyph = "◐"
+export const schemeToSystem = "Use system theme"
 export const moreCaret = "▾"
 export const railSummary = "Runner"
 export const runnerTitle = "Runner"
-export const newLabel = "+ New"
-export const composerTitle = "New record"
+export const newLabel = "New"
+export const composerReadOnly = "Read-only link"
+export const readOnlyNewTitle = `${composerReadOnly}. Restart with --write`
+export const composerTitle = "New spec"
+export const composerTitleTask = "New task"
 export const composerSpecHint = "A spec row goes to the planner, then waits for your approval."
 export const composerTaskHint = "A task goes straight to the builder, then the reviewer."
-export const composerBodyHint = "Plain text; new lines become spaces."
+export const composerBodyHint = "What this is for and why it matters."
 export const composerTitleError = "Enter a title."
-export const composerQueuing = "Queuing…"
+export const composerQueuing = "Filing…"
 export const composerQueued = "Queued for the board"
 export const composerFileAnother = "File another"
-export const composerSubmit = "Queue"
+export const composerSubmit = "File to inbox"
 export const composerSpecLabel = "Spec"
 export const composerTaskLabel = "Task"
+export const showMoreLabel = "Show more"
+export const nothingHereYet = "Nothing here yet"
+export const activityYou = "You"
+export const stats7d = "7 d"
+export const stats30d = "30 d"
+export const activityAgents = "Agents"
+export const activityFailures = "Failures"
+export const approvalType = "Approval"
+export const questionType = "Question"
+export const blockedType = "Blocked"
+export const tabSummary = "Summary"
+export const tabSpec = "Spec"
+export const tabTasks = "Tasks"
+export const tabEvidence = "Evidence"
+export const tabWorktree = "Worktree"
+export const tabHistory = "History"
+export const kpiRate = "Tasks / hour"
+export const kpiHeld = "Held"
+export const kpiRequeued = "Requeued"
+export const kpiWindow = "Window"
+export const statusLive = "Live"
+export const statusOffline = "Offline"
+export const statusStopped = "Runner stopped"
+export const densityCompact = "Compact"
+export const railJumpLabel = "Runner controls"
+export const writerTitle = "Writer"
+export const writerAliveLabel = "Writing"
+export const writerStoppedLabel = "No writer"
+export const recentActivityTitle = "Recent activity"
+export const loadOlderLabel = "Load older"
+export const ACTIVITY_LIMIT = 200
+
+export function newEventsLabel(count: number): string {
+  return count === 1 ? "1 new event" : `${count} new events`
+}
 
 export function composerKindLabel(kind: string): string {
   return kind === "task" ? composerTaskLabel : composerSpecLabel
@@ -137,7 +172,6 @@ export function composerQueuedLine(kind: string, title: string): string {
 export function composerOpenId(id: string): string {
   return `Open ${id}`
 }
-export const detailsLabel = "Details"
 export const parallelTitle = "Parallelism"
 export const occupancyTitle = "Occupancy"
 export const latestTitle = "Latest tasks"
@@ -219,16 +253,31 @@ export const ACTION_TEXT = {
   requeue: "Requeue",
   kind: "Kind",
   title: "Title",
-  body: "Description",
-  file: "File it",
+  body: "What and why",
+  file: "File to inbox",
   stop: "Stop runner",
   start: "Start",
   resume: "Resume",
 }
 
+export type ThemeMode = "system" | "light" | "dark"
+
+export function themeMode(stored: string | null): ThemeMode {
+  if (stored === "light" || stored === "dark" || stored === "system") return stored
+  return "system"
+}
+
 export function schemeChoice(stored: string | null, prefersLight: boolean): "light" | "dark" {
-  if (stored === "light" || stored === "dark") return stored
+  const mode = themeMode(stored)
+  if (mode === "light" || mode === "dark") return mode
   return prefersLight ? "light" : "dark"
+}
+
+export function nextThemeMode(stored: string | null, prefersLight = false): ThemeMode {
+  const mode = themeMode(stored)
+  if (mode === "system") return prefersLight ? "dark" : "light"
+  if (mode === "light") return "dark"
+  return "system"
 }
 
 export function duration(ms: number | string): string {
@@ -334,16 +383,8 @@ export function relativeFromTs(dataTs: string, now: number): string | null {
   return ago((now - ms) / 1000)
 }
 
-export function statsThroughput(rate: string, held: string, requeued: string, window: string): string {
-  return `${rate} tasks an hour, ${held} held, ${requeued} requeued, window ${window}.`
-}
-
 export function statsSpan(since: string, until: string): string {
   return `since ${since} until ${until}`
-}
-
-export function statsParallel(max: string, average: string): string {
-  return `max ${max}, average ${average}`
 }
 
 export function statsRoleMeta(sessions: string, idle: string, limit: string, failures: string): string {

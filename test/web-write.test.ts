@@ -8,7 +8,7 @@ import { loadConfig } from "../src/config.ts"
 import { deposit, drainInbox, parseItem, pendingHash } from "../src/inbox.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { renderApp, renderBanner, renderNeeds } from "../src/web/render.ts"
+import { renderApp, renderBanner, renderNeeds, renderRail } from "../src/web/render.ts"
 import { A, B, ROOT, tmpBoard, tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -259,7 +259,7 @@ test("the banner escapes the refusal text", () => {
 })
 
 test("the card overlay does not cover the write controls", () => {
-  const css = readFileSync(new URL("../src/web/app.css", import.meta.url), "utf8")
+  const css = readFileSync(new URL("../src/web/css/screens.css", import.meta.url), "utf8")
   assert.match(css, /\.card form[^{]*\{[^}]*position: relative; z-index: 1;/)
 })
 
@@ -282,8 +282,10 @@ test("interactive controls render only in write mode", () => {
   assert.doesNotMatch(held, /data-act="approve"|read-only/)
   const agents = { roles: [{ role: "builder", state: { kind: "idle", detail: "" } }] }
   assert.doesNotMatch(renderApp({ views: { agents } }, "agents"), /data-act/)
-  const runner = renderApp({ views: { agents } }, "agents", 0, true)
-  for (const act of ["runner_stop", "runner_resume", "start"]) assert.match(runner, new RegExp(`data-act="${act}"`))
+  assert.doesNotMatch(renderApp({ views: { agents } }, "agents", 0, true), /data-act="(?:runner_stop|runner_resume|start)"/)
+  assert.match(renderApp({ views: { agents } }, "agents", 0, true), /data-rail-jump/)
+  const rail = renderRail(agents, true)
+  for (const act of ["runner_stop", "runner_resume", "start"]) assert.match(rail, new RegExp(`data-act="${act}"`))
   assert.doesNotMatch(renderApp({ views: { needs } }, "needs"), /data-file/)
 })
 
