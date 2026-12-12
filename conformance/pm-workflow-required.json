@@ -1,6 +1,6 @@
 {
-  "name": "workflow required",
-  "description": "A release has several workflows, so filing one without a name is refused. See test/pm.test.ts.",
+  "name": "workflow default for release",
+  "description": "A release files without naming a workflow (default release-prepare). See test/pm.test.ts.",
   "tags": [
     "pm_guards"
   ],
@@ -17,7 +17,11 @@
         "title": "r"
       },
       "expect": {
-        "error": "workflow_required"
+        "ok": true,
+        "result": {
+          "id": "R-1",
+          "kind": "release"
+        }
       }
     }
   ]

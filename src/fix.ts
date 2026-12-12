@@ -1,11 +1,45 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
-import { addPlannerTaskWrite, enableRunnerInConfig, splitsTasks } from "./config.ts"
+import { addPlannerTaskWrite, enableRunnerInConfig, removeMatchingRoles, splitsTasks } from "./config.ts"
+import { installedDomains, planDomain } from "./domain.ts"
 import { InitError, planInit, readInstall, type Plan } from "./install.ts"
 
 const FLOW = ".board/workflows/spec-change.yaml"
 const CONFIG = ".board/config.yaml"
+
+/** v0.3.4 embedded PM role bodies. doctor --fix removes them only when identical. */
+export const V034_PM_ROLES: Record<string, unknown> = {
+  roadmapper: {
+    class: "manager",
+    description: "Drafts and revises phases, epics, milestones, risks and ideas.",
+    skill: "plan",
+    writes: ["roadmap_phase", "epic", "milestone", "risk", "idea"],
+  },
+  releaser: {
+    class: "manager",
+    description: "Assembles a release from finished work and runs the checklist.",
+    skill: "plan",
+    writes: ["release"],
+  },
+  challenger: {
+    class: "validator",
+    description: "Reviews project-management revisions against the frozen bar.",
+    skill: "verify",
+    writes: [],
+    independent_of: "roadmapper",
+  },
+}
+
+export function embeddedPmRoles(configText: string): string[] {
+  try {
+    const roles = parse(configText)?.roles
+    if (!roles || typeof roles !== "object") return []
+    return Object.keys(V034_PM_ROLES).filter((name) => Object.hasOwn(roles, name))
+  } catch {
+    return []
+  }
+}
 
 export function planFix(root: string, o: { templates: string; plugin: string; version: string; dryRun?: boolean }): { lines: string[]; plan: Plan } {
   const { plan, report } = planInit(root, { templates: o.templates, plugin: o.plugin, version: o.version, force: true })
@@ -14,13 +48,25 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
   const refreshed = plan.findIndex((e) => e.path === CONFIG)
   let edited = false
   let hand = false
+  let pmCustom: string[] = []
+  let pmRemoved: string[] = []
+  let hadEmbedded = false
   if (existsSync(configPath)) {
     const original = readFileSync(configPath, "utf8")
+    hadEmbedded = embeddedPmRoles(original).length > 0
     let next = original
     const plannerEdit = refreshed < 0 && split ? addPlannerTaskWrite(original) : undefined
     if (plannerEdit !== undefined) next = plannerEdit
     const runnerEdit = refreshed < 0 ? enableRunnerInConfig(next) : undefined
     if (runnerEdit !== undefined) next = runnerEdit
+    if (hadEmbedded && refreshed < 0) {
+      const result = removeMatchingRoles(next, V034_PM_ROLES)
+      if (result) {
+        pmRemoved = result.removed
+        pmCustom = result.custom
+        if (result.removed.length) next = result.text
+      }
+    }
     let writes: unknown
     try { writes = parse(original)?.roles?.planner?.writes } catch {}
     if (refreshed < 0 && split && plannerEdit === undefined && Array.isArray(writes) && !writes.includes("task")) hand = true
@@ -33,11 +79,21 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
       if (changed) { plan.push({ path: CONFIG, data: next }); edited = true }
     }
   }
+  const hasPm = installedDomains(root).some((d) => d.name === "pm")
+  const needPm = hadEmbedded && !hasPm
+  if (needPm) {
+    const domain = planDomain(root, "pm", { templates: o.templates, force: true }, plan)
+    plan.push(...domain.plan)
+    report.skipped.push(...domain.report.skipped)
+  }
   const prefix = o.dryRun ? "would fix" : "fix"
   const lines: string[] = []
-  if (plan.length === 0) lines.push("nothing to fix")
+  if (plan.length === 0 && !pmCustom.length) lines.push("nothing to fix")
   else for (const entry of plan) lines.push(`${prefix} ${entry.path}: ${existsSync(join(root, entry.path)) ? "updated" : "created"}`)
   for (const s of report.skipped) if (!(edited && s.path === CONFIG)) lines.push(`kept ${s.path}: ${s.reason}`)
   if (hand) lines.push(`kept ${CONFIG}: add task to roles.planner.writes by hand`)
+  if (pmCustom.length) lines.push(`kept ${CONFIG}: customised PM roles (${pmCustom.join(", ")}); not overwritten`)
+  if (pmRemoved.length) lines.push(`${prefix} ${CONFIG}: removed embedded PM roles (${pmRemoved.join(", ")})`)
+  if (needPm) lines.push(`${prefix} pm domain: ${hasPm ? "unchanged" : "installed"}`)
   return { lines, plan }
 }

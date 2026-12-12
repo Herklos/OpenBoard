@@ -3,11 +3,17 @@ content: full
 title: Code
 summary: Build and maintain the product.
 icon: code
-workflows: [coding-task, spec-change]
+workflows: [coding-task, spec-change, decision-record]
 ready: The spec and acceptance criteria are approved.
 done: Tests pass and the validator can reproduce the evidence.
 skills: {manager: plan, executor: build, validator: verify}
-grants: {tools: [read, write, shell, test], reads: [spec_row, task, decision], writes: [task, spec_row, vision, persona, design, experience, decision]}
+grants: {tools: [read, write, shell, test], reads: [spec_row, task, decision, epic, brief], writes: [task, spec_row, decision]}
+owns: [spec_row, task, decision]
+screens:
+  - { id: board, title: Board, layout: board, builtin: board }
+  - { id: tasks, title: Tasks, layout: board, kinds: [task] }
+  - { id: reviews, title: Reviews, layout: list, kinds: [spec_row, task], statuses: [open] }
+  - { id: agents, title: Agents, layout: list, builtin: agents }
 roles:
   planner:
     class: manager

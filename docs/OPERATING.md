@@ -351,6 +351,8 @@ After you change the opencode version, re-run the targeted spikes:
 
 When the installed `spec-change` workflow or `templates/domains/code/workflows/spec-change.yaml` contains `planner.split_tasks`, and `roles.planner.writes` in `.board/config.yaml` has no `task`, `--fix` saves the current config as `.board/config.yaml.bak-<version>` (the version in `.board/install.json`, or `unknown`) and adds `task` on the writes list. Comments and the flow style of that list stay. If `.board/config.yaml.bak-<version>` already exists, `doctor --fix` refuses and writes nothing (exit 1). An aliased or unparseable writes list is reported as `kept` for a hand edit. When `.board/config.yaml` has no `runner` key, `--fix` adds `runner:\n  enabled: true` the same way. An explicit `runner.enabled: false` is left alone.
 
+When `.board/config.yaml` still embeds the v0.3.4 roadmapper / releaser / challenger roles, doctor warns. `--fix` removes those role blocks only when they match the v0.3.4 template bodies (YAML-preserving edit), installs the `pm` domain if missing, and reports customised roles as `kept` instead of overwriting them. Journal and snapshot formats stay unchanged.
+
 These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugin`), provider presence (`providers`), and git-tracked state files (`.board/runner.stop`, `.board/log/.lock`, `.board/inbox`). The report names a tracked file and the `git rm --cached` command. Untrack it yourself.
 
 | Line | Meaning |
@@ -362,6 +364,8 @@ These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugi
 | `install` | Files compared with `.board/install.json`. A match is one `ok` line. `missing`, and a modified plugin, are `FAIL`. Another modified file is `warn` (yours, kept on upgrade). No `install.json` is `FAIL`. |
 | `tui plugin` | Read-only. `installed` when `<client-config>/openboard/tui.js` matches the package bundle. `not installed` when that file is absent. `bundle version/hash differs from the package` when the bytes differ. `warn` does not fail doctor. |
 | `domains` | Files of installed domains compared with `.board/domains/installed.json` (`test/doctor-domains.test.ts`). A match is `ok` and `N files match installed.json`. `missing` is `FAIL`. `modified` is `warn` and names the file. No manifest prints no `domains` line. A manifest that is not JSON is `warn`. |
+| `owns` | `FAIL` when two installed domains claim the same kind. |
+| `roles` | `warn` when `config.yaml` still embeds the v0.3.4 roadmapper / releaser / challenger roles; run `doctor --fix`. |
 | `lock` | `ok` when free. `warn` with the pid when a live writer holds it. |
 | `journal` | `ok` when the hash chain is intact. A torn last line is `warn` (dropped at the next server start). A broken chain is `FAIL`. |
 | `projections` | Present only when `.board/state/status.json` records write failures. Healthy after past failures is `ok`. Still failing is `warn`. |

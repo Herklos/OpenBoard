@@ -778,7 +778,7 @@ test("activity mapping, failures and a record view", () => {
   assert.equal(result.activity.events.length, 1)
   assert.equal(result.activity.truncated, true)
   assert.deepEqual(result.activity.events[0], {
-    ts: "2026-12-10T12:02:00.000Z", actor: "Runner", verb: "runner_suspended", record: null, detail: "3 failures", untrusted: true,
+    ts: "2026-12-10T12:02:00.000Z", actor: "Runner", verb: "runner_suspended", record: null, domain: null, detail: "3 failures", untrusted: true,
   })
   const all = views({
     records: [failed],

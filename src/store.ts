@@ -36,12 +36,12 @@ export type Run = {
   reason?: string
   leaseExpired?: boolean // only set on a read-only board, which cannot record the expiry
 }
-export const KINDS = ["task", "spec_row", "decision", "roadmap_phase", "epic", "release", "milestone", "risk", "idea"] as const
+export const KINDS = ["task", "spec_row", "decision", "roadmap_phase", "epic", "release", "milestone", "risk", "idea", "feedback", "persona", "vision", "experience", "goal", "brief"] as const
 export const LINK_TYPES = ["depends_on", "related_to", "part_of", "ships_in", "targets", "supersedes"] as const
 export type Link = { type: typeof LINK_TYPES[number]; target: string }
 export type LinkInput = { type: string; target: string } | { type: string; new: { title: string; kind?: string; criterion?: string } }
 type Fields = Record<string, unknown>
-type FileInput = { kind: string; title: string; body?: string; cites?: string[]; dependsOn?: string[]; links?: LinkInput[]; fields?: Fields; workflow?: string; domain?: string }
+type FileInput = { kind: string; title: string; body?: string; cites?: string[]; refs?: string[]; dependsOn?: string[]; links?: LinkInput[]; fields?: Fields; workflow?: string; domain?: string }
 export type BoardRecord = {
   id: string
   kind: string
@@ -52,6 +52,7 @@ export type BoardRecord = {
   domain?: string
   flow: FlowEntry[] // snapshot pinned at filing (HBoard C4)
   cites: string[]
+  refs?: string[]
   links: Link[]
   tags: string[]
   fields: Fields
@@ -152,7 +153,10 @@ const emptyState = (): State => ({ records: new Map(), sessions: new Map(), hist
 export const snapshotSum = (state: SnapshotState) => createHash("sha256").update(canonical(state)).digest("hex")
 export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entry.step : "gate" in entry ? entry.gate : undefined)
 
-const PREFIX: Record<typeof KINDS[number], string> = { task: "T", spec_row: "S", decision: "D", roadmap_phase: "P", epic: "E", release: "R", milestone: "M", risk: "K", idea: "I" }
+const PREFIX: Record<typeof KINDS[number], string> = {
+  task: "T", spec_row: "S", decision: "D", roadmap_phase: "P", epic: "E", release: "R", milestone: "M", risk: "K", idea: "I",
+  feedback: "F", persona: "N", vision: "V", experience: "X", goal: "G", brief: "B",
+}
 const sameLink = (a: Link, b: Link) => a.type === b.type && a.target === b.target
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
 
@@ -546,7 +550,8 @@ export class Board {
       case "filed":
         s.records.set(d.id, {
           id: d.id, kind: d.kind, title: d.title, body: d.body ?? "", status: "open", workflow: d.workflow, ...(d.domain === undefined ? {} : { domain: d.domain }), flow: d.flow,
-          cites: d.cites ?? [], links: d.links ?? (d.dependsOn ?? []).map((target: string) => ({ type: "depends_on", target })),
+          cites: d.cites ?? [], ...(Array.isArray(d.refs) && d.refs.length ? { refs: d.refs as string[] } : {}),
+          links: d.links ?? (d.dependsOn ?? []).map((target: string) => ({ type: "depends_on", target })),
           tags: [], fields: d.fields ?? {}, run: { pos: 0, phase: "queued", loops: 0 }, seq: e.seq,
         })
         break
@@ -673,6 +678,7 @@ export class Board {
         expired.push(r.id)
       }
     }
+    this.retryHandoffs()
     return expired
   }
   releaseOrphanLeases(): string[] {
@@ -758,10 +764,22 @@ export class Board {
     if (input.domain !== undefined && !domain)
       throw new BoardError("unknown_domain", `Domain ${input.domain} is not installed.`, "Install it with openboard domain install.")
     const inDomain = (w: Config["workflows"][string]) => !domain || domain.workflows.includes(w.name)
-    const candidates = Object.values(this.config.workflows).filter((w) => applies(w) && inDomain(w))
-    if (input.workflow === undefined && candidates.length > 1)
+    const auto = (w: Config["workflows"][string]) => applies(w) && inDomain(w) && !w.trigger && !w.flow.some((entry) => "file" in entry)
+    const candidates = Object.values(this.config.workflows).filter(auto)
+    const ownerName = domain?.name ?? this.ownerOfKind(input.kind)
+    const preferred = () => {
+      if (candidates.length <= 1) return candidates[0]
+      const order = ownerName ? this.config.domains[ownerName]?.workflows : undefined
+      if (!order) return undefined
+      for (const name of order) {
+        const hit = candidates.find((w) => w.name === name)
+        if (hit) return hit
+      }
+      return undefined
+    }
+    if (input.workflow === undefined && candidates.length > 1 && !preferred())
       throw new BoardError("workflow_required", `Several workflows apply to ${input.kind}.`, `Choose a workflow: ${candidates.map((w) => w.name).join(", ")}.`)
-    const wf = input.workflow === undefined ? candidates[0] : Object.hasOwn(this.config.workflows, input.workflow) && inDomain(this.config.workflows[input.workflow]!) ? this.config.workflows[input.workflow] : undefined
+    const wf = input.workflow === undefined ? preferred() : Object.hasOwn(this.config.workflows, input.workflow) && inDomain(this.config.workflows[input.workflow]!) ? this.config.workflows[input.workflow] : undefined
     if (!wf) throw new BoardError("no_workflow", `No workflow ${input.workflow ?? `for kind ${input.kind}`}.`, "Choose an existing workflow or add one under .board/workflows/.")
     if (!applies(wf)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`, "Choose a workflow for this kind.")
     if (wf.flow.some((entry) => "file" in entry))
@@ -769,7 +787,78 @@ export class Board {
     const fields = input.fields === undefined ? {} : checkedFields(input.fields, input.title)
     const cites = input.cites ?? []
     for (const id of cites) this.rec(id)
-    return { kind: input.kind, title: input.title, body: input.body, workflow: wf.name, ...(input.domain === undefined ? {} : { domain: input.domain }), flow: wf.flow, cites, fields, links: [] as Link[] }
+    const refs = input.refs === undefined ? undefined : (() => {
+      if (!Array.isArray(input.refs) || !input.refs.every((id) => typeof id === "string" && id))
+        throw new BoardError("invalid_refs", "refs must be a list of record ids.")
+      for (const id of input.refs) {
+        if (!this.state.records.has(id)) throw new BoardError("ref_missing", `No ref target ${id}.`, "File the source record first, or drop the ref.")
+      }
+      return [...input.refs]
+    })()
+    return {
+      kind: input.kind, title: input.title, body: input.body, workflow: wf.name,
+      ...(input.domain === undefined ? {} : { domain: input.domain }), flow: wf.flow, cites,
+      ...(refs && refs.length ? { refs } : {}), fields, links: [] as Link[],
+    }
+  }
+
+  private ownerOfKind(kind: string): string | undefined {
+    for (const domain of Object.values(this.config.domains)) {
+      if ((domain.owns ?? []).includes(kind)) return domain.name
+    }
+    return undefined
+  }
+
+  private hasRef(kind: string, sourceId: string): boolean {
+    for (const record of this.state.records.values()) {
+      if (record.kind === kind && record.refs?.includes(sourceId)) return true
+    }
+    return false
+  }
+
+  private handoffsBusy = false
+
+  private fireHandoffs(source: BoardRecord) {
+    if (source.status !== "approved" && source.status !== "done") return
+    for (const domain of Object.values(this.config.domains)) {
+      for (const handoff of domain.handoffs ?? []) {
+        if (handoff.kind !== source.kind) continue
+        const triggerOk = handoff.on === "done" ? source.status === "done" : source.status === "approved" || source.status === "done"
+        if (!triggerOk) continue
+        const domainName = this.ownerOfKind(handoff.to)
+        if (!domainName) continue
+        if (this.hasRef(handoff.to, source.id)) continue
+        this.handoffsBusy = true
+        try {
+          this.file({ kind: handoff.to, title: source.title, refs: [source.id], domain: domainName })
+        } catch { /* pending via pendingHandoffs(); retried on sweep/open */ }
+        finally { this.handoffsBusy = false }
+      }
+    }
+  }
+
+  /** Approved/done sources whose downstream handoff target is missing. */
+  pendingHandoffs(): { id: string; to: string }[] {
+    const out: { id: string; to: string }[] = []
+    for (const source of this.state.records.values()) {
+      if (source.status !== "approved" && source.status !== "done") continue
+      for (const domain of Object.values(this.config.domains)) {
+        for (const handoff of domain.handoffs ?? []) {
+          if (handoff.kind !== source.kind) continue
+          const triggerOk = handoff.on === "done" ? source.status === "done" : source.status === "approved" || source.status === "done"
+          if (!triggerOk) continue
+          if (!this.ownerOfKind(handoff.to)) continue
+          if (this.hasRef(handoff.to, source.id)) continue
+          out.push({ id: source.id, to: handoff.to })
+        }
+      }
+    }
+    return out
+  }
+
+  private retryHandoffs() {
+    if (!this.log.writable || this.handoffsBusy) return
+    for (const record of [...this.state.records.values()]) this.fireHandoffs(record)
   }
 
   file(input: FileInput, actorRole?: string): BoardRecord {
@@ -976,7 +1065,9 @@ export class Board {
     const transition = this.advanceFrom(r, r.run.pos, last)
     this.checkPublication(r, transition.status)
     this.commit("advanced", { id, ...transition, ...(fields && { fields }) })
-    return this.rec(id)
+    const next = this.rec(id)
+    this.fireHandoffs(next)
+    return next
   }
 
   verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string }): BoardRecord {
@@ -997,7 +1088,9 @@ export class Board {
       const transition = this.advanceFrom(r, r.run.pos)
       this.checkPublication(r, transition.status)
       this.commit("advanced", { id, ...transition })
-      return this.rec(id)
+      const next = this.rec(id)
+      this.fireHandoffs(next)
+      return next
     }
     // reject
     if (!v.reason) throw new BoardError("reason_required", "A reject needs a reason quoting the failing clause.", "Add reason.")
@@ -1051,7 +1144,9 @@ export class Board {
     const status = g.then?.status ?? t.status
     this.checkPublication(r, status)
     this.commit("advanced", { id, ...t, status, ...(kept ? { note: kept } : {}) })
-    return this.rec(id)
+    const next = this.rec(id)
+    this.fireHandoffs(next)
+    return next
   }
 
   /** Owner only. Send a held record, or a mid-step approval, back to the same step. */

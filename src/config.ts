@@ -1,6 +1,7 @@
 // Config loading. The workflow and role YAML shapes are HBoard's, so definitions can be shared.
 import { readdirSync, readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
+import { isDeepStrictEqual } from "node:util"
 import { isSeq, parse, parseDocument } from "yaml"
 
 export type RoleClass = "manager" | "executor" | "validator"
@@ -23,6 +24,16 @@ export type FlowEntry =
   | { gate: string; then?: { status?: string } }
   | { file: { kind: string; into: string } }
 export type Workflow = { name: string; applies_to: string; flow: FlowEntry[]; trigger?: string }
+export type DomainScreen = {
+  id: string
+  title: string
+  layout: "board" | "list" | "timeline"
+  kinds?: string[]
+  statuses?: string[]
+  columns?: string[]
+  builtin?: string
+}
+export type DomainHandoff = { kind: string; on: "approved" | "done"; to: string }
 export type Domain = {
   name: string
   version: number
@@ -36,6 +47,9 @@ export type Domain = {
   skills: Record<Role["class"], string>
   grants: Record<"tools" | "reads" | "writes", string[]>
   roles?: Record<string, Role>
+  owns?: string[]
+  screens?: DomainScreen[]
+  handoffs?: DomainHandoff[]
 }
 export type RunnerConfig = {
   enabled: boolean
@@ -64,7 +78,7 @@ export const CLASS_LIMITS: Record<RoleClass, RoleLimits> = {
   validator: { max_steps_per_session: 60, idle_stop_seconds: 300 },
 }
 
-const TRIGGER_KINDS = ["task", "spec_row", "decision", "roadmap_phase", "epic", "release", "milestone", "risk", "idea"]
+const TRIGGER_KINDS = ["task", "spec_row", "decision", "roadmap_phase", "epic", "release", "milestone", "risk", "idea", "feedback", "persona", "vision", "experience", "goal", "brief"]
 
 const positive = (value: unknown, idle: boolean) =>
   typeof value === "number" && Number.isFinite(value) && value > 0 && (idle || Number.isInteger(value))
@@ -261,6 +275,55 @@ const DEFAULT_FAMILIES = [
   { contains: "mistral", family: "mistral" },
 ]
 
+function parseOwns(name: string, raw: unknown): string[] {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw) || !raw.length || !raw.every((item) => typeof item === "string" && item))
+    throw new Error(`Invalid owns for ${name}.`)
+  return raw as string[]
+}
+
+function parseScreens(name: string, raw: unknown): DomainScreen[] {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) throw new Error(`Invalid screens for ${name}.`)
+  const out: DomainScreen[] = []
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i]
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`Invalid screens[${i}] for ${name}.`)
+    const row = item as Record<string, unknown>
+    if (typeof row.id !== "string" || !row.id || typeof row.title !== "string" || !row.title
+      || (row.layout !== "board" && row.layout !== "list" && row.layout !== "timeline"))
+      throw new Error(`Invalid screens[${i}] for ${name}.`)
+    const strings = (value: unknown) => value === undefined || (Array.isArray(value) && value.every((v) => typeof v === "string" && v))
+    if (!strings(row.kinds) || !strings(row.statuses) || !strings(row.columns))
+      throw new Error(`Invalid screens[${i}] filters for ${name}.`)
+    if (row.builtin !== undefined && (typeof row.builtin !== "string" || !row.builtin))
+      throw new Error(`Invalid screens[${i}].builtin for ${name}.`)
+    const screen: DomainScreen = { id: row.id, title: row.title, layout: row.layout }
+    if (row.kinds) screen.kinds = row.kinds as string[]
+    if (row.statuses) screen.statuses = row.statuses as string[]
+    if (row.columns) screen.columns = row.columns as string[]
+    if (row.builtin) screen.builtin = row.builtin as string
+    out.push(screen)
+  }
+  return out
+}
+
+function parseHandoffs(name: string, raw: unknown): DomainHandoff[] {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) throw new Error(`Invalid handoffs for ${name}.`)
+  const out: DomainHandoff[] = []
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i]
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`Invalid handoffs[${i}] for ${name}.`)
+    const row = item as Record<string, unknown>
+    if (typeof row.kind !== "string" || !row.kind || typeof row.to !== "string" || !row.to
+      || (row.on !== "approved" && row.on !== "done"))
+      throw new Error(`Invalid handoffs[${i}] for ${name}.`)
+    out.push({ kind: row.kind, on: row.on, to: row.to })
+  }
+  return out
+}
+
 export function parseDomain(name: string, text: string): Domain {
   const d = parse(text)
   const version = d?.version === undefined ? 1 : d.version
@@ -281,7 +344,35 @@ export function parseDomain(name: string, text: string): Domain {
     delete parsed.error
     d.roles![role] = parsed
   }
-  return { ...d, name, version, content }
+  const owns = parseOwns(name, d.owns)
+  const screens = parseScreens(name, d.screens)
+  const handoffs = parseHandoffs(name, d.handoffs)
+  return {
+    name, version, content, title: d.title, summary: d.summary, icon: d.icon, workflows: d.workflows,
+    ready: d.ready, done: d.done, skills: d.skills, grants: d.grants, roles: d.roles,
+    ...(owns.length ? { owns } : {}), ...(screens.length ? { screens } : {}), ...(handoffs.length ? { handoffs } : {}),
+  }
+}
+
+/** YAML-preserving removal of named roles from config.yaml when their bodies match `expected`. */
+export function removeMatchingRoles(yamlText: string, expected: Record<string, unknown>): { text: string; removed: string[]; custom: string[] } | undefined {
+  let doc
+  try { doc = parseDocument(yamlText) } catch { return undefined }
+  if (doc.errors.length) return undefined
+  const roles = doc.get("roles", true)
+  if (!roles || typeof roles !== "object") return undefined
+  const current = (parse(yamlText) as { roles?: Record<string, unknown> } | null)?.roles ?? {}
+  const removed: string[] = []
+  const custom: string[] = []
+  for (const name of Object.keys(expected)) {
+    if (!Object.hasOwn(current, name)) continue
+    if (isDeepStrictEqual(current[name], expected[name])) {
+      doc.deleteIn(["roles", name])
+      removed.push(name)
+    } else custom.push(name)
+  }
+  if (!removed.length && !custom.length) return { text: yamlText, removed, custom }
+  return { text: removed.length ? String(doc) : yamlText, removed, custom }
 }
 
 export function splitsTasks(text: string): boolean {

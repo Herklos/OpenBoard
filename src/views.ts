@@ -9,7 +9,7 @@ import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from 
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type RunnerState } from "./store.ts"
 import { branchView } from "./worktree.ts"
 
-export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record"] as const
+export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record", "domains", "records"] as const
 export const COLUMN_IDS = ["queued", "in_progress", "in_review", "needs_you", "done", "held", "failed"] as const
 export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   queued: "Queued",
@@ -20,9 +20,11 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   held: "Held",
   failed: "Failed",
 }
-export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate"] as const
+export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate", "domain"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
+export const DOMAIN_FIELDS = ["name", "title", "icon", "owns", "screens", "badge"] as const
+export const RECORD_ROW_FIELDS = ["id", "title", "kind", "status", "column", "step", "role", "refs", "domain", "untrusted", "fields"] as const
 export const BOUNDS = {
   needs: 50,
   boardColumn: 100,
@@ -33,6 +35,7 @@ export const BOUNDS = {
   activityDefault: 50,
   activityMax: 200,
   detail: 120,
+  records: 100,
   jsonBytes: 524288,
 } as const
 export const UNREADABLE_MODEL = "modèle illisible"
@@ -47,6 +50,8 @@ export const NAME_LOCK = {
   lastExit: ["outcome", "ts"],
   submitter: ["role", "family"],
   state: ["kind", "detail", "until"],
+  domain: [...DOMAIN_FIELDS],
+  recordRow: [...RECORD_ROW_FIELDS],
 }
 
 export type ViewName = (typeof VIEW_NAMES)[number]
@@ -67,6 +72,8 @@ export type ViewsOpts = {
   tag?: string
   role?: string
   id?: string
+  /** Comma-separated statuses for the records view. */
+  status?: string
   /** Activity window. Default 50, clamped to 200. */
   n?: number
   /** Activity event type. Not the board kind filter. */
@@ -113,7 +120,16 @@ type NeedsItem = {
   seen: { phase: string; step: string; pendingHash: string } | null
   requeueable: boolean
   gate: boolean
+  domain: string | null
   untrusted?: true
+}
+
+function domainOf(record: BoardRecord, config: Config): string | null {
+  if (record.domain) return record.domain
+  for (const domain of Object.values(config.domains)) {
+    if ((domain.owns ?? []).includes(record.kind)) return domain.name
+  }
+  return null
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
@@ -409,6 +425,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
           : null,
         requeueable: record.run.phase === "held" || (record.run.phase === "awaiting_approval" && record.run.pending?.gate !== true),
         gate: parkGate(record),
+        domain: domainOf(record, state.config),
         untrusted: true,
       })
     }
@@ -681,6 +698,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         actor,
         verb: event.type,
         record: recordId,
+        domain: live ? domainOf(live, state.config) : null,
         ...(title ? { title } : {}),
         detail: cutText.detail,
         ...(item ? { item } : {}),
@@ -695,6 +713,59 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       ...(windowCut ? { truncated: true } : {}),
       ...(detailCut ? { detailTruncated: true } : {}),
     }
+  }
+
+  if (want === "domains") {
+    const items = Object.values(state.config.domains).sort((a, b) => a.name < b.name ? -1 : 1).map((domain) => {
+      const owns = domain.owns ?? []
+      const owned = owns.length
+        ? index.records.filter((record) => owns.includes(record.kind) || record.domain === domain.name)
+        : index.records.filter((record) => record.domain === domain.name)
+      let badge = 0
+      for (const record of owned) {
+        const col = columnOf(record, state.config.roles, now)
+        if (col === "needs_you" || col === "held" || col === "in_progress" || col === "in_review" || col === "queued") badge++
+      }
+      return {
+        name: domain.name,
+        title: domain.title,
+        icon: domain.icon,
+        owns: [...owns],
+        screens: structuredClone(domain.screens ?? []),
+        badge,
+      }
+    })
+    out.domains = { items }
+  }
+
+  if (want === "records") {
+    const kinds = (opts.kind ?? "").split(",").map((k) => k.trim()).filter(Boolean)
+    const statuses = (opts.status ?? "").split(",").map((k) => k.trim()).filter(Boolean)
+    const rows = []
+    for (const record of index.records) {
+      if (kinds.length && !kinds.includes(record.kind)) continue
+      if (statuses.length && !statuses.includes(record.status)) continue
+      const fields: Record<string, unknown> = {}
+      if (record.fields.date !== undefined) fields.date = record.fields.date
+      if (record.fields.order !== undefined) fields.order = record.fields.order
+      rows.push({
+        id: record.id,
+        title: record.title,
+        kind: record.kind,
+        status: record.status,
+        column: columnOf(record, state.config.roles, now),
+        step: stepFraction(record),
+        role: expectedRole(record),
+        refs: [...(record.refs ?? [])],
+        domain: domainOf(record, state.config),
+        untrusted: true as const,
+        ...(Object.keys(fields).length ? { fields } : {}),
+      })
+    }
+    rows.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    const capped = capList(rows, BOUNDS.records)
+    noteCut(capped.truncated)
+    out.records = { items: capped.items, ...(capped.truncated ? { truncated: true } : {}) }
   }
 
   if (want === "record") {
@@ -725,7 +796,9 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       step: record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : `${record.run.pos + 1}/${record.flow.length}`,
       tags: [...record.tags],
       cites: [...record.cites],
+      refs: [...(record.refs ?? [])],
       links: record.links.map((link) => ({ type: link.type, target: link.target })),
+      domain: domainOf(record, state.config),
       lease: (() => {
         const active = leaseActive(record, now)
         const lease = record.run.lease

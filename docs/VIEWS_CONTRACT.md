@@ -15,15 +15,17 @@ A missing or unreadable agent model is the plain text `modèle illisible`. A mis
 Stable names. A test fails if this block and `NAME_LOCK` in `src/views.ts` disagree.
 
 ```names
-views: needs, board, agents, failures, roadmap, release, activity, record
+views: needs, board, agents, failures, roadmap, release, activity, record, domains, records
 columns: queued, in_progress, in_review, needs_you, done, held, failed
-needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands, seen, requeueable, gate
+needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands, seen, requeueable, gate, domain
 card: id, title, step, role, tags, openDependsOn, blocked, lease, work
 lease: role, session, expiresAt
 agent: role, class, family, model, state, held, lastExit, consecutiveFailures, startsToday, dailyLimit
 lastExit: outcome, ts
 submitter: role, family
 state: kind, detail, until
+domain: name, title, icon, owns, screens, badge
+recordRow: id, title, kind, status, column, step, role, refs, domain, untrusted, fields
 ```
 
 `seen` on a needs item is `{ phase, step, pendingHash }` only while the record is `awaiting_approval` and has `run.pending`; otherwise it is `null`. `step` is the current step label and `pendingHash` is the approval hash from `src/inbox.ts`. `requeueable` is true for a `held` record or an `awaiting_approval` record whose pending step is not a gate, the records `openboard requeue` accepts.
@@ -59,6 +61,7 @@ Column ids and the labels `openboard board` prints:
 | activityDefault | 50 |
 | activityMax | 200 |
 | detail | 120 |
+| records | 100 |
 | jsonBytes | 524288 |
 
 A cut list sets `truncated: true` on that list. A cut of the JSON byte cap sets top-level `truncated: true`. The cap is UTF-8 bytes: `Buffer.byteLength(JSON.stringify(result))` stays at or under 524288. JavaScript string `.length` is not the measure. Cuts inside `fitJson` (lists and long strings) use that same byte length. A call with no view name is the overview (`needs`, `board`, `agents` only). Its `truncated` flag is set only when one of those three is cut, not when a list that the overview does not return would have been cut.
@@ -97,9 +100,15 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 
 `release` item: `{id, title, status, phase, ships, blockers, checklist}`. `checklist` steps are `done`, `current` or `pending`.
 
-`activity` event: `{ts, actor, verb, record, detail}` plus optional `title`, `item`, and `untrusted: true` when `detail` comes from `title`, `message`, `reason` or `summary`.
+`activity` event: `{ts, actor, verb, record, detail}` plus optional `title`, `item`, additive `domain` (null when unknown), and `untrusted: true` when `detail` comes from `title`, `message`, `reason` or `summary`.
 
-OB14b changes how the page draws these objects. The names, fields and bounds in this contract are unchanged.
+`domains` item: `{name, title, icon, owns, screens, badge}`. `badge` counts needs items plus active work (queued / in progress / in review / held) for kinds the domain owns. `screens` are the domain.yaml screen objects.
+
+`records` row: `{id, title, kind, status, column, step, role, refs, domain, untrusted}` plus optional additive `fields` (`date`, `order` when set on the record). Filter with `kind` (comma-separated) and optional `status` (comma-separated). Bound 100.
+
+Needs items also carry additive `domain` (from the record or the owning domain; null on a single-domain board is fine).
+
+OB14b changes how the page draws these objects. The names, fields and bounds in this contract are the lock; new views and fields are additive.
 
 `openboard web` is an HTTP envelope around this JSON. Write mode is the default on loopback. `--read-only` opts out and is required on a non-loopback host (with `--allow-lan`): `POST /api/action` is refused. Over an SSH tunnel to loopback write mode works. One 128-bit token in the URL fragment (`#t=…`) authorizes reads; in write mode it also authorizes `POST /api/action`. `GET /api/snapshot` returns `{ version, seq, hash, generated_at, journal, write, views }` where `write` is a boolean and `views` holds `needs`, `board`, `agents`, `failures`, `roadmap`, `release` and `activity` from `viewsFromBoard`, plus web-only `stats` (`boardStats` in `src/web/server.ts`, `tasks` capped at 50). `journal` is `live` when `readLock` sees a holder and `stopped` otherwise. `GET /api/view/<name>` accepts `kind`, `tag` and `role`, the same filters as `openboard board`. `GET /api/record/<id>` is the `record` view. `GET /api/stream` sends `hello` `{ seq }`, then `changed` (`seq`, `ids`, `views`, `journal`) or `reset`. `journal` is `live` or `stopped`. A lock acquire or release emits `changed` even when `seq` is unchanged (`ids` and `views` empty). `reset` is sent when `Last-Event-ID` is not the current seq, or when it equals the current seq but the chain hash differs from the one pair `(seq, hash)` this process stored. After that reset the pair becomes the hash just read, so a later lock change still emits `changed` with `journal`. A same-size rewrite is seen by the poll (mtime and inode of each file in `.board/log/`), not only by size. A process that starts on an already rebuilt journal only knows the hash it read at startup, so it cannot detect that earlier rebuild. Text fields stay data. The page escapes them. The page reloads the snapshot on `changed` and `reset`, so a `journal` of `stopped` shows `journal stopped`.
 

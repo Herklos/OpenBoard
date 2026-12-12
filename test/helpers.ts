@@ -11,9 +11,13 @@ export function tmpBoard(now: () => Date = () => new Date()) {
   mkdirSync(join(dir, "log"), { recursive: true })
   cpSync(new URL("../templates/board", import.meta.url).pathname, join(dir, "b"), { recursive: true })
   const boardDir = join(dir, "b")
-  // The workflows the tests file against: the code domain, plus the PM workflows that live in growth and ops.
-  for (const domain of ["code", "growth", "ops"])
-    cpSync(new URL(`../templates/domains/${domain}/workflows`, import.meta.url).pathname, join(boardDir, "workflows"), { recursive: true })
+  mkdirSync(join(boardDir, "domains"), { recursive: true })
+  // Code + pm domains (workflows and role-bearing domain.yaml). Growth/ops skeletons stay optional.
+  for (const domain of ["code", "pm"]) {
+    const base = new URL(`../templates/domains/${domain}`, import.meta.url).pathname
+    cpSync(join(base, "workflows"), join(boardDir, "workflows"), { recursive: true })
+    cpSync(join(base, "domain.yaml"), join(boardDir, "domains", `${domain}.yaml`))
+  }
   const logPath = join(dir, "log", "events.ndjson")
   const open = () => Board.open(logPath, loadConfig(boardDir), now)
   return { dir, logPath, board: open(), reopen: open }
@@ -25,12 +29,12 @@ export const PASS = { check: "npm test", exit_code: 0 }
 /** A spec row filed, critiqued by a different family and approved, plus a task citing it. */
 export function approvedSpecAndTask(t: ReturnType<typeof tmpBoard>) {
   const s = t.board.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
-  t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, s.id)
   t.board.submit("s-plan", s.id, { summary: "draft" })
-  t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" }, s.id)
   t.board.verify("s-crit", s.id, { verdict: "accept" })
   t.board.decide(s.id, "approve")
-  t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }, s.id)
   const task = t.board.file({ kind: "task", title: "Bound retries", cites: [s.id] }, "planner")
   t.board.submit("s-split", s.id, { summary: "tasks" })
   return { s, task }
@@ -74,12 +78,12 @@ type TB = ReturnType<typeof tmpBoard>
 /** A task whose cited spec row is approved, so a builder may claim it. */
 export function readyTask(t: TB, title = "task") {
   const s = t.board.file({ kind: "spec_row", title: `spec for ${title}` }, "planner")
-  t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, s.id)
   t.board.submit("s-plan", s.id, { summary: "draft" })
-  t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" }, s.id)
   t.board.verify("s-crit", s.id, { verdict: "accept" })
   t.board.decide(s.id, "approve")
-  t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }, s.id)
   const task = t.board.file({ kind: "task", title, cites: [s.id] }, "planner")
   t.board.submit("s-split", s.id, { summary: "tasks" })
   return task.id
@@ -87,9 +91,9 @@ export function readyTask(t: TB, title = "task") {
 /** A task that went through coding-task and is done (accepted by another family). */
 export function doneTask(t: TB, title = "task", commitOf?: (id: string) => string) {
   const id = readyTask(t, title)
-  t.board.claim("builder", A)
+  t.board.claim("builder", A, id)
   t.board.submit(A.session, id, { evidence: PASS, commit: commitOf?.(id) })
-  t.board.claim("reviewer", B)
+  t.board.claim("reviewer", B, id)
   t.board.verify(B.session, id, { verdict: "accept" })
   assert.equal(t.board.get(id).status, "done")
   return id
@@ -100,11 +104,11 @@ export const openTask = (t: TB, title = "open task") => readyTask(t, title)
 export function toGate(t: TB, id: string, who: typeof RM | typeof REL = RM, fields?: Record<string, unknown>) {
   const role = who.agent
   for (let i = 0; i < 2; i++) {
-    const c = t.board.claim(role, who)
+    const c = t.board.claim(role, who, id)
     assert.ok("record" in c && c.record.id === id, `${role} claims ${id}`)
     t.board.submit(who.session, id, i === 1 && fields ? { summary: "checked", fields } : { summary: i ? "checked" : "draft" })
   }
-  const v = t.board.claim("challenger", CH)
+  const v = t.board.claim("challenger", CH, id)
   assert.ok("record" in v && v.verifies)
   t.board.verify(CH.session, id, { verdict: "accept" })
   assert.equal(t.board.get(id).run.phase, "awaiting_approval")

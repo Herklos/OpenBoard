@@ -5,6 +5,10 @@ import {
   stalledNoWriter, startRole, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, writerAliveLabel, writerStoppedLabel, writerTitle, STATE_TEXT,
 } from "./text.ts"
 import { iconMarkup } from "./icons.ts"
+import { domainCompactLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
+
+export { renderDomainChip, renderDomainSwitcher, renderDomainScreen, domainCompactLabel }
+export type { DomainInfo, DomainScreen, RecordRow }
 
 export type OverlayItem = {
   requestId: string
@@ -558,6 +562,8 @@ export function renderNeeds(
   dismissedRefused: ReadonlySet<string> = new Set(),
   typeFilter = "all",
   runnerOn = true,
+  multiDomain = false,
+  domainTitles: Record<string, string> = {},
 ): string {
   const items = view?.items ?? []
   const unreadable = (overlay?.items ?? []).filter((row) => row.state === "unreadable" && row.file)
@@ -601,9 +607,11 @@ export function renderNeeds(
       ? queuedRow(queued, id, writerAlive, now)
       : write && (item.seen || item.requeueable === true) ? writeReply(item) : replyBlock(commandList(item))
     const banner = !queued && reason ? refusedBanner(reason, id) : ""
+    const domain = typeof item.domain === "string" ? item.domain : ""
+    const chip = multiDomain && domain ? ` ${renderDomainChip(domain, domainTitles[domain])}` : ""
     return `<article class="${classes}" data-need="${esc(id)}">
 ${banner}
-<button type="button" class="idline" data-need-toggle aria-expanded="true"><span class="id">${esc(item.id)}</span>${needTypePill(item)}<span class="age">${age}</span></button>
+<button type="button" class="idline" data-need-toggle aria-expanded="true"><span class="id">${esc(item.id)}</span>${needTypePill(item)}${chip}<span class="age">${age}</span></button>
 <div class="card-body">
 <h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>
 ${questionBlock(item.summary)}
@@ -965,7 +973,7 @@ export function renderActivity(
   view: { events?: Record<string, unknown>[]; truncated?: boolean } | undefined,
   now = 0,
   filter = "all",
-  opts?: { newCount?: number; showSystem?: boolean },
+  opts?: { newCount?: number; showSystem?: boolean; multiDomain?: boolean; domainTitles?: Record<string, string> },
 ): string {
   const showSystem = opts?.showSystem === true
   const allEvents = [...(view?.events ?? [])]
@@ -1015,11 +1023,13 @@ export function renderActivity(
       const recordBit = event.record
         ? `${esc(event.record)}${event.title ? ` · ${esc(event.title)}` : ""} · `
         : ""
+      const domain = typeof event.domain === "string" ? event.domain : ""
+      const chip = opts?.multiDomain && domain ? renderDomainChip(domain, opts.domainTitles?.[domain]) : ""
       const headline = `${recordBit}${esc(event.actor)} · ${esc(event.verb)}`
       const open = event.record
         ? openButton(event.record, `${event.record}${event.title ? ` · ${event.title}` : ""} · ${event.actor} · ${event.verb}`)
         : `<span>${headline}</span>`
-      return `<article class="card" data-event="${esc(activityEventKey(event))}">${activityIcon(event.verb)}${actorBadge(event.actor)}<time${dataTs} title="${esc(tip)}">${when}</time><p class="title">${open}</p><p>${esc(event.detail)}</p></article>`
+      return `<article class="card" data-event="${esc(activityEventKey(event))}">${activityIcon(event.verb)}${actorBadge(event.actor)}${chip}<time${dataTs} title="${esc(tip)}">${when}</time><p class="title">${open}</p><p>${esc(event.detail)}</p></article>`
     }).join("")}</section>`
   }).join("")
   const older = view?.truncated || limited
@@ -1051,7 +1061,10 @@ export function renderRecord(record: Record<string, unknown> | undefined): strin
     return `<li><time title="${esc(title)}">${shown}</time> ${esc(entry.event)} ${note}</li>`
   }).join("")
   const branch = record.branch && typeof record.branch === "object" ? record.branch as Record<string, unknown> : undefined
-  const summary = `${row("kind", record.kind)}${row("status", record.status)}${row("phase", record.phase)}${row("step", record.step)}${row("reason", record.reason)}${row("pending", record.pending, true)}`
+  const refs = Array.isArray(record.refs) && record.refs.length
+    ? `<p class="meta">refs ${(record.refs as unknown[]).map((id) => `<button type="button" class="chip" data-id="${esc(id)}">${esc(id)}</button>`).join(" ")}</p>`
+    : ""
+  const summary = `${row("kind", record.kind)}${row("status", record.status)}${row("phase", record.phase)}${row("step", record.step)}${row("domain", record.domain)}${row("reason", record.reason)}${row("pending", record.pending, true)}${refs}`
   const spec = row("body", record.body ?? record.spec, true) || `<p class="quiet">${esc(noDetail)}</p>`
   const tasks = Array.isArray(record.tasks)
     ? `<ul>${(record.tasks as Record<string, unknown>[]).map((task) => `<li><button type="button" class="chip" data-id="${esc(task.id)}">${esc(task.id)}</button> ${esc(task.title ?? "")}</li>`).join("")}</ul>`
@@ -1133,19 +1146,32 @@ const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: numbe
   release: renderRelease,
 }
 
-export function renderNav(current: string, needsCount = 0, queuedCount = 0): string {
+export function renderNav(
+  current: string,
+  needsCount = 0,
+  queuedCount = 0,
+  opts?: { domainScreens?: { id: string; title: string }[]; hidePm?: boolean; domain?: string },
+): string {
   const badge = needsCount > 0 ? `<span class="badge">${needsCount}</span>` : ""
   const queued = queuedCount > 0 ? ` <span class="quiet">${esc(queuedCountLabel(queuedCount))}</span>` : ""
-  const btn = (name: (typeof SCREENS)[number], cls = "") => {
-    const icon = NAV_ICON[name] ? `<span class="nav-ic">${iconMarkup(NAV_ICON[name]!)}</span>` : ""
+  const domainScreens = opts?.domainScreens ?? []
+  const domainIds = new Set(domainScreens.map((s) => s.id))
+  const btn = (name: string, label: string, cls = "", iconName?: string) => {
+    const icon = iconName ? `<span class="nav-ic">${iconMarkup(iconName)}</span>` : (NAV_ICON[name] ? `<span class="nav-ic">${iconMarkup(NAV_ICON[name]!)}</span>` : "")
     const klass = cls ? ` class="${cls}"` : ""
-    return `<button type="button"${klass} data-screen="${name}"${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${SCREEN_LABEL[name]}${name === "needs" ? queued : ""}</span>${name === "needs" ? badge : ""}</button>`
+    const domainAttr = opts?.domain && domainIds.has(name) ? ` data-domain-screen="${esc(opts.domain)}:${esc(name)}"` : ""
+    return `<button type="button"${klass} data-screen="${esc(name)}"${domainAttr}${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${label}${name === "needs" ? queued : ""}</span>${name === "needs" ? badge : ""}</button>`
   }
-  const bar = NAV_BAR.map((name) => btn(name)).join("")
-  const moreActive = current === "stats" || (NAV_MORE as readonly string[]).includes(current)
-  const more = `${btn("stats", "nav-phone")}${NAV_MORE.map((name) => btn(name)).join("")}`
+  const bar = domainScreens.length
+    ? `${btn("needs", SCREEN_LABEL.needs)}${btn("activity", SCREEN_LABEL.activity)}`
+    : NAV_BAR.map((name) => btn(name, SCREEN_LABEL[name])).join("")
+  const moreNames = (NAV_MORE as readonly string[]).filter((name) => !(opts?.hidePm && (name === "roadmap" || name === "release")))
+  const moreActive = current === "stats" || moreNames.includes(current) || domainScreens.some((s) => s.id === current)
+  const domainMore = domainScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
+  const more = `${btn("stats", SCREEN_LABEL.stats, "nav-phone")}${moreNames.map((name) => btn(name, SCREEN_LABEL[name as (typeof SCREENS)[number]])).join("")}${domainMore}`
   const sheet = `<details class="more"><summary${moreActive ? ` aria-current="page"` : ""}><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
-  return `<nav aria-label="${esc(screensLabel)}">${bar}${btn("stats", "nav-desk")}${sheet}</nav>`
+  const deskScreens = domainScreens.map((s) => btn(s.id, esc(s.title), "nav-desk domain-tab")).join("")
+  return `<nav aria-label="${esc(screensLabel)}">${bar}${deskScreens}${btn("stats", SCREEN_LABEL.stats, "nav-desk")}${sheet}</nav>`
 }
 
 export function renderApp(
@@ -1160,25 +1186,49 @@ export function renderApp(
   since = "7d",
   needsFilter = "all",
   activityNewCount = 0,
-  opts?: { showSystem?: boolean; runnerOn?: boolean },
+  opts?: {
+    showSystem?: boolean
+    runnerOn?: boolean
+    multiDomain?: boolean
+    domain?: string
+    domainScreen?: DomainScreen
+    domainRecords?: RecordRow[]
+  },
 ): string {
-  const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : "needs"
+  const domainsView = model.views?.domains as { items?: DomainInfo[] } | undefined
+  const domainItems = Array.isArray(domainsView?.items) ? domainsView.items : []
+  const isMulti = opts?.multiDomain ?? domainItems.length >= 2
+  const domainTitles = Object.fromEntries(domainItems.map((d) => [d.name, d.title]))
+  const selectedDomain = opts?.domain ?? domainItems[0]?.name
+  const domainInfo = domainItems.find((d) => d.name === selectedDomain)
+  const hasPm = domainItems.some((d) => d.name === "pm")
+  const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : screen
   const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
   const items = Array.isArray(needsView?.items) ? needsView.items : []
   const counts = needsCounts(items, overlay)
   const view = model.views?.[name] as never
   const runnerOn = opts?.runnerOn ?? model.runner?.state === "on"
-  const body = name === "agents" ? renderAgents(view, now, write)
-    : name === "activity" ? renderActivity(view, now, activityFilter, { newCount: activityNewCount, showSystem: opts?.showSystem })
-    : name === "needs" ? renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter, runnerOn)
-    : name === "stats" ? renderStats(view as Record<string, unknown> | undefined, since)
-    : name === "board" ? renderBoard(view, now)
-    : RENDER[name]!(view, now)
+  const builtins = {
+    board: opts?.domainScreen?.builtin === "board" ? renderBoard(model.views?.board as never, now) : undefined,
+    agents: opts?.domainScreen?.builtin === "agents" ? renderAgents(model.views?.agents as never, now, write) : undefined,
+  }
+  let body: string
+  if (opts?.domainScreen) {
+    body = renderDomainScreen(opts.domainScreen, opts.domainRecords ?? [], builtins)
+  } else if (name === "agents") body = renderAgents(view, now, write)
+  else if (name === "activity") body = renderActivity(view, now, activityFilter, { newCount: activityNewCount, showSystem: opts?.showSystem, multiDomain: isMulti, domainTitles })
+  else if (name === "needs") body = renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter, runnerOn, isMulti, domainTitles)
+  else if (name === "stats") body = renderStats(view as Record<string, unknown> | undefined, since)
+  else if (name === "board") body = renderBoard(view, now)
+  else if (RENDER[name as (typeof SCREENS)[number]]) body = RENDER[name as (typeof SCREENS)[number]]!(view, now)
+  else body = empty("needs", runnerOn)
+  const label = opts?.domainScreen?.title ?? SCREEN_LABEL[name as (typeof SCREENS)[number]] ?? name
   const countMark = name === "needs" && counts.active > 0 ? ` <span class="n">${counts.active}</span>` : ""
   const oldest = name === "needs" && counts.oldestAgeSeconds !== undefined
     ? `<p class="oldest-meta">${esc(oldestWaitingLine(ago(counts.oldestAgeSeconds)))}</p>`
     : ""
   const { filters, body: main } = pullFilters(body)
   const context = filters ? `<div class="context">${filters}</div>` : ""
-  return `${renderNav(name, counts.active, counts.queued)}${context}<div class="screen"><h1 class="sr">${SCREEN_LABEL[name]}${countMark}</h1>${oldest}${main}</div>`
+  const domainScreens = isMulti && domainInfo ? (domainInfo.screens ?? []).map((s) => ({ id: s.id, title: s.title })) : []
+  return `${renderNav(name, counts.active, counts.queued, { domainScreens, hidePm: hasPm && isMulti, domain: selectedDomain })}${context}<div class="screen"><h1 class="sr">${esc(label)}${countMark}</h1>${oldest}${main}</div>`
 }

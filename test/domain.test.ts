@@ -30,10 +30,10 @@ const customTemplates = (edit: (root: string) => void) => {
 }
 const installed = (dir: string) => JSON.parse(readFileSync(join(dir, ".board/domains/installed.json"), "utf8"))
 
-test("the templates offer code in full and four skeletons, each a complete domain.yaml", () => {
+test("the templates offer code, pm and product in full and three skeletons, each a complete domain.yaml", () => {
   const all = availableDomains(T)
-  assert.deepEqual(all.map((d) => d.name), ["code", "growth", "ops", "product", "security"])
-  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { code: "full", growth: "skeleton", ops: "skeleton", product: "skeleton", security: "skeleton" })
+  assert.deepEqual(all.map((d) => d.name), ["code", "growth", "ops", "pm", "product", "security"])
+  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { code: "full", growth: "skeleton", ops: "skeleton", pm: "full", product: "full", security: "skeleton" })
   for (const d of all) {
     for (const k of ["title", "summary", "ready", "done"] as const) assert.ok(d[k], `${d.name}.${k}`)
     assert.ok(d.workflows.length > 0 && d.skills.manager && d.skills.executor && d.skills.validator, d.name)
@@ -42,7 +42,7 @@ test("the templates offer code in full and four skeletons, each a complete domai
 
 test("init installs the code domain: skills, workflows, domain file and manifest", () => {
   const dir = project()
-  for (const f of [".opencode/skills/plan/SKILL.md", ".opencode/skills/build/SKILL.md", ".opencode/skills/verify/SKILL.md", ".board/workflows/coding-task.yaml", ".board/workflows/spec-change.yaml", ".board/domains/code.yaml"])
+  for (const f of [".opencode/skills/plan/SKILL.md", ".opencode/skills/build/SKILL.md", ".opencode/skills/verify/SKILL.md", ".board/workflows/coding-task.yaml", ".board/workflows/spec-change.yaml", ".board/workflows/decision-record.yaml", ".board/domains/code.yaml"])
     assert.ok(existsSync(join(dir, f)), f)
   const m = installed(dir).domains.code
   assert.equal(m.content, "full")
@@ -50,7 +50,7 @@ test("init installs the code domain: skills, workflows, domain file and manifest
   for (const [p, h] of Object.entries(m.files)) assert.equal(sha(join(dir, p)), h, p)
   const cfg = loadConfig(join(dir, ".board"))
   assert.equal(cfg.domains.code!.title, "Code")
-  assert.deepEqual(cfg.domains.code!.workflows, ["coding-task", "spec-change"])
+  assert.deepEqual(cfg.domains.code!.workflows, ["coding-task", "spec-change", "decision-record"])
 })
 
 test("installing a skeleton domain adds its workflows and roles, marked skeleton in the manifest", () => {
