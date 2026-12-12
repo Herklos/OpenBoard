@@ -89,6 +89,9 @@ test("action feedback lives outside the re-rendered app and survives the status 
 
 test("needs cards expand, keep paragraphs and one Copy row per command, and keep note drafts addressable", () => {
   const html = renderNeeds({ items: [need] }, true)
+  assert.match(html, /class="card[^"]*is-open/)
+  assert.match(html, /data-need-toggle[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-need-toggle/)
+  assert.match(html, /class="card-body"/)
   assert.match(html, /class="question[^"]*"|class="question /)
   assert.match(html, /Para one\./)
   assert.match(html, /Para two\./)
@@ -107,6 +110,32 @@ test("needs cards expand, keep paragraphs and one Copy row per command, and keep
   const readOnly = renderNeeds({ items: [need] })
   assert.doesNotMatch(readOnly, /data-act|data-draft|reply-commands/)
   assert.equal(readOnly.match(/data-copy=/g)?.length, 2)
+  assert.match(client, /data-need-toggle/)
+  assert.match(client, /aria-expanded/)
+})
+
+test("needs type filter chips sit above cards and filter by Approval, Question, Blocked", () => {
+  const approval = { ...need, id: "T-1" }
+  const blocked = { id: "T-2", title: "Held", kind: "task", ageSeconds: 60, summary: "s", requeueable: true, commands: [] }
+  const question = { id: "T-3", title: "Ask", kind: "task", ageSeconds: 30, summary: "s", commands: [] }
+  const all = renderNeeds({ items: [approval, blocked, question] })
+  assert.match(all, /role="group"[^>]*aria-label="Filters"|aria-label="Filters"/)
+  assert.match(all, /data-needs-filter="all"[^>]*aria-pressed="true"/)
+  assert.match(all, /data-needs-filter="approval"/)
+  assert.match(all, /data-needs-filter="question"/)
+  assert.match(all, /data-needs-filter="blocked"/)
+  assert.match(all, /Approval/)
+  assert.match(all, /Question/)
+  assert.match(all, /Blocked/)
+  assert.match(all, /T-1/)
+  assert.match(all, /T-2/)
+  assert.match(all, /T-3/)
+  const onlyApproval = renderNeeds({ items: [approval, blocked, question] }, false, null, 0, {}, new Set(), "approval")
+  assert.match(onlyApproval, /data-needs-filter="approval"[^>]*aria-pressed="true"/)
+  assert.match(onlyApproval, /T-1/)
+  assert.doesNotMatch(onlyApproval, /T-2|T-3/)
+  assert.match(client, /data-needs-filter/)
+  assert.match(client, /needsFilter/)
 })
 
 test("the rail shows runner state everywhere and controls only in write mode", () => {

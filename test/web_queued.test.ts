@@ -63,7 +63,7 @@ const overlayQueued = {
 
 test("queued Needs me card keeps place, dims, and replaces actions with a status row", () => {
   const html = renderNeeds({ items: [need, other] }, true, overlayQueued, Date.parse("2026-12-11T12:00:12.000Z"))
-  assert.match(html, /class="card is-needs_you is-queued"/)
+  assert.match(html, /class="card is-needs_you is-queued is-open"/)
   assert.match(html, /Approve queued/)
   assert.match(html, /data-cancel="0123456789abcdef"/)
   assert.match(html, /Cancel/)
@@ -137,7 +137,7 @@ test("queued wins over refused for the same target and counts agree", () => {
     ],
   }
   const html = renderNeeds({ items: [need] }, true, overlay, Date.now())
-  assert.match(html, /class="card is-needs_you is-queued"/)
+  assert.match(html, /class="card is-needs_you is-queued is-open"/)
   assert.match(html, /Approve queued/)
   assert.match(html, /data-cancel="0123456789abcdef"/)
   assert.doesNotMatch(html, /Not applied: too late|data-act="approve"/)
@@ -378,6 +378,12 @@ test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot
   assert.match(css, /prefers-reduced-motion:\s*reduce/)
   assert.match(css, /\.refused/)
   assert.ok(css.indexOf(".card.is-stalled") > css.indexOf(".card.is-needs_you"))
+})
+
+test("open Needs me card actions stick above the mobile bottom bar", () => {
+  assert.match(css, /@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*position:\s*sticky/)
+  assert.match(css, /\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*bottom:\s*calc\(56px[\s\S]*var\(--space-/)
+  assert.match(css, /\.card\.is-needs_you:not\(\.is-open\)\s+\.card-body|\.card\.is-needs_you:not\(\.is-open\) \.card-body/)
 })
 
 test("overlay drift banner names installed and CLI versions", () => {

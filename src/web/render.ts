@@ -219,10 +219,17 @@ function leadQuestion(summary: unknown): { lead: string; rest: string } {
   return { lead, rest }
 }
 
+export function needTypeOf(item: Record<string, unknown>): "approval" | "question" | "blocked" {
+  if (item.seen) return "approval"
+  if (item.requeueable === true || (typeof item.blocked === "string" && item.blocked)) return "blocked"
+  return "question"
+}
+
 function needTypePill(item: Record<string, unknown>): string {
-  if (item.seen) return pill("needs_you", "alert", approvalType)
-  if (item.requeueable === true || (typeof item.blocked === "string" && item.blocked)) return pill("held", "stop", blockedType)
-  return pill("in_review", "search", item.kind ? kindLabel(String(item.kind)) : questionType)
+  const type = needTypeOf(item)
+  if (type === "approval") return pill("needs_you", "alert", approvalType)
+  if (type === "blocked") return pill("held", "stop", blockedType)
+  return pill("in_review", "search", questionType)
 }
 
 function statusIcon(cls: string): string {
@@ -439,6 +446,15 @@ function questionBlock(summary: unknown): string {
   return `${head}<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>`
 }
 
+function needsTypeFilters(items: Record<string, unknown>[], active: string): string {
+  const counts = { approval: 0, question: 0, blocked: 0 }
+  for (const item of items) counts[needTypeOf(item)]++
+  const total = items.length
+  const chip = (id: string, label: string, n: number) =>
+    `<button type="button" data-needs-filter="${id}" aria-pressed="${active === id ? "true" : "false"}">${esc(label)} <span class="n">${n}</span></button>`
+  return `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel, total)}${chip("approval", approvalType, counts.approval)}${chip("question", questionType, counts.question)}${chip("blocked", blockedType, counts.blocked)}</div>`
+}
+
 export function renderNeeds(
   view: { items?: Record<string, unknown>[]; truncated?: boolean } | undefined,
   write = false,
@@ -446,6 +462,7 @@ export function renderNeeds(
   now = 0,
   refused: Record<string, string> = {},
   dismissedRefused: ReadonlySet<string> = new Set(),
+  typeFilter = "all",
 ): string {
   const items = view?.items ?? []
   const unreadable = (overlay?.items ?? []).filter((row) => row.state === "unreadable" && row.file)
@@ -457,7 +474,11 @@ export function renderNeeds(
   const rejected = refusedItems.length
     ? `<p class="notice">${esc(rejectedStatusLine(refusedItems.length, refusedItems[refusedItems.length - 1]?.error?.message ?? ""))} ${copyBlock(clearRejectedHint)}</p>`
     : ""
-  if (!items.length) return `${drift}${rejected}${notices}${empty("needs")}${flag(view)}`
+  const head = drift + rejected + notices
+  if (!items.length) return `${head}${empty("needs")}${flag(view)}`
+  const filters = needsTypeFilters(items, typeFilter)
+  const visible = typeFilter === "all" ? items : items.filter((item) => needTypeOf(item) === typeFilter)
+  if (!visible.length) return `${head}${filters}${empty("needs")}${flag(view)}`
   const byTarget = new Map<string, OverlayItem>()
   for (const row of overlay?.items ?? []) {
     if (row.state === "refused" && dismissedRefused.has(row.requestId)) continue
@@ -469,7 +490,7 @@ export function renderNeeds(
     if (row.ageMs < prev.ageMs) byTarget.set(row.targetId, row)
   }
   const writerAlive = overlay?.writer.alive !== false
-  const cards = [...items].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => {
+  const cards = [...visible].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => {
     const id = String(item.id ?? "")
     const queued = byTarget.get(id)?.state === "queued" ? byTarget.get(id)! : undefined
     const overlayRefused = byTarget.get(id)?.state === "refused" ? byTarget.get(id)! : undefined
@@ -479,22 +500,24 @@ export function renderNeeds(
     const depositAt = queued ? (queued.depositedAt ?? (now - queued.ageMs)) : 0
     const clock = queued?.depositedAt != null ? queued.depositedAt + queued.ageMs : now
     const stalled = Boolean(queued && isQueuedStalled(depositAt, clock, writerAlive))
-    const classes = ["card", "is-needs_you", queued ? "is-queued" : "", stalled ? "is-stalled" : ""].filter(Boolean).join(" ")
+    const classes = ["card", "is-needs_you", queued ? "is-queued" : "", stalled ? "is-stalled" : "", "is-open"].filter(Boolean).join(" ")
     const age = typeof item.ageSeconds === "number" ? ageTime(item.ageSeconds, now) : ""
     const reply = queued
       ? queuedRow(queued, id, writerAlive, now)
       : write && (item.seen || item.requeueable === true) ? writeReply(item) : replyBlock(commandList(item))
     const banner = !queued && reason ? refusedBanner(reason, id) : ""
-    return `<article class="${classes}">
+    return `<article class="${classes}" data-need="${esc(id)}">
 ${banner}
-<p class="idline"><span class="id">${esc(item.id)}</span>${needTypePill(item)}<span class="age">${age}</span></p>
+<button type="button" class="idline" data-need-toggle aria-expanded="true"><span class="id">${esc(item.id)}</span>${needTypePill(item)}<span class="age">${age}</span></button>
+<div class="card-body">
 <h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>
 ${questionBlock(item.summary)}
 ${evidenceLine(item.evidence, id)}
 ${reply}
+</div>
 </article>`
   }).join("")
-  return drift + rejected + notices + cards + flag(view)
+  return head + filters + cards + flag(view)
 }
 
 export function mergeBoardColumns(views: { columns?: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }[]; truncated?: boolean }[]): { kind: string; columns: { id: string; cards: Record<string, unknown>[]; truncated: boolean }[]; truncated: boolean } {
@@ -879,6 +902,7 @@ export function renderApp(
   dismissedRefused: ReadonlySet<string> = new Set(),
   activityFilter = "all",
   since = "7d",
+  needsFilter = "all",
 ): string {
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : "needs"
   const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
@@ -887,7 +911,7 @@ export function renderApp(
   const view = model.views?.[name] as never
   const body = name === "agents" ? renderAgents(view, now, write)
     : name === "activity" ? renderActivity(view, now, activityFilter)
-    : name === "needs" ? renderNeeds(view, write, overlay, now, refused, dismissedRefused)
+    : name === "needs" ? renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter)
     : name === "stats" ? renderStats(view as Record<string, unknown> | undefined, since)
     : name === "board" ? renderBoard(view, now)
     : RENDER[name]!(view, now)

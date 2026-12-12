@@ -117,6 +117,20 @@
 }
 
 .idline .age { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+button.idline {
+  width: 100%;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.card.is-needs_you:not(.is-open) .card-body { display: none; }
 .owner-note { color: var(--accent); font-weight: 600; }
 .evidence { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 0; }
 .note-head {
@@ -288,6 +302,18 @@
 }
 
 .actions .ghost { border-color: var(--border); }
+
+@media (max-width: 720px) {
+  .card.is-needs_you.is-open .actions {
+    position: sticky;
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + var(--space-3));
+    z-index: 1;
+    margin: var(--space-2) calc(var(--space-4) * -1) 0;
+    padding: var(--space-2) var(--space-4);
+    background: var(--surface-1);
+    border-top: 1px solid var(--border);
+  }
+}
 
 .checks { list-style: none; margin: var(--space-2) 0; padding: 0; }
 .reply { margin-top: var(--space-3); }

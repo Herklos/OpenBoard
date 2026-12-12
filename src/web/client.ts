@@ -21,6 +21,7 @@ let streamLive = false
 let bannerWhen = ""
 let refreshedAt = 0
 let activityFilter = "all"
+let needsFilter = "all"
 const seenEvents = new Set<string>()
 let primed = false
 let lastViews: Record<string, unknown> | undefined
@@ -280,12 +281,34 @@ function restoreDrafts(root: ParentNode | null): void {
 }
 
 function captureNeeds(root: ParentNode | null): void {
+  root?.querySelectorAll("article[data-need] > [data-need-toggle]").forEach((node) => {
+    const card = node.closest("article[data-need]")
+    const id = (card as HTMLElement | null)?.dataset.need ?? ""
+    if (id) needOpen.set(id, node.getAttribute("aria-expanded") !== "false")
+  })
   root?.querySelectorAll("details[data-need]").forEach((node) => {
     if (node instanceof HTMLDetailsElement) needOpen.set(node.dataset.need ?? "", node.open)
   })
 }
 
+function setNeedExpanded(card: HTMLElement, toggle: Element, open: boolean): void {
+  toggle.setAttribute("aria-expanded", open ? "true" : "false")
+  card.classList.toggle("is-open", open)
+  needOpen.set(card.dataset.need ?? "", open)
+}
+
 function applyNeeds(root: ParentNode | null): void {
+  root?.querySelectorAll("article[data-need] > [data-need-toggle]").forEach((node) => {
+    const card = node.closest("article[data-need]")
+    if (!(card instanceof HTMLElement)) return
+    const id = card.dataset.need ?? ""
+    const open = needOpen.has(id) ? needOpen.get(id)! : true
+    setNeedExpanded(card, node, open)
+    node.addEventListener("click", (event) => {
+      event.stopPropagation()
+      setNeedExpanded(card, node, node.getAttribute("aria-expanded") !== "true")
+    })
+  })
   root?.querySelectorAll("details[data-need]").forEach((node) => {
     if (!(node instanceof HTMLDetailsElement)) return
     const id = node.dataset.need ?? ""
@@ -632,6 +655,12 @@ function bind(root: ParentNode | null) {
       paintLast()
     })
   })
+  root?.querySelectorAll("[data-needs-filter]").forEach((node) => {
+    node.addEventListener("click", () => {
+      needsFilter = (node as HTMLElement).dataset.needsFilter || "all"
+      paintLast()
+    })
+  })
   root?.querySelectorAll("[data-tab]").forEach((node) => {
     node.addEventListener("click", () => {
       const name = (node as HTMLElement).dataset.tab
@@ -965,8 +994,8 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since))
-  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since))
+  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter))
+  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter))
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
