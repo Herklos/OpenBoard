@@ -26,17 +26,19 @@ mkdir -p "$STAGE/$NAME/test/fixtures"
 cp -a test/fixtures/snapshots "$STAGE/$NAME/test/fixtures/"
 
 mkdir -p "$OUT"
+# Probe the flag (bsdtar supports these even when --help omits them). Before -f.
+tar_supports() {
+  tar "$1" -cf /dev/null -T /dev/null >/dev/null 2>&1
+}
 TAR_FLAGS=()
-# Prefer flags that strip macOS extended attributes when the local tar supports them.
-# These must come before -f; otherwise tar treats the next token as the archive path.
-if tar --help 2>&1 | grep -q -- '--no-xattrs'; then
+if tar_supports --no-xattrs; then
   TAR_FLAGS+=(--no-xattrs)
 fi
-if tar --help 2>&1 | grep -q -- '--no-mac-metadata'; then
+if tar_supports --no-mac-metadata; then
   TAR_FLAGS+=(--no-mac-metadata)
 fi
-tar "${TAR_FLAGS[@]}" -czf "$OUT/$NAME.tar.gz" -C "$STAGE" "$NAME"
-
+# bash 3.2 + set -u: empty "${arr[@]}" is unbound; ${arr[@]+"${arr[@]}"} is safe.
+tar ${TAR_FLAGS[@]+"${TAR_FLAGS[@]}"} -czf "$OUT/$NAME.tar.gz" -C "$STAGE" "$NAME"
 if command -v shasum >/dev/null 2>&1; then
   (cd "$OUT" && shasum -a 256 "$NAME.tar.gz" > SHA256SUMS)
 else

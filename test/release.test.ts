@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, readFileSync, statSync, readdirSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync, statSync, readdirSync, mkdtempSync, rmSync } from "node:fs"
 import { execFileSync, spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -70,13 +70,42 @@ test("scripts/release.sh never publishes: no tag, push, release or upload comman
     assert.doesNotMatch(code, bad)
   assert.match(code, /shasum -a 256/)
   assert.match(code, /^export COPYFILE_DISABLE=1$/m)
-  assert.match(code, /tar --help[\s\S]*--no-xattrs/)
-  assert.match(code, /tar --help[\s\S]*--no-mac-metadata/)
+  assert.match(code, /tar_supports\(\)/)
+  assert.match(code, /tar "\$1" -cf \/dev\/null -T \/dev\/null/)
+  assert.doesNotMatch(code, /tar --help/)
   assert.match(code, /TAR_FLAGS\+=\(--no-xattrs\)/)
   assert.match(code, /TAR_FLAGS\+=\(--no-mac-metadata\)/)
-  assert.match(code, /tar "\$\{TAR_FLAGS\[@\]\}" -czf/)
+  assert.match(code, /tar \$\{TAR_FLAGS\[@\]\+"\$\{TAR_FLAGS\[@\]\}"\} -czf/)
 })
 
+test("release.sh flag detection does not need --help text and empty TAR_FLAGS is set -u safe", () => {
+  const bin = mkdtempSync(join(tmpdir(), "openboard-fake-tar-"))
+  const fake = join(bin, "tar")
+  const realTar = execFileSync("bash", ["-c", "command -v tar"], { encoding: "utf8" }).trim()
+  // Fake tar: --help lists nothing; --no-* probes fail; other ops delegate to the real tar.
+  writeFileSync(fake, `#!/bin/bash
+case "$*" in
+  *--help*) exit 0 ;;
+  *--no-xattrs*|*--no-mac-metadata*) exit 1 ;;
+esac
+exec ${JSON.stringify(realTar)} "$@"
+`, { mode: 0o755 })
+  const snippet = `
+set -euo pipefail
+export PATH=${JSON.stringify(bin)}:$PATH
+tar_supports() { tar "$1" -cf /dev/null -T /dev/null >/dev/null 2>&1; }
+TAR_FLAGS=()
+if tar_supports --no-xattrs; then TAR_FLAGS+=(--no-xattrs); fi
+if tar_supports --no-mac-metadata; then TAR_FLAGS+=(--no-mac-metadata); fi
+test "\${#TAR_FLAGS[@]}" -eq 0
+tar \${TAR_FLAGS[@]+"\${TAR_FLAGS[@]}"} -cf /dev/null -T /dev/null
+echo ok
+`
+  const r = spawnSync("bash", ["-c", snippet], { encoding: "utf8", env: process.env })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^ok$/m)
+  rmSync(bin, { recursive: true, force: true })
+})
 test("release.sh builds the archive, checksums it, installs it in a temp dir and runs doctor there; no tag or ref changes", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
   const out = mkdtempSync(join(tmpdir(), "openboard-release-"))
   const refs = () => execFileSync("git", ["for-each-ref"], { cwd: ROOT, encoding: "utf8" })

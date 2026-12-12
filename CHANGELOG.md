@@ -10,7 +10,7 @@
 - Web: `countNewActivity` accumulates new row keys while scrolled away so the pill never drops when earlier events leave the activity window, drops keys that no longer match the filter or Show system toggle, and keys overlay `inbox_refused` rows by request id so refreshes do not inflate the pill; pasted URL token extraction; 401/403 kill auth instead of retrying; Offline/reconnecting wins over the rejected banner and flips within seconds on `navigator.onLine` / stream failure; empty Needs copy depends on runner state; `GET /favicon.ico` returns 204 without auth.
 - `openboard status` keeps the journal runner while a server holds the lock, and mentions `OPENBOARD_RUNNER=1 is ignored` only when that env is set.
 - `openboard up` SIGTERM stops the process group so a second up can take the lock cleanly.
-- `scripts/release.sh` passes `--no-xattrs` / `--no-mac-metadata` when tar supports them.
+- `scripts/release.sh` probes tar for `--no-xattrs` / `--no-mac-metadata` (macOS bsdtar) and expands the flag array safely under bash 3.2 `set -u`.
 
 ## 0.3.3 - 2026-12-12
 
