@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { REL, RM, approveAll, codeOf, doneTask, openTask, tmpBoard, ROOT } from "./helpers.ts"
+import { A, B, PASS, REL, RM, approveAll, approvedSpecAndTask, codeOf, doneTask, openTask, tmpBoard, ROOT } from "./helpers.ts"
 import { EVALUATORS, GUARD_NAMES } from "../src/guards.ts"
 import { KINDS } from "../src/store.ts"
 import { EventLog } from "../src/events.ts"
@@ -213,4 +213,35 @@ test("a guard declared in requires runs at the submit of that step only", () => 
   const e = t.board.file({ kind: "epic", title: "e" }, "roadmapper").id // no acceptance
   t.board.claim("roadmapper", RM)
   assert.equal(t.board.submit(RM.session, e, { summary: "draft" }).run.pos, 1) // the draft step does not require it
+})
+
+test("release_content_done resolves tasks through spec rows", () => {
+  for (const rowUsesRef of [true, false]) {
+    for (const taskRelation of ["cites", "part_of", "refs"]) {
+      const t = tmpBoard()
+      const epic = t.board.file({ kind: "epic", title: "epic", fields: { acceptance: "ok" } }, "roadmapper").id
+      const rel = t.board.file({ kind: "release", title: "release", fields: { date: "2026-12-31" } }, "releaser").id
+      t.board.link(epic, { type: "targets", target: rel }, "roadmapper")
+      approveAll(t, epic)
+      const { s, task } = approvedSpecAndTask(t, rowUsesRef ? [epic] : undefined)
+      if (!rowUsesRef) t.board.link(s.id, { type: "part_of", target: epic }, "planner")
+      const unrelated = taskRelation === "cites" ? undefined : approvedSpecAndTask(t).s.id
+      const part = unrelated === undefined ? task : t.board.file({
+        kind: "task", title: "Epic work", cites: [unrelated],
+        ...(taskRelation === "refs" ? { refs: [s.id] } : { links: [{ type: "part_of", target: s.id }] }),
+      }, "planner")
+      atCheck(t, rel, REL)
+      const blocked = submitCheck(t, rel, REL)
+      assert.equal(blocked.code, "release_content_not_done")
+      assert.ok(blocked.message.includes(part.id), blocked.message)
+      for (const id of new Set([task.id, part.id])) {
+        t.board.claim("builder", A, id)
+        t.board.submit(A.session, id, { evidence: PASS })
+        t.board.claim("reviewer", B, id)
+        t.board.verify(B.session, id, { verdict: "accept" })
+      }
+      assert.equal(submitCheck(t, rel, REL).code, "no_error")
+      t.board.close()
+    }
+  }
 })

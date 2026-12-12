@@ -1,7 +1,7 @@
 ---
 description: Implements approved tasks and submits real test evidence. Never verifies its own work.
 mode: primary
-model: openai/gpt-6.2-sol
+model: xai/grok-4.7
 permissions:
   - action: edit
     resource: "*"

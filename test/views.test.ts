@@ -975,8 +975,8 @@ test("openboard board is read-only, refuses an unknown view and an unknown flag"
       })))
       assert.deepEqual(json, again)
       const builder = json.agents.roles.find((item: { role: string }) => item.role === "builder")
-      assert.equal(builder.model, "openai/gpt-6.2-sol")
-      assert.equal(builder.family, "openai")
+      assert.equal(builder.model, "xai/grok-4.7")
+      assert.equal(builder.family, "xai")
     } finally { opened.close() }
     const missingRecord = p.cli(["board", "record", "X-9"])
     assert.equal(missingRecord.code, 1)

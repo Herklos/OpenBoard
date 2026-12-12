@@ -5,6 +5,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFile
 import { join } from "node:path"
 import { ROOT, tmp, tmpProject } from "./helpers.ts"
 import { Board } from "../src/store.ts"
+import { drainInbox } from "../src/inbox.ts"
 import { sandboxUsable } from "../src/sandbox.ts"
 import { loadConfig } from "../src/config.ts"
 import { A, PASS } from "./helpers.ts"
@@ -370,4 +371,35 @@ test("openboard web prints a plugin drift warning and keeps serving", async () =
   assert.match(out, /warning: this project's OpenBoard plugin is 0\.0\.1, the CLI is .+\. Run openboard doctor --fix, then restart openboard up\./)
   child.kill("SIGTERM")
   await new Promise((r) => child.once("exit", r))
+})
+
+test("file queues typed fields and refs and refuses invalid input", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  for (const domain of ["pm", "product"]) assert.equal(p.cli(["domain", "install", domain]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(p.log, loadConfig(boardDir))
+  try {
+    const brief = board.file({ kind: "brief", title: "Source" }, "strategist")
+    assert.equal(brief.id, "B-1")
+    const file = (...flags: string[]) => p.cli(["file", "--kind", "epic", "--title", "Follow-up", "--wait", "0", ...flags])
+    const queued = file("--field", "acceptance=true", "--field", "priority=2", "--ref", "B-1")
+    assert.equal(queued.code, 0, queued.out)
+    await drainInbox(board, boardDir)
+    assert.deepEqual(board.get("E-1").fields, { acceptance: "true", priority: 2 })
+    assert.deepEqual(board.get("E-1").refs, ["B-1"])
+    for (const [flags, message] of [
+      [["--field", "=bad"], /key=value/],
+      [["--field", "priority=2", "--field", "priority=3"], /priority.*(repeat|already)|duplicate.*priority/i],
+    ] as const) {
+      const invalid = file(...flags)
+      assert.equal(invalid.code, 1, invalid.out)
+      assert.match(invalid.out, message)
+    }
+    const missing = file("--ref", "B-99")
+    assert.equal(missing.code, 0, missing.out)
+    await drainInbox(board, boardDir)
+    assert.equal(board.events.at(-1)?.type, "inbox_refused")
+    assert.equal(board.events.at(-1)?.data.error.code, "ref_missing")
+  } finally { board.close() }
 })

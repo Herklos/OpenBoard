@@ -1,6 +1,6 @@
 {
-  "name": "workflow unsupported",
-  "description": "roadmap-planning is a file: flow and is refused. See test/pm.test.ts.",
+  "name": "PM roadmap planning",
+  "description": "A roadmap phase can be filed for the PM roadmap-planning workflow.",
   "tags": [
     "pm_guards"
   ],
@@ -9,7 +9,7 @@
       "as": {
         "agent": "roadmapper",
         "session": "s-rm",
-        "model": "openai/gpt-6.2-sol"
+        "model": "xai/grok-4.5"
       },
       "tool": "board_file",
       "input": {
@@ -18,7 +18,8 @@
         "workflow": "roadmap-planning"
       },
       "expect": {
-        "error": "workflow_unsupported"
+        "ok": true,
+        "result": { "phase": "queued" }
       }
     }
   ]

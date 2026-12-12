@@ -131,7 +131,7 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 
 ## Intentionally unsupported and not verified
 
-A workflow `file:` entry is refused with `workflow_unsupported` by choice. `roadmap-planning` (`templates/domains/growth/workflows/roadmap-planning.yaml`) is that case. The runner does not execute those entries (`test/pm.test.ts`).
+Custom workflows with `file:` flow entries are refused with `workflow_unsupported` because the runner does not execute those entries.
 
 A UI beyond the read-only TUI view is not verified. Push delivery to a real phone is not verified. Lot verdicts are in `docs/PLAN-STATUS.md`.
 
@@ -143,7 +143,7 @@ A UI beyond the read-only TUI view is not verified. Push delivery to a real phon
 - **Journal:** `linked`, `unlinked` and `tagged` events carry the resulting arrays, so replay never re-checks a rule and any rule change leaves old journals readable. A `filed` event carries `links` and `fields`; old `dependsOn` events still replay.
 - **Tags:** `board_tag` is an owner-only tool. The store refuses any other agent (`owner_only`); labels are trimmed, lowercased, `[a-z0-9._-]`, 1 to 32 characters, at most 12 per record (`invalid_tag`, `too_many_tags`). A role that puts `tags` in `fields` gets `tags_owner_only`. `board_list` filters on `tag`.
 - **Guards** live in `src/guards.ts`: a table of name to evaluator, tested so that a name without an evaluator fails the suite. A guard in a step's `requires` runs at the `submit` of that step (`spec_rows_approved` is a claim-time filter). `links_resolve`, `no_dependency_cycle`, `dates_ordered`, `epic_has_acceptance`, `release_content_done`, `schema_valid`, `tasks_cite_spec` refuse with a code and a `next`. `release_content_done` refuses a release with no content (no task `ships_in` it, no epic `targets` it) with `release_content_empty`, and unfinished content with `release_content_not_done`. `board_submit` may carry `fields`, merged and checked before the guards run. A guard name that is not in that table is ignored at run time (`src/store.ts`).
-- **Workflows:** the six project-management workflows and the `roadmapper`, `releaser`, `challenger` roles are templates. An owned kind with several workflows (`roadmap_phase`, `release`) picks the owning domain’s first matching workflow at filing; name `workflow` to opt into a secondary one. Schedule-triggered and `file:` workflows are excluded from that default. A workflow with a `file:` entry (`roadmap-planning`) is refused with `workflow_unsupported` because the runner does not execute workflow file entries; `trigger:` is read and inert.
+- **Workflows:** the six project-management workflows and the `roadmapper`, `releaser`, `challenger` roles are templates. An owned kind with several workflows (`roadmap_phase`, `release`) picks the owning domain’s first matching workflow at filing; name `workflow` to opt into a secondary one. Schedule-triggered and `file:` workflows are excluded from that default. In `roadmap-planning`, the roadmapper drafts the phase, the challenger reviews it, and the owner approves it at the human gate. The configuration reads `trigger:` without acting on it.
 - **Not covered:** no date check at link time (only the guard), a crash between the children's `filed` events and the parent's leaves orphan records.
 
 ## Domains (OB3)

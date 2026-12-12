@@ -195,6 +195,8 @@ function applyFile(board: Board, args: Record<string, unknown>): { id: string } 
     kind: args.kind,
     title,
     body,
+    fields: args.fields as Record<string, unknown> | undefined,
+    refs: args.refs as string[] | undefined,
     cites: Array.isArray(args.cites) ? args.cites.filter((id): id is string => typeof id === "string") : undefined,
     links: Array.isArray(args.links) ? args.links as { type: string; target: string }[] : undefined,
     workflow: typeof args.workflow === "string" ? args.workflow : undefined,

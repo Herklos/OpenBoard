@@ -138,6 +138,8 @@ In the owner agent, `/requeue <id> [note]` calls `board_requeue`. approve means 
 
 `openboard file`, `approve`, `reject`, `requeue`, `start`, `runner stop` and `runner resume` write `.board/inbox/<time>-<id>.json`. They do not open a port and they do not call a model. The server that holds `.board/log/.lock` applies the file on its next pass (about 2 seconds, and when the platform reports a directory change). A reader that sees a valid item takes the lock and applies it. If another process holds the lock, the reader leaves the file alone.
 
+Use repeatable `openboard file --field key=value` flags to set fields and repeatable `--ref ID` flags to reference existing records. Field values use JSON when valid and otherwise stay as text. The `acceptance` and `date` fields always use the supplied text.
+
 `openboard approve` prints the title, the step, the summary and the evidence, then stores that view in `seen`. If the record changed, the server rejects it with `stale_approval`. Without a terminal, pass `--yes`. `openboard reject` requires `--note`.
 
 `openboard start <role> [id]` starts a session even when no trigger matches. It still refuses a guard, a human gate, a suspended role, the owner role, the sandbox and the daily cap. `openboard runner resume <role>` is the same refusal set as `board_runner_resume`.
@@ -304,7 +306,7 @@ sandbox:
 
 For an emergency stop, create `.board/runner.stop`. The runner stops active sessions and does not start new ones (`src/runner.ts`). Remove the file to allow starts again. A role suspended after repeated failures resumes when `until` is reached, when the config or model fingerprint changes, or when the owner calls `board_runner_resume`.
 
-`roadmap-planning` is refused with `workflow_unsupported`. It is a `file:` flow entry. The runner does not execute those (`test/pm.test.ts`).
+In the PM workflow `roadmap-planning`, the roadmapper drafts the phase, the challenger reviews it, and the owner approves it. Custom workflows with `file:` flow entries are refused with `workflow_unsupported`.
 
 Resume after a stop file is removed, after `until` (backoff), after the config or model fingerprint changes, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
 

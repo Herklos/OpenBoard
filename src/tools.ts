@@ -52,14 +52,14 @@ export const TOOLS: ToolDef[] = [
     description: "File a new record. Your role decides which kinds you may file.",
     input: obj({
       kind: str(KINDS.join(" | ")), title: str("One line"), body: str("Details and acceptance criteria"),
-      cites: strings, depends_on: strings, fields, workflow: str("Workflow name"), domain: str("Optional: an installed domain; its workflows are used"),
+      cites: strings, refs: strings, depends_on: strings, fields, workflow: str("Workflow name"), domain: str("Optional: an installed domain; its workflows are used"),
       links: { type: "array", items: obj({
         type: str("Link type"), target: str("Existing record id"),
         new: obj({ title: str("New record title"), kind: str(KINDS.join(" | ")), criterion: str("New record criterion") }, ["title"]),
       }, ["type"]) },
     }, ["kind", "title"]),
     run: (b, who, i) => view(b.file({
-      kind: i.kind, title: i.title, body: i.body, cites: i.cites, dependsOn: i.depends_on, links: i.links, fields: i.fields, workflow: i.workflow, domain: i.domain,
+      kind: i.kind, title: i.title, body: i.body, cites: i.cites, refs: i.refs, dependsOn: i.depends_on, links: i.links, fields: i.fields, workflow: i.workflow, domain: i.domain,
     }, who.agent)),
   },
   {

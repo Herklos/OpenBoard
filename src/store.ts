@@ -830,7 +830,11 @@ export class Board {
         if (this.hasRef(handoff.to, source.id)) continue
         this.handoffsBusy = true
         try {
-          this.file({ kind: handoff.to, title: source.title, refs: [source.id], domain: domainName })
+          const { tags: _tags, ...fields } = source.fields
+          const sections = [`From ${source.id} (${source.kind}): ${source.title}`]
+          if (source.body) sections.push(source.body)
+          if (typeof fields.acceptance === "string" && fields.acceptance.trim()) sections.push(`Acceptance criteria:\n${fields.acceptance}`)
+          this.file({ kind: handoff.to, title: source.title, body: sections.join("\n\n"), fields, refs: [source.id], domain: domainName })
         } catch { /* pending via pendingHandoffs(); retried on sweep/open */ }
         finally { this.handoffsBusy = false }
       }

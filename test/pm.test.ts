@@ -1,9 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { parse } from "yaml"
 import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
-import { A, CH, REL, ROOT, codeOf, doneTask, openTask, tmpBoard } from "./helpers.ts"
+import { A, CH, REL, RM, ROOT, codeOf, doneTask, openTask, tmpBoard } from "./helpers.ts"
 import { familyOf, loadConfig } from "../src/config.ts"
 
 const tool = (n: string) => [...TOOLS, ...OWNER_TOOLS].find((t) => t.name === n)!
@@ -38,6 +38,38 @@ test("the six project-management workflows ship and load", () => {
   assert.ok(cfg.roles.roadmapper)
 })
 
+test("shipped PM workflows use only PM roles and never file from a flow", () => {
+  const pm = `${ROOT}templates/domains/pm`
+  const { roles } = parse(readFileSync(`${pm}/domain.yaml`, "utf8"))
+  for (const file of readdirSync(`${pm}/workflows`)) {
+    const { flow } = parse(readFileSync(`${pm}/workflows/${file}`, "utf8"))
+    for (const entry of flow) {
+      assert.ok(!("file" in entry), file)
+      if ("step" in entry) assert.ok(Object.hasOwn(roles, entry.step.split(".")[0]), `${file}: ${entry.step}`)
+    }
+  }
+  for (const name of ["roadmap-planning", "roadmap-review"]) {
+    assert.equal(readFileSync(`${ROOT}templates/domains/growth/workflows/${name}.yaml`, "utf8"), readFileSync(`${pm}/workflows/${name}.yaml`, "utf8"))
+  }
+})
+
+test("a filed roadmap-planning phase starts with a claimable roadmapper step", () => {
+  const t = tmpBoard()
+  const phase = t.board.file({ kind: "roadmap_phase", title: "Next phase", workflow: "roadmap-planning" }, "roadmapper")
+  const claim = t.board.claim("roadmapper", RM, phase.id)
+  assert.ok("record" in claim)
+  assert.equal(claim.record.id, phase.id)
+  assert.deepEqual(claim.record.flow[claim.record.run.pos], { step: "roadmapper.draft_phase" })
+})
+
+test("board_file accepts refs to existing records", () => {
+  const t = tmpBoard()
+  const epic = t.board.file({ kind: "epic", title: "Epic" }, "roadmapper")
+  const row = call(t, "board_file", { ...A, agent: "planner" }, { kind: "spec_row", title: "Spec", refs: [epic.id] })
+  assert.equal(row.ok, true)
+  assert.deepEqual(t.board.get(row.body.id).refs, [epic.id])
+})
+
 test("owned pm kinds pick a default workflow; named secondary and unsupported stay available", () => {
   const t = tmpBoard()
   assert.equal(t.board.file({ kind: "release", title: "r" }, "releaser").workflow, "release-prepare")
@@ -45,7 +77,6 @@ test("owned pm kinds pick a default workflow; named secondary and unsupported st
   assert.equal(t.board.file({ kind: "epic", title: "e" }, "roadmapper").workflow, "roadmap-change")
   assert.equal(t.board.file({ kind: "roadmap_phase", title: "p2", workflow: "roadmap-change" }, "roadmapper").workflow, "roadmap-change")
   assert.equal(t.board.file({ kind: "roadmap_phase", title: "p3", workflow: "roadmap-review" }, "roadmapper").workflow, "roadmap-review")
-  assert.equal(codeOf(() => t.board.file({ kind: "roadmap_phase", title: "p4", workflow: "roadmap-planning" }, "roadmapper")), "workflow_unsupported")
   assert.equal(codeOf(() => t.board.file({ kind: "epic", title: "e2", workflow: "release-prepare" }, "roadmapper")), "workflow_kind_mismatch")
 })
 
