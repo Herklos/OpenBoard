@@ -678,6 +678,7 @@ export class Board {
         expired.push(r.id)
       }
     }
+    this.retryHandoffs()
     return expired
   }
   releaseOrphanLeases(): string[] {
@@ -763,10 +764,22 @@ export class Board {
     if (input.domain !== undefined && !domain)
       throw new BoardError("unknown_domain", `Domain ${input.domain} is not installed.`, "Install it with openboard domain install.")
     const inDomain = (w: Config["workflows"][string]) => !domain || domain.workflows.includes(w.name)
-    const candidates = Object.values(this.config.workflows).filter((w) => applies(w) && inDomain(w))
-    if (input.workflow === undefined && candidates.length > 1)
+    const auto = (w: Config["workflows"][string]) => applies(w) && inDomain(w) && !w.trigger && !w.flow.some((entry) => "file" in entry)
+    const candidates = Object.values(this.config.workflows).filter(auto)
+    const ownerName = domain?.name ?? this.ownerOfKind(input.kind)
+    const preferred = () => {
+      if (candidates.length <= 1) return candidates[0]
+      const order = ownerName ? this.config.domains[ownerName]?.workflows : undefined
+      if (!order) return undefined
+      for (const name of order) {
+        const hit = candidates.find((w) => w.name === name)
+        if (hit) return hit
+      }
+      return undefined
+    }
+    if (input.workflow === undefined && candidates.length > 1 && !preferred())
       throw new BoardError("workflow_required", `Several workflows apply to ${input.kind}.`, `Choose a workflow: ${candidates.map((w) => w.name).join(", ")}.`)
-    const wf = input.workflow === undefined ? candidates[0] : Object.hasOwn(this.config.workflows, input.workflow) && inDomain(this.config.workflows[input.workflow]!) ? this.config.workflows[input.workflow] : undefined
+    const wf = input.workflow === undefined ? preferred() : Object.hasOwn(this.config.workflows, input.workflow) && inDomain(this.config.workflows[input.workflow]!) ? this.config.workflows[input.workflow] : undefined
     if (!wf) throw new BoardError("no_workflow", `No workflow ${input.workflow ?? `for kind ${input.kind}`}.`, "Choose an existing workflow or add one under .board/workflows/.")
     if (!applies(wf)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`, "Choose a workflow for this kind.")
     if (wf.flow.some((entry) => "file" in entry))
@@ -815,9 +828,39 @@ export class Board {
         if (this.hasRef(handoff.to, source.id)) continue
         try {
           this.file({ kind: handoff.to, title: source.title, refs: [source.id], domain: domainName })
-        } catch { /* target kind not fileable yet */ }
+        } catch (e) {
+          const code = e instanceof BoardError ? e.code : "handoff_error"
+          const message = boundText(e instanceof Error ? e.message : String(e), 200) ?? "handoff failed"
+          const seen = this.events.some((ev) =>
+            ev.type === "handoff_failed" && ev.data.id === source.id && ev.data.kind === handoff.to && ev.data.code === code)
+          if (!seen) this.commit("handoff_failed", { id: source.id, kind: handoff.to, code, message })
+        }
       }
     }
+  }
+
+  /** Approved/done sources whose downstream handoff target is missing. */
+  pendingHandoffs(): { id: string; to: string }[] {
+    const out: { id: string; to: string }[] = []
+    for (const source of this.state.records.values()) {
+      if (source.status !== "approved" && source.status !== "done") continue
+      for (const domain of Object.values(this.config.domains)) {
+        for (const handoff of domain.handoffs ?? []) {
+          if (handoff.kind !== source.kind) continue
+          const triggerOk = handoff.on === "done" ? source.status === "done" : source.status === "approved" || source.status === "done"
+          if (!triggerOk) continue
+          if (!this.ownerOfKind(handoff.to)) continue
+          if (this.hasRef(handoff.to, source.id)) continue
+          out.push({ id: source.id, to: handoff.to })
+        }
+      }
+    }
+    return out
+  }
+
+  private retryHandoffs() {
+    if (!this.log.writable) return
+    for (const record of [...this.state.records.values()]) this.fireHandoffs(record)
   }
 
   file(input: FileInput, actorRole?: string): BoardRecord {

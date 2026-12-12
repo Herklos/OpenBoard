@@ -248,3 +248,123 @@ test("web helpers: multi-domain switcher and chips; single-domain render stays w
   }, "needs", 0, false, null, {}, new Set(), "all", "7d", "all", 0, { multiDomain: true })
   assert.match(many, /domain-chip/)
 })
+
+test("product install creates strategist, analyst and critic agent files", () => {
+  const dir = project()
+  installDomain(dir, "product", { templates: T })
+  for (const name of ["strategist", "analyst", "critic"]) {
+    assert.ok(existsSync(join(dir, `.opencode/agents/${name}.md`)), name)
+  }
+})
+
+function fileOwnedKinds(dir: string, domains: string[]) {
+  const b = boardOf(dir)
+  const by = Object.fromEntries(availableDomains(T).map((d) => [d.name, d]))
+  const kinds = domains.flatMap((name) => by[name]!.owns ?? [])
+  for (const kind of kinds) {
+    const fields = kind === "epic" ? { acceptance: "ok" } : kind === "release" || kind === "milestone" || kind === "roadmap_phase" ? { date: "2026-06-01" } : undefined
+    const rec = b.file({ kind, title: `file ${kind}`, ...(fields ? { fields } : {}) })
+    assert.ok(rec.id, kind)
+    assert.ok(rec.workflow, kind)
+  }
+  b.close()
+  return kinds
+}
+
+test("code+pm+product: every owned kind files without naming a workflow", () => {
+  const dir = project()
+  installDomain(dir, "pm", { templates: T })
+  installDomain(dir, "product", { templates: T })
+  const kinds = fileOwnedKinds(dir, ["code", "pm", "product"])
+  assert.ok(kinds.includes("idea"))
+  assert.ok(kinds.includes("release"))
+  assert.ok(kinds.includes("decision"))
+})
+
+test("code+pm: every owned kind files without naming a workflow", () => {
+  const dir = project()
+  installDomain(dir, "pm", { templates: T })
+  const kinds = fileOwnedKinds(dir, ["code", "pm"])
+  assert.ok(kinds.includes("roadmap_phase"))
+  assert.ok(kinds.includes("task"))
+  assert.ok(!kinds.includes("brief"))
+})
+
+test("manifest screens: three layouts render, pm Roadmap/Releases leave More, timeline orders by date", () => {
+  const rows = [
+    { id: "M-1", title: "Late", kind: "milestone", status: "open", column: "queued", fields: { date: "2026-09-01" } },
+    { id: "P-1", title: "Early", kind: "roadmap_phase", status: "open", column: "queued", fields: { date: "2026-01-01" } },
+    { id: "E-1", title: "Mid", kind: "epic", status: "open", column: "queued", fields: { date: "2026-03-01" } },
+  ]
+  const list = render.renderDomainScreen({ id: "epics", title: "Epics", layout: "list", kinds: ["epic"] }, rows)
+  assert.match(list, /record-list|record-row/)
+  const board = render.renderDomainScreen({ id: "briefs", title: "Briefs", layout: "board", kinds: ["brief"] }, rows)
+  assert.match(board, /domain-board|cols/)
+  const timeline = render.renderDomainScreen({ id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["roadmap_phase", "epic", "milestone"] }, rows)
+  assert.match(timeline, /timeline/)
+  const early = timeline.indexOf("Early")
+  const mid = timeline.indexOf("Mid")
+  const late = timeline.indexOf("Late")
+  assert.ok(early >= 0 && mid > early && late > mid)
+  assert.match(timeline, /2026-01-01/)
+  const pmScreens = [
+    { id: "roadmap", title: "Roadmap" },
+    { id: "epics", title: "Epics" },
+    { id: "releases", title: "Releases" },
+  ]
+  const nav = render.renderNav("roadmap", 0, 0, { domainScreens: pmScreens, hidePm: true, domain: "pm" })
+  assert.match(nav, /nav-desk domain-tab[^>]*data-screen="roadmap"/)
+  assert.match(nav, /nav-desk domain-tab[^>]*data-screen="releases"/)
+  const more = nav.match(/<div class="more-panel">([\s\S]*?)<\/div>/)?.[1] ?? ""
+  assert.match(more, /data-screen="failures"/)
+  assert.doesNotMatch(more, /data-screen="release"/)
+  assert.ok([...more.matchAll(/<button\b[^>]*data-screen="roadmap"[^>]*>/g)].every((m) => m[0].includes("data-domain-screen")))
+  const dir = project()
+  installDomain(dir, "pm", { templates: T })
+  const b = boardOf(dir)
+  b.file({ kind: "roadmap_phase", title: "Later", fields: { date: "2026-12-01" } }, "roadmapper")
+  b.file({ kind: "roadmap_phase", title: "Sooner", fields: { date: "2026-02-01" } }, "roadmapper")
+  const records = viewsFromBoard(b, { now: new Date(), view: "records", kind: "roadmap_phase" }) as {
+    records: { items: { id: string; title: string; fields?: { date?: string } }[] }
+  }
+  assert.equal(records.records.items.length, 2)
+  for (const item of records.records.items) assert.ok(item.fields?.date)
+  const html = render.renderDomainScreen(
+    { id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["roadmap_phase"] },
+    records.records.items.map((item) => ({ ...item, kind: "roadmap_phase", status: "open", column: "queued" })),
+  )
+  assert.ok(html.indexOf("Sooner") < html.indexOf("Later"))
+  b.close()
+})
+
+test("failed handoff is journaled, reported by doctor, and retried without duplicates", () => {
+  const dir = project()
+  installDomain(dir, "product", { templates: T })
+  installDomain(dir, "pm", { templates: T })
+  const cfg = loadConfig(join(dir, ".board"))
+  delete cfg.workflows["roadmap-change"]
+  const log = join(dir, ".board/log/events.ndjson")
+  const broken = Board.open(log, cfg)
+  const brief = broken.file({ kind: "brief", title: "Needs epic" }, "strategist")
+  broken.claim("strategist", { session: "s1", model: "openai/gpt-6.2-sol", agent: "strategist" })
+  broken.submit("s1", brief.id, { summary: "draft" })
+  broken.claim("critic", { session: "s2", model: "anthropic/claude-opus-5-5", agent: "critic" })
+  broken.verify("s2", brief.id, { verdict: "accept" })
+  broken.decide(brief.id, "approve")
+  assert.equal(broken.list().filter((r) => r.kind === "epic").length, 0)
+  assert.ok(broken.events.some((e) => e.type === "handoff_failed" && e.data.id === brief.id && e.data.kind === "epic"))
+  assert.deepEqual(broken.pendingHandoffs(), [{ id: brief.id, to: "epic" }])
+  broken.close()
+  const p = tmpProject()
+  // doctor on the broken board
+  const doctor = p.cli(["doctor"], {}, dir)
+  assert.match(doctor.out, /handoff/)
+  assert.match(doctor.out, /pending/)
+  const fixed = Board.open(log, loadConfig(join(dir, ".board")))
+  fixed.sweep()
+  assert.equal(fixed.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
+  fixed.sweep()
+  assert.equal(fixed.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
+  assert.equal(fixed.pendingHandoffs().length, 0)
+  fixed.close()
+})

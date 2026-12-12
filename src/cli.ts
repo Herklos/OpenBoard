@@ -832,6 +832,9 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   try {
     const board = Board.openReadOnly(join(root, ".board/log/events.ndjson"), loadConfig(join(root, ".board")))
     const trees = board.worktreeList()
+    const pending = board.pendingHandoffs()
+    for (const p of pending) line("warn", "handoff", `${p.id} → ${p.to} pending`)
+    if (!pending.length) line("ok", "handoff", "none pending")
     board.close()
     const missing = trees.filter((t) => !existsSync(t.path))
     line(missing.length ? "warn" : "ok", "worktrees", trees.length ? trees.map((t) => `${t.id}${existsSync(t.path) ? "" : " missing"}`).join(", ") : "none")

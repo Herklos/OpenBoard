@@ -25,7 +25,7 @@ lastExit: outcome, ts
 submitter: role, family
 state: kind, detail, until
 domain: name, title, icon, owns, screens, badge
-recordRow: id, title, kind, status, column, step, role, refs, domain, untrusted
+recordRow: id, title, kind, status, column, step, role, refs, domain, untrusted, fields
 ```
 
 `seen` on a needs item is `{ phase, step, pendingHash }` only while the record is `awaiting_approval` and has `run.pending`; otherwise it is `null`. `step` is the current step label and `pendingHash` is the approval hash from `src/inbox.ts`. `requeueable` is true for a `held` record or an `awaiting_approval` record whose pending step is not a gate, the records `openboard requeue` accepts.
@@ -104,7 +104,7 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 
 `domains` item: `{name, title, icon, owns, screens, badge}`. `badge` counts needs items plus active work (queued / in progress / in review / held) for kinds the domain owns. `screens` are the domain.yaml screen objects.
 
-`records` row: `{id, title, kind, status, column, step, role, refs, domain, untrusted}`. Filter with `kind` (comma-separated) and optional `status` (comma-separated). Bound 100.
+`records` row: `{id, title, kind, status, column, step, role, refs, domain, untrusted}` plus optional additive `fields` (`date`, `order` when set on the record). Filter with `kind` (comma-separated) and optional `status` (comma-separated). Bound 100.
 
 Needs items also carry additive `domain` (from the record or the owning domain; null on a single-domain board is fine).
 

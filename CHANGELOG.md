@@ -7,15 +7,17 @@
 ### Added
 
 - Domains: `pm` and full `product` ship beside `code`. `domain.yaml` gains optional `owns`, `screens` (board / list / timeline) and `handoffs`. One writer per kind across installed domains; install and doctor refuse or report overlaps.
-- Records: optional `refs: string[]` (validated ids) round-trip through files, journal and replay. Handoffs file the target kind with `refs: [sourceId]` when the source is approved or done; idempotent across restart; skipped when the target domain is not installed.
-- Views: additive `domains` and `records`; additive `domain` on needs items and activity events. `NAME_LOCK` / `VIEWS_CONTRACT.md` updated.
+- Records: optional `refs: string[]` (validated ids) round-trip through files, journal and replay. Handoffs file the target kind with `refs: [sourceId]` when the source is approved or done; idempotent across restart; skipped when the target domain is not installed. A failed handoff is journaled (`handoff_failed`), shown by `doctor`, and retried on sweep without duplicates.
+- Views: additive `domains` and `records` (records rows carry additive `fields.date` / `fields.order` for timeline sort); additive `domain` on needs items and activity events. `NAME_LOCK` / `VIEWS_CONTRACT.md` updated.
 - Web: with 2+ domains, a domain switcher after the brand (badge counts), domain chips on Needs me and Activity, and manifest screens via three generic layouts. With `pm` installed, Roadmap and Releases come from pm screens instead of More. Single-domain boards keep the v0.3.4 tabs and markup.
+- Product domain ships `strategist` / `analyst` / `critic` agent templates; code gains `decision-record` so every owned kind has a default workflow.
 - `openboard doctor --fix` migrates embedded v0.3.4 PM roles into the `pm` domain when they match the template; customised roles are reported, not overwritten.
 
 ### Changed
 
 - Fresh `openboard init` still installs only `code`; PM roles leave `templates/board/config.yaml` (and their agent files leave the shared opencode agents folder) for the pm domain.
-- Bundled assets: app.css 43 691 (domain switcher, chips, list/timeline layouts; budget 44 KB), app.js 118 055 (domain routing and records fetch; budget 125 KB).
+- Filing an owned kind without `--workflow` picks the owning domain’s first matching workflow (schedule / `file:` workflows stay opt-in by name).
+- Bundled assets: app.css 43 691 (domain switcher, chips, list/timeline layouts; budget 44 KB), app.js 118 072 (domain routing, records fields, handoff activity; budget 125 KB).
 
 ## 0.3.4 - 2026-12-12
 

@@ -38,15 +38,15 @@ test("the six project-management workflows ship and load", () => {
   assert.ok(cfg.roles.roadmapper)
 })
 
-test("a kind with several workflows needs one to be named, one with a single workflow gets it, and an unsupported one is refused", () => {
+test("owned pm kinds pick a default workflow; named secondary and unsupported stay available", () => {
   const t = tmpBoard()
-  assert.equal(codeOf(() => t.board.file({ kind: "release", title: "r" }, "releaser")), "workflow_required")
-  assert.equal(codeOf(() => t.board.file({ kind: "roadmap_phase", title: "p" }, "roadmapper")), "workflow_required")
+  assert.equal(t.board.file({ kind: "release", title: "r" }, "releaser").workflow, "release-prepare")
+  assert.equal(t.board.file({ kind: "roadmap_phase", title: "p" }, "roadmapper").workflow, "roadmap-change")
   assert.equal(t.board.file({ kind: "epic", title: "e" }, "roadmapper").workflow, "roadmap-change")
-  assert.equal(t.board.file({ kind: "roadmap_phase", title: "p", workflow: "roadmap-change" }, "roadmapper").workflow, "roadmap-change")
-  assert.equal(t.board.file({ kind: "roadmap_phase", title: "p", workflow: "roadmap-review" }, "roadmapper").workflow, "roadmap-review")
-  assert.equal(codeOf(() => t.board.file({ kind: "roadmap_phase", title: "p", workflow: "roadmap-planning" }, "roadmapper")), "workflow_unsupported")
-  assert.equal(codeOf(() => t.board.file({ kind: "epic", title: "e", workflow: "release-prepare" }, "roadmapper")), "workflow_kind_mismatch")
+  assert.equal(t.board.file({ kind: "roadmap_phase", title: "p2", workflow: "roadmap-change" }, "roadmapper").workflow, "roadmap-change")
+  assert.equal(t.board.file({ kind: "roadmap_phase", title: "p3", workflow: "roadmap-review" }, "roadmapper").workflow, "roadmap-review")
+  assert.equal(codeOf(() => t.board.file({ kind: "roadmap_phase", title: "p4", workflow: "roadmap-planning" }, "roadmapper")), "workflow_unsupported")
+  assert.equal(codeOf(() => t.board.file({ kind: "epic", title: "e2", workflow: "release-prepare" }, "roadmapper")), "workflow_kind_mismatch")
 })
 
 test("release-prepare end to end through the tools: releaser, check, another family verifies, human gate", () => {

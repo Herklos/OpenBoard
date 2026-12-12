@@ -1,0 +1,10 @@
+name: decision-record
+applies_to: decision
+flow:
+  - step: planner.draft
+  - step: reviewer.critique
+    on_reject: planner.draft
+    max_loops: 3
+    on_exhausted: human
+  - gate: human.approve
+    then: { status: approved }

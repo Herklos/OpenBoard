@@ -24,7 +24,7 @@ export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "d
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
 export const DOMAIN_FIELDS = ["name", "title", "icon", "owns", "screens", "badge"] as const
-export const RECORD_ROW_FIELDS = ["id", "title", "kind", "status", "column", "step", "role", "refs", "domain", "untrusted"] as const
+export const RECORD_ROW_FIELDS = ["id", "title", "kind", "status", "column", "step", "role", "refs", "domain", "untrusted", "fields"] as const
 export const BOUNDS = {
   needs: 50,
   boardColumn: 100,
@@ -243,7 +243,7 @@ function cutDetail(text: string): { detail: string; cut: boolean } {
 
 const SYSTEM_EVENTS = new Set([
   "server_started", "server_demoted", "domain_installed", "lease_release_skipped",
-  "inbox_applied", "inbox_refused",
+  "inbox_applied", "inbox_refused", "handoff_failed",
 ])
 
 function roleFrom(value: unknown): string | undefined {
@@ -745,6 +745,9 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     for (const record of index.records) {
       if (kinds.length && !kinds.includes(record.kind)) continue
       if (statuses.length && !statuses.includes(record.status)) continue
+      const fields: Record<string, unknown> = {}
+      if (record.fields.date !== undefined) fields.date = record.fields.date
+      if (record.fields.order !== undefined) fields.order = record.fields.order
       rows.push({
         id: record.id,
         title: record.title,
@@ -756,6 +759,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         refs: [...(record.refs ?? [])],
         domain: domainOf(record, state.config),
         untrusted: true as const,
+        ...(Object.keys(fields).length ? { fields } : {}),
       })
     }
     rows.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
