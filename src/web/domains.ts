@@ -142,10 +142,10 @@ export function renderRecordsTimeline(rows: RecordRow[]): string {
 export function renderDomainScreen(
   screen: DomainScreen,
   rows: RecordRow[],
-  builtins?: { board?: string; agents?: string },
+  builtins?: { board?: string },
 ): string {
   if (screen.builtin === "board" && builtins?.board) return builtins.board
-  if (screen.builtin === "agents" && builtins?.agents) return builtins.agents
+  if (screen.builtin === "home") return ""
   if (screen.layout === "board") return renderRecordsBoard(rows, screen.columns)
   if (screen.layout === "timeline") return renderRecordsTimeline(rows)
   return renderRecordsList(rows)

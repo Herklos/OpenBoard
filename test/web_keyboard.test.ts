@@ -80,7 +80,7 @@ test("keyAction maps list cursor, open, search, decide, N, 1-8, ?, and Esc", () 
   assert.deepEqual(keyAction("k", { typing: false, modalOpen: false }), { move: -1 })
   assert.deepEqual(keyAction("Enter", { typing: false, modalOpen: false }), { open: true })
   assert.deepEqual(keyAction("/", { typing: false, modalOpen: false }), { search: true })
-  assert.deepEqual(keyAction("a", { typing: false, modalOpen: false }), { decide: "approve" })
+  assert.deepEqual(keyAction("a", { typing: false, modalOpen: false }), { agents: true })
   assert.deepEqual(keyAction("r", { typing: false, modalOpen: false }), { decide: "reject" })
   assert.deepEqual(
     [...KEY_SCREENS],
@@ -148,7 +148,6 @@ test("list cursor j/k paints aria-current, Enter opens, and a/r only select deci
       return null
     },
   }
-  assert.deepEqual(keyAction("a", { typing: false, modalOpen: false }), { decide: "approve" })
   selectDecide(form, "approve")
   assert.equal(approve.checked, true)
   assert.deepEqual(focused, ["note"])

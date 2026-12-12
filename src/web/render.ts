@@ -1,8 +1,8 @@
 import {
-  ACTION_TEXT, AGENT_LOOK, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
-  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSpecHint, composerSpecLabel, composerSubmit, composerTaskHint, composerTaskLabel, composerTitle, composerTitleError, copyLabel, countText, decideHint, doneStep, driftBanner, duration, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, railJumpLabel, railSummary, recentActivityTitle, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, resumeRole, resumeRunner, runnerTitle, screensLabel, showMore, showMoreLabel, showSystemEvents,
-  stalledNoWriter, startRole, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, writerAliveLabel, writerStoppedLabel, writerTitle, STATE_TEXT,
+  ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
+  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, countText, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, duration, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
+  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel, showSystemEvents,
+  stalledNoWriter, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 import { iconMarkup } from "./icons.ts"
 import { domainLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
@@ -106,6 +106,8 @@ export const KEY_SCREENS = ["needs", "board", "agents", "activity", "stats", "fa
 export type KeyAction =
   | { screen: (typeof KEY_SCREENS)[number] }
   | { compose: true }
+  | { agents: true }
+  | { domains: true }
   | { help: true }
   | { close: true }
   | { move: 1 | -1 }
@@ -124,7 +126,8 @@ export function keyAction(key: string, opts: { typing: boolean; modalOpen: boole
   if (key === "k" || key === "K") return { move: -1 }
   if (key === "Enter") return { open: true }
   if (key === "/") return { search: true }
-  if (key === "a" || key === "A") return { decide: "approve" }
+  if (key === "a" || key === "A") return { agents: true }
+  if (key === "d" || key === "D") return { domains: true }
   if (key === "r" || key === "R") return { decide: "reject" }
   if (key >= "1" && key <= "8") {
     const screen = KEY_SCREENS[Number(key) - 1]
@@ -513,9 +516,9 @@ export function renderNewButton(write = false): string {
   return `<button type="button" class="primary" data-compose-open aria-label="${esc(newLabel)}">${body}</button>`
 }
 
-export function renderComposer(write = true): string {
+export function renderComposer(write: boolean, kinds: readonly string[]): string {
   const readonly = write ? "" : `<p class="quiet" data-compose-readonly>${esc(composerReadOnly)}</p>`
-  return `<dialog id="composer" class="composer composer-drawer" aria-labelledby="composer-title"><form data-file method="dialog" class="composer-card" novalidate><div class="composer-head"><h2 id="composer-title" data-compose-title>${esc(composerTitle)}</h2><button type="button" class="ghost" data-compose-close aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><div class="composer-body"><fieldset class="segment"><legend class="sr">${esc(ACTION_TEXT.kind)}</legend><label class="segment-item"><input type="radio" name="kind" value="spec_row" data-draft="file:kind" checked> ${esc(composerSpecLabel)}</label><label class="segment-item"><input type="radio" name="kind" value="task" data-draft="file:kind"> ${esc(composerTaskLabel)}</label></fieldset><p class="composer-hint" data-compose-hint="spec_row">${esc(composerSpecHint)}</p><p class="composer-hint" data-compose-hint="task" hidden>${esc(composerTaskHint)}</p><label class="field">${esc(ACTION_TEXT.title)} <input name="title" data-draft="file:title" required maxlength="200" aria-describedby="title-count title-error"><span class="count" id="title-count" data-count="title">0/200</span></label><p class="field-error" id="title-error" data-compose-title-error hidden>${esc(composerTitleError)}</p><label class="field">${esc(ACTION_TEXT.body)} <textarea name="body" data-draft="file:body" rows="6" maxlength="8000" aria-describedby="body-count body-hint"></textarea><span class="count" id="body-count" data-count="body">0/8000</span></label><p class="composer-hint" id="body-hint">${esc(composerBodyHint)}</p>${readonly}<p class="field-error" data-compose-error hidden></p></div><div class="composer-success" data-compose-success hidden><p>${esc(composerQueued)}</p><p data-compose-queued-line></p><p class="quiet" data-compose-queued-name></p><div class="actions"><button type="button" class="primary" data-compose-open-id hidden></button><button type="button" class="ghost" data-compose-another>${esc(composerFileAnother)}</button><button type="button" class="ghost" data-compose-close>${esc(closeLabel)}</button></div></div><div class="composer-actions" data-compose-actions><button type="submit" class="primary" data-compose-submit disabled>${esc(composerSubmit)}</button></div></form></dialog>`
+  return `<dialog id="composer" class="composer composer-drawer" aria-labelledby="composer-title"><form data-file method="dialog" class="composer-card" novalidate><div class="composer-head"><h2 id="composer-title" data-compose-title>${esc(newLabel)}</h2><button type="button" class="ghost" data-compose-close aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><div class="composer-body"><label class="field">${ACTION_TEXT.kind}<select name="kind" data-draft="file:kind">${kinds.map((kind) => `<option value="${esc(kind)}"${kind === "spec_row" ? " selected" : ""}>${esc(kindLabel(kind))}</option>`).join("")}</select></label><label class="field">${esc(domainOptionalLabel)}<select name="domain" data-draft="file:domain"><option value="">${esc(domainAutomatic)}</option></select></label><label class="field">${esc(ACTION_TEXT.title)} <input name="title" data-draft="file:title" required maxlength="200" aria-describedby="title-count title-error"><span class="count" id="title-count" data-count="title">0/200</span></label><p class="field-error" id="title-error" data-compose-title-error hidden>${esc(composerTitleError)}</p><label class="field">${esc(ACTION_TEXT.body)} <textarea name="body" data-draft="file:body" rows="6" maxlength="8000" aria-describedby="body-count body-hint"></textarea><span class="count" id="body-count" data-count="body">0/8000</span></label><p class="composer-hint" id="body-hint">${esc(composerBodyHint)}</p>${readonly}<p class="field-error" data-compose-error hidden></p></div><div class="composer-success" data-compose-success hidden><p>${esc(composerQueued)}</p><p data-compose-queued-line></p><p class="quiet" data-compose-queued-name></p><div class="actions"><button type="button" class="primary" data-compose-open-id hidden></button><button type="button" class="ghost" data-compose-another>${esc(composerFileAnother)}</button><button type="button" class="ghost" data-compose-close>${esc(closeLabel)}</button></div></div><div class="composer-actions" data-compose-actions><button type="submit" class="primary" data-compose-submit disabled>${esc(composerSubmit)}</button></div></form></dialog>`
 }
 
 export function needsCounts(items: Record<string, unknown>[], overlay?: InboxOverlay | null): { active: number; queued: number; oldestAgeSeconds?: number } {
@@ -680,103 +683,14 @@ export function renderBoard(view: { kind?: string; counts?: Record<string, numbe
   return `<div class="board"><div class="filters" role="group" aria-label="${esc(filtersLabel)}">${buttons.join("")}</div>${body}${flag(view)}</div>`
 }
 
-function agentClass(kind: string): string {
-  if (kind === "running" || kind === "waiting" || kind === "suspended") return kind
-  return "off"
-}
-
-function roleState(role: Record<string, unknown>): { cls: string; icon: string; label: string; detail: string } {
-  const state = role.state && typeof role.state === "object" ? role.state as { kind?: string; detail?: string } : { kind: "off", detail: "" }
-  if (state.kind === "interactive") return { cls: "off", icon: "agents", label: "Chat", detail: String(state.detail ?? "") }
-  const cls = agentClass(String(state.kind ?? "off"))
-  const look = AGENT_LOOK[cls] ?? AGENT_LOOK.off!
-  return { cls: look.cls, icon: look.icon, label: look.label, detail: String(state.detail || noDetail).replace(/\s*Fix:\s*undefined\s*$/, "") }
-}
-
-function roleActions(role: Record<string, unknown>): string {
-  if ((role.state as { kind?: string } | undefined)?.kind === "interactive") return ""
-  const name = esc(role.role)
-  return `<span class="role-actions"><button type="button" class="ghost" data-act="start" data-role="${name}" aria-label="${esc(startRole(String(role.role ?? "")))}">${ACTION_TEXT.start}</button><button type="button" class="ghost" data-act="runner_resume" data-role="${name}" aria-label="${esc(resumeRole(String(role.role ?? "")))}">${ACTION_TEXT.resume}</button></span>`
-}
-
-function roleShortcut(role: Record<string, unknown>): string {
-  if ((role.state as { kind?: string } | undefined)?.kind === "interactive") return ""
-  const name = esc(role.role)
-  return `<span class="role-actions"><button type="button" class="ghost" data-rail-jump data-role="${name}">${esc(railJumpLabel)}</button></span>`
-}
-
-function roleRow(role: Record<string, unknown>, actions = "", extra = ""): string {
-  const look = roleState(role)
-  return `<div class="role-row is-${esc(look.cls)}"><div class="role-main">${iconMarkup(look.icon)}<span class="role">${esc(role.role)}</span><span class="quiet">${esc(look.label)}</span>${actions}</div><p class="quiet clamp">${esc(look.detail)}</p>${extra}</div>`
-}
-
-function runnerControl(runnerOn: boolean): string {
-  if (runnerOn)
-    return `<button type="button" class="ghost" data-act="runner_stop">${ACTION_TEXT.stop}</button>`
-  return `<button type="button" class="ghost" data-act="runner_resume">${esc(resumeRunner)}</button>`
-}
-
-export function renderRail(
-  view: { roles?: Record<string, unknown>[] } | undefined,
-  write = false,
-  opts?: {
-    writer?: { alive: boolean; since?: string } | null
-    recent?: Record<string, unknown>[]
-    now?: number
-    runnerOn?: boolean
-    showSystem?: boolean
-  },
-): string {
-  const roles = view?.roles ?? []
-  const runnerOn = opts?.runnerOn !== false
-  const showSystem = opts?.showSystem === true
-  const stop = write ? runnerControl(runnerOn) : ""
-  const rows = roles.map((role) => roleRow(role, write ? roleActions(role) : "")).join("")
-  const now = opts?.now ?? 0
-  const writer = opts?.writer
-  let writerBody = ""
-  if (writer) {
-    const label = writer.alive ? writerAliveLabel : writerStoppedLabel
-    const sinceMs = writer.since ? Date.parse(writer.since) : NaN
-    const when = writer.alive && Number.isFinite(sinceMs) && now
-      ? ` · <time data-ts="${sinceMs}" title="${esc(formatUtc(sinceMs))}">${esc(ago((now - sinceMs) / 1000))}</time>`
-      : ""
-    writerBody = `<section class="rail-writer"><div class="section-head"><h2>${esc(writerTitle)}</h2></div><p class="quiet">${esc(label)}${when}</p></section>`
-  }
-  const recent = (opts?.recent ?? []).filter((event) => showSystem || !isSystemActivityEvent(event))
-  const recentBody = recent.length
-    ? `<section class="rail-activity"><div class="section-head"><h2>${esc(recentActivityTitle)}</h2></div>${recent.map((event) => {
-      const ts = String(event.ts ?? "")
-      const parsed = Date.parse(ts)
-      const when = Number.isFinite(parsed) && now ? esc(ago((now - parsed) / 1000)) : esc(ts)
-      const dataTs = Number.isFinite(parsed) ? ` data-ts="${parsed}"` : ""
-      return `<p class="rail-event"><time${dataTs}>${when}</time> ${openButton(event.record, `${event.actor} · ${event.verb}`)}</p>`
-    }).join("")}</section>`
-    : ""
-  return `<details class="rail"><summary>${esc(railSummary)} ${iconMarkup("chevron")}</summary><section class="rail-runner"><div class="section-head"><h2>${esc(runnerTitle)}</h2>${stop}</div>${rows}</section>${writerBody}${recentBody}</details>`
-}
-
 export function renderToast(action: string, id: string, outcome: string, role = ""): string {
   const verb = actionVerb(action)
   const sentence = outcome === "queued" ? toastQueued(verb, id, role)
     : outcome === "session expired" ? toastExpired
+    : !action ? outcome
     : / already has |changed since you looked/.test(outcome) ? outcome
     : toastRefused(verb, id, outcome)
   return `<p>${esc(sentence)}</p><button type="button" data-toast-close>${esc(closeLabel)}</button>`
-}
-
-export function renderAgents(view: { roles?: Record<string, unknown>[]; truncated?: boolean } | undefined, now = 0, write = false): string {
-  const roles = view?.roles ?? []
-  if (!roles.length) return `${empty("agents")}${flag(view)}`
-  const rows = roles.map((role) => {
-    const exit = role.lastExit && typeof role.lastExit === "object" ? role.lastExit as { ts?: string; outcome?: string } : undefined
-    const parsed = exit?.ts ? Date.parse(exit.ts) : NaN
-    const when = Number.isFinite(parsed) ? esc(ago((now - parsed) / 1000)) : ""
-    const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
-    const extra = `${row(modelLabel, role.model)}${when ? `<p class="meta"><time data-ts="${parsed}" title="${esc(title)}">${when}</time></p>` : ""}`
-    return roleRow(role, write ? roleShortcut(role) : "", extra)
-  }).join("")
-  return `<div class="role-list">${rows}</div>${flag(view)}`
 }
 
 export function renderFailures(view: { events?: Record<string, unknown>[]; records?: Record<string, unknown>[]; truncated?: boolean } | undefined): string {
@@ -1166,7 +1080,7 @@ export function renderNav(
     return `<button type="button"${klass} data-screen="${esc(name)}"${domainAttr}${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${label}${name === "needs" ? queued : ""}</span>${name === "needs" ? badge : ""}</button>`
   }
   const bar = domainScreens.length
-    ? `${btn("needs", SCREEN_LABEL.needs)}${btn("activity", SCREEN_LABEL.activity)}${btn("agents", SCREEN_LABEL.agents)}`
+    ? `${btn("needs", SCREEN_LABEL.needs)}${btn("activity", SCREEN_LABEL.activity)}`
     : NAV_BAR.map((name) => btn(name, SCREEN_LABEL[name])).join("")
   const moreNames = (NAV_MORE as readonly string[]).filter((name) => !domainIds.has(name) && !(opts?.hideProjects && (name === "roadmap" || name === "release")))
   const domainMore = domainScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
@@ -1198,8 +1112,8 @@ export function renderApp(
   },
 ): string {
   const domainsView = model.views?.domains as { items?: DomainInfo[] } | undefined
-  const domainItems = Array.isArray(domainsView?.items) ? domainsView.items.filter((domain) => domain.scope !== "global") : []
-  const isMulti = opts?.multiDomain ?? domainItems.length >= 2
+  const domainItems = Array.isArray(domainsView?.items) ? domainsView.items : []
+  const isMulti = opts?.multiDomain ?? domainItems.filter((domain) => domain.scope !== "global").length >= 2
   const domainTitles = Object.fromEntries(domainItems.map((d) => [d.name, d.title]))
   const selectedDomain = opts?.domain ?? domainItems[0]?.name
   const domainInfo = domainItems.find((d) => d.name === selectedDomain)
@@ -1212,12 +1126,11 @@ export function renderApp(
   const runnerOn = opts?.runnerOn ?? model.runner?.state === "on"
   const builtins = {
     board: opts?.domainScreen?.builtin === "board" ? renderBoard(model.views?.board as never, now) : undefined,
-    agents: opts?.domainScreen?.builtin === "agents" ? renderAgents(model.views?.agents as never, now, write) : undefined,
   }
   let body: string
   if (opts?.domainScreen) {
     body = renderDomainScreen(opts.domainScreen, opts.domainRecords ?? [], builtins)
-  } else if (name === "agents") body = renderAgents(view, now, write)
+  } else if (name === "agents") body = empty("agents")
   else if (name === "activity") body = renderActivity(view, now, activityFilter, { newCount: activityNewCount, showSystem: opts?.showSystem, multiDomain: isMulti, domainTitles })
   else if (name === "needs") body = renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter, runnerOn, isMulti, domainTitles)
   else if (name === "stats") body = renderStats(view as Record<string, unknown> | undefined, since)
@@ -1231,6 +1144,8 @@ export function renderApp(
     : ""
   const { filters, body: main } = pullFilters(body)
   const context = filters ? `<div class="context">${filters}</div>` : ""
-  const domainScreens = isMulti && domainInfo ? (domainInfo.screens ?? []).filter((s) => s.id !== "agents").map((s) => ({ id: s.id, title: s.title })) : []
-  return `${renderNav(name, counts.active, counts.queued, { domainScreens, hideProjects: hasProjects && isMulti, domain: selectedDomain })}${context}<div class="screen"><h1 class="sr">${esc(label)}${countMark}</h1>${oldest}${main}</div>`
+  const domainScreens = (isMulti || domainInfo?.scope === "global") && domainInfo ? (domainInfo.screens ?? []).filter((s) => s.id !== "agents").map((s) => ({ id: s.id, title: s.title })) : []
+  const nav = renderNav(name, counts.active, counts.queued, { domainScreens, hideProjects: hasProjects && isMulti, domain: selectedDomain })
+  if (opts?.domainScreen?.builtin === "home") return nav
+  return `${nav}${context}<div class="screen"><h1 class="sr">${esc(label)}${countMark}</h1>${oldest}${main}</div>`
 }

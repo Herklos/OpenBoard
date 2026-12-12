@@ -53,11 +53,11 @@ button.ghost, .copy button, [data-theme-toggle] { background: transparent; color
 
 button.ghost.danger, button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
 
-button:disabled { background: var(--surface-3); color: var(--ink-3); }
+button:disabled, button:disabled:hover { background: var(--surface-3); color: var(--ink-3); }
 
 button:hover, summary:hover { background: var(--surface-3); }
 
-button.primary:hover { background: var(--accent); color: var(--accent-ink); }
+button.primary:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
 
 @media (hover: hover) and (pointer: fine) {
   button, summary, .chip, a.card-open, .card-open { transition: opacity 140ms ease-out, transform 140ms ease-out; }
@@ -85,8 +85,10 @@ textarea { min-height: calc(var(--space-7) * 2); }
   .spinner { animation: none !important; background: var(--accent); border: 0; }
 }
 
+button, summary, .chip, input, textarea, select { min-height: var(--control-h); }
+button, summary, .chip { min-width: var(--control-h); }
+
 @media (pointer: coarse) {
+  :root { --control-h: 44px; }
   button, summary, .chip, input, textarea, select { min-height: 44px; min-width: 44px; }
 }
-
-button, summary, .chip { min-height: 44px; min-width: 44px; }

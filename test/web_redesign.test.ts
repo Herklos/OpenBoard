@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { actionFrom } from "../src/actions.ts"
 import { pageAssets } from "../src/web/generated.ts"
-import { activityEventKey, activityMatchesFilter, countNewActivity, isProblemActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderBanner, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
-import { duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, statusStopped, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
+import { activityEventKey, activityMatchesFilter, countNewActivity, isProblemActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderApp, renderBanner, renderNeeds, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
+import { duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, SCHEME_KEY, schemeChoice, statusOffline, statusStopped, themeMode, tokenFromPastedUrl } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -148,19 +148,6 @@ test("needs type filter chips sit above cards and filter by Approval, Question, 
   assert.match(client, /needsFilter/)
 })
 
-test("the rail shows runner state and controls only in write mode", () => {
-  const view = renderRail(agents, false)
-  assert.match(view, /<details class="rail"/)
-  assert.match(view, /builder/)
-  assert.match(view, /&lt;img src=x&gt;/)
-  assert.doesNotMatch(view, /<img|data-act|<form|rail-file/)
-  const live = renderRail(agents, true)
-  for (const act of ["runner_stop", "start", "runner_resume"]) assert.match(live, new RegExp(`data-act="${act}"`))
-  assert.match(live, /data-role="builder"/)
-  assert.doesNotMatch(live, /rail-file|data-file/)
-  assert.doesNotMatch(renderApp({ views: { needs: { items: [need] }, agents } }, "needs", 0, true), /data-file|rail-file/)
-})
-
 test("offline status pill uses danger styling", () => {
   assert.match(shellCss, /\.banner\.is-reconnecting\s*\{[^}]*background:\s*var\(--danger-soft\)/)
   assert.match(shellCss, /\.banner\.is-reconnecting\s*\{[^}]*color:\s*var\(--danger\)/)
@@ -176,27 +163,10 @@ test("active nav uses surface-2 ink weight 600; inactive uses ink-2", () => {
   assert.doesNotMatch(active, /inset 0 -2px 0 var\(--accent\)/)
 })
 
-test("the runner controls are an Agents screen section only", () => {
-  assert.match(shellCss, /#rail\s*\{[^}]*display:\s*none/)
-  assert.match(shellCss, /body\[data-screen="agents"\]\s+#rail\s*\{[^}]*display:\s*block/)
-  assert.match(client, /dataset\.screen\s*=\s*screen|document\.body\.dataset\.screen/)
-})
-
 test("at 1100px board columns scroll independently with sticky headers", () => {
   assert.match(screensCss, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*\{[^}]*overflow-y:\s*auto/)
   assert.match(screensCss, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*\{[^}]*max-height:/)
   assert.match(screensCss, /\.col\s*>\s*summary\s*\{[\s\S]*position:\s*sticky/)
-})
-
-test("Stop Resume and role start live only in the rail; Agents cards show a shortcut", () => {
-  const agentsWrite = renderAgents(agents, 0, true)
-  assert.doesNotMatch(agentsWrite, /data-act="(?:runner_stop|start|runner_resume)"/)
-  assert.match(agentsWrite, /data-rail-jump/)
-  assert.match(agentsWrite, new RegExp(railJumpLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
-  assert.doesNotMatch(renderApp({ views: { agents } }, "agents", 0, true), /data-act="(?:runner_stop|start|runner_resume)"/)
-  const rail = renderRail(agents, true)
-  for (const act of ["runner_stop", "start", "runner_resume"]) assert.match(rail, new RegExp(`data-act="${act}"`))
-  assert.match(client, /data-rail-jump/)
 })
 
 test("unused banner mark CSS is gone", () => {
@@ -225,10 +195,10 @@ test("stats is a screen with throughput, parallelism, occupancy and task duratio
 test("the nav keeps four screens plus More on the phone bar; Stats is desktop-main and mobile-More", () => {
   const html = renderApp({ views: { needs: { items: [need] } } }, "stats")
   const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>") + 6)
-  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]), ["needs", "board", "agents", "activity", "stats", "stats", "failures", "roadmap", "release"])
+  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]), ["needs", "board", "activity", "stats", "stats", "failures", "roadmap", "release"])
   assert.match(nav, /class="nav-desk"[^>]*data-screen="stats" aria-current="page"/)
   assert.match(nav, /class="nav-phone"[^>]*data-screen="stats" aria-current="page"/)
-  assert.equal(nav.slice(0, nav.indexOf("<details")).match(/<button/g)?.length, 5)
+  assert.equal(nav.slice(0, nav.indexOf("<details")).match(/<button/g)?.length, 4)
   assert.match(pageAssets["/app.css"]!.body, /nav\s*>\s*\.nav-desk\s*\{\s*display:\s*none/)
 })
 
@@ -251,28 +221,6 @@ test("the server serves the stats view", async () => {
     assert.equal(one.status, 200)
     assert.ok("roles" in JSON.parse(one.body))
   } finally { await web.close() }
-})
-
-test("the runner rail includes writer state and recent activity blocks", () => {
-  const now = Date.parse("2026-12-11T12:00:00.000Z")
-  const rail = renderRail(agents, false, {
-    writer: { alive: true, since: "2026-12-11T11:58:00.000Z" },
-    recent: [
-      { ts: "2026-12-11T11:59:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" },
-      { ts: "2026-12-11T11:50:00.000Z", actor: "owner", verb: "approved", record: "T-2", detail: "ship" },
-    ],
-    now,
-  })
-  assert.match(rail, /rail-writer/)
-  assert.match(rail, new RegExp(writerTitle))
-  assert.match(rail, new RegExp(writerAliveLabel))
-  assert.match(rail, /rail-activity/)
-  assert.match(rail, new RegExp(recentActivityTitle))
-  assert.match(rail, /T-1/)
-  assert.match(rail, /filed/)
-  const stopped = renderRail(agents, false, { writer: { alive: false }, now })
-  assert.match(stopped, new RegExp(writerStoppedLabel))
-  assert.match(client, /rail-writer|renderRail\([^)]*writer/)
 })
 
 test("activity shows N new events pill and Load older after the 200-row cap", () => {
@@ -396,18 +344,6 @@ test("activity filters hide system events unless showSystem is on", () => {
   assert.equal([...problems.matchAll(/data-event=/g)].length, 2)
   assert.match(problems, /held/)
   assert.match(problems, /inbox_refused/)
-})
-
-test("rail recent activity hides inbox_applied unless showSystem is on", () => {
-  const recent = [
-    { ts: "2026-12-11T12:02:00.000Z", actor: "System", verb: "inbox_applied", record: "T-1" },
-    { ts: "2026-12-11T12:01:00.000Z", actor: "builder", verb: "claimed", record: "T-1" },
-  ]
-  const hidden = renderRail({ roles: [] }, false, { recent, now: Date.parse("2026-12-11T12:05:00.000Z") })
-  assert.doesNotMatch(hidden, /inbox_applied/)
-  assert.match(hidden, /claimed/)
-  const shown = renderRail({ roles: [] }, false, { recent, now: Date.parse("2026-12-11T12:05:00.000Z"), showSystem: true })
-  assert.match(shown, /inbox_applied/)
 })
 
 test("mergeRefusedIntoActivity adds overlay refusals as Problems rows", () => {
@@ -617,15 +553,13 @@ test("offline pill label is Offline and empty needs copy depends on runnerOn", (
   assert.match(client, /authDead && text !== "token missing" && text !== "token invalid"/)
 })
 
-test("header pill, rail and empty needs share runnerOn", () => {
+test("header pill and empty needs share runnerOn", () => {
   assert.equal(statusStopped, "Runner stopped")
   assert.match(renderBanner("journal stopped"), /Runner stopped/)
   assert.match(emptyNeeds(true), /runner is working/)
   assert.match(emptyNeeds(false), /runner is off/)
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", true), /runner is working/)
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
-  assert.match(renderRail({ roles: [] }, true, { runnerOn: true }), /data-act="runner_stop"/)
-  assert.match(renderRail({ roles: [] }, true, { runnerOn: false }), /data-act="runner_resume"/)
   assert.match(client, /if \(text === "journal stopped" \|\| stopped\) \{/)
   assert.doesNotMatch(client, /&& !runnerOn/)
   assert.match(client, /const runnerOn = !stopped && \(model\.runner \?\? lastRunner\)\?\.state === "on"/)

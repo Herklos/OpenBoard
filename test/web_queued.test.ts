@@ -291,20 +291,13 @@ test("relativeFromTs and refreshRelativeLabels update text when now advances", (
   assert.equal(later.anyUnder60s, false)
 })
 
-test("activity and agents times carry data-ts", () => {
+test("activity times carry data-ts", () => {
   const now = Date.parse("2026-12-11T12:00:00.000Z")
   const activity = renderActivity({
     events: [{ ts: "2026-12-11T11:59:00.000Z", actor: "a", verb: "filed", record: "T-1", detail: "x" }],
   }, now)
   assert.match(activity, /<time[^>]*data-ts="\d+"/)
-  const agents = renderApp({
-    views: {
-      agents: {
-        roles: [{ role: "builder", state: { kind: "off", detail: "" }, model: "m", lastExit: { ts: "2026-12-11T11:50:00.000Z", outcome: "ok" } }],
-      },
-    },
-  }, "agents", now)
-  assert.match(agents, /<time[^>]*data-ts="\d+"/)
+
 })
 
 test("toast wording says waiting for the board server", () => {

@@ -50,9 +50,10 @@ test("renderApp moves filters into context and hides the screen title", () => {
   assert.match(needs, /data-needs-filter="all"/)
   assert.match(needs, /<h1 class="sr">Needs me/)
 
-  const agents = renderApp({ views: { agents: { roles: [] } } }, "agents")
-  assert.doesNotMatch(agents, /class="context"/)
-  assert.match(agents, /<h1 class="sr">Agents<\/h1>/)
+  const home = renderApp({}, "home", 0, false, null, {}, new Set(), "all", "7d", "all", 0, {
+    domainScreen: { id: "home", title: "Home", layout: "home", builtin: "home" },
+  })
+  assert.doesNotMatch(home, /class="context"|class="filters"/)
 })
 
 test("standalone screen renders still expose filters for unit tests", () => {
@@ -78,14 +79,12 @@ test("old stacked screen-head styles are gone", () => {
 })
 
 test("in-page sticky elements clear the sticky chrome", () => {
-  assert.match(css, /--stick:\s*6rem/)
+  assert.match(css, /--stick:\s*\d+px/)
   assert.match(css, /\.screen\s*>\s*section\s*>\s*h2\s*\{[^}]*top:\s*var\(--stick\)/)
   assert.match(css, /\.col\s*>\s*summary\s*\{[\s\S]*?top:\s*var\(--stick\)/)
   assert.doesNotMatch(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s*300px/)
-  assert.match(css, /body\[data-screen="?agents"?\] #rail\s*\{[^}]*display:\s*block/)
+  assert.doesNotMatch(css, /#rail\b/)
   assert.match(css, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*>\s*summary\s*\{[^}]*top:\s*0/)
-  assert.match(client, /setProperty\("--stick"/)
-  assert.match(client, /offsetHeight/)
 })
 
 test("narrow desktop header keeps actions on the first row and keeps nav on one row", () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
+import { KINDS } from "../src/store.ts"
 import { renderComposer, renderNewButton } from "../src/web/render.ts"
 
 const css = pageAssets["/app.css"]!.body
@@ -22,15 +23,14 @@ test("the New button is enabled in write mode and disabled read-only with a tool
   assert.doesNotMatch(button, /\son[a-z]+=/i)
 })
 
-test("the composer dialog has Spec|Task segments, counters, hints and no rail filing", () => {
-  const html = renderComposer()
+test("the New drawer offers every kind, optional domain, and field counters", () => {
+  const html = renderComposer(true, KINDS)
   assert.match(html, /<dialog\b[^>]*aria-labelledby="[^"]+"/)
-  assert.match(html, /New spec/)
+  assert.match(html, /data-compose-title>New</)
   assert.match(html, /data-compose-title/)
-  assert.match(html, /type="radio"[^>]*name="kind"[^>]*value="spec_row"|name="kind"[^>]*value="spec_row"[^>]*type="radio"/)
-  assert.match(html, /value="task"/)
-  assert.match(html, /A spec row goes to the planner, then waits for your approval\./)
-  assert.match(html, /A task goes straight to the builder, then the reviewer\./)
+  assert.match(html, /<select name="kind"/)
+  assert.deepEqual([...html.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]), [...KINDS])
+  assert.match(html, /<select name="domain"/)
   assert.match(html, /data-draft="file:title"/)
   assert.match(html, /data-draft="file:body"/)
   assert.match(html, /maxlength="200"/)
@@ -47,7 +47,7 @@ test("the composer dialog has Spec|Task segments, counters, hints and no rail fi
   assert.match(css, /\.composer|#composer/)
   assert.match(css, /@media\s*\(\s*max-width:\s*720px\s*\)/)
   assert.doesNotMatch(html, /data-compose-readonly|Read-only link/)
-  const locked = renderComposer(false)
+  const locked = renderComposer(false, KINDS)
   assert.match(locked, /data-compose-readonly/)
   assert.match(locked, />Read-only link</)
 })

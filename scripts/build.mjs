@@ -3,6 +3,7 @@ import { build } from "esbuild"
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { KINDS } from "../src/store.ts"
 import { iconMarkup, iconSymbols } from "../src/web/icons.ts"
 import { closeLabel, HELP_ROWS, helpTitle, jumpInputLabel, jumpTitle, schemeToLight, shellLang, skipLabel } from "../src/web/text.ts"
 
@@ -20,6 +21,7 @@ const page = await build({
   legalComments: "none",
   minifyWhitespace: true,
   minifySyntax: true,
+  define: { FILE_KINDS: JSON.stringify(KINDS) },
   logLevel: "warning",
 })
 const theme = await build({
@@ -46,8 +48,8 @@ const html = `<!DOCTYPE html>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">${iconSymbols()}</svg>
 <a class="skip" href="#content">${skipLabel}</a>
-<div class="chrome"><header class="top"><div class="identity"><span class="brand" aria-hidden="true">${iconMarkup("board")}</span><p class="name">OpenBoard</p><span id="domain-host"></span><span id="project"></span></div><div id="nav-host"></div><div id="status"></div><span id="compose-slot"></span><button type="button" data-theme-toggle aria-label="${schemeToLight}" class="ghost">${iconMarkup("monitor")}</button></header><div id="context" class="context" hidden></div></div>
-<div class="stage"><main id="content"><div id="app"></div></main><aside id="rail"></aside></div>
+<div class="chrome"><header class="top"><div class="identity"><span class="brand" aria-hidden="true">${iconMarkup("board")}</span><p class="name">OpenBoard</p><span id="domain-host"></span><span id="project"></span></div><div id="nav-host"></div><div id="status"></div><span id="compose-slot"></span><button type="button" data-agents-open aria-haspopup="dialog" class="ghost" hidden>Agents</button><button type="button" data-theme-toggle aria-label="${schemeToLight}" class="ghost">${iconMarkup("monitor")}</button></header><div id="context" class="context" hidden></div></div>
+<div class="stage"><main id="content"><div id="app"></div></main></div>
 <aside id="detail" hidden></aside>
 <div id="composer-host"></div>
 <div id="backdrop" hidden></div>
