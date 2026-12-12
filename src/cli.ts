@@ -32,7 +32,7 @@ import { branchView, opencodeLinkOk } from "./worktree.ts"
 import { boardStats, formatStats, verifierRoles } from "./stats.ts"
 
 declare const OPENBOARD_VERSION: string
-const version = typeof OPENBOARD_VERSION === "string" ? OPENBOARD_VERSION : "dev"
+const version = typeof OPENBOARD_VERSION === "string" ? OPENBOARD_VERSION : JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version as string
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 
 const HELP = `openboard ${version}
@@ -67,8 +67,8 @@ const HELP = `openboard ${version}
   openboard inbox [--clear-rejected]
   openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--open]
                                         board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; --open opens the printed URL in the default browser; default port 0, host 127.0.0.1
-  openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode]
-                                        start opencode serve in this directory and the web page together
+  openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose]
+                                        start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|verbose sets the default (info)
 
 file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
 list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
@@ -361,7 +361,11 @@ Next:
       }
       case "up": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-        const webFlags = parseWebFlags(rest, flag, value, ["--opencode-port", "--no-opencode"])
+        const webFlags = parseWebFlags(rest, flag, value, ["--opencode-port", "--no-opencode", "--quiet", "--verbose"])
+        if (flag("--quiet") && flag("--verbose")) throw new InitError("usage", "--quiet and --verbose cannot be combined.\n\n" + HELP)
+        const logDefault = process.env.OPENBOARD_LOG
+        const logLevel = flag("--quiet") ? "quiet" : flag("--verbose") ? "verbose"
+          : logDefault === "quiet" || logDefault === "verbose" ? logDefault : "info"
         const ocPortText = value("--opencode-port")
         if (rest.includes("--opencode-port") && (!ocPortText || ocPortText.startsWith("-") || !/^\d+$/.test(ocPortText)))
           throw new InitError("usage", `Missing value for --opencode-port.\n\n${HELP}`)
@@ -378,6 +382,7 @@ Next:
           tokenFile: webFlags.tokenFile,
           write: webFlags.write,
           noOpencode: flag("--no-opencode"),
+          logLevel,
           opencodePort,
           out,
           err,

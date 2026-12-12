@@ -53,6 +53,12 @@ openboard board --kind spec_row --json
 
 `openboard board nope` exits non-zero and names the valid views. An unknown flag is refused, same as `openboard list`. Width follows the terminal, 80 when stdout is not a terminal. There is no color when stdout is not a terminal. A cell that does not fit ends with `…`.
 
+## Starting the server and web page
+
+`openboard up` starts the local opencode server and web page. Its startup block shows the OpenBoard version, project name, installed and available domains, configured models, and runner limits. The usual `opencode:`, `web:`, and Ctrl+C lines follow. The `web:` link contains the connection token. Ctrl+C closes the web page and stops opencode when `up` started it.
+
+By default, `up` follows new journal entries and prints tagged lines for runner activity, workflow changes, handoffs, and inbox outcomes. It prints a pulse when activity totals change, at most once per minute. Terminals show local time, and redirected output uses ISO 8601 timestamps with a UTC offset. `--verbose` adds claims, releases, and a runner and queue count at most every 30 seconds. `--quiet` keeps the connection lines and errors. The flags are mutually exclusive and override `OPENBOARD_LOG=quiet|info|verbose`, which defaults to `info`. The log reader leaves the journal untouched.
+
 ## Web page
 
 `openboard web` serves a page from the journal. Write mode is the default on loopback and only queues `.board/inbox/` items. It does not take the lock and it does not use the opencode server. `--read-only` opts out: the same token cannot write, and `POST /api/action` is refused. `--read-only` is required on a non-loopback host (with `--allow-lan`). `--open` opens the printed fragment URL in the default browser after the server starts (macOS `open`, Linux `xdg-open`; a failure prints the URL and a short warning and does not crash). The default port is ephemeral (`0`). Pass `--port` to choose one. The default host is `127.0.0.1`. One 128-bit token is printed once in the URL fragment (`#t=…`). It authorizes reads and, in write mode, inbox-only writes. It changes on each start unless you pass `--token-file` (mode `0600`, not inside `.board/`; an existing file is kept when its trimmed content matches `/^[A-Za-z0-9_-]{22,128}$/`). The command prints `OpenBoard web: <url>` then `write mode (loopback) · Ctrl+C stops` or `read-only · Ctrl+C stops`.

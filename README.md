@@ -87,7 +87,7 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 
 ## One command
 
-After `openboard init`, `openboard up` starts `opencode serve` in this directory and the web page together. Ctrl+C stops both when this command started opencode.
+After `openboard init`, `openboard up` starts `opencode serve` in this directory and the web page together. Ctrl+C stops both when this command started opencode. Startup shows the project, domains, configured models, and runner settings. The command then streams new journal events to stdout. Use `--quiet` for the connection and Ctrl+C lines alone, or `--verbose` to include claims, releases, and runner activity counts. Set `OPENBOARD_LOG=quiet|info|verbose` to choose the default level.
 
 ## Your first board in 10 minutes
 

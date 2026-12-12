@@ -183,6 +183,7 @@ test("approval hands off content from brief to epic to spec row exactly once", (
   assert.equal(epics.length, 1)
   assert.equal(epics[0]!.title, brief.title)
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
+  assert.deepEqual(b.events.find((e) => e.type === "filed" && e.data.id === epics[0]!.id)?.data.handoff, { from: brief.id })
   assert.equal(b.events.some((e) => e.type === "handoff_failed"), false)
   const epic = epics[0]!
   assert.equal(epic.domain, "pm")

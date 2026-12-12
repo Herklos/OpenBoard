@@ -834,7 +834,7 @@ export class Board {
           const sections = [`From ${source.id} (${source.kind}): ${source.title}`]
           if (source.body) sections.push(source.body)
           if (typeof fields.acceptance === "string" && fields.acceptance.trim()) sections.push(`Acceptance criteria:\n${fields.acceptance}`)
-          this.file({ kind: handoff.to, title: source.title, body: sections.join("\n\n"), fields, refs: [source.id], domain: domainName })
+          this.file({ kind: handoff.to, title: source.title, body: sections.join("\n\n"), fields, refs: [source.id], domain: domainName }, undefined, { from: source.id })
         } catch { /* pending via pendingHandoffs(); retried on sweep/open */ }
         finally { this.handoffsBusy = false }
       }
@@ -865,7 +865,7 @@ export class Board {
     for (const record of [...this.state.records.values()]) this.fireHandoffs(record)
   }
 
-  file(input: FileInput, actorRole?: string): BoardRecord {
+  file(input: FileInput, actorRole?: string, handoff?: { from: string }): BoardRecord {
     const parent = this.prepareFile(input, actorRole)
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
@@ -917,7 +917,7 @@ export class Board {
     this.sweep()
     const by: { role: string } | undefined = actorRole ? { role: actorRole } : undefined
     for (const child of children) this.commit("filed", { ...child, ...(by ? { by } : {}) })
-    this.commit("filed", { ...parent, id, links, ...(by ? { by } : {}) })
+    this.commit("filed", { ...parent, id, links, ...(by ? { by } : {}), ...(handoff ? { handoff } : {}) })
     return this.rec(id)
   }
 
