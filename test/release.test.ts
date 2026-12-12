@@ -13,7 +13,7 @@ const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.m
 test("version 0.3.3 and a dated changelog with Known limitations", () => {
   assert.equal(JSON.parse(read("package.json")).version, "0.3.3")
   const c = read("CHANGELOG.md")
-  assert.match(c, /^## Unreleased\n\n## 0\.3\.3 - 2026-12-12\n[\s\S]*?^## 0\.3\.2 - 2026-12-11$/m)
+  assert.match(c, /^## Unreleased\n\n### Fixed\n[\s\S]*?^## 0\.3\.3 - 2026-12-12\n[\s\S]*?^## 0\.3\.2 - 2026-12-11$/m)
   assert.match(c, /^## 0\.3\.3 - 2026-12-12\n[\s\S]*?(?:GET \/api\/inbox|plugin drift|note_required|already_queued)[\s\S]*?^## 0\.3\.2 - 2026-12-11$/m)
   assert.match(c, /^## 0\.2\.0 - 2026-12-11$/m)
   assert.match(c, /^## 0\.1\.0 - 2026-\d\d-\d\d$/m)
@@ -70,6 +70,11 @@ test("scripts/release.sh never publishes: no tag, push, release or upload comman
     assert.doesNotMatch(code, bad)
   assert.match(code, /shasum -a 256/)
   assert.match(code, /^export COPYFILE_DISABLE=1$/m)
+  assert.match(code, /tar --help[\s\S]*--no-xattrs/)
+  assert.match(code, /tar --help[\s\S]*--no-mac-metadata/)
+  assert.match(code, /TAR_FLAGS\+=\(--no-xattrs\)/)
+  assert.match(code, /TAR_FLAGS\+=\(--no-mac-metadata\)/)
+  assert.match(code, /tar "\$\{TAR_FLAGS\[@\]\}" -czf/)
 })
 
 test("release.sh builds the archive, checksums it, installs it in a temp dir and runs doctor there; no tag or ref changes", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
@@ -85,6 +90,9 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.3.3.tar.gz")], { encoding: "utf8" })
   for (const p of ["dist/cli.js", "dist/plugin.js", "dist/tui.js", "templates/board/config.yaml", "bin/openboard", "docs/OPERATING.md", "docs/RELEASE.md", "docs/DESKTOP_NOTES.md", "docs/VIEWS_CONTRACT.md", "test/fixtures/snapshots/format-4/snapshot.json", "LICENSE"]) assert.ok(names.includes(p), p)
   assert.doesNotMatch(names, /node_modules|\.board\/log|spikes\/|(^|\/)\._/m)
+  const extract = spawnSync("tar", ["-xzf", join(out, "openboard-0.3.3.tar.gz"), "-C", out], { encoding: "utf8" })
+  assert.equal(extract.status, 0, extract.stderr)
+  assert.doesNotMatch(`${extract.stdout}${extract.stderr}`, /LIBARCHIVE\.xattr|SCHILY\.xattr|Ignoring unknown extended header/i)
   assert.equal(refs(), before)
   rmSync(out, { recursive: true, force: true })
 })

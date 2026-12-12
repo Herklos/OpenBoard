@@ -66,7 +66,7 @@ test("render and client templates do not carry literal labels", () => {
   const leaked = literals.filter((line) => !allow.test(line))
   assert.deepEqual(leaked, [])
   assert.match(client, /textContent = showMore/)
-  assert.match(client, /textContent = missingTokenText/)
+  assert.match(client, /missingTokenText\(\)|invalidTokenText\(\)/)
 })
 
 test("the nav never scrolls sideways and the content column stays bounded", () => {

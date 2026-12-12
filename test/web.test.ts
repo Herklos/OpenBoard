@@ -91,6 +91,11 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
       assert.equal(res.body.includes(web.token), false)
       assert.doesNotMatch(res.body, /Visible task|events\.ndjson|"seq"/)
     }
+    const favicon = await call(web.port, "GET", "/favicon.ico")
+    assert.equal(favicon.status, 204)
+    assert.equal(favicon.body, "")
+    const faviconAuth = await call(web.port, "GET", "/favicon.ico", auth("nope"))
+    assert.equal(faviconAuth.status, 204)
     for (const path of ["/../x", "/%2e%2e/x"]) {
       const res = await call(web.port, "GET", path)
       assert.equal(res.status, 404, path)

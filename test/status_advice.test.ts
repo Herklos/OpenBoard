@@ -44,4 +44,7 @@ test("status writer from a lock holder uses pid, command and started", () => {
     attention: [],
   }
   assert.match(statusText(data), /Server: writer pid 99 \(opencode serve\), started /)
+  assert.match(statusText(data), /^Runner: on \(config\)$/m)
+  assert.doesNotMatch(statusText(data), /OPENBOARD_RUNNER=1 is ignored/)
+  assert.match(statusText({ ...data, runnerIgnoreNote: true }), /OPENBOARD_RUNNER=1 is ignored/)
 })

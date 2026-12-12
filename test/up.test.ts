@@ -74,6 +74,19 @@ test("openboard up spawns fake opencode, prints the status block, and SIGTERM re
   assert.equal(child.exitCode, 0)
   await waitFor(() => readLock(join(p.dir, ".board/log")) === undefined)
   try { process.kill(ocPid, 0); assert.fail("child still alive") } catch { /* expected */ }
+
+  const again = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_UP_TIMEOUT_MS: "10000" })
+  t.after(() => { try { again.child.kill("SIGTERM") } catch { /* gone */ } })
+  await waitFor(() => /web: http:\/\//.test(again.out()) && /opencode: pid /.test(again.out()))
+  assert.match(again.out(), /opencode: pid \d+ on http:\/\/127\.0\.0\.1:\d+ \(started by openboard up\)/)
+  assert.doesNotMatch(again.out(), /already running here/)
+  const secondPid = Number(/opencode: pid (\d+)/.exec(again.out())![1])
+  assert.notEqual(secondPid, ocPid)
+  assert.ok(readLock(join(p.dir, ".board/log")))
+  again.child.kill("SIGTERM")
+  await waitFor(() => again.child.exitCode !== null || again.child.signalCode !== null)
+  assert.equal(again.child.exitCode, 0)
+  await waitFor(() => readLock(join(p.dir, ".board/log")) === undefined)
 })
 
 test("openboard up with an existing lock holder does not spawn and does not signal the holder", async (t) => {

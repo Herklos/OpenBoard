@@ -17,7 +17,7 @@ Stable names. A test fails if this block and `NAME_LOCK` in `src/views.ts` disag
 ```names
 views: needs, board, agents, failures, roadmap, release, activity, record
 columns: queued, in_progress, in_review, needs_you, done, held, failed
-needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands, seen, requeueable
+needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands, seen, requeueable, gate
 card: id, title, step, role, tags, openDependsOn, blocked, lease, work
 lease: role, session, expiresAt
 agent: role, class, family, model, state, held, lastExit, consecutiveFailures, startsToday, dailyLimit
@@ -69,14 +69,14 @@ When `pending` exists and has no `summary` (a human gate), `needs.summary` is `l
 
 An unknown view name throws `unknown_view` and lists the valid names. `record` for an unknown id throws `not_found`, as `openboard show` does.
 
-`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}` plus `untrusted: true` when `detail` was taken from `title`, `message`, `reason` or `summary`. `verb` is the event type. `record` is `data.id`, else `data.record`, else null. `actor` is `data.actor` when present, else `data.role`, else `runner` for `runner_*`, else `owner`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field. The `type` filter compares the event type. The RPC `view` input accepts `type` for that filter.
+`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}` plus optional `title` and `untrusted: true` when `detail` was taken from `title`, `message`, `reason` or `summary`. `verb` is the event type. `record` is `data.id`, else `data.record`, else `data.result.id` when present, else null. `title` is `data.title` or the current record title. `actor` reuses history attribution: `data.actor`, else `data.by` / `data.lease` / `data.last` / `data.role`; owner actions are `You (web)`, `You (cli)`, or `You` from `via`; `runner_*` is `Runner`; server and inbox bookkeeping events are `System`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field. The `type` filter compares the event type. The RPC `view` input accepts `type` for that filter.
 
 ## Examples
 
 `needs` item:
 
 ```json
-{"id":"T-4","title":"Needs a person","kind":"task","sinceUtc":"2026-12-10T12:00:30.000Z","ageSeconds":30,"decision":"please decide","summary":"please decide","evidence":{"check":"npm test","exit_code":0},"submitter":{"role":"builder","family":"openai"},"reply":"Answer the approval form, or /approve T-4 or openboard approve T-4 / openboard reject T-4 --note \"…\"","commands":["/approve T-4","openboard approve T-4","openboard reject T-4 --note \"…\""],"untrusted":true}
+{"id":"T-4","title":"Needs a person","kind":"task","sinceUtc":"2026-12-10T12:00:30.000Z","ageSeconds":30,"decision":"please decide","summary":"please decide","evidence":{"check":"npm test","exit_code":0},"submitter":{"role":"builder","family":"openai"},"reply":"Answer the approval form, or /approve T-4 or openboard approve T-4 / openboard reject T-4 --note \"…\"","commands":["/approve T-4","openboard approve T-4","openboard reject T-4 --note \"…\""],"seen":{"phase":"awaiting_approval","step":"human.approve","pendingHash":"…"},"requeueable":false,"gate":true,"untrusted":true}
 ```
 
 `board` card:

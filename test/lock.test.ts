@@ -222,6 +222,9 @@ test("status does not claim a first write when a live holder has no reader state
   t.after(() => { holder.kill(); rmSync(p.dir, { recursive: true, force: true }) })
   const start = processStart(holder.pid!)
   assert.ok(start)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  board.note("server_started", { pid: holder.pid, runner: "on", why: "enabled in config", command: "opencode serve" })
+  board.close()
   const logDir = join(p.dir, ".board/log")
   mkdirSync(logDir, { recursive: true })
   writeFileSync(join(logDir, ".lock"), JSON.stringify({ pid: holder.pid, start, id: "other" }))
@@ -229,6 +232,8 @@ test("status does not claim a first write when a live holder has no reader state
   assert.doesNotMatch(status, /first write/)
   assert.doesNotMatch(status, /Retrying every/)
   assert.match(status, new RegExp(`Server: writer pid ${holder.pid}`))
+  assert.match(status, /Runner: on \(enabled in config\)/)
+  assert.doesNotMatch(status, /OPENBOARD_RUNNER=1 is ignored/)
 })
 
 test("linux start ticks display as a UTC clock and the raw field stays the identity", () => {
@@ -239,7 +244,7 @@ test("linux start ticks display as a UTC clock and the raw field stays the ident
   assert.equal(typeof start === "string" || start === undefined, true)
 })
 
-test("doctor says OPENBOARD_RUNNER=1 is ignored and never that it is not set", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+test("doctor says OPENBOARD_RUNNER=1 is ignored; status only when the env is set", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const doctor = p.cli(["doctor"])
@@ -248,8 +253,10 @@ test("doctor says OPENBOARD_RUNNER=1 is ignored and never that it is not set", {
   assert.match(doctor.out, /OPENBOARD_RUNNER=1 is ignored/)
   assert.match(doctor.out, /sandbox reads/)
   const status = p.cli(["status"])
-  assert.match(status.out, /OPENBOARD_RUNNER=1 is ignored/)
+  assert.doesNotMatch(status.out, /OPENBOARD_RUNNER=1 is ignored/)
   assert.doesNotMatch(status.out, /is not set/)
+  const withEnv = p.cli(["status"], { OPENBOARD_RUNNER: "1" })
+  assert.match(withEnv.out, /OPENBOARD_RUNNER=1 is ignored/)
 })
 
 test("Board.open works inside the real sandbox profile", { skip: !sandboxUsable() && "sandbox not usable" }, () => {

@@ -114,7 +114,7 @@ test("empty states are sentences and empty columns stay compact", () => {
   assert.match(html, /Nothing here yet/)
   assert.doesNotMatch(html, /col-empty[\s\S]*?<ul/)
   const phrases: Record<(typeof SCREENS)[number], string> = {
-    needs: "Nothing needs you. The runner is working. New approvals appear here the moment an agent asks.",
+    needs: "Nothing needs you. The runner is off. Start or resume it from the runner rail when you want agents to work.",
     board: "No cards on this board.",
     agents: "No roles configured.",
     failures: "No failures recorded.",
@@ -128,6 +128,8 @@ test("empty states are sentences and empty columns stay compact", () => {
     assert.match(drawn, /class="empty"/)
     assert.ok(drawn.includes(esc(phrases[name])), name)
   }
+  const needsOn = renderApp({ views: { needs: {} }, journal: "live", runner: { state: "on", why: "config" } }, "needs")
+  assert.ok(needsOn.includes(esc("Nothing needs you. The runner is working. New approvals appear here the moment an agent asks.")))
 })
 
 test("the status banner keeps a compact command row", () => {

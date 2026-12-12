@@ -1,6 +1,6 @@
-import { ago, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
+import { ago, activityEventKey, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
-import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, missingTokenText, nextThemeMode, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, unknownWhen } from "./text.ts"
+import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
@@ -25,10 +25,18 @@ let needsFilter = "all"
 let activityN = 50
 let activityNewCount = 0
 let activityHoldScroll = false
+let activityShowSystem = false
 const seenEvents = new Set<string>()
+/** Keys present when the user scrolled away from the top; new events are counted against this. */
+let activityBaseline: Set<string> | null = null
 let primed = false
 let lastViews: Record<string, unknown> | undefined
+let lastRunner: { state: string; why: string } | undefined
+let authDead = false
+let reconnectDelay = 1000
+let loopAbort: AbortController | null = null
 let pendingOpen: { kind: string; title: string; before: Set<string> } | null = null
+let started = false
 
 function hashParamsOf(hash: string): URLSearchParams {
   return new URLSearchParams(hash.replace(/^#/, ""))
@@ -80,7 +88,6 @@ const searchParam = (key: string) => {
 
 consumeHash()
 const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
-let started = false
 let railOpen: boolean | null = null
 try {
   const saved = localStorage.getItem(RAIL_KEY)
@@ -367,8 +374,8 @@ function setStatus(text: string) {
     statusEl.innerHTML = renderBanner("reconnecting", bannerWhen)
     return
   }
-  if (text === "token missing") {
-    statusEl.innerHTML = renderBanner("token missing", bannerWhen)
+  if (text === "token missing" || text === "token invalid") {
+    statusEl.innerHTML = renderBanner(text, bannerWhen)
     return
   }
   const overlay = overlayForPaint()
@@ -548,7 +555,7 @@ function bindComposer(root: ParentNode): void {
     const id = btn instanceof HTMLElement ? btn.dataset.id : ""
     if (id) {
       closeComposer()
-      void openRecord(id)
+      void openRecord(id).catch(() => setStatus("reconnecting"))
     }
   })
   form.addEventListener("submit", (event) => {
@@ -637,7 +644,7 @@ function bind(root: ParentNode | null) {
       const name = (node as HTMLElement).dataset.screen
       if (SCREENS.includes(name as (typeof SCREENS)[number])) {
         screen = name as (typeof SCREENS)[number]
-        void reload()
+        void reload().catch(() => setStatus("reconnecting"))
       }
     })
   })
@@ -647,7 +654,7 @@ function bind(root: ParentNode | null) {
       if (el.dataset.since) since = el.dataset.since === "30d" ? "30d" : "7d"
       else kind = kindFromCode(el.dataset.kind || "0")
       syncSearchUrl()
-      void reload()
+      void reload().catch(() => setStatus("reconnecting"))
     })
   })
   root?.querySelector("[data-density-toggle]")?.addEventListener("click", () => {
@@ -660,24 +667,31 @@ function bind(root: ParentNode | null) {
       event.stopPropagation()
       const el = node as HTMLElement
       const id = el.dataset.id
-      if (id) void openRecord(id, el.dataset.openTab)
+      if (id) void openRecord(id, el.dataset.openTab).catch(() => setStatus("reconnecting"))
     })
   })
   root?.querySelectorAll("[data-activity-filter]").forEach((node) => {
     node.addEventListener("click", () => {
-      activityFilter = (node as HTMLElement).dataset.activityFilter || "all"
+      const next = (node as HTMLElement).dataset.activityFilter || "all"
+      activityFilter = next === "failures" ? "problems" : next
       activityNewCount = 0
       paintLast()
     })
   })
+  root?.querySelector("[data-activity-system]")?.addEventListener("change", (event) => {
+    const input = event.target
+    activityShowSystem = input instanceof HTMLInputElement && input.checked
+    paintLast()
+  })
   root?.querySelector("[data-activity-new]")?.addEventListener("click", () => {
     activityNewCount = 0
     activityHoldScroll = false
+    activityBaseline = null
     window.scrollTo(0, 0)
     paintLast()
   })
   root?.querySelector("[data-activity-older]")?.addEventListener("click", () => {
-    void loadOlderActivity()
+    void loadOlderActivity().catch(() => setStatus("reconnecting"))
   })
   root?.querySelectorAll("[data-needs-filter]").forEach((node) => {
     node.addEventListener("click", () => {
@@ -898,7 +912,7 @@ async function cancelInbox(requestId: string): Promise<void> {
 }
 
 async function loadInbox(): Promise<void> {
-  if (!token) return
+  if (!token || authDead) return
   try {
     const res = await api("/api/inbox")
     if (!res.ok) return
@@ -913,7 +927,10 @@ async function loadInbox(): Promise<void> {
         if (!refusedById.has(item.targetId)) refusedById.set(item.targetId, item.error.message)
       }
     }
-  } catch { /* keep last overlay */ }
+  } catch (error) {
+    if (authDead || (error instanceof Error && error.message === "auth")) return
+    /* keep last overlay */
+  }
 }
 
 function setBackdrop(open: boolean): void {
@@ -969,11 +986,49 @@ function closeDetail() {
 function markFresh() {
   appEl?.querySelectorAll("[data-event]").forEach((node) => {
     const key = (node as HTMLElement).dataset.event ?? ""
-    const isNew = Boolean(primed && key && !seenEvents.has(key))
+    const isNew = Boolean(primed && key && activityBaseline && !activityBaseline.has(key) && !seenEvents.has(key))
     if (isNew) node.classList.add("fresh")
-    if (key && !(activityNewCount > 0 && isNew)) seenEvents.add(key)
+    if (key) seenEvents.add(key)
   })
   primed = true
+}
+
+function renderAuthScreen(kind: "missing" | "invalid"): void {
+  if (!appEl) return
+  const lead = kind === "invalid" ? invalidTokenText() : missingTokenText()
+  appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="url" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p><span class="copy"><code class="cmd">openboard web</code></span></div>`
+  const form = appEl.querySelector("form[data-auth-paste]")
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault()
+    const input = form.querySelector("input[name=url]")
+    if (!(input instanceof HTMLInputElement)) return
+    const next = tokenFromPastedUrl(input.value)
+    if (!next) {
+      input.setAttribute("aria-invalid", "true")
+      return
+    }
+    token = next
+    sessionStorage.setItem("openboard-token", token)
+    authDead = false
+    reconnectDelay = 1000
+    setStatus("reconnecting")
+    if (!started) started = true
+    void loadInbox().then(() => loop()).catch(() => setStatus("reconnecting"))
+  })
+}
+
+function killAuth(kind: "missing" | "invalid" = "invalid"): void {
+  if (authDead) return
+  authDead = true
+  streamLive = false
+  loopAbort?.abort()
+  loopAbort = null
+  setStatus(kind === "missing" ? "token missing" : "token invalid")
+  renderAuthScreen(kind)
+}
+
+function isAuthStatus(status: number): boolean {
+  return status === 401 || status === 403
 }
 
 function probe() {
@@ -981,8 +1036,16 @@ function probe() {
   probeEl.textContent = JSON.stringify({ scrollWidth: document.documentElement.scrollWidth, innerWidth, overflowing: [], smallTargets: [] })
 }
 
-async function api(path: string): Promise<Response> {
-  return fetch(path, { headers: { Authorization: `Bearer ${token}` } })
+async function api(path: string, init?: RequestInit): Promise<Response> {
+  if (authDead) throw new Error("auth")
+  const headers = new Headers(init?.headers)
+  headers.set("Authorization", `Bearer ${token}`)
+  const res = await fetch(path, { ...init, headers, signal: init?.signal ?? loopAbort?.signal })
+  if (isAuthStatus(res.status)) {
+    killAuth("invalid")
+    throw new Error("auth")
+  }
+  return res
 }
 
 function latestAge(views: Record<string, unknown> | undefined): string {
@@ -999,24 +1062,30 @@ function latestAge(views: Record<string, unknown> | undefined): string {
 type BoardBody = { columns?: { id: string; cards?: Record<string, unknown>[]; truncated?: boolean }[]; truncated?: boolean }
 
 async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<string, number>; byKind: Record<string, BoardBody> }> {
+  if (authDead) return { unauthorized: true, counts: {}, byKind: {} }
   const rows = await Promise.all(KIND_KEYS.map(async (name) => {
-    const res = await api(`/api/view/board?kind=${encodeURIComponent(name)}`)
-    if (res.status === 401) return { name, unauthorized: true, n: 0, body: null as BoardBody | null }
-    if (!res.ok) return { name, unauthorized: false, n: 0, body: null as BoardBody | null }
-    const body = await res.json() as BoardBody
-    const n = (body.columns ?? []).reduce((sum, column) => sum + (column.cards?.length ?? 0), 0)
-    return { name, unauthorized: false, n, body }
+    try {
+      const res = await api(`/api/view/board?kind=${encodeURIComponent(name)}`)
+      if (!res.ok) return { name, unauthorized: false, n: 0, body: null as BoardBody | null }
+      const body = await res.json() as BoardBody
+      const n = (body.columns ?? []).reduce((sum, column) => sum + (column.cards?.length ?? 0), 0)
+      return { name, unauthorized: false, n, body }
+    } catch (error) {
+      if (authDead || (error instanceof Error && error.message === "auth"))
+        return { name, unauthorized: true, n: 0, body: null as BoardBody | null }
+      return { name, unauthorized: false, n: 0, body: null as BoardBody | null }
+    }
   }))
   const byKind: Record<string, BoardBody> = {}
   for (const row of rows) if (row.body) byKind[row.name] = row.body
   return {
-    unauthorized: rows.some((row) => row.unauthorized),
+    unauthorized: rows.some((row) => row.unauthorized) || authDead,
     counts: Object.fromEntries(rows.map((row) => [row.name, row.n])),
     byKind,
   }
 }
 
-let lastModel: { views?: Record<string, unknown>; journal?: string; write?: boolean } | undefined
+let lastModel: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } } | undefined
 let lastBoard: unknown
 
 function recentForRail(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
@@ -1029,19 +1098,27 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
   if (screen !== "activity") {
     activityNewCount = 0
     activityHoldScroll = false
+    activityBaseline = null
     return
   }
   const events = (views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? []
   const scrolled = window.scrollY > 8
-  if (scrolled && primed) {
-    const n = countNewActivity(events, seenEvents)
-    if (n > 0) {
-      activityNewCount = n
-      activityHoldScroll = true
-      return
+  if (!scrolled) {
+    activityNewCount = 0
+    activityBaseline = null
+    for (const event of events) {
+      const key = activityEventKey(event)
+      if (key) seenEvents.add(key)
     }
+    return
   }
-  if (!scrolled) activityNewCount = 0
+  if (!primed) return
+  if (!activityBaseline) activityBaseline = new Set(seenEvents)
+  const n = countNewActivity(events, activityBaseline)
+  if (n > 0) {
+    activityNewCount = n
+    activityHoldScroll = true
+  }
 }
 
 async function loadOlderActivity(): Promise<void> {
@@ -1056,10 +1133,11 @@ async function loadOlderActivity(): Promise<void> {
   paint(lastModel, lastBoard)
 }
 
-function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean }, board?: unknown): void {
+function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } }, board?: unknown): void {
   lastModel = model
   lastBoard = board
   lastViews = model.views
+  if (model.runner) lastRunner = model.runner
   if (document.body) document.body.dataset.screen = screen
   const scrollY = window.scrollY
   noteActivityIncoming(model.views)
@@ -1070,13 +1148,15 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const write = Boolean(model.write)
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
+  const runnerOn = (model.runner ?? lastRunner)?.state === "on"
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount))
-  else show(renderApp(model, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount))
+  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
+  else show(renderApp({ ...model, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write, {
     writer: overlay?.writer ?? inboxOverlay?.writer,
     recent: recentForRail(model.views),
     now: refreshedAt,
+    runnerOn,
   }), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
@@ -1110,7 +1190,7 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   if (pendingRecord && detailEl?.hasAttribute("hidden")) {
     const id = pendingRecord
     pendingRecord = null
-    void openRecord(id)
+    void openRecord(id).catch(() => setStatus("reconnecting"))
   }
   probe()
 }
@@ -1120,9 +1200,9 @@ function paintLast(): void {
 }
 
 async function reload() {
+  if (authDead) return
   const snapRes = await api(`/api/snapshot?since=${since}`)
-  if (snapRes.status === 401) { setStatus("token missing"); return }
-  const snap = await snapRes.json() as { seq: number; journal: string; write?: boolean; project?: string; views: Record<string, unknown> }
+  const snap = await snapRes.json() as { seq: number; journal: string; write?: boolean; project?: string; runner?: { state: string; why: string }; views: Record<string, unknown> }
   seq = snap.seq
   stopped = snap.journal === "stopped"
   refreshedAt = Date.now()
@@ -1131,6 +1211,7 @@ async function reload() {
     const node = document.querySelector("#project")
     if (node) node.textContent = snap.project
   }
+  if (snap.runner) lastRunner = snap.runner
   setStatus(stopped ? "journal stopped" : "live")
   await loadInbox()
   if (activityN > 50) {
@@ -1139,7 +1220,7 @@ async function reload() {
   }
   if (screen === "board") {
     const loaded = await kindBoards()
-    if (loaded.unauthorized) { setStatus("token missing"); return }
+    if (loaded.unauthorized) { killAuth("invalid"); return }
     const present = Object.entries(loaded.byKind).filter(([name]) => (loaded.counts[name] ?? 0) > 0).map(([, body]) => body)
     const source = kind === "all" ? mergeBoardColumns(present) : (loaded.byKind[kind] ?? { columns: [] })
     const board = { ...source, counts: loaded.counts, kind }
@@ -1171,13 +1252,23 @@ async function openRecord(id: string, tab?: string) {
 }
 
 async function stream() {
-  const res = await fetch(`/api/stream?after=${seq}`, { headers: { Authorization: `Bearer ${token}`, "Last-Event-ID": String(seq) } })
+  if (authDead) return
+  const res = await fetch(`/api/stream?after=${seq}`, {
+    headers: { Authorization: `Bearer ${token}`, "Last-Event-ID": String(seq) },
+    signal: loopAbort?.signal,
+  })
+  if (isAuthStatus(res.status)) {
+    killAuth("invalid")
+    return
+  }
   if (!res.ok || !res.body) { setStatus("reconnecting"); return }
   streamLive = true
+  reconnectDelay = 1000
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ""
   while (true) {
+    if (authDead) break
     const chunk = await reader.read()
     if (chunk.done) break
     buf += decoder.decode(chunk.value, { stream: true })
@@ -1195,25 +1286,37 @@ async function stream() {
             pruneDepositedAt(inboxOverlay.items)
             syncOptimisticFromOverlay()
             paintLast()
-          } catch { await loadInbox(); paintLast() }
+          } catch { await loadInbox().catch(() => {}); paintLast() }
         } else {
-          await loadInbox()
+          await loadInbox().catch(() => {})
           paintLast()
         }
-      } else if (part.includes("event: reset") || part.includes("event: changed")) await reload()
+      } else if (part.includes("event: reset") || part.includes("event: changed")) await reload().catch(() => setStatus("reconnecting"))
     }
   }
   streamLive = false
 }
 
 async function loop() {
+  loopAbort?.abort()
+  loopAbort = new AbortController()
   for (;;) {
+    if (authDead) return
     try {
       await reload()
+      if (authDead) return
       await stream()
-    } catch { streamLive = false }
+      if (authDead) return
+    } catch (error) {
+      streamLive = false
+      if (authDead || (error instanceof Error && error.message === "auth")) return
+      if (error instanceof DOMException && error.name === "AbortError") return
+    }
+    if (authDead) return
     setStatus("reconnecting")
-    await new Promise((resolve) => setTimeout(resolve, 1000))
+    const wait = reconnectDelay
+    reconnectDelay = Math.min(reconnectDelay * 2, 15_000)
+    await new Promise((resolve) => setTimeout(resolve, wait))
   }
 }
 
@@ -1311,7 +1414,7 @@ document.addEventListener("keydown", (event) => {
   if (action && "screen" in action) {
     screen = action.screen
     closeDetail()
-    void reload()
+    void reload().catch(() => setStatus("reconnecting"))
     return
   }
 })
@@ -1338,10 +1441,10 @@ if (typeof listen === "function") listen("hashchange", () => {
     return
   }
   if (pendingRecord) {
-    void openRecord(pendingRecord)
+    void openRecord(pendingRecord).catch(() => setStatus("reconnecting"))
     return
   }
-  void reload()
+  void reload().catch(() => setStatus("reconnecting"))
 })
 
 window.addEventListener("popstate", () => {
@@ -1349,14 +1452,14 @@ window.addEventListener("popstate", () => {
   if (!record && detailEl && !detailEl.hasAttribute("hidden")) {
     detailPushed = false
     clearDetailUi()
-  } else if (record) void openRecord(record)
+  } else if (record) void openRecord(record).catch(() => setStatus("reconnecting"))
 })
 
 if (!token) {
   setStatus("token missing")
-  if (appEl) appEl.textContent = missingTokenText()
+  renderAuthScreen("missing")
   probe()
 } else {
   started = true
-  void loadInbox().then(() => loop())
+  void loadInbox().then(() => loop()).catch(() => setStatus("reconnecting"))
 }

@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { approvedSpecAndTask, A, B, PASS, tmp, tmpBoard, tmpProject } from "./helpers.ts"
 import { BoardError, type BoardRecord } from "../src/store.ts"
 import { renderViews as sharedRender } from "../clients/shared/render.ts"
-import { BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard, viewsStatusFacts } from "../src/views.ts"
+import { actorOf, BOUNDS, NAME_LOCK, UNREADABLE_MODEL, VIEW_NAMES, renderViews, views, viewsFromBoard, viewsStatusFacts } from "../src/views.ts"
 import { statusData } from "../src/status.ts"
 import { BoardRpc } from "../src/rpc.ts"
 import { readAgentModels } from "../src/agent-models.ts"
@@ -126,15 +126,20 @@ test("needs, board and agents match the fixture", () => {
   assert.equal(waiting.summary, "please decide")
   assert.deepEqual(waiting.evidence, PASS)
   assert.deepEqual(waiting.submitter, { role: "builder", family: "openai" })
-  assert.equal(waiting.reply, `Answer the approval form, or /approve ${fx.waiting.id} or openboard approve ${fx.waiting.id} / openboard reject ${fx.waiting.id} --note "…"`)
+  assert.equal(waiting.reply, `Requeue with /requeue ${fx.waiting.id} "…" or openboard requeue ${fx.waiting.id}`)
   assert.ok([...waiting.reply].length <= BOUNDS.detail, waiting.reply)
-  assert.deepEqual(waiting.commands, [`/approve ${fx.waiting.id}`, `openboard approve ${fx.waiting.id}`, `openboard reject ${fx.waiting.id} --note "…"`])
+  assert.deepEqual(waiting.commands, [`/requeue ${fx.waiting.id} "…"`, `openboard requeue ${fx.waiting.id}`])
+  assert.equal(waiting.gate, false)
+  assert.equal(waiting.requeueable, true)
   assert.equal(waiting.ageSeconds, Math.floor((fx.viewedAt.getTime() - Date.parse(waiting.sinceUtc)) / 1000))
   assert.ok(waiting.sinceUtc < held.sinceUtc)
   assert.equal(held.title, "Held work")
   assert.equal(held.decision, "blocked: needs a product decision")
   assert.equal(held.summary, null)
-  assert.equal(held.reply, `Answer the approval form, or /approve ${fx.held.id} or openboard approve ${fx.held.id} / openboard reject ${fx.held.id} --note "…"`)
+  assert.equal(held.gate, false)
+  assert.equal(held.requeueable, true)
+  assert.equal(held.reply, `Requeue with /requeue ${fx.held.id} "…" or openboard requeue ${fx.held.id}`)
+  assert.deepEqual(held.commands, [`/requeue ${fx.held.id} "…"`, `openboard requeue ${fx.held.id}`])
   assert.ok([...held.reply].length <= BOUNDS.detail, held.reply)
 
   const column = (id: string) => result.board.columns.find((item: { id: string }) => item.id === id)
@@ -602,7 +607,7 @@ test("text at a fixed clock is exact for each view", () => {
   ].join("\n"))
   assert.equal(renderViews(views({ ...input, events: [{ ts: "2026-12-10T11:30:00.000Z", type: "runner_stopped", data: { role: "builder", id: "H-1", outcome: "advanced", reason: "shipped" } }] }, { now: NOW, view: "activity" }), 200), [
     "activity",
-    "  2026-12-10T11:30:00.000Z  builder  runner_stopped  H-1  shipped",
+    "  2026-12-10T11:30:00.000Z  Runner  runner_stopped  H-1  shipped",
   ].join("\n"))
   assert.equal(renderViews(views(input, { now: NOW, view: "record", id: "H-1" }), 200), [
     "H-1  Held title",
@@ -627,6 +632,18 @@ test("view and column names are locked to the contract", () => {
   for (const [key, value] of Object.entries(BOUNDS)) assert.match(contract, new RegExp(`${key} \\| ${value}`))
 })
 
+test("actorOf labels owner via, runner_*, system events and by/lease/last roles", () => {
+  assert.equal(actorOf("filed", { by: { role: "owner" }, via: "web" }), "You (web)")
+  assert.equal(actorOf("approved", { by: { role: "owner" }, via: "cli" }), "You (cli)")
+  assert.equal(actorOf("requeued", { by: { role: "owner" } }), "You")
+  assert.equal(actorOf("claimed", { lease: { role: "builder" } }), "builder")
+  assert.equal(actorOf("submitted", { last: { role: "reviewer" } }), "reviewer")
+  assert.equal(actorOf("runner_stopped", { role: "builder" }), "Runner")
+  assert.equal(actorOf("inbox_applied", { by: { role: "owner" }, via: "cli" }), "System")
+  assert.equal(actorOf("server_started", {}), "System")
+  assert.equal(actorOf("filed", { id: "T-1", title: "Hello" }), "System")
+})
+
 test("activity mapping, failures and a record view", () => {
   const t = tmpBoard(() => NOW)
   const reason = "r".repeat(180)
@@ -644,16 +661,18 @@ test("activity mapping, failures and a record view", () => {
   assert.equal(result.activity.events.length, 1)
   assert.equal(result.activity.truncated, true)
   assert.deepEqual(result.activity.events[0], {
-    ts: "2026-12-10T12:02:00.000Z", actor: "builder", verb: "runner_suspended", record: null, detail: "3 failures", untrusted: true,
+    ts: "2026-12-10T12:02:00.000Z", actor: "Runner", verb: "runner_suspended", record: null, detail: "3 failures", untrusted: true,
   })
   const all = views({
     records: [failed],
     history: () => ({ created: events[0]!.ts, updated: events[1]!.ts, entries: [{ seq: 2, ts: events[1]!.ts, event: "failed", reason: "loop_exhausted: clause" }] }),
     events, runner: t.board.runner, config: t.board.config,
   }, { now: NOW, view: "activity" }) as any
-  assert.equal(all.activity.events[0].actor, "owner")
+  assert.equal(all.activity.events[0].actor, "System")
   assert.equal(all.activity.events[0].record, "T-1")
+  assert.equal(all.activity.events[0].title, "Hello")
   assert.equal(all.activity.events[0].detail, "Hello")
+  assert.equal(all.activity.events[1].actor, "Runner")
   assert.equal(all.activity.events[1].detail, reason.slice(0, 120))
   assert.equal(all.activity.events[1].untrusted, true)
   assert.equal(all.activity.events[0].untrusted, true)
@@ -970,7 +989,7 @@ test("renderViews replaces LF, TAB and ESC in a title, a detail and a message", 
   }, { now: NOW, view: "activity" }), 200)
   assert.equal(detail, [
     "activity",
-    `  2026-12-10T11:30:00.000Z  builder  runner_stopped  -  ${clean}`,
+    `  2026-12-10T11:30:00.000Z  Runner  runner_stopped  -  ${clean}`,
   ].join("\n"))
   const message = renderViews(views({
     records: [], history: () => undefined,

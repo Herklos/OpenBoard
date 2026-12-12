@@ -59,6 +59,14 @@ async function warm(root: string, port: number, password: string): Promise<void>
   } catch { /* ignored until the lock appears */ }
 }
 
+function signalTree(child: ChildProcess, signal: NodeJS.Signals): void {
+  const pid = child.pid
+  if (pid) {
+    try { process.kill(-pid, signal); return } catch { /* not a group leader or already gone */ }
+  }
+  try { child.kill(signal) } catch { /* already gone */ }
+}
+
 function stopChild(child: ChildProcess): Promise<void> {
   return new Promise((resolve) => {
     if (child.exitCode !== null || child.signalCode !== null) {
@@ -68,9 +76,9 @@ function stopChild(child: ChildProcess): Promise<void> {
     let done = false
     const finish = () => { if (done) return; done = true; resolve() }
     child.once("exit", finish)
-    try { child.kill("SIGTERM") } catch { finish(); return }
+    signalTree(child, "SIGTERM")
     const timer = setTimeout(() => {
-      try { child.kill("SIGKILL") } catch { /* already gone */ }
+      signalTree(child, "SIGKILL")
       finish()
     }, 5000)
     child.once("exit", () => clearTimeout(timer))
@@ -94,7 +102,14 @@ export async function runUp(opts: UpOptions): Promise<number> {
     if (stopping) return code
     stopping = true
     if (web) await web.close().catch(() => {})
-    if (spawned && child) await stopChild(child)
+    if (spawned && child) {
+      await stopChild(child)
+      const deadline = Date.now() + 5000
+      while (Date.now() < deadline) {
+        if (!readLock(logDir) || readLock(logDir)?.pid !== child.pid) break
+        await new Promise((r) => setTimeout(r, 50))
+      }
+    }
     return code
   }
 
@@ -119,6 +134,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
           cwd: root,
           env: { ...process.env, OPENCODE_SERVER_PASSWORD: password },
           stdio: ["ignore", "pipe", "pipe"],
+          detached: true,
         })
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === "ENOENT") {

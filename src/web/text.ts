@@ -39,6 +39,10 @@ export const STATE_TEXT: Record<string, { text: string; command: string; after?:
     command: "openboard web",
     after: "(the token is in the part after #, shown once).",
   },
+  "token invalid": {
+    text: "This link is invalid or expired. A new link is created each time openboard web starts.",
+    command: "openboard web",
+  },
 }
 
 export const EMPTY: Record<ScreenName, string> = {
@@ -50,6 +54,12 @@ export const EMPTY: Record<ScreenName, string> = {
   release: "No release in progress.",
   activity: "No events yet.",
   stats: "No finished tasks in this window.",
+}
+
+export function emptyNeeds(runnerOn: boolean): string {
+  return runnerOn
+    ? "Nothing needs you. The runner is working. New approvals appear here the moment an agent asks."
+    : "Nothing needs you. The runner is off. Start or resume it from the runner rail when you want agents to work."
 }
 
 export const COLUMN_LABEL: Record<string, { label: string; icon: string }> = {
@@ -132,6 +142,8 @@ export const stats7d = "7 d"
 export const stats30d = "30 d"
 export const activityAgents = "Agents"
 export const activityFailures = "Failures"
+export const activityProblems = "Problems"
+export const showSystemEvents = "Show system events"
 export const approvalType = "Approval"
 export const questionType = "Question"
 export const blockedType = "Blocked"
@@ -222,6 +234,43 @@ export function missingTokenText(): string {
   return `${entry.text} ${entry.command} ${entry.after ?? ""}`.trim()
 }
 
+export function invalidTokenText(): string {
+  return STATE_TEXT["token invalid"]!.text
+}
+
+export function pasteUrlLabel(): string {
+  return "Paste a new OpenBoard URL"
+}
+
+export function pasteUrlSubmit(): string {
+  return "Connect"
+}
+
+export const authPasteHint = "127.0.0.1:…/#t=…"
+export const authOrRun = "Or run"
+
+/** Extract the board token from a pasted openboard web URL or bare #t= fragment. */
+export function tokenFromPastedUrl(raw: string): string {
+  const text = raw.trim()
+  if (!text) return ""
+  try {
+    const url = new URL(text)
+    const fromSearch = url.searchParams.get("t") || url.searchParams.get("token")
+    if (fromSearch) return fromSearch
+    const hash = url.hash.replace(/^#/, "")
+    const params = new URLSearchParams(hash)
+    const fromHash = params.get("t") || params.get("token")
+    if (fromHash) return fromHash
+    const compact = /^t=([^&]*)/.exec(hash)
+    if (compact?.[1]) return decodeURIComponent(compact[1])
+  } catch { /* not a full URL */ }
+  const compact = /(?:^|[?#&])t=([^&]+)/.exec(text)
+  if (compact?.[1]) return decodeURIComponent(compact[1])
+  const legacy = /(?:^|[?#&])token=([^&]+)/.exec(text)
+  if (legacy?.[1]) return decodeURIComponent(legacy[1])
+  return ""
+}
+
 export function ago(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds))
   if (s < 5) return "just now"
@@ -245,6 +294,9 @@ export function kindLabel(kind: string): string {
   if (!clean) return otherKind
   return clean.charAt(0).toUpperCase() + clean.slice(1)
 }
+
+export const resumeRunner = "Resume runner"
+export const startRunner = "Start runner"
 
 export const ACTION_TEXT = {
   note: "Note",

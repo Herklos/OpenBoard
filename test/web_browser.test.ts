@@ -177,6 +177,8 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
       URL,
       URLSearchParams,
       TextDecoder,
+      AbortController,
+      Headers,
       console,
       queueMicrotask,
       addEventListener: (type: string, cb: () => void) => {

@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { actionFrom } from "../src/web/server.ts"
 import { pageAssets } from "../src/web/generated.ts"
-import { activityEventKey, countNewActivity, renderActivity, renderAgents, renderApp, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
-import { densityCompact, duration, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, themeMode, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
+import { activityEventKey, activityMatchesFilter, countNewActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
+import { densityCompact, duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -117,9 +117,9 @@ test("needs cards expand, keep paragraphs and one Copy row per command, and keep
 })
 
 test("needs type filter chips sit above cards and filter by Approval, Question, Blocked", () => {
-  const approval = { ...need, id: "T-1" }
+  const approval = { ...need, id: "T-1", gate: true, requeueable: false }
   const blocked = { id: "T-2", title: "Held", kind: "task", ageSeconds: 60, summary: "s", requeueable: true, commands: [] }
-  const question = { id: "T-3", title: "Ask", kind: "task", ageSeconds: 30, summary: "s", commands: [] }
+  const question = { ...need, id: "T-3", title: "Ask", gate: false, requeueable: true }
   const all = renderNeeds({ items: [approval, blocked, question] })
   assert.match(all, /role="group"[^>]*aria-label="Filters"|aria-label="Filters"/)
   assert.match(all, /data-needs-filter="all"[^>]*aria-pressed="true"/)
@@ -132,6 +132,9 @@ test("needs type filter chips sit above cards and filter by Approval, Question, 
   assert.match(all, /T-1/)
   assert.match(all, /T-2/)
   assert.match(all, /T-3/)
+  assert.match(all, /Approval <span class="n">1<\/span>/)
+  assert.match(all, /Question <span class="n">1<\/span>/)
+  assert.match(all, /Blocked <span class="n">1<\/span>/)
   const onlyApproval = renderNeeds({ items: [approval, blocked, question] }, false, null, 0, {}, new Set(), "approval")
   assert.match(onlyApproval, /data-needs-filter="approval"[^>]*aria-pressed="true"/)
   assert.match(onlyApproval, /T-1/)
@@ -299,6 +302,81 @@ test("activity shows N new events pill and Load older after the 200-row cap", ()
   assert.match(client, /data-activity-new/)
   assert.match(client, /data-activity-older/)
   assert.match(client, /activityN|\/api\/view\/activity\?n=/)
+})
+
+test("countNewActivity ignores baseline keys across overlapping refresh windows", () => {
+  const wave1 = [
+    { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-1" },
+    { ts: "2026-12-11T12:01:00.000Z", verb: "claimed", record: "T-1" },
+  ]
+  const baseline = new Set(wave1.map(activityEventKey))
+  assert.equal(countNewActivity(wave1, baseline), 0)
+  const wave2 = [
+    ...wave1,
+    { ts: "2026-12-11T12:02:00.000Z", verb: "submitted", record: "T-1" },
+    { ts: "2026-12-11T12:03:00.000Z", verb: "approved", record: "T-1" },
+  ]
+  assert.equal(countNewActivity(wave2, baseline), 2)
+  const seen = new Set([activityEventKey(wave2[2]!)])
+  assert.equal(countNewActivity(wave2, baseline, seen), 1)
+  const wave3 = wave2.slice(1)
+  assert.equal(countNewActivity(wave3, baseline), 2)
+  assert.equal(countNewActivity(wave2, null), 0)
+})
+
+test("activity filters hide system events unless showSystem is on", () => {
+  const you = { ts: "2026-12-11T12:00:00.000Z", actor: "You (web)", verb: "approved", record: "T-1", detail: "ok" }
+  const agent = { ts: "2026-12-11T12:01:00.000Z", actor: "builder", verb: "filed", record: "T-2", detail: "ok" }
+  const system = { ts: "2026-12-11T12:02:00.000Z", actor: "System", verb: "inbox_applied", record: null, detail: "ok" }
+  const runner = { ts: "2026-12-11T12:03:00.000Z", actor: "Runner", verb: "runner_stopped", record: "T-2", detail: "idle" }
+  const problem = { ts: "2026-12-11T12:04:00.000Z", actor: "builder", verb: "held", record: "T-3", detail: "blocked" }
+  assert.equal(activityMatchesFilter(you, "you", false), true)
+  assert.equal(activityMatchesFilter(agent, "agents", false), true)
+  assert.equal(activityMatchesFilter(system, "all", false), false)
+  assert.equal(activityMatchesFilter(system, "all", true), true)
+  assert.equal(activityMatchesFilter(runner, "all", false), false)
+  assert.equal(activityMatchesFilter(problem, "problems", false), true)
+  const hidden = renderActivity({ events: [you, agent, system, runner, problem] }, Date.parse("2026-12-11T12:05:00.000Z"), "all")
+  assert.doesNotMatch(hidden, /inbox_applied|runner_stopped/)
+  assert.match(hidden, /You \(web\)|builder/)
+  const shown = renderActivity({ events: [you, agent, system, runner, problem] }, Date.parse("2026-12-11T12:05:00.000Z"), "all", { showSystem: true })
+  assert.match(shown, /inbox_applied/)
+  assert.match(shown, /runner_stopped/)
+})
+
+test("offline pill label is Offline and empty needs copy depends on runnerOn", () => {
+  assert.equal(statusOffline, "Offline")
+  assert.match(renderStatusPill({ severity: "reconnecting", label: statusOffline }), /Offline/)
+  assert.match(emptyNeeds(true), /runner is working/)
+  assert.match(emptyNeeds(false), /runner is off/)
+  assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", true), /runner is working/)
+  assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
+  assert.match(client, /\.catch\(\(\) => setStatus\("reconnecting"\)\)/)
+})
+
+test("tokenFromPastedUrl extracts t= and token= from URLs and fragments", () => {
+  assert.equal(tokenFromPastedUrl("https://127.0.0.1:7420/#t=abc%2F123"), "abc/123")
+  assert.equal(tokenFromPastedUrl("http://127.0.0.1:7420/?t=from-query#ignored"), "from-query")
+  assert.equal(tokenFromPastedUrl("https://example/#token=legacy"), "legacy")
+  assert.equal(tokenFromPastedUrl("#t=bare-fragment"), "bare-fragment")
+  assert.equal(tokenFromPastedUrl("t=only-param"), "only-param")
+  assert.equal(tokenFromPastedUrl("  "), "")
+  assert.equal(tokenFromPastedUrl("https://example/no-token"), "")
+})
+
+test("auth failure kills the client loop instead of retrying", () => {
+  assert.match(client, /function killAuth\(/)
+  assert.match(client, /authDead = true/)
+  assert.match(client, /if \(authDead\) throw new Error\("auth"\)/)
+  assert.match(client, /if \(isAuthStatus\(res\.status\)\) \{\s*killAuth\("invalid"\)/s)
+  assert.match(client, /if \(authDead\) return/)
+  assert.match(client, /if \(authDead \|\| \(error instanceof Error && error\.message === "auth"\)\) return/)
+})
+
+test("needTypeOf uses gate for approval vs question", () => {
+  assert.equal(needTypeOf({ gate: true, seen: { phase: "awaiting_approval" }, requeueable: false }), "approval")
+  assert.equal(needTypeOf({ gate: false, seen: { phase: "awaiting_approval" }, requeueable: true }), "question")
+  assert.equal(needTypeOf({ requeueable: true, blocked: "waiting on T-1" }), "blocked")
 })
 
 test("stats parallelism bars mark builder with accent class and leave others neutral", () => {

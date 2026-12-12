@@ -8,7 +8,7 @@ import { BoardError } from "../src/store.ts"
 import { canonical } from "../src/events.ts"
 import { loadConfig } from "../src/config.ts"
 import { TOOLS, runTool } from "../src/tools.ts"
-import { parkLine, projectionFacts, statusData, statusText } from "../src/status.ts"
+import { parkCommands, parkLine, projectionFacts, statusData, statusText } from "../src/status.ts"
 import { sanitizeProviderText } from "../src/cause.ts"
 import { Projections, projectionFiles, writeProjections } from "../src/projections.ts"
 
@@ -116,8 +116,11 @@ test("parked records name since when, why, who, and the command", () => {
   t.board.claim("builder", A)
   t.board.requestApproval(A.session, task.id, "still red")
   const green = parkLine(t.board, t.board.get(task.id))!
-  assert.match(green, /no green check/)
+  assert.match(green, /still red/)
+  assert.doesNotMatch(green, /no green check/)
   assert.match(green, /parked by builder/)
+  assert.match(green, new RegExp(`/requeue ${task.id}`))
+  assert.deepEqual(parkCommands(t.board.get(task.id)), [`/requeue ${task.id} "…"`, `openboard requeue ${task.id}`])
   assert.match(readFileSync(join(ROOT, "templates/opencode/commands/requeue.md"), "utf8"), /board_requeue/)
   assert.match(readFileSync(join(ROOT, "templates/opencode/commands/approve.md"), "utf8"), /\/requeue/)
   assert.match(TOOLS.find((x) => x.name === "board_request_approval")!.description, /\/requeue/)
@@ -214,6 +217,17 @@ test("blocked and loop_exhausted parked lines name /requeue", () => {
   const blocked = parkLine(t.board, t.board.get(task.id))!
   assert.match(blocked, /blocked/)
   assert.match(blocked, new RegExp(`/requeue ${task.id} "…"`))
+  assert.deepEqual(parkCommands(t.board.get(task.id)), [`/requeue ${task.id} "…"`, `openboard requeue ${task.id}`])
+  const gate = t.board.file({ kind: "spec_row", title: "Gate cmds" }, "planner")
+  t.board.claim("planner", { session: "p-gate", model: "anthropic/claude-opus-5-5", agent: "planner" })
+  t.board.submit("p-gate", gate.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "c-gate", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.verify("c-gate", gate.id, { verdict: "accept" })
+  assert.deepEqual(parkCommands(t.board.get(gate.id)), [
+    `/approve ${gate.id}`,
+    `openboard approve ${gate.id}`,
+    `openboard reject ${gate.id} --note "…"`,
+  ])
   const again = approvedSpecAndTask(t)
   for (let i = 1; i <= 3; i++) {
     t.board.claim("builder", { ...A, session: `b${i}` })
