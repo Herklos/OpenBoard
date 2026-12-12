@@ -117,7 +117,7 @@ const noteErrors = new Map<string, string>()
 
 function rememberDepositedAt(items: OverlayItem[], receiptNow: number): void {
   for (const item of items) {
-    if (item.state !== "queued" || !item.requestId) continue
+    if ((item.state !== "queued" && item.state !== "refused") || !item.requestId) continue
     if (!depositedAtByRequestId.has(item.requestId)) {
       depositedAtByRequestId.set(item.requestId, depositAtOf(item.ageMs, receiptNow))
     }
@@ -127,7 +127,7 @@ function rememberDepositedAt(items: OverlayItem[], receiptNow: number): void {
 function pruneDepositedAt(items: OverlayItem[]): void {
   const live = new Set<string>()
   for (const item of items) {
-    if (item.state === "queued" && item.requestId) live.add(item.requestId)
+    if ((item.state === "queued" || item.state === "refused") && item.requestId) live.add(item.requestId)
   }
   for (const row of optimisticQueued.values()) live.add(row.requestId)
   for (const id of depositedAtByRequestId.keys()) {
@@ -140,7 +140,7 @@ function overlayForPaint(): InboxOverlay | null {
   const base: InboxOverlay = inboxOverlay ?? { writer: { alive: true }, items: [] }
   const now = Date.now()
   const items = base.items.map((item) => {
-    if (item.state !== "queued") return item
+    if (item.state !== "queued" && item.state !== "refused") return item
     let depositedAt = depositedAtByRequestId.get(item.requestId)
     if (depositedAt === undefined && overlayReceivedAt) {
       depositedAt = depositAtOf(item.ageMs, overlayReceivedAt)
@@ -718,6 +718,8 @@ function bind(root: ParentNode | null) {
   root?.querySelector("[data-activity-system]")?.addEventListener("change", (event) => {
     const input = event.target
     activityShowSystem = input instanceof HTMLInputElement && input.checked
+    activityNewCount = 0
+    activityNewKeys.clear()
     paintLast()
   })
   root?.querySelector("[data-activity-new]")?.addEventListener("click", () => {

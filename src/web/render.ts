@@ -783,6 +783,8 @@ function actorBadge(actor: unknown): string {
 }
 
 export function activityEventKey(event: Record<string, unknown>): string {
+  const item = typeof event.item === "string" && event.item ? event.item : ""
+  if (String(event.verb ?? "") === "inbox_refused" && item) return `inbox_refused|${item}`
   return `${event.ts ?? ""}|${event.verb ?? ""}|${event.record ?? ""}`
 }
 
@@ -824,9 +826,13 @@ export function countNewActivity(
 ): number {
   if (!baseline) return accumulated.size
   for (const event of events) {
-    if (!activityMatchesFilter(event, filter, showSystem)) continue
     const key = activityEventKey(event)
-    if (!key || baseline.has(key)) continue
+    if (!key) continue
+    if (!activityMatchesFilter(event, filter, showSystem)) {
+      accumulated.delete(key)
+      continue
+    }
+    if (baseline.has(key)) continue
     accumulated.add(key)
   }
   return accumulated.size
@@ -844,7 +850,7 @@ export function activityMatchesFilter(event: Record<string, unknown>, filter: st
 /** Append overlay refused rows that are not already present as inbox_refused journal events. */
 export function mergeRefusedIntoActivity(
   events: Record<string, unknown>[],
-  refused: { requestId?: string; targetId?: string; error?: { message?: string }; ageMs?: number }[],
+  refused: { requestId?: string; targetId?: string; error?: { message?: string }; ageMs?: number; depositedAt?: number }[],
   now = 0,
 ): Record<string, unknown>[] {
   if (!refused.length) return events
@@ -858,8 +864,11 @@ export function mergeRefusedIntoActivity(
     const id = item.requestId ?? ""
     if (id && seen.has(id)) continue
     if (id) seen.add(id)
+    const deposit = typeof item.depositedAt === "number"
+      ? item.depositedAt
+      : now - Math.max(0, item.ageMs ?? 0)
     extra.push({
-      ts: new Date(now - Math.max(0, item.ageMs ?? 0)).toISOString(),
+      ts: new Date(deposit).toISOString(),
       actor: "System",
       verb: "inbox_refused",
       record: item.targetId ?? null,

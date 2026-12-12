@@ -441,6 +441,56 @@ test("countNewActivity skips hidden system events when showSystem is off", () =>
   assert.doesNotMatch(client, /const n = countNewActivity\(/)
 })
 
+test("countNewActivity drops system keys from the accumulated set when showSystem turns off", () => {
+  const seed = { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-0", actor: "You (cli)" }
+  const baseline = new Set([activityEventKey(seed)])
+  const accumulated = new Set<string>()
+  const filed = { ts: "2026-12-11T12:01:00.000Z", verb: "filed", record: "T-1", actor: "You (cli)" }
+  const applied = { ts: "2026-12-11T12:01:01.000Z", verb: "inbox_applied", record: null, actor: "System" }
+  const wave = [seed, filed, applied]
+  assert.equal(countNewActivity(wave, baseline, accumulated, true, "all"), 2)
+  assert.equal(countNewActivity(wave, baseline, accumulated, false, "all"), 1)
+  assert.match(client, /data-activity-system[\s\S]*?activityNewKeys\.clear\(\)/s)
+})
+
+test("merged refused rows keep stable keys across refreshes so the pill only counts real journal events", () => {
+  const seed = { ts: "2026-12-12T10:00:00.000Z", actor: "You (cli)", verb: "filed", record: "S-0", detail: "seed" }
+  const refused = [
+    { requestId: "aaaaaaaaaaaaaaaa", error: { message: "control character" }, ageMs: 3000 },
+    { requestId: "bbbbbbbbbbbbbbbb", error: { message: "bad title" }, ageMs: 2000 },
+    { requestId: "cccccccccccccccc", error: { message: "control character" }, ageMs: 1000 },
+  ]
+  const now1 = Date.parse("2026-12-12T10:05:00.000Z")
+  const wave1 = mergeRefusedIntoActivity([seed], refused, now1)
+  assert.equal(wave1.length, 4)
+  const baseline = new Set(wave1.map(activityEventKey))
+  const accumulated = new Set<string>()
+  assert.equal(countNewActivity(wave1, baseline, accumulated, false, "all"), 0)
+
+  // Paint clock advances while overlay ageMs is still from the prior fetch (live mismatch).
+  const now2 = now1 + 8000
+  const filed = { ts: "2026-12-12T10:05:10.000Z", actor: "You (cli)", verb: "filed", record: "S-1", detail: "pill" }
+  const applied = { ts: "2026-12-12T10:05:10.100Z", actor: "System", verb: "inbox_applied", record: "S-1", detail: "" }
+  const wave2 = mergeRefusedIntoActivity([seed, filed, applied], refused, now2)
+  const refusedKeys1 = wave1.filter((e) => e.verb === "inbox_refused").map(activityEventKey).sort()
+  const refusedKeys2 = wave2.filter((e) => e.verb === "inbox_refused").map(activityEventKey).sort()
+  assert.deepEqual(refusedKeys2, refusedKeys1)
+  assert.equal(countNewActivity(wave2, baseline, accumulated, false, "all"), 1)
+
+  const refusedFresh = refused.map((row) => ({ ...row, ageMs: (row.ageMs ?? 0) + 12000 }))
+  const wave3 = mergeRefusedIntoActivity([seed, filed, applied], refusedFresh, now2 + 500)
+  assert.deepEqual(
+    wave3.filter((e) => e.verb === "inbox_refused").map(activityEventKey).sort(),
+    refusedKeys1,
+  )
+  assert.equal(countNewActivity(wave3, baseline, accumulated, false, "all"), 1)
+
+  const filed2 = { ts: "2026-12-12T10:05:20.000Z", actor: "You (cli)", verb: "filed", record: "S-2", detail: "pill2" }
+  const applied2 = { ts: "2026-12-12T10:05:20.100Z", actor: "System", verb: "inbox_applied", record: "S-2", detail: "" }
+  const wave4 = mergeRefusedIntoActivity([seed, filed, applied, filed2, applied2], refusedFresh, now2 + 1500)
+  assert.equal(countNewActivity(wave4, baseline, accumulated, false, "all"), 2)
+})
+
 test("countNewActivity matches rendered Activity rows for filed+inbox_applied+runner waves", () => {
   const seed = { ts: "2026-12-12T10:00:00.000Z", actor: "You (cli)", verb: "filed", record: "S-0", detail: "seed" }
   const baseline = new Set([activityEventKey(seed)])
