@@ -371,6 +371,20 @@ export function kindFromCode(code: string, extras: readonly string[] = []): stri
   return KIND_KEYS[n - 1] || "task"
 }
 
+export function resolveBoardKind(kind: string, counts: Record<string, number>, explicit: boolean): string {
+  if (explicit || kind === "all") return kind
+  if ((counts[kind] ?? 0) > 0) return kind
+  let sum = 0
+  for (const n of Object.values(counts)) sum += Number(n) || 0
+  return sum > 0 ? "all" : kind
+}
+
+function pullFilters(html: string): { filters: string; body: string } {
+  const match = html.match(/<div class="filters" role="group"[^>]*>[\s\S]*?<\/div>/)
+  if (!match) return { filters: "", body: html }
+  return { filters: match[0], body: html.replace(match[0], "") }
+}
+
 function metaLine(parts: string[]): string {
   const items = parts.filter(Boolean)
   if (!items.length) return ""
@@ -1164,5 +1178,7 @@ export function renderApp(
   const oldest = name === "needs" && counts.oldestAgeSeconds !== undefined
     ? `<p class="oldest-meta">${esc(oldestWaitingLine(ago(counts.oldestAgeSeconds)))}</p>`
     : ""
-  return `${renderNav(name, counts.active, counts.queued)}<div class="screen"><div class="screen-head"><h1>${SCREEN_LABEL[name]}${countMark}</h1>${oldest}</div>${body}</div>`
+  const { filters, body: main } = pullFilters(body)
+  const context = filters ? `<div class="context">${filters}</div>` : ""
+  return `${renderNav(name, counts.active, counts.queued)}${context}<div class="screen"><h1 class="sr">${SCREEN_LABEL[name]}${countMark}</h1>${oldest}${main}</div>`
 }

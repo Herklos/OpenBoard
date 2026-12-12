@@ -79,7 +79,7 @@ function element(id: string) {
     classList: { add() {} },
     querySelector(sel: string) {
       if (sel !== "h1") return null
-      const found = /<h1>([^<]*)<\/h1>/.exec(el.innerHTML)
+      const found = /<h1[^>]*>([^<]*)<\/h1>/.exec(el.innerHTML)
       return found ? { textContent: found[1]! } : null
     },
     querySelectorAll() {
@@ -195,14 +195,14 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
     const context = vm.createContext(sandbox)
     new vm.Script(script.body, { filename: "app.js" }).runInContext(context)
     const until = Date.now() + STATE_CEILING_MS
-    while (Date.now() < until && !app.innerHTML.includes("<h1>Needs me")) {
+    while (Date.now() < until && !/<h1[^>]*>Needs me/.test(app.innerHTML)) {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
     assert.ok(replaced.length > 0)
     assert.equal(replaced.some((url) => /[#&]t=|[#&]token=/.test(url)), false)
     assert.equal(location.hash.includes(web.token), false)
     assert.equal(store.get("openboard-token"), web.token)
-    assert.match(app.innerHTML, /<h1>Needs me/)
+    assert.match(app.innerHTML, /<h1[^>]*>Needs me/)
     const later = "ab".repeat(32)
     location.hash = `#token=${later}`
     location.href = `${base}#token=${later}`
@@ -592,6 +592,93 @@ test("Open <ID> after filing binds to the new record of the filed kind, not an o
     await queueSame("task")
     const task = board.file({ kind: "task", title: "Same title" }, "planner")
     assert.ok(await until(`document.querySelector("[data-compose-open-id]").dataset.id === ${JSON.stringify(task.id)}`), "new task bound")
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})
+
+test("top chrome hosts nav and context filters without page overflow at 820 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  board.file({ kind: "spec_row", title: "Fresh spec" }, "planner")
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav hoisted")
+    assert.ok(await until(`document.querySelector("h1.sr")?.textContent?.includes("Needs me")`), "sr heading")
+    await read(`document.querySelector('[data-screen="board"]')?.click()`)
+    assert.ok(await until(`!!document.querySelector("#context .filters [data-kind]")`), "board filters in context")
+    assert.equal(await read(`document.querySelector("#context").hidden`), false)
+    assert.ok(await until(`document.querySelector("#context [data-kind][aria-pressed='true']")?.textContent?.includes("All") || document.querySelector("#context [aria-pressed='true']")?.getAttribute("data-kind") === "a"`), "defaults to All when only a spec exists")
+    for (const width of [1280, 820, 390]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 })
+      await new Promise((resolve) => setTimeout(resolve, 120))
+      const box = await read(`({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, navInHost: !!document.querySelector("#nav-host nav"), contextHidden: document.querySelector("#context")?.hidden })`) as { scrollWidth: number; innerWidth: number; navInHost: boolean; contextHidden: boolean }
+      assert.equal(box.scrollWidth, box.innerWidth, `overflow at ${width}: ${JSON.stringify(box)}`)
+      assert.equal(box.navInHost, true, `nav host at ${width}`)
+      assert.equal(box.contextHidden, false, `context at ${width}`)
+    }
+    await send("Emulation.setDeviceMetricsOverride", { width: 820, height: 900, deviceScaleFactor: 1, mobile: false })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    const row = await read(`(() => {
+      const topOf = (sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? null
+      const identity = topOf(".identity")
+      const status = topOf("#status")
+      const compose = topOf("#compose-slot")
+      const theme = topOf("[data-theme-toggle]")
+      const nav = topOf("#nav-host nav")
+      const row1 = [identity, status, compose, theme].filter((n) => n != null)
+      const lo = Math.min(...row1)
+      const hi = Math.max(...row1)
+      return { identity, status, compose, theme, nav, sameRow: row1.length === 4 && hi - lo < 28, navBelow: nav != null && nav > hi + 12 }
+    })()`) as { sameRow: boolean; navBelow: boolean; identity: number; status: number; compose: number; theme: number; nav: number }
+    assert.equal(row.sameRow, true, `820 header row: ${JSON.stringify(row)}`)
+    assert.equal(row.navBelow, true, `820 nav row: ${JSON.stringify(row)}`)
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})
+
+test("sticky Activity day headings clear the sticky chrome after scroll", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  for (let i = 0; i < 8; i++) {
+    board.file({ kind: "task", title: `Day task ${i}` }, "builder")
+  }
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav hoisted")
+    await read(`document.querySelector('[data-screen="activity"]')?.click()`)
+    assert.ok(await until(`!!document.querySelector(".screen > section > h2")`), "activity day heading")
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    await read(`window.scrollTo(0, 400)`)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    const geom = await read(`(() => {
+      const chrome = document.querySelector(".chrome")?.getBoundingClientRect()
+      const heading = [...document.querySelectorAll(".screen > section > h2")].map((node) => node.getBoundingClientRect()).find((box) => box.top >= 0 && box.bottom > 0)
+      return { chromeBottom: chrome?.bottom ?? null, headingTop: heading?.top ?? null, stick: getComputedStyle(document.documentElement).getPropertyValue("--stick").trim() }
+    })()`) as { chromeBottom: number | null; headingTop: number | null; stick: string }
+    assert.ok(geom.chromeBottom != null && geom.headingTop != null, `missing geometry: ${JSON.stringify(geom)}`)
+    assert.ok(geom.headingTop! + 0.5 >= geom.chromeBottom!, `heading under chrome: ${JSON.stringify(geom)}`)
+    assert.match(geom.stick, /^\d+(\.\d+)?px$/)
   } finally {
     await page.close()
     await web.close()

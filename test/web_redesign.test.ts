@@ -209,7 +209,7 @@ test("stats is a screen with throughput, parallelism, occupancy and task duratio
   assert.ok(SCREENS.includes("stats" as never))
   assert.equal(SCREENS.indexOf("stats" as never), SCREENS.length - 1)
   const html = renderApp({ views: { stats } }, "stats")
-  assert.match(html, /<h1>Stats<\/h1>/)
+  assert.match(html, /<h1 class="sr">Stats<\/h1>/)
   assert.match(html, /2\.5/)
   assert.match(html, /<progress[^>]*value="0\.75"/)
   assert.match(html, /1\.25/)

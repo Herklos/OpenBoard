@@ -83,12 +83,6 @@ body {
   font: 450 var(--t-meta) var(--font-sans);
 }
 
-h1 {
-  font: 700 var(--t-screen) var(--font-sans);
-  letter-spacing: -0.02em;
-  margin: 0 0 var(--space-4);
-}
-
 h2 {
   font: 600 var(--t-section) var(--font-sans);
   margin: var(--space-4) 0 var(--space-2);

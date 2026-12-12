@@ -1,0 +1,100 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import { pageAssets } from "../src/web/generated.ts"
+import { resolveBoardKind, renderActivity, renderApp, renderBoard, renderNeeds } from "../src/web/render.ts"
+
+const css = pageAssets["/app.css"]!.body
+const shell = pageAssets["/"]!.body
+const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
+const build = readFileSync(new URL("../scripts/build.mjs", import.meta.url), "utf8")
+
+test("shell chrome hosts sticky header nav and a context bar slot", () => {
+  assert.match(build, /class="chrome"/)
+  assert.match(shell, /class="chrome"/)
+  assert.match(shell, /id="nav-host"/)
+  assert.match(shell, /id="context"/)
+  assert.match(css, /\.chrome\s*\{[^}]*position:\s*sticky/)
+  assert.match(css, /\.context\s*\{[^}]*overflow-x:\s*auto/)
+  assert.match(client, /nav-host/)
+  assert.match(client, /contextHost|#context/)
+})
+
+test("renderApp moves filters into context and hides the screen title", () => {
+  const board = renderApp({
+    views: {
+      board: {
+        kind: "task",
+        counts: { task: 1, spec_row: 0 },
+        columns: [{ id: "queued", cards: [{ id: "T-1", title: "One" }] }],
+      },
+    },
+  }, "board")
+  assert.match(board, /<div class="context"><div class="filters"/)
+  assert.match(board, /<h1 class="sr">Board<\/h1>/)
+  assert.doesNotMatch(board, /screen-head/)
+  const boardOnly = board.slice(board.indexOf('<div class="board"'))
+  assert.doesNotMatch(boardOnly, /class="filters"|data-density-toggle/)
+  assert.match(board, /data-density-toggle/)
+
+  const activity = renderApp({
+    views: { activity: { events: [{ ts: "2026-12-10T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "x" }] } },
+  }, "activity")
+  assert.match(activity, /<div class="context"><div class="filters"/)
+  assert.match(activity, /data-activity-system/)
+  assert.match(activity, /<h1 class="sr">Activity<\/h1>/)
+
+  const needs = renderApp({
+    views: { needs: { items: [{ id: "T-1", title: "Wait", reply: "openboard status", summary: "s" }] } },
+  }, "needs")
+  assert.match(needs, /data-needs-filter="all"/)
+  assert.match(needs, /<h1 class="sr">Needs me/)
+
+  const agents = renderApp({ views: { agents: { roles: [] } } }, "agents")
+  assert.doesNotMatch(agents, /class="context"/)
+  assert.match(agents, /<h1 class="sr">Agents<\/h1>/)
+})
+
+test("standalone screen renders still expose filters for unit tests", () => {
+  assert.match(renderBoard({ kind: "task", counts: { task: 1 }, columns: [{ id: "queued", cards: [{ id: "T-1", title: "One" }] }] }), /class="filters"/)
+  assert.match(renderNeeds({ items: [{ id: "T-1", title: "Wait", reply: "openboard status" }] }), /data-needs-filter/)
+  assert.match(renderActivity({ events: [] }), /data-activity-filter/)
+  assert.match(renderApp({ views: { stats: { tasksPerHour: 1, parallelism: {}, roles: {}, tasks: [], held: 0, requeued: 0 } } }, "stats"), /data-since/)
+})
+
+test("board kind falls back to All when the implicit filter is empty", () => {
+  assert.equal(resolveBoardKind("task", { task: 0, spec_row: 1 }, false), "all")
+  assert.equal(resolveBoardKind("task", { task: 0, spec_row: 1 }, true), "task")
+  assert.equal(resolveBoardKind("task", { task: 2, spec_row: 1 }, false), "task")
+  assert.equal(resolveBoardKind("task", { task: 0 }, false), "task")
+  assert.equal(resolveBoardKind("all", { task: 0, spec_row: 1 }, false), "all")
+  assert.match(client, /resolveBoardKind/)
+  assert.match(client, /kindExplicit/)
+})
+
+test("old stacked screen-head styles are gone", () => {
+  assert.doesNotMatch(css, /\.screen-head\s*\{/)
+  assert.doesNotMatch(css, /\.screen-head h1/)
+})
+
+test("in-page sticky elements clear the sticky chrome", () => {
+  assert.match(css, /--stick:\s*6rem/)
+  assert.match(css, /\.screen\s*>\s*section\s*>\s*h2\s*\{[^}]*top:\s*var\(--stick\)/)
+  assert.match(css, /\.col\s*>\s*summary\s*\{[\s\S]*?top:\s*var\(--stick\)/)
+  assert.match(css, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*#rail[\s\S]*?top:\s*var\(--stick\)/)
+  assert.match(css, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*>\s*summary\s*\{[^}]*top:\s*0/)
+  assert.match(client, /setProperty\("--stick"/)
+  assert.match(client, /offsetHeight/)
+})
+
+test("narrow desktop header keeps actions on the first row and wraps nav", () => {
+  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*order:\s*1[^}]*flex:\s*1\s+1\s+100%/)
+  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s+nav\s*\{[^}]*flex-wrap:\s*wrap/)
+  assert.doesNotMatch(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*overflow-x:\s*auto/)
+})
+
+test("auth screen clears hoisted nav and context chrome", () => {
+  assert.match(client, /function renderAuthScreen\([\s\S]*?hoistChrome\(\)/)
+  assert.match(client, /function hoistChrome\([\s\S]*?navHost\?\.replaceChildren\(\.\.\.\(nav \? \[nav\] : \[\]\)\)/)
+  assert.match(client, /function hoistChrome\([\s\S]*?contextHost\.replaceChildren\(\.\.\.\(filters \? \[filters\] : \[\]\)\)[\s\S]*?contextHost\.hidden = !filters/)
+})

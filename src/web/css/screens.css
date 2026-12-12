@@ -6,11 +6,11 @@
   align-items: center;
 }
 
-.filters [data-density-toggle] { margin-left: auto; }
+.filters [data-density-toggle],
+.filters .activity-system { margin-left: auto; flex: none; }
 
 .board[data-density="compact"] .cols { gap: var(--space-2); }
 .board[data-density="compact"] .card { padding: var(--space-2) 0; }
-.board[data-density="compact"] .filters { margin-bottom: var(--space-2); }
 
 .cols {
   display: grid;
@@ -40,7 +40,7 @@
   padding-left: 0;
   padding-right: 0;
   position: sticky;
-  top: 0;
+  top: var(--stick);
   z-index: 1;
   background: var(--bg);
 }
@@ -126,10 +126,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-left: auto;
   font: 500 var(--t-meta) var(--font-sans);
   color: var(--ink-2);
   cursor: pointer;
+  white-space: nowrap;
 }
 .activity-system input { accent-color: var(--accent); }
 
@@ -402,23 +402,15 @@ button.idline {
   letter-spacing: -0.02em;
 }
 
-.screen-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-3);
-  margin: 0 0 var(--space-4);
-}
-.screen-head h1 { margin: 0; }
 .oldest-meta {
-  margin: 0;
+  margin: 0 0 var(--space-3);
   font: 450 var(--t-meta) var(--font-sans);
   color: var(--ink-3);
 }
 
 .screen > section > h2 {
   position: sticky;
-  top: 0;
+  top: var(--stick);
   z-index: 1;
   background: var(--bg);
   padding: var(--space-2) 0;
@@ -480,6 +472,7 @@ progress::-moz-progress-bar { background: var(--accent); }
     max-height: calc(100dvh - 12rem);
     overflow-y: auto;
   }
+  .col > summary { top: 0; }
 }
 
 @media (max-width: 720px) {
