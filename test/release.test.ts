@@ -13,7 +13,7 @@ const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.m
 test("version 0.3.3 and a dated changelog with Known limitations", () => {
   assert.equal(JSON.parse(read("package.json")).version, "0.3.3")
   const c = read("CHANGELOG.md")
-  assert.match(c, /^## Unreleased\n\n### Fixed\n[\s\S]*?^## 0\.3\.3 - 2026-12-12\n[\s\S]*?^## 0\.3\.2 - 2026-12-11$/m)
+  assert.match(c, /^## Unreleased\n\n(?:### Added\n[\s\S]*?)?### Fixed\n[\s\S]*?^## 0\.3\.3 - 2026-12-12\n[\s\S]*?^## 0\.3\.2 - 2026-12-11$/m)
   assert.match(c, /^## 0\.3\.3 - 2026-12-12\n[\s\S]*?(?:GET \/api\/inbox|plugin drift|note_required|already_queued)[\s\S]*?^## 0\.3\.2 - 2026-12-11$/m)
   assert.match(c, /^## 0\.2\.0 - 2026-12-11$/m)
   assert.match(c, /^## 0\.1\.0 - 2026-\d\d-\d\d$/m)

@@ -12,7 +12,9 @@ html[data-theme="light"] #backdrop {
 }
 
 body:has(#detail:not([hidden])) #backdrop,
-body:has(.composer[open]) #backdrop {
+body:has(.composer[open]) #backdrop,
+body:has(#help:not([hidden])) #backdrop,
+body:has(#jump:not([hidden])) #backdrop {
   display: block !important;
 }
 

@@ -55,10 +55,11 @@ openboard board --kind spec_row --json
 
 ## Web page
 
-`openboard web` serves a page from the journal. Write mode is the default on loopback and only queues `.board/inbox/` items. It does not take the lock and it does not use the opencode server. `--read-only` opts out: the same token cannot write, and `POST /api/action` is refused. `--read-only` is required on a non-loopback host (with `--allow-lan`). The default port is ephemeral (`0`). Pass `--port` to choose one. The default host is `127.0.0.1`. One 128-bit token is printed once in the URL fragment (`#t=…`). It authorizes reads and, in write mode, inbox-only writes. It changes on each start unless you pass `--token-file` (mode `0600`, not inside `.board/`; an existing file is kept when its trimmed content matches `/^[A-Za-z0-9_-]{22,128}$/`). The command prints `OpenBoard web: <url>` then `write mode (loopback) · Ctrl+C stops` or `read-only · Ctrl+C stops`.
+`openboard web` serves a page from the journal. Write mode is the default on loopback and only queues `.board/inbox/` items. It does not take the lock and it does not use the opencode server. `--read-only` opts out: the same token cannot write, and `POST /api/action` is refused. `--read-only` is required on a non-loopback host (with `--allow-lan`). `--open` opens the printed fragment URL in the default browser after the server starts (macOS `open`, Linux `xdg-open`; a failure prints the URL and a short warning and does not crash). The default port is ephemeral (`0`). Pass `--port` to choose one. The default host is `127.0.0.1`. One 128-bit token is printed once in the URL fragment (`#t=…`). It authorizes reads and, in write mode, inbox-only writes. It changes on each start unless you pass `--token-file` (mode `0600`, not inside `.board/`; an existing file is kept when its trimmed content matches `/^[A-Za-z0-9_-]{22,128}$/`). The command prints `OpenBoard web: <url>` then `write mode (loopback) · Ctrl+C stops` or `read-only · Ctrl+C stops`.
 
 ```fish
 openboard web --port 8787
+openboard web --open
 ```
 
 In a checkout, run `npm run build` before `openboard web`. `src/stamp.ts` treats the tree as a checkout when `src/` exists: it walks that directory for the newest `.ts` or `app.css` mtime and compares it with `dist/cli.js`. If `src/` is newer, the command prints one warning on stderr (`dist/ is older than src/`) and still starts. An installed archive has no `src/` and does not check. `openboard doctor` prints a `build` line: when the tree was built, when `dist/` is older than `src/`, or when the build came from a dirty tree.
@@ -74,7 +75,7 @@ Checklist for a person, in a browser (a headless capture is not this list):
 5. Agents, Failures, Roadmap, Release, Activity and Stats each show a sentence when they are empty.
 6. Stop opencode. The banner says no server is writing and offers `openboard status` with Copy.
 7. Open a card. Wide window: a panel on the right. Narrow window: a full page. Back and Escape close it.
-8. Keys 1 to 8 switch screens. ? opens the short help.
+8. Keys 1 to 8 switch screens. j/k move a visible list cursor on Needs me, Board and Activity; Enter opens the card; / opens quick-jump over loaded items; a/r select Approve/Reject and focus the Note; Cmd/Ctrl+Enter submits. ? opens the shortcut sheet.
 9. The theme control switches light and dark and stores the choice in `localStorage` as `openboard-scheme`. With no stored choice the page follows the system. Amber is only the needs state and the Needs me count.
 10. At a phone width the tabs sit on one line at the bottom and the page does not scroll sideways. Headless Chrome captures were seen at 390, 768 and 1280. Not seen: a real phone, a tunnel, the journal-stopped banner after stopping opencode, and the keyboard in a real browser.
 

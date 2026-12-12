@@ -1,16 +1,20 @@
-import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, selectDecide, type InboxOverlay, type JumpItem, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
-import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
+import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
 const railEl = document.querySelector("#rail")
 const detailEl = document.querySelector("#detail")
 const helpEl = document.querySelector("#help")
+const jumpEl = document.querySelector("#jump")
 const probeEl = document.querySelector("#layout-probe")
 const toastEl = document.querySelector("#toast")
 const composeSlot = document.querySelector("#compose-slot")
 const composerHost = document.querySelector("#composer-host")
+let listCursor = -1
+let jumpHits: JumpItem[] = []
+let jumpIndex = 0
 let token = sessionStorage.getItem("openboard-token") ?? ""
 let writeMode = false
 let screen: (typeof SCREENS)[number] = "needs"
@@ -680,6 +684,7 @@ function bind(root: ParentNode | null) {
       const name = (node as HTMLElement).dataset.screen
       if (SCREENS.includes(name as (typeof SCREENS)[number])) {
         screen = name as (typeof SCREENS)[number]
+        listCursor = -1
         void reload().catch(() => setStatus("reconnecting"))
       }
     })
@@ -1223,6 +1228,7 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   bind(appEl)
   bind(railEl)
   applyBoardDensity(appEl)
+  if (listCursor >= 0) paintCursor()
   if (pendingOpen) {
     const id = findQueuedRecord(model.views)
     if (id) {
@@ -1414,7 +1420,102 @@ function modalOpen(): boolean {
   if (dialog?.open) return true
   if (detailEl && !detailEl.hasAttribute("hidden")) return true
   if (helpEl && !helpEl.hasAttribute("hidden")) return true
+  if (jumpEl && !jumpEl.hasAttribute("hidden")) return true
   return false
+}
+
+function cursorItems(): HTMLElement[] {
+  if (!appEl) return []
+  if (screen === "needs") return [...appEl.querySelectorAll<HTMLElement>("article[data-need]")]
+  if (screen === "board") return [...appEl.querySelectorAll<HTMLElement>(".board article.card:not([hidden])")]
+  if (screen === "activity") return [...appEl.querySelectorAll<HTMLElement>("article.card[data-event]")]
+  return []
+}
+
+function paintCursor(): void {
+  const items = cursorItems()
+  if (!items.length) { listCursor = -1; return }
+  if (listCursor < 0) listCursor = 0
+  if (listCursor >= items.length) listCursor = items.length - 1
+  paintListCursor(items, listCursor)
+}
+
+function moveCursor(delta: number): void {
+  const items = cursorItems()
+  if (!items.length) return
+  listCursor = nextListCursor(items.length, listCursor, delta)
+  paintCursor()
+}
+
+function openCursor(): void {
+  openListItem(cursorItems()[listCursor])
+}
+
+function decideOnCursor(action: "approve" | "reject"): void {
+  const form = cursorItems()[listCursor]?.querySelector("form[data-decide]")
+  if (!(form instanceof HTMLFormElement)) return
+  selectDecide(form, action)
+}
+
+function jumpUniverse(): JumpItem[] {
+  const cards = listedRecords(lastViews)
+    .filter((item) => item.id)
+    .map((item) => ({ id: String(item.id), title: String(item.title ?? ""), actor: "" }))
+  const events = ((lastModel?.views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? [])
+    .filter((event) => event.record)
+    .map((event) => ({
+      id: String(event.record),
+      title: String(event.title ?? ""),
+      actor: String(event.actor ?? ""),
+      record: String(event.record),
+    }))
+  return [...cards, ...events]
+}
+
+function closeJump(): void {
+  jumpEl?.setAttribute("hidden", "")
+  setBackdrop(Boolean(detailEl && !detailEl.hasAttribute("hidden")) || Boolean(composerDialog()?.open))
+}
+
+function paintJumpList(): void {
+  const list = jumpEl?.querySelector("#jump-list")
+  if (!(list instanceof HTMLElement)) return
+  if (!jumpHits.length) { list.innerHTML = ""; return }
+  if (jumpIndex < 0) jumpIndex = 0
+  if (jumpIndex >= jumpHits.length) jumpIndex = jumpHits.length - 1
+  list.innerHTML = jumpHits.map((item, i) => {
+    const label = `${item.id}${item.title ? ` · ${item.title}` : ""}${item.actor ? ` · ${item.actor}` : ""}`
+    return `<li role="option" data-jump="${esc(item.record || item.id)}" aria-selected="${i === jumpIndex ? "true" : "false"}">${esc(label)}</li>`
+  }).join("")
+  list.querySelector(`[aria-selected="true"]`)?.scrollIntoView({ block: "nearest" })
+}
+
+function refreshJump(): void {
+  const all = jumpUniverse()
+  const count = jumpEl?.querySelector("[data-jump-count]")
+  if (count) count.textContent = searchLoadedLabel(all.length)
+  const input = jumpEl?.querySelector("input")
+  jumpHits = jumpQuery(all, input instanceof HTMLInputElement ? input.value : "")
+  paintJumpList()
+}
+
+function openJump(): void {
+  if (!jumpEl) return
+  jumpEl.removeAttribute("hidden")
+  setBackdrop(true)
+  jumpIndex = 0
+  const input = jumpEl.querySelector("input")
+  if (input instanceof HTMLInputElement) input.value = ""
+  refreshJump()
+  if (input instanceof HTMLInputElement) input.focus()
+}
+
+function openJumpSelection(): void {
+  const hit = jumpHits[jumpIndex]
+  const id = hit?.record || hit?.id
+  if (!id) return
+  closeJump()
+  void openRecord(id)
 }
 
 function showNoteError(note: HTMLTextAreaElement | null, form: ParentNode | null, error: string): void {
@@ -1442,6 +1543,13 @@ function runSelectedDecide(form: HTMLFormElement): void {
 
 document.addEventListener("keydown", (event) => {
   if (detailEl && !detailEl.hasAttribute("hidden")) trapFocus(detailEl as HTMLElement, event)
+  if (jumpEl && !jumpEl.hasAttribute("hidden")) {
+    if (event.key === "Escape") { event.preventDefault(); closeJump(); return }
+    if (event.key === "ArrowDown") { event.preventDefault(); jumpIndex++; paintJumpList(); return }
+    if (event.key === "ArrowUp") { event.preventDefault(); jumpIndex--; paintJumpList(); return }
+    if (event.key === "Enter") { event.preventDefault(); openJumpSelection(); return }
+    return
+  }
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
     event.preventDefault()
     const dialog = composerDialog()
@@ -1466,7 +1574,11 @@ document.addEventListener("keydown", (event) => {
       closeDetail()
       return
     }
-    helpEl?.setAttribute("hidden", "")
+    if (helpEl && !helpEl.hasAttribute("hidden")) {
+      helpEl.setAttribute("hidden", "")
+      setBackdrop(false)
+      return
+    }
     document.querySelector("details.status-pill[open]")?.removeAttribute("open")
     document.querySelector("nav details.more[open]")?.removeAttribute("open")
     return
@@ -1481,12 +1593,39 @@ document.addEventListener("keydown", (event) => {
   }
   if (action && "help" in action) {
     if (!helpEl) return
-    if (helpEl.hasAttribute("hidden")) helpEl.removeAttribute("hidden")
-    else helpEl.setAttribute("hidden", "")
+    event.preventDefault()
+    if (helpEl.hasAttribute("hidden")) {
+      helpEl.removeAttribute("hidden")
+      setBackdrop(true)
+    } else {
+      helpEl.setAttribute("hidden", "")
+      setBackdrop(false)
+    }
+    return
+  }
+  if (action && "search" in action) {
+    event.preventDefault()
+    openJump()
+    return
+  }
+  if (action && "move" in action) {
+    event.preventDefault()
+    moveCursor(action.move)
+    return
+  }
+  if (action && "open" in action) {
+    event.preventDefault()
+    openCursor()
+    return
+  }
+  if (action && "decide" in action) {
+    event.preventDefault()
+    decideOnCursor(action.decide)
     return
   }
   if (action && "screen" in action) {
     screen = action.screen
+    listCursor = -1
     closeDetail()
     void reload().catch(() => setStatus("reconnecting"))
     return
@@ -1495,10 +1634,26 @@ document.addEventListener("keydown", (event) => {
 
 document.querySelector("#backdrop")?.addEventListener("click", () => {
   if (composerDialog()?.open) closeComposer()
+  else if (helpEl && !helpEl.hasAttribute("hidden")) {
+    helpEl.setAttribute("hidden", "")
+    setBackdrop(false)
+  } else if (jumpEl && !jumpEl.hasAttribute("hidden")) closeJump()
   else closeDetail()
 })
 
-document.querySelector("#help button")?.addEventListener("click", () => helpEl?.setAttribute("hidden", ""))
+document.querySelector("#help button")?.addEventListener("click", () => {
+  helpEl?.setAttribute("hidden", "")
+  setBackdrop(false)
+})
+jumpEl?.querySelector("input")?.addEventListener("input", () => { jumpIndex = 0; refreshJump() })
+jumpEl?.addEventListener("click", (event) => {
+  const opt = event.target instanceof HTMLElement ? event.target.closest("[data-jump]") : null
+  if (!(opt instanceof HTMLElement)) return
+  const id = opt.dataset.jump
+  if (!id) return
+  closeJump()
+  void openRecord(id)
+})
 toastEl?.addEventListener("click", (event) => {
   const target = event.target
   if (target instanceof HTMLElement && target.closest("[data-toast-close]") && toastEl) toastEl.innerHTML = ""

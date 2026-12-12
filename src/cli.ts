@@ -65,8 +65,8 @@ const HELP = `openboard ${version}
   openboard runner stop [--wait <s>]
   openboard runner resume <role> [--wait <s>]
   openboard inbox [--clear-rejected]
-  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only]
-                                        board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; default port 0, host 127.0.0.1
+  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--open]
+                                        board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; --open opens the printed URL in the default browser; default port 0, host 127.0.0.1
   openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode]
                                         start opencode serve in this directory and the web page together
 
@@ -335,7 +335,7 @@ Next:
         return await gesture(cmd, rest, root, boardDir, out, err)
       case "web": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-        const webFlags = parseWebFlags(rest, flag, value)
+        const webFlags = parseWebFlags(rest, flag, value, ["--open"])
         const pluginBuf = readFileSync(here("../dist/plugin.js"))
         warnPluginDrift(root, version, pluginBuf, err)
         const started = await startWeb({
@@ -345,6 +345,7 @@ Next:
           allowLan: webFlags.allowLan,
           tokenFile: webFlags.tokenFile,
           write: webFlags.write,
+          open: webFlags.open,
           warn: err,
           version,
           plugin: pluginBuf,
@@ -547,6 +548,7 @@ function parseWebFlags(rest: string[], flag: (n: string) => boolean, value: (n: 
     allowLan: flag("--allow-lan"),
     tokenFile: value("--token-file"),
     write: !flag("--read-only"),
+    open: flag("--open"),
   }
 }
 function waitSeconds(rest: string[]): number {
