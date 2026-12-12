@@ -69,7 +69,7 @@ When `pending` exists and has no `summary` (a human gate), `needs.summary` is `l
 
 An unknown view name throws `unknown_view` and lists the valid names. `record` for an unknown id throws `not_found`, as `openboard show` does.
 
-`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}` plus optional `title` and `untrusted: true` when `detail` was taken from `title`, `message`, `reason` or `summary`. `verb` is the event type. `record` is `data.id`, else `data.record`, else `data.result.id` when present, else null. `title` is `data.title` or the current record title. `actor` reuses history attribution: `data.actor`, else `data.by` / `data.lease` / `data.last` / `data.role`; owner actions are `You (web)`, `You (cli)`, or `You` from `via`; `runner_*` is `Runner`; server and inbox bookkeeping events are `System`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field. The `type` filter compares the event type. The RPC `view` input accepts `type` for that filter.
+`activity` maps each journal event `{seq, ts, type, data}` to `{ts, actor, verb, record, detail}` plus optional `title`, `item` (inbox item id when present) and `untrusted: true` when `detail` was taken from `title`, `message`, `reason` or `summary`. `verb` is the event type. `record` is `data.id`, else `data.record`, else `data.result.id` when present, else null. `title` is `data.title` or the current record title. `actor` reuses history attribution: `data.actor`, else `data.by` / `data.lease` / `data.last` / `data.role`, else the active lease role for `advanced` / `held` / `released` / `lease_*` when those fields are absent; owner actions are `You (web)`, `You (cli)`, or `You` from `via`; `runner_*` is `Runner`; server and inbox bookkeeping events are `System`. `detail` is the first of `reason`, `summary`, `title`, `message`, cut at 120 characters. The record filter compares that `record` field. The `type` filter compares the event type. The RPC `view` input accepts `type` for that filter.
 
 ## Examples
 
@@ -97,7 +97,7 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 
 `release` item: `{id, title, status, phase, ships, blockers, checklist}`. `checklist` steps are `done`, `current` or `pending`.
 
-`activity` event: `{ts, actor, verb, record, detail}` and `untrusted: true` when `detail` comes from `title`, `message`, `reason` or `summary`.
+`activity` event: `{ts, actor, verb, record, detail}` plus optional `title`, `item`, and `untrusted: true` when `detail` comes from `title`, `message`, `reason` or `summary`.
 
 OB14b changes how the page draws these objects. The names, fields and bounds in this contract are unchanged.
 

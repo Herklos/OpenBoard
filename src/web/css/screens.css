@@ -122,6 +122,17 @@
 .hbar.is-builder progress::-webkit-progress-value { background: var(--accent); }
 .hbar.is-builder progress::-moz-progress-bar { background: var(--accent); }
 
+.activity-system {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  font: 500 var(--t-meta) var(--font-sans);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.activity-system input { accent-color: var(--accent); }
+
 .activity-new {
   display: inline-flex;
   align-items: center;

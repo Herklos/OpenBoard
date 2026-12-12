@@ -629,10 +629,12 @@ export function renderRail(
     recent?: Record<string, unknown>[]
     now?: number
     runnerOn?: boolean
+    showSystem?: boolean
   },
 ): string {
   const roles = view?.roles ?? []
   const runnerOn = opts?.runnerOn !== false
+  const showSystem = opts?.showSystem === true
   const stop = write ? runnerControl(runnerOn) : ""
   const rows = roles.map((role) => roleRow(role, write ? roleActions(role) : "")).join("")
   const now = opts?.now ?? 0
@@ -646,7 +648,7 @@ export function renderRail(
       : ""
     writerBody = `<section class="rail-writer"><div class="section-head"><h2>${esc(writerTitle)}</h2></div><p class="quiet">${esc(label)}${when}</p></section>`
   }
-  const recent = opts?.recent ?? []
+  const recent = (opts?.recent ?? []).filter((event) => showSystem || !isSystemActivityEvent(event))
   const recentBody = recent.length
     ? `<section class="rail-activity"><div class="section-head"><h2>${esc(recentActivityTitle)}</h2></div>${recent.map((event) => {
       const ts = String(event.ts ?? "")
@@ -784,7 +786,7 @@ export function activityEventKey(event: Record<string, unknown>): string {
 
 const SYSTEM_VERBS = new Set([
   "server_started", "server_demoted", "domain_installed", "lease_release_skipped",
-  "inbox_applied", "inbox_refused",
+  "inbox_applied",
 ])
 
 export function isSystemActivityEvent(event: Record<string, unknown>): boolean {
@@ -814,10 +816,12 @@ export function countNewActivity(
   events: Record<string, unknown>[],
   baseline: ReadonlySet<string> | null,
   seen: ReadonlySet<string> = new Set(),
+  showSystem = false,
 ): number {
   if (!baseline) return 0
   let n = 0
   for (const event of events) {
+    if (!showSystem && isSystemActivityEvent(event)) continue
     const key = activityEventKey(event)
     if (!key || baseline.has(key) || seen.has(key)) continue
     n++
@@ -834,6 +838,35 @@ export function activityMatchesFilter(event: Record<string, unknown>, filter: st
   return true
 }
 
+/** Append overlay refused rows that are not already present as inbox_refused journal events. */
+export function mergeRefusedIntoActivity(
+  events: Record<string, unknown>[],
+  refused: { requestId?: string; targetId?: string; error?: { message?: string }; ageMs?: number }[],
+  now = 0,
+): Record<string, unknown>[] {
+  if (!refused.length) return events
+  const seen = new Set<string>()
+  for (const event of events) {
+    if (event.verb !== "inbox_refused") continue
+    if (typeof event.item === "string" && event.item) seen.add(event.item)
+  }
+  const extra: Record<string, unknown>[] = []
+  for (const item of refused) {
+    const id = item.requestId ?? ""
+    if (id && seen.has(id)) continue
+    if (id) seen.add(id)
+    extra.push({
+      ts: new Date(now - Math.max(0, item.ageMs ?? 0)).toISOString(),
+      actor: "System",
+      verb: "inbox_refused",
+      record: item.targetId ?? null,
+      detail: item.error?.message ?? "rejected",
+      ...(id ? { item: id } : {}),
+    })
+  }
+  return extra.length ? [...events, ...extra] : events
+}
+
 export function renderActivity(
   view: { events?: Record<string, unknown>[]; truncated?: boolean } | undefined,
   now = 0,
@@ -842,7 +875,8 @@ export function renderActivity(
 ): string {
   const showSystem = opts?.showSystem === true
   const allEvents = [...(view?.events ?? [])]
-  const problemCount = allEvents.filter((event) => isProblemActivity(event) && (showSystem || !isSystemActivityEvent(event))).length
+  const problemEvents = allEvents.filter((event) => activityMatchesFilter(event, "problems", showSystem))
+  const problemCount = problemEvents.length
   const events = allEvents.filter((event) => activityMatchesFilter(event, filter, showSystem))
     .sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
   const limited = events.length > ACTIVITY_LIMIT
@@ -851,13 +885,13 @@ export function renderActivity(
     const mark = badge > 0 ? ` <span class="badge">${badge}</span>` : ""
     return `<button type="button" data-activity-filter="${id}" aria-pressed="${filter === id ? "true" : "false"}">${esc(label)}${mark}</button>`
   }
-  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("problems", activityProblems, problemCount)}</div>`
-  const systemToggle = `<label class="quiet activity-system"><input type="checkbox" data-activity-system${showSystem ? " checked" : ""}> ${esc(showSystemEvents)}</label>`
+  const systemToggle = `<label class="activity-system"><input type="checkbox" data-activity-system${showSystem ? " checked" : ""}> ${esc(showSystemEvents)}</label>`
+  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("problems", activityProblems, problemCount)}${systemToggle}</div>`
   const newCount = opts?.newCount ?? 0
   const newPill = newCount > 0
     ? `<button type="button" class="activity-new" data-activity-new>${esc(newEventsLabel(newCount))}</button>`
     : ""
-  if (!shown.length) return `${filters}${systemToggle}${newPill}${empty("activity")}${flag(view)}`
+  if (!shown.length) return `${filters}${newPill}${empty("activity")}${flag(view)}`
   const groups = new Map<string, { heading: string; title: string; list: Record<string, unknown>[] }>()
   const order: string[] = []
   for (const event of shown) {
@@ -897,7 +931,7 @@ export function renderActivity(
   const older = view?.truncated || limited
     ? `<button type="button" class="ghost activity-older" data-activity-older>${esc(loadOlderLabel)}</button>`
     : ""
-  return filters + systemToggle + newPill + body + older + flag(view)
+  return filters + newPill + body + older + flag(view)
 }
 
 function tabButton(id: string, label: string, selected: boolean): string {

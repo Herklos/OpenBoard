@@ -1,4 +1,4 @@
-import { ago, activityEventKey, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
+import { ago, activityEventKey, countNewActivity, decideShortcut, depositAtOf, isQueuedStalled, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, SCREENS, type InboxOverlay, type OverlayItem } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
 import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
@@ -366,8 +366,16 @@ function clearDraft(key: string): void {
   })
 }
 
+function offlineNow(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false
+}
+
 function setStatus(text: string) {
   if (text === "reconnecting") streamLive = false
+  if (text === "live" && offlineNow()) {
+    streamLive = false
+    text = "reconnecting"
+  }
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
   if (!statusEl) return
   if (text === "reconnecting") {
@@ -376,6 +384,10 @@ function setStatus(text: string) {
   }
   if (text === "token missing" || text === "token invalid") {
     statusEl.innerHTML = renderBanner(text, bannerWhen)
+    return
+  }
+  if (text === "journal stopped" || stopped) {
+    statusEl.innerHTML = renderBanner("journal stopped", bannerWhen)
     return
   }
   const overlay = overlayForPaint()
@@ -397,10 +409,6 @@ function setStatus(text: string) {
       detail: `Installed ${overlay.drift.installed}, CLI ${overlay.drift.current}.`,
       command: "openboard doctor --fix",
     })
-    return
-  }
-  if (text === "journal stopped" || stopped) {
-    statusEl.innerHTML = renderBanner("journal stopped", bannerWhen)
     return
   }
   statusEl.innerHTML = renderBanner("live", bannerWhen)
@@ -1094,6 +1102,12 @@ function recentForRail(views: Record<string, unknown> | undefined): Record<strin
   return events.slice(0, 5)
 }
 
+function activityEventsOf(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  const base = (views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? []
+  const refused = (overlayForPaint()?.items ?? []).filter((item) => item.state === "refused")
+  return mergeRefusedIntoActivity(base, refused, refreshedAt || Date.now())
+}
+
 function noteActivityIncoming(views: Record<string, unknown> | undefined): void {
   if (screen !== "activity") {
     activityNewCount = 0
@@ -1101,7 +1115,7 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
     activityBaseline = null
     return
   }
-  const events = (views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? []
+  const events = activityEventsOf(views)
   const scrolled = window.scrollY > 8
   if (!scrolled) {
     activityNewCount = 0
@@ -1114,7 +1128,7 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
   }
   if (!primed) return
   if (!activityBaseline) activityBaseline = new Set(seenEvents)
-  const n = countNewActivity(events, activityBaseline)
+  const n = countNewActivity(events, activityBaseline, new Set(), activityShowSystem)
   if (n > 0) {
     activityNewCount = n
     activityHoldScroll = true
@@ -1149,14 +1163,19 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
   const runnerOn = (model.runner ?? lastRunner)?.state === "on"
+  const activity = model.views?.activity && typeof model.views.activity === "object"
+    ? { ...(model.views.activity as Record<string, unknown>), events: activityEventsOf(model.views) }
+    : model.views?.activity
+  const views = model.views ? { ...model.views, ...(activity ? { activity } : {}) } : model.views
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: model.views?.needs }, journal: model.journal, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
-  else show(renderApp({ ...model, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
+  if (board) show(renderApp({ views: { board, needs: views?.needs }, journal: model.journal, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
+  else show(renderApp({ ...model, views, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write, {
     writer: overlay?.writer ?? inboxOverlay?.writer,
     recent: recentForRail(model.views),
     now: refreshedAt,
     runnerOn,
+    showSystem: activityShowSystem,
   }), railEl)
   restoreDrafts(appEl)
   restoreDrafts(railEl)
@@ -1321,8 +1340,18 @@ async function loop() {
 }
 
 setInterval(() => {
+  if (offlineNow()) {
+    streamLive = false
+    setStatus("reconnecting")
+    return
+  }
   if (streamLive && !stopped && refreshedAt) setStatus("live")
 }, 1000)
+
+window.addEventListener("offline", () => {
+  streamLive = false
+  setStatus("reconnecting")
+})
 
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) scheduleRelative()

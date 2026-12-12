@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { actionFrom } from "../src/web/server.ts"
 import { pageAssets } from "../src/web/generated.ts"
-import { activityEventKey, activityMatchesFilter, countNewActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
+import { activityEventKey, activityMatchesFilter, countNewActivity, mergeRefusedIntoActivity, needTypeOf, renderActivity, renderAgents, renderApp, renderNeeds, renderRail, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
 import { densityCompact, duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, railJumpLabel, recentActivityTitle, SCHEME_KEY, schemeChoice, statusOffline, themeMode, tokenFromPastedUrl, writerAliveLabel, writerStoppedLabel, writerTitle } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
@@ -330,18 +330,67 @@ test("activity filters hide system events unless showSystem is on", () => {
   const system = { ts: "2026-12-11T12:02:00.000Z", actor: "System", verb: "inbox_applied", record: null, detail: "ok" }
   const runner = { ts: "2026-12-11T12:03:00.000Z", actor: "Runner", verb: "runner_stopped", record: "T-2", detail: "idle" }
   const problem = { ts: "2026-12-11T12:04:00.000Z", actor: "builder", verb: "held", record: "T-3", detail: "blocked" }
+  const refused = { ts: "2026-12-11T12:05:00.000Z", actor: "System", verb: "inbox_refused", record: null, detail: "control character" }
   assert.equal(activityMatchesFilter(you, "you", false), true)
   assert.equal(activityMatchesFilter(agent, "agents", false), true)
   assert.equal(activityMatchesFilter(system, "all", false), false)
   assert.equal(activityMatchesFilter(system, "all", true), true)
   assert.equal(activityMatchesFilter(runner, "all", false), false)
   assert.equal(activityMatchesFilter(problem, "problems", false), true)
-  const hidden = renderActivity({ events: [you, agent, system, runner, problem] }, Date.parse("2026-12-11T12:05:00.000Z"), "all")
+  assert.equal(activityMatchesFilter(refused, "problems", false), true)
+  assert.equal(activityMatchesFilter(refused, "all", false), true)
+  const hidden = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "all")
   assert.doesNotMatch(hidden, /inbox_applied|runner_stopped/)
   assert.match(hidden, /You \(web\)|builder/)
-  const shown = renderActivity({ events: [you, agent, system, runner, problem] }, Date.parse("2026-12-11T12:05:00.000Z"), "all", { showSystem: true })
+  assert.match(hidden, /data-activity-system/)
+  assert.match(hidden, /Show system events/)
+  assert.match(hidden, /inbox_refused/)
+  const shown = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "all", { showSystem: true })
   assert.match(shown, /inbox_applied/)
   assert.match(shown, /runner_stopped/)
+  const problems = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "problems")
+  assert.match(problems, /Problems[^<]*<span class="badge">2<\/span>/)
+  assert.equal([...problems.matchAll(/data-event=/g)].length, 2)
+  assert.match(problems, /held/)
+  assert.match(problems, /inbox_refused/)
+})
+
+test("rail recent activity hides inbox_applied unless showSystem is on", () => {
+  const recent = [
+    { ts: "2026-12-11T12:02:00.000Z", actor: "System", verb: "inbox_applied", record: "T-1" },
+    { ts: "2026-12-11T12:01:00.000Z", actor: "builder", verb: "claimed", record: "T-1" },
+  ]
+  const hidden = renderRail({ roles: [] }, false, { recent, now: Date.parse("2026-12-11T12:05:00.000Z") })
+  assert.doesNotMatch(hidden, /inbox_applied/)
+  assert.match(hidden, /claimed/)
+  const shown = renderRail({ roles: [] }, false, { recent, now: Date.parse("2026-12-11T12:05:00.000Z"), showSystem: true })
+  assert.match(shown, /inbox_applied/)
+})
+
+test("mergeRefusedIntoActivity adds overlay refusals as Problems rows", () => {
+  const events = [{ ts: "2026-12-11T12:00:00.000Z", actor: "You (cli)", verb: "filed", record: "T-1", detail: "ok" }]
+  const refused = [
+    { requestId: "aaaaaaaaaaaaaaaa", error: { message: "control character" }, ageMs: 1000 },
+    { requestId: "bbbbbbbbbbbbbbbb", error: { message: "control character" }, ageMs: 500 },
+  ]
+  const merged = mergeRefusedIntoActivity(events, refused, Date.parse("2026-12-11T12:05:00.000Z"))
+  assert.equal(merged.length, 3)
+  const problems = renderActivity({ events: merged }, Date.parse("2026-12-11T12:05:00.000Z"), "problems")
+  assert.match(problems, /Problems[^<]*<span class="badge">2<\/span>/)
+  assert.equal([...problems.matchAll(/data-event=/g)].length, 2)
+  const again = mergeRefusedIntoActivity(merged, refused, Date.parse("2026-12-11T12:05:00.000Z"))
+  assert.equal(again.length, 3)
+})
+
+test("countNewActivity skips hidden system events when showSystem is off", () => {
+  const filed = { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-1" }
+  const applied = { ts: "2026-12-11T12:00:01.000Z", verb: "inbox_applied", record: null }
+  const filed2 = { ts: "2026-12-11T12:01:00.000Z", verb: "filed", record: "T-2" }
+  const applied2 = { ts: "2026-12-11T12:01:01.000Z", verb: "inbox_applied", record: null }
+  const baseline = new Set([activityEventKey(filed), activityEventKey(applied)])
+  const wave = [filed, applied, filed2, applied2]
+  assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
+  assert.equal(countNewActivity(wave, baseline, new Set(), true), 2)
 })
 
 test("offline pill label is Offline and empty needs copy depends on runnerOn", () => {
@@ -352,6 +401,9 @@ test("offline pill label is Offline and empty needs copy depends on runnerOn", (
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", true), /runner is working/)
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
   assert.match(client, /\.catch\(\(\) => setStatus\("reconnecting"\)\)/)
+  assert.match(client, /addEventListener\("offline"/)
+  assert.match(client, /navigator\.onLine/)
+  assert.match(client, /if \(text === "reconnecting"\) \{\s*statusEl\.innerHTML = renderBanner\("reconnecting"/s)
 })
 
 test("tokenFromPastedUrl extracts t= and token= from URLs and fragments", () => {

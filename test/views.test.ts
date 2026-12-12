@@ -644,6 +644,47 @@ test("actorOf labels owner via, runner_*, system events and by/lease/last roles"
   assert.equal(actorOf("filed", { id: "T-1", title: "Hello" }), "System")
 })
 
+test("activity attributes claimed, advanced, submitted and held to the lease role", () => {
+  const lease = { role: "builder", session: "s1", agent: "builder", model: "m", family: "f", expiresAt: "2099-01-01T00:00:00.000Z" }
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "filed", data: { id: "T-1", title: "Hello", by: { role: "owner" }, via: "cli" } },
+    { ts: "2026-12-10T12:01:00.000Z", type: "claimed", data: { id: "T-1", lease } },
+    { ts: "2026-12-10T12:02:00.000Z", type: "advanced", data: { id: "T-1", pos: 1, phase: "queued", last: { role: "builder", session: "s1", model: "m", family: "f", summary: "done" } } },
+    { ts: "2026-12-10T12:03:00.000Z", type: "claimed", data: { id: "T-1", lease: { ...lease, role: "reviewer", session: "s2" } } },
+    { ts: "2026-12-10T12:04:00.000Z", type: "advanced", data: { id: "T-1", pos: 2, phase: "done", status: "done" } },
+    { ts: "2026-12-10T12:05:00.000Z", type: "claimed", data: { id: "T-2", lease } },
+    { ts: "2026-12-10T12:06:00.000Z", type: "held", data: { id: "T-2", phase: "held", reason: "blocked: wait" } },
+  ]
+  const t = tmpBoard(() => NOW)
+  const result = views({
+    records: [],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity" }) as { activity: { events: { verb: string; actor: string; record: string | null }[] } }
+  const rows = result.activity.events
+  assert.equal(rows.find((row) => row.verb === "claimed" && row.record === "T-1" && row.actor === "builder")?.actor, "builder")
+  assert.equal(rows.find((row) => row.verb === "advanced" && row.record === "T-1" && row.actor === "builder")?.actor, "builder")
+  assert.equal(rows.find((row) => row.verb === "advanced" && row.record === "T-1" && row.actor === "reviewer")?.actor, "reviewer")
+  assert.equal(rows.find((row) => row.verb === "held" && row.record === "T-2")?.actor, "builder")
+  const agents = rows.filter((row) => row.actor === "builder" || row.actor === "reviewer")
+  assert.equal(agents.length >= 4, true)
+  const narrow = views({
+    records: [],
+    history: () => undefined,
+    events,
+    runner: t.board.runner,
+    config: t.board.config,
+  }, { now: NOW, view: "activity", n: 2 }) as { activity: { events: { verb: string; actor: string }[]; truncated?: boolean } }
+  assert.equal(narrow.activity.truncated, true)
+  assert.equal(narrow.activity.events.length, 2)
+  assert.equal(narrow.activity.events[0]!.actor, "builder")
+  assert.equal(narrow.activity.events[0]!.verb, "claimed")
+  assert.equal(narrow.activity.events[1]!.actor, "builder")
+  assert.equal(narrow.activity.events[1]!.verb, "held")
+})
+
 test("activity mapping, failures and a record view", () => {
   const t = tmpBoard(() => NOW)
   const reason = "r".repeat(180)

@@ -476,8 +476,10 @@ test("inbox text uses the board limits and rejects control characters", async ()
   await drainInbox(t.board, boardDir)
   assert.equal(t.board.records().length, before)
   assert.match(summaryOf(boardDir, t.board).rejected.at(-1)!.message, /control/)
+  const refused = t.board.events.filter((event) => event.type === "inbox_refused")
+  assert.equal(refused.length >= 1, true)
+  assert.match(String(refused.at(-1)!.data.reason ?? ""), /control/)
 })
-
 test("inbox file keeps multi-line bodies and still rejects other controls", async () => {
   const t = tmpBoard()
   const boardDir = join(t.dir, "b")

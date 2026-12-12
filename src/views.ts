@@ -637,11 +637,27 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const requested = opts.n === undefined ? BOUNDS.activityDefault : Math.min(Math.max(0, Math.floor(opts.n)), BOUNDS.activityMax)
     let detailCut = false
     const rows = []
+    const leases = new Map<string, string>()
     for (const event of index.events) {
       const data = event.data
       const record = recordOf(data)
+      if (event.type === "claimed" && typeof data.id === "string") {
+        const role = roleFrom(data.lease)
+        if (role) leases.set(data.id, role)
+      }
+      let actor = actorOf(event.type, data)
+      if (actor === "System" && typeof data.id === "string" && leases.has(data.id)
+        && (event.type === "advanced" || event.type === "held" || event.type === "released"
+          || event.type === "lease_expired" || event.type === "lease_released")) {
+        actor = leases.get(data.id)!
+      }
+      if (typeof data.id === "string"
+        && (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released"
+          || event.type === "advanced" || event.type === "held")) {
+        leases.delete(data.id)
+      }
       if (opts.id && record !== opts.id) continue
-      if (opts.role && actorOf(event.type, data) !== opts.role && data.role !== opts.role) continue
+      if (opts.role && actor !== opts.role && data.role !== opts.role) continue
       if (opts.type && event.type !== opts.type) continue
       const found = providerText(data)
       const cutText = cutDetail(found?.text ?? "")
@@ -650,13 +666,15 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const recordId = record ?? resultId
       const live = recordId ? byId.get(recordId) : undefined
       const title = typeof data.title === "string" && data.title ? data.title : live?.title
+      const item = typeof data.item === "string" ? data.item : undefined
       rows.push({
         ts: event.ts,
-        actor: actorOf(event.type, data),
+        actor,
         verb: event.type,
         record: recordId,
         ...(title ? { title } : {}),
         detail: cutText.detail,
+        ...(item ? { item } : {}),
         ...(found?.untrusted ? { untrusted: true as const } : {}),
       })
     }

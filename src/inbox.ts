@@ -378,8 +378,21 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       applied.add(item.id)
     } catch (error) {
       if (item && appliedItemIds(board).has(item.id)) continue
-      const body = item ? { ...item, error: refusal(error) } : { name, error: refusal(error) }
-      try { place(dir, name, body, "rejected"); moved = true } catch { /* leave it; the next pass tries again */ }
+      const err = refusal(error)
+      const body = item ? { ...item, error: err } : { name, error: err }
+      try {
+        place(dir, name, body, "rejected")
+        moved = true
+        if (board.writable) {
+          board.note("inbox_refused", {
+            ...(item
+              ? { item: item.id, action: item.action, via: item.via ?? "cli", by: OWNER }
+              : { name }),
+            reason: err.message,
+            error: err,
+          })
+        }
+      } catch { /* leave it; the next pass tries again */ }
     }
   }
   if (moved && board.writable) {
