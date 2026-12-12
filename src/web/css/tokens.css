@@ -42,6 +42,7 @@
   --t-kpi: 28px / 32px;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --stick: 6rem;
 }
 
 html[data-theme="dark"] {

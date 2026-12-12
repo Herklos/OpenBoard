@@ -76,3 +76,17 @@ test("old stacked screen-head styles are gone", () => {
   assert.doesNotMatch(css, /\.screen-head\s*\{/)
   assert.doesNotMatch(css, /\.screen-head h1/)
 })
+
+test("in-page sticky elements clear the sticky chrome", () => {
+  assert.match(css, /--stick:\s*6rem/)
+  assert.match(css, /\.screen\s*>\s*section\s*>\s*h2\s*\{[^}]*top:\s*var\(--stick\)/)
+  assert.match(css, /\.col\s*>\s*summary\s*\{[\s\S]*?top:\s*var\(--stick\)/)
+  assert.match(css, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*#rail[\s\S]*?top:\s*var\(--stick\)/)
+  assert.match(css, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*>\s*summary\s*\{[^}]*top:\s*0/)
+  assert.match(client, /setProperty\("--stick"/)
+  assert.match(client, /offsetHeight/)
+})
+
+test("narrow desktop header keeps actions on the first row and scrolls nav", () => {
+  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*order:\s*1[^}]*flex:\s*1\s+1\s+100%[^}]*overflow-x:\s*auto/)
+})

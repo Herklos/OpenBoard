@@ -132,7 +132,6 @@ body:has(#jump:not([hidden])) #backdrop {
   padding: var(--space-4);
   display: grid;
   gap: var(--space-4);
-  box-sizing: border-box;
   overflow-x: hidden;
 }
 
@@ -163,7 +162,6 @@ body:has(#jump:not([hidden])) #backdrop {
 .composer .segment,
 .composer input,
 .composer textarea {
-  box-sizing: border-box;
   max-width: 100%;
   min-width: 0;
 }
@@ -179,7 +177,6 @@ body:has(#jump:not([hidden])) #backdrop {
   background: var(--surface-2);
   max-width: 100%;
   min-width: 0;
-  box-sizing: border-box;
 }
 
 .segment-item {
@@ -194,7 +191,6 @@ body:has(#jump:not([hidden])) #backdrop {
   font-weight: 600;
   cursor: pointer;
   min-width: 0;
-  box-sizing: border-box;
 }
 
 .segment-item:has(input:checked) {
@@ -211,7 +207,6 @@ body:has(#jump:not([hidden])) #backdrop {
   margin: 0;
   opacity: 0;
   pointer-events: none;
-  box-sizing: border-box;
 }
 
 .segment.decide-segment {

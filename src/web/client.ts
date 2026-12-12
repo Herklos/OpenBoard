@@ -14,6 +14,7 @@ const composeSlot = document.querySelector("#compose-slot")
 const composerHost = document.querySelector("#composer-host")
 const navHost = document.querySelector("#nav-host")
 const contextHost = document.querySelector("#context")
+const chromeEl = document.querySelector(".chrome")
 let listCursor = -1
 let jumpHits: JumpItem[] = []
 let jumpIndex = 0
@@ -112,11 +113,15 @@ function applyBoardDensity(root: ParentNode | null): void {
   toggle?.setAttribute("aria-pressed", `${c}`)
 }
 
+function syncStick(): void {
+  document.documentElement?.style?.setProperty("--stick", `${chromeEl?.offsetHeight ?? 0}px`)
+}
+
 function hoistChrome(): void {
   const nav = appEl?.querySelector(":scope > nav")
   if (nav && navHost) navHost.replaceChildren(nav)
   const ctx = appEl?.querySelector(":scope > .context")
-  if (!contextHost) { ctx?.remove(); return }
+  if (!contextHost) { ctx?.remove(); syncStick(); return }
   const filters = ctx?.querySelector(".filters")
   if (filters) {
     contextHost.replaceChildren(filters)
@@ -126,6 +131,7 @@ function hoistChrome(): void {
     contextHost.hidden = true
   }
   ctx?.remove()
+  syncStick()
 }
 let toastTimer = 0
 let relativeTimer = 0
@@ -1713,6 +1719,9 @@ window.addEventListener("popstate", () => {
     clearDetailUi()
   } else if (record) void openRecord(record).catch(() => setStatus("reconnecting"))
 })
+
+window.addEventListener("resize", syncStick)
+syncStick()
 
 if (!token) {
   killAuth("missing")

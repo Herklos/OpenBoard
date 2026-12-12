@@ -626,6 +626,59 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
       assert.equal(box.navInHost, true, `nav host at ${width}`)
       assert.equal(box.contextHidden, false, `context at ${width}`)
     }
+    await send("Emulation.setDeviceMetricsOverride", { width: 820, height: 900, deviceScaleFactor: 1, mobile: false })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    const row = await read(`(() => {
+      const topOf = (sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? null
+      const identity = topOf(".identity")
+      const status = topOf("#status")
+      const compose = topOf("#compose-slot")
+      const theme = topOf("[data-theme-toggle]")
+      const nav = topOf("#nav-host nav")
+      const row1 = [identity, status, compose, theme].filter((n) => n != null)
+      const lo = Math.min(...row1)
+      const hi = Math.max(...row1)
+      return { identity, status, compose, theme, nav, sameRow: row1.length === 4 && hi - lo < 28, navBelow: nav != null && nav > hi + 12 }
+    })()`) as { sameRow: boolean; navBelow: boolean; identity: number; status: number; compose: number; theme: number; nav: number }
+    assert.equal(row.sameRow, true, `820 header row: ${JSON.stringify(row)}`)
+    assert.equal(row.navBelow, true, `820 nav row: ${JSON.stringify(row)}`)
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})
+
+test("sticky Activity day headings clear the sticky chrome after scroll", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  for (let i = 0; i < 8; i++) {
+    board.file({ kind: "task", title: `Day task ${i}` }, "builder")
+  }
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav hoisted")
+    await read(`document.querySelector('[data-screen="activity"]')?.click()`)
+    assert.ok(await until(`!!document.querySelector(".screen > section > h2")`), "activity day heading")
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    await read(`window.scrollTo(0, 400)`)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    const geom = await read(`(() => {
+      const chrome = document.querySelector(".chrome")?.getBoundingClientRect()
+      const heading = [...document.querySelectorAll(".screen > section > h2")].map((node) => node.getBoundingClientRect()).find((box) => box.top >= 0 && box.bottom > 0)
+      return { chromeBottom: chrome?.bottom ?? null, headingTop: heading?.top ?? null, stick: getComputedStyle(document.documentElement).getPropertyValue("--stick").trim() }
+    })()`) as { chromeBottom: number | null; headingTop: number | null; stick: string }
+    assert.ok(geom.chromeBottom != null && geom.headingTop != null, `missing geometry: ${JSON.stringify(geom)}`)
+    assert.ok(geom.headingTop! + 0.5 >= geom.chromeBottom!, `heading under chrome: ${JSON.stringify(geom)}`)
+    assert.match(geom.stick, /^\d+(\.\d+)?px$/)
   } finally {
     await page.close()
     await web.close()

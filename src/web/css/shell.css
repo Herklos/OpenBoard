@@ -460,7 +460,7 @@ article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
     grid-column: 2;
     grid-row: 1;
     position: sticky;
-    top: var(--space-4);
+    top: var(--stick);
     width: 300px;
     border-left: 1px solid var(--border);
     padding-left: var(--space-4);
@@ -472,6 +472,10 @@ article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
     margin-bottom: var(--space-2);
   }
   .rail[open] > summary .icon { transform: rotate(180deg); }
+}
+
+@media (min-width: 721px) and (max-width: 1099px) {
+  #nav-host { order: 1; flex: 1 1 100%; overflow-x: auto; }
 }
 
 @media (max-width: 720px) {
