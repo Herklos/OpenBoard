@@ -15,23 +15,27 @@ const owner = { session: "o", model: "", agent: "owner" }
 
 test("the three project-management roles are configured, with an independent challenger on another family", () => {
   const cfg = loadConfig(ROOT + "templates/board")
-  assert.deepEqual(cfg.roles.roadmapper!.writes.sort(), ["epic", "idea", "milestone", "risk", "roadmap_phase"])
-  assert.deepEqual(cfg.roles.releaser!.writes, ["release"])
-  assert.equal(cfg.roles.challenger!.class, "validator")
-  assert.equal(cfg.roles.challenger!.independent_of, "roadmapper")
-  assert.deepEqual(cfg.roles.challenger!.writes, [])
-  for (const r of ["roadmapper", "releaser"]) assert.equal(cfg.roles[r]!.skill, "plan")
-  assert.equal(cfg.roles.challenger!.skill, "verify")
-  const fam = (a: string) => familyOf(parse(/^---\n([\s\S]*?)\n---/.exec(readFileSync(`${ROOT}templates/opencode/agents/${a}.md`, "utf8"))![1]!).model, cfg.families)
-  for (const a of ["roadmapper", "releaser", "challenger"]) assert.ok(existsSync(`${ROOT}templates/opencode/agents/${a}.md`), a)
+  // Fresh board config has code roles only; pm roles live on the pm domain.
+  assert.equal(cfg.roles.roadmapper, undefined)
+  const pm = parse(readFileSync(`${ROOT}templates/domains/pm/domain.yaml`, "utf8"))
+  assert.deepEqual(pm.roles.roadmapper.writes.sort(), ["epic", "idea", "milestone", "risk", "roadmap_phase"])
+  assert.deepEqual(pm.roles.releaser.writes, ["release"])
+  assert.equal(pm.roles.challenger.class, "validator")
+  assert.equal(pm.roles.challenger.independent_of, "roadmapper")
+  assert.deepEqual(pm.roles.challenger.writes, [])
+  for (const r of ["roadmapper", "releaser"]) assert.equal(pm.roles[r].skill, "plan")
+  assert.equal(pm.roles.challenger.skill, "verify")
+  const fam = (a: string) => familyOf(parse(/^---\n([\s\S]*?)\n---/.exec(readFileSync(`${ROOT}templates/domains/pm/agents/${a}.md`, "utf8"))![1]!).model, cfg.families)
+  for (const a of ["roadmapper", "releaser", "challenger"]) assert.ok(existsSync(`${ROOT}templates/domains/pm/agents/${a}.md`), a)
   assert.notEqual(fam("challenger"), fam("roadmapper"))
   assert.notEqual(fam("challenger"), fam("releaser"))
 })
 
 test("the six project-management workflows ship and load", () => {
-  const cfg = tmpBoard().board.config // code, growth and ops workflows, as the domains install them
+  const cfg = tmpBoard().board.config // code + pm domain workflows
   for (const n of ["roadmap-change", "roadmap-planning", "roadmap-review", "release-prepare", "release-run", "release-initial"]) assert.ok(cfg.workflows[n], n)
   assert.equal(cfg.workflows["roadmap-change"]!.applies_to, "roadmap_phase,epic,milestone,risk,idea")
+  assert.ok(cfg.roles.roadmapper)
 })
 
 test("a kind with several workflows needs one to be named, one with a single workflow gets it, and an unsupported one is refused", () => {

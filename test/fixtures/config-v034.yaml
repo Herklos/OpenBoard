@@ -1,0 +1,60 @@
+# OpenBoard config. Roles and families follow HBoard's roles.yaml so definitions can be shared.
+lease_minutes: 40
+roles:
+  planner:
+    class: manager
+    description: "Drafts specifications and plans for implementation."
+    skill: plan
+    writes: [spec_row, decision, task]
+  builder:
+    class: executor
+    description: "Implements approved work and reports test evidence."
+    skill: build
+    writes: [task]
+    check: "npm test"
+  reviewer:
+    class: validator
+    description: "Independently checks the work and reproduces its evidence."
+    skill: verify
+    writes: []
+    independent_of: builder
+    check: "npm test"
+  roadmapper:
+    class: manager
+    description: "Drafts and revises phases, epics, milestones, risks and ideas."
+    skill: plan
+    writes: [roadmap_phase, epic, milestone, risk, idea]
+  releaser:
+    class: manager
+    description: "Assembles a release from finished work and runs the checklist."
+    skill: plan
+    writes: [release]
+  challenger:
+    class: validator
+    description: "Reviews project-management revisions against the frozen bar."
+    skill: verify
+    writes: []
+    independent_of: roadmapper
+# model reference (provider/model) -> family; the independence rule compares families, never model names
+families:
+  - { contains: claude, family: anthropic }
+  - { contains: gpt, family: openai }
+  - { contains: codex, family: openai }
+  - { contains: gemini, family: google }
+  - { contains: grok, family: xai }
+  - { contains: qwen, family: qwen }
+  - { contains: llama, family: llama }
+  - { contains: mistral, family: mistral }
+
+runner:
+  enabled: true
+  max_concurrent: 1
+  max_per_role: 1
+  max_sessions_per_day: 20
+  max_steps_per_session: 30
+  idle_stop_seconds: 120
+  require_configured_model: true
+  limits:
+    manager: { max_steps_per_session: 60, idle_stop_seconds: 300 }
+    executor: { max_steps_per_session: 400, idle_stop_seconds: 600 }
+    validator: { max_steps_per_session: 60, idle_stop_seconds: 300 }

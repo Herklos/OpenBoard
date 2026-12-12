@@ -30,10 +30,10 @@ const customTemplates = (edit: (root: string) => void) => {
 }
 const installed = (dir: string) => JSON.parse(readFileSync(join(dir, ".board/domains/installed.json"), "utf8"))
 
-test("the templates offer code in full and four skeletons, each a complete domain.yaml", () => {
+test("the templates offer code, pm and product in full and three skeletons, each a complete domain.yaml", () => {
   const all = availableDomains(T)
-  assert.deepEqual(all.map((d) => d.name), ["code", "growth", "ops", "product", "security"])
-  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { code: "full", growth: "skeleton", ops: "skeleton", product: "skeleton", security: "skeleton" })
+  assert.deepEqual(all.map((d) => d.name), ["code", "growth", "ops", "pm", "product", "security"])
+  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { code: "full", growth: "skeleton", ops: "skeleton", pm: "full", product: "full", security: "skeleton" })
   for (const d of all) {
     for (const k of ["title", "summary", "ready", "done"] as const) assert.ok(d[k], `${d.name}.${k}`)
     assert.ok(d.workflows.length > 0 && d.skills.manager && d.skills.executor && d.skills.validator, d.name)

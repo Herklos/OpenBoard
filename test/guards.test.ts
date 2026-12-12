@@ -25,9 +25,9 @@ function refusal(f: () => unknown) {
 }
 /** Claims the draft step and submits it, then claims the check step: the next submit is the guarded one. */
 function atCheck(t: TB, id: string, who: typeof RM | typeof REL = RM) {
-  t.board.claim(who.agent, who)
+  t.board.claim(who.agent, who, id)
   t.board.submit(who.session, id, { summary: "draft" })
-  const c = t.board.claim(who.agent, who)
+  const c = t.board.claim(who.agent, who, id)
   assert.ok("record" in c && c.record.id === id)
 }
 const submitCheck = (t: TB, id: string, who: typeof RM | typeof REL = RM, fields?: Record<string, unknown>) => refusal(() => t.board.submit(who.session, id, { summary: "check", fields }))

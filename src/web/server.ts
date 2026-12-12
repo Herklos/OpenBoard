@@ -18,7 +18,7 @@ import { pageAssets } from "./generated.ts"
 import { openUrl } from "./open.ts"
 
 const GENESIS = "0".repeat(64)
-const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats"] as const
+const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains", "records"] as const
 export const PING_MS = 20_000
 export const MAX_STREAMS = 20
 const URL_MAX = 2048
@@ -244,7 +244,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let seenHash = ""
   const clients = new Set<ServerResponse>()
 
-  const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number }): Snap | { missing: true } | { broken: true } => {
+  const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number; status?: string }): Snap | { missing: true } | { broken: true } => {
     const checked = EventLog.verify(logPath)
     if (!checked.ok) return { broken: true }
     const board = Board.openReadOnly(logPath, config)
@@ -258,6 +258,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         role: filters?.role,
         id: filters?.id,
         n: filters?.n,
+        status: filters?.status,
       }
       const seq = board.events.at(-1)?.seq ?? 0
       const hash = board.events.at(-1)?.hash ?? GENESIS
@@ -554,7 +555,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const nRaw = search.get("n")
         const nNum = nRaw === null || nRaw === "" ? undefined : Number(nRaw)
         const n = nNum !== undefined && Number.isFinite(nNum) ? nNum : undefined
-        const snap = snapshot({ view: view[1], kind: search.get("kind") ?? undefined, tag: search.get("tag") ?? undefined, role: search.get("role") ?? undefined, since: search.get("since") ?? undefined, n })
+        const snap = snapshot({ view: view[1], kind: search.get("kind") ?? undefined, tag: search.get("tag") ?? undefined, role: search.get("role") ?? undefined, since: search.get("since") ?? undefined, n, status: search.get("status") ?? undefined })
         if ("missing" in snap || "broken" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
         const name = view[1]!
         return send(res, 200, JSON.stringify(snap.views[name]), "application/json; charset=utf-8")

@@ -1,0 +1,36 @@
+version: 1
+content: full
+title: Project Management
+summary: Plan phases, epics, milestones, risks and releases.
+icon: board
+workflows: [roadmap-change, roadmap-planning, roadmap-review, release-prepare, release-run, release-initial]
+ready: The change and its acceptance criteria are clear.
+done: The revision is approved and linked work can proceed.
+skills: {manager: plan, executor: build, validator: verify}
+grants: {tools: [read, write, test], reads: [roadmap_phase, epic, milestone, risk, idea, release, brief, spec_row, task], writes: [roadmap_phase, epic, milestone, risk, release]}
+owns: [roadmap_phase, epic, milestone, risk, release]
+screens:
+  - { id: roadmap, title: Roadmap, layout: timeline, kinds: [roadmap_phase, epic, milestone] }
+  - { id: epics, title: Epics, layout: list, kinds: [epic] }
+  - { id: milestones, title: Milestones, layout: list, kinds: [milestone] }
+  - { id: risks, title: Risks, layout: list, kinds: [risk] }
+  - { id: releases, title: Releases, layout: list, kinds: [release] }
+handoffs:
+  - { kind: epic, on: approved, to: spec_row }
+roles:
+  roadmapper:
+    class: manager
+    description: "Drafts and revises phases, epics, milestones, risks and ideas."
+    skill: plan
+    writes: [roadmap_phase, epic, milestone, risk, idea]
+  releaser:
+    class: manager
+    description: "Assembles a release from finished work and runs the checklist."
+    skill: plan
+    writes: [release]
+  challenger:
+    class: validator
+    description: "Reviews project-management revisions against the frozen bar."
+    skill: verify
+    writes: []
+    independent_of: roadmapper

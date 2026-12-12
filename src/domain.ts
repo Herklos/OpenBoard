@@ -6,11 +6,25 @@ import { applyPlan, planFiles, sha, type DomainReport, type Plan, type Write } f
 import { Board } from "./store.ts"
 
 export class DomainError extends Error {
-  readonly code: "unknown_domain" | "invalid_domain" | "not_installed" | "domain_in_use" | "usage"
+  readonly code: "unknown_domain" | "invalid_domain" | "not_installed" | "domain_in_use" | "usage" | "owns_conflict"
   constructor(code: DomainError["code"], message: string) {
     super(message)
     this.code = code
   }
+}
+
+/** Kind -> domain name that owns it among installed domains (and an optional candidate). */
+export function ownershipMap(domains: Iterable<Pick<Domain, "name" | "owns">>): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const domain of domains) {
+    for (const kind of domain.owns ?? []) {
+      const prior = map.get(kind)
+      if (prior && prior !== domain.name)
+        throw new DomainError("owns_conflict", `Kind ${kind} is owned by both ${prior} and ${domain.name}.`)
+      map.set(kind, domain.name)
+    }
+  }
+  return map
 }
 
 type InstalledDomain = Pick<Domain, "version" | "content"> & { files: Record<string, string> }
@@ -152,6 +166,7 @@ function validate(root: string, domain: Domain, plan: Plan) {
     }
     const cfg = loadConfig(staged)
     const result = cfg.domains[domain.name]!
+    ownershipMap(Object.values(cfg.domains))
     const roles = new Map<string, Role>()
     for (const d of [domain, ...Object.values(cfg.domains).filter((d) => d.name !== domain.name)]) {
       for (const [name, role] of Object.entries(d.roles ?? {})) {
@@ -193,6 +208,13 @@ export function planDomain(root: string, name: string, o: Options, base: Plan = 
   const domain = templateDomain(o.templates, name)
   try {
     const manifest = readManifest(root)
+    const installed = Object.entries(manifest.domains)
+      .filter(([other]) => other !== name)
+      .map(([other]) => {
+        const path = join(root, descriptor(other))
+        return existsSync(path) ? parseDomain(other, readFileSync(path, "utf8")) : { name: other, owns: [] as string[] }
+      })
+    ownershipMap([...installed, domain])
     const previous = Object.hasOwn(manifest.domains, name) ? manifest.domains[name] : undefined
     const wanted = templateFiles(o.templates, name)
     const shared: Record<string, { name: string; hash: string }> = Object.create(null)
@@ -220,6 +242,7 @@ export function planDomain(root: string, name: string, o: Options, base: Plan = 
     manifest.domains[name] = { version: result.version, content: result.content, files: sorted(files) }
     return { plan: [...plan, ...manifestPlan(root, manifest)], report }
   } catch (e) {
+    if (e instanceof DomainError) throw e
     throw invalid(name, e)
   }
 }
@@ -315,6 +338,9 @@ export function domainCommand(args: string[], root: string, templates: string, o
       ? parseDomain(name, readFileSync(path, "utf8")) : templateDomain(templates, name)
     out(`${d.title}\n${d.summary}\nContent: ${d.content}\nWorkflows: ${d.workflows.join(", ")}`)
     out(`Roles: ${Object.keys(d.roles ?? {}).join(", ") || "none"}\nSkills: ${Object.entries(d.skills).map(([role, skill]) => `${role}=${skill}`).join(", ")}`)
+    out(`Owns: ${(d.owns ?? []).join(", ") || "none"}`)
+    out(`Screens: ${(d.screens ?? []).map((s) => s.title).join(", ") || "none"}`)
+    out(`Handoffs: ${(d.handoffs ?? []).map((h) => `${h.kind} on ${h.on} → ${h.to}`).join(", ") || "none"}`)
     out(`Ready: ${d.ready}\nDone: ${d.done}\nFiles: ${state?.installed ? "installed" : "available"}`)
     const files = readManifest(root).domains[name]?.files
     for (const [path, hash] of Object.entries(files ?? {})) out(`  ${fileState(root, path, hash)}  ${path}`)

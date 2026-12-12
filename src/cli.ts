@@ -8,11 +8,11 @@ import { loadConfig, splitsTasks } from "./config.ts"
 import { runnerAvailability } from "./runner.ts"
 import { projectionFacts, statusData, statusText } from "./status.ts"
 import { formatEvent } from "./tail.ts"
-import { checkDomainFiles, domainCommand } from "./domain.ts"
+import { checkDomainFiles, domainCommand, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, PLUGIN_PATH, pluginDrift, tuiPluginStatus } from "./install.ts"
-import { planFix } from "./fix.ts"
+import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
@@ -805,6 +805,16 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     }
     if (files.every((f) => f.state === "ok")) line("ok", "domains", `${files.length} files match installed.json`)
   }
+  try {
+    const cfg = loadConfig(join(root, ".board"))
+    try { ownershipMap(Object.values(cfg.domains)) }
+    catch (e) { line("FAIL", "owns", e instanceof Error ? e.message : String(e)) }
+    if (existsSync(join(root, ".board/config.yaml"))) {
+      const embedded = embeddedPmRoles(readFileSync(join(root, ".board/config.yaml"), "utf8"))
+      if (embedded.length)
+        line("warn", "roles", `config.yaml still embeds ${embedded.join(", ")}; run openboard doctor --fix to move them into the pm domain`)
+    }
+  } catch { /* config already reported */ }
 
   const logDir = join(root, ".board", "log")
   const writer = readLock(logDir)

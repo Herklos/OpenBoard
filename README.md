@@ -156,16 +156,23 @@ What does not run by itself: `human.approve` and `/approve`. There is no auto-ap
 
 ## Domains
 
-A domain is a folder of workflows, skills and roles. `openboard init` installs `code`. The others are skeletons.
+A domain is a folder of workflows, skills, roles and optional screens. `openboard init` installs `code`. Full domains also ship as `pm` (roadmap, epics, releases) and `product` (ideas, feedback, briefs). Others are skeletons.
+
+`domain.yaml` may declare `owns` (kinds this domain writes), `screens` (board / list / timeline layouts for the web UI) and `handoffs` (when a source kind is approved or done, file a target kind with `refs: [sourceId]`). One installed domain may own a given kind. Installing a second owner is refused.
 
 ```sh
 openboard domain list
-openboard domain show ops
-openboard domain install ops
+openboard domain show pm
+openboard domain install pm
+openboard domain install product
 openboard domain remove ops
 ```
 
 Install checks the result, then writes files and `.board/domains/installed.json`. It does not replace a file you changed. `remove` keeps a file another domain still lists, and refuses while an unfinished record uses one of the domain's workflows. The CLI does not write the journal; the plugin records the install or removal at its next start.
+
+A v0.3.4 board that still embeds roadmapper / releaser / challenger in `config.yaml` keeps working. `openboard doctor` warns; `openboard doctor --fix` moves matching roles into the `pm` domain and reports customised roles instead of overwriting them.
+
+With two or more domains installed, the web UI shows a domain switcher and per-item domain chips. Needs me and Activity stay global. A single-domain board looks the same as v0.3.4.
 
 ## Readable projections
 

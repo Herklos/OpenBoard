@@ -1,8 +1,7 @@
 name: product-change
-applies_to: product
+applies_to: idea,feedback,persona,vision,experience,goal,brief
 flow:
   - step: strategist.draft
-    requires: [schema_valid, references_resolve, tokens_valid, contrast_ok, no_orphan_tokens]
   - step: critic.review
     on_reject: strategist.draft
     max_loops: 3

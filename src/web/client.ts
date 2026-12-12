@@ -1,4 +1,4 @@
-import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, resolveBoardKind, SCREENS, selectDecide, type InboxOverlay, type JumpItem, type OverlayItem } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, resolveBoardKind, SCREENS, selectDecide, type DomainInfo, type DomainScreen, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
 import { ACTIVITY_LIMIT, SCHEME_KEY, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
@@ -13,6 +13,7 @@ const toastEl = document.querySelector("#toast")
 const composeSlot = document.querySelector("#compose-slot")
 const composerHost = document.querySelector("#composer-host")
 const navHost = document.querySelector("#nav-host")
+const domainHost = document.querySelector("#domain-host")
 const contextHost = document.querySelector("#context")
 const chromeEl = document.querySelector(".chrome")
 let listCursor = -1
@@ -20,9 +21,13 @@ let jumpHits: JumpItem[] = []
 let jumpIndex = 0
 let token = sessionStorage.getItem("openboard-token") ?? ""
 let writeMode = false
-let screen: (typeof SCREENS)[number] = "needs"
+let screen: string = "needs"
 let kind = "task"
 let kindExplicit = false
+let selectedDomain = ""
+let domainScreenId = ""
+let domainRecords: RecordRow[] = []
+let lastDomains: DomainInfo[] = []
 let seq = 0
 let stopped = false
 let streamLive = false
@@ -80,6 +85,29 @@ function consumeHash(): void {
   if (root && scheme) root.dataset.theme = scheme
   const record = hashParams.get("record")
   pendingRecord = record
+  const domain = hashParams.get("domain")
+  if (domain) selectedDomain = domain
+  const dscreen = hashParams.get("dscreen")
+  if (dscreen) {
+    domainScreenId = dscreen
+    screen = dscreen
+  }
+}
+
+function syncDomainHash() {
+  const params = hashParamsOf(location.hash)
+  if (selectedDomain) params.set("domain", selectedDomain)
+  else params.delete("domain")
+  if (domainScreenId) params.set("dscreen", domainScreenId)
+  else params.delete("dscreen")
+  const rest = params.toString()
+  history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""))
+}
+
+function currentDomainScreen(): DomainScreen | undefined {
+  const domain = lastDomains.find((d) => d.name === selectedDomain) ?? lastDomains[0]
+  if (!domain) return undefined
+  return (domain.screens ?? []).find((s) => s.id === domainScreenId)
 }
 
 let pendingRecord: string | null = null
@@ -703,12 +731,46 @@ function bindCopy(root: ParentNode | null) {
   })
 }
 
+function bindDomainHost() {
+  domainHost?.querySelectorAll("[data-domain]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const name = (node as HTMLElement).dataset.domain
+      if (!name) return
+      selectedDomain = name
+      const domain = lastDomains.find((d) => d.name === name)
+      const first = domain?.screens?.[0]
+      domainScreenId = first?.id ?? ""
+      screen = domainScreenId || "needs"
+      syncDomainHash()
+      const details = domainHost.querySelector("details.domain-switch")
+      if (details) details.removeAttribute("open")
+      listCursor = -1
+      void reload().catch(() => setStatus("reconnecting"))
+    })
+  })
+}
+
 function bind(root: ParentNode | null) {
   root?.querySelectorAll("[data-screen]").forEach((node) => {
     node.addEventListener("click", () => {
-      const name = (node as HTMLElement).dataset.screen
+      const el = node as HTMLElement
+      const name = el.dataset.screen
+      if (!name) return
+      const domainScreen = el.dataset.domainScreen
+      if (domainScreen) {
+        const [domain, sid] = domainScreen.split(":")
+        if (domain) selectedDomain = domain
+        domainScreenId = sid || name
+        screen = domainScreenId
+        syncDomainHash()
+        listCursor = -1
+        void reload().catch(() => setStatus("reconnecting"))
+        return
+      }
       if (SCREENS.includes(name as (typeof SCREENS)[number])) {
-        screen = name as (typeof SCREENS)[number]
+        screen = name
+        domainScreenId = ""
+        syncDomainHash()
         listCursor = -1
         void reload().catch(() => setStatus("reconnecting"))
       }
@@ -1236,9 +1298,25 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     ? { ...(model.views.activity as Record<string, unknown>), events: activityEventsOf(model.views) }
     : model.views?.activity
   const views = model.views ? { ...model.views, ...(activity ? { activity } : {}) } : model.views
+  const domainsView = views?.domains as { items?: DomainInfo[] } | undefined
+  lastDomains = Array.isArray(domainsView?.items) ? domainsView.items : []
+  const multi = lastDomains.length >= 2
+  if (!selectedDomain && lastDomains[0]) selectedDomain = lastDomains[0].name
+  if (multi && domainHost) {
+    domainHost.innerHTML = renderDomainSwitcher(lastDomains, selectedDomain)
+    bindDomainHost()
+  } else if (domainHost) domainHost.innerHTML = ""
+  const dscreen = currentDomainScreen()
+  const appOpts = {
+    showSystem: activityShowSystem,
+    runnerOn,
+    multiDomain: multi,
+    domain: selectedDomain,
+    ...(dscreen && screen === dscreen.id ? { domainScreen: dscreen, domainRecords } : {}),
+  }
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: views?.needs }, journal: model.journal, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
-  else show(renderApp({ ...model, views, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, { showSystem: activityShowSystem, runnerOn }))
+  if (board) show(renderApp({ views: { board, needs: views?.needs, domains: views?.domains }, journal: model.journal, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, appOpts))
+  else show(renderApp({ ...model, views, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, appOpts))
   hoistChrome()
   show(renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write, {
     writer: overlay?.writer ?? inboxOverlay?.writer,
@@ -1310,7 +1388,25 @@ async function reload() {
     const res = await api(`/api/view/activity?n=${activityN}`)
     if (res.ok) snap.views.activity = await res.json()
   }
-  if (screen === "board") {
+  const dscreen = (() => {
+    const domains = (snap.views.domains as { items?: DomainInfo[] } | undefined)?.items ?? []
+    lastDomains = domains
+    if (!selectedDomain && domains[0]) selectedDomain = domains[0].name
+    return currentDomainScreen()
+  })()
+  if (dscreen && screen === dscreen.id && !dscreen.builtin) {
+    const kinds = (dscreen.kinds ?? []).join(",")
+    const statuses = (dscreen.statuses ?? []).join(",")
+    const q = new URLSearchParams()
+    if (kinds) q.set("kind", kinds)
+    if (statuses) q.set("status", statuses)
+    const res = await api(`/api/view/records?${q}`)
+    if (res.ok) {
+      const body = await res.json() as { items?: RecordRow[] }
+      domainRecords = Array.isArray(body.items) ? body.items : []
+    } else domainRecords = []
+  } else domainRecords = []
+  if (screen === "board" || dscreen?.builtin === "board") {
     const loaded = await kindBoards()
     if (loaded.unauthorized) { killAuth("invalid"); return }
     kind = resolveBoardKind(kind, loaded.counts, kindExplicit)
