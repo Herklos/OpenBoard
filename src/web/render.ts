@@ -818,11 +818,12 @@ export function countNewActivity(
   baseline: ReadonlySet<string> | null,
   seen: ReadonlySet<string> = new Set(),
   showSystem = false,
+  filter = "all",
 ): number {
   if (!baseline) return 0
   let n = 0
   for (const event of events) {
-    if (!showSystem && isSystemActivityEvent(event)) continue
+    if (!activityMatchesFilter(event, filter, showSystem)) continue
     const key = activityEventKey(event)
     if (!key || baseline.has(key) || seen.has(key)) continue
     n++

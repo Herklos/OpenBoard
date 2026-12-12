@@ -1141,7 +1141,7 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
   }
   if (!primed) return
   if (!activityBaseline) activityBaseline = new Set(seenEvents)
-  const n = countNewActivity(events, activityBaseline, new Set(), activityShowSystem)
+  const n = countNewActivity(events, activityBaseline, new Set(), activityShowSystem, activityFilter)
   activityNewCount = n
   if (n > 0) activityHoldScroll = true
 }

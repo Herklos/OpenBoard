@@ -422,6 +422,49 @@ test("countNewActivity skips hidden system events when showSystem is off", () =>
   assert.doesNotMatch(client, /if \(n > 0\) \{\s*\n\s*activityNewCount = n/)
 })
 
+test("countNewActivity matches rendered Activity rows for filed+inbox_applied+runner waves", () => {
+  const seed = { ts: "2026-12-12T10:00:00.000Z", actor: "You (cli)", verb: "filed", record: "S-0", detail: "seed" }
+  const baseline = new Set([activityEventKey(seed)])
+  const runners = ["planner", "builder", "reviewer"].flatMap((role, i) => {
+    const t = 1 + i * 2
+    return [
+      { ts: `2026-12-12T10:02:0${t}.000Z`, actor: "Runner", verb: "runner_started", record: null, detail: role },
+      { ts: `2026-12-12T10:02:0${t + 1}.000Z`, actor: "Runner", verb: "runner_stopped", record: null, detail: "ended" },
+    ]
+  })
+  const wave1 = [
+    seed,
+    { ts: "2026-12-12T10:01:00.000Z", actor: "You (cli)", verb: "filed", record: "S-1", detail: "pill C1" },
+    { ts: "2026-12-12T10:01:00.100Z", actor: "System", verb: "inbox_applied", record: "S-1", detail: "" },
+  ]
+  const wave2 = [
+    ...wave1,
+    { ts: "2026-12-12T10:02:00.000Z", actor: "You (cli)", verb: "filed", record: "S-2", detail: "pill C2" },
+    { ts: "2026-12-12T10:02:00.100Z", actor: "System", verb: "inbox_applied", record: "S-2", detail: "" },
+    ...runners,
+  ]
+  const withHeld = [
+    ...wave2,
+    { ts: "2026-12-12T10:02:20.000Z", actor: "builder", verb: "held", record: "S-2", detail: "quota" },
+  ]
+  const now = Date.parse("2026-12-12T10:03:00.000Z")
+  const newRendered = (events: Record<string, unknown>[], filter: string, showSystem: boolean) => {
+    const html = renderActivity({ events }, now, filter, { showSystem })
+    return [...html.matchAll(/data-event="([^"]+)"/g)].map((m) => m[1]).filter((key) => key && !baseline.has(key)).length
+  }
+  assert.equal(countNewActivity(wave1, baseline, new Set(), false, "all"), 1)
+  assert.equal(countNewActivity(wave1, baseline, new Set(), false, "all"), newRendered(wave1, "all", false))
+  assert.equal(countNewActivity(wave2, baseline, new Set(), false, "all"), 2)
+  assert.equal(countNewActivity(wave2, baseline, new Set(), false, "all"), newRendered(wave2, "all", false))
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "you"), 2)
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "you"), newRendered(withHeld, "you", false))
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "agents"), 1)
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "agents"), newRendered(withHeld, "agents", false))
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "problems"), 1)
+  assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "problems"), newRendered(withHeld, "problems", false))
+  assert.match(client, /countNewActivity\(events, activityBaseline, new Set\(\), activityShowSystem, activityFilter\)/)
+})
+
 test("loadOlder historical rows do not inflate the new-events pill", () => {
   const recent = [
     { ts: "2026-12-11T12:00:00.000Z", verb: "filed", record: "T-50" },
