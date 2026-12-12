@@ -398,3 +398,170 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
   await runBoard("single")
   await runBoard("multi")
 })
+
+test("spacing polish: detail drawer outline/tabs/padding, needs approve/reject gap", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  seedNeeds(board)
+  board.file({ kind: "task", title: "Drawer target" }, "builder")
+
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav")
+
+    // Needs me: Approve/Reject gap --space-2; .actions gap not zero
+    await setWidth(send, 1440)
+    await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+    assert.ok(await until(`!!document.querySelector(".card.is-needs_you.is-open .decide-segment")`), "needs decide")
+    const decideGaps = await read(`(() => {
+      const seg = document.querySelector(".card.is-needs_you.is-open .decide-segment")
+      const actions = document.querySelector(".card.is-needs_you.is-open .actions")
+      if (!seg || !actions) return null
+      const items = [...seg.querySelectorAll(".segment-item")].map((n) => n.getBoundingClientRect())
+      const btns = [...actions.querySelectorAll("button")].map((n) => n.getBoundingClientRect())
+      const segGap = items.length >= 2 ? items[1].left - items[0].right : null
+      const actGap = btns.length >= 2 ? btns[1].left - btns[0].right : null
+      return {
+        segGapCss: getComputedStyle(seg).gap || getComputedStyle(seg).columnGap,
+        actionsGapCss: getComputedStyle(actions).gap || getComputedStyle(actions).columnGap,
+        segGap,
+        actGap,
+        space2: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-2")) || 8,
+      }
+    })()`) as { segGapCss: string; actionsGapCss: string; segGap: number | null; actGap: number | null; space2: number } | null
+    assert.ok(decideGaps, "decide gaps missing")
+    assert.ok(Math.abs(parseFloat(decideGaps!.segGapCss) - decideGaps!.space2) <= 0.5, `decide-segment gap css ${decideGaps!.segGapCss}`)
+    assert.ok(decideGaps!.segGap != null && Math.abs(decideGaps!.segGap - decideGaps!.space2) <= 1, `decide-segment visual gap ${decideGaps!.segGap}`)
+    assert.ok(Math.abs(parseFloat(decideGaps!.actionsGapCss) - decideGaps!.space2) <= 0.5, `actions gap css ${decideGaps!.actionsGapCss}`)
+    assert.ok(decideGaps!.actGap != null && Math.abs(decideGaps!.actGap - decideGaps!.space2) <= 1, `actions visual gap ${decideGaps!.actGap}`)
+
+    // Open detail drawer from Board
+    await read(`document.querySelector('[data-screen="board"]')?.click()`)
+    assert.ok(await until(`!!document.querySelector(".card-open[data-id], [data-id].card-open, button.card-open, a.card-open")`), "board cards")
+    await read(`document.querySelector(".card-open[data-id], button.card-open, a.card-open")?.click()`)
+    assert.ok(await until(`!!document.querySelector("#detail:not([hidden]) .panel.card .tabs [role=tab]")`), "detail open")
+
+    // No focus-within outline on the drawer panel itself
+    const outline = await read(`(() => {
+      const panel = document.querySelector("#detail .panel.card")
+      if (!panel) return null
+      const focusable = panel.querySelector("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")
+      if (focusable instanceof HTMLElement) focusable.focus()
+      const cs = getComputedStyle(panel)
+      return { outlineWidth: cs.outlineWidth, outlineStyle: cs.outlineStyle, outline: cs.outline }
+    })()`) as { outlineWidth: string; outlineStyle: string; outline: string } | null
+    assert.ok(outline, "panel outline missing")
+    assert.ok(outline!.outlineStyle === "none" || parseFloat(outline!.outlineWidth) === 0, `drawer panel outline ${JSON.stringify(outline)}`)
+
+    // Tabs: all six on one row at drawer width 480
+    await setWidth(send, 1440)
+    await new Promise((resolve) => setTimeout(resolve, 140))
+    const tabs480 = await read(`(() => {
+      const detail = document.querySelector("#detail:not([hidden])")
+      const tabs = [...document.querySelectorAll("#detail .tabs [role=tab]")]
+      if (!detail || tabs.length < 6) return { ok: false, reason: "missing", n: tabs.length }
+      const rects = tabs.map((t) => t.getBoundingClientRect())
+      const tops = rects.map((b) => b.top)
+      const sameRow = Math.max(...tops) - Math.min(...tops) < 2
+      const gaps = []
+      for (let i = 0; i < rects.length - 1; i++) gaps.push(rects[i + 1].left - rects[i].right)
+      return {
+        ok: sameRow && gaps.every((g) => g >= 0),
+        sameRow,
+        n: tabs.length,
+        drawerW: detail.getBoundingClientRect().width,
+        gaps,
+        tops,
+        labels: tabs.map((t) => t.textContent),
+      }
+    })()`) as { ok: boolean; sameRow: boolean; n: number; drawerW: number; gaps: number[]; tops: number[] }
+    assert.ok(tabs480.n >= 6, `tab count ${tabs480.n}`)
+    assert.ok(tabs480.drawerW >= 470 && tabs480.drawerW <= 490, `drawer width ${tabs480.drawerW}`)
+    assert.equal(tabs480.sameRow, true, `tabs@480 one row ${JSON.stringify(tabs480)}`)
+
+    // Phone: one row, or wrap with --space-1 row gap and no touching
+    await setWidth(send, 390)
+    await new Promise((resolve) => setTimeout(resolve, 140))
+    const tabs390 = await read(`(() => {
+      const space1 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-1")) || 4
+      const tabs = [...document.querySelectorAll("#detail .tabs [role=tab]")]
+      const rects = tabs.map((t) => t.getBoundingClientRect())
+      const tops = rects.map((b) => Math.round(b.top))
+      const sameRow = Math.max(...tops) - Math.min(...tops) < 2
+      if (sameRow) return { ok: true, sameRow: true, space1 }
+      // group into rows; check horizontal no-touch and vertical row gap
+      const rows = new Map()
+      for (const r of rects) {
+        const key = Math.round(r.top)
+        if (!rows.has(key)) rows.set(key, [])
+        rows.get(key).push(r)
+      }
+      const sortedTops = [...rows.keys()].sort((a, b) => a - b)
+      let touch = false
+      for (const row of rows.values()) {
+        row.sort((a, b) => a.left - b.left)
+        for (let i = 0; i < row.length - 1; i++) {
+          if (row[i + 1].left - row[i].right < 0) touch = true
+        }
+      }
+      const rowGaps = []
+      for (let i = 0; i < sortedTops.length - 1; i++) {
+        const upper = rows.get(sortedTops[i])
+        const lower = rows.get(sortedTops[i + 1])
+        const bottom = Math.max(...upper.map((b) => b.bottom))
+        const top = Math.min(...lower.map((b) => b.top))
+        rowGaps.push(top - bottom)
+      }
+      const gapOk = rowGaps.every((g) => Math.abs(g - space1) <= 1 || g >= space1)
+      return { ok: !touch && gapOk, sameRow: false, touch, rowGaps, space1, tops }
+    })()`) as { ok: boolean; sameRow: boolean; touch?: boolean; rowGaps?: number[]; space1: number }
+    assert.equal(tabs390.ok, true, `tabs@390 ${JSON.stringify(tabs390)}`)
+
+    // G2: detail + composer padding --space-5 desktop, --space-4 phone
+    const padAt = async (width: number) => {
+      await setWidth(send, width)
+      await new Promise((resolve) => setTimeout(resolve, 140))
+      if (!(await read(`!!document.querySelector("#detail:not([hidden])")`))) {
+        await read(`document.querySelector(".card-open[data-id], button.card-open, a.card-open")?.click()`)
+        assert.ok(await until(`!!document.querySelector("#detail:not([hidden])")`), `detail@${width}`)
+      }
+      await read(`document.querySelector("[data-compose-open]")?.click()`)
+      assert.ok(await until(`!!document.querySelector(".composer[open] .composer-card, dialog.composer[open] .composer-card")`), `composer@${width}`)
+      const pads = await read(`(() => {
+        const space4 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-4")) || 16
+        const space5 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-5")) || 20
+        const detail = document.querySelector("#detail:not([hidden])")
+        const card = document.querySelector(".composer-card")
+        const d = detail ? getComputedStyle(detail) : null
+        const c = card ? getComputedStyle(card) : null
+        return {
+          detailPad: d ? parseFloat(d.paddingLeft) : null,
+          composerPad: c ? parseFloat(c.paddingLeft) : null,
+          space4, space5,
+        }
+      })()`) as { detailPad: number | null; composerPad: number | null; space4: number; space5: number }
+      await read(`document.querySelector(".composer [data-back], .composer-head .ghost, .composer[open] button[data-compose-close]")?.click(); document.querySelector(".composer[open]")?.close?.()`)
+      return pads
+    }
+
+    const desk = await padAt(1440)
+    assert.ok(desk.detailPad != null && Math.abs(desk.detailPad - desk.space5) <= 0.5, `detail pad desktop ${JSON.stringify(desk)}`)
+    assert.ok(desk.composerPad != null && Math.abs(desk.composerPad - desk.space5) <= 0.5, `composer pad desktop ${JSON.stringify(desk)}`)
+
+    const phone = await padAt(390)
+    assert.ok(phone.detailPad != null && Math.abs(phone.detailPad - phone.space4) <= 0.5, `detail pad phone ${JSON.stringify(phone)}`)
+    assert.ok(phone.composerPad != null && Math.abs(phone.composerPad - phone.space4) <= 0.5, `composer pad phone ${JSON.stringify(phone)}`)
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
+})
