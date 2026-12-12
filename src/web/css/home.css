@@ -59,7 +59,7 @@ html[data-theme="light"] .ui-drawer::backdrop { background: rgb(16 24 40 / 32%);
   .pulse-tile { scroll-snap-align: start; padding: var(--space-3); }
   .home-side { display: contents; }
   .home-needs { order: -1; }
-  .chat-stream { max-height: none; }
+  .chat-stream { display: block; max-height: none; overflow: visible; }
   .chat-compose { position: sticky; bottom: calc(var(--space-8) + var(--space-2) + env(safe-area-inset-bottom, 0px)); z-index: 1; padding-block: var(--space-2); }
   .proposal-actions > button { flex: 1; min-height: 44px; padding-inline: var(--space-2); }
   .ui-drawer { width: 100%; border-left: 0; padding: var(--space-4); }

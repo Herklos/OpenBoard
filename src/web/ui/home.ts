@@ -159,8 +159,10 @@ export function home(actions: {
       if (follow) stream.scrollTop = stream.scrollHeight
     }
     needs.replaceChildren(...(data.needs.length ? data.needs.slice(0, 3).map((item) => h("div", { class: "home-line" },
-      h("p", { class: "meta" }, h("code", null, String(item.id)), kindLabel(String(item.kind)),
-        domainLabel(String(item.domain ?? "")), h("time", null, ago(Number(item.ageSeconds ?? 0)))),
+      h("p", { class: "meta" }, h("code", null, String(item.id)),
+        h("span", null, kindLabel(String(item.kind))),
+        h("span", null, domainLabel(String(item.domain ?? ""))),
+        h("time", null, ago(Number(item.ageSeconds ?? 0)))),
       button(String(item.title), { class: "home-link" }, () => actions.record(String(item.id)))))
       : [h("p", { class: "quiet" }, HOME.noneWaiting)]))
     today.replaceChildren(...(data.activity.length ? data.activity.map((event) => h("p", { class: "home-line" },

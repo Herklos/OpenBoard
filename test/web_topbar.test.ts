@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
-import { resolveBoardKind, renderActivity, renderApp, renderBoard, renderNeeds } from "../src/web/render.ts"
+import { resolveBoardKind, renderActivity, renderApp, renderBoard, renderNav, renderNeeds } from "../src/web/render.ts"
 
 const css = pageAssets["/app.css"]!.body
 const shell = pageAssets["/"]!.body
@@ -54,6 +54,14 @@ test("renderApp moves filters into context and hides the screen title", () => {
     domainScreen: { id: "home", title: "Home", layout: "home", builtin: "home" },
   })
   assert.doesNotMatch(home, /class="context"|class="filters"/)
+  const general = renderNav("home", 0, 0, { domainScreens: [{ id: "home", title: "Home" }], domain: "general" })
+  const visible = general.replace(/<details[\s\S]*<\/details>/, "")
+  assert.deepEqual([...visible.matchAll(/data-screen="([^"]+)"/g)].map((match) => match[1]), ["home", "needs", "activity", "stats"])
+  const homeCss = readFileSync(new URL("../src/web/css/home.css", import.meta.url), "utf8")
+  assert.match(homeCss, /@media \(max-width: 600px\) \{[\s\S]*\.chat-stream \{[^}]*display:\s*block[^}]*overflow:\s*visible/)
+  const homeUi = readFileSync(new URL("../src/web/ui/home.ts", import.meta.url), "utf8")
+  assert.match(homeUi, /h\("span", null, kindLabel\(String\(item\.kind\)\)\)/)
+  assert.match(homeUi, /h\("span", null, domainLabel\(String\(item\.domain \?\? ""\)\)\)/)
 })
 
 test("standalone screen renders still expose filters for unit tests", () => {
