@@ -10,10 +10,11 @@ import { sandboxUsable } from "../src/sandbox.ts"
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8")
 const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.md", "docs/PLAN-STATUS.md", "docs/DESIGN.md", "docs/REUSE.md", "README.md", "CHANGELOG.md", "conformance/README.md"]
 
-test("version 0.4.0 and a dated changelog with Known limitations", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "0.4.0")
+test("version 0.4.1 and a dated changelog with Known limitations", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "0.4.1")
   const c = read("CHANGELOG.md")
-  assert.match(c, /^## Unreleased\n[\s\S]*?^## 0\.4\.0 - 2026-12-12\n[\s\S]*?^## 0\.3\.4 - 2026-12-12\n[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
+  assert.match(c, /^## Unreleased\n\n## 0\.4\.1 - 2026-12-12\n[\s\S]*?^## 0\.4\.0 - 2026-12-12\n[\s\S]*?^## 0\.3\.4 - 2026-12-12\n[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
+  assert.match(c, /^## 0\.4\.1 - 2026-12-12\n[\s\S]*?--field[\s\S]*?^## 0\.4\.0 - 2026-12-12$/m)
   assert.match(c, /^## 0\.4\.0 - 2026-12-12\n[\s\S]*?(?:Domains: `pm`|domain switcher)[\s\S]*?^## 0\.3\.4 - 2026-12-12$/m)
   assert.match(c, /^## 0\.3\.4 - 2026-12-12\n[\s\S]*?(?:bubblewrap|quick-jump|keyboard list cursor)[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
   assert.match(c, /^## 0\.2\.0 - 2026-12-11$/m)
@@ -113,29 +114,29 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   const before = refs()
   const r = spawnSync("bash", [join(ROOT, "scripts/release.sh")], { cwd: ROOT, encoding: "utf8", env: { ...process.env, OB_RELEASE_OUT: out } })
   assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.deepEqual(readdirSync(out).sort(), ["SHA256SUMS", "openboard-0.4.0.tar.gz"])
-  assert.match(readFileSync(join(out, "SHA256SUMS"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.4\.0\.tar\.gz$/m)
+  assert.deepEqual(readdirSync(out).sort(), ["SHA256SUMS", "openboard-0.4.1.tar.gz"])
+  assert.match(readFileSync(join(out, "SHA256SUMS"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.4\.1\.tar\.gz$/m)
   assert.match(r.stdout, /sha256: [0-9a-f]{64}/)
   assert.match(r.stdout, /doctor ok/)
-  const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.4.0.tar.gz")], { encoding: "utf8" })
+  const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.4.1.tar.gz")], { encoding: "utf8" })
   for (const p of ["dist/cli.js", "dist/plugin.js", "dist/tui.js", "templates/board/config.yaml", "bin/openboard", "docs/OPERATING.md", "docs/RELEASE.md", "docs/DESKTOP_NOTES.md", "docs/VIEWS_CONTRACT.md", "test/fixtures/snapshots/format-4/snapshot.json", "LICENSE"]) assert.ok(names.includes(p), p)
   assert.doesNotMatch(names, /node_modules|\.board\/log|spikes\/|(^|\/)\._/m)
-  const extract = spawnSync("tar", ["-xzf", join(out, "openboard-0.4.0.tar.gz"), "-C", out], { encoding: "utf8" })
+  const extract = spawnSync("tar", ["-xzf", join(out, "openboard-0.4.1.tar.gz"), "-C", out], { encoding: "utf8" })
   assert.equal(extract.status, 0, extract.stderr)
   assert.doesNotMatch(`${extract.stdout}${extract.stderr}`, /LIBARCHIVE\.xattr|SCHILY\.xattr|Ignoring unknown extended header/i)
   assert.equal(refs(), before)
   rmSync(out, { recursive: true, force: true })
 })
 
-test("RELEASE.md prepares 0.4.0 and does not wait on a visual check", () => {
+test("RELEASE.md prepares 0.4.1 and does not wait on a visual check", () => {
   const t = read("docs/RELEASE.md")
   assert.match(t, /does nothing/)
   assert.match(t, /scripts\/release\.sh/)
   assert.match(t, /sh scripts\/gate\.sh/)
   assert.match(t, /spikes\/run_all\.sh/)
-  assert.match(t, /Release 0\.4\.0/)
-  assert.match(t, /git tag -a v0\.4\.0/)
-  assert.match(t, /git push origin v0\.4\.0/)
+  assert.match(t, /Release 0\.4\.1/)
+  assert.match(t, /git tag -a v0\.4\.1/)
+  assert.match(t, /git push origin v0\.4\.1/)
   assert.match(t, /Not verified/)
   assert.match(t, /desktop panel/)
   assert.doesNotMatch(t, /Do them only after the visual check/)
@@ -147,7 +148,7 @@ test("RELEASE.md prepares 0.4.0 and does not wait on a visual check", () => {
   assert.match(c, /Web: all copy in English from one module/)
   assert.match(c, /D26-OB19-5: fixed/)
   assert.match(c, /D26-OB22-1/)
-  assert.equal(JSON.parse(read("package.json")).version, "0.4.0")
+  assert.equal(JSON.parse(read("package.json")).version, "0.4.1")
 })
 
 test("README documents the curl install, update and uninstall, and CHANGELOG lists the installer", () => {
