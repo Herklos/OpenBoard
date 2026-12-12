@@ -394,8 +394,7 @@ function setStatus(text: string) {
     paintStatus(renderBanner(text, bannerWhen))
     return
   }
-  const runnerOn = lastRunner?.state === "on"
-  if ((text === "journal stopped" || stopped) && !runnerOn) {
+  if (text === "journal stopped" || stopped) {
     paintStatus(renderBanner("journal stopped", bannerWhen))
     return
   }
@@ -1191,7 +1190,7 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const write = Boolean(model.write)
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
-  const runnerOn = (model.runner ?? lastRunner)?.state === "on"
+  const runnerOn = !stopped && (model.runner ?? lastRunner)?.state === "on"
   const activity = model.views?.activity && typeof model.views.activity === "object"
     ? { ...(model.views.activity as Record<string, unknown>), events: activityEventsOf(model.views) }
     : model.views?.activity

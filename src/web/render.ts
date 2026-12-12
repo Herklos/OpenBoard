@@ -807,9 +807,12 @@ export function isAgentActor(actor: unknown): boolean {
   return !isYouActor(name)
 }
 
+const PROBLEM_VERBS = new Set([
+  "blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error", "runner_refused",
+])
+
 export function isProblemActivity(event: Record<string, unknown>): boolean {
-  const verb = String(event.verb ?? "").toLowerCase()
-  return /block|held|reject|refus|fail|error/.test(verb)
+  return PROBLEM_VERBS.has(String(event.verb ?? "").toLowerCase())
 }
 
 /** Count journal events that arrived after `baseline` (keys present when the user scrolled away). */

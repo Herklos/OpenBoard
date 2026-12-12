@@ -559,9 +559,9 @@ test("header pill, rail and empty needs share runnerOn", () => {
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
   assert.match(renderRail({ roles: [] }, true, { runnerOn: true }), /data-act="runner_stop"/)
   assert.match(renderRail({ roles: [] }, true, { runnerOn: false }), /data-act="runner_resume"/)
-  assert.match(client, /const runnerOn = lastRunner\?\.state === "on"/)
-  assert.match(client, /if \(\(text === "journal stopped" \|\| stopped\) && !runnerOn\)/)
-  assert.doesNotMatch(client, /if \(text === "journal stopped" \|\| stopped\) \{/)
+  assert.match(client, /if \(text === "journal stopped" \|\| stopped\) \{/)
+  assert.doesNotMatch(client, /&& !runnerOn/)
+  assert.match(client, /const runnerOn = !stopped && \(model\.runner \?\? lastRunner\)\?\.state === "on"/)
 })
 
 test("tokenFromPastedUrl extracts t= and token= from URLs and fragments", () => {
@@ -592,6 +592,32 @@ test("Problems matches event verbs, not detail text", () => {
   assert.match(html, /held/)
   assert.match(html, /rejected/)
   assert.doesNotMatch(html, /data-event="[^"]*filed/)
+})
+
+test("Problems uses an explicit verb set and excludes worktree_unblocked", () => {
+  const included = ["blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error", "runner_refused"]
+  for (const verb of included) {
+    assert.equal(isProblemActivity({ verb }), true, verb)
+    assert.equal(activityMatchesFilter({ verb, actor: "builder" }, "problems", true), true, verb)
+  }
+  assert.equal(isProblemActivity({ verb: "worktree_unblocked" }), false)
+  assert.equal(activityMatchesFilter({ verb: "worktree_unblocked", actor: "System", record: "T-1" }, "problems", true), false)
+  assert.equal(isProblemActivity({ verb: "worktree_waiting" }), false)
+  assert.equal(isProblemActivity({ verb: "advanced" }), false)
+  const events = [
+    { ts: "2026-12-11T12:00:00.000Z", actor: "System", verb: "worktree_unblocked", record: "T-1", detail: "" },
+    ...included.map((verb, i) => ({
+      ts: `2026-12-11T12:0${i + 1}:00.000Z`,
+      actor: "builder",
+      verb,
+      record: `T-${i + 2}`,
+      detail: "",
+    })),
+  ]
+  const html = renderActivity({ events }, Date.parse("2026-12-11T12:20:00.000Z"), "problems", { showSystem: true })
+  assert.match(html, new RegExp(`Problems[^<]*<span class="badge">${included.length}</span>`))
+  assert.equal([...html.matchAll(/data-event=/g)].length, included.length)
+  assert.doesNotMatch(html, /worktree_unblocked/)
 })
 
 test("needTypeOf uses gate for approval vs question", () => {

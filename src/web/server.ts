@@ -10,6 +10,8 @@ import { cancelInboxItem, deposit, inboxOverlay, inboxSignature, pendingHash, wa
 import { pluginDrift } from "../install.ts"
 import { Board, BoardError, stepLabel } from "../store.ts"
 import { boardStats, verifierRoles } from "../stats.ts"
+import { runnerAvailability } from "../runner.ts"
+import { sandboxUsable } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { viewsFromBoard } from "../views.ts"
 import { pageAssets } from "./generated.ts"
@@ -259,6 +261,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const journal = readLock(logDir) ? "live" as const : "stopped" as const
       const facts = projectionFacts(board)
       if (opts.stopFile) facts.runner = { state: "off", why: "stop file" }
+      else if (journal === "stopped") {
+        const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+        const gate = runnerAvailability(board.config.runner, process.env, sandbox, false)
+        facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
+      }
       const runner = { state: facts.runner.state, why: facts.runner.why }
       if (filters?.view === "record") {
         try {
