@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
@@ -178,6 +178,41 @@ test("openboard up with --token-file inside .board/ exits after spawn and releas
   try { process.kill(ocPid, 0); assert.fail("child still alive") } catch { /* expected */ }
 })
 
+test("openboard up skips the model warning when the configured model check is off", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const planner = join(p.dir, ".opencode/agents/planner.md")
+  writeFileSync(planner, readFileSync(planner, "utf8").replace(/^model:.*$/m, "model: xai/grok-0-missing"))
+  const script = join(p.dir, "oc-models.ts")
+  writeFileSync(script, `import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { acquireLock } from ${JSON.stringify(lockMod)};
+const logDir = join(process.cwd(), ".board/log");
+mkdirSync(logDir, { recursive: true });
+const lock = acquireLock(logDir);
+process.on("SIGTERM", () => { lock.release(); process.exit(0); });
+process.on("SIGINT", () => { lock.release(); process.exit(0); });
+setInterval(() => {}, 1e9);
+`)
+  const bin = join(p.dir, "oc-models")
+  writeFileSync(bin, `#!/bin/sh\nif [ "$1" = "models" ]; then printf 'xai/grok-4.5\\n'; exit 0; fi\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`)
+  chmodSync(bin, 0o755)
+  const config = join(p.dir, ".board/config.yaml")
+  const on = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_UP_TIMEOUT_MS: "10000" })
+  t.after(() => on.child.kill("SIGTERM"))
+  await waitFor(() => /Ctrl\+C stops both/.test(on.out()))
+  assert.match(on.out(), /role planner: xai\/grok-0-missing is not offered by opencode/)
+  on.child.kill("SIGTERM")
+  await waitFor(() => on.child.exitCode !== null || on.child.signalCode !== null)
+  writeFileSync(config, readFileSync(config, "utf8").replace(/require_configured_model:\s*\S+/, "require_configured_model: false"))
+  const off = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_UP_TIMEOUT_MS: "10000" })
+  t.after(() => off.child.kill("SIGTERM"))
+  await waitFor(() => /Ctrl\+C stops both/.test(off.out()))
+  assert.doesNotMatch(off.out(), /is not offered by opencode/)
+  off.child.kill("SIGTERM")
+})
+
 test("openboard up prints a plugin drift warning and keeps running", async (t) => {
   const p = tmpProject()
   t.after(() => rmSync(p.dir, { recursive: true, force: true }))
@@ -242,4 +277,81 @@ test("up logging flags override the environment and are exclusive to up", async 
   await waitFor(() => child.exitCode !== null || child.signalCode !== null)
   assert.equal(child.exitCode, 0)
   assert.doesNotMatch(out(), /^OpenBoard |  (domains|models|runner|stopping|stopped) /m)
+})
+
+const gone = (pid: number) => { try { process.kill(pid, 0); return false } catch { return true } }
+
+test("openboard up stops opencode when startup fails after the serve is spawned", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const pidFile = join(p.dir, "oc.pid")
+  const script = join(p.dir, "fake-opencode-eisdir.ts")
+  writeFileSync(script, `import { writeFileSync } from "node:fs"; writeFileSync(process.argv[2], String(process.pid)); setInterval(() => {}, 1e9);\n`)
+  const bin = join(p.dir, "fake-opencode-eisdir")
+  writeFileSync(bin, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} ${JSON.stringify(pidFile)} "$@"\n`)
+  chmodSync(bin, 0o755)
+  const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_UP_TIMEOUT_MS: "8000" })
+  t.after(() => child.kill("SIGKILL"))
+  const spawned = Date.now()
+  while (!existsSync(pidFile) || !existsSync(join(p.dir, ".board/state/up-serve.json"))) {
+    if (child.exitCode !== null || Date.now() - spawned > 8000) throw new Error(out() || "serve did not start")
+    await new Promise((r) => setTimeout(r, 30))
+  }
+  const oc = Number(readFileSync(pidFile, "utf8"))
+  mkdirSync(join(p.dir, ".board/log/.lock"), { recursive: true })
+  const began = Date.now()
+  while (child.exitCode === null && child.signalCode === null) {
+    if (Date.now() - began > 8000) break
+    await new Promise((r) => setTimeout(r, 30))
+  }
+  assert.notEqual(child.exitCode, null, out())
+  assert.match(out(), /EISDIR/)
+  let gone = false
+  const deadline = Date.now() + 2000
+  while (Date.now() < deadline) {
+    try { process.kill(oc, 0) } catch { gone = true; break }
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  assert.equal(gone, true)
+  assert.equal(existsSync(join(p.dir, ".board/state/up-serve.json")), false)
+})
+
+test("openboard up stops its opencode when the terminal closes (SIGHUP)", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: fakeOpencode(p.dir), OPENBOARD_UP_TIMEOUT_MS: "10000" })
+  t.after(() => { child.kill("SIGKILL") })
+  await waitFor(() => /Ctrl\+C stops both/.test(out()))
+  const ocPid = Number(/opencode: pid (\d+)/.exec(out())![1])
+  child.kill("SIGHUP")
+  await waitFor(() => child.exitCode !== null || child.signalCode !== null)
+  assert.equal(child.exitCode, 0)
+  assert.ok(gone(ocPid))
+  assert.equal(readLock(join(p.dir, ".board/log")), undefined)
+  assert.equal(existsSync(join(p.dir, ".board/state/up-serve.json")), false)
+})
+
+test("openboard up stops an opencode left behind by a killed up before it starts its own", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const env = { OPENBOARD_OPENCODE_BIN: fakeOpencode(p.dir), OPENBOARD_UP_TIMEOUT_MS: "10000" }
+  const first = runUp(p.dir, [], env)
+  t.after(() => { first.child.kill("SIGKILL") })
+  await waitFor(() => /Ctrl\+C stops both/.test(first.out()))
+  const orphan = Number(/opencode: pid (\d+)/.exec(first.out())![1])
+  first.child.kill("SIGKILL")
+  await waitFor(() => first.child.exitCode !== null || first.child.signalCode !== null)
+  assert.equal(gone(orphan), false)
+  const second = runUp(p.dir, [], env)
+  t.after(() => { second.child.kill("SIGTERM") })
+  await waitFor(() => /Ctrl\+C stops both/.test(second.out()))
+  assert.match(second.out(), new RegExp(`stopped orphaned opencode serve \\(pid ${orphan}`))
+  assert.ok(gone(orphan))
+  assert.doesNotMatch(second.out(), /already running here/)
+  second.child.kill("SIGTERM")
+  await waitFor(() => second.child.exitCode !== null || second.child.signalCode !== null)
+  assert.equal(second.child.exitCode, 0)
 })

@@ -8,6 +8,7 @@ import { pendingHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type RunnerState } from "./store.ts"
+import { clip } from "./text.ts"
 import { branchView } from "./worktree.ts"
 
 export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record", "domains", "records"] as const
@@ -250,6 +251,14 @@ function modelOf(role: string, opts: ViewsOpts, families: Config["families"]): {
   return { model: raw, family: familyOf(raw, families) }
 }
 
+function configReloadDetail(data: Record<string, unknown>): string | undefined {
+  if (data.recovered !== true && !Array.isArray(data.changed)) return
+  const changed = Array.isArray(data.changed)
+    ? data.changed.filter((item): item is string => typeof item === "string" && item.length > 0).join(", ")
+    : ""
+  return `config reloaded: ${data.recovered === true && !changed ? "recovered (no changes)" : changed}`
+}
+
 function providerText(data: Record<string, unknown>): { text: string; untrusted: boolean } | undefined {
   const keys = ["reason", "summary", "title", "message"] as const
   const look = (value: unknown): { text: string; untrusted: boolean } | undefined => {
@@ -264,7 +273,7 @@ function providerText(data: Record<string, unknown>): { text: string; untrusted:
 
 function cutDetail(text: string): { detail: string; cut: boolean } {
   if (text.length <= BOUNDS.detail) return { detail: text, cut: false }
-  return { detail: text.slice(0, BOUNDS.detail), cut: true }
+  return { detail: clip(text, BOUNDS.detail), cut: true }
 }
 
 const SYSTEM_EVENTS = new Set([
@@ -377,6 +386,7 @@ function indexState(state: ViewsInput): StateIndex {
   const lastExit = new Map<string, Exit>()
   for (const event of state.events) {
     const data = event.data
+    if (event.type === "server_started") running.clear()
     if (event.type === "runner_started" && typeof data.role === "string" && typeof data.session === "string") running.set(data.role, data.session)
     if (event.type === "runner_stopped" && typeof data.role === "string") {
       running.delete(data.role)
@@ -735,8 +745,9 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         if (actor !== opts.role && filterRole !== opts.role) continue
       }
       if (opts.type && event.type !== opts.type) continue
-      const found = providerText(data)
-      const cutText = cutDetail(found?.text ?? "")
+      const reload = event.type === "config_reloaded" ? configReloadDetail(data) : undefined
+      const found = reload === undefined ? providerText(data) : undefined
+      const cutText = cutDetail(reload ?? found?.text ?? "")
       if (cutText.cut) detailCut = true
       const live = recordId ? byId.get(recordId) : undefined
       const title = typeof data.title === "string" && data.title ? data.title : live?.title

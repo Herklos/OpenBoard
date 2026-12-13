@@ -1,3 +1,4 @@
+process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, cpSync } from "node:fs"
 import { execFileSync, spawnSync } from "node:child_process"

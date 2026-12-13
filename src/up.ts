@@ -5,11 +5,13 @@ import { createServer } from "node:net"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { readAgentModels } from "./agent-models.ts"
+import { missingModels } from "./models.ts"
 import { loadConfig } from "./config.ts"
 import { listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { sandboxUsable } from "./sandbox.ts"
+import { clearServeRecord, reapOrphanedServe, writeServeRecord } from "./stop.ts"
 import { waitingLine } from "./status.ts"
 import { logText } from "./tail.ts"
 import { startUpLog, upLine, type UpLogLevel } from "./up-log.ts"
@@ -102,6 +104,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
   const status = (message: string) => {
     if (logLevel !== "quiet") out(upLine(new Date(), "up", clean(message)))
   }
+  const boardDir = join(root, ".board")
   let child: ChildProcess | undefined
   let spawned = false
   let web: WebHandle | undefined
@@ -110,6 +113,27 @@ export async function runUp(opts: UpOptions): Promise<number> {
   let journal: ReturnType<typeof startUpLog> | undefined
   let opencodeLine: (() => string) | undefined
   let removeSignals: (() => void) | undefined
+  let finish: ((code: number) => void) | undefined
+
+  const onSignal = () => { if (!stopping) void shutdown(0).then((code) => (finish ? finish(code) : process.exit(code))) }
+  const onCrash = (e: unknown) => {
+    err(e instanceof Error ? e.stack ?? e.message : String(e))
+    void shutdown(1).then(() => process.exit(1))
+  }
+  const killOnExit = () => { if (child?.pid && !childGone()) try { process.kill(-child.pid, "SIGKILL") } catch { /* gone */ } }
+  const watchExit = () => {
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const
+    for (const s of signals) process.on(s, onSignal)
+    process.on("uncaughtException", onCrash)
+    process.on("unhandledRejection", onCrash)
+    process.on("exit", killOnExit)
+    removeSignals = () => {
+      for (const s of signals) process.off(s, onSignal)
+      process.off("uncaughtException", onCrash)
+      process.off("unhandledRejection", onCrash)
+      process.off("exit", killOnExit)
+    }
+  }
 
   const shutdown = async (code: number) => {
     if (stopping) return code
@@ -123,9 +147,12 @@ export async function runUp(opts: UpOptions): Promise<number> {
     if (spawned && child) {
       if (!childGone()) status(`stopping opencode (pid ${child.pid})…`)
       await stopChild(child)
+      clearServeRecord(boardDir)
       const deadline = Date.now() + 5000
       while (Date.now() < deadline) {
-        if (!readLock(logDir) || readLock(logDir)?.pid !== child.pid) break
+        let live: ReturnType<typeof readLock>
+        try { live = readLock(logDir) } catch { break }
+        if (!live || live.pid !== child.pid) break
         await new Promise((r) => setTimeout(r, 50))
       }
     }
@@ -146,7 +173,6 @@ export async function runUp(opts: UpOptions): Promise<number> {
     return 1
   }
 
-  const boardDir = join(root, ".board")
   const domains = logLevel === "quiet" ? [] : listDomains(root, fileURLToPath(new URL("../templates", import.meta.url)))
   const domainTitles = new Map(domains.map(({ name, title }) => [name, title]))
   const config = logLevel === "quiet" ? undefined : loadConfig(boardDir)
@@ -162,6 +188,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
     out(`OpenBoard ${clean(opts.version ?? "dev")} · ${clean(basename(root))}`)
     out(`  domains   ${installed || "none"}${available ? `   (available: ${available})` : ""}`)
     out(`  models    ${modelList.join(" · ") || "none configured"}`)
+    if (!opts.noOpencode && config.runner.require_configured_model !== false) for (const problem of missingModels(root, models, process.env.OPENBOARD_OPENCODE_BIN || "opencode", process.env)) out(`  warn      ${clean(problem)}`)
     out(`  runner    ${clean(gate.runner)}${gate.runner === "off" ? ` (${clean(gate.why)})` : ""} · ${clean(max_concurrent)} concurrent · ${clean(max_per_role)} per role · ${clean(max_sessions_per_day)} sessions/day · sandbox ${clean(sandbox)}`)
     try {
       const waiting = waitingLine(root, join(logDir, "events.ndjson"), new Date(), { state: gate.runner, why: gate.why })
@@ -170,6 +197,8 @@ export async function runUp(opts: UpOptions): Promise<number> {
   }
 
   if (!opts.noOpencode) {
+    const orphan = await reapOrphanedServe(boardDir)
+    if (orphan) status(`stopped orphaned opencode serve (pid ${orphan.pid}) left by an earlier openboard up`)
     const holder = readLock(logDir)
     if (holder) {
       const cmd = processCommand(holder.pid)
@@ -194,6 +223,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
         throw e
       }
       spawned = true
+      watchExit()
       let spawnFailed = false
       child.stdout?.resume()
       child.stderr?.resume()
@@ -208,44 +238,49 @@ export async function runUp(opts: UpOptions): Promise<number> {
         child!.once("error", onError)
         child!.once("spawn", () => {
           child!.off("error", onError)
+          writeServeRecord(boardDir, { pid: child!.pid!, port })
           resolve()
         })
       })
       if (spawnFailed) {
         spawned = false
+        removeSignals?.()
         return 1
       }
 
       child.once("exit", (code) => { onChildExit?.(code) })
 
-      const timeoutMs = Number(process.env.OPENBOARD_UP_TIMEOUT_MS) || 60_000
-      const deadline = Date.now() + timeoutMs
-      let ready = false
+      try {
+        const timeoutMs = Number(process.env.OPENBOARD_UP_TIMEOUT_MS) || 60_000
+        const deadline = Date.now() + timeoutMs
+        let ready = false
 
-      while (Date.now() < deadline) {
-        if (childGone()) break
-        await warm(root, port, password)
-        const live = readLock(logDir)
-        if (live) {
-          ready = true
-          break
+        while (Date.now() < deadline) {
+          if (childGone()) break
+          await warm(root, port, password)
+          const live = readLock(logDir)
+          if (live) {
+            ready = true
+            break
+          }
+          await new Promise((r) => setTimeout(r, 500))
         }
-        await new Promise((r) => setTimeout(r, 500))
-      }
 
-      if (!ready) {
-        if (childGone()) reportExit(child.exitCode)
-        else err(`opencode did not take the board within ${clean(Math.round(timeoutMs / 1000))}s`)
-        await stopChild(child)
-        spawned = false
-        return 1
-      }
+        if (!ready) {
+          if (childGone()) reportExit(child.exitCode)
+          else err(`opencode did not take the board within ${clean(Math.round(timeoutMs / 1000))}s`)
+          return await shutdown(1)
+        }
 
-      opencodeLine = () => `opencode: pid ${clean(child?.pid)} on http://127.0.0.1:${clean(port)} (started by openboard up)`
-      if (childGone()) {
-        out(opencodeLine())
-        reportExit(child.exitCode)
-        return await shutdown(1)
+        opencodeLine = () => `opencode: pid ${clean(child?.pid)} on http://127.0.0.1:${clean(port)} (started by openboard up)`
+        if (childGone()) {
+          out(opencodeLine())
+          reportExit(child.exitCode)
+          return await shutdown(1)
+        }
+      } catch (e) {
+        err(e instanceof Error ? e.message : String(e))
+        try { return await shutdown(1) } catch { return 1 }
       }
     }
   }
@@ -282,13 +317,8 @@ export async function runUp(opts: UpOptions): Promise<number> {
     : "Ctrl+C stops the web page; the existing opencode keeps running")
 
   return await new Promise<number>((resolve) => {
-    const onSignal = () => { if (!stopping) void shutdown(0).then(resolve) }
-    process.on("SIGINT", onSignal)
-    process.on("SIGTERM", onSignal)
-    removeSignals = () => {
-      process.off("SIGINT", onSignal)
-      process.off("SIGTERM", onSignal)
-    }
+    finish = resolve
+    if (!removeSignals) watchExit()
     if (spawned && child) {
       const gone = (code: number | null) => {
         if (stopping) return

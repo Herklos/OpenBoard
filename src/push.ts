@@ -1,5 +1,6 @@
 // Sends one attention notification per waiting record phase and step.
 import type { BoardRecord } from "./store.ts"
+import { clip } from "./text.ts"
 
 type WaitingRecord = Pick<BoardRecord, "id" | "title"> & { run: { phase: string; pos: number } }
 type Notification = { id: string; sessionID: string; title?: string; body: string; attention?: boolean }
@@ -30,7 +31,7 @@ export function createPush({ send, enabled, session }: {
             id: "openboard:" + key,
             sessionID,
             title: "OpenBoard: needs you",
-            body: `${record.id} ${record.title} (${label})`.slice(0, 160),
+            body: clip(`${record.id} ${record.title} (${label})`, 160),
             attention: true,
           })
           announced.add(key)

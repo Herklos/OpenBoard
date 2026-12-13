@@ -4,6 +4,7 @@ import { parse } from "yaml"
 import { addPlannerTaskWrite, removeLegacyRunnerLimits, removeLegacyRunnerTrigger, removeMatchingRoles, splitsTasks } from "./config.ts"
 import { resolveInstalled } from "./domain-alias.ts"
 import { installedDomains, planDomain } from "./domain.ts"
+import { auditGit, sharedIgnoreLines, sharedPaths } from "./gitaudit.ts"
 import { planBackup, planInit, readInstall, type Plan } from "./install.ts"
 
 const FLOW = ".board/workflows/spec-change.yaml"
@@ -55,6 +56,15 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
   const ignorePath = join(root, ".gitignore")
   if (ignore >= 0 && existsSync(ignorePath))
     plan.splice(ignore, 0, planBackup(root, ".gitignore", readInstall(root)?.version, readFileSync(ignorePath)))
+  if (auditGit(root) && existsSync(ignorePath)) {
+    const current = ((ignore >= 0 ? plan[ignore + 1]!.data : undefined) ?? readFileSync(ignorePath)).toString("utf8")
+    const hidden = new Set(sharedIgnoreLines(current, sharedPaths(root)))
+    if (hidden.size) {
+      const kept = current.split("\n").filter((_, index) => !hidden.has(index + 1)).join("\n")
+      if (ignore >= 0) plan[ignore + 1] = { path: ".gitignore", data: kept }
+      else plan.push(planBackup(root, ".gitignore", readInstall(root)?.version, readFileSync(ignorePath)), { path: ".gitignore", data: kept })
+    }
+  }
   const split = [join(root, FLOW), join(o.templates, "domains/engineering/workflows/spec-change.yaml")].some((f) => existsSync(f) && splitsTasks(readFileSync(f, "utf8")))
   let refreshed = plan.findIndex((e) => e.path === CONFIG)
   let edited = false

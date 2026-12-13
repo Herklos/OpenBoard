@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { A, RM, approveAll, codeOf, openTask, toGate, tmpBoard } from "./helpers.ts"
 import { EventLog } from "../src/events.ts"
 import { LINK_TYPES } from "../src/store.ts"
+import { parseRole } from "../src/config.ts"
 
 const ideas = (t: ReturnType<typeof tmpBoard>, n = 3) => Array.from({ length: n }, (_, i) => t.board.file({ kind: "idea", title: `idea ${i + 1}` }, "roadmapper").id)
 
@@ -155,6 +156,20 @@ test("links[].new files records with the parent, reports their ids, and refuses 
   assert.match(bad(Array.from({ length: 11 }, () => ({ type: "related_to", new: { title: "n" } }))), /^too_large/)
   assert.match(bad(Array.from({ length: 31 }, () => ({ type: "related_to", target: p.id }))), /^too_large/)
   assert.equal(t.board.list().length, n) // nothing was written
+})
+
+test("max_children caps the new linked records a role files per call, and an owner can raise it", () => {
+  const t = tmpBoard()
+  const children = (n: number) => Array.from({ length: n }, (_, i) => ({ type: "related_to", new: { title: `child ${i + 1}` } }))
+  const file = (n: number) => { try { return t.board.file({ kind: "epic", title: "parent", fields: { acceptance: "ok" }, links: children(n) }, "roadmapper").id } catch (e) { return `${(e as any).code}:${(e as any).next}` } }
+  t.board.config.roles.roadmapper!.max_children = 0
+  assert.match(file(1), /^too_many_children:File only the record that was asked for\. The owner raises roles\.roadmapper\.max_children/)
+  assert.match(file(0), /^E-/)
+  t.board.config.roles.roadmapper!.max_children = 2
+  assert.match(file(2), /^E-/)
+  assert.match(file(3), /^too_many_children/)
+  assert.equal(parseRole("roadmapper", { class: "manager", max_children: 11 }).error, "roles.roadmapper.max_children must be an integer from 0 to 10")
+  assert.equal(parseRole("roadmapper", { class: "manager", max_children: 0 }).max_children, 0)
 })
 
 test("a role cannot file a linked record of a kind it may not write", () => {

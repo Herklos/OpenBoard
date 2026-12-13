@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { loginRefreshedAt } from "./login.ts"
 import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
@@ -26,6 +27,9 @@ export type RunnerDeps = {
   familyOfAgent: (agent: string) => Promise<string | undefined>
   config?: () => RunnerConfig
   fingerprint?: (role: string) => Promise<{ config: string; model: string }>
+  providerOf?: (role: string) => Promise<string | undefined>
+  /** Why the role's model cannot run, or undefined when it can or nothing is known. */
+  modelProblem?: (role: string) => Promise<string | undefined>
   /** Main checkout. Required for isolation: worktree. */
   project?: string
 }
@@ -60,6 +64,7 @@ type ActiveSession = {
   idleMs?: number
   denials: Map<string, number>
   lastDenial?: { action: string; resource: string }
+  provider?: string
   card?: string
   waited?: { value: unknown; at: number }
 }
@@ -205,7 +210,10 @@ export class Runner {
       if (!next || !board.writable) return
       const probe = due.get(next.role)
       if (probe) due.delete(next.role)
-      if (!await this.start(next.role, next.skill, probe)) return
+      if (!await this.start(next.role, next.skill, probe)) {
+        if (Object.hasOwn(board.runner.suspended, next.role)) continue
+        return
+      }
     }
   }
 
@@ -272,6 +280,12 @@ export class Runner {
     const session: ActiveSession = {
       role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false, stepLimit: bounds.max_steps_per_session,
       denials: new Map(),
+      provider: await this.deps.providerOf?.(role).catch(() => undefined),
+    }
+    const problem = await this.deps.modelProblem?.(role).catch(() => undefined)
+    if (problem) {
+      await this.suspend(role, makeCause("model_unavailable", problem))
+      return false
     }
     let id: string | undefined
     let directory: string | undefined
@@ -322,6 +336,12 @@ export class Runner {
       )
       return id
     } catch (error) {
+      const unavailable = extractCause(error)
+      if (unavailable?.kind === "model_unavailable") {
+        if (id === undefined) await this.suspend(role, unavailable)
+        else await this.stop(id, session, "ended", unavailable)
+        return false
+      }
       const cause = makeCause("start_failed", error instanceof Error ? error.message : "the session did not start")
       if (id === undefined) await this.finish(null, session, "start_failed", cause, undefined, probe !== undefined)
       else await this.stop(id, session, "start_failed", cause, undefined, probe !== undefined)
@@ -491,6 +511,7 @@ export class Runner {
       if (!session || session.stopping) return
       session.lastActivity = this.deps.now().getTime()
       session.lastTool = tool
+      this.deps.board.note("runner_tool", { session: id, tool: sanitizeProviderText(tool, 80) })
       session.steps++
       session.stepLimit = limitsFor(this.config(), this.deps.board.config.roles[session.role]).max_steps_per_session
       if (ok && ["board_submit", "board_verify", "board_request_approval"].includes(tool)) session.progress = true
@@ -545,6 +566,8 @@ export class Runner {
           else if (next.model !== suspended.fingerprint.model) via = "model_changed"
         } catch { /* keep the suspension; the next sweep tries again */ }
       }
+      const refreshed = suspended.cause?.kind === "auth" && suspended.cause.provider ? loginRefreshedAt(this.deps.boardDir, suspended.cause.provider) : undefined
+      if (!via && refreshed && Date.parse(refreshed) > Date.parse(suspended.ts)) via = "login_refreshed"
       if (!via && Date.parse(suspended.until) <= now().getTime()) via = "backoff"
       if (via) {
         board.note("runner_resumed", { role, via })
@@ -554,10 +577,33 @@ export class Runner {
     return due
   }
 
+  /** A login problem pauses every role on that provider, with no retries until the login is refreshed. */
+  private async pauseProvider(role: string, cause: Cause) {
+    const { board, providerOf } = this.deps
+    const provider = cause.provider
+    if (!provider) {
+      const held = board.runner.suspended[role]
+      if (!(held?.cause?.kind === "auth")) await this.suspend(role, cause)
+      return
+    }
+    const peers: string[] = []
+    for (const other of Object.keys(board.config.roles)) {
+      if (other === "owner" || board.config.roles[other]?.mode === "interactive") continue
+      const current = providerOf ? await providerOf(other).catch(() => undefined) : other === role ? provider : undefined
+      if (sameProvider(current, provider)) peers.push(other)
+    }
+    for (const peer of peers) {
+      const held = board.runner.suspended[peer]
+      if (held?.cause?.kind === "auth" && sameProvider(held.cause.provider, provider)) continue
+      await this.suspend(peer, cause)
+    }
+  }
+
   private async suspend(role: string, cause: Cause | undefined) {
     const { board, now, fingerprint } = this.deps
-    const level = Math.min((board.runner.level[role] ?? -1) + 1, SUSPEND_MS.length - 1)
-    const until = new Date(now().getTime() + SUSPEND_MS[level]!).toISOString()
+    const auth = cause?.kind === "auth" || cause?.kind === "model_unavailable"
+    const level = auth ? Math.max(board.runner.level[role] ?? 0, 0) : Math.min((board.runner.level[role] ?? -1) + 1, SUSPEND_MS.length - 1)
+    const until = new Date(now().getTime() + SUSPEND_MS[auth ? SUSPEND_MS.length - 1 : level]!).toISOString()
     let fp = { config: "", model: "" }
     try { if (fingerprint) fp = await fingerprint(role) } catch { fp = { config: "unreadable", model: "unread" } }
     const failures = board.runner.failures[role] ?? 0
@@ -590,6 +636,7 @@ export class Runner {
     const quietStop = (reason === "idle" || reason === "step_limit") && !progress
     const outcome = reason === "disabled" || reason === "stop_file" || reason === "demoted" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
       : reason === "permission_pending" || reason === "permission_denied" ? "failed"
+      : fromSession?.kind === "auth" ? "failed"
       : progress ? "advanced"
       : reason === "idle" ? "idle"
       : reason === "step_limit" ? "limit"
@@ -602,7 +649,15 @@ export class Runner {
       ...(session.lastTool ? { last_tool: sanitizeProviderText(session.lastTool) } : {}),
       ...(reply ? { reply } : {}),
     }
-    const cause = outcome === "failed"
+    if (fromSession?.kind === "auth") {
+      const named = fromSession.provider
+      const started = session.provider
+      if (named && started && named.toLowerCase() === started.toLowerCase()) fromSession.provider = started
+      else if (!named && started) fromSession.provider = started
+    }
+    const modelStop = fromSession?.kind === "model_unavailable" ? fromSession : undefined
+    const cause = modelStop ? modelStop
+      : outcome === "failed"
       ? reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))
         : reason === "permission_pending" ? (fromSession ?? makeCause("permission_pending", "a permission is waiting"))
         : reason === "permission_denied" ? (fromSession ?? denialCause(session.lastDenial ?? { action: "", resource: "" }))
@@ -624,10 +679,11 @@ export class Runner {
     })
     const cfg = this.config()
     this.armBreaker(cfg)
-    if (!Object.hasOwn(board.runner.suspended, role)) {
-      if (outcome === "failed") {
+    if (cause?.kind === "auth") await this.pauseProvider(role, cause)
+    else if (!Object.hasOwn(board.runner.suspended, role)) {
+      if (outcome === "failed" || modelStop) {
         const failures = board.runner.failures[role] ?? 0
-        if (probe || failures >= 3) await this.suspend(role, cause)
+        if (cause?.kind === "model_unavailable" || (outcome === "failed" && (probe || failures >= 3))) await this.suspend(role, cause)
       } else if (quietStop) {
         const n = board.runner.quiet[role] ?? 0
         if (n >= 3) await this.suspend(role, cause ?? makeCause(reason === "idle" ? "idle" : "limit", "three stops without progress"))
@@ -660,6 +716,8 @@ export class Runner {
     } catch {}
   }
 }
+
+const sameProvider = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
 function denialCause(pending: { action: string; resource: string }): Cause {
   const cause = makeCause("permission_denied", pending.resource || pending.action || "permission denied")

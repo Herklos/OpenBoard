@@ -56,38 +56,52 @@ export class EventLog {
     this.nextSeq = events.length + 1
   }
 
-  /** Reads the chain without touching the file. A torn or invalid LAST line (crash mid-write) is skipped; any earlier fault throws. */
+  /** Reads the chain without touching the file. A torn LAST line (no trailing newline) is skipped; a complete line and any earlier fault throw. */
   private static scan(path: string): { events: BoardEvent[]; goodBytes: number; totalBytes: number } {
+    return EventLog.parse(existsSync(path) ? readFileSync(path, "utf8") : "")
+  }
+
+  private static parse(raw: string): { events: BoardEvent[]; goodBytes: number; totalBytes: number } {
     const events: BoardEvent[] = []
     let goodBytes = 0
-    let totalBytes = 0
-    if (existsSync(path)) {
-      const raw = readFileSync(path, "utf8")
-      totalBytes = Buffer.byteLength(raw)
-      const lines = raw.split("\n")
-      if (raw.endsWith("\n")) lines.pop()
-      let prev = GENESIS
-      for (let i = 0; i < lines.length; i++) {
-        const last = i === lines.length - 1
-        let e: BoardEvent | undefined
-        try {
-          e = JSON.parse(lines[i]!) as BoardEvent
-        } catch {
-          if (last) break
-          throw new LogCorrupt(i + 1, "not JSON")
-        }
-        const { hash, ...rest } = e
-        const ok = e.prev === prev && e.seq === i + 1 && hashEvent(rest) === hash
-        if (!ok) {
-          if (last) break
-          throw new LogCorrupt(i + 1, "hash chain broken")
-        }
-        events.push(e)
-        prev = e.hash
-        goodBytes += Buffer.byteLength(lines[i]!) + 1
+    const totalBytes = Buffer.byteLength(raw)
+    const lines = raw.split("\n")
+    if (raw.endsWith("\n")) lines.pop()
+    let prev = GENESIS
+    for (let i = 0; i < lines.length; i++) {
+      const last = i === lines.length - 1
+      let e: BoardEvent | undefined
+      try {
+        e = JSON.parse(lines[i]!) as BoardEvent
+      } catch {
+        if (last) break
+        throw new LogCorrupt(i + 1, "not JSON")
       }
+      const { hash, ...rest } = e
+      const ok = e.prev === prev && e.seq === i + 1 && hashEvent(rest) === hash
+      if (!ok) {
+        if (last && !raw.endsWith("\n")) break
+        throw new LogCorrupt(i + 1, "hash chain broken")
+      }
+      events.push(e)
+      prev = e.hash
+      goodBytes += Buffer.byteLength(lines[i]!) + 1
     }
     return { events, goodBytes, totalBytes }
+  }
+
+  /** One read. `bytes` is the prefix `verify` accepted, so a torn tail or a later append is not included. */
+  static verifiedBytes(path: string): { ok: true; events: number; tornBytes: number; bytes: Buffer } | { ok: false; line: number; reason: string } {
+    const buf = existsSync(path) ? readFileSync(path) : Buffer.alloc(0)
+    try {
+      const { events, goodBytes, totalBytes } = EventLog.parse(buf.toString("utf8"))
+      let bytes = buf.subarray(0, Math.min(goodBytes, buf.length))
+      if (events.length && bytes[bytes.length - 1] !== 0x0a) bytes = Buffer.concat([bytes, Buffer.of(10)])
+      return { ok: true, events: events.length, tornBytes: Math.max(0, totalBytes - goodBytes), bytes }
+    } catch (e) {
+      if (e instanceof LogCorrupt) return { ok: false, line: e.line, reason: e.reason }
+      throw e
+    }
   }
 
   /** Opens for writing: replays the log and drops a torn tail so the next append starts on a clean line. */

@@ -3,11 +3,14 @@
 import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { readAgentModels } from "./agent-models.ts"
+import { localTime, utcTime } from "./clock.ts"
 import { causeDetail, causeHint, type Cause } from "./cause.ts"
 import { familyOf, loadConfig, triggerMatches } from "./config.ts"
+import { modelFix } from "./models.ts"
 import { formatProcessStart, holderAdvice, processCommand } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { Board, type BoardRecord } from "./store.ts"
+import { clip } from "./text.ts"
 
 export type StatusFacts = {
   now: Date
@@ -28,6 +31,7 @@ export type StatusFacts = {
   /** Skip lease sweep. Views and the view/status RPC set this. board_status does not. */
   readonly?: boolean
   inbox?: { waiting: number; lastApplied?: string; rejected: { name: string; message: string }[] }
+  pinnedClock?: boolean
 }
 
 export type StatusError = { ts: string; role: string; kind: string; message: string; record?: string; untrusted: true }
@@ -53,13 +57,9 @@ const stepRole = (record: BoardRecord) => {
   return entry && "step" in entry ? entry.step.split(".")[0] : undefined
 }
 
-export function utcTime(iso: string, includeDate = false): string {
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)
-  return match ? `${includeDate ? `${match[1]} ` : ""}${match[2]} UTC` : iso
-}
 
 function quote(message: string): string {
-  const short = message.replace(/\s+/g, " ").slice(0, 80)
+  const short = clip(message.replace(/\s+/g, " "), 80)
   return `« ${short} »`
 }
 
@@ -93,12 +93,16 @@ export function waitingLine(root: string, logPath: string, now: Date, startupRun
       : facts.runner
     if (runner && runner.state !== "on" && runner.why !== "stop file") return `waiting: runner off (${runner.why})`
     const roles = [...new Set(queued.map(stepRole).filter((role): role is string => !!role))]
-    const selected = roles.slice(0, 2)
-    const models = readAgentModels(root, selected.filter((role) => board.config.roles[role]?.independent_of))
+    const models = readAgentModels(root, roles.filter((role) => board.config.roles[role]?.independent_of))
     const families = Object.fromEntries(Object.entries(models).map(([role, model]) =>
       [role, model ? familyOf(model, board.config.families) : undefined]))
-    const clauses = selected.map((role) => `${role} ${roleLine(board, role, { ...facts, families }, true)}`)
-    if (roles.length > selected.length) clauses.push(`+${roles.length - selected.length}`)
+    const actionable = roles.flatMap((role) => {
+      const line = roleLine(board, role, { ...facts, families }, true)
+      return line === "waiting to start" ? [] : [{ role, line }]
+    })
+    const clauses = actionable.slice(0, 2).map((item) => `${item.role} ${item.line}`)
+    if (actionable.length > 2) clauses.push(`+${actionable.length - 2}`)
+    if (!clauses.length && roles.length) return
     return `waiting: ${clauses.join(" · ") || (records.some(needsPerson) ? "records need a person" : "no eligible records")}`
   } finally { board.close() }
 }
@@ -106,6 +110,7 @@ export function waitingLine(root: string, logPath: string, now: Date, startupRun
 const needsPerson = (record: BoardRecord) => record.run.phase === "awaiting_approval" || record.run.phase === "held"
 
 function roleLine(board: Board, role: string, facts: StatusFacts, short = false): string {
+  const clock = (iso: string, date = false) => (facts.pinnedClock ? utcTime : localTime)(iso, date)
   if (board.config.roles[role]?.mode === "interactive") return short ? "needs a person" : "Primary · chat"
   const runner = board.runner
   const suspended = runner.suspended[role]
@@ -115,23 +120,24 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   const max = board.config.runner.max_sessions_per_day
   if (facts.stopFile) return "stopped: stop file"
   if (suspended) {
-    if (short) return `suspended until ${utcTime(suspended.until)} (openboard runner resume ${role})`
     const kind = suspended.cause?.kind ?? "unknown"
+    const fix = kind === "model_unavailable" ? modelFix(role) : kind === "auth" && suspended.cause?.provider ? `openboard login ${suspended.cause.provider}` : `openboard runner resume ${role}`
+    if (short) return `suspended until ${clock(suspended.until)} (${suspended.cause?.kind ? `${kind}; ` : ""}${fix})`
     const detail = causeDetail(suspended.cause)
-    return `suspended until ${utcTime(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${causeHint(kind)}`
+    return `suspended until ${clock(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${kind === "model_unavailable" ? fix : causeHint(kind, suspended.cause)}`
   }
   const active = live ?? (short ? undefined : runningFromJournal(board).find((item) => item.role === role))
-  if (active) return active.steps === undefined ? `running (session ${active.session})` : `running (session ${active.session}, étape ${active.steps})`
+  if (active) return active.steps === undefined ? `running (session ${active.session})` : `running (session ${active.session}, step ${active.steps})`
   if (starts >= max) return `daily limit reached (${max} starts, UTC day)`
   const retryAt = runner.retryUntil[role]
   const failures = runner.failures[role] ?? 0
   const quiet = runner.quiet[role] ?? 0
   if (retryAt && (short ? Date.parse(retryAt) > facts.now.getTime() : failures > 0 || quiet > 0)) {
-    if (short) return `retry at ${utcTime(retryAt)}`
+    if (short) return `retry at ${clock(retryAt)} (${lastCause(board, role)?.kind ?? "unknown"})`
     const cause = lastCause(board, role)
     const detail = cause ? `${cause.kind}, ${quote(cause.message)}` : "unknown, « cause not available from opencode »"
     const which = failures > 0 ? `failure ${failures}/3` : `quiet ${quiet}/3`
-    return `waiting: retry at ${utcTime(retryAt, true)} (${which}: ${detail})`
+    return `waiting: retry at ${clock(retryAt, true)} (${which}: ${detail})`
   }
   const queued = board.records().filter((record) => record.run.phase === "queued" && stepRole(record) === role)
   const spec = board.config.roles[role]
@@ -148,13 +154,14 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
     }
   }
   const people = board.records().filter(needsPerson)
+  const mine = people.filter((record) => spec?.writes.includes(record.kind))
   if (short) {
     if (eligible.length) return "waiting to start"
     return queued.some((record) => board.blockedBy(record.id).some((id) => people.some((person) => person.id === id)))
       ? "needs a person" : "has no eligible records"
   }
   const limited = capNote(spec, board.config.runner.max_per_role)
-  if (!queued.length && people.length) return `waiting: records need a person (${people.map((record) => record.id).join(", ")})${limited}`
+  if (!queued.length && mine.length) return `waiting: records need a person (${mine.map((record) => record.id).join(", ")})${limited}`
   const ready = readyNotTriggered(board, role, facts.readonly).length
   if (ready) return `waiting: ${ready} ready, not started automatically (no trigger matches)${limited}`
   return `waiting: no eligible records${limited}`
@@ -184,6 +191,7 @@ function runningFromJournal(board: Board): { role: string; session: string; step
   const open = new Map<string, { role: string; session: string }>()
   for (const event of board.events) {
     const data = event.data
+    if (event.type === "server_started") open.clear()
     if (event.type === "runner_started" && typeof data.session === "string" && typeof data.role === "string")
       open.set(data.session, { role: data.role, session: data.session })
     if (event.type === "runner_stopped" && typeof data.session === "string") open.delete(data.session)
@@ -194,7 +202,11 @@ function runningFromJournal(board: Board): { role: string; session: string; step
 function lastCause(board: Board, role: string): Cause | undefined {
   for (let i = board.events.length - 1; i >= 0; i--) {
     const event = board.events[i]!
-    if (event.type === "runner_stopped" && event.data.role === role && event.data.cause) return event.data.cause as Cause
+    const data = event.data
+    if (event.type !== "runner_stopped" || data.role !== role) continue
+    if (data.outcome === "advanced") return
+    if (data.outcome !== "failed" && data.outcome !== "idle" && data.outcome !== "limit") continue
+    return data.cause as Cause | undefined
   }
 }
 
@@ -248,7 +260,7 @@ export function parkReason(record: BoardRecord): string {
     if (summary) {
       const lead = summary.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split(/\n\n+/)[0] ?? summary
       const flat = lead.replace(/\s+/g, " ").trim()
-      return flat.length > 120 ? `${flat.slice(0, 117)}…` : flat
+      return flat.length > 120 ? `${clip(flat, 117)}…` : flat
     }
   }
   return "no green check"
@@ -276,13 +288,14 @@ export function parkReply(record: BoardRecord): string {
 }
 
 /** One line for a record a person can send back or decide. */
-export function parkLine(board: Board, record: BoardRecord): string | undefined {
+export function parkLine(board: Board, record: BoardRecord, pinned = false): string | undefined {
   if (record.run.phase !== "held" && record.run.phase !== "awaiting_approval") return
   const history = board.history(record.id)
   const gate = record.run.phase === "awaiting_approval" && record.run.pending?.gate === true
   const entry = [...history.entries].reverse().find((item) => gate ? item.event === "accepted" : item.event === "held" || item.event === "approval_requested")
   const who = entry?.by?.role ?? (gate ? "workflow" : "owner")
-  return `${record.id} since ${utcTime(entry?.ts ?? history.updated, true)}: ${parkReason(record)}, parked by ${who}. ${parkAction(record)}`
+  const when = (pinned ? utcTime : localTime)(entry?.ts ?? history.updated, true)
+  return `${record.id} since ${when}: ${parkReason(record)}, parked by ${who}. ${parkAction(record)}`
 }
 
 export function statusData(board: Board, facts: StatusFacts): StatusData {
@@ -297,7 +310,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
       return { role, line: claimMs === undefined ? line : `${line} (claimMs ${claimMs})`, ...(claimMs === undefined ? {} : { claimMs }) }
     })
   const parked = board.records().flatMap((record) => {
-    const line = parkLine(board, record)
+    const line = parkLine(board, record, facts.pinnedClock)
     return line ? [line] : []
   })
   const behind = waitingBehind(board)
@@ -327,7 +340,7 @@ export type MergeWait = { target: string; branch: string; base: string }
 
 function boundNote(value: unknown): string | undefined {
   if (typeof value !== "string") return
-  const text = value.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, 200)
+  const text = clip(value.replace(/[\u0000-\u001F\u007F]/g, ""), 200)
   return text || undefined
 }
 

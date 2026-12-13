@@ -5,14 +5,15 @@ import { ownershipMap } from "./domain.ts"
 import type { BoardEvent } from "./events.ts"
 import { waitingLine } from "./status.ts"
 import { duration, formatEvent, logText } from "./tail.ts"
+import { clip } from "./text.ts"
 
 export type UpLogLevel = "quiet" | "info" | "verbose"
 
 export function upLine(at: Date, tag: string, message: string, max = 200): string {
   const tty = process.stdout.isTTY
   const time = tty ? at.toTimeString().slice(0, 8) : at.toISOString().replace(/Z$/, "+00:00")
-  const line = `${time}  ${tag.padEnd(8)}  ${message}`.slice(0, max)
-  return tty ? `\x1b[2m${time}\x1b[0m${line.slice(time.length, max - 8)}` : line
+  const line = clip(`${time}  ${tag.padEnd(8)}  ${message}`, max)
+  return tty ? `\x1b[2m${time}\x1b[0m${clip(line.slice(time.length), max - 8 - time.length)}` : line
 }
 
 type Options = {
@@ -30,6 +31,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
 
   const records = new Map<string, { kind: string; domain: string; phase: string }>()
   const held = new Map<string, string>()
+  const engaged = new Set<string>()
   const running = new Map<string, { role: string; at: number; card?: string }>()
   const daily = new Map<string, number>()
   const domainTitle = (name: string) => domainTitles?.get(name) ?? name
@@ -75,11 +77,15 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
     }
     if (type === "runner_started" && session) running.set(session, { role: typeof d.role === "string" ? d.role : "?", at: Number.isFinite(at) ? at : now().getTime(), card: held.get(session) })
     if (type === "runner_stopped") running.delete(session)
-    if (type === "server_started") running.clear()
+    if (type === "server_started") { running.clear(); engaged.clear() }
+    const tool = typeof d.tool === "string" ? d.tool : typeof d.last_tool === "string" ? d.last_tool : ""
+    const actor = session || leaseSession
+    if (tool && actor) engaged.add(actor)
     const record = records.get(id)
     if (type === "claimed") {
       if (leaseSession) {
         held.set(leaseSession, id)
+        engaged.add(leaseSession)
         const run = running.get(leaseSession)
         if (run) run.card = id
       }
@@ -108,6 +114,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
         startupTail = undefined
         records.clear()
         held.clear()
+        engaged.clear()
         running.clear()
         daily.clear()
       }
@@ -151,7 +158,8 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
     const sessions = daily.get(at.toISOString().slice(0, 10)) ?? 0
     const activity = [...running].map(([session, run]) => {
       const card = held.get(session)
-      return `${logText(run.role, 40, secrets)}${card ? ` on ${logText(card, 32, secrets)}` : ""}, ${duration(at.getTime() - run.at)}`
+      const fresh = !card && !engaged.has(session)
+      return `${logText(run.role, 40, secrets)}${card ? ` on ${logText(card, 32, secrets)}` : ""}, ${duration(at.getTime() - run.at)}${fresh ? ", no claim yet" : ""}`
     }).join("; ")
     let reason: string | undefined
     if (queued && !running.size) {

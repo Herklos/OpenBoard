@@ -302,6 +302,11 @@ test("agent lines match statusData for a person, the same family, and ready work
   }
   const line = (role: string) => data.roles.find((item) => item.role === role)!.line
   assert.equal(line("planner"), `waiting: records need a person (${waiting.id})`)
+  const planner = t.board.config.roles.planner!
+  const writes = planner.writes
+  planner.writes = writes.filter((kind) => kind !== "task")
+  assert.equal(statusData(t.board, viewsStatusFacts(t.board, opts)).roles.find((item) => item.role === "planner")!.line, "waiting: no eligible records")
+  planner.writes = writes
   assert.equal(line("reviewer"), "blocked: same family as the work (openai)")
   assert.equal(line("builder"), "waiting: 1 ready, not started automatically (no trigger matches)")
   assert.equal(ready.run.phase, "queued")
@@ -759,6 +764,40 @@ test("activity attributes claimed, advanced, submitted and held to the lease rol
   assert.equal(narrow.activity.events[0]!.verb, "claimed")
   assert.equal(narrow.activity.events[1]!.actor, "builder")
   assert.equal(narrow.activity.events[1]!.verb, "held")
+})
+
+test("activity detail names a recovered config reload", () => {
+  const t = tmpBoard(() => NOW)
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "config_reloaded", data: { changed: [], recovered: true } },
+    { ts: "2026-12-10T12:01:00.000Z", type: "config_reloaded", data: { changed: ["roles", "workflows"] } },
+  ]
+  const result = views({
+    records: [],
+    history: () => ({ created: events[0]!.ts, updated: events[1]!.ts, entries: [] }),
+    events, runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "activity" }) as { activity: { events: { actor: string; verb: string; detail: string; untrusted?: boolean }[] } }
+  assert.equal(result.activity.events[0]!.actor, "System")
+  assert.equal(result.activity.events[0]!.verb, "config_reloaded")
+  assert.equal(result.activity.events[0]!.detail, "config reloaded: recovered (no changes)")
+  assert.equal(result.activity.events[0]!.untrusted, undefined)
+  assert.equal(result.activity.events[1]!.detail, "config reloaded: roles, workflows")
+  assert.equal(result.activity.events[1]!.untrusted, undefined)
+})
+
+test("activity details keep a whole emoji at the 120-unit cutoff", () => {
+  const t = tmpBoard(() => NOW)
+  const detail = `${"a".repeat(119)}😀z`
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "runner_stopped", data: { role: "builder", outcome: "failed", reason: detail } },
+  ]
+  const result = views({
+    records: [], history: () => null, events, runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "activity" }) as { activity: { events: { detail: string }[] } }
+  const shown = result.activity.events[0]!.detail
+  assert.equal(shown.isWellFormed(), true)
+  assert.equal(shown.includes("😀"), false)
+  assert.equal(shown, "a".repeat(119))
 })
 
 test("activity mapping, failures and a record view", () => {
@@ -1315,4 +1354,14 @@ test("shared render neutralizes a hostile title and marks a cut", () => {
   ].join("\n"))
   assert.equal(cut.truncated, true)
   assert.equal(cut.board.truncated, true)
+})
+
+test("a session left open before a restart is not shown as running", () => {
+  const t = tmpBoard(() => NOW)
+  t.board.note("runner_started", { role: "planner", session: "ses-old", agent: "planner" })
+  t.board.note("server_started", { pid: 1, runner: "on", why: "test" })
+  t.board.note("runner_started", { role: "reviewer", session: "ses-new", agent: "reviewer" })
+  const lines = Object.fromEntries(statusData(t.board, viewsStatusFacts(t.board, { now: NOW })).roles.map((role) => [role.role, role.line]))
+  assert.doesNotMatch(lines.planner!, /running/)
+  assert.match(lines.reviewer!, /running \(session ses-new/)
 })

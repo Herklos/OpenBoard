@@ -144,7 +144,7 @@ test("doctor refuses a migration with a live writer or an existing backup", () =
   const p = fixture()
   const b = Board.open(p.log, loadConfig(p.boardDir))
   try {
-    assert.match(p.cli(["doctor", "--fix"]).out, /server_running: stop openboard up, then retry/)
+    assert.match(p.cli(["doctor", "--fix"]).out, /server_running: the journal is held by pid \d+ .*Run .openboard stop. to stop it/)
   } finally { b.close() }
   writeFileSync(join(p.domains, "code.yaml.bak-1"), "previous backup")
   assert.match(p.cli(["doctor", "--fix"]).out, /backup_exists/)

@@ -6,7 +6,7 @@ icon: layers
 workflows: [product-change, discovery]
 ready: The problem and intended outcome are clear.
 done: The approved document records the decision and evidence.
-skills: {manager: plan, executor: build, validator: verify}
+skills: {manager: draft, executor: build, validator: verify}
 grants: {tools: [read, write, test], reads: [idea, feedback, persona, vision, experience, goal, brief, epic, decision], writes: [idea, feedback, persona, vision, experience, goal, brief]}
 owns: [idea, feedback, persona, vision, experience, goal, brief]
 screens:
@@ -20,7 +20,8 @@ roles:
   strategist:
     class: manager
     description: "Drafts product records and briefs."
-    skill: plan
+    skill: draft
+    max_children: 0
     writes: [idea, feedback, persona, vision, experience, goal, brief]
   analyst:
     class: executor

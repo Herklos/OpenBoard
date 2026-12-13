@@ -27,6 +27,8 @@ import { Presence } from "./presence.ts"
 import { drainInbox, summaryOf, watchInbox } from "./inbox.ts"
 import { checkToolRole, OWNER_ONLY, OWNER_TOOLS, READ_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
 import { createSessionNotice } from "./notify.ts"
+import { readAgentModels } from "./agent-models.ts"
+import { modelProblem, modelsOffered, projectDefinesProviders } from "./models.ts"
 
 function writeResource(input: unknown): string {
   const o = (input ?? {}) as Record<string, unknown>
@@ -197,11 +199,23 @@ export default {
       try { configHash = createHash("sha256").update(readFileSync(join(boardDir, "config.yaml"))).digest("hex") } catch {}
       let model = "unread"
       try {
-        const got = (await ctx.agent.get({ agentID: role }))?.data?.model
-        if (typeof got?.providerID === "string" && typeof got?.id === "string")
-          model = createHash("sha256").update(`${got.providerID}/${got.id}`).digest("hex")
+        const fromFile = readAgentModels(root, [role])[role]
+        const got = fromFile ? undefined : (await ctx.agent.get({ agentID: role }))?.data?.model
+        const name = fromFile ?? (typeof got?.providerID === "string" && typeof got?.id === "string" ? `${got.providerID}/${got.id}` : undefined)
+        if (name) model = createHash("sha256").update(name).digest("hex")
       } catch {}
       return { config: configHash, model }
+    }
+    const providerOf = async (role: string) => {
+      const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+      return typeof got?.providerID === "string" ? got.providerID : undefined
+    }
+    let catalog: { at: number; offered?: Set<string> } | undefined
+    const modelProblemOf = async (role: string) => {
+      if (config().runner.require_configured_model === false || projectDefinesProviders(root)) return
+      if (!catalog || Date.now() - catalog.at > 120_000) catalog = { at: Date.now(), offered: await modelsOffered(process.env.OPENBOARD_OPENCODE_BIN || "opencode", process.env) }
+      const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+      return typeof got?.providerID === "string" && typeof got?.id === "string" ? modelProblem(`${got.providerID}/${got.id}`, catalog.offered) : undefined
     }
     const notice = createSessionNotice({
       now: () => Date.now(),
@@ -286,7 +300,7 @@ export default {
       try {
         runner = new Runner({
           board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
-          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint,
+          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, providerOf, modelProblem: modelProblemOf,
         })
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())
@@ -586,15 +600,31 @@ export default {
     }
     configWatch = watchConfig(boardDir, initialConfig, {
       agentsDir: join(root, ".opencode", "agents"),
-      onConfig(next, changed) {
-        presence.reconfigure(next)
-        void refreshFamilies()
-        noteConfig("config_reloaded", { changed })
+      onConfig(next, changed, recovered) {
+        if (changed.length) {
+          presence.reconfigure(next)
+          void refreshFamilies()
+        }
+        noteConfig("config_reloaded", recovered ? { changed, recovered } : { changed })
       },
       onError: (error) => noteConfig("config_reload_failed", { error }),
       onAgents(files) {
         void refreshFamilies()
         noteConfig("agents_changed", { files })
+        const board = presence.board
+        if (presence.mode !== "writer" || !board.writable) return
+        let resumed = false
+        for (const file of files) {
+          const role = file.replace(/\.md$/, "")
+          const suspended = board.runner.suspended[role]
+          if (suspended?.cause?.kind !== "model_unavailable") continue
+          const model = readAgentModels(root, [role])[role]
+          const hash = model ? createHash("sha256").update(model).digest("hex") : "unread"
+          if (suspended.fingerprint?.model === hash) continue
+          board.note("runner_resumed", { role, via: "model_changed" })
+          resumed = true
+        }
+        if (resumed) void runner?.trigger()
       },
     })
     return async () => {

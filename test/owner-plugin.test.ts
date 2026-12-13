@@ -1,5 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { setTimeout as delay } from "node:timers/promises"
 import { join } from "node:path"
@@ -7,6 +8,7 @@ import { tmpProject, A, PASS, readyTask, approvedSpecAndTask } from "./helpers.t
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { sandboxUsable, wrapShell } from "../src/sandbox.ts"
+process.env.OPENBOARD_OPENCODE_BIN = "/nonexistent/opencode"
 
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)) }
 
@@ -36,10 +38,10 @@ test("/file through the owner agent files a spec row", async () => {
     const configPath = join(boardDir, "config.yaml")
     const initial = loadConfig(boardDir)
     const fileAsWriter = () => registered.get("board_file")!({ kind: "spec_row", title: "Live settings" }, { sessionID: "writer-session", agent: "new-writer" })
-    const awaitNote = async (type: string) => {
+    const awaitNote = async (type: string, index = 0) => {
       for (let i = 0; i < 100; i++) {
         const board = Board.openReadOnly(p.log, initial)
-        const note = board.events.find((event) => event.type === type)
+        const note = board.events.filter((event) => event.type === type)[index]
         board.close()
         if (note) return note.data
         await delay(20)
@@ -48,12 +50,15 @@ test("/file through the owner agent files a spec row", async () => {
     }
     await assert.rejects(fileAsWriter(), /unknown_role/)
     const original = readFileSync(configPath, "utf8")
-    writeFileSync(configPath, original.replace(/^roles:$/m, "roles:\n  new-writer: { class: manager, writes: [spec_row] }"))
+    const valid = original.replace(/^roles:$/m, "roles:\n  new-writer: { class: manager, writes: [spec_row] }")
+    writeFileSync(configPath, valid)
     assert.deepEqual(await awaitNote("config_reloaded"), { changed: ["roles"] })
     assert.equal(JSON.parse((await fileAsWriter()).content).id, "S-2")
     writeFileSync(configPath, "roles: [\n")
     assert.equal(typeof (await awaitNote("config_reload_failed")).error, "string")
     assert.equal(JSON.parse((await fileAsWriter()).content).id, "S-3")
+    writeFileSync(configPath, valid)
+    assert.deepEqual(await awaitNote("config_reloaded", 1), { changed: [], recovered: true })
   } finally {
     await close?.()
     process.env = original
@@ -734,6 +739,60 @@ test("eager setup reconciles an awaiting gate and titles the notice as a writer"
     assert.equal(logged.some((line) => line.includes("Cannot read properties of undefined")), false)
   } finally {
     console.error = previous
+    await close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
+test("saving a corrected agent model resumes that role without an opencode reload", async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const { readAgentModels } = await import("../src/agent-models.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const agent = join(p.dir, ".opencode/agents/builder.md")
+  const before = readAgentModels(p.dir, ["builder"]).builder!
+  const configHash = createHash("sha256").update(readFileSync(join(p.dir, ".board/config.yaml"))).digest("hex")
+  const modelHash = createHash("sha256").update(before).digest("hex")
+  const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  seeded.note("runner_suspended", {
+    role: "builder", failures: 0, until: "2099-01-01T00:00:00.000Z", level: 5,
+    cause: { kind: "model_unavailable", message: `${before} is not offered by opencode` },
+    fingerprint: { config: configHash, model: modelHash },
+  })
+  seeded.close()
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_UNSAFE_NO_SANDBOX: "1" }
+  let reads = 0
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform: (f: Function) => f({ add() {} }), hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) }, shell: { hook() {} }, permission: { hook() {} },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: { list: async () => [], update: async () => {}, create: async () => ({ id: "s-approvals" }), get: async () => ({}), context: async () => [], form: { create: async () => ({ id: "f1" }), cancel: async () => {} } },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => { reads++; const [providerID, ...rest] = before.split("/"); return { data: { model: { providerID, id: rest.join("/") } } } } },
+  }
+  let close: (() => Promise<void>) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    await delay(500)
+    const still = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    assert.equal(still.events.some((event) => event.type === "runner_resumed"), false)
+    still.close()
+    writeFileSync(agent, readFileSync(agent, "utf8").replace(before, "xai/grok-4.5"))
+    const resumed = await (async () => {
+      for (let i = 0; i < 40; i++) {
+        const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+        const note = board.events.find((event) => event.type === "runner_resumed")
+        board.close()
+        if (note) return note.data as { role?: string; via?: string }
+        await delay(50)
+      }
+    })()
+    assert.equal(reads > 0, true)
+    assert.deepEqual(resumed, { role: "builder", via: "model_changed" })
+  } finally {
     await close?.()
     process.env = original
     rmSync(p.dir, { recursive: true, force: true })

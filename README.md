@@ -87,7 +87,7 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 
 ## One command
 
-After `openboard init`, `openboard up` starts `opencode serve` in this directory and the web page together. Ctrl+C stops both when this command started opencode. Startup shows the project, domains, configured models, and runner settings. The command then streams new journal events to stdout. Use `--quiet` for the connection and Ctrl+C lines alone, or `--verbose` to include claims, releases, and runner activity counts. Set `OPENBOARD_LOG=quiet|info|verbose` to choose the default level.
+After `openboard init`, `openboard up` starts `opencode serve` in this directory and the web page together. Ctrl+C stops both when this command started opencode. `openboard stop` stops it from another terminal, or an opencode left behind by a killed `up`. Startup shows the project, domains, configured models, and runner settings. The command then streams new journal events to stdout. Use `--quiet` for the connection and Ctrl+C lines alone, or `--verbose` to include claims, releases, and runner activity counts. Set `OPENBOARD_LOG=quiet|info|verbose` to choose the default level.
 
 ## Your first board in 10 minutes
 
@@ -100,6 +100,7 @@ After `openboard init`, `openboard up` starts `opencode serve` in this directory
 7. In the owner agent, `/approve S-1 approve` (`templates/opencode/commands/approve.md`). A person can also answer the OpenBoard approval form (`docs/OPERATING.md`). The same decision from the shell is `openboard approve S-1 --yes` (`src/cli.ts`, `.board/inbox/`). approve continues the record. reject holds it. `/requeue <id> [note]` and `openboard requeue <id>` send a parked record back with a note.
 8. The planner claims `split_tasks`, files one task per unit of work that cites `S-1`, and submits. Nobody files `T-1` by hand. The spec stays `approved`. The builder claims and submits with `{check, exit_code: 0}` evidence. `/needs-you` stays empty. The reviewer (other family) verifies. The task is `done` (`test/readme-flow.test.ts`).
 9. `openboard list` and `openboard show T-1` read the board without writing the journal (`src/cli.ts`). `/file`, `/approve`, `/requeue`, `/needs-you`, `/board` and `/runner` run in the owner agent. `/board` and `/runner` only read (`board_status`, `board_list`, `board_get`) and still call a model, because they are agent commands. `opencode run "/file …"` sends that text to the `build` agent. Outside the TUI, `openboard list`, `openboard show <id>`, `openboard status` and `openboard tail` are the read commands, and they do not call a model.
+10. The journal (`.board/log/`) stays out of git by default. Run `openboard backup <dir>` to keep a verified copy, or set `journal: { commit: true }` in `.board/config.yaml` to commit it. See `docs/OPERATING.md`.
 
 `/needs-you` is empty until a record is waiting for a person. After the reviewer accepts a spec row, it lists that row. It does not list work that still belongs to the planner, the builder or the reviewer (`test/readme-flow.test.ts`).
 

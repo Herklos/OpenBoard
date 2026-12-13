@@ -75,6 +75,13 @@ test("runner refused names the sanitized cause from status()", () => {
   assert.equal(sessionTitle(fromGate(broken), { records: 0, needsYou: 0 }), "OpenBoard: runner refused: config error: bad yaml")
 })
 
+test("a local suspension time keeps the cause and the resume clock", () => {
+  const title = sessionTitle(base({
+    roles: [{ role: "builder", line: "suspended until 2026-12-10 13:02 CET (12:02 UTC) (level 0): idle. Fix: wait" }],
+  }), { records: 1, needsYou: 0 })
+  assert.equal(title, "OpenBoard: builder suspended: idle ×3, resumes 13:02 CET")
+})
+
 test("a suspended role is named while the runner is on", () => {
   const gate = gateOf({}, {}, "on", false)
   assert.equal(gate.runner, "on")
