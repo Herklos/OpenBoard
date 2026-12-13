@@ -8,6 +8,7 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | `openboard stats`, lock-free journal read; `parallel` profile documented, off by default | OB24a | `739b967` | verified by `test/stats.test.ts`. Merged (PR #21). |
 | `owner_notes` on `board_get` and `board_claim`, read from the journal; snapshot format stays 4 | OB24b | `37af08a` | verified by `test/owner-notes.test.ts`. Merged (PR #22). |
 | `review_notes` on `board_get` and `board_claim` return the last five validator rejections, including loop exhaustion | — | `a5eb5a6` | verified by `test/owner-notes.test.ts`. Merged (PR #67). |
+| `openboard signal` files deduplicated ops incidents from configured local sources | I-9, G-4, V-2 | — | verified on this branch by `test/ops.test.ts`, `test/inbox.test.ts` and `test/config.test.ts`. |
 | Opt-in runner signals file an ops incident after repeated failures for the same role and cause | — | `cf85bfd` | verified by `test/runner.test.ts` and `test/ops.test.ts`. Merged (PR #68). |
 | `openboard stats --until` adds an inclusive upper bound and reports per-role `rejections` and median lease `cycleMs` | — | `2bee2c5` | verified by `test/stats.test.ts`. Merged (PR #69). |
 | Two repositories on one opencode server, with independent runners and journals | P-3 | `19fcd8c` | verified by `spikes/tests/t31_two_repos.mjs` on Linux with opencode 2.5.0. Merged (PR #72). |

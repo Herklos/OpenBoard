@@ -20,7 +20,7 @@ import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
-import { cleanText, clearRejected, deposit, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
+import { cleanText, clearRejected, deposit, isSignalSignature, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
 import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
@@ -63,6 +63,7 @@ const HELP = `openboard ${version}
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
   openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID] [--field key=value]... [--ref ID]...
+  openboard signal --source <name> --signature <text> --title <text> [--body <text>] [--wait <s>]
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
   openboard reject <id> --note "…" [--wait <s>]
   openboard requeue <id> [--note "…"] [--wait <s>]
@@ -75,7 +76,7 @@ const HELP = `openboard ${version}
   openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose]
                                         start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|verbose sets the default (info)
 
-file, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
+file, signal, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
 list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
 up starts opencode serve here (the server writes the journal) and web; it never writes .board/log/ itself.
 doctor only reads; doctor --fix writes only the files listed in its plan.
@@ -342,6 +343,7 @@ Next:
         return await doctor(root, out)
       }
       case "file":
+      case "signal":
       case "approve":
       case "reject":
       case "requeue":
@@ -640,6 +642,26 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     }
     throw new InitError("usage", `Usage: openboard runner stop|resume <role>\n\n${HELP}`)
   }
+  if (cmd === "signal") {
+    const usage = () => new InitError("usage", `Usage: openboard signal --source <name> --signature <text> --title <text> [--body <text>] [--wait <s>]\n\n${HELP}`)
+    const flags = new Set(["--source", "--signature", "--title", "--body", "--wait"])
+    const values = new Map<string, string>()
+    for (let i = 0; i < rest.length; i += 2) {
+      const flag = rest[i]!
+      const value = rest[i + 1]
+      if (!flags.has(flag) || values.has(flag) || value === undefined) throw usage()
+      values.set(flag, value)
+    }
+    const source = values.get("--source")
+    const signature = values.get("--signature")
+    const title = values.get("--title")
+    const body = values.get("--body")
+    if (!source?.trim() || !isSignalSignature(signature) || !title?.trim()) throw usage()
+    const rawWait = values.get("--wait")
+    const wait = waitSeconds(rawWait === undefined ? [] : ["--wait", rawWait])
+    const { name } = deposit(boardDir, "signal", { source, signature, title, body })
+    return finish(boardDir, name, wait, out, err)
+  }
   const wait = waitSeconds(rest)
   if (cmd === "file") {
     knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--cites", "--tag", "--link", "--field", "--ref", "--wait"]))
@@ -783,8 +805,10 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     else if (!runner.enabled) line("ok", "runner", "disabled in config (runner.enabled: false)")
     else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
     const incidentAfter = runner.signals?.incident_after
-    line("ok", "signals", incidentAfter ? `runner failures file an incident after ${incidentAfter}` : "off")
-    if (incidentAfter && !Object.values(cfg.domains).some((domain) => domain.owns?.includes("incident")))
+    const sources = runner.signals?.sources ?? []
+    const threshold = incidentAfter ? `runner failures file an incident after ${incidentAfter}` : "off"
+    line("ok", "signals", `${threshold} (external sources${sources.length ? `: ${sources.join(", ")}` : " off"})`)
+    if ((incidentAfter || sources.length) && !Object.values(cfg.domains).some((domain) => domain.owns?.includes("incident")))
       line("warn", "signals", "no installed domain owns incident")
     if (!runner.error && runner.enabled) {
       for (const [name, role] of Object.entries(cfg.roles)) {

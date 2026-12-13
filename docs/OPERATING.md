@@ -220,6 +220,25 @@ An executor runs at most one session, even when `max_per_role` is higher, becaus
 
 Set `runner.signals.incident_after` to a positive integer to file an ops incident after that many failed runner stops for the same role and cause kind in one UTC day. The journal is the source. Omit the setting or use `0` to turn it off. `openboard doctor` reports the threshold and warns when signals are enabled and no installed domain owns incidents.
 
+External sources are off by default. To enable a local probe, install ops with `openboard domain install ops`, add its name to `runner.signals.sources` in `.board/config.yaml`, and restart opencode. The list is independent of `incident_after`. Source names are 1–32 characters, start with a lowercase ASCII letter or digit, and may also contain underscores and hyphens. Names must be unique. `runner` is reserved. Doctor lists the enabled sources.
+
+```yaml
+runner:
+  signals:
+    sources: [api-log]
+```
+
+`openboard signal --source <name> --signature <text> --title <text> [--body <text>] [--wait <s>]` queues a signal like `openboard file`. Use a stable signature of 1–200 characters on one line. The server files an ops incident with the key `<source>/<signature>`. While that incident is open, a repeat returns its ID and `deduplicated: true`. After the incident reaches phase `done` or `failed`, a repeat files a new incident.
+
+For example, run this local log probe from cron against a log that contains recent entries.
+
+```sh
+cd /srv/api || exit 1
+if grep -q 'upstream unavailable' /var/log/api/recent.log; then
+  openboard signal --source api-log --signature upstream-unavailable --title 'API upstream unavailable' --wait 0
+fi
+```
+
 ## Parallel profile
 
 This profile is off unless you write it. The installed defaults stay `runner.max_concurrent: 1`, `runner.max_per_role: 1`, and no `isolation` (`src/config.ts`, `parseRunner`). Nothing in `openboard init` turns it on.

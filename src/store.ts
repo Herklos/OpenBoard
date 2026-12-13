@@ -992,7 +992,20 @@ export class Board {
     for (const record of [...this.state.records.values()]) this.fireHandoffs(record)
   }
 
-  file(input: FileInput, actorRole?: string, metadata?: { handoff: { from: string } } | { signal: { source: "runner"; signature: string } }): BoardRecord {
+  fileSignal(input: { source: string; signature: string; title: string; body?: string; fields?: Fields }): { id: string; deduplicated?: true } {
+    const domain = this.ownerOfKind("incident")
+    if (!domain) throw new BoardError("signal_no_incident_owner", "No installed domain owns incident.", "openboard domain install ops")
+    const { source, title, body } = input
+    const signature = `${source}/${input.signature}`
+    const open = this.records().find((r) => r.kind === "incident" && r.run.phase !== "done" && r.run.phase !== "failed" && r.fields.signature === signature)
+    if (open) return { id: open.id, deduplicated: true }
+    const record = this.file({
+      kind: "incident", domain, title, body, fields: { ...input.fields, signature, source },
+    }, undefined, { signal: { source, signature: source === "runner" ? signature : input.signature } })
+    return { id: record.id }
+  }
+
+  file(input: FileInput, actorRole?: string, metadata?: { handoff: { from: string } } | { signal: { source: string; signature: string } }): BoardRecord {
     const parent = this.prepareFile(input, actorRole)
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
@@ -1044,7 +1057,7 @@ export class Board {
     this.sweep()
     const by: { role: string } | undefined = actorRole ? { role: actorRole } : undefined
     for (const child of children) this.commit("filed", { ...child, ...(by ? { by } : {}) })
-    this.commit("filed", { ...parent, id, links, ...(by ? { by } : {}), ...metadata })
+    this.commit("filed", { ...parent, id, links, ...(by || (metadata && "signal" in metadata) ? { by } : {}), ...metadata })
     return this.rec(id)
   }
 

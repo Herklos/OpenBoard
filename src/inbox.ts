@@ -12,7 +12,7 @@ import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "approve", "reject", "requeue", "start", "runner_stop", "runner_resume", "chat"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "start", "runner_stop", "runner_resume", "chat"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -168,7 +168,7 @@ export function parseItem(raw: string, size: number): InboxItem {
   if (!isObject(parsed.by) || typeof parsed.by.user !== "string" || Object.keys(parsed.by).some((key) => key !== "user"))
     invalid("schema_invalid", "by must be { user }.", "Use the OS user name.")
   if (typeof parsed.action !== "string" || !ACTIONS.has(parsed.action))
-    invalid("unknown_action", `Unknown action ${String(parsed.action)}.`, "Use file, approve, reject, requeue, start, runner_stop, runner_resume or chat.")
+    invalid("unknown_action", `Unknown action ${String(parsed.action)}.`, `Use ${[...ACTIONS].join(", ")}.`)
   if (!isObject(parsed.args)) invalid("schema_invalid", "args must be an object.", "Pass an args object.")
   let seen: InboxItem["seen"]
   if (parsed.seen !== undefined) {
@@ -193,6 +193,22 @@ export function parseItem(raw: string, size: number): InboxItem {
 }
 
 const OWNER: { role: "owner" } = { role: "owner" }
+
+export function isSignalSignature(value: unknown): value is string {
+  return typeof value === "string" && /^[^\p{Cc}\p{Zl}\p{Zp}]{1,200}$/u.test(value)
+}
+
+function applySignal(board: Board, args: Record<string, unknown>) {
+  const { source, signature } = args
+  const title = checkText(args.title, "title")
+  const body = checkBody(args.body)
+  if (typeof source !== "string" || !source) invalid("schema_invalid", "A source is required.", "Pass --source.")
+  if (!isSignalSignature(signature)) invalid("schema_invalid", "Signature must be 1–200 characters without line breaks or control characters.", "Pass --signature.")
+  if (!title?.trim()) invalid("schema_invalid", "A title is required.", "Pass --title.")
+  if (!board.config.runner.signals?.sources?.includes(source))
+    invalid("signal_source_not_enabled", `Signal source ${JSON.stringify(source)} is not enabled.`, "Add the source to runner.signals.sources in .board/config.yaml, then restart with opencode serve.")
+  return board.fileSignal({ source, signature, title, body })
+}
 
 function applyFile(board: Board, args: Record<string, unknown>): { id: string } {
   const title = checkText(args.title, "title")
@@ -242,12 +258,15 @@ export type DrainHooks = {
 }
 
 export function applyItem(board: Board, item: InboxItem): unknown {
-  const stamp = { via: item.via ?? "cli", item: item.id, by: OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
+  const stamp = { via: item.via ?? "cli", item: item.id, by: item.action === "signal" ? undefined : OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
   return board.runStamped(stamp, () => {
     let result: unknown
     switch (item.action) {
       case "file":
         result = applyFile(board, item.args)
+        break
+      case "signal":
+        result = applySignal(board, item.args)
         break
       case "approve":
         result = applyDecision(board, item, "approve")
@@ -415,7 +434,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
         if (board.writable) {
           board.note("inbox_refused", {
             ...(item
-              ? { item: item.id, action: item.action, via: item.via ?? "cli", by: OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
+              ? { item: item.id, action: item.action, via: item.via ?? "cli", ...(item.action === "signal" ? {} : { by: OWNER }), ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
               : { name }),
             reason: err.message,
             error: err,

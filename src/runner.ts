@@ -633,16 +633,14 @@ export class Runner {
         type === "runner_stopped" && ts.startsWith(day) && data.outcome === "failed"
         && data.role === role && (data.cause as Cause | undefined)?.kind === kind).length
       if (count < threshold) return
-      const signature = `runner/${role}/${kind}`
-      if (board.records().some((r) => r.kind === "incident" && r.run.phase !== "done" && r.run.phase !== "failed" && r.fields.signature === signature)) return
       const command = Object.hasOwn(board.runner.suspended, role) ? `openboard runner resume ${role}` : "openboard status"
-      board.file({
-        kind: "incident",
-        domain: "ops",
+      board.fileSignal({
+        source: "runner",
+        signature: `${role}/${kind}`,
         title: `Runner failure: ${kind} (${role})`,
         body: `${count} failures on ${day} (UTC).\n\nLatest cause: ${sanitizeProviderText(cause.message)}\n\nNext command: ${command}`,
-        fields: { signature, source: "runner", role, cause: kind },
-      }, undefined, { signal: { source: "runner", signature } })
+        fields: { role, cause: kind },
+      })
     } catch {}
   }
 }

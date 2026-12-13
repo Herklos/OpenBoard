@@ -6,6 +6,7 @@ import { ROOT, built, codeOf, tmp, tmpProject } from "./helpers.ts"
 import { init } from "../src/install.ts"
 import { installDomain, availableDomains } from "../src/domain.ts"
 import { loadConfig, parseRunner } from "../src/config.ts"
+import { deposit, drainInbox } from "../src/inbox.ts"
 import { Board, BoardError, KINDS } from "../src/store.ts"
 
 const T = join(ROOT, "templates")
@@ -149,13 +150,59 @@ test("an auditor in the deployer's family cannot accept the deployment", () => {
 test("doctor reports runner signals and warns when incident has no owning domain", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
-  assert.match(p.cli(["doctor"]).out, /^ok +signals: off$/m)
+  assert.match(p.cli(["doctor"]).out, /^ok +signals: off \(external sources off\)$/m)
   const config = join(p.dir, ".board/config.yaml")
   const original = readFileSync(config, "utf8")
-  writeFileSync(config, original.replace(/^runner:\n/m, "runner:\n  signals: { incident_after: 2 }\n"))
+  writeFileSync(config, original.replace(/^runner:\n/m, "runner:\n  signals: { incident_after: 2, sources: [ci] }\n"))
   const enabled = p.cli(["doctor"]).out
-  assert.match(enabled, /^ok +signals: runner failures file an incident after 2$/m)
+  assert.match(enabled, /^ok +signals: runner failures file an incident after 2 \(external sources: ci\)$/m)
   assert.match(enabled, /^warn +signals: no installed domain owns incident$/m)
   assert.equal(p.cli(["domain", "install", "ops"]).code, 0)
   assert.doesNotMatch(p.cli(["doctor"]).out, /^warn +signals:/m)
+})
+
+test("external signals require an enabled source and incident owner, then deduplicate until closed", async () => {
+  const dir = project()
+  const boardDir = join(dir, ".board")
+  const config = join(boardDir, "config.yaml")
+  const args = { source: "ci", signature: "api", title: "CI failed", body: "Build log" }
+  const enqueue = async (b: Board, bucket: "done" | "rejected", overrides = {}) => {
+    const { name } = deposit(boardDir, "signal", { ...args, ...overrides })
+    await drainInbox(b, boardDir)
+    return JSON.parse(readFileSync(join(boardDir, "inbox", bucket, name), "utf8"))
+  }
+  let b = boardOf(dir)
+  assert.equal((await enqueue(b, "rejected")).error.code, "signal_source_not_enabled")
+  b.close()
+  writeFileSync(config, readFileSync(config, "utf8").replace(/^runner:\n/m, "runner:\n  signals: { sources: [ci] }\n"))
+  b = boardOf(dir)
+  const { error } = await enqueue(b, "rejected")
+  assert.equal(error.code, "signal_no_incident_owner")
+  assert.equal(error.next, "openboard domain install ops")
+  b.close()
+
+  installDomain(dir, "ops", { templates: T })
+  b = boardOf(dir)
+  assert.equal((await enqueue(b, "rejected", { source: "other" })).error.code, "signal_source_not_enabled")
+  assert.equal((await enqueue(b, "rejected", { signature: "bad\nvalue" })).error.code, "schema_invalid")
+  const { id } = (await enqueue(b, "done")).result
+  const incident = b.get(id)
+  assert.equal(incident.domain, "ops")
+  assert.equal(incident.title, args.title)
+  assert.equal(incident.body, args.body)
+  assert.deepEqual(incident.fields, { source: "ci", signature: "ci/api" })
+  const filed = () => b.events.filter((e) => e.type === "filed" && e.data.kind === "incident")
+  assert.deepEqual(filed()[0]!.data.signal, { source: "ci", signature: "api" })
+  assert.equal(filed()[0]!.data.by, undefined)
+  assert.deepEqual((await enqueue(b, "done")).result, { id, deduplicated: true })
+  assert.equal(filed().length, 1)
+  b.claim("observer", OBS, id)
+  b.submit(OBS.session, id, { summary: "draft" })
+  b.claim("auditor", AUD, id)
+  b.verify(AUD.session, id, { verdict: "accept" })
+  b.decide(id, "approve")
+  assert.equal(b.get(id).run.phase, "done")
+  assert.notEqual((await enqueue(b, "done")).result.id, id)
+  assert.equal(filed().length, 2)
+  b.close()
 })
