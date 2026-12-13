@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import { EventLog, type BoardEvent } from "../src/events.ts"
-import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats } from "../src/stats.ts"
+import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, type RoleStats } from "../src/stats.ts"
 import { tmpProject } from "./helpers.ts"
 
 const T0 = Date.parse("2026-06-01T00:00:00.000Z")
@@ -82,11 +82,11 @@ test("two overlapping builders, exact task durations, and human wait kept out of
   assert.deepEqual(parallel.builder, { max: 2, average: 1.5 })
   assert.deepEqual(parallel.reviewer, { max: 1, average: 0.3 })
   assert.equal(typeof stats.roles, "object")
-  const roles = stats.roles as Record<string, { sessions: number; occupied: number; idle: number; limit: number; failures: Record<string, number> }>
+  const roles = stats.roles as Record<string, RoleStats>
   assert.deepEqual(Object.keys(roles.builder!), [...ROLE_KEYS])
-  assert.deepEqual(roles.builder, { sessions: 2, occupied: 1, idle: 0, limit: 0, failures: {} })
-  assert.deepEqual(roles.reviewer, { sessions: 1, occupied: 0.3, idle: 0, limit: 0, failures: {} })
-  assert.deepEqual(roles.planner, { sessions: 1, occupied: 0.025, idle: 0, limit: 0, failures: { quota: 1 } })
+  assert.deepEqual(roles.builder, { sessions: 2, occupied: 1, idle: 0, limit: 0, failures: {}, rejections: 0, cycleMs: 12.5 * MIN })
+  assert.deepEqual(roles.reviewer, { sessions: 1, occupied: 0.3, idle: 0, limit: 0, failures: {}, rejections: 0, cycleMs: 4.5 * MIN })
+  assert.deepEqual(roles.planner, { sessions: 1, occupied: 0.025, idle: 0, limit: 0, failures: { quota: 1 }, rejections: 0, cycleMs: "n/a (no leases)" })
   const again = JSON.parse(JSON.stringify(stats))
   assert.deepEqual(again, stats)
   assert.match(formatStats(stats), /n\/a \(no claim\)/)
@@ -160,4 +160,81 @@ test("--since drops tasks finished earlier and openboard stats does not write th
   assert.equal(bad.code, 1)
   const unknown = p.cli(["stats", "--nope"])
   assert.equal(unknown.code, 1)
+})
+
+test("verifier roles count rejects without runner sessions and report odd and even lease medians", () => {
+  const events = [
+    ev(1, 0, "claimed", { id: "T-1", lease: { role: "reviewer" } }),
+    ev(2, 8, "advanced", { id: "T-1", phase: "queued", loops: 1, reason: "missing evidence" }),
+    ev(3, 8, "claimed", { id: "T-2", lease: { role: "auditor" } }),
+    ev(4, 10, "held", { id: "T-2", phase: "failed", loops: 3, reason: "loop_exhausted: missing evidence" }),
+    ev(5, 10, "claimed", { id: "T-1", lease: { role: "reviewer" } }),
+    ev(6, 12, "released", { id: "T-1" }),
+    ev(7, 12, "claimed", { id: "T-3", lease: { role: "auditor" } }),
+    ev(8, 18, "held", { id: "T-3", phase: "held", reason: "blocked: offline" }),
+    ev(9, 18, "claimed", { id: "T-1", lease: { role: "reviewer" } }),
+    ev(10, 22, "advanced", { id: "T-1", phase: "done" }),
+    ev(11, 23, "held", { id: "T-4", phase: "held", reason: "rejected: owner decision" }),
+    ev(12, 24, "claimed", { id: "T-5", lease: { role: "reviewer" } }),
+    ev(13, 30, "lease_expired", { id: "T-5" }),
+    ev(14, 31, "held", { id: "T-5", phase: "held" }),
+    ev(15, 32, "claimed", { id: "T-6", lease: { role: "reviewer" } }),
+    ev(16, 33, "advanced", { id: "T-6", phase: "queued", loops: 1, reason: "missing evidence" }),
+  ]
+  const stats = boardStats(events, { since: at(1), until: at(23), verifiers: new Set(["reviewer", "auditor"]) })
+  assert.equal(stats.parallelism, "n/a (no runner_started)")
+  assert.equal(typeof stats.roles, "object")
+  assert.equal(stats.roles["reviewer"]?.sessions, 0)
+  assert.equal(stats.roles["reviewer"]?.rejections, 1)
+  assert.equal(stats.roles["reviewer"]?.cycleMs, 4 * MIN)
+  assert.equal(stats.roles["auditor"]?.rejections, 1)
+  assert.equal(stats.roles["auditor"]?.cycleMs, 4 * MIN)
+  assert.match(formatStats(stats), /auditor: .*rejections 1, cycleMs 240000/)
+  const all = boardStats(events, { verifiers })
+  assert.equal(typeof all.roles, "object")
+  assert.equal(all.roles["reviewer"]?.rejections, 2)
+  assert.equal(all.roles["reviewer"]?.cycleMs, 3 * MIN)
+})
+
+test("--until includes the upper endpoint and cuts later events", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const log = EventLog.open(p.log)
+  for (const event of journal()) log.append(event.type, event.data, event.ts)
+  log.append("requeued", { id: "D-1" }, at(41))
+  log.append("runner_stopped", { role: "reviewer", session: "late", outcome: "failed" }, at(42))
+  log.append("runner_started", { role: "reviewer", session: "later" }, at(43))
+  log.close()
+  const run = p.cli(["stats", "--json", "--since", at(3), "--until", at(32)])
+  assert.equal(run.code, 0, run.out)
+  const parsed = JSON.parse(run.out)
+  assert.deepEqual(parsed.window, { since: at(3), until: at(32) })
+  assert.deepEqual(parsed.tasks.map((task: { id: string }) => task.id), ["T-2"])
+  assert.equal(parsed.held, 1)
+  assert.equal(parsed.requeued, 1)
+  assert.equal(parsed.roles.builder.occupied, 1)
+  assert.equal(parsed.roles.reviewer.occupied, 0.137931)
+  assert.deepEqual(parsed.parallelism, {
+    builder: { max: 2, average: 1.689655 },
+    reviewer: { max: 1, average: 0.137931 },
+  })
+  assert.equal(parsed.roles.reviewer.cycleMs, 4 * MIN)
+  assert.deepEqual(parsed.roles.reviewer.failures, {})
+  const point = p.cli(["stats", "--json", "--since", at(32), "--until", at(32)])
+  assert.equal(point.code, 0, point.out)
+  assert.equal(JSON.parse(point.out).roles.reviewer.cycleMs, 4 * MIN)
+})
+
+test("--until rejects missing, invalid, and reversed bounds even with no events", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  for (const [args, message] of [
+    [["--until"], /Usage: openboard stats/],
+    [["--until", "invalid"], /stats: --until must be an ISO time/],
+    [["--since", at(10), "--until", at(9)], /stats: --until must not be before --since/],
+  ] as const) {
+    const run = p.cli(["stats", ...args])
+    assert.equal(run.code, 1, run.out)
+    assert.match(run.out, message)
+  }
 })

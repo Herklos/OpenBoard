@@ -3,7 +3,7 @@ import type { BoardEvent } from "./events.ts"
 
 export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "roles"] as const
 export const TASK_KEYS = ["id", "waitMs", "buildMs", "reviewWaitMs", "reviewMs", "totalMs", "humanMs"] as const
-export const ROLE_KEYS = ["sessions", "occupied", "idle", "limit", "failures"] as const
+export const ROLE_KEYS = ["sessions", "occupied", "idle", "limit", "failures", "rejections", "cycleMs"] as const
 export const PARALLEL_KEYS = ["max", "average"] as const
 
 export type StatValue = number | string
@@ -22,6 +22,8 @@ export type RoleStats = {
   idle: number
   limit: number
   failures: Record<string, number>
+  rejections: number
+  cycleMs: StatValue
 }
 export type Parallel = { max: number; average: number }
 export type BoardStats = {
@@ -42,6 +44,20 @@ const msOf = (ts: unknown): number | undefined => {
   return Number.isFinite(n) ? n : undefined
 }
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6
+function bound(flag: string, value: string | undefined): number | undefined {
+  if (value === undefined) return
+  const ms = msOf(value)
+  if (ms === undefined) throw new Error(`stats: ${flag} must be an ISO time`)
+  return ms
+}
+
+function median(values: number[]): StatValue {
+  if (!values.length) return na("no leases")
+  values.sort((a, b) => a - b)
+  const middle = Math.floor(values.length / 2)
+  return values.length % 2 ? values[middle]! : (values[middle - 1]! + values[middle]!) / 2
+}
+
 const empty = (reason: string): BoardStats => ({
   window: na(reason), tasksPerHour: na(reason), parallelism: na(reason), held: na(reason), requeued: na(reason), tasks: [], roles: na(reason),
 })
@@ -120,24 +136,23 @@ type Session = { role: string; session: string; start: number; end?: number; out
 
 /**
  * Timings from journal events, the same events `openboard list` replays.
- * `since` limits the window (rates, parallelism, requeued). Task durations still use that task's earlier events.
+ * Task durations still use events before the window.
  * Human wait is time in `awaiting_approval`. It is subtracted from machine spans and reported as `humanMs`.
  */
-export function boardStats(events: BoardEvent[], opts: { since?: string; verifiers: ReadonlySet<string> }): BoardStats {
+export function boardStats(events: BoardEvent[], opts: { since?: string; until?: string; verifiers: ReadonlySet<string> }): BoardStats {
+  const since = bound("--since", opts.since)
+  const until = bound("--until", opts.until)
+  if (since !== undefined && until !== undefined && until < since) throw new Error("stats: --until must not be before --since")
+
   const stamps: number[] = []
   for (const event of events) {
     const t = msOf(event.ts)
     if (t !== undefined) stamps.push(t)
   }
   if (!stamps.length) return empty("no events")
-  const first = Math.min(...stamps)
-  const last = Math.max(...stamps)
-  let sinceMs = first
-  if (opts.since !== undefined) {
-    const n = Date.parse(opts.since)
-    if (!Number.isFinite(n)) throw new Error("stats: --since must be an ISO time")
-    sinceMs = n
-  }
+  const sinceMs = since ?? Math.min(...stamps)
+  const last = until ?? Math.max(...stamps)
+  const inWindow = (t: number) => t >= sinceMs && t <= last
   const windowMs = last - sinceMs
   const emptyWindow = windowMs <= 0
 
@@ -146,6 +161,13 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
   const requeued = new Set<string>()
   const sessions: Session[] = []
   const openSession = new Map<string, Session>()
+  const claims = new Map<string, { role: string; start: number }>()
+  const leaseStats = new Map<string, { durations: number[]; rejections: number }>()
+  const roleLeases = (role: string) => {
+    const stats = leaseStats.get(role) ?? { durations: [], rejections: 0 }
+    leaseStats.set(role, stats)
+    return stats
+  }
   let sawRunner = false
 
   const leaveApproval = (event: BoardEvent) => {
@@ -155,13 +177,14 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
 
   for (const event of events) {
     const t = msOf(event.ts)
+    if (t === undefined || (t > last && event.type !== "runner_stopped")) continue
     const data = event.data
     const id = typeof data.id === "string" ? data.id : undefined
     if (event.type === "runner_started" || event.type === "runner_stopped") {
       const role = typeof data.role === "string" ? data.role : undefined
       const session = typeof data.session === "string" ? data.session : undefined
-      if (role && session && t !== undefined) {
-        sawRunner = true
+      if (role && session) {
+        if (t <= last) sawRunner = true
         const key = `${role}\0${session}`
         if (event.type === "runner_started") {
           const prev = openSession.get(key)
@@ -178,13 +201,13 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
             prev.stopMs = t
             sessions.push(prev)
             openSession.delete(key)
-          } else {
+          } else if (t <= last) {
             sessions.push({ role, session, start: t, end: t, outcome, cause, stopMs: t })
           }
         }
       }
     }
-    if (!id || t === undefined) continue
+    if (t > last || !id) continue
     if (event.type === "filed" && typeof data.kind === "string") {
       phase.set(id, "queued")
       if (data.kind === "task") tasks.set(id, { id, filed: t, human: [] })
@@ -194,19 +217,34 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
       phase.set(id, "leased")
       const lease = data.lease
       const role = isObject(lease) && typeof lease.role === "string" ? lease.role : undefined
+      if (role) {
+        claims.set(id, { role, start: t })
+        if (inWindow(t)) roleLeases(role)
+      }
       if (task && role) {
         if (task.firstClaim === undefined) task.firstClaim = t
         if (task.submit !== undefined && task.reviewClaim === undefined && opts.verifiers.has(role)) task.reviewClaim = t
       }
     } else if (event.type === "requeued") {
       phase.set(id, "queued")
-      if (t >= sinceMs && t <= last) requeued.add(id)
+      if (inWindow(t)) requeued.add(id)
     } else if (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released") {
       phase.set(id, "queued")
     } else if (event.type === "advanced" || event.type === "held") {
       if (typeof data.phase === "string") phase.set(id, data.phase)
       if (task && event.type === "advanced" && isObject(data.last) && task.submit === undefined) task.submit = t
       if (task && (data.phase === "done" || data.status === "done")) task.done = t
+    }
+    if (PHASE_EVENTS.has(event.type)) {
+      const claim = claims.get(id)
+      claims.delete(id)
+      if (claim && inWindow(t) && t >= claim.start &&
+          (event.type === "released" || event.type === "advanced" || event.type === "held")) {
+        const stats = roleLeases(claim.role)
+        stats.durations.push(t - claim.start)
+        if ((event.type === "advanced" || event.type === "held") && opts.verifiers.has(claim.role) &&
+            typeof data.loops === "number" && typeof data.reason === "string") stats.rejections++
+      }
     }
     if (task && task.reviewClaim !== undefined && task.reviewEnd === undefined && leaveApproval(event) && t >= task.reviewClaim) task.reviewEnd = t
     if (task && task.humanOpen !== undefined && leaveApproval(event)) {
@@ -217,7 +255,7 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
   }
   for (const session of openSession.values()) sessions.push(session)
 
-  const finished = [...tasks.values()].filter((task) => task.done !== undefined && task.done >= sinceMs && task.done <= last)
+  const finished = [...tasks.values()].filter((task) => task.done !== undefined && inWindow(task.done))
   finished.sort((a, b) => a.done! - b.done! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   let held = 0
   for (const value of phase.values()) if (value === "held") held++
@@ -228,11 +266,11 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
     if (list) list.push(session)
     else byRole.set(session.role, [session])
   }
-  const roleNames = [...byRole.keys()].sort()
+  const roleNames = [...new Set([...byRole.keys(), ...leaseStats.keys()])].sort()
   const roles: Record<string, RoleStats> = {}
   const parallelism: Record<string, Parallel | string> = {}
   for (const role of roleNames) {
-    const list = byRole.get(role)!
+    const list = byRole.get(role) ?? []
     let idle = 0
     let limit = 0
     const failures: Record<string, number> = {}
@@ -240,7 +278,7 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
     let open = false
     let counted = 0
     for (const session of list) {
-      if (session.stopMs !== undefined && session.stopMs >= sinceMs && session.stopMs <= last) {
+      if (session.stopMs !== undefined && inWindow(session.stopMs)) {
         if (session.outcome === "idle") idle++
         else if (session.outcome === "limit") limit++
         else if (session.outcome === "failed") {
@@ -249,8 +287,8 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
         }
       }
       if (session.end === undefined) {
-        if (session.start <= last) open = true
-        if (session.start <= last && session.start >= sinceMs) counted++
+        open = true
+        if (inWindow(session.start)) counted++
         continue
       }
       const s = Math.max(session.start, sinceMs)
@@ -262,10 +300,14 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
     }
     const sortedFails: Record<string, number> = {}
     for (const key of Object.keys(failures).sort()) sortedFails[key] = failures[key]!
-    if (counted === 0 && idle === 0 && limit === 0 && Object.keys(sortedFails).length === 0 && !open) continue
-    if (emptyWindow || open) {
-      roles[role] = { sessions: counted, occupied: na(emptyWindow ? "empty window" : "no runner_stopped"), idle, limit, failures: sortedFails }
-      parallelism[role] = na(emptyWindow ? "empty window" : "no runner_stopped")
+    const hasRunnerStats = counted > 0 || idle > 0 || limit > 0 || Object.keys(sortedFails).length > 0 || open
+    const leases = leaseStats.get(role)
+    if (!hasRunnerStats && !leases) continue
+    const row = { idle, limit, failures: sortedFails, rejections: leases?.rejections ?? 0, cycleMs: median(leases?.durations ?? []) }
+    if (emptyWindow || open || !hasRunnerStats) {
+      const occupied = na(emptyWindow ? "empty window" : open ? "no runner_stopped" : "no runner_started")
+      roles[role] = { sessions: counted, occupied, ...row }
+      if (hasRunnerStats) parallelism[role] = occupied
       continue
     }
     const points: { t: number; d: number }[] = []
@@ -279,7 +321,6 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
     let busy = 0
     let prev = sinceMs
     for (const point of points) {
-      if (point.t > last) break
       if (point.t > prev) {
         integral += cur * (point.t - prev)
         if (cur > 0) busy += point.t - prev
@@ -293,11 +334,11 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
       if (cur > 0) busy += last - prev
     }
     const share = windowMs > 0 ? round6(busy / windowMs) : 0
-    roles[role] = { sessions: counted, occupied: share, idle, limit, failures: sortedFails }
+    roles[role] = { sessions: counted, occupied: share, ...row }
     parallelism[role] = { max, average: windowMs > 0 ? round6(integral / windowMs) : 0 }
   }
 
-  const window = emptyWindow ? na("empty window") : { since: new Date(sinceMs).toISOString(), until: new Date(last).toISOString() }
+  const window = emptyWindow && !(until !== undefined && windowMs === 0) ? na("empty window") : { since: new Date(sinceMs).toISOString(), until: new Date(last).toISOString() }
   return {
     window,
     tasksPerHour: emptyWindow ? na("empty window") : round6(finished.length * 3_600_000 / windowMs),
@@ -305,7 +346,7 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; verifie
     held,
     requeued: requeued.size,
     tasks: finished.map(finishTask),
-    roles: sawRunner && !emptyWindow ? roles : na(emptyWindow ? "empty window" : "no runner_started"),
+    roles: leaseStats.size || (sawRunner && !emptyWindow) ? roles : na(emptyWindow ? "empty window" : "no runner_started"),
   }
 }
 
@@ -332,7 +373,7 @@ export function formatStats(stats: BoardStats): string {
   else {
     for (const [role, row] of Object.entries(stats.roles)) {
       const failures = Object.entries(row.failures).map(([kind, n]) => `${kind} ${n}`).join(", ") || "none"
-      lines.push(`  ${role}: sessions ${row.sessions}, occupied ${row.occupied}, idle ${row.idle}, limit ${row.limit}, failures ${failures}`)
+      lines.push(`  ${role}: sessions ${row.sessions}, occupied ${row.occupied}, idle ${row.idle}, limit ${row.limit}, failures ${failures}, rejections ${row.rejections}, cycleMs ${row.cycleMs}`)
     }
   }
   return lines.join("\n")
