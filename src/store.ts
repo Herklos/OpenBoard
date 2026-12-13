@@ -250,6 +250,8 @@ function applyBreaker(runner: RunnerState, e: BoardEvent) {
   }
   if (e.type === "runner_resumed" || e.type === "runner_breaker_reset") {
     rollBreaker(runner, e.ts)
+    const owner = e.type === "runner_breaker_reset" || d.via === "cli" || d.via === "web"
+    if (!owner) return
     runner.breaker.starts = 0
     runner.breaker.exhausted = 0
     delete runner.breaker.tripped

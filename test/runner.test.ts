@@ -1351,6 +1351,46 @@ test("the daily failure breaker trips at N, stays quiet below N, clears on resum
   assert.equal(quota.t.board.runner.breaker.starts + quota.t.board.runner.breaker.exhausted, 1)
 })
 
+test("breaker failures accumulate across a backoff resume and a manual resume still clears", async () => {
+  const r = rig({ breaker: { max_failures_per_day: 5 } })
+  readyTask(r.t)
+  const startClient = {
+    create: async () => { throw new Error("nope") },
+    prompt: async () => {},
+    wait: () => new Promise<void>(() => {}),
+    interrupt: async () => {},
+  }
+  const runner = new Runner({ ...(r.runner as any).deps, client: startClient })
+  for (const at of ["2026-12-09T10:00:00Z", "2026-12-09T10:00:31Z", "2026-12-09T10:02:32Z"]) {
+    r.setNow(new Date(at))
+    await runner.trigger()
+    await settle()
+  }
+  assert.equal(r.t.board.runner.breaker.starts, 3)
+  r.setNow(new Date("2026-12-09T10:12:32Z"))
+  await runner.sweep()
+  await settle()
+  assert.equal(events(r.t.board, "runner_resumed")[0].via, "backoff")
+  assert.equal(r.t.board.runner.breaker.starts, 4, "the backoff resume keeps the three earlier start failures")
+  r.setNow(new Date("2026-12-09T10:42:32Z"))
+  await runner.sweep()
+  await settle()
+  assert.equal(events(r.t.board, "runner_resumed").at(-1).via, "backoff")
+  assert.equal(readFileSync(join(r.boardDir, "runner.stop"), "utf8"), "breaker\n")
+  assert.equal(events(r.t.board, "runner_breaker_tripped")[0].count, 5)
+  assert.equal(r.t.board.runner.breaker.starts, 5)
+  deposit(r.boardDir, "runner_resume", { role: "builder" })
+  await drainInbox(r.t.board, r.boardDir)
+  assert.equal(existsSync(join(r.boardDir, "runner.stop")), false)
+  assert.equal(r.t.board.runner.breaker.starts, 0)
+  assert.equal(r.t.board.runner.breaker.tripped, undefined)
+  r.setNow(new Date("2026-12-09T10:43:00Z"))
+  await new Runner({ ...(r.runner as any).deps, client: startClient }).trigger()
+  await settle()
+  assert.equal(existsSync(join(r.boardDir, "runner.stop")), false, "a cli resume clears the day's count")
+  assert.equal(r.t.board.runner.breaker.starts, 1)
+})
+
 test("list --needs-you omits a breaker tripped on another UTC day and keeps today's", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
