@@ -67,6 +67,7 @@ export type RunnerConfig = {
   global_steps: boolean
   global_idle: boolean
   class_limits: Record<RoleClass, RoleLimits>
+  configured_limit_classes?: Record<keyof RoleLimits, RoleClass[]>
   triggers: Trigger[]
   /** When true, a runner session whose live model is not the agent model fails. Default true. */
   require_configured_model: boolean
@@ -111,12 +112,17 @@ export function triggerMatches(record: { kind: string; status: string; flow: Flo
   })
 }
 
-function parseLimits(raw: unknown, base: Record<RoleClass, RoleLimits>): { limits: Record<RoleClass, RoleLimits>; error?: string } {
+function parseLimits(raw: unknown, base: Record<RoleClass, RoleLimits>): {
+  limits: Record<RoleClass, RoleLimits>
+  configured?: Record<keyof RoleLimits, RoleClass[]>
+  error?: string
+} {
   const limits = {
     manager: { ...base.manager }, executor: { ...base.executor }, validator: { ...base.validator },
   }
   if (raw === undefined) return { limits }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { limits, error: "runner.limits must be an object" }
+  const configured: Record<keyof RoleLimits, RoleClass[]> = { max_steps_per_session: [], idle_stop_seconds: [] }
   for (const [key, value] of Object.entries(raw)) {
     if (key !== "manager" && key !== "executor" && key !== "validator") return { limits, error: `runner.limits.${key} must be a recognized class` }
     if (!value || typeof value !== "object" || Array.isArray(value)) return { limits, error: `runner.limits.${key} must be an object` }
@@ -124,9 +130,10 @@ function parseLimits(raw: unknown, base: Record<RoleClass, RoleLimits>): { limit
       if (field !== "max_steps_per_session" && field !== "idle_stop_seconds") return { limits, error: `runner.limits.${key}.${field} must be a recognized key` }
       if (!positive(n, field === "idle_stop_seconds")) return { limits, error: `runner.limits.${key}.${field} must be a positive ${field === "idle_stop_seconds" ? "number" : "integer"}` }
       limits[key][field] = n as number
+      configured[field].push(key)
     }
   }
-  return { limits }
+  return { limits, configured }
 }
 
 function parseThreshold(raw: unknown, block: string, field: string, fallback: number): { count: number; error?: string } {
@@ -233,6 +240,7 @@ export function parseRunner(raw: unknown): RunnerConfig {
   }
   out.global_steps = Object.hasOwn(body, "max_steps_per_session")
   out.global_idle = Object.hasOwn(body, "idle_stop_seconds")
+  if (limits.configured) out.configured_limit_classes = limits.configured
   return out
 }
 

@@ -271,6 +271,27 @@ test("doctor names ignored runner keys and reports a null runner once", () => {
   assert.equal(p.cli(["doctor"]).out.match(/runner must be an object/g)?.length, 1)
 })
 
+test("doctor warns when global runner limits override configured class limits", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const path = join(p.dir, ".board/config.yaml")
+  const config = readFileSync(path, "utf8")
+  const globals = "  max_steps_per_session: 90\n  idle_stop_seconds: 45.5\n"
+  const limits = "  limits:\n    manager: { max_steps_per_session: 60 }\n    executor: { idle_stop_seconds: 600 }\n    validator: { max_steps_per_session: 80 }\n"
+  const withRunner = (settings: string) => config.replace(/^runner:\n(?: +[^\n]*\n)*/m, `runner:\n${settings}`)
+  for (const settings of [globals, limits, globals + "  limits: {}\n"]) {
+    writeFileSync(path, withRunner(settings))
+    assert.doesNotMatch(p.cli(["doctor"]).out, /overrides runner\.limits/)
+  }
+  const combined = withRunner(globals + limits)
+  writeFileSync(path, combined)
+  const { out } = p.cli(["doctor", "--fix"])
+  assert.match(out, /warn.*runner\.max_steps_per_session: 90 overrides runner\.limits for manager, validator\. Remove runner\.max_steps_per_session to use runner\.limits/)
+  assert.match(out, /warn.*runner\.idle_stop_seconds: 45\.5 overrides runner\.limits for executor\. Remove runner\.idle_stop_seconds to use runner\.limits/)
+  assert.equal(readFileSync(path, "utf8"), combined)
+  assert.doesNotMatch(out, /fix \.board\/config\.yaml/)
+})
+
 test("doctor reports missing role models when the configured model check is enabled", () => {
   const p = oldProject()
   const config = p.at(".board/config.yaml")

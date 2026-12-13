@@ -800,6 +800,14 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
     else if (!runner.enabled) line("ok", "runner", "disabled in config (runner.enabled: false)")
     else line("ok", "runner", `enabled (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
+    for (const [key, isGlobal] of [
+      ["max_steps_per_session", runner.global_steps],
+      ["idle_stop_seconds", runner.global_idle],
+    ] as const) {
+      const classes = runner.configured_limit_classes?.[key]
+      if (isGlobal && classes?.length)
+        line("warn", "runner limits", `runner.${key}: ${runner[key]} overrides runner.limits for ${classes.join(", ")}. Remove runner.${key} to use runner.limits`)
+    }
     if (runner.require_configured_model !== false) {
       const roles = Object.keys(cfg.roles).filter((role) => role !== "owner" && cfg.roles[role]?.mode !== "interactive")
       for (const [role, model] of Object.entries(readAgentModels(root, roles))) {
