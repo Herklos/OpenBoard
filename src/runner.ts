@@ -4,7 +4,6 @@ import { loginRefreshedAt } from "./login.ts"
 import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
-import { modelFix } from "./models.ts"
 import { mergeWaits } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
 import type { Board, BoardRecord } from "./store.ts"
@@ -282,7 +281,7 @@ export class Runner {
     }
     const problem = await this.deps.modelProblem?.(role).catch(() => undefined)
     if (problem) {
-      await this.finish(null, session, "start_failed", makeCause("model_unavailable", problem), modelFix(role))
+      await this.suspend(role, makeCause("model_unavailable", problem))
       return false
     }
     let id: string | undefined
@@ -644,7 +643,9 @@ export class Runner {
       const provider = session.provider ?? fromSession.provider
       if (provider) fromSession.provider = provider
     }
-    const cause = outcome === "failed"
+    const modelStop = fromSession?.kind === "model_unavailable" ? fromSession : undefined
+    const cause = modelStop ? modelStop
+      : outcome === "failed"
       ? reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))
         : reason === "permission_pending" ? (fromSession ?? makeCause("permission_pending", "a permission is waiting"))
         : reason === "permission_denied" ? (fromSession ?? denialCause(session.lastDenial ?? { action: "", resource: "" }))
@@ -667,10 +668,10 @@ export class Runner {
     const cfg = this.config()
     this.armBreaker(cfg)
     if (!Object.hasOwn(board.runner.suspended, role)) {
-      if (outcome === "failed") {
+      if (outcome === "failed" || modelStop) {
         const failures = board.runner.failures[role] ?? 0
         if (cause?.kind === "auth") await this.pauseProvider(role, cause)
-        else if (cause?.kind === "model_unavailable" || probe || failures >= 3) await this.suspend(role, cause)
+        else if (cause?.kind === "model_unavailable" || (outcome === "failed" && (probe || failures >= 3))) await this.suspend(role, cause)
       } else if (quietStop) {
         const n = board.runner.quiet[role] ?? 0
         if (n >= 3) await this.suspend(role, cause ?? makeCause(reason === "idle" ? "idle" : "limit", "three stops without progress"))

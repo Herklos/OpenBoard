@@ -1174,10 +1174,10 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
 
   const providers = providerLine(root, process.env)
   line(providers.level, "providers", providers.detail)
-  const modelsBin = onPath("opencode", process.env)
+  const modelsBin = process.env.OPENBOARD_OPENCODE_BIN || onPath("opencode", process.env)
   if (modelsBin) {
     const agents = readdirNames(join(root, ".opencode", "agents")).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
-    for (const problem of missingModels(root, readAgentModels(root, agents), resolve(modelsBin), doctorOpencodeEnv(process.env))) line("warn", "models", logText(problem))
+    for (const problem of missingModels(root, readAgentModels(root, agents), process.env.OPENBOARD_OPENCODE_BIN || resolve(modelsBin), doctorOpencodeEnv(process.env))) line("warn", "models", logText(problem))
   }
   return failed ? 1 : 0
 }

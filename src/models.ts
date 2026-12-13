@@ -24,15 +24,39 @@ export function modelProblem(model: string | undefined, offered: Set<string> | u
   return model && offered && !offered.has(model) ? `${model} is not offered by opencode` : undefined
 }
 
+/** Drop // and block comments so a commented "provider" key is not a definition. */
+function jsoncCode(text: string): string {
+  let out = ""
+  let i = 0
+  let quote = ""
+  while (i < text.length) {
+    const c = text[i]!
+    const n = text[i + 1]
+    if (quote) {
+      out += c
+      if (c === "\\") { out += n ?? ""; i += 2; continue }
+      if (c === quote) quote = ""
+      i++
+      continue
+    }
+    if (c === '"' || c === "'") { quote = c; out += c; i++; continue }
+    if (c === "/" && n === "/") { while (i < text.length && text[i] !== "\n") i++; continue }
+    if (c === "/" && n === "*") { i += 2; while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++; i += 2; continue }
+    out += c
+    i++
+  }
+  return out
+}
+
 /** A project that adds its own providers has models the global catalog cannot list. */
 export function projectDefinesProviders(root: string): boolean {
   return ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"].some((name) => {
     const file = join(root, name)
-    try { return existsSync(file) && /"provider"\s*:/.test(readFileSync(file, "utf8")) } catch { return false }
+    try { return existsSync(file) && /"provider"\s*:/.test(jsoncCode(readFileSync(file, "utf8"))) } catch { return false }
   })
 }
 
-export const modelFix = (role: string) => `set another model: in .opencode/agents/${role}.md (opencode models lists them)`
+export const modelFix = (role: string) => `set another model: in .opencode/agents/${role}.md, then run \`opencode reload\`; the role resumes by itself once the model changes`
 
 /** One sentence per role whose model the installed opencode does not list. Empty when the catalog is unknown. */
 export function missingModels(root: string, models: Record<string, string | undefined>, bin: string, env: NodeJS.ProcessEnv): string[] {

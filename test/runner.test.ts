@@ -625,26 +625,60 @@ test("a failed idle with a provider.auth error ends the session at once, suspend
   assert.match(status, /xAI login expired or invalid: run `openboard login xAI`/)
 })
 
-test("a model opencode does not offer pauses the role before a session starts and says how to fix it", async () => {
-  const r = rig()
+test("a model opencode does not offer pauses only that role and spends no session or breaker count", async () => {
+  const r = rig({ breaker: { max_failures_per_day: 1 }, max_concurrent: 2 })
   readyTask(r.t)
-  const runner = new Runner({ ...r.runner.deps, modelProblem: async (role) => role === "planner" || role === "builder" ? "xai/grok-0-missing is not offered by opencode" : undefined })
+  r.t.board.file({ kind: "spec_row", title: "next spec" }, "planner")
+  const runner = new Runner({ ...r.runner.deps, modelProblem: async (role) => role === "builder" ? "xai/grok-0-missing is not offered by opencode" : undefined })
   await runner.trigger()
-  const [stopped] = events(r.t.board, "runner_stopped")
-  assert.equal(r.created.length, 0)
-  assert.equal(stopped.outcome, "failed")
-  assert.equal(stopped.cause.kind, "model_unavailable")
-  assert.ok(r.t.board.runner.suspended[stopped.role])
+  assert.equal(r.created.some((session) => session.agent === "builder"), false)
+  assert.equal(r.t.board.runner.days["2026-12-09"] ?? 0, 0)
+  assert.equal(r.t.board.runner.breaker.starts, 0)
+  assert.equal(r.t.board.runner.breaker.exhausted, 0)
+  assert.equal(existsSync(join(r.boardDir, "runner.stop")), false)
+  const suspended = events(r.t.board, "runner_suspended")
+  assert.equal(suspended.length, 1)
+  assert.equal(suspended[0].role, "builder")
+  assert.equal(suspended[0].cause.kind, "model_unavailable")
+  assert.match(suspended[0].cause.message, /xai\/grok-0-missing is not offered by opencode/)
+  assert.equal(r.t.board.runner.failures.builder ?? 0, 0)
+  await runner.trigger()
+  assert.equal(r.created.some((session) => session.agent === "planner"), true)
+  assert.equal(existsSync(join(r.boardDir, "runner.stop")), false)
   const status = statusText(statusData(r.t.board, projectionFacts(r.t.board)))
   assert.match(status, /xai\/grok-0-missing is not offered by opencode/)
-  assert.match(status, /set another model/)
+  assert.match(status, /set another model: in \.opencode\/agents\/builder\.md, then run `opencode reload`/)
+  assert.match(status, /resumes by itself once the model changes/)
   assert.doesNotMatch(status, /opencode (session )?export/)
 })
 
-test("a provider.no-route error is a model_unavailable cause", () => {
-  const cause = extractCause({ type: "idle", outcome: "failed", error: { type: "provider.no-route", message: "Model unavailable: xai/grok-0-missing" } })
+test("a provider.no-route error pauses the role after a submit and when a sweep finds it", async () => {
+  const error = { type: "idle", outcome: "failed", error: { type: "provider.no-route", message: "Model unavailable: xai/grok-0-missing" } }
+  const cause = extractCause(error)
   assert.equal(cause?.kind, "model_unavailable")
   assert.match(cause!.message, /xai\/grok-0-missing/)
+
+  const submitted = rig()
+  readyTask(submitted.t)
+  let release = (_value: unknown) => {}
+  const afterSubmit = new Runner({ ...submitted.runner.deps, client: { ...submitted.runner.deps.client, wait: () => new Promise((resolve) => { release = resolve }) } })
+  await afterSubmit.trigger()
+  afterSubmit.toolCalled("ses-1", "board_submit", true)
+  release(error)
+  await settle()
+  const submittedStop = events(submitted.t.board, "runner_stopped")[0]
+  assert.equal(submittedStop.cause.kind, "model_unavailable")
+  assert.equal(submitted.t.board.runner.suspended[submittedStop.role]?.cause?.kind, "model_unavailable")
+
+  const swept = rig({ idle_stop_seconds: 30 })
+  readyTask(swept.t)
+  const onSweep = new Runner({ ...swept.runner.deps, client: { ...swept.runner.deps.client, wait: () => new Promise(() => {}), read: async () => error } })
+  await onSweep.trigger()
+  swept.setNow(new Date("2026-12-09T10:00:31Z"))
+  await onSweep.sweep()
+  const sweptStop = events(swept.t.board, "runner_stopped")[0]
+  assert.equal(sweptStop.cause.kind, "model_unavailable")
+  assert.equal(swept.t.board.runner.suspended[sweptStop.role]?.cause?.kind, "model_unavailable")
 })
 
 test("an auth failure pauses every role on that provider and no other, then a login marker resumes them", async () => {

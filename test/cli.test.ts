@@ -398,8 +398,19 @@ case "$*" in
 esac
 `, { mode: 0o755 })
   const out = p.cli(["doctor"], { ...env(tmp()), PATH: bin }).out
-  assert.match(out, /warn\s+models: role planner: xai\/grok-0-missing is not offered by opencode; set another model: in \.opencode\/agents\/planner\.md \(opencode models lists them\)/)
+  assert.match(out, /warn\s+models: role planner: xai\/grok-0-missing is not offered by opencode; set another model: in \.opencode\/agents\/planner\.md, then run `opencode reload`/)
   assert.doesNotMatch(out, /role builder: .* is not offered/)
+
+  const configured = tmp()
+  writeFileSync(join(configured, "oc"), `#!/bin/sh
+case "$*" in
+  --version) echo 2.5.1 ;;
+  models) printf 'xai/grok-0-missing\\n' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  const usingBin = p.cli(["doctor"], { ...env(tmp()), PATH: bin, OPENBOARD_OPENCODE_BIN: join(configured, "oc") }).out
+  assert.doesNotMatch(usingBin, /role planner: .* is not offered/)
 })
 
 test("bin/openboard runs the bundle", () => {

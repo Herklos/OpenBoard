@@ -6,6 +6,7 @@ import { readAgentModels } from "./agent-models.ts"
 import { localTime, utcTime } from "./clock.ts"
 import { causeDetail, causeHint, type Cause } from "./cause.ts"
 import { familyOf, loadConfig, triggerMatches } from "./config.ts"
+import { modelFix } from "./models.ts"
 import { formatProcessStart, holderAdvice, processCommand } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { Board, type BoardRecord } from "./store.ts"
@@ -119,9 +120,10 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   if (facts.stopFile) return "stopped: stop file"
   if (suspended) {
     const kind = suspended.cause?.kind ?? "unknown"
-    if (short) return `suspended until ${clock(suspended.until)} (${suspended.cause?.kind ? `${kind}; ` : ""}${kind === "auth" && suspended.cause?.provider ? `openboard login ${suspended.cause.provider}` : kind === "model_unavailable" ? `set another model: in .opencode/agents/${role}.md` : `openboard runner resume ${role}`})`
+    const fix = kind === "model_unavailable" ? modelFix(role) : kind === "auth" && suspended.cause?.provider ? `openboard login ${suspended.cause.provider}` : `openboard runner resume ${role}`
+    if (short) return `suspended until ${clock(suspended.until)} (${suspended.cause?.kind ? `${kind}; ` : ""}${fix})`
     const detail = causeDetail(suspended.cause)
-    return `suspended until ${clock(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${causeHint(kind, suspended.cause)}`
+    return `suspended until ${clock(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${kind === "model_unavailable" ? fix : causeHint(kind, suspended.cause)}`
   }
   const active = live ?? (short ? undefined : runningFromJournal(board).find((item) => item.role === role))
   if (active) return active.steps === undefined ? `running (session ${active.session})` : `running (session ${active.session}, étape ${active.steps})`

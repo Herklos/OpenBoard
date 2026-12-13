@@ -9,7 +9,7 @@ const HINTS: Record<CauseKind, string> = {
   permission_pending: "réponds à la demande, ou ajoute une règle allow pour cette commande",
   quota: "attendre ou changer de modèle",
   auth: "the provider login expired or is invalid: run `openboard login <provider>`",
-  model_unavailable: "set another model: in the role's file under .opencode/agents (opencode models lists them); the role resumes when you save it",
+  model_unavailable: "set another model: in .opencode/agents/<role>.md, then run `opencode reload`; the role resumes by itself once the model changes",
   model_mismatch: "aligne le modèle de l'agent sur celui qui est configuré, ou mets runner.require_configured_model à false",
   sandbox: "openboard doctor",
   read_only: "un autre processus tient le journal: arrête-le, puis relance opencode",
@@ -32,7 +32,7 @@ export function causeDetail(cause?: Pick<Cause, "kind" | "action" | "resource" |
   const kind = cause?.kind ?? "unknown"
   const resource = cause?.resource ? sanitizeProviderText(cause.resource, 80) : cause?.message ? sanitizeProviderText(cause.message, 80) : ""
   const action = cause?.action ? sanitizeProviderText(cause.action, 40) : ""
-  if (!action && kind === "auth" && resource) return `${kind}: ${resource}`
+  if (!action && (kind === "auth" || kind === "model_unavailable") && resource) return `${kind}: ${resource}`
   return action ? `${kind}: ${action}${resource ? ` «${resource}»` : ""}` : kind
 }
 
