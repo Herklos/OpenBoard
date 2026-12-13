@@ -785,6 +785,21 @@ test("activity detail names a recovered config reload", () => {
   assert.equal(result.activity.events[1]!.untrusted, undefined)
 })
 
+test("activity details keep a whole emoji at the 120-unit cutoff", () => {
+  const t = tmpBoard(() => NOW)
+  const detail = `${"a".repeat(119)}😀z`
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "runner_stopped", data: { role: "builder", outcome: "failed", reason: detail } },
+  ]
+  const result = views({
+    records: [], history: () => null, events, runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "activity" }) as { activity: { events: { detail: string }[] } }
+  const shown = result.activity.events[0]!.detail
+  assert.equal(shown.isWellFormed(), true)
+  assert.equal(shown.includes("😀"), false)
+  assert.equal(shown, "a".repeat(119))
+})
+
 test("activity mapping, failures and a record view", () => {
   const t = tmpBoard(() => NOW)
   const reason = "r".repeat(180)

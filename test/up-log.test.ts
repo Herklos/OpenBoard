@@ -8,7 +8,7 @@ import { waitingLine } from "../src/status.ts"
 import { localTime } from "../src/clock.ts"
 import { suspensionLine } from "../src/cause.ts"
 import type { BoardEvent } from "../src/events.ts"
-import { startUpLog } from "../src/up-log.ts"
+import { startUpLog, upLine } from "../src/up-log.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { tmp, tmpProject } from "./helpers.ts"
@@ -28,13 +28,27 @@ const failed = {
 }
 const failedLine = "planner failed after 41s: no_progress (0 steps, no claim yet) · reply «I cannot find the board tools» · next: opencode session export ses_x"
 
+test("a tty log line keeps a whole emoji when the second cut lands on it", () => {
+  const previous = process.stdout.isTTY
+  Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true })
+  try {
+    const at = new Date("2026-12-12T10:00:00.000Z")
+    const message = `${"x".repeat(171)}😀yyyy`
+    const line = upLine(at, "flow", message)
+    assert.equal(line.isWellFormed(), true)
+    assert.equal(line.includes("\uD83D") && !line.includes("😀"), false)
+  } finally {
+    Object.defineProperty(process.stdout, "isTTY", { value: previous, configurable: true })
+  }
+})
+
 test("plain tail includes runner diagnostics", () => {
   assert.equal(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent), `10:00:00 runner ${failedLine}`)
 })
 
 test("a verify reject that sends a record back names the reason and the round", () => {
   const sent = { ts, type: "advanced", data: { id: "S-1", pos: 1, phase: "queued", loops: 1, reason: "clause 2 is untestable" } } as BoardEvent
-  assert.equal(formatEvent(sent), "10:00:00 S-1 sent back (round 1): clause 2 is untestable")
+  assert.equal(formatEvent(sent), "10:00:00 S-1 · sent back (round 1): clause 2 is untestable")
   const up = formatEvent(sent, { domainTitle: () => "", secrets: [] })
   assert.equal(up && "message" in up ? up.message : "", "S-1 · sent back (round 1): clause 2 is untestable")
 })

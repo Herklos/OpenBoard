@@ -9,6 +9,7 @@ import { canonical } from "./events.ts"
 import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
+import { clip } from "./text.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
@@ -558,7 +559,7 @@ export function clearRejected(boardDir: string): number {
 export function cleanText(value: unknown, max = 400): string {
   const text = typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value)
   const flat = text.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim()
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+  return flat.length > max ? `${clip(flat, max - 1)}…` : flat
 }
 
 export type OverlayItem = {

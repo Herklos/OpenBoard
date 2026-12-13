@@ -13,7 +13,7 @@ export function upLine(at: Date, tag: string, message: string, max = 200): strin
   const tty = process.stdout.isTTY
   const time = tty ? at.toTimeString().slice(0, 8) : at.toISOString().replace(/Z$/, "+00:00")
   const line = clip(`${time}  ${tag.padEnd(8)}  ${message}`, max)
-  return tty ? `\x1b[2m${time}\x1b[0m${line.slice(time.length, max - 8)}` : line
+  return tty ? `\x1b[2m${time}\x1b[0m${clip(line.slice(time.length), max - 8 - time.length)}` : line
 }
 
 type Options = {

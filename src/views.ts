@@ -8,6 +8,7 @@ import { pendingHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type RunnerState } from "./store.ts"
+import { clip } from "./text.ts"
 import { branchView } from "./worktree.ts"
 
 export const VIEW_NAMES = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "record", "domains", "records"] as const
@@ -272,7 +273,7 @@ function providerText(data: Record<string, unknown>): { text: string; untrusted:
 
 function cutDetail(text: string): { detail: string; cut: boolean } {
   if (text.length <= BOUNDS.detail) return { detail: text, cut: false }
-  return { detail: text.slice(0, BOUNDS.detail), cut: true }
+  return { detail: clip(text, BOUNDS.detail), cut: true }
 }
 
 const SYSTEM_EVENTS = new Set([
