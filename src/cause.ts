@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from "node:util"
-import { localTime } from "./clock.ts"
+import { localTime, utcTime } from "./clock.ts"
 
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
 export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "worktree_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"
@@ -40,8 +40,8 @@ export function breakerLine(role: string, count: number, cause?: Pick<Cause, "ki
   return `runner breaker: ${count} failures today (${causeDetail(cause)}). Resume with openboard runner resume ${role}.`
 }
 
-export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message" | "provider">): string {
-  const when = localTime(until)
+export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message" | "provider">, pinned = false): string {
+  const when = (pinned ? utcTime : localTime)(until)
   return `runner suspended: role ${role}${cause?.kind === "auth" ? " " : ` after ${failures} failures `}(${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown", cause)}`
 }
 export type Cause = {
@@ -200,8 +200,8 @@ export function lastAssistantText(value: unknown): string | undefined {
 export type RunnerDiag = { claimed: boolean; card?: string; steps: number; last_tool?: string; duration_ms: number; reply?: string }
 
 export function runnerDiagDetail(diag: RunnerDiag): string {
-  const claim = diag.claimed ? `claimed ${diag.card ?? "a card"}` : "never claimed a card"
-  return `${diag.steps} ${diag.steps === 1 ? "step" : "steps"}, ${claim}${diag.last_tool ? `, last tool ${diag.last_tool}` : ""}`
+  const claim = diag.claimed ? `claimed ${diag.card ?? "a card"}` : diag.last_tool ? "" : "no claim yet"
+  return `${diag.steps} ${diag.steps === 1 ? "step" : "steps"}${claim ? `, ${claim}` : ""}${diag.last_tool ? `, last tool ${diag.last_tool}` : ""}`
 }
 
 export function unknownCause(): Cause {

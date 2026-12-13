@@ -628,12 +628,11 @@ async function confirmApprove(yes: boolean, preview: string, out: (s: string) =>
 function previewOf(record: BoardRecord): string {
   const step = stepLabel(record.flow[record.run.pos]) ?? ""
   const last = record.run.last
-  const evidence = cleanText(last?.evidence)
   return [
     record.title,
     `step: ${step}`,
     `summary: ${cleanText(record.run.pending?.summary ?? last?.summary ?? "")}`,
-    ...(evidence ? [`evidence: ${evidence}`] : []),
+    `evidence: ${cleanText(last?.evidence)}`,
   ].join("\n")
 }
 async function gesture(cmd: string, rest: string[], root: string, boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {

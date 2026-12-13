@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util"
 import { runnerDiagDetail, sanitizeProviderText, suspensionLine, type RunnerDiag } from "./cause.ts"
+import { localTime } from "./clock.ts"
 import type { BoardEvent } from "./events.ts"
 
 const timeOf = (ts: string) => /^(\d{4}-\d{2}-\d{2}T)?(\d{2}:\d{2}:\d{2})/.exec(ts)?.[2] ?? ts
@@ -113,7 +114,7 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       return entry("runner", [`${role} done${card ? ` ${card}` : ""}`, ...details.filter(Boolean)].join(" · "))
     }
     case "runner_suspended":
-      return up ? entry("runner", `${role} suspended until ${value(d.until)}: ${cause()}`, "error")
+      return up ? entry("runner", `${role} suspended until ${localTime(String(d.until ?? ""))}: ${cause()}`, "error")
         : `${t} ${suspensionLine(String(d.role ?? ""), Number(d.failures ?? 0), String(d.until ?? ""), d.cause)}`
     case "runner_resumed":
       if (d.via === "login_refreshed") return up ? entry("runner", `login refreshed: resuming ${role}`) : `${t} login refreshed: resuming ${d.role}`

@@ -26,7 +26,7 @@ const failed = {
   cause: { kind: "no_progress", message: "0 steps, never claimed a card · reply «I cannot find the board tools»" },
   diag: { claimed: false, steps: 0, duration_ms: 41_000, reply: "I cannot find the board tools" },
 }
-const failedLine = "planner failed after 41s: no_progress (0 steps, never claimed a card) · reply «I cannot find the board tools» · next: opencode session export ses_x"
+const failedLine = "planner failed after 41s: no_progress (0 steps, no claim yet) · reply «I cannot find the board tools» · next: opencode session export ses_x"
 
 test("plain tail includes runner diagnostics", () => {
   assert.equal(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent), `10:00:00 runner ${failedLine}`)
@@ -122,7 +122,7 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       ["runner", "builder hit the 30 step limit"],
       ["runner", "builder failed: auth Authorization: [redacted]"],
       ["runner", failedLine],
-      ["runner", `builder suspended until ${ts}: quota slow down`],
+      ["runner", "builder suspended until 10:00 UTC: quota slow down"],
       ["runner", "runner refused: auth Bearer [redacted]"],
       ["runner", "builder model mismatch: configured model differs"],
       ["flow", "E-1 · approval needed from you"],
@@ -210,11 +210,63 @@ test("times show in the local zone with its abbreviation", () => {
   const zone = process.env.TZ
   process.env.TZ = "Europe/Paris"
   try {
-    assert.equal(localTime("2030-01-03T18:50:00.000Z"), "19:50 CET")
-    assert.equal(localTime("2030-07-03T18:50:00.000Z", true), "2030-07-03 20:50 CEST")
-    assert.match(suspensionLine("planner", 3, "2030-01-03T18:50:00.000Z"), /resume at 19:50 CET/)
+    assert.equal(localTime("2030-01-03T18:50:00.000Z"), "19:50 CET (18:50 UTC)")
+    assert.equal(localTime("2030-07-03T18:50:00.000Z", true), "2030-07-03 20:50 CEST (18:50 UTC)")
+    assert.match(suspensionLine("planner", 3, "2030-01-03T18:50:00.000Z"), /resume at 19:50 CET \(18:50 UTC\)/)
+    assert.equal(formatEvent({ ts, type: "runner_suspended", data: { role: "planner", until: "2030-01-03T18:50:00.000Z", cause: { kind: "quota", message: "slow" } } } as BoardEvent, { domainTitle: () => "", secrets: [] })?.message, "planner suspended until 19:50 CET (18:50 UTC): quota slow")
   } finally { process.env.TZ = zone }
   assert.equal(localTime("not a time"), "not a time")
+})
+
+test("a released claim or a tool call is not 'no claim yet', and the stop log says so", async (t) => {
+  const root = tmp()
+  const logPath = join(root, "events.ndjson")
+  let clock = Date.parse(ts)
+  const lines: string[] = []
+  const log = startUpLog({ root, logPath, level: "info", out: (s) => lines.push(s), now: () => new Date(clock) })
+  t.after(() => { log.stop(); rmSync(root, { recursive: true, force: true }) })
+  appendFileSync(logPath, line("filed", { id: "T-1", kind: "task" }))
+  await waitForLine(lines, "pulse")
+  clock += 60_000
+  appendFileSync(logPath, line("runner_started", { role: "builder", session: "ses_1" }, ts)
+    + line("claimed", { id: "T-1", lease: { role: "builder", session: "ses_1" } })
+    + line("released", { id: "T-1", session: "ses_1" }))
+  await waitForLine(lines, "pulse · 1 running (builder, 1m0s)")
+  assert.doesNotMatch(lines.find((s) => s.includes("builder, 1m0s"))!, /no claim yet/)
+  clock += 60_000
+  appendFileSync(logPath, line("runner_started", { role: "reviewer", session: "ses_2" }, "2026-12-12T10:01:00.000Z")
+    + line("tool_called", { session: "ses_2", tool: "bash" }))
+  await waitForLine(lines, "reviewer, 1m0s")
+  assert.doesNotMatch(lines.find((s) => s.includes("reviewer, 1m0s"))!, /no claim yet/)
+  const idle = formatEvent({ ts, type: "runner_stopped", data: { ...failed, diag: { ...failed.diag, last_tool: "bash" } } } as BoardEvent)
+  assert.match(String(idle), /last tool bash/)
+  assert.doesNotMatch(String(idle), /no claim yet|never claimed a card/)
+  assert.match(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent) ?? "", /no claim yet/)
+})
+
+test("the waiting banner keeps a later suspension when earlier roles are ready to start", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const now = new Date(ts)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => now)
+  board.note("server_started", { runner: "on", why: "enabled" })
+  const spec = board.file({ kind: "spec_row", title: "Spec" }, "planner")
+  board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, spec.id)
+  board.submit("s-plan", spec.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-rev", model: "openai/gpt-6.2-sol", agent: "reviewer" }, spec.id)
+  board.verify("s-rev", spec.id, { verdict: "accept" })
+  board.decide(spec.id, "approve")
+  board.file({ kind: "spec_row", title: "Next" }, "planner")
+  board.file({ kind: "task", title: "Build", cites: [spec.id] }, "planner")
+  const reviewing = board.file({ kind: "task", title: "Check", cites: [spec.id] }, "planner")
+  board.claim("builder", { session: "s-b", model: "anthropic/claude-opus-5-5", agent: "builder" }, reviewing.id)
+  board.submit("s-b", reviewing.id, { evidence: { check: "npm test", exit_code: 0 } })
+  board.note("runner_suspended", { role: "reviewer", until: "2026-12-12T18:50:00.000Z", failures: 3, cause: { kind: "quota", message: "slow" } })
+  const waiting = waitingLine(p.dir, p.log, now)
+  board.close()
+  rmSync(p.dir, { recursive: true, force: true })
+  assert.match(waiting ?? "", /reviewer suspended until/)
+  assert.doesNotMatch(waiting ?? "", /\+1/)
 })
 
 test("the startup banner does not announce a role that is about to start", () => {

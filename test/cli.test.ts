@@ -400,6 +400,7 @@ test("approve without a terminal refuses without --yes and queues the approval w
   assert.equal(existsSync(join(p.dir, ".board/inbox")) ? readdirSync(join(p.dir, ".board/inbox")).filter((f) => f.endsWith(".json")).length : 0, 0)
   const queued = p.cli(["approve", p.spec, "--yes", "--wait", "0"])
   assert.match(queued.out, /Retries are bounded/)
+  assert.match(queued.out, /^evidence: $/m)
   assert.match(queued.out, /not applied yet/)
   assert.doesNotMatch(queued.out, /approved /)
   assert.doesNotMatch(queued.out, /needs --yes/)

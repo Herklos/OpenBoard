@@ -893,9 +893,9 @@ test("runner stop diagnostics explain an unclaimed session in status and views",
   await settle()
   const stopped = events(r.t.board, "runner_stopped")[0]
   assert.deepEqual(stopped.diag, { claimed: false, steps: 0, duration_ms: 41_000 })
-  assert.deepEqual(stopped.cause, { kind: "no_progress", message: "0 steps, never claimed a card" })
+  assert.deepEqual(stopped.cause, { kind: "no_progress", message: "0 steps, no claim yet" })
   const status = statusData(r.t.board, projectionFacts(r.t.board))
-  assert.match(statusText(status), /no_progress: 0 steps, never claimed a card/)
+  assert.match(statusText(status), /no_progress: 0 steps, no claim yet/)
   const view = viewsFromBoard(r.t.board, { now: r.clock(), view: "failures" }) as { failures?: { events: { message: string }[] } }
   assert.equal(view.failures?.events[0]?.message, stopped.cause.message)
 })
