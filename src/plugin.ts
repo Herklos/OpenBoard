@@ -586,10 +586,12 @@ export default {
     }
     configWatch = watchConfig(boardDir, initialConfig, {
       agentsDir: join(root, ".opencode", "agents"),
-      onConfig(next, changed) {
-        presence.reconfigure(next)
-        void refreshFamilies()
-        noteConfig("config_reloaded", { changed })
+      onConfig(next, changed, recovered) {
+        if (changed.length) {
+          presence.reconfigure(next)
+          void refreshFamilies()
+        }
+        noteConfig("config_reloaded", recovered ? { changed, recovered } : { changed })
       },
       onError: (error) => noteConfig("config_reload_failed", { error }),
       onAgents(files) {

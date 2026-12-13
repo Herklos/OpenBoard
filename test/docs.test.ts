@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT } from "./helpers.ts"
 import { VERIFIED_OPENCODE } from "../src/versions.ts"
@@ -91,4 +91,12 @@ test("README names the known limit from D26-OB16-1", () => {
   const t = read("README.md")
   assert.match(t, /^## Known limits$/m)
   assert.match(t, /owner agent goes through a model/)
+})
+
+test("agent templates allow shell commands within the agent's permissions", () => {
+  for (const path of readdirSync(join(ROOT, "templates"), { recursive: true })) {
+    if (!path.endsWith(".md") || !path.split(/[/\\]/).includes("agents")) continue
+    const template = read(join("templates", path))
+    assert.doesNotMatch(template, /Work only through the `board_\*` tools/, path)
+  }
 })

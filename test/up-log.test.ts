@@ -23,7 +23,7 @@ const failed = {
   cause: { kind: "no_progress", message: "0 steps, never claimed a card · reply «I cannot find the board tools»" },
   diag: { claimed: false, steps: 0, duration_ms: 41_000, reply: "I cannot find the board tools" },
 }
-const failedLine = "planner failed after 41s: no_progress (0 steps, never claimed a card) · reply «I cannot find the board tools» · next: opencode export ses_x"
+const failedLine = "planner failed after 41s: no_progress (0 steps, never claimed a card) · reply «I cannot find the board tools» · next: opencode session export ses_x"
 
 test("plain tail includes runner diagnostics", () => {
   assert.equal(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent), `10:00:00 runner ${failedLine}`)
@@ -128,8 +128,9 @@ test("config events have matching tail and up messages", () => {
   const context = { domainTitle: (name: string) => name, secrets: [] }
   for (const [type, data, level, message] of [
     ["config_reloaded", { changed: ["roles", "workflows"] }, "info", "config reloaded: roles, workflows"],
+    ["config_reloaded", { changed: [], recovered: true }, "info", "config reloaded: recovered (no changes)"],
     ["config_reload_failed", { error: "Bearer secret" }, "warn", "config reload failed: Bearer [redacted] (last good config kept)"],
-    ["agents_changed", { files: ["builder.md"] }, "info", "agent files changed: builder.md (restart openboard up if a model changed)"],
+    ["agents_changed", { files: ["builder.md"] }, "info", "agent files changed: builder.md (run opencode reload or restart openboard up if a model changed)"],
   ] as const) {
     const event = { ts, type, data } as BoardEvent
     assert.equal(formatEvent(event), `10:00:00 ${message}`)

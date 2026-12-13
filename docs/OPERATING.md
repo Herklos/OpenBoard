@@ -63,9 +63,9 @@ By default, `up` follows new journal entries and prints tagged lines for runner 
 
 ### Live configuration
 
-The opencode plugin and the web server reload `.board/config.yaml`, `.board/workflows/*.yaml`, and `.board/domains/*.yaml` after saves settle. Roles, model families, lease duration, approval policy, runner settings, push notifications, server retry settings, and sandbox read rules update live. Workflows already pinned to records keep their original steps. The journal writer logs the changed sections and wakes the runner. If the save is invalid, the last good settings stay active and the writer logs the error.
+The opencode plugin and the web server reload `.board/config.yaml`, `.board/workflows/*.yaml`, and `.board/domains/*.yaml` after saves settle. Roles, model families, lease duration, approval policy, runner settings, push notifications, server retry settings, and sandbox read rules update live. Workflows already pinned to records keep their original steps. The journal writer logs the changed sections and wakes the runner. If the save is invalid, the last good settings stay active and the writer logs the error. After a valid save, the writer logs recovery even if the settings match the last good configuration.
 
-New shell commands use the updated `sandbox.deny_read` and `sandbox.allow_read` rules. Sandbox mode (on, off, or unavailable) is set at startup. When `.opencode/agents/*.md` changes, OpenBoard logs the filenames and asks opencode for the configured models again. Opencode reads agent files itself, and a model change may require restarting `openboard up`.
+New shell commands use the updated `sandbox.deny_read` and `sandbox.allow_read` rules. Sandbox mode (on, off, or unavailable) is set at startup. When `.opencode/agents/*.md` changes, OpenBoard logs the filenames and asks opencode for the configured models again. Opencode reads agent files itself. If a model changed, run `opencode reload` (or restart `openboard up`).
 
 ## Web page
 
@@ -293,7 +293,7 @@ When opencode's wait returns, a provider error, a completed assistant message, o
 
 Every non-neutral `runner_stopped` includes `diag`. Read `claimed` to see whether the runner picked up work and `card` for the held or last claimed record. `steps` counts tool calls, `last_tool` names the most recent one when present, and `duration_ms` is the elapsed session time. `reply` is the last available assistant text, sanitized and cut to 160 characters.
 
-For `no_progress`, `openboard status` shows where the session stopped and the reply when available. Run `opencode export <session>` for the session details. `openboard tail` and `openboard up` show stop diagnostics for failures, idle stops, and step limits. At the default log level, `openboard up` also shows runner claims with their workflow step and names active roles, held cards, and elapsed times in the pulse.
+For `no_progress`, `openboard status` shows where the session stopped and the reply when available. Run `opencode session export <session>` for the session details. `openboard tail` and `openboard up` show stop diagnostics for failures, idle stops, and step limits. At the default log level, `openboard up` also shows runner claims with their workflow step and names active roles, held cards, and elapsed times in the pulse.
 
 A runner session (not an interactive one) compares the agent model with the model on the first `board_*` tool. A difference is `cause.kind` `model_mismatch` with `configured` and `actual`. The session stops, the record is released if that session held it, and the failure counts like any other. If the live model cannot be read, the journal gets `runner_model` with `kind: "unknown"` and the session continues. `runner.require_configured_model: false` turns the check off. That is written on `server_started` and shown by `board_status`.
 

@@ -8,7 +8,7 @@ import { logText } from "./tail.ts"
 type WatchOptions = {
   debounceMs?: number
   agentsDir?: string
-  onConfig: (config: Config, changed: string[]) => void
+  onConfig: (config: Config, changed: string[], recovered: boolean) => void
   onError?: (error: string) => void
   onAgents?: (files: string[]) => void
 }
@@ -85,13 +85,14 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
       }
       return
     }
+    const recovered = failure !== undefined
     failure = undefined
     const changed = (Object.keys(loaded) as (keyof Config)[])
       .filter((key) => !isDeepStrictEqual(config[key], loaded[key]))
       .map((key) => key === "leaseMinutes" ? "lease_minutes" : key === "lockRetrySeconds" ? "server" : key)
-    if (!changed.length) return
+    if (!changed.length && !recovered) return
     config = loaded
-    options.onConfig(loaded, changed)
+    options.onConfig(loaded, changed, recovered)
   }
   const settings = watchDirs([boardDir, workflows, domains], debounceMs, reload)
   settings.schedule()

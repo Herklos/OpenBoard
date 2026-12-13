@@ -682,7 +682,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const url = `http://${shownHost}:${actual}/#t=${token}`
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   const configWatch = watchConfig(boardDir, config, {
-    onConfig(next) {
+    onConfig(next, changed) {
+      if (!changed.length) return
       config = next
       publish(true)
     },

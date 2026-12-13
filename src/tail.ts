@@ -48,12 +48,14 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
     up ? entry("config", message, level) : `${t} ${message}`
   const list = (raw: unknown) => Array.isArray(raw) ? raw.map((item) => logText(item, 100, up?.secrets)).join(", ") : ""
   switch (event.type) {
-    case "config_reloaded":
-      return configEntry(`config reloaded: ${list(d.changed)}`)
+    case "config_reloaded": {
+      const changed = list(d.changed)
+      return configEntry(`config reloaded: ${d.recovered === true && !changed ? "recovered (no changes)" : changed}`)
+    }
     case "config_reload_failed":
       return configEntry(`config reload failed: ${logText(d.error, 300, up?.secrets)} (last good config kept)`, "warn")
     case "agents_changed":
-      return configEntry(`agent files changed: ${list(d.files)} (restart openboard up if a model changed)`)
+      return configEntry(`agent files changed: ${list(d.files)} (run opencode reload or restart openboard up if a model changed)`)
     case "filed":
       if (!up) return `${t} ${d.by?.role ?? "owner"} filed ${d.id}`
       if (typeof d.handoff?.from === "string")
@@ -87,7 +89,7 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
         const detail = value(runnerDiagDetail(diag))
         const reason = kind === "no_progress" ? "" : value(d.cause?.message, up ? 48 : 300)
         const session = value(d.session)
-        const next = kind === "no_progress" ? ` · next: ${session ? `opencode export ${session}` : "openboard status"}` : ""
+        const next = kind === "no_progress" ? ` · next: ${session ? `opencode session export ${session}` : "openboard status"}` : ""
         const start = `${role} ${action} after ${duration(diag.duration_ms)}: ${kind}${status} (${detail})${reason ? ` · ${reason}` : ""}`
         const reply = value(diag.reply, up ? Math.max(0, 159 - start.length - next.length - " · reply «»".length) : 160)
         const message = `${start}${reply ? ` · reply «${reply}»` : ""}${next}`

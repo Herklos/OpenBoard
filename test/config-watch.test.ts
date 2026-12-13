@@ -18,11 +18,16 @@ test("config watcher debounces edits, keeps the last good config and watches age
   mkdirSync(agentsDir, { recursive: true })
   let current = loadConfig(boardDir)
   const reloads: string[][] = []
+  const recoveries: boolean[] = []
   const errors: string[] = []
   const agents: string[][] = []
   const watcher = watchConfig(boardDir, current, {
     debounceMs: 15, agentsDir,
-    onConfig(config, changed) { current = config; reloads.push(changed) },
+    onConfig(config, changed, recovered) {
+      current = config
+      reloads.push(changed)
+      recoveries.push(recovered)
+    },
     onError(error) { errors.push(error) },
     onAgents(files) { agents.push(files) },
   })
@@ -46,10 +51,12 @@ test("config watcher debounces edits, keeps the last good config and watches age
   assert.deepEqual(agents, [["builder.md"]])
   assert.equal(errors.length, 1)
 
-  writeFileSync(path, original)
+  writeFileSync(path, original.replace("lease_minutes: 40", "lease_minutes: 42"))
   await wait(() => reloads.length > 1)
-  assert.equal(current.leaseMinutes, 40)
-  writeFileSync(path, original + "\n# comment only\n")
+  assert.equal(current.leaseMinutes, 42)
+  assert.deepEqual(reloads, [["lease_minutes"], []])
+  assert.deepEqual(recoveries, [false, true])
+  writeFileSync(path, readFileSync(path, "utf8") + "\n# comment only\n")
   writeFileSync(join(agentsDir, "builder.md"), "builder")
   await delay(45)
   assert.equal(reloads.length, 2)

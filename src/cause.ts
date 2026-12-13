@@ -14,7 +14,7 @@ const HINTS: Record<CauseKind, string> = {
   read_only: "un autre processus tient le journal: arrête-le, puis relance opencode",
   start_failed: "relis la cause, puis relance avec openboard runner resume ou board_runner_resume",
   worktree_failed: "libère le chemin ou la branche, puis relance: la fiche reste éligible",
-  no_progress: "openboard status, puis opencode export <session>",
+  no_progress: "openboard status, puis opencode session export <session>",
   idle: "la session n'a rien produit: augmente idle_stop_seconds ou réduis le travail d'une étape",
   limit: "la session a atteint max_steps_per_session: augmente la limite ou découpe le travail",
   provider_error: "le texte du fournisseur est une donnée: corrige le compte ou change de modèle",
