@@ -186,7 +186,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
     const page = await openChrome(browser)
     const { send, read, until } = page
     try {
-      await send("Page.navigate", { url: web.url })
+      await send("Page.navigate", { url: `${web.url}&screen=needs` })
       assert.ok(await until(`!!document.querySelector("#nav-host nav")`), `${kind}: nav`)
       assert.ok(await until(`!!document.querySelector("#status .status-pill")`), `${kind}: status pill`)
 
@@ -468,7 +468,7 @@ test("spacing polish: detail drawer outline/tabs/padding, needs approve/reject g
   const page = await openChrome(browser)
   const { send, read, until } = page
   try {
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav")
 
     // Needs me: Approve/Reject gap --space-2; .actions gap not zero
@@ -622,7 +622,7 @@ test("spacing polish: detail drawer outline/tabs/padding, needs approve/reject g
 
 const headerControlsScript = `(() => {
   const selectors = [
-    ".identity", "#status .status-pill", "[data-compose-open]", "[data-theme-toggle]",
+    ".identity", "#status .status-pill", "[data-compose-open]", "[data-agents-open]", "[data-theme-toggle]",
     "nav > button", "nav > .more > summary",
   ]
   const controls = selectors.flatMap(selector => [...document.querySelectorAll(selector)]
@@ -656,7 +656,7 @@ const headerControlsScript = `(() => {
   return failures
 })()`
 
-test("full domain labels fit and runner controls stay on Agents", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("full domain labels fit and runner controls stay in the Agents drawer", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
   for (const name of ["projects", "product", "ops"]) {
@@ -688,7 +688,7 @@ test("full domain labels fit and runner controls stay on Agents", { skip: chrome
         const stage = document.querySelector(".stage")
         const gutter = parseFloat(getComputedStyle(stage).paddingLeft)
         return {
-          hidden: getComputedStyle(document.querySelector("#rail")).display === "none",
+          hidden: !document.querySelector("#agents-drawer[open]"),
           fillsStage: Math.abs(document.querySelector("#content").getBoundingClientRect().width - (stage.clientWidth - 2 * gutter)) <= 1,
         }
       })()`)
@@ -713,22 +713,8 @@ test("full domain labels fit and runner controls stay on Agents", { skip: chrome
             }
           })()`)
           assert.deepEqual(sizes, { header: true, labels: true }, `${name} at ${width}px in ${theme}`)
-          for (const screen of ["needs", "agents"]) {
-            await read(`document.querySelector('#nav-host [data-screen="${screen}"]').click()`)
-            assert.ok(await until(`document.body.dataset.screen === "${screen}"`))
-            if (width === 820 && name === "engineering" && screen === "agents") {
-              const point = await read(`(() => {
-                const rect = document.querySelector('nav > [data-screen="board"]').getBoundingClientRect()
-                return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-              })()`) as { x: number; y: number }
-              await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point })
-              const boardBackground = await read(`getComputedStyle(document.querySelector('nav > [data-screen="board"]')).backgroundColor`)
-              if (boardBackground !== "rgba(0, 0, 0, 0)") headerFailures.push(`engineering@820 ${theme}: hovered Board has a selection fill on Agents`)
-              await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 })
-            }
-            const failures = await read(headerControlsScript) as string[]
-            headerFailures.push(...failures.map(failure => `${name}@${width} ${theme} ${screen}: ${failure}`))
-          }
+          const failures = await read(headerControlsScript) as string[]
+          headerFailures.push(...failures.map(failure => `${name}@${width} ${theme} needs: ${failure}`))
           if (name === "projects") {
             await read(`(() => {
               const direct = document.querySelector('nav > [data-screen="roadmap"]')
@@ -744,13 +730,11 @@ test("full domain labels fit and runner controls stay on Agents", { skip: chrome
           }
         }
       }
-      await read(`document.querySelector('#nav-host [data-screen="agents"]').click()`)
-      assert.ok(await until(`document.querySelector("#rail [data-act^=runner_]")?.getBoundingClientRect().height > 0`))
-      assert.ok(await read(`document.querySelector("#rail").getBoundingClientRect().top >= document.querySelector("#content").getBoundingClientRect().bottom`))
-      assert.ok(await read(`(() => {
-        document.querySelector("[data-rail-jump]").click()
-        return document.querySelector("#rail").contains(document.activeElement)
-      })()`), `Runner controls jump at ${width}px`)
+      await read(`document.querySelector("[data-agents-open]").click()`)
+      assert.ok(await until(`document.querySelector("#agents-drawer[open] [data-act^=runner_]")?.getBoundingClientRect().height > 0`))
+      assert.ok(await read(`document.querySelector("#agents-drawer").contains(document.activeElement)`))
+      await read(`document.querySelector("#agents-drawer button").click()`)
+      assert.ok(await until(`document.activeElement.matches("[data-agents-open]")`))
     }
     assert.deepEqual(headerFailures, [])
   } finally {

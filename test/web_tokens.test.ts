@@ -65,7 +65,7 @@ test("theme token hex values meet WCAG contrast in dark and light", () => {
   const textOnSurface = ["ink", "ink-2", "ink-3", "accent", "ok", "warn", "danger", "info"] as const
   for (const name of ["dark", "light"] as const) {
     const vars = themes[name]!
-    for (const key of [...textOnSurface, "bg", "surface-1", "surface-2", "surface-3", "accent-ink"]) {
+    for (const key of [...textOnSurface, "bg", "surface-1", "surface-2", "surface-3", "accent-soft", "accent-ink"]) {
       assert.ok(vars[key], `${name} missing --${key}`)
     }
     for (const fg of textOnSurface) {
@@ -75,7 +75,7 @@ test("theme token hex values meet WCAG contrast in dark and light", () => {
       }
     }
     for (const fg of ["ink", "ink-2"] as const) {
-      for (const bg of ["bg", "surface-3"] as const) {
+      for (const bg of ["bg", "surface-3", "accent-soft"] as const) {
         const score = ratio(vars[fg]!, vars[bg]!)
         assert.ok(score >= 4.5, `${name} --${fg} on --${bg}: ${score.toFixed(2)}`)
       }
@@ -88,11 +88,31 @@ test("theme token hex values meet WCAG contrast in dark and light", () => {
 })
 
 test("soft tokens use color-mix against surface-1", () => {
-  for (const name of ["accent-soft", "ok-soft", "warn-soft", "danger-soft"]) {
+  for (const name of ["ok-soft", "warn-soft", "danger-soft"]) {
     assert.match(css, new RegExp(`--${name}\\s*:\\s*color-mix\\(in srgb,\\s*var\\(--${name.replace(/-soft$/, "")}\\)\\s*14%,\\s*var\\(--surface-1\\)\\)`))
   }
 })
 
 test("reduced motion disables animation and transition", () => {
   assert.match(motionCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*animation:\s*none[\s\S]*transition:\s*none/)
+})
+
+test("h treats markup as a text node and rejects unsafe attributes", async () => {
+  const { h } = await import("../src/web/ui/dom.ts")
+  const children: unknown[] = []
+  const fake = {
+    createElement: () => ({ append: (child: unknown) => children.push(child), setAttribute() {} }),
+    createTextNode: (text: string) => ({ nodeType: 3, textContent: text }),
+  }
+  Object.defineProperty(globalThis, "document", { value: fake, configurable: true })
+  try {
+    const payload = '<img src=x onerror="window.__xss=1">'
+    h("p", null, payload)
+    assert.deepEqual(children, [{ nodeType: 3, textContent: payload }])
+    for (const attr of ["onclick", "onerror", "innerHTML", "style"]) {
+      assert.throws(() => h("p", { [attr]: payload }))
+    }
+  } finally {
+    Reflect.deleteProperty(globalThis, "document")
+  }
 })

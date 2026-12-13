@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { doctorBuild, staleWarning, warnIfStale } from "../src/stamp.ts"
 import { pageAssets } from "../src/web/generated.ts"
-import { STATE_TEXT, esc, kindLabel, mergeBoardColumns, renderActivity, renderAgents, renderApp, renderBanner, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+import { STATE_TEXT, esc, kindLabel, mergeBoardColumns, renderActivity, renderApp, renderBanner, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 
 const css = pageAssets["/app.css"]!.body
 const shell = readFileSync(new URL("../scripts/build.mjs", import.meta.url), "utf8")
@@ -157,7 +157,7 @@ test("the status banner explains each state and names a command", () => {
 })
 
 test("touch targets and phone text are sized in CSS", () => {
-  assert.match(css, /button,\s*summary,\s*\.chip\s*\{[^}]*min-height:\s*44px;?[^}]*min-width:\s*44px/)
+  assert.match(css, /button,\s*summary,\s*\.chip,\s*input,\s*textarea,\s*select\s*\{[^}]*min-height:\s*44px;?[^}]*min-width:\s*44px/)
   assert.match(css, /@media\s*\(\s*max-width:\s*720px\s*\)\s*\{[\s\S]*font-size:\s*16px/)
 })
 test("reduced motion removes animation and transitions", () => {
@@ -170,7 +170,6 @@ test("render functions stay stable for one model and one now", () => {
     agents: { roles: [{ role: "builder", state: { kind: "off", detail: "idle" }, model: "m", lastExit: { ts: "2026-01-01T00:00:00.000Z" } }] },
     activity: { events: [{ ts: "2026-01-01T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" }] },
   }
-  assert.equal(renderAgents(views.agents, now), renderAgents(views.agents, now))
   assert.equal(renderActivity(views.activity, now), renderActivity(views.activity, now))
   const source = readFileSync(new URL("../src/web/render.ts", import.meta.url), "utf8")
   assert.equal(source.includes("Date.now"), false)

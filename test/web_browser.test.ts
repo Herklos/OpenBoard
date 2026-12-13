@@ -136,7 +136,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
       ["#help", element("help")],
       ["#layout-probe", element("layout-probe")],
     ])
-    const location = { href: `${base}#t=${web.token}`, pathname: "/", search: "", hash: `#t=${web.token}` }
+    const location = { href: `${base}#t=${web.token}&screen=needs`, pathname: "/", search: "", hash: `#t=${web.token}&screen=needs` }
     const store = new Map<string, string>()
     const replaced: string[] = []
     const listeners = new Map<string, Array<() => void>>()
@@ -272,7 +272,7 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
   const page = await openChrome(browser)
   const { send, read } = page
   try {
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
     const until = Date.now() + STATE_CEILING_MS
     let href = ""
     let heading = ""
@@ -321,7 +321,7 @@ test("in write mode a note draft survives a re-render, the action toast outlasts
   const page = await openChrome(browser)
   const { send, read, until } = page
   try {
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector('[data-act="reject"]')`), "write controls")
     await read(`(() => { const note = document.querySelector('textarea[data-draft="note:${id}"]'); note.focus(); note.value = "keep this note"; note.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#app").firstElementChild.dataset.old = "1" })()`)
     assert.equal(await read(`document.querySelector("details.reply-commands").open`), false)
@@ -360,7 +360,7 @@ test("the composer ignores n while open, dedupes submits, shows network errors, 
   const page = await openChrome(browser)
   const { send, read, until } = page
   try {
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector("[data-compose-open]")`), "New button")
     await read(`(() => {
       window.errors = []
@@ -460,7 +460,7 @@ test("a 401 from /api/action or inbox DELETE kills auth and schedules no further
   const { send, read, until } = page
   const furtherApi = `(window.afterAuth || []).filter((row) => /\\/api\\/(inbox|snapshot|view|stream|action)/.test(row))`
   try {
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector('[data-act="approve"]')`), "write controls")
     await read(`(() => {
       window.afterAuth = []
@@ -540,7 +540,7 @@ test("offline then online returns the header to Live", { skip: chromeBrowserSkip
   const statusText = `document.querySelector("#status")?.innerText || ""`
   try {
     await send("Network.enable")
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector("h1")`), "loaded")
     assert.ok(await until(`/Live/.test(${statusText})`), `live first: ${await read(statusText)}`)
     await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
@@ -569,14 +569,14 @@ test("Open <ID> after filing binds to the new record of the filed kind, not an o
     await read(`(() => {
       document.querySelector("[data-compose-another]")?.click()
       document.querySelector("[data-compose-open]").click()
-      document.querySelector('#composer input[value="${kind}"]').click()
+      document.querySelector('#composer select[name="kind"]').value = "${kind}"
       document.querySelector('#composer input[name="title"]').value = "Same title"
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
     })()`)
     assert.ok(await until(`!document.querySelector("[data-compose-success]").hidden`), "queued state")
   }
   try {
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector("[data-compose-open]")`), "New button")
     await read(`(() => {
       const real = window.fetch
@@ -611,7 +611,7 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
   const page = await openChrome(browser)
   const { send, read, until } = page
   try {
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav hoisted")
     assert.ok(await until(`document.querySelector("h1.sr")?.textContent?.includes("Needs me")`), "sr heading")
     await read(`document.querySelector('[data-screen="board"]')?.click()`)
@@ -711,7 +711,7 @@ test("sticky Activity day headings clear the sticky chrome after scroll", { skip
   const page = await openChrome(browser)
   const { send, read, until } = page
   try {
-    await send("Page.navigate", { url: web.url })
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav hoisted")
     await read(`document.querySelector('[data-screen="activity"]')?.click()`)
     assert.ok(await until(`!!document.querySelector(".screen > section > h2")`), "activity day heading")
@@ -731,5 +731,85 @@ test("sticky Activity day headings clear the sticky chrome after scroll", { skip
     await page.close()
     await web.close()
     board.close()
+  }
+})
+
+test("Home renders text safely, confirms once, and adapts with the Agents drawer", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(findChrome()!)
+  const { send, read, until } = page
+  const payload = '<img src=x onerror="window.__xss=1">'
+  const fields = { id: "S-1", seen: { phase: "awaiting_approval", step: "Review", pendingHash: "hash" } }
+  const proposals = ["Pending", "Stale", "Applied", "Queued", "Pending"].map((state, index) => ({
+    id: String(index), action: "approve", domain: "engineering", kind: "spec_row",
+    title: payload, fields, state, steps: ["Approve the spec"], createdAt: "2026-01-01",
+  }))
+  try {
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      window.writes = [];
+      window.readOnly = false;
+      const realFetch = window.fetch;
+      window.fetch = async (path, init) => {
+        if (path === "/api/pulse") return Response.json({domains: ["engineering", "product", "pm", "ops"].map(name => ({
+          name, title: name, metric: {value: 22, label: "Records"}, context: "Project context", screen: "board", state: "Healthy", waiting: 0
+        }))});
+        if (path === "/api/chat" && init?.method !== "POST") return Response.json({
+          write: !window.readOnly, messages: [{id: "x", role: "assistant", text: ${JSON.stringify(payload)}, at: "2026-01-01"}],
+          proposals: ${JSON.stringify(proposals)}
+        });
+        if (init?.method === "POST") {
+          window.writes.push(JSON.parse(init.body));
+          return Response.json({queued: "request", requestId: "request"}, {status: 202});
+        }
+        return realFetch(path, init);
+      };
+    ` })
+    await send("Page.navigate", { url: web.url })
+    assert.ok(await until(`document.querySelectorAll(".pulse-tile").length === 4`))
+    assert.equal(await read(`document.querySelector("#context").hidden`), true)
+    assert.equal(await read(`document.querySelectorAll(".home img").length`), 0)
+    assert.equal(await read(`typeof window.__xss`), "undefined")
+    assert.equal(await read(`document.querySelector('[role=log] .message').textContent.includes(${JSON.stringify(payload)}) && document.querySelector(".proposal h3").textContent === ${JSON.stringify(payload)}`), true)
+    assert.deepEqual(await read(`[...document.querySelectorAll("[data-confirm]")].map(b => b.disabled)`), [false, true, true, true, false])
+    await read(`(() => { const b = document.querySelector("[data-confirm]"); b.click(); b.click(); })()`)
+    assert.ok(await until(`window.writes.length === 1`))
+    assert.deepEqual(await read("window.writes"), [{ action: "approve", ...fields, via: "web", proposalId: "0" }])
+    await read(`document.querySelector(".proposal:last-child [data-dismiss]").click()`)
+    assert.equal(await read(`document.querySelectorAll(".proposal").length`), 4)
+    assert.equal(await read(`window.writes.length`), 1)
+    await read(`window.readOnly = true; location.hash = "screen=home"`)
+    assert.ok(await until(`document.querySelector(".chat-compose textarea").disabled`))
+    assert.equal(await read(`[...document.querySelectorAll("[data-confirm]")].every(b => b.disabled)`), true)
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+    await read(`document.querySelector("[data-agents-open]").focus(); document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "A", bubbles: true}))`)
+    assert.ok(await until(`document.querySelector("#agents-drawer")?.open`))
+    await read(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Tab", shiftKey: true, bubbles: true}))`)
+    assert.equal(await read(`document.querySelector("#agents-drawer").contains(document.activeElement)`), true)
+    for (const theme of ["dark", "light"]) {
+      await read(`document.documentElement.dataset.theme = "${theme}"`)
+      for (const width of [1440, 820, 390]) {
+        await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 })
+        assert.ok(await until(`innerWidth === ${width}`))
+        const layout = await read(`(() => {
+          const pulse = getComputedStyle(document.querySelector(".pulse"));
+          const drawer = document.querySelector("#agents-drawer");
+          const motions = [drawer, document.querySelector(".pulse-tile")].map(el => [getComputedStyle(el).transitionDuration, getComputedStyle(el).animationDuration]);
+          const controls = [...document.querySelectorAll(".identity, #status, #compose-slot, [data-agents-open], [data-theme-toggle]")].map(el => el.getBoundingClientRect());
+          const headerFits = controls.every((a, i) => a.left >= 0 && a.right <= innerWidth && controls.slice(i + 1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+          return [document.documentElement.scrollWidth === document.documentElement.clientWidth, pulse.gridTemplateColumns.split(" ").filter(track => parseFloat(track) > 0).length, pulse.scrollSnapType, drawer.offsetWidth, motions, headerFits];
+        })()`)
+        assert.deepEqual(layout, [true, width === 820 ? 2 : 4, width === 390 ? "x mandatory" : "none", width === 390 ? 390 : 420, [["0s", "0s"], ["0s", "0s"]], true])
+      }
+    }
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    assert.ok(await until(`!document.querySelector("#agents-drawer")?.open && document.activeElement.matches("[data-agents-open]")`))
+    await read(`location.hash = "screen=agents"`)
+    assert.ok(await until(`document.querySelector("#agents-drawer").open && document.querySelector(".home")`))
+  } finally {
+    await page.close()
+    await web.close()
+    rmSync(p.dir, { recursive: true, force: true })
   }
 })

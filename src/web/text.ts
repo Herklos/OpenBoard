@@ -12,7 +12,7 @@ export const SCREEN_LABEL: Record<ScreenName, string> = {
   stats: "Stats",
 }
 
-export const NAV_BAR = ["needs", "board", "agents", "activity"] as const
+export const NAV_BAR = ["needs", "board", "activity"] as const
 export const NAV_MORE = ["failures", "roadmap", "release"] as const
 
 export const KIND_LABEL: Record<string, string> = {
@@ -110,7 +110,8 @@ export const HELP_ROWS = [
   ["N", "New record"],
   ["1–5", "Main screens"],
   ["6–8", "More screens"],
-  ["a", "Approve · focus Note"],
+  ["A", "Open Agents"],
+  ["D", "Switch domain"],
   ["r", "Reject · focus Note"],
   ["⌘/Ctrl+Enter", "Submit decision"],
   ["?", "This sheet"],
@@ -313,6 +314,8 @@ export function kindLabel(kind: string): string {
   return clean.charAt(0).toUpperCase() + clean.slice(1)
 }
 
+export const domainOptionalLabel = "Domain (optional)"
+export const domainAutomatic = "Automatic"
 export const resumeRunner = "Resume runner"
 export const startRunner = "Start runner"
 
@@ -467,3 +470,28 @@ export function schemeFromHash(hash: string): "" | "light" | "dark" {
   const scheme = params.get("scheme")
   return scheme === "light" || scheme === "dark" ? scheme : ""
 }
+
+export const HOME = {
+  title: "Home",
+  pulse: "Pulse",
+  primary: "Primary",
+  model: "xai/grok-4.5",
+  promise: "Proposes. You confirm. Nothing runs before that.",
+  starters: ["What needs me?", "Plan a spec for…", "Summarise today"],
+  message: "Message Primary",
+  send: "Send",
+  sending: "Sending",
+  readOnly: "This board link is read-only.",
+  proposal: "Proposal",
+  steps: "What will happen",
+  confirm: "Confirm",
+  edit: "Edit",
+  dismiss: "Dismiss",
+  dismissed: "Nothing was written.",
+  stale: "The target changed. Ask again.",
+  needs: "Needs you",
+  noneWaiting: "Nothing needs you right now.",
+  openAll: "Open all",
+  today: "Today",
+  noActivity: "No activity yet.",
+} as const

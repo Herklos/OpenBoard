@@ -12,7 +12,7 @@ import { startUpLog } from "../src/up-log.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { esc, renderActivity, renderAgents, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+import { esc, renderActivity, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 import { A, approvedSpecAndTask, built, tmp, tmpBoard, tmpProject, ROOT } from "./helpers.ts"
 
 built()
@@ -679,7 +679,6 @@ test("render escapes a hostile title from a real view and shows truncation", () 
     assert.match(drawn, /<nav[\s>]/)
     assert.match(drawn, new RegExp(name === "needs" ? "Needs me" : name === "board" ? "Board" : name[0]!.toUpperCase() + name.slice(1)))
   }
-  assert.match(renderAgents(views.agents as never), /planner|builder/)
   assert.doesNotMatch(renderFailures(views.failures as never), /<script/)
   assert.doesNotMatch(renderRoadmap(views.roadmap as never), /<script/)
   assert.doesNotMatch(renderRelease(views.release as never), /<script/)

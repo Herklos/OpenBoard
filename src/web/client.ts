@@ -1,10 +1,19 @@
-import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRail, renderRecord, renderStatusPill, renderToast, resolveBoardKind, SCREENS, selectDecide, type DomainInfo, type DomainScreen, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRecord, renderStatusPill, renderToast, resolveBoardKind, SCREENS, selectDecide, type DomainInfo, type DomainScreen, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
-import { ACTIVITY_LIMIT, SCHEME_KEY, canonicalDomain, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, composerTitle, composerTitleTask, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
+import { ACTIVITY_LIMIT, SCHEME_KEY, canonicalDomain, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
+
+import { domainLabel } from "./domains.ts"
+import { agentsBody, type AgentsView } from "./ui/agents.ts"
+import { h } from "./ui/dom.ts"
+import { drawer } from "./ui/drawer.ts"
+import { home, type Chat, type ListedProposal, type Pulse } from "./ui/home.ts"
+import { HOME, SCREEN_LABEL } from "./text.ts"
+
+declare const FILE_KINDS: readonly string[]
 
 const statusEl = document.querySelector("#status")
 const appEl = document.querySelector("#app")
-const railEl = document.querySelector("#rail")
+const agentsOpener = document.querySelector<HTMLButtonElement>("[data-agents-open]")
 const detailEl = document.querySelector("#detail")
 const helpEl = document.querySelector("#help")
 const jumpEl = document.querySelector("#jump")
@@ -15,13 +24,18 @@ const composerHost = document.querySelector("#composer-host")
 const navHost = document.querySelector("#nav-host")
 const domainHost = document.querySelector("#domain-host")
 const contextHost = document.querySelector("#context")
-const chromeEl = document.querySelector(".chrome")
 let listCursor = -1
 let jumpHits: JumpItem[] = []
 let jumpIndex = 0
 let token = sessionStorage.getItem("openboard-token") ?? ""
 let writeMode = false
-let screen: string = "needs"
+let screen = ""
+let agentsRequested = false
+let agentsPanel: HTMLElement | undefined
+let homePage: ReturnType<typeof home> | undefined
+let pulse: Pulse | undefined
+let chat: Chat | undefined
+let homeFetch = 0
 let kind = "task"
 let kindExplicit = false
 let selectedDomain = ""
@@ -85,13 +99,24 @@ function consumeHash(): void {
   if (root && scheme) root.dataset.theme = scheme
   const record = hashParams.get("record")
   pendingRecord = record
-  const domain = hashParams.get("domain")
-  if (domain) selectedDomain = canonicalDomain(domain)
+  const requested = hashParams.get("screen")
   const dscreen = hashParams.get("dscreen")
-  if (dscreen) {
-    domainScreenId = dscreen
-    screen = dscreen
+  agentsRequested = requested === "agents" || dscreen === "agents" || hashParams.has("agents")
+  if (agentsRequested) {
+    selectedDomain = ""
+    domainScreenId = ""
+    screen = ""
+    hashParams.delete("agents")
+    hashParams.delete("dscreen")
+    hashParams.delete("screen")
+    hashParams.delete("domain")
+    const rest = hashParams.toString()
+    history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""))
+    return
   }
+  selectedDomain = canonicalDomain(hashParams.get("domain") ?? "")
+  domainScreenId = dscreen ?? ""
+  screen = requested ?? domainScreenId
 }
 
 function syncDomainHash() {
@@ -100,6 +125,8 @@ function syncDomainHash() {
   else params.delete("domain")
   if (domainScreenId) params.set("dscreen", domainScreenId)
   else params.delete("dscreen")
+  if (domainScreenId) params.delete("screen")
+  else if (screen) params.set("screen", screen)
   const rest = params.toString()
   history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""))
 }
@@ -113,7 +140,6 @@ function currentDomainScreen(): DomainScreen | undefined {
 let pendingRecord: string | null = null
 let detailReturn: HTMLElement | null = null
 let detailPushed = false
-const RAIL_KEY = "openboard-rail"
 const searchParam = (key: string) => {
   try {
     return new URLSearchParams(location.search).get(key) || ""
@@ -124,16 +150,6 @@ const searchParam = (key: string) => {
 
 consumeHash()
 const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
-let railOpen: boolean | null = null
-try {
-  const saved = localStorage.getItem(RAIL_KEY)
-  if (saved === "0") railOpen = false
-  if (saved === "1") railOpen = true
-} catch { /* ignore */ }
-function syncStick(): void {
-  document.documentElement?.style?.setProperty("--stick", `${chromeEl?.offsetHeight ?? 0}px`)
-}
-
 function hoistChrome(): void {
   const nav = appEl?.querySelector(":scope > nav")
   navHost?.replaceChildren(...(nav ? [nav] : []))
@@ -144,7 +160,6 @@ function hoistChrome(): void {
     contextHost.hidden = !filters
   }
   ctx?.remove()
-  syncStick()
 }
 let toastTimer = 0
 let relativeTimer = 0
@@ -374,26 +389,6 @@ function applyNeeds(root: ParentNode | null): void {
   })
 }
 
-function applyRail(): void {
-  const node = railEl?.querySelector("details.rail")
-  if (!(node instanceof HTMLDetailsElement)) return
-  node.open = railOpen ?? true
-  node.addEventListener("toggle", () => {
-    railOpen = node.open
-    try { localStorage.setItem(RAIL_KEY, node.open ? "1" : "0") } catch { /* ignore */ }
-  })
-}
-
-function jumpRailRole(role: string): void {
-  const nodes = [...(railEl?.querySelectorAll("[data-role]") ?? [])] as HTMLElement[]
-  const target = (role ? nodes.find((node) => node.dataset.role === role) : undefined)
-    ?? railEl?.querySelector("[data-act], .rail-runner")
-  if (target instanceof HTMLElement) {
-    target.scrollIntoView({ block: "nearest" })
-    target.focus()
-  } else railEl?.scrollIntoView({ block: "nearest" })
-}
-
 function showToast(action: string, id: string, outcome: string, role = ""): void {
   if (!toastEl) return
   toastEl.innerHTML = renderToast(action, id, outcome, role)
@@ -488,19 +483,6 @@ function composerDialog(): HTMLDialogElement | null {
   return node as HTMLDialogElement
 }
 
-function selectedKind(form: HTMLFormElement): string {
-  const picked = form.querySelector('input[name="kind"]:checked')
-  return picked instanceof HTMLInputElement ? picked.value : "spec_row"
-}
-
-function updateComposerHint(form: HTMLFormElement): void {
-  const kind = selectedKind(form)
-  form.querySelectorAll("[data-compose-hint]").forEach((node) => {
-    if (!(node instanceof HTMLElement)) return
-    node.hidden = node.dataset.composeHint !== kind
-  })
-}
-
 function updateCounts(form: HTMLFormElement): void {
   const title = form.querySelector('input[name="title"]')
   const body = form.querySelector('textarea[name="body"]')
@@ -512,8 +494,7 @@ function updateCounts(form: HTMLFormElement): void {
   if (submit instanceof HTMLButtonElement && title instanceof HTMLInputElement) {
     submit.disabled = !title.value.trim()
   }
-  const heading = form.querySelector("#composer-title")
-  if (heading) heading.textContent = selectedKind(form) === "task" ? composerTitleTask : composerTitle
+
 }
 
 function setComposerMode(form: HTMLFormElement, mode: "edit" | "success"): void {
@@ -525,7 +506,10 @@ function setComposerMode(form: HTMLFormElement, mode: "edit" | "success"): void 
   if (actions instanceof HTMLElement) actions.hidden = mode === "success"
 }
 
+let editedRefs: unknown
+
 function resetComposer(form: HTMLFormElement): void {
+  editedRefs = undefined
   clearDraft("file:kind")
   clearDraft("file:title")
   clearDraft("file:body")
@@ -538,9 +522,8 @@ function resetComposer(form: HTMLFormElement): void {
     title.removeAttribute("aria-invalid")
   }
   if (body instanceof HTMLTextAreaElement) body.value = ""
-  form.querySelectorAll('input[name="kind"]').forEach((node) => {
-    if (node instanceof HTMLInputElement) node.checked = node.value === "spec_row"
-  })
+  const kindInput = form.querySelector<HTMLSelectElement>('select[name="kind"]')
+  if (kindInput) kindInput.value = "spec_row"
   if (err instanceof HTMLElement) { err.hidden = true; err.textContent = "" }
   if (titleErr instanceof HTMLElement) titleErr.hidden = true
   const openBtn = form.querySelector("[data-compose-open-id]")
@@ -552,18 +535,34 @@ function resetComposer(form: HTMLFormElement): void {
   const submit = form.querySelector("[data-compose-submit]")
   if (submit instanceof HTMLButtonElement) { submit.disabled = false; submit.textContent = composerSubmit }
   setComposerMode(form, "edit")
-  updateComposerHint(form)
   updateCounts(form)
   pendingOpen = null
 }
 
-function openComposer(): void {
+function openComposer(proposal?: ListedProposal): void {
   if (!writeMode) return
   ensureComposer(true)
   const dialog = composerDialog()
   const form = dialog?.querySelector("form[data-file]")
   if (!(dialog && form instanceof HTMLFormElement) || dialog.open) return
   setComposerMode(form, "edit")
+  const domainInput = form.querySelector<HTMLSelectElement>('select[name="domain"]')
+  if (domainInput) {
+    const domains = lastDomains.filter((domain) => domain.scope !== "global")
+    domainInput.replaceChildren(new Option("Automatic", ""), ...domains.map((domain) => new Option(domain.title, domain.name)))
+    const requested = proposal?.fields.domain ?? proposal?.domain ?? selectedDomain
+    domainInput.value = domains.some((domain) => domain.name === requested) ? String(requested) : ""
+  }
+  if (proposal) {
+    const kind = form.querySelector<HTMLSelectElement>('select[name="kind"]')
+    const title = form.querySelector<HTMLInputElement>('input[name="title"]')
+    const body = form.querySelector<HTMLTextAreaElement>('textarea[name="body"]')
+    if (kind) kind.value = String(proposal.fields.kind ?? proposal.kind ?? "spec_row")
+    if (title) title.value = String(proposal.fields.title ?? proposal.title)
+    if (body) body.value = String(proposal.fields.body ?? "")
+    editedRefs = proposal.fields.refs
+    updateCounts(form)
+  }
   setBackdrop(true)
   if (typeof dialog.showModal === "function") dialog.showModal()
   else dialog.setAttribute("open", "")
@@ -582,18 +581,14 @@ function closeComposer(): void {
 function ensureComposer(write = writeMode): void {
   if (!composerHost) return
   if (composerHost.querySelector("#composer") && Boolean(composerHost.querySelector("[data-compose-readonly]")) === !write) return
-  composerHost.innerHTML = renderComposer(write)
+  composerHost.innerHTML = renderComposer(write, FILE_KINDS)
   if (write) bindComposer(composerHost)
 }
 
 function bindComposer(root: ParentNode): void {
   const form = root.querySelector("form[data-file]")
   if (!(form instanceof HTMLFormElement)) return
-  updateComposerHint(form)
   updateCounts(form)
-  form.querySelectorAll('input[name="kind"]').forEach((node) => {
-    node.addEventListener("change", () => updateComposerHint(form))
-  })
   form.querySelector('input[name="title"]')?.addEventListener("input", () => {
     updateCounts(form)
     const title = form.querySelector('input[name="title"]')
@@ -629,7 +624,7 @@ function bindComposer(root: ParentNode): void {
 let filing = false
 
 async function submitComposer(form: HTMLFormElement): Promise<void> {
-  if (filing) return
+  if (filing || !writeMode || !form.querySelector("[data-compose-success]")?.hasAttribute("hidden")) return
   const title = form.querySelector('input[name="title"]')
   const body = form.querySelector('textarea[name="body"]')
   const titleErr = form.querySelector("[data-compose-title-error]")
@@ -647,11 +642,12 @@ async function submitComposer(form: HTMLFormElement): Promise<void> {
   }
   if (err instanceof HTMLElement) { err.hidden = true; err.textContent = "" }
   if (submit instanceof HTMLButtonElement) { submit.disabled = true; submit.textContent = composerQueuing }
-  const kindValue = selectedKind(form)
+  const kindValue = form.querySelector<HTMLSelectElement>('select[name="kind"]')?.value ?? "spec_row"
+  const domain = form.querySelector<HTMLSelectElement>('select[name="domain"]')?.value
   const titleValue = title.value
   const before = new Set(listedRecords(lastViews).map((item) => item.id ?? ""))
   filing = true
-  const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value }, { toast: false })
+  const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value, ...(domain ? { domain } : {}), ...(editedRefs ? { refs: editedRefs } : {}) }, { toast: false })
     .catch(() => ({ status: 0, outcome: "network error", queued: "" }))
     .finally(() => { filing = false })
   if (res.status === 202) {
@@ -692,10 +688,10 @@ function findQueuedRecord(views: Record<string, unknown> | undefined): string {
 
 function paintCompose(write: boolean): void {
   writeMode = write
-  if (composeSlot) composeSlot.innerHTML = renderNewButton(write)
-  composeSlot?.querySelector("[data-compose-open]")?.addEventListener("click", () => {
-    if (writeMode) openComposer()
-  })
+  if (composeSlot && (!composeSlot.firstElementChild || composeSlot.firstElementChild.hasAttribute("disabled") === write)) {
+    composeSlot.innerHTML = renderNewButton(write)
+    composeSlot.querySelector("[data-compose-open]")?.addEventListener("click", () => openComposer())
+  }
   ensureComposer(write)
   if (!write) closeComposer()
 }
@@ -720,49 +716,36 @@ function bindCopy(root: ParentNode | null) {
   })
 }
 
+function navigate(name: string, domain?: string, domainScreen = ""): void {
+  if (name === "agents") { openAgents(); return }
+  if (domain) selectedDomain = domain
+  domainScreenId = domainScreen
+  screen = name
+  syncDomainHash()
+  listCursor = -1
+  closeDetail()
+  void reload().catch(() => setStatus("reconnecting"))
+}
+
 function bindDomainHost() {
-  domainHost?.querySelectorAll("[data-domain]").forEach((node) => {
+  domainHost?.querySelectorAll<HTMLElement>("[data-domain]").forEach((node) => {
     node.addEventListener("click", () => {
-      const name = (node as HTMLElement).dataset.domain
-      if (!name) return
-      selectedDomain = name
-      const domain = lastDomains.find((d) => d.name === name)
-      const first = domain?.screens?.[0]
-      domainScreenId = first?.id ?? ""
-      screen = domainScreenId || "needs"
-      syncDomainHash()
-      const details = domainHost.querySelector("details.domain-switch")
-      if (details) details.removeAttribute("open")
-      listCursor = -1
-      void reload().catch(() => setStatus("reconnecting"))
+      const domain = lastDomains.find((item) => item.name === node.dataset.domain)
+      if (!domain) return
+      const first = domain.screens?.[0]?.id
+      domainHost.querySelector("details.domain-switch")?.removeAttribute("open")
+      navigate(first ?? "needs", domain.name, first)
     })
   })
 }
 
 function bind(root: ParentNode | null) {
-  root?.querySelectorAll("[data-screen]").forEach((node) => {
+  root?.querySelectorAll<HTMLElement>("[data-screen]").forEach((node) => {
     node.addEventListener("click", () => {
-      const el = node as HTMLElement
-      const name = el.dataset.screen
+      const name = node.dataset.screen
       if (!name) return
-      const domainScreen = el.dataset.domainScreen
-      if (domainScreen) {
-        const [domain, sid] = domainScreen.split(":")
-        if (domain) selectedDomain = domain
-        domainScreenId = sid || name
-        screen = domainScreenId
-        syncDomainHash()
-        listCursor = -1
-        void reload().catch(() => setStatus("reconnecting"))
-        return
-      }
-      if (SCREENS.includes(name as (typeof SCREENS)[number])) {
-        screen = name
-        domainScreenId = ""
-        syncDomainHash()
-        listCursor = -1
-        void reload().catch(() => setStatus("reconnecting"))
-      }
+      const [domain, sid] = node.dataset.domainScreen?.split(":") ?? []
+      navigate(name, domain, sid)
     })
   })
   root?.querySelectorAll("[data-kind], [data-since]").forEach((node) => {
@@ -816,18 +799,6 @@ function bind(root: ParentNode | null) {
     node.addEventListener("click", () => {
       needsFilter = (node as HTMLElement).dataset.needsFilter || "all"
       paintLast()
-    })
-  })
-  root?.querySelectorAll("[data-rail-jump]").forEach((node) => {
-    node.addEventListener("click", () => {
-      const role = (node as HTMLElement).dataset.role || ""
-      const rail = railEl?.querySelector("details.rail")
-      if (rail instanceof HTMLDetailsElement) {
-        rail.open = true
-        railOpen = true
-        try { localStorage.setItem(RAIL_KEY, "1") } catch { /* ignore */ }
-      }
-      jumpRailRole(role)
     })
   })
   root?.querySelectorAll("[data-tab]").forEach((node) => {
@@ -929,6 +900,14 @@ function bind(root: ParentNode | null) {
   })
 }
 
+function writeRequest(path: string, payload: Record<string, unknown>): Promise<Response> {
+  return fetch(path, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+}
+
 async function postAction(payload: Record<string, unknown>, opts: { toast?: boolean } = {}): Promise<{ status: number; outcome: string; queued?: string }> {
   const action = String(payload.action ?? "")
   const id = String(payload.id ?? "")
@@ -937,11 +916,7 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
     if (opts.toast !== false) showToast(action, id, "session expired", role)
     return { status: 401, outcome: "session expired" }
   }
-  const res = await fetch("/api/action", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  })
+  const res = await writeRequest("/api/action", payload)
   let outcome = "queued"
   let queued = ""
   let requestId = ""
@@ -949,7 +924,7 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
   try { body = await res.json() as typeof body } catch { /* status only */ }
   if (typeof body.queued === "string") queued = body.queued
   if (typeof body.requestId === "string") requestId = body.requestId
-  if (isAuthStatus(res.status)) {
+  if (isAuthStatus(res.status) && !(payload.proposalId && res.status === 403)) {
     killAuth("invalid")
     if (opts.toast !== false) showToast(action, id, "session expired", role)
     return { status: res.status, outcome: "session expired" }
@@ -984,7 +959,8 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
     } else if (code === "stale_approval") {
       outcome = staleApprovalReason(id)
       if (id) refusedById.set(id, outcome)
-    } else outcome = code
+    } else if (code === "stale_proposal") outcome = HOME.stale
+    else outcome = code
   }
   if (outcome !== "note_required") {
     try {
@@ -1110,7 +1086,7 @@ function renderAuthScreen(kind: "missing" | "invalid"): void {
   if (!appEl) return
   const lead = kind === "invalid" ? invalidTokenText() : missingTokenText()
   appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="text" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p>${copyBlock("openboard web")}</div>`
-  railEl?.replaceChildren()
+  agentsOpener?.setAttribute("hidden", "")
   document.body.removeAttribute("data-screen")
   hoistChrome()
   bindCopy(appEl)
@@ -1141,6 +1117,7 @@ function killAuth(kind: "missing" | "invalid" = "invalid"): void {
   loopAbort?.abort()
   loopAbort = null
   closeComposer()
+  document.querySelector<HTMLDialogElement>("#agents-drawer")?.close()
   clearDetailUi()
   setStatus(kind === "missing" ? "token missing" : "token invalid")
   renderAuthScreen(kind)
@@ -1207,7 +1184,7 @@ async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<str
 let lastModel: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } } | undefined
 let lastBoard: unknown
 
-function recentForRail(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
+function recentActivity(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
   const events = [...((views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? [])]
   events.sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
   return events.slice(0, 5)
@@ -1263,6 +1240,88 @@ async function loadOlderActivity(): Promise<void> {
   paint(lastModel, lastBoard)
 }
 
+async function loadHome(chatChanged = true): Promise<void> {
+  const request = ++homeFetch
+  const [nextPulse, nextChat] = await Promise.all([
+    api("/api/pulse").then((res) => res.ok ? res.json() as Promise<Pulse> : undefined),
+    chatChanged || !chat ? api("/api/chat").then((res) => res.ok ? res.json() as Promise<Chat> : undefined) : chat,
+  ])
+  if (request !== homeFetch) return
+  pulse = nextPulse
+  chat = nextChat
+}
+
+async function sendChat(text: string): Promise<boolean> {
+  try {
+    const res = await writeRequest("/api/chat", { text })
+    if (res.status === 401) killAuth("invalid")
+    if (res.status === 403 && chat) chat = { ...chat, write: false }
+    if (res.status !== 202) showToast("", "", res.status === 403 ? HOME.readOnly : "Message could not be sent.")
+    await loadHome().then(paintLast).catch(() => setStatus("reconnecting"))
+    return res.status === 202
+  } catch {
+    showToast("", "", "Message could not be sent.")
+    return false
+  }
+}
+
+function paintHome() {
+  homePage ??= home({
+    navigate: (name, domain) => navigate(name, domain, domain ? name : ""),
+    record: (id) => { void openRecord(id).catch(() => setStatus("reconnecting")) },
+    send: sendChat,
+    confirm: async (proposal) => {
+      try {
+        const result = await postAction({ action: proposal.action, ...proposal.fields, via: "web", proposalId: proposal.id })
+        return result.status === 202
+      } catch {
+        showToast("", "", "Confirmation could not be sent.")
+        return false
+      }
+    },
+    edit: openComposer,
+    toast: (message) => showToast("", "", message),
+  })
+  if (!homePage.root.isConnected) appEl?.replaceChildren(homePage.root)
+  const needs = (lastViews?.needs as { items?: Record<string, unknown>[] } | undefined)?.items ?? []
+  const queued = new Set(overlayForPaint()?.items.filter((item) => item.state === "queued").map((item) => item.targetId))
+  homePage.update({ pulse, chat, write: writeMode, needs: needs.filter((item) => !queued.has(String(item.id))), activity: recentActivity(lastViews) })
+}
+
+let agentsKey = ""
+
+function paintAgents() {
+  if (!agentsOpener) return
+  const view = lastViews?.agents as AgentsView | undefined
+  const running = view?.roles?.filter((role) => role.state?.kind === "running").length ?? 0
+  agentsOpener.textContent = running ? `${SCREEN_LABEL.agents} · ${running}` : SCREEN_LABEL.agents
+  agentsOpener.hidden = false
+  if (agentsPanel?.isConnected) {
+    const overlay = overlayForPaint()
+    const key = JSON.stringify([view, lastRunner, overlay?.writer, overlay?.drift, writeMode, stopped])
+    if (agentsKey !== key) {
+      agentsKey = key
+      const focused = agentsPanel.contains(document.activeElement)
+      agentsPanel.replaceChildren(...agentsBody(view, lastRunner, overlay, writeMode, stopped, (action) =>
+        postAction({ action }).catch(() => setStatus("reconnecting"))))
+      if (focused) (agentsPanel.querySelector<HTMLButtonElement>("button:not(:disabled)") ??
+        agentsPanel.parentElement?.querySelector("button"))?.focus()
+    }
+  }
+  if (agentsRequested) {
+    agentsRequested = false
+    openAgents()
+  }
+}
+
+function openAgents(): void {
+  if (!agentsOpener || agentsOpener.hidden || modalOpen()) return
+  agentsPanel = h("div", { class: "agents-stack" })
+  agentsKey = ""
+  drawer("agents-drawer", SCREEN_LABEL.agents, agentsOpener, agentsPanel)
+  paintAgents()
+}
+
 function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } }, board?: unknown): void {
   if (authDead) return
   lastModel = model
@@ -1273,8 +1332,6 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const scrollY = window.scrollY
   noteActivityIncoming(model.views)
   captureDrafts(appEl)
-  captureDrafts(railEl)
-  captureDrafts(composerHost)
   captureNeeds(appEl)
   const write = Boolean(model.write)
   const overlay = overlayForPaint()
@@ -1284,11 +1341,8 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     ? { ...(model.views.activity as Record<string, unknown>), events: activityEventsOf(model.views) }
     : model.views?.activity
   const views = model.views ? { ...model.views, ...(activity ? { activity } : {}) } : model.views
-  const domainsView = views?.domains as { items?: DomainInfo[] } | undefined
-  lastDomains = Array.isArray(domainsView?.items) ? domainsView.items.filter((domain) => domain.scope !== "global") : []
-  const multi = lastDomains.length >= 2
-  if (!selectedDomain && lastDomains[0]) selectedDomain = lastDomains[0].name
-  if (multi && domainHost) {
+  const multi = lastDomains.filter((domain) => domain.scope !== "global").length >= 2
+  if (lastDomains.length >= 2 && domainHost) {
     domainHost.innerHTML = renderDomainSwitcher(lastDomains, selectedDomain)
     bindDomainHost()
   } else if (domainHost) domainHost.innerHTML = ""
@@ -1301,28 +1355,24 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     ...(dscreen && screen === dscreen.id ? { domainScreen: dscreen, domainRecords } : {}),
   }
   paintCompose(write)
-  if (board) show(renderApp({ views: { board, needs: views?.needs, domains: views?.domains }, journal: model.journal, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, appOpts))
-  else show(renderApp({ ...model, views, runner: model.runner ?? lastRunner }, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, appOpts))
-  hoistChrome()
-  show(screen === "agents" ? renderRail(model.views?.agents as { roles?: Record<string, unknown>[] } | undefined, write, {
-    writer: overlay?.writer ?? inboxOverlay?.writer,
-    recent: recentForRail(model.views),
-    now: refreshedAt,
-    runnerOn,
-    showSystem: activityShowSystem,
-  }) : "", railEl)
+  const modelForScreen = { ...model, views: board ? { ...views, board } : views, runner: model.runner ?? lastRunner }
+  const homeScreen = dscreen?.builtin === "home" && screen === dscreen.id
+  show(renderApp(modelForScreen, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, appOpts), homeScreen ? navHost : appEl)
+  if (homeScreen) {
+    if (contextHost) { contextHost.replaceChildren(); contextHost.hidden = true }
+    paintHome()
+  } else {
+    hoistChrome()
+  }
+  paintAgents()
   restoreDrafts(appEl)
-  restoreDrafts(railEl)
-  restoreDrafts(composerHost)
   applyNeeds(appEl)
-  applyRail()
   if (window.matchMedia("(min-width: 721px)").matches) {
     appEl?.querySelectorAll("details.col:not(.col-empty)").forEach((node) => node.setAttribute("open", ""))
   }
   bind(navHost)
   bind(contextHost)
-  bind(appEl)
-  bind(railEl)
+  if (dscreen?.builtin !== "home") bind(appEl)
   if (listCursor >= 0) paintCursor()
   if (pendingOpen) {
     const id = findQueuedRecord(model.views)
@@ -1354,7 +1404,7 @@ function paintLast(): void {
   if (lastModel) paint(lastModel, lastBoard)
 }
 
-async function reload() {
+async function reload(chatChanged = true) {
   if (authDead) return
   const snapRes = await api(`/api/snapshot?since=${since}`)
   const snap = await snapRes.json() as { seq: number; journal: string; write?: boolean; project?: string; runner?: { state: string; why: string }; views: Record<string, unknown> }
@@ -1373,12 +1423,22 @@ async function reload() {
     const res = await api(`/api/view/activity?n=${activityN}`)
     if (res.ok) snap.views.activity = await res.json()
   }
-  const dscreen = (() => {
-    const domains = (snap.views.domains as { items?: DomainInfo[] } | undefined)?.items?.filter((domain) => domain.scope !== "global") ?? []
-    lastDomains = domains
-    if (!selectedDomain && domains[0]) selectedDomain = domains[0].name
-    return currentDomainScreen()
-  })()
+  lastDomains = (snap.views.domains as { items?: DomainInfo[] } | undefined)?.items ?? []
+  const general = lastDomains.find((domain) => domain.scope === "global" && domain.screens?.some((item) => item.builtin === "home"))
+  if ((!screen && !selectedDomain && general) || (screen === "home" && general)) {
+    selectedDomain = general.name
+    domainScreenId = general.screens!.find((item) => item.builtin === "home")!.id
+    screen = domainScreenId
+  }
+  if (!selectedDomain) selectedDomain = lastDomains.find((domain) => domain.scope !== "global")?.name ?? ""
+  if (!screen) {
+    domainScreenId = lastDomains.find((domain) => domain.name === selectedDomain)?.screens?.[0]?.id ?? ""
+    screen = hashParamsOf(location.hash).has("domain") ? domainScreenId || "needs" : "needs"
+    if (screen === "needs") domainScreenId = ""
+  }
+  if (screen === "board" && !domainScreenId) selectedDomain = lastDomains.find((domain) => domain.scope !== "global")?.name ?? selectedDomain
+  const dscreen = currentDomainScreen()
+  if (general) await loadHome(chatChanged)
   if (dscreen && screen === dscreen.id && !dscreen.builtin) {
     const kinds = (dscreen.kinds ?? []).join(",")
     const statuses = (dscreen.statuses ?? []).join(",")
@@ -1465,7 +1525,11 @@ async function stream() {
           await loadInbox().catch(() => {})
           paintLast()
         }
-      } else if (part.includes("event: reset") || part.includes("event: changed")) await reload().catch(() => setStatus("reconnecting"))
+      } else if (part.includes("event: reset") || part.includes("event: changed")) {
+        const data = part.split("\n").find((line) => line.startsWith("data: "))
+        const chatChanged = part.includes("event: reset") || Boolean(data && JSON.parse(data.slice(6)).chat)
+        await reload(chatChanged).catch(() => setStatus("reconnecting"))
+      }
     }
   }
   streamLive = false
@@ -1531,7 +1595,7 @@ function typingTarget(target: EventTarget | null): boolean {
 
 function modalOpen(): boolean {
   const dialog = composerDialog()
-  if (dialog?.open) return true
+  if (dialog?.open || document.querySelector("#agents-drawer[open]")) return true
   if (detailEl && !detailEl.hasAttribute("hidden")) return true
   if (helpEl && !helpEl.hasAttribute("hidden")) return true
   if (jumpEl && !jumpEl.hasAttribute("hidden")) return true
@@ -1656,6 +1720,7 @@ function runSelectedDecide(form: HTMLFormElement): void {
 }
 
 document.addEventListener("keydown", (event) => {
+  if (document.querySelector("#agents-drawer[open]")) return
   if (detailEl && !detailEl.hasAttribute("hidden")) trapFocus(detailEl as HTMLElement, event)
   if (jumpEl && !jumpEl.hasAttribute("hidden")) {
     if (event.key === "Escape") { event.preventDefault(); closeJump(); return }
@@ -1695,9 +1760,24 @@ document.addEventListener("keydown", (event) => {
     }
     document.querySelector("details.status-pill[open]")?.removeAttribute("open")
     document.querySelector("nav details.more[open]")?.removeAttribute("open")
+    domainHost?.querySelector("details[open]")?.removeAttribute("open")
     return
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return
+  if (action && "agents" in action) {
+    event.preventDefault()
+    openAgents()
+    return
+  }
+  if (action && "domains" in action) {
+    const details = domainHost?.querySelector("details")
+    if (details) {
+      event.preventDefault()
+      details.open = !details.open
+      details.querySelector<HTMLElement>(details.open ? "[aria-checked=true]" : "summary")?.focus()
+    }
+    return
+  }
   if (action && "compose" in action) {
     if (writeMode) {
       event.preventDefault()
@@ -1737,13 +1817,7 @@ document.addEventListener("keydown", (event) => {
     decideOnCursor(action.decide)
     return
   }
-  if (action && "screen" in action) {
-    screen = action.screen
-    listCursor = -1
-    closeDetail()
-    void reload().catch(() => setStatus("reconnecting"))
-    return
-  }
+  if (action && "screen" in action) navigate(action.screen)
 })
 
 document.querySelector("#backdrop")?.addEventListener("click", () => {
@@ -1798,8 +1872,7 @@ window.addEventListener("popstate", () => {
   } else if (record) void openRecord(record).catch(() => setStatus("reconnecting"))
 })
 
-window.addEventListener("resize", syncStick)
-syncStick()
+agentsOpener?.addEventListener("click", openAgents)
 
 if (!token) {
   killAuth("missing")

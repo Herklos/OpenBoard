@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
-import { resolveBoardKind, renderActivity, renderApp, renderBoard, renderNeeds } from "../src/web/render.ts"
+import { resolveBoardKind, renderActivity, renderApp, renderBoard, renderNav, renderNeeds } from "../src/web/render.ts"
 
 const css = pageAssets["/app.css"]!.body
 const shell = pageAssets["/"]!.body
@@ -50,9 +50,25 @@ test("renderApp moves filters into context and hides the screen title", () => {
   assert.match(needs, /data-needs-filter="all"/)
   assert.match(needs, /<h1 class="sr">Needs me/)
 
-  const agents = renderApp({ views: { agents: { roles: [] } } }, "agents")
-  assert.doesNotMatch(agents, /class="context"/)
-  assert.match(agents, /<h1 class="sr">Agents<\/h1>/)
+  const home = renderApp({}, "home", 0, false, null, {}, new Set(), "all", "7d", "all", 0, {
+    domainScreen: { id: "home", title: "Home", layout: "home", builtin: "home" },
+  })
+  assert.doesNotMatch(home, /class="context"|class="filters"/)
+  const general = renderNav("home", 0, 0, { domainScreens: [{ id: "home", title: "Home" }], domain: "general" })
+  const visible = general.replace(/<details[\s\S]*<\/details>/, "")
+  const desk = visible.replace(/<button[^>]*class="nav-phone"[^>]*>[\s\S]*?<\/button>/g, "")
+  assert.deepEqual([...desk.matchAll(/data-screen="([^"]+)"/g)].map((match) => match[1]), ["home", "needs", "activity", "stats"])
+  const phone = [...visible.matchAll(/<button\b([^>]*)>/g)].filter((match) => !match[1]!.includes("nav-desk")).map((match) => match[1]!.match(/data-screen="([^"]+)"/)?.[1])
+  assert.deepEqual(phone, ["home", "needs", "activity"])
+  assert.match(visible, /class="nav-phone"[^>]*data-screen="home"[^>]*>[\s\S]*?<span class="nav-ic"><svg class="icon"[^>]*><use href="#i-home"><\/use><\/svg><\/span><span class="nav-label">/)
+  assert.equal(phone.length + 1 <= 5, true)
+  const sheet = general.match(/<details[\s\S]*<\/details>/)?.[0] ?? ""
+  assert.doesNotMatch(sheet, /data-screen="home"/)
+  const homeCss = readFileSync(new URL("../src/web/css/home.css", import.meta.url), "utf8")
+  assert.match(homeCss, /@media \(max-width: 600px\) \{[\s\S]*\.chat-stream \{[^}]*display:\s*block[^}]*overflow:\s*visible/)
+  const homeUi = readFileSync(new URL("../src/web/ui/home.ts", import.meta.url), "utf8")
+  assert.match(homeUi, /h\("span", null, kindLabel\(String\(item\.kind\)\)\)/)
+  assert.match(homeUi, /h\("span", null, domainLabel\(String\(item\.domain \?\? ""\)\)\)/)
 })
 
 test("standalone screen renders still expose filters for unit tests", () => {
@@ -78,14 +94,12 @@ test("old stacked screen-head styles are gone", () => {
 })
 
 test("in-page sticky elements clear the sticky chrome", () => {
-  assert.match(css, /--stick:\s*6rem/)
+  assert.match(css, /--stick:\s*\d+px/)
   assert.match(css, /\.screen\s*>\s*section\s*>\s*h2\s*\{[^}]*top:\s*var\(--stick\)/)
   assert.match(css, /\.col\s*>\s*summary\s*\{[\s\S]*?top:\s*var\(--stick\)/)
   assert.doesNotMatch(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s*300px/)
-  assert.match(css, /body\[data-screen="?agents"?\] #rail\s*\{[^}]*display:\s*block/)
+  assert.doesNotMatch(css, /#rail\b/)
   assert.match(css, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*>\s*summary\s*\{[^}]*top:\s*0/)
-  assert.match(client, /setProperty\("--stick"/)
-  assert.match(client, /offsetHeight/)
 })
 
 test("narrow desktop header keeps actions on the first row and keeps nav on one row", () => {

@@ -7,13 +7,13 @@ body:has(.composer[open]) #backdrop,
 body:has(#help:not([hidden])) #backdrop,
 body:has(#jump:not([hidden])) #backdrop { display: block !important; }
 
-#detail:not([hidden]) { position: fixed; z-index: 3; top: 0; right: 0; bottom: 0; width: min(480px, 100%); overflow: auto; background: var(--surface-1); color: var(--ink); border-left: 1px solid var(--border); padding: var(--space-5); box-shadow: var(--shadow-drawer); }
+#detail:not([hidden]) { position: fixed; z-index: 3; top: 0; right: 0; bottom: 0; width: min(480px, 100%); overflow: auto; background: var(--surface-1); color: var(--ink); border-left: 1px solid var(--border-strong); padding: var(--space-5); box-shadow: var(--shadow-drawer); }
 .drawer-head { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); }
 .drawer-head .idline { margin: 0; flex: 1; min-width: 0; }
 
 @media (prefers-reduced-motion: no-preference) {
   #detail:not([hidden]),
-  .composer[open] { animation: drawer-in 160ms ease-out; }
+  .composer[open], .ui-drawer[open] { animation: drawer-in 160ms ease-out; }
 }
 
 @keyframes drawer-in {
@@ -41,7 +41,7 @@ body:has(#jump:not([hidden])) #backdrop { display: block !important; }
 
 .composer::backdrop { background: transparent; }
 
-.composer[open] { position: fixed; z-index: 3; inset: 0 0 0 auto; width: min(480px, 100%); height: 100%; max-height: 100%; margin: 0; border: 0; border-left: 1px solid var(--border); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-drawer); overflow: auto; }
+.composer[open] { position: fixed; z-index: 3; inset: 0 0 0 auto; width: min(480px, 100%); height: 100%; max-height: 100%; margin: 0; border: 0; border-left: 1px solid var(--border-strong); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-drawer); overflow: auto; }
 
 .composer-card { width: 100%; max-width: 100%; margin: 0; background: transparent; color: var(--ink); border: 0; border-radius: 0; box-shadow: none; padding: var(--space-5); display: grid; gap: var(--space-4); overflow-x: hidden; }
 
@@ -54,6 +54,7 @@ body:has(#jump:not([hidden])) #backdrop { display: block !important; }
 .composer .field,
 .composer .segment,
 .composer input,
+.composer select,
 .composer textarea { max-width: 100%; min-width: 0; }
 
 .segment { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 0; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); max-width: 100%; min-width: 0; }

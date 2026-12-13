@@ -4,6 +4,11 @@
 
 ### Added
 
+- Home screen with Pulse tiles, the primary chat, and proposal cards.
+- Agents drawer for roles, the runner, and board-server state.
+- New drawer for every record kind.
+- Safe `ui/` primitives for the Home screen and the Agents drawer.
+
 - New boards include General and its read-only primary agent. The agent answers board questions and proposes actions for owner confirmation.
 - The web API exposes domain Pulse, primary chat, and proposal confirmation. Chat history is stored under `.board/chat/`.
 
@@ -11,6 +16,7 @@
 
 ### Changed
 
+- Page, card, and inset surfaces use three elevation levels. The web bundle budgets are 44 kB of CSS and 130 kB of JavaScript.
 - The web file action accepts every board record kind, an optional domain, and up to eight record references.
 
 - Renamed `code` to `engineering` and `pm` to `projects`. Legacy IDs still work. `openboard doctor --fix` migrates installed descriptors and preserves local edits.
