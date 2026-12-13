@@ -12,6 +12,7 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | `openboard stats --until` adds an inclusive upper bound and reports per-role `rejections` and median lease `cycleMs` | — | `2bee2c5` | verified by `test/stats.test.ts`. Merged (PR #69). |
 | Web copy in English, phone tab bar, both color schemes | OB14c | `b230795` | verified by `test/web_design.test.ts` and `test/web_browser.test.ts`. Merged (PR #20). |
 | A card waits until each dependency worktree branch is in its base | OB24.0 | `be591fe` | verified by `test/dependent-base.test.ts`. The squash and rebase note is `97e49b6`. Merged (PR #19). |
+| Two parallel builders complete independent tasks in separate worktrees | E-2, P-3 | — | verified on this branch by `spikes/tests/t30_parallel_builders.mjs` on Linux with opencode 2.5.0. |
 | One `.board` in the main checkout, one worktree and branch per card | OB19 | `73f0727` | verified by `test/worktree.test.ts` and `spikes/tests/t29_worktree_card.mjs`. Merged (PR #17). |
 | Engine, tools, guards, plugin glue, scripted spikes | OB1 | `3f3b62f` | verified by `test/board.test.ts` and `spikes/tests/t0_e2e.mjs`. `3f3b62f` is the last commit of the lot (known limits after the OB1 review). There is no merge commit. |
 | Packaging, `init`, read-only CLI | OB2 | `6c2c17b` | verified by `test/install.test.ts`, `test/build.test.ts` and `test/cli.test.ts`. `6c2c17b` is the last commit of that series. |
