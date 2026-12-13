@@ -6,6 +6,10 @@
 
 - The runner is enabled by default, including on boards without a `runner` config key.
 
+### Fixed
+
+- Doctor warns when runner triggers restrict automatic starts. `doctor --fix` backs up the config and removes the legacy trigger.
+
 ## 0.7.0 - 2026-12-13
 
 ### Added

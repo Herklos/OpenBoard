@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { isSeq, parse, parseDocument } from "yaml"
+import { isMap, isNode, isScalar, isSeq, parse, parseDocument } from "yaml"
 import { canonicalDomain } from "./domain-alias.ts"
 
 export type RoleClass = "manager" | "executor" | "validator"
@@ -484,6 +484,48 @@ export function addPlannerTaskWrite(yamlText: string): string | undefined {
   const indent = " ".repeat(start - yamlText.lastIndexOf("\n", start - 1) - 1)
   const pad = yamlText[valueEnd - 1] === "\n" ? "" : eol
   return yamlText.slice(0, valueEnd) + pad + `${indent}- task${eol}` + yamlText.slice(valueEnd)
+}
+
+export function isLegacyRunnerTrigger(triggers: unknown): boolean {
+  return isDeepStrictEqual(triggers, [{ kind: "task", step: "builder.implement" }])
+}
+
+export function removeLegacyRunnerTrigger(yamlText: string): string | undefined {
+  let doc
+  let triggers: unknown
+  try {
+    doc = parseDocument(yamlText, { keepSourceTokens: true })
+    if (doc.errors.length) return undefined
+    triggers = doc.toJS()?.runner?.triggers
+  } catch { return undefined }
+  if (!isLegacyRunnerTrigger(triggers)) return undefined
+  const runner = doc.get("runner", true)
+  if (!isMap(runner)) return undefined
+  const index = runner.items.findIndex(({ key }) => isScalar(key) && key.value === "triggers")
+  const pair = runner.items[index]
+  const value = pair?.value
+  if (!isScalar(pair?.key) || !pair.key.range || !isNode(value) || !value.range) return undefined
+  const start = pair.srcToken?.start.find((token) => token.type === "explicit-key-ind")?.offset ?? pair.key.range[0]
+  const end = value.range[1]
+  const source = runner.srcToken
+  if (source?.type === "flow-collection") {
+    const commaBefore = pair.srcToken?.start.find((token) => token.type === "comma")
+    const commaAfter = (source.items[index + 1]?.start ?? source.end).find((token) => token.type === "comma")
+    if (commaBefore && /^ *$/.test(yamlText.slice(commaBefore.offset + 1, start)))
+      return yamlText.slice(0, commaBefore.offset) + yamlText.slice(end)
+    if (commaAfter && /^ *$/.test(yamlText.slice(end, commaAfter.offset)))
+      return yamlText.slice(0, start) + yamlText.slice(commaAfter.offset + 1).replace(/^ */, "")
+    const comma = commaBefore ?? commaAfter
+    const without = yamlText.slice(0, start) + yamlText.slice(end)
+    if (!comma) return without
+    const offset = comma.offset < start ? comma.offset : comma.offset - (end - start)
+    return without.slice(0, offset) + without.slice(offset + 1)
+  }
+  const lineStart = yamlText.lastIndexOf("\n", start - 1) + 1
+  const newline = yamlText.indexOf("\n", end)
+  const lineEnd = yamlText[end - 1] === "\n" ? end : newline < 0 ? yamlText.length : newline + 1
+  const empty = runner.items.length === 1 ? yamlText.slice(lineStart, start) + "{}" + (yamlText.includes("\r\n") ? "\r\n" : "\n") : ""
+  return yamlText.slice(0, lineStart) + empty + yamlText.slice(lineEnd)
 }
 
 /** Only the runner block, so a trigger does not reparse every domain and workflow. */

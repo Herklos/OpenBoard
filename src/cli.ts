@@ -4,7 +4,7 @@ import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathS
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { loadConfig, splitsTasks } from "./config.ts"
+import { isLegacyRunnerTrigger, loadConfig, splitsTasks } from "./config.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { projectionFacts, statusData, statusText } from "./status.ts"
@@ -814,6 +814,11 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       const steps = new Set<string>()
       for (const workflow of Object.values(cfg.workflows))
         for (const entry of workflow.flow) if ("step" in entry) steps.add(entry.step)
+      if (runner.triggers.length && process.env.OPENBOARD_RUNNER !== "0") {
+        const entries = runner.triggers.map((trigger) => Object.entries(trigger).map(([key, value]) => `${key}: ${value}`).join(", "))
+        const hint = isLegacyRunnerTrigger(runner.triggers) ? ". openboard doctor --fix removes it" : ""
+        line("warn", "runner", `runner.triggers [${entries.map((entry) => `{${entry}}`).join(", ")}]: only matching eligible records start automatically and others wait. To start every eligible record, remove runner.triggers${hint}`)
+      }
       for (const trigger of runner.triggers) {
         if (trigger.step && !steps.has(trigger.step))
           line("warn", "runner", `trigger matches no workflow step (${trigger.step})`)
