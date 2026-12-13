@@ -1,9 +1,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { tmpProject } from "./helpers.ts"
+import { tmp, tmpProject } from "./helpers.ts"
 import { Board } from "../src/store.ts"
 import { addPlannerTaskWrite, loadConfig, removeLegacyRunnerTrigger } from "../src/config.ts"
 
@@ -44,6 +45,39 @@ const snapshot = (dir: string) => readdirSync(dir, { recursive: true, withFileTy
   .filter((e) => e.isFile())
   .map((e) => { const f = join(e.parentPath, e.name); return `${f} ${sha(readFileSync(f, "utf8"))} ${statSync(f).mtimeMs}` })
   .sort()
+
+test("doctor lists providers outside the board and leaves the journal untouched", () => {
+  const p = oldProject()
+  const home = tmp()
+  const xdgData = join(home, "data")
+  writeFileSync(join(home, "opencode"), `#!/bin/sh
+case "$*" in
+  --version) echo 2.5.1 ;;
+  'auth list --format json')
+    pwd -P > "$HOME/auth-cwd"
+    [ "$XDG_DATA_HOME" = "$HOME/data" ] || exit 1
+    [ -z "$OPENCODE_CONFIG_DIR" ] || exit 1
+    echo '[{"id":"xai"}]'
+    ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  const journal = p.at(".board/log")
+  const before = snapshot(journal)
+  const r = p.cli(["doctor"], {
+    HOME: home,
+    XDG_DATA_HOME: xdgData,
+    PATH: home,
+    OPENCODE_CONFIG_DIR: p.at(".opencode"),
+    XAI_API_KEY: "",
+  })
+
+  const cwd = readFileSync(join(home, "auth-cwd"), "utf8").trim()
+  assert.notEqual(cwd, realpathSync(p.dir))
+  assert.equal(cwd, realpathSync(tmpdir()))
+  assert.match(r.out, /providers:.*builder xai present/)
+  assert.deepEqual(snapshot(journal), before)
+})
 
 test("doctor --fix migrates an old install, keeps what is yours and never touches the journal", () => {
   const p = oldProject()

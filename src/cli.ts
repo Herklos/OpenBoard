@@ -1,6 +1,7 @@
 // The `openboard` command: init, read-only views (list, show, stats, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
+import { tmpdir } from "node:os"
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -483,7 +484,8 @@ function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
 }
 
 function doctorOpencodeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith("OPENCODE_")))
+  const { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR } = env
+  return { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR }
 }
 
 function gitRead(cwd: string, args: string[]): { status: number; stdout: string } {
@@ -1095,8 +1097,9 @@ function authProviderNames(env: NodeJS.ProcessEnv): Set<string> | undefined {
     const oc = onPath("opencode", env)
     if (!oc) return
     try {
-      const output = execFileSync(oc, ["auth", "list", "--format", "json"], {
-        timeout: 2000, killSignal: "SIGKILL", env: doctorOpencodeEnv(env), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+      // OpenCode loads project plugins during auth listing. A plugin can write to the board.
+      const output = execFileSync(resolve(oc), ["auth", "list", "--format", "json"], {
+        cwd: tmpdir(), timeout: 2000, killSignal: "SIGKILL", env: doctorOpencodeEnv(env), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
       })
       const rows: unknown = JSON.parse(output)
       if (!Array.isArray(rows) || !rows.every((row) => typeof row?.id === "string")) return
