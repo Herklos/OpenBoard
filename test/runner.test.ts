@@ -1,11 +1,11 @@
-import { test } from "node:test"
+import { mock, test } from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gitEnv } from "../src/root.ts"
-import { A, B, PASS, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, B, PASS, ROOT, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { extractCause, sanitizeProviderText, suspensionLine } from "../src/cause.ts"
 import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, snapshotSum } from "../src/store.ts"
@@ -1488,4 +1488,121 @@ test("interactive roles stay out of automatic and forced starts", async () => {
     await r.runner.trigger()
     assert.deepEqual(r.created, [])
   } finally { r.t.board.close() }
+})
+
+function signalRig(incidentAfter?: number, ops = true) {
+  const r = rig({
+    ...(incidentAfter === undefined ? {} : { signals: { incident_after: incidentAfter } }),
+    triggers: [{ kind: "deployment" }],
+  })
+  for (const domain of ops ? ["ops", "product"] : []) {
+    const source = join(ROOT, "templates/domains", domain)
+    cpSync(join(source, "domain.yaml"), join(r.boardDir, "domains", `${domain}.yaml`))
+    cpSync(join(source, "workflows"), join(r.boardDir, "workflows"), { recursive: true })
+  }
+  r.t.board.close()
+  const board = r.t.reopen()
+  const id = readyTask({ ...r.t, board })
+  const fail = async (runner: Runner, status: number, message: string) => {
+    const failed = new Runner({
+      ...runner.deps,
+      client: { ...runner.deps.client, wait: async () => ({ status, message }) },
+    })
+    assert.equal((await failed.forceStart("builder", id)).ok, true)
+    await settle()
+  }
+  return { ...r, board, fail }
+}
+
+test("runner signals count by UTC day, role and cause, then triage one incident through both handoffs", async () => {
+  const { t, board, make, setNow, fail } = signalRig(2)
+  const incidents = (b: Board) => b.records().filter((r) => r.kind === "incident")
+  const runner = make(board)
+  board.note("runner_stopped", { role: "builder", outcome: "failed", cause: { kind: "auth", message: "yesterday" } })
+  board.note("runner_resumed", { role: "builder", via: "cli" })
+  setNow(new Date("2026-12-10T00:00:00Z"))
+  board.note("runner_stopped", { role: "reviewer", outcome: "failed", cause: { kind: "auth", message: "other role" } })
+  await fail(runner, 401, "first")
+  await fail(runner, 500, "different cause")
+  assert.equal(incidents(board).length, 0)
+  await fail(runner, 401, "latest sk-secret123")
+  assert.deepEqual(events(board, "runner_stopped").map((e) => e.cause.kind), ["auth", "auth", "auth", "provider_error", "auth"])
+  assert.equal(incidents(board).length, 1)
+  const [incident] = incidents(board)
+  assert.equal(incident!.title, "Runner failure: auth (builder)")
+  assert.equal(incident!.domain, "ops")
+  assert.equal(incident!.workflow, "incident-triage")
+  assert.deepEqual(incident!.fields, { signature: "runner/builder/auth", source: "runner", role: "builder", cause: "auth" })
+  assert.match(incident!.body ?? "", /2 failures.*2026-12-10/)
+  assert.match(incident!.body ?? "", /latest \[redacted\]/)
+  assert.match(incident!.body ?? "", /openboard runner resume builder/)
+  const filed = events(board, "filed").filter((e) => e.kind === "incident")
+  assert.equal(filed.length, 1)
+  assert.deepEqual(filed[0].signal, { source: "runner", signature: "runner/builder/auth" })
+  assert.equal(filed[0].by, undefined)
+  board.runnerResume("builder", "cli")
+  await fail(runner, 401, "repeat")
+  assert.equal(incidents(board).length, 1)
+
+  board.claim("observer", { ...A, agent: "observer" }, incident!.id)
+  board.submit(A.session, incident!.id, { summary: "Investigated auth failure" })
+  board.claim("auditor", { ...B, agent: "auditor" }, incident!.id)
+  board.verify(B.session, incident!.id, { verdict: "accept" })
+  board.decide(incident!.id, "approve")
+  const checkHandoffs = (b: Board) => {
+    const handoffs = b.records().filter((r) => r.refs?.includes(incident!.id))
+    assert.deepEqual(handoffs.map((r) => r.kind).sort(), ["feedback", "spec_row"])
+    for (const record of handoffs) assert.deepEqual(record.refs, [incident!.id])
+  }
+  checkHandoffs(board)
+  board.close()
+  const reopened = t.reopen()
+  reopened.sweep()
+  await make(reopened).trigger()
+  assert.equal(incidents(reopened).length, 1)
+  assert.equal(events(reopened, "filed").filter((e) => e.kind === "incident").length, 1)
+  checkHandoffs(reopened)
+  assert.equal(incidents(reopened)[0]!.status, "approved")
+
+  setNow(new Date("2026-12-11T00:00:00Z"))
+  const restarted = make(reopened)
+  await fail(restarted, 401, "first failure after approval")
+  assert.equal(incidents(reopened).length, 1)
+  await fail(restarted, 401, "second failure after approval")
+  assert.equal(incidents(reopened).length, 2)
+  const refiled = incidents(reopened).find((r) => r.id !== incident!.id)
+  assert.equal(refiled?.fields.signature, incident!.fields.signature)
+  assert.match(refiled?.body ?? "", /2 failures.*2026-12-11/)
+  reopened.close()
+})
+
+test("runner signals are silent without ops and when absent or zero", async () => {
+  for (const [threshold, ops] of [[1, false], [undefined, true], [0, true]] as const) {
+    const { board, make, fail } = signalRig(threshold, ops)
+    await fail(make(board), 401, "failure")
+    assert.equal(events(board, "runner_stopped").length, 1)
+    assert.equal(board.records().filter((r) => r.kind === "incident").length, 0)
+    board.close()
+  }
+})
+
+test("a refused incident filing leaves the runner able to continue", async () => {
+  const { board, make, fail } = signalRig(1)
+  const runner = make(board)
+  const file = mock.method(board, "file", () => { throw new Error("write refused") })
+  await fail(runner, 401, "failure")
+  assert.equal(file.mock.callCount(), 1)
+  file.mock.restore()
+  await fail(runner, 401, "failure again")
+  const [incident] = board.records().filter((r) => r.kind === "incident")
+  assert.match(incident?.body ?? "", /openboard status/)
+  assert.equal(events(board, "runner_stopped").length, 2)
+  board.close()
+})
+
+test("runner signals accept only a non-negative integer threshold", () => {
+  assert.equal(parseRunner({ signals: { incident_after: 2 } }).signals?.incident_after, 2)
+  assert.equal(parseRunner({ signals: { incident_after: 0 } }).signals?.incident_after, 0)
+  for (const signals of [{ incident_after: -1 }, { incident_after: 1.5 }, { incident_after: "1" }, { extra: 1 }, null])
+    assert.match(parseRunner({ signals }).error ?? "", /^runner\.signals/)
 })

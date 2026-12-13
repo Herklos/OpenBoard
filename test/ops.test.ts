@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, codeOf, tmp, tmpProject } from "./helpers.ts"
 import { init } from "../src/install.ts"
@@ -144,4 +144,18 @@ test("an auditor in the deployer's family cannot accept the deployment", () => {
   assert.equal(codeOf(() => b.verify("s-same", deployment.id, { verdict: "accept" })), "same_family")
   assert.throws(() => b.verify("s-same", deployment.id, { verdict: "accept" }), (e: BoardError) => e.code === "same_family")
   b.close()
+})
+
+test("doctor reports runner signals and warns when incident has no owning domain", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  assert.match(p.cli(["doctor"]).out, /^ok +signals: off$/m)
+  const config = join(p.dir, ".board/config.yaml")
+  const original = readFileSync(config, "utf8")
+  writeFileSync(config, original.replace(/^runner:\n/m, "runner:\n  signals: { incident_after: 2 }\n"))
+  const enabled = p.cli(["doctor"]).out
+  assert.match(enabled, /^ok +signals: runner failures file an incident after 2$/m)
+  assert.match(enabled, /^warn +signals: no installed domain owns incident$/m)
+  assert.equal(p.cli(["domain", "install", "ops"]).code, 0)
+  assert.doesNotMatch(p.cli(["doctor"]).out, /^warn +signals:/m)
 })

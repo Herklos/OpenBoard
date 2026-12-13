@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `board_claim` and `board_get` return the last five validator rejections as `review_notes`, including loop exhaustion. The engineering build, plan, and verify skills read them alongside owner notes.
+- Opt-in runner signals file an ops incident when failed runner stops for the same role and cause reach `runner.signals.incident_after` in a UTC day. Incidents deduplicate by signature while their workflow is open, and approval triggers the existing handoffs to engineering and product. Once an incident closes as approved, done, or failed, a later failure can file again if that UTC day's count meets the threshold. `openboard doctor` reports whether signals are enabled.
 
 ## 0.5.0 - 2026-12-13
 

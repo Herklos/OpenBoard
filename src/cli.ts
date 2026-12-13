@@ -776,6 +776,10 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     else if (!hasRunnerKey) line("warn", "runner", "not configured; new boards enable it (add runner: enabled: true, or run openboard doctor --fix)")
     else if (!runner.enabled) line("ok", "runner", "disabled in config (runner.enabled: false)")
     else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
+    const incidentAfter = runner.signals?.incident_after
+    line("ok", "signals", incidentAfter ? `runner failures file an incident after ${incidentAfter}` : "off")
+    if (incidentAfter && !Object.values(cfg.domains).some((domain) => domain.owns?.includes("incident")))
+      line("warn", "signals", "no installed domain owns incident")
     if (!runner.error && runner.enabled) {
       for (const [name, role] of Object.entries(cfg.roles)) {
         if (role.class === "executor" && role.isolation === "worktree")
