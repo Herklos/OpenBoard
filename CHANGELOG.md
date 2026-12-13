@@ -1,30 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.4.2 - 2026-12-13
 
 ### Added
 
-- Home screen with Pulse tiles, the primary chat, and proposal cards.
-- Agents drawer for roles, the runner, and board-server state.
-- New drawer for every record kind.
-- Safe `ui/` primitives for the Home screen and the Agents drawer.
-
-- New boards include General and its read-only primary agent. The agent answers board questions and proposes actions for owner confirmation.
-- The web API exposes domain Pulse, primary chat, and proposal confirmation. Chat history is stored under `.board/chat/`.
-
-- `openboard up` streams structured journal logs with `--quiet` and `--verbose` controls.
+- Canonical domain names `engineering`, `projects`, `product`, and `ops`. Legacy `code` and `pm` IDs still work. `openboard doctor --fix` migrates installed descriptors and keeps local edits.
+- `openboard up` writes structured journal logs, with `--quiet` and `--verbose`.
+- General domain with a read-only Primary orchestrator agent. It answers board questions and proposes actions for owner confirmation.
+- Home screen with Pulse, chat, and proposals. Chat history is stored under `.board/chat/`.
+- Agents drawer and New drawer. Safe `ui/` primitives for the Home screen and the Agents drawer.
 
 ### Changed
 
-- Page, card, and inset surfaces use three elevation levels. The web bundle budgets are 44 kB of CSS and 130 kB of JavaScript.
+- Page, card, and inset surfaces use three elevation levels.
 - The web file action accepts every board record kind, an optional domain, and up to eight record references.
-
-- Renamed `code` to `engineering` and `pm` to `projects`. Legacy IDs still work. `openboard doctor --fix` migrates installed descriptors and preserves local edits.
+- Bundled assets: app.css 42 356 B (budget 44 000), app.js 127 029 B (budget 130 000).
 
 ### Removed
 
-- Removed the Compact toggle and kept the default card spacing.
-- Removed the desktop right rail. Runner controls, writer status, and recent activity are on Agents at every width.
+- Compact toggle. The desktop right rail is gone; runner controls, writer status, and recent activity stay on Agents at every width.
 
 ## 0.4.1 - 2026-12-12
 
