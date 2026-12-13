@@ -118,6 +118,7 @@ export type OwnerNote = {
   decision: "requeue" | "approve" | "reject"
   note: string
 }
+type ReviewNote = { at: string; loop: number; role?: string; reason: string }
 type History = { created: string; updated: string; entries: HistoryEntry[] }
 export type SuspendedRole = {
   ts: string
@@ -477,6 +478,27 @@ export class Board {
       if (!note) continue
       const via = typeof data.via === "string" && OWNER_VIAS.has(data.via) ? data.via as OwnerNote["via"] : undefined
       notes.push({ at: event.ts, ...(via ? { via } : {}), decision, note })
+    }
+    return notes.slice(-5)
+  }
+
+  reviewNotes(id: string): ReviewNote[] {
+    this.rec(id)
+    const notes: ReviewNote[] = []
+    let role: string | undefined
+    for (const { type, data, ts } of this.log.events) {
+      if (data.id !== id) continue
+      if (type === "claimed") role = historyByOf(data.lease)?.role
+      if (
+        typeof data.loops === "number" && typeof data.reason === "string" &&
+        (type === "advanced" || (type === "held" && data.reason.startsWith("loop_exhausted:")))
+      ) {
+        notes.push({
+          at: ts, loop: data.loops, ...(role ? { role } : {}),
+          reason: sanitizeProviderText(data.reason, Board.NOTE_MAX),
+        })
+      }
+      if (["released", "lease_expired", "lease_released", "advanced", "held", "requeued"].includes(type)) role = undefined
     }
     return notes.slice(-5)
   }

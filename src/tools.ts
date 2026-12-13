@@ -100,6 +100,7 @@ export const TOOLS: ToolDef[] = [
       const r = b.claim(who.agent ?? "", who)
       return "none" in r ? { none: true } : {
         ...view(r.record), you_are_verifying: r.verifies, owner_notes: b.ownerNotes(r.record.id),
+        review_notes: b.reviewNotes(r.record.id),
         ...(r.resumed_from ? { resumed_from: r.resumed_from } : {}),
       }
     },
@@ -154,7 +155,7 @@ export const TOOLS: ToolDef[] = [
     name: "board_get",
     description: "Read one record.",
     input: obj({ id: str("Record id") }, ["id"]),
-    run: (b, _who, i) => detailedView(b, b.get(i.id)),
+    run: (b, _who, i) => ({ ...detailedView(b, b.get(i.id)), review_notes: b.reviewNotes(i.id) }),
   },
   {
     name: "board_status",

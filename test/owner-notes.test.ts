@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { A, PASS, approvedSpecAndTask, tmpBoard } from "./helpers.ts"
+import { A, B, PASS, approvedSpecAndTask, tmpBoard } from "./helpers.ts"
 import { snapshotSum } from "../src/store.ts"
 import { canonical } from "../src/events.ts"
 import { deposit, drainInbox, pendingHash } from "../src/inbox.ts"
@@ -64,6 +64,7 @@ test("approve and reject notes are on board_get and the next claim", () => {
   assert.deepEqual(got.body.owner_notes, [
     { at: got.body.owner_notes[0].at, via: "form", decision: "reject", note: "not this scope" },
   ])
+  assert.deepEqual(got.body.review_notes, [])
   t.board.close()
 })
 
@@ -156,5 +157,76 @@ test("a work role cannot write an owner note through submit, verify, file or lin
   assert.deepEqual(t.board.ownerNotes(task.id), before)
   const got = call(t, "board_get", reviewer, { id: task.id })
   assert.deepEqual(got.body.owner_notes, before)
+  t.board.close()
+})
+
+function rejectReview(t: ReturnType<typeof tmpBoard>, id: string, reason: string) {
+  t.board.claim("builder", A)
+  t.board.submit(A.session, id, { evidence: PASS })
+  t.board.claim("reviewer", B)
+  t.board.verify(B.session, id, { verdict: "reject", reason })
+}
+
+test("the builder claim and board_get show both review rejections in order", () => {
+  let time = Date.parse("2026-01-01T00:00:00Z")
+  const t = tmpBoard(() => new Date(time))
+  const { task } = approvedSpecAndTask(t)
+  rejectReview(t, task.id, "cover the empty input")
+  time += 1000
+  rejectReview(t, task.id, "check the retry limit")
+
+  const claimed = call(t, "board_claim", builder)
+  assert.equal(claimed.body.id, task.id)
+  assert.deepEqual(claimed.body.review_notes, [
+    { at: "2026-01-01T00:00:00.000Z", loop: 1, role: "reviewer", reason: "cover the empty input" },
+    { at: "2026-01-01T00:00:01.000Z", loop: 2, role: "reviewer", reason: "check the retry limit" },
+  ])
+  assert.deepEqual(claimed.body.owner_notes, [])
+  t.board.close()
+  const reopened = t.reopen()
+  const got = call({ ...t, board: reopened }, "board_get", builder, { id: task.id })
+  assert.deepEqual(got.body.review_notes, claimed.body.review_notes)
+  reopened.close()
+})
+
+test("loop exhaustion stays in Needs me and is the last review note", () => {
+  const at = "2026-01-01T00:00:00.000Z"
+  const t = tmpBoard(() => new Date(at))
+  const { task } = approvedSpecAndTask(t)
+  for (let i = 1; i <= 3; i++) rejectReview(t, task.id, `clause ${i}`)
+
+  const needsMe = call(t, "board_list", builder, { needs_you: true }).body
+  const parked = needsMe.find((record: { id: string }) => record.id === task.id)
+  assert.equal(parked?.phase, "held")
+  assert.equal(parked.reason, "loop_exhausted: clause 3")
+  const got = call(t, "board_get", builder, { id: task.id })
+  assert.deepEqual(got.body.review_notes, [
+    { at, loop: 1, role: "reviewer", reason: "clause 1" },
+    { at, loop: 2, role: "reviewer", reason: "clause 2" },
+    { at, loop: 3, role: "reviewer", reason: "loop_exhausted: clause 3" },
+  ])
+  t.board.close()
+})
+
+test("review_notes keeps the last five and sanitizes and caps reason text", () => {
+  const t = tmpBoard()
+  const step = t.board.config.workflows["coding-task"]!.flow.find((entry) => "step" in entry && entry.step === "reviewer.verify")
+  assert.ok(step && "step" in step)
+  step.max_loops = 7
+  const { task } = approvedSpecAndTask(t)
+  const long = `ok\u0001 Bearer secret ${"check this clause. ".repeat(40)}`
+  for (let loop = 1; loop <= 6; loop++) {
+    rejectReview(t, task.id, loop === 6 ? long : `clause ${loop}`)
+  }
+
+  const notes = call(t, "board_get", builder, { id: task.id }).body.review_notes
+  assert.deepEqual(notes.map((note: { loop: number }) => note.loop), [2, 3, 4, 5, 6])
+  assert.deepEqual(notes.slice(0, 4).map((note: { reason: string }) => note.reason), [
+    "clause 2", "clause 3", "clause 4", "clause 5",
+  ])
+  assert.equal(notes[4].reason, sanitizeProviderText(long, 500))
+  assert.equal(notes[4].reason.length, 500)
+  assert.equal(notes[4].reason.includes("\u0001"), false)
+  assert.match(notes[4].reason, /Bearer \[redacted\]/)
   t.board.close()
 })
