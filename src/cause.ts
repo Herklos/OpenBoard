@@ -147,13 +147,16 @@ function* assistantMessages(value: unknown) {
   }
 }
 
+const TERMINAL_FINISHES = new Set(["stop", "end_turn", "length", "content-filter", "error"])
+
 export function sessionFinished(value: unknown): boolean {
   const facts = objectOf(value)
   if ([facts, objectOf(facts?.get), objectOf(facts?.waited)].some((session) =>
     session?.status === "idle" || objectOf(session?.status)?.type === "idle")) return true
   const message = assistantMessages(value).next().value
   const info = objectOf(message?.info) ?? message
-  return typeof objectOf(info?.time)?.completed === "number" || (typeof info?.finish === "string" && info.finish !== "")
+  if (info?.error || message?.error) return true
+  return typeof info?.finish === "string" && TERMINAL_FINISHES.has(info.finish)
 }
 
 export function lastAssistantText(value: unknown): string | undefined {

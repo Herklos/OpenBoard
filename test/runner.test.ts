@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gitEnv } from "../src/root.ts"
 import { A, B, PASS, ROOT, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
-import { extractCause, lastAssistantText, sanitizeProviderText, suspensionLine } from "../src/cause.ts"
+import { extractCause, lastAssistantText, sanitizeProviderText, sessionFinished, suspensionLine } from "../src/cause.ts"
 import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, snapshotSum } from "../src/store.ts"
 import { CLASS_LIMITS, limitsFor, loadConfig, parseRunner, type RunnerConfig } from "../src/config.ts"
@@ -512,13 +512,30 @@ test("a session whose wait resolved while it was still working is not a failure"
   assert.equal(r.t.board.runner.failures.builder ?? 0, 0)
 })
 
-test("an inconclusive wait gets a short grace and keeps the latest diagnostics", async () => {
+test("assistant completion requires a terminal finish or an error", () => {
+  const reply = assistant("Checking")
+  for (const finish of ["tool-calls", "tool_use", "unknown", undefined]) {
+    assert.equal(sessionFinished({ ...reply, info: { ...reply.info, finish, time: { completed: 123 } } }), false, finish)
+  }
+  for (const finish of ["stop", "end_turn", "length", "content-filter", "error"]) {
+    assert.equal(sessionFinished({ ...reply, info: { ...reply.info, finish, time: { completed: 123 } } }), true, finish)
+  }
+  assert.equal(sessionFinished(assistant("Checking", { name: "UnrecognizedError" })), true)
+})
+
+test("a completed tool-call turn gets a short grace and keeps the latest diagnostics", async () => {
   const r = rig()
   const card = r.t.board.file({ kind: "spec_row", title: "Draft" }, "planner").id
   let reads = 0
+  const reply = assistant("Checking sk-abc123456")
+  const toolTurn = { ...reply, info: { ...reply.info, finish: "tool-calls", time: { completed: 123 } } }
   const runner = new Runner({ ...r.runner.deps, client: {
     ...r.runner.deps.client,
-    read: async () => { reads++; return { context: [{ type: "assistant", finish: "stop" }, assistant("Checking sk-abc123456")] } },
+    wait: async (id) => {
+      await r.runner.deps.client.wait(id)
+      return { waited: toolTurn }
+    },
+    read: async () => { reads++; return { context: [{ type: "assistant", finish: "stop" }, toolTurn] } },
   } })
   await runner.trigger()
   r.setNow(new Date("2026-12-09T10:00:10Z"))
@@ -543,7 +560,7 @@ test("an inconclusive wait gets a short grace and keeps the latest diagnostics",
 
 test("terminal session facts finish an active session without waiting for the grace", async () => {
   const reply = assistant("No changes")
-  const completed = { ...reply, info: { ...reply.info, time: { completed: 123 } } }
+  const completed = { ...reply, info: { ...reply.info, finish: "stop", time: { completed: 123 } } }
   const finished = { type: "assistant", content: reply.parts, finish: "stop" }
   const auth = { name: "ProviderAuthError", data: { message: "bad key sk-abc123456" } }
   for (const [waited, read, kind, message] of [
