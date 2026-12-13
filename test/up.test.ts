@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
@@ -242,4 +242,45 @@ test("up logging flags override the environment and are exclusive to up", async 
   await waitFor(() => child.exitCode !== null || child.signalCode !== null)
   assert.equal(child.exitCode, 0)
   assert.doesNotMatch(out(), /^OpenBoard |  (domains|models|runner|stopping|stopped) /m)
+})
+
+const gone = (pid: number) => { try { process.kill(pid, 0); return false } catch { return true } }
+
+test("openboard up stops its opencode when the terminal closes (SIGHUP)", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: fakeOpencode(p.dir), OPENBOARD_UP_TIMEOUT_MS: "10000" })
+  t.after(() => { child.kill("SIGKILL") })
+  await waitFor(() => /Ctrl\+C stops both/.test(out()))
+  const ocPid = Number(/opencode: pid (\d+)/.exec(out())![1])
+  child.kill("SIGHUP")
+  await waitFor(() => child.exitCode !== null || child.signalCode !== null)
+  assert.equal(child.exitCode, 0)
+  assert.ok(gone(ocPid))
+  assert.equal(readLock(join(p.dir, ".board/log")), undefined)
+  assert.equal(existsSync(join(p.dir, ".board/state/up-serve.json")), false)
+})
+
+test("openboard up stops an opencode left behind by a killed up before it starts its own", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const env = { OPENBOARD_OPENCODE_BIN: fakeOpencode(p.dir), OPENBOARD_UP_TIMEOUT_MS: "10000" }
+  const first = runUp(p.dir, [], env)
+  t.after(() => { first.child.kill("SIGKILL") })
+  await waitFor(() => /Ctrl\+C stops both/.test(first.out()))
+  const orphan = Number(/opencode: pid (\d+)/.exec(first.out())![1])
+  first.child.kill("SIGKILL")
+  await waitFor(() => first.child.exitCode !== null || first.child.signalCode !== null)
+  assert.equal(gone(orphan), false)
+  const second = runUp(p.dir, [], env)
+  t.after(() => { second.child.kill("SIGTERM") })
+  await waitFor(() => /Ctrl\+C stops both/.test(second.out()))
+  assert.match(second.out(), new RegExp(`stopped orphaned opencode serve \\(pid ${orphan}`))
+  assert.ok(gone(orphan))
+  assert.doesNotMatch(second.out(), /already running here/)
+  second.child.kill("SIGTERM")
+  await waitFor(() => second.child.exitCode !== null || second.child.signalCode !== null)
+  assert.equal(second.child.exitCode, 0)
 })

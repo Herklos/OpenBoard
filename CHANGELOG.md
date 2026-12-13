@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- `openboard stop [--force]` stops the running `openboard up` or an opencode serve it left behind, and names any other holder. `doctor --fix` names the holder (pid, command, start) and points at it.
+
 ### Fixed
 
 - Correct opencode session export and model reload hints, report recovery after invalid config saves in the logs and the web activity feed, and clarify shell use in domain agent prompts.
+- `openboard up` stops its opencode on SIGHUP and crashes, records the serve in `.board/state/up-serve.json`, and stops a serve left by a killed `up` at its next start.
 - `openboard approve`, `reject` and `requeue` print the new state, or say the item is still queued when the server has not applied it.
 - `openboard show` prints verification evidence stored on the last verdict or the submission it judged.
 - Doctor treats a gitignored journal as local. A journal that is neither tracked nor ignored still warns.

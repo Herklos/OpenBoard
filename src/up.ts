@@ -10,6 +10,7 @@ import { listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { sandboxUsable } from "./sandbox.ts"
+import { clearServeRecord, reapOrphanedServe, writeServeRecord } from "./stop.ts"
 import { waitingLine } from "./status.ts"
 import { logText } from "./tail.ts"
 import { startUpLog, upLine, type UpLogLevel } from "./up-log.ts"
@@ -102,6 +103,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
   const status = (message: string) => {
     if (logLevel !== "quiet") out(upLine(new Date(), "up", clean(message)))
   }
+  const boardDir = join(root, ".board")
   let child: ChildProcess | undefined
   let spawned = false
   let web: WebHandle | undefined
@@ -110,6 +112,27 @@ export async function runUp(opts: UpOptions): Promise<number> {
   let journal: ReturnType<typeof startUpLog> | undefined
   let opencodeLine: (() => string) | undefined
   let removeSignals: (() => void) | undefined
+  let finish: ((code: number) => void) | undefined
+
+  const onSignal = () => { if (!stopping) void shutdown(0).then((code) => (finish ? finish(code) : process.exit(code))) }
+  const onCrash = (e: unknown) => {
+    err(e instanceof Error ? e.stack ?? e.message : String(e))
+    void shutdown(1).then(() => process.exit(1))
+  }
+  const killOnExit = () => { if (child?.pid && !childGone()) try { process.kill(-child.pid, "SIGKILL") } catch { /* gone */ } }
+  const watchExit = () => {
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const
+    for (const s of signals) process.on(s, onSignal)
+    process.on("uncaughtException", onCrash)
+    process.on("unhandledRejection", onCrash)
+    process.on("exit", killOnExit)
+    removeSignals = () => {
+      for (const s of signals) process.off(s, onSignal)
+      process.off("uncaughtException", onCrash)
+      process.off("unhandledRejection", onCrash)
+      process.off("exit", killOnExit)
+    }
+  }
 
   const shutdown = async (code: number) => {
     if (stopping) return code
@@ -123,6 +146,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
     if (spawned && child) {
       if (!childGone()) status(`stopping opencode (pid ${child.pid})…`)
       await stopChild(child)
+      clearServeRecord(boardDir)
       const deadline = Date.now() + 5000
       while (Date.now() < deadline) {
         if (!readLock(logDir) || readLock(logDir)?.pid !== child.pid) break
@@ -146,7 +170,6 @@ export async function runUp(opts: UpOptions): Promise<number> {
     return 1
   }
 
-  const boardDir = join(root, ".board")
   const domains = logLevel === "quiet" ? [] : listDomains(root, fileURLToPath(new URL("../templates", import.meta.url)))
   const domainTitles = new Map(domains.map(({ name, title }) => [name, title]))
   const config = logLevel === "quiet" ? undefined : loadConfig(boardDir)
@@ -170,6 +193,8 @@ export async function runUp(opts: UpOptions): Promise<number> {
   }
 
   if (!opts.noOpencode) {
+    const orphan = await reapOrphanedServe(boardDir)
+    if (orphan) status(`stopped orphaned opencode serve (pid ${orphan.pid}) left by an earlier openboard up`)
     const holder = readLock(logDir)
     if (holder) {
       const cmd = processCommand(holder.pid)
@@ -194,6 +219,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
         throw e
       }
       spawned = true
+      watchExit()
       let spawnFailed = false
       child.stdout?.resume()
       child.stderr?.resume()
@@ -208,11 +234,13 @@ export async function runUp(opts: UpOptions): Promise<number> {
         child!.once("error", onError)
         child!.once("spawn", () => {
           child!.off("error", onError)
+          writeServeRecord(boardDir, { pid: child!.pid!, port })
           resolve()
         })
       })
       if (spawnFailed) {
         spawned = false
+        removeSignals?.()
         return 1
       }
 
@@ -236,9 +264,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
       if (!ready) {
         if (childGone()) reportExit(child.exitCode)
         else err(`opencode did not take the board within ${clean(Math.round(timeoutMs / 1000))}s`)
-        await stopChild(child)
-        spawned = false
-        return 1
+        return await shutdown(1)
       }
 
       opencodeLine = () => `opencode: pid ${clean(child?.pid)} on http://127.0.0.1:${clean(port)} (started by openboard up)`
@@ -282,13 +308,8 @@ export async function runUp(opts: UpOptions): Promise<number> {
     : "Ctrl+C stops the web page; the existing opencode keeps running")
 
   return await new Promise<number>((resolve) => {
-    const onSignal = () => { if (!stopping) void shutdown(0).then(resolve) }
-    process.on("SIGINT", onSignal)
-    process.on("SIGTERM", onSignal)
-    removeSignals = () => {
-      process.off("SIGINT", onSignal)
-      process.off("SIGTERM", onSignal)
-    }
+    finish = resolve
+    if (!removeSignals) watchExit()
     if (spawned && child) {
       const gone = (code: number | null) => {
         if (stopping) return

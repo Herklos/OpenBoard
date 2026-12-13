@@ -13,6 +13,7 @@ import { formatEvent, logText } from "./tail.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
+import { holderMessage, stopBoard } from "./stop.ts"
 import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
@@ -61,6 +62,7 @@ const HELP = `openboard ${version}
   openboard export <dir>                    export readable projections
   openboard verify                          check the journal's hash chain and projections
   openboard doctor [--fix [--dry-run]]      check the install, the sandbox and the journal
+  openboard stop [--force]                  stop what holds the board: openboard up, or an opencode serve it left behind. --force also stops an opencode that up did not start
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
   openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID] [--field key=value]... [--ref ID]...
@@ -335,11 +337,15 @@ Next:
       }
       case "worktree":
         return worktreeCommand(root, rest, out, err)
+      case "stop":
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        return await stopBoard(boardDir, flag("--force"), out, err)
       case "doctor": {
         if (flag("--dry-run") && !flag("--fix")) throw new InitError("usage", "`--dry-run` requires `--fix`.")
         if (flag("--fix")) {
           if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-          if (!flag("--dry-run") && readLock(logDir)) throw new InitError("server_running", "stop openboard up, then retry")
+          const holder = flag("--dry-run") ? undefined : holderMessage(boardDir)
+          if (holder) throw new InitError("server_running", `the journal is held by ${holder}. Run \`openboard stop\` to stop it.`)
           const fix = planFix(root, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, dryRun: flag("--dry-run") })
           for (const line of fix.lines) out(line)
           if (!flag("--dry-run")) {
