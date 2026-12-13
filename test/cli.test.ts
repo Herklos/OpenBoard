@@ -85,6 +85,22 @@ test("a command outside an initialised project, an unknown command and --help", 
   for (const c of ["init", "list", "show", "verify", "doctor"]) assert.match(h.out, new RegExp(c))
 })
 
+test("--version, -v and version print the package version and exit 0 outside a project", () => {
+  const dir = tmp()
+  const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version as string
+  const expected = `openboard ${version}`
+  const p = tmpProject()
+  for (const spelling of ["--version", "-v", "version"]) {
+    const r = p.cli([spelling], {}, dir)
+    assert.equal(r.code, 0, spelling)
+    assert.equal(r.out.trim(), expected, spelling)
+    assert.equal(existsSync(join(dir, ".board")), false)
+  }
+  const help = p.cli(["--help"], {}, dir)
+  assert.equal(help.code, 0)
+  assert.match(help.out, /openboard --version \| -v \| version/)
+})
+
 const withSandbox = sandboxUsable()
 const env = (home: string, extra: Record<string, string> = {}) => ({ HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "", OPENCODE_SERVER_PASSWORD: "hunter2-secret", ...extra })
 
