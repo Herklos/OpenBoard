@@ -7,7 +7,8 @@ import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
 import { holderAdvice, lockedMessage, LockHeld, processCommand } from "./lock.ts"
 import { sanitizeProviderText, type Cause } from "./cause.ts"
-import { familyOf, type Config, type FlowEntry, type Role } from "./config.ts"
+import { familyOf, KINDS, type Config, type FlowEntry, type Role } from "./config.ts"
+export { KINDS }
 import { canonicalDomain } from "./domain-alias.ts"
 
 import { checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
@@ -37,7 +38,6 @@ export type Run = {
   reason?: string
   leaseExpired?: boolean // only set on a read-only board, which cannot record the expiry
 }
-export const KINDS = ["task", "spec_row", "decision", "roadmap_phase", "epic", "release", "milestone", "risk", "idea", "feedback", "persona", "vision", "experience", "goal", "brief"] as const
 export const LINK_TYPES = ["depends_on", "related_to", "part_of", "ships_in", "targets", "supersedes"] as const
 export type Link = { type: typeof LINK_TYPES[number]; target: string }
 export type LinkInput = { type: string; target: string } | { type: string; new: { title: string; kind?: string; criterion?: string } }
@@ -158,6 +158,7 @@ export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entr
 const PREFIX: Record<typeof KINDS[number], string> = {
   task: "T", spec_row: "S", decision: "D", roadmap_phase: "P", epic: "E", release: "R", milestone: "M", risk: "K", idea: "I",
   feedback: "F", persona: "N", vision: "V", experience: "X", goal: "G", brief: "B",
+  deployment: "Y", incident: "H", audit: "A", report: "Q",
 }
 const sameLink = (a: Link, b: Link) => a.type === b.type && a.target === b.target
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)

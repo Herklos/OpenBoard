@@ -20,22 +20,24 @@ export type Scenario = {
   approvals?: unknown
   steps: Step[]
   final?: { records: Record<string, Partial<{ status: string; phase: string; step: string; tags: string[]; reason: string }>> }
+  /** Extra domain folders copied onto the fresh board, besides engineering and projects. */
+  domains?: string[]
 }
 export type ScenarioResult = { name: string; ok: boolean; failure?: string }
 
 const tools = new Map<string, ToolDef>([...TOOLS, ...OWNER_TOOLS].map((tool) => [tool.name, tool]))
 
-function openBoard(now: () => Date, approvals?: unknown): { dir: string; board: Board } {
+function openBoard(now: () => Date, approvals?: unknown, extra: string[] = []): { dir: string; board: Board } {
   const dir = mkdtempSync(join(tmpdir(), "openboard-conf-"))
   mkdirSync(join(dir, "log"), { recursive: true })
   const boardDir = join(dir, "b")
   cpSync(new URL("../templates/board", import.meta.url).pathname, boardDir, { recursive: true })
   mkdirSync(join(boardDir, "domains"), { recursive: true })
-  for (const domain of ["engineering", "projects", "growth", "ops"]) {
+  for (const domain of [...new Set(["engineering", "projects", "growth", "ops", ...extra])]) {
     const root = new URL(`../templates/domains/${domain}`, import.meta.url).pathname
     cpSync(join(root, "workflows"), join(boardDir, "workflows"), { recursive: true })
   }
-  for (const domain of ["engineering", "projects"]) {
+  for (const domain of [...new Set(["engineering", "projects", ...extra])]) {
     const root = new URL(`../templates/domains/${domain}`, import.meta.url).pathname
     cpSync(join(root, "domain.yaml"), join(boardDir, "domains", `${domain}.yaml`))
   }
@@ -75,7 +77,7 @@ function observed(record: BoardRecord) {
 /** One scenario, one temp board, then the temp directory is removed. */
 export function runScenario(scenario: Scenario): ScenarioResult {
   let clock = Date.parse("2026-01-01T00:00:00Z")
-  const { dir, board } = openBoard(() => new Date(clock), scenario.approvals)
+  const { dir, board } = openBoard(() => new Date(clock), scenario.approvals, scenario.domains ?? [])
   const fail = (failure: string): ScenarioResult => ({ name: scenario.name, ok: false, failure })
   try {
     for (let i = 0; i < scenario.steps.length; i++) {

@@ -4,7 +4,7 @@ HBoard is the Rust daemon (Herklos/Board). OpenBoard keeps its **model** and rep
 
 | From HBoard | In OpenBoard | State |
 | --- | --- | --- |
-| Workflow YAML (`name`, `applies_to`, `flow` of `step` and `gate`, `requires`, `on_reject`, `max_loops`, `on_exhausted`, gate `then`) | `.board/workflows/*.yaml` and `templates/domains/ops/workflows/release-prepare.yaml`, read by `src/config.ts` | copied; `release-prepare` requires `links_resolve`, `no_dependency_cycle`, `dates_ordered` and `release_content_done` in `src/guards.ts` |
+| Workflow YAML (`name`, `applies_to`, `flow` of `step` and `gate`, `requires`, `on_reject`, `max_loops`, `on_exhausted`, gate `then`) | `.board/workflows/*.yaml` and `templates/domains/projects/workflows/release-prepare.yaml`, read by `src/config.ts` | copied; `release-prepare` requires `links_resolve`, `no_dependency_cycle`, `dates_ordered` and `release_content_done` in `src/guards.ts` |
 | Roles (`class`, `independent_of`, `check`, `writes`) and model families | `.board/config.yaml`, same shape | reused |
 | Step lifecycle (queued, leased, verifying, awaiting approval, held, failed) and verification stage rule (D4: a step whose role has `independent_of` and directly follows a step verifies it) | `src/store.ts` | reimplemented in TypeScript |
 | Guards `spec_rows_approved`, `tests_pass`, `within_loop_limit`, `human.approve`, `verifier.accept` | `src/store.ts` and `src/guards.ts` | reimplemented. `links_resolve`, `no_dependency_cycle`, `dates_ordered` and `release_content_done` are in `GUARD_NAMES` (`src/guards.ts`) |

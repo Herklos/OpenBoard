@@ -1,0 +1,6 @@
+name: audit-deployment
+applies_to: audit
+flow:
+  - step: auditor.audit
+  - gate: human.approve
+    then: { status: approved }

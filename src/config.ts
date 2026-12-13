@@ -81,7 +81,8 @@ export const CLASS_LIMITS: Record<RoleClass, RoleLimits> = {
   validator: { max_steps_per_session: 60, idle_stop_seconds: 300 },
 }
 
-const TRIGGER_KINDS = ["task", "spec_row", "decision", "roadmap_phase", "epic", "release", "milestone", "risk", "idea", "feedback", "persona", "vision", "experience", "goal", "brief"]
+export const KINDS = ["task", "spec_row", "decision", "roadmap_phase", "epic", "release", "milestone", "risk", "idea", "feedback", "persona", "vision", "experience", "goal", "brief", "deployment", "incident", "audit", "report"] as const
+const TRIGGER_KINDS: readonly string[] = KINDS
 
 const positive = (value: unknown, idle: boolean) =>
   typeof value === "number" && Number.isFinite(value) && value > 0 && (idle || Number.isInteger(value))

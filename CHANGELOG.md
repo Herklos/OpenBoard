@@ -6,6 +6,8 @@
 
 - `openboard --version`, `-v`, and `version` print `openboard <version>` and exit 0. No project is required. `openboard --help` lists them.
 - Optional `approvals` in `.board/config.yaml`. A delegated kind closes its gate when a validator finished the step before it, no keep rule matches, and publication guards pass. The closing event is the same `advanced` transition as an owner approve, with `by: policy`. An absent policy leaves every gate with the owner. `openboard doctor` prints the policy or `approvals: every gate needs the owner`.
+- Ops domain is full: kinds `deployment` (`Y-`), `incident` (`H-`), `audit` (`A-`) and `report` (`Q-`), with deployer, observer and auditor. An approved incident files one engineering spec row and, when product is installed, one product feedback, each with a ref to the incident. An auditor in the deployer's model family cannot accept that deployment.
+- Bundled assets: app.css 42 356 B (budget 44 000), app.js 127 070 B (budget 130 000).
 
 ## 0.4.2 - 2026-12-13
 

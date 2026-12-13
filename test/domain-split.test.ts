@@ -58,13 +58,15 @@ test("templates ship engineering, projects and product as full domains with owns
   assert.equal(by.engineering!.content, "full")
   assert.equal(by.projects!.content, "full")
   assert.equal(by.product!.content, "full")
+  assert.equal(by.ops!.content, "full")
   assert.deepEqual(by.engineering!.owns, ["spec_row", "task", "decision"])
   assert.deepEqual(by.projects!.owns, ["roadmap_phase", "epic", "milestone", "risk", "release"])
   assert.deepEqual(by.product!.owns, ["idea", "feedback", "persona", "vision", "experience", "goal", "brief"])
   assert.ok(by.projects!.screens!.some((s) => s.id === "roadmap" && s.layout === "timeline"))
   assert.ok(by.product!.handoffs!.some((h) => h.kind === "brief" && h.on === "approved" && h.to === "epic"))
   assert.ok(by.projects!.handoffs!.some((h) => h.kind === "epic" && h.to === "spec_row"))
-  for (const name of ["growth", "ops", "security"] as const) assert.equal((by[name]!.owns ?? []).length, 0)
+  assert.deepEqual(by.ops!.owns, ["deployment", "incident", "audit", "report"])
+  for (const name of ["growth", "security"] as const) assert.equal((by[name]!.owns ?? []).length, 0)
 })
 
 test("fresh init installs engineering and general; config.yaml has no embedded PM roles", () => {

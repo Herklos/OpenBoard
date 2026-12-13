@@ -33,7 +33,7 @@ const installed = (dir: string) => JSON.parse(readFileSync(join(dir, ".board/dom
 test("the templates offer engineering, projects and product in full and three skeletons, each a complete domain.yaml", () => {
   const all = availableDomains(T)
   assert.deepEqual(all.map((d) => d.name), ["engineering", "general", "growth", "ops", "product", "projects", "security"])
-  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { engineering: "full", general: "full", growth: "skeleton", ops: "skeleton", projects: "full", product: "full", security: "skeleton" })
+  assert.deepEqual(Object.fromEntries(all.map((d) => [d.name, d.content])), { engineering: "full", general: "full", growth: "skeleton", ops: "full", projects: "full", product: "full", security: "skeleton" })
   for (const d of all) {
     for (const k of ["title", "summary", "ready", "done"] as const) assert.ok(d[k], `${d.name}.${k}`)
     assert.ok((d.name === "general" ? d.workflows.length === 0 : d.workflows.length > 0) && d.skills.manager && d.skills.executor && d.skills.validator, d.name)
@@ -58,11 +58,11 @@ test("init installs the engineering domain: skills, workflows, domain file and m
 
 test("installing a skeleton domain adds its workflows and roles, marked skeleton in the manifest", () => {
   const dir = project()
-  const r = installDomain(dir, "ops", { templates: T })
-  assert.ok(r.created.includes(".board/workflows/release-prepare.yaml") && r.created.includes(".board/workflows/release-run.yaml") && r.created.includes(".board/domains/ops.yaml"))
-  assert.equal(installed(dir).domains.ops.content, "skeleton")
+  const r = installDomain(dir, "growth", { templates: T })
+  assert.ok(r.created.includes(".board/workflows/roadmap-change.yaml") && r.created.includes(".board/domains/growth.yaml"))
+  assert.equal(installed(dir).domains.growth.content, "skeleton")
   const cfg = loadConfig(join(dir, ".board"))
-  assert.ok(cfg.roles.releaser && cfg.roles.challenger && cfg.workflows["release-run"])
+  assert.ok(cfg.roles.roadmapper && cfg.roles.challenger && cfg.workflows["roadmap-review"])
   assert.ok(cfg.roles.planner, "config.yaml roles stay")
 })
 
@@ -121,13 +121,13 @@ test("an invalid domain is refused before anything is written: unknown name, bad
   const before = tree(dir)
   assert.equal(code(() => installDomain(dir, "nope", { templates: T })), "unknown_domain")
   const cases: [string, (r: string) => void][] = [
-    ["bad yaml", (r) => writeFileSync(join(r, "domains/ops/domain.yaml"), "title: [unclosed\n")],
-    ["missing role", (r) => writeFileSync(join(r, "domains/ops/workflows/release-prepare.yaml"), readFileSync(join(r, "domains/ops/workflows/release-prepare.yaml"), "utf8").replace("releaser.draft", "nobody.draft"))],
-    ["missing workflow", (r) => rmSync(join(r, "domains/ops/workflows/release-run.yaml"))],
-    ["missing skill", (r) => writeFileSync(join(r, "domains/ops/domain.yaml"), readFileSync(join(r, "domains/ops/domain.yaml"), "utf8").replace(/executor: \w+/, "executor: ghost"))],
+    ["bad yaml", (r) => writeFileSync(join(r, "domains/growth/domain.yaml"), "title: [unclosed\n")],
+    ["missing role", (r) => writeFileSync(join(r, "domains/growth/workflows/roadmap-change.yaml"), readFileSync(join(r, "domains/growth/workflows/roadmap-change.yaml"), "utf8").replace("roadmapper.draft", "nobody.draft"))],
+    ["missing workflow", (r) => rmSync(join(r, "domains/growth/workflows/roadmap-review.yaml"))],
+    ["missing skill", (r) => writeFileSync(join(r, "domains/growth/domain.yaml"), readFileSync(join(r, "domains/growth/domain.yaml"), "utf8").replace(/executor: \w+/, "executor: ghost"))],
   ]
   for (const [name, edit] of cases) {
-    assert.equal(code(() => installDomain(dir, "ops", { templates: customTemplates(edit) })), "invalid_domain", name)
+    assert.equal(code(() => installDomain(dir, "growth", { templates: customTemplates(edit) })), "invalid_domain", name)
     assert.deepEqual(tree(dir), before, name)
   }
 })
@@ -143,13 +143,13 @@ test("two domains may share a workflow; removing one keeps it for the other", ()
 
 test("a domain cannot be removed while an unfinished record uses one of its workflows; the journal is only read", () => {
   const dir = project()
-  installDomain(dir, "ops", { templates: T })
+  installDomain(dir, "growth", { templates: T })
   const b = boardOf(dir)
-  const rel = b.file({ kind: "release", title: "v1", workflow: "release-prepare" })
+  const rel = b.file({ kind: "epic", title: "v1", workflow: "roadmap-change" })
   b.close()
   const log = join(dir, ".board/log/events.ndjson")
   const bytes = readFileSync(log), before = tree(dir)
-  try { removeDomain(dir, "ops"); assert.fail("removed") } catch (e) {
+  try { removeDomain(dir, "growth"); assert.fail("removed") } catch (e) {
     assert.equal((e as DomainError).code, "domain_in_use")
     assert.match((e as Error).message, new RegExp(rel.id))
   }
@@ -179,7 +179,7 @@ test("the engine loads installed domains and board_file carries the domain on th
   assert.equal(plain.domain, undefined)
   const t = b.file({ kind: "task", title: "in engineering", domain: "engineering" })
   assert.equal(t.domain, "engineering")
-  assert.equal(b.file({ kind: "release", title: "v2", domain: "ops", workflow: "release-prepare" }).workflow, "release-prepare")
+  assert.equal(b.file({ kind: "deployment", title: "v2", domain: "ops" }).workflow, "deploy-release")
   assert.throws(() => b.file({ kind: "task", title: "x", domain: "product" }), (e: BoardError) => e.code === "unknown_domain")
   assert.throws(() => b.file({ kind: "release", title: "x", domain: "engineering" }), (e: BoardError) => e.code === "no_workflow")
   b.close()
@@ -239,18 +239,19 @@ test("openboard domain list, show, install and remove through the CLI, without t
   assert.equal(list.code, 0, list.out)
   assert.match(list.out, /^name {2}content {2}status {2}title$/m)
   assert.match(list.out, /engineering\s+full\s+installed/)
-  assert.match(list.out, /ops\s+skeleton\s+available/)
+  assert.match(list.out, /ops\s+full\s+available/)
+  assert.match(list.out, /growth\s+skeleton\s+available/)
   const show = p.cli(["domain", "show", "ops"])
-  assert.match(show.out, /release-prepare/)
-  assert.match(show.out, /skeleton/)
-  assert.match(show.out, /release and rollback plan are approved/i)
-  const inst = p.cli(["domain", "install", "ops"])
+  assert.match(show.out, /deploy-release/)
+  assert.match(show.out, /full/)
+  assert.match(show.out, /Deployments/)
+  const inst = p.cli(["domain", "install", "growth"])
   assert.equal(inst.code, 0, inst.out)
   assert.match(inst.out, /created/)
-  assert.match(p.cli(["domain", "list"]).out, /ops\s+skeleton\s+installed/)
-  const rem = p.cli(["domain", "remove", "ops"])
+  assert.match(p.cli(["domain", "list"]).out, /growth\s+skeleton\s+installed/)
+  const rem = p.cli(["domain", "remove", "growth"])
   assert.equal(rem.code, 0, rem.out)
-  assert.match(p.cli(["domain", "list"]).out, /ops\s+skeleton\s+available/)
+  assert.match(p.cli(["domain", "list"]).out, /growth\s+skeleton\s+available/)
   const busy = p.cli(["domain", "remove", "engineering"])
   assert.equal(busy.code, 1)
   assert.match(busy.out, /T-1/)

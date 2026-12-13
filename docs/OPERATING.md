@@ -333,6 +333,16 @@ For an emergency stop, create `.board/runner.stop`. The runner stops active sess
 
 In the Projects workflow `roadmap-planning`, the roadmapper drafts the phase, the challenger reviews it, and the owner approves it. Custom workflows with `file:` flow entries are refused with `workflow_unsupported`.
 
+## Ops
+
+`openboard domain install ops` adds the full ops domain beside engineering, projects, product and general. It owns `deployment` (`Y-`), `incident` (`H-`), `audit` (`A-`) and `report` (`Q-`). Releases stay on projects. Ops does not install the releaser or challenger roles.
+
+The deployer records a deployment, the auditor verifies it (a different model family, at most three loops), and the owner approves it. An observer drafts an incident or a report, the auditor verifies that draft, and the owner approves it. An auditor drafts an audit and the owner approves it. An auditor in the same model family as the deployer cannot accept that deployment (`same_family`).
+
+Approving an incident files one engineering `spec_row` and, when product is installed, one product `feedback`. Each carries `refs: [incident id]`. Reopening the board does not file them again. With product absent, only the spec row is filed.
+
+Screens are Deployments (list), Incidents (board), Audits (list) and Reports (timeline), on the existing layouts.
+
 Resume after a stop file is removed, after `until` (backoff), after the config or model fingerprint changes, or after `board_runner_resume` for a suspended role. The journal records starts, stops, refusals, suspensions and resumes.
 
 ## Gate
