@@ -7,6 +7,9 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | Release prep for 0.2.0: snapshot rule, ordering, changelog, no tag | OB22 | `ob22-release-prep` | not merged. This branch. Verified by `test/docs.test.ts` and `test/release.test.ts`. `package.json` stays 0.1.0. |
 | `openboard stats`, lock-free journal read; `parallel` profile documented, off by default | OB24a | `739b967` | verified by `test/stats.test.ts`. Merged (PR #21). |
 | `owner_notes` on `board_get` and `board_claim`, read from the journal; snapshot format stays 4 | OB24b | `37af08a` | verified by `test/owner-notes.test.ts`. Merged (PR #22). |
+| `review_notes` on `board_get` and `board_claim` return the last five validator rejections, including loop exhaustion | — | `a5eb5a6` | verified by `test/owner-notes.test.ts`. Merged (PR #67). |
+| Opt-in runner signals file an ops incident after repeated failures for the same role and cause | — | `cf85bfd` | verified by `test/runner.test.ts` and `test/ops.test.ts`. Merged (PR #68). |
+| `openboard stats --until` adds an inclusive upper bound and reports per-role `rejections` and median lease `cycleMs` | — | `2bee2c5` | verified by `test/stats.test.ts`. Merged (PR #69). |
 | Web copy in English, phone tab bar, both color schemes | OB14c | `b230795` | verified by `test/web_design.test.ts` and `test/web_browser.test.ts`. Merged (PR #20). |
 | A card waits until each dependency worktree branch is in its base | OB24.0 | `be591fe` | verified by `test/dependent-base.test.ts`. The squash and rebase note is `97e49b6`. Merged (PR #19). |
 | One `.board` in the main checkout, one worktree and branch per card | OB19 | `73f0727` | verified by `test/worktree.test.ts` and `spikes/tests/t29_worktree_card.mjs`. Merged (PR #17). |
