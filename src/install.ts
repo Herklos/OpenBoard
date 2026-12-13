@@ -10,7 +10,7 @@ export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
 const DEV_ENTRY = ".opencode/plugins/board.ts"
 const INSTALL = ".board/install.json"
-const ignoreLines = (commitJournal: boolean) => [
+export const ignoreLines = (commitJournal: boolean) => [
   ".board/state/", ".board/records/", ".board/BOARD.md",
   ...(commitJournal ? [".board/log/*.tmp"] : [".board/log/"]),
   ".board/runner.stop",

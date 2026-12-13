@@ -29,6 +29,7 @@ import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
 import { missingModels } from "./models.ts"
+import { auditGit } from "./gitaudit.ts"
 import { startWeb } from "./web/server.ts"
 import { runUp } from "./up.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
@@ -1127,6 +1128,18 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       else line("warn", "journal tracked by git", "events.ndjson is not tracked; commit .board/log/events.ndjson to keep the board history")
     } else line("ok", "journal tracked by git", "events.ndjson stays local; keep history with openboard backup")
   } catch { line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson") }
+  try {
+    const audit = auditGit(root)
+    if (audit?.length === 0) line("ok", "git audit", "shared files can be committed and local files stay out of git")
+    const groups = new Map<string, string[]>()
+    for (const row of audit ?? []) groups.set(row.problem === "shared_ignored" ? `shared:${row.rule}` : "local", [...(groups.get(row.problem === "shared_ignored" ? `shared:${row.rule}` : "local") ?? []), row.path])
+    for (const [key, paths] of [...groups].slice(0, 6)) {
+      const more = paths.length > 1 ? ` and ${paths.length - 1} more` : ""
+      line("warn", "git audit", logText(key === "local"
+        ? `local path ${paths[0]}${more} is tracked; run git rm --cached on ${paths.length > 1 ? "them" : "it"}`
+        : `shared path ${paths[0]}${more} ${paths.length > 1 ? "are" : "is"} ignored by ${key.slice(7)}; run openboard doctor --fix`))
+    }
+  } catch { line("warn", "git audit", "git could not list the shared and local paths") }
 
   try {
     const { failures, healthy, last } = JSON.parse(readFileSync(join(root, ".board", "state", "status.json"), "utf8"))
