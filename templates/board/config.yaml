@@ -30,7 +30,8 @@ families:
   - { contains: llama, family: llama }
   - { contains: mistral, family: mistral }
 
-# runner.enabled: false or OPENBOARD_RUNNER=0 stops it. OPENBOARD_RUNNER=1 is ignored.
+# Omitting runner.enabled leaves it on. Only runner.enabled: false disables it in config.
+# OPENBOARD_RUNNER=0 or .board/runner.stop stops it. OPENBOARD_RUNNER=1 is ignored.
 # A failed start, an idle stop and a step-limit stop all count toward max_sessions_per_day.
 # Priority for steps and idle: roles.<name>.runner, then a global key when it is written, then the class default.
 # Class defaults: manager and validator 60 steps / 300s, executor 400 steps / 600s.

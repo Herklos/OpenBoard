@@ -792,18 +792,12 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   try {
     const cfg = loadConfig(join(root, ".board"))
     const runner = cfg.runner
-    let hasRunnerKey = false
-    try {
-      const raw = parse(readFileSync(join(root, ".board/config.yaml"), "utf8"))
-      hasRunnerKey = raw !== null && typeof raw === "object" && !Array.isArray(raw) && Object.hasOwn(raw, "runner")
-    } catch { /* config already failed above or is unreadable */ }
     if (!cfg.approvals.delegate.length) line("ok", "approvals", "every gate needs the owner")
     else line("ok", "approvals", `policy (${cfg.approvals.delegate.length} kinds delegated, keep rules ${cfg.approvals.keep.length})`)
     if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
     else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
-    else if (!hasRunnerKey) line("warn", "runner", "not configured; new boards enable it (add runner: enabled: true, or run openboard doctor --fix)")
     else if (!runner.enabled) line("ok", "runner", "disabled in config (runner.enabled: false)")
-    else line("ok", "runner", `enabled by config (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
+    else line("ok", "runner", `enabled (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
     const incidentAfter = runner.signals?.incident_after
     const sources = runner.signals?.sources ?? []
     const threshold = incidentAfter ? `runner failures file an incident after ${incidentAfter}` : "off"

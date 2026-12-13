@@ -80,7 +80,7 @@ The journal remains the source of truth. A format 3 snapshot caches a verified j
 
 ## Runner
 
-The writable plugin starts opencode sessions when `.board/config.yaml` has `runner.enabled: true`. No environment variable is required for that. `OPENBOARD_RUNNER=0` and `.board/runner.stop` keep it off. It starts a session for a role with eligible queued work that matches `runner.triggers` (every eligible record, when that list is absent or empty).
+The writable plugin starts opencode sessions unless `.board/config.yaml` has `runner.enabled: false`, `OPENBOARD_RUNNER=0` is set, or `.board/runner.stop` exists. It starts a session for a role with eligible queued work that matches `runner.triggers` (every eligible record, when that list is absent or empty).
 Limits cover total concurrency, per-role concurrency, starts per UTC day, tool calls per session,
 and idle time. An executor is capped at one session unless that role sets `isolation: worktree`. Step and idle numbers come from the role, then a written global key, then the class default.
 The runner counts a tool call, and a message or message-part event, as activity. That is separate from `touch()` because lease

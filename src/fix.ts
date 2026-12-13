@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
-import { addPlannerTaskWrite, enableRunnerInConfig, removeMatchingRoles, splitsTasks } from "./config.ts"
+import { addPlannerTaskWrite, removeMatchingRoles, splitsTasks } from "./config.ts"
 import { resolveInstalled } from "./domain-alias.ts"
 import { installedDomains, planDomain } from "./domain.ts"
 import { planBackup, planInit, readInstall, type Plan } from "./install.ts"
@@ -58,8 +58,6 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
     let next = original
     const plannerEdit = refreshed < 0 && split ? addPlannerTaskWrite(original) : undefined
     if (plannerEdit !== undefined) next = plannerEdit
-    const runnerEdit = refreshed < 0 ? enableRunnerInConfig(next) : undefined
-    if (runnerEdit !== undefined) next = runnerEdit
     if (hadEmbedded && refreshed < 0) {
       const result = removeMatchingRoles(next, V034_PM_ROLES)
       if (result) {

@@ -35,7 +35,6 @@ const SUSPEND_MS = [600_000, 1_800_000, 3_600_000, 10_800_000, 21_600_000]
 
 export type RunnerGate = { runner: "on" | "off"; why: string; stop?: "disabled" | "stop_file"; refused?: string }
 
-/** `runner.enabled: true` is enough. `OPENBOARD_RUNNER=1` is ignored. `OPENBOARD_RUNNER=0` is the stop switch. */
 export function runnerAvailability(cfg: RunnerConfig, env: Record<string, string | undefined>, sandbox: "on" | "off" | "unavailable", stopFile: boolean): RunnerGate {
   if (cfg.error) return { runner: "off", why: `config error: ${cfg.error}`, refused: cfg.error }
   if (stopFile) return { runner: "off", why: "stop file", stop: "stop_file" }
