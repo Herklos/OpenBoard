@@ -4,7 +4,8 @@ import { createHash } from "node:crypto"
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
-import { init, checkInstall, InitError, pluginDrift } from "../src/install.ts"
+import { spawnSync } from "node:child_process"
+import { init, checkInstall, InitError, journalCommit, missingIgnoreLines, pluginDrift } from "../src/install.ts"
 
 const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex")
 const opts = () => ({ templates: join(ROOT, "templates"), plugin: join(built(), "plugin.js"), version: "0.0.1" })
@@ -80,9 +81,9 @@ test("an existing .gitignore keeps its lines and gets the missing ones", () => {
   const dir = tmp()
   writeFileSync(join(dir, ".gitignore"), "node_modules\ndist")
   init(dir, opts())
-  assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "node_modules\ndist\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/*.tmp\n.board/runner.stop\n.board/log/.lock\n.board/inbox/\n.board/chat/\n")
+  assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "node_modules\ndist\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/\n.board/runner.stop\n.board/inbox/\n.board/chat/\n.board/.domain-*/\n.board/**/*.bak-*\n.gitignore.bak-*\n")
   const slash = tmp()
-  writeFileSync(join(slash, ".gitignore"), "dist/\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/*.tmp\n.board/runner.stop\n.board/log/.lock\n.board/inbox/\n.board/chat/\n")
+  writeFileSync(join(slash, ".gitignore"), "dist/\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/\n.board/runner.stop\n.board/inbox/\n.board/chat/\n.board/.domain-*/\n.board/**/*.bak-*\n.gitignore.bak-*\n")
   assert.equal(init(slash, opts()).gitignore, "unchanged")
 })
 
@@ -183,4 +184,22 @@ test("pluginDrift reports a version mismatch and a plugin hash mismatch", () => 
   assert.equal(hash.installed, "0.0.1")
   assert.equal(hash.current, "0.0.1")
   assert.match(hash.reason, /hash|plugin/i)
+})
+
+test("the journal is ignored unless journal.commit is on, and the ignore set pins local versus shared paths", () => {
+  const dir = tmp()
+  spawnSync("git", ["init", "-q"], { cwd: dir })
+  init(dir, opts())
+  const ignored = (path: string) => spawnSync("git", ["check-ignore", "-q", "--", path], { cwd: dir }).status === 0
+  const local = [".board/state/up-serve.json", ".board/state/login-refreshed.json", ".board/records/S-1.md", ".board/BOARD.md", ".board/log/events.ndjson", ".board/log/.lock", ".board/log/events.ndjson.tmp", ".board/runner.stop", ".board/inbox/x.json", ".board/chat/x.json", ".board/.domain-ab12/config.yaml", ".board/config.yaml.bak-0.7.3", ".board/domains/projects.yaml.bak-1", ".gitignore.bak-0.7.3"]
+  const shared = [".board/config.yaml", ".board/install.json", ".board/domains/engineering.yaml", ".board/domains/installed.json", ".board/workflows/coding-task.yaml", ".opencode/agents/planner.md", ".opencode/plugins/openboard.js"]
+  assert.deepEqual(local.filter((p) => !ignored(p)), [])
+  assert.deepEqual(shared.filter(ignored), [])
+  const text = readFileSync(join(dir, ".gitignore"), "utf8")
+  assert.equal(missingIgnoreLines(text).length, 0)
+  assert.deepEqual(missingIgnoreLines("", true).filter((l) => l.startsWith(".board/log")), [".board/log/*.tmp", ".board/log/.lock"])
+  assert.deepEqual(missingIgnoreLines("", false).filter((l) => l.startsWith(".board/log")), [".board/log/"])
+  assert.equal(journalCommit(dir), false)
+  writeFileSync(join(dir, ".board/config.yaml"), "journal:\n  commit: true\n")
+  assert.equal(journalCommit(dir), true)
 })

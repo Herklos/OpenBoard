@@ -4,14 +4,17 @@
 
 ### Added
 
+- `openboard backup <dir>` copies the verified journal to a directory.
+- `journal: { commit: true }` in `.board/config.yaml` opts in to committing the journal.
 - `openboard login <provider>` runs `opencode auth login` and resumes the roles paused on that provider.
 - `openboard stop [--force]` stops the running `openboard up` or an opencode serve it left behind, and names any other holder. `doctor --fix` names the holder (pid, command, start) and points at it.
 
 ### Fixed
 
 - Correct opencode session export and model reload hints, report recovery after invalid config saves in the logs and the web activity feed, and clarify shell use in domain agent prompts.
-- Times in `up`, `tail`, `status` and `doctor` read like `retry at 21:01 CET (20:01 UTC)`.
-- The startup banner no longer says a role is "waiting to start". The pulse says `no claim yet` when a running session has neither claimed a card nor called a tool.
+- `init` and `doctor --fix` ignore `.board/log/` by default, plus staging directories and `.bak-*` backups. `doctor` warns when the journal is tracked and names `git rm --cached`; it never untracks it.
+- Times in `up`, `tail`, `status` and `doctor` use your local zone with its abbreviation (`retry at 22:01 CET`) instead of UTC.
+- The startup banner no longer says a role is "waiting to start", the pulse says when a running session has not claimed a card yet, and the approval preview omits an empty evidence line.
 - A provider login failure (opencode 2.5 failed idle with `provider.auth`, `invalid_grant`, expired token) ends the session at once with the provider named and pauses only the roles on that provider, with no retry or daily-session use, instead of a vague `no_progress` after 60 s.
 - `openboard up` stops its opencode on SIGHUP and crashes, records the serve in `.board/state/up-serve.json`, and stops a serve left by a killed `up` at its next start.
 - `openboard approve`, `reject` and `requeue` print the new state, or say the item is still queued when the server has not applied it.

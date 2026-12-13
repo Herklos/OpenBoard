@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto"
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
+import { parse } from "yaml"
 import { planDomain } from "./domain.ts"
 import { boardRoot } from "./root.ts"
 
@@ -9,13 +10,25 @@ export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
 const DEV_ENTRY = ".opencode/plugins/board.ts"
 const INSTALL = ".board/install.json"
-const IGNORE = [".board/state/", ".board/records/", ".board/BOARD.md", ".board/log/*.tmp", ".board/runner.stop", ".board/log/.lock", ".board/inbox/", ".board/chat/"]
+const ignoreLines = (commitJournal: boolean) => [
+  ".board/state/", ".board/records/", ".board/BOARD.md",
+  ...(commitJournal ? [".board/log/*.tmp"] : [".board/log/"]),
+  ".board/runner.stop",
+  ...(commitJournal ? [".board/log/.lock"] : []),
+  ".board/inbox/", ".board/chat/", ".board/.domain-*/", ".board/**/*.bak-*", ".gitignore.bak-*",
+]
+
+/** `journal.commit: true` in .board/config.yaml keeps the journal in git. The default keeps it local. */
+export function journalCommit(root: string): boolean {
+  try { return parse(readFileSync(join(root, ".board", "config.yaml"), "utf8"))?.journal?.commit === true }
+  catch { return false }
+}
 
 export const RUNTIME_DIRS = [".board/inbox", ".board/state"]
 
-export function missingIgnoreLines(text: string): string[] {
+export function missingIgnoreLines(text: string, commitJournal = false): string[] {
   const have = text.split("\n").map((line) => line.trim())
-  return IGNORE.filter((line) => !have.includes(line) && !have.includes(line.replace(/\/$/, "")) && !have.includes(line.replace(/\/?$/, "/")))
+  return ignoreLines(commitJournal).filter((line) => !have.includes(line) && !have.includes(line.replace(/\/$/, "")) && !have.includes(line.replace(/\/?$/, "/")))
 }
 
 export class InitError extends Error {
@@ -135,7 +148,7 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
   const ignoreStat = lstatSync(ig, { throwIfNoEntry: false })
   if (!ignoreStat || ignoreStat.isFile()) {
     const old = ignoreStat ? readFileSync(ig) : Buffer.alloc(0)
-    const missing = missingIgnoreLines(old.toString("utf8"))
+    const missing = missingIgnoreLines(old.toString("utf8"), journalCommit(dir))
     if (missing.length) {
       const suffix = (old.length && old.at(-1) !== 10 ? "\n" : "") + missing.join("\n") + "\n"
       plan.push({ path: ".gitignore", data: Buffer.concat([old, Buffer.from(suffix)]) })

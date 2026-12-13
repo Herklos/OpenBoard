@@ -1,6 +1,6 @@
 // The `openboard` command: init, read-only views (list, show, stats, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
-import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
+import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
 import { tmpdir } from "node:os"
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
@@ -16,7 +16,7 @@ import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { loginCommand } from "./login.ts"
 import { holderMessage, stopBoard } from "./stop.ts"
-import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
+import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
@@ -65,6 +65,7 @@ const HELP = `openboard ${version}
   openboard verify                          check the journal's hash chain and projections
   openboard doctor [--fix [--dry-run]]      check the install, the sandbox and the journal
   openboard login <provider>                run opencode auth login for the provider, then resume the roles paused on it
+  openboard backup <dir>                    copy the verified journal to <dir>/events-<time>.ndjson (the journal is not committed by default)
   openboard stop [--force]                  stop what holds the board: openboard up, or an opencode serve it left behind. --force also stops an opencode that up did not start
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
@@ -340,6 +341,19 @@ Next:
       }
       case "worktree":
         return worktreeCommand(root, rest, out, err)
+      case "backup": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const dest = rest[0]
+        if (!dest) { err("Usage: openboard backup <dir>"); return 1 }
+        if (!existsSync(logPath)) { err("no journal yet; nothing to back up"); return 1 }
+        const v = EventLog.verify(logPath)
+        if (!v.ok) { err(`journal BROKEN at line ${v.line}: ${v.reason}; nothing copied.`); return 1 }
+        mkdirSync(resolve(cwd, dest), { recursive: true })
+        const name = `events-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}.ndjson`
+        copyFileSync(logPath, join(resolve(cwd, dest), name))
+        out(`backed up ${v.events} events to ${join(dest, name)}`)
+        return 0
+      }
       case "login":
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         return await loginCommand(boardDir, rest[0], out, err)
@@ -932,7 +946,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     const ignore = !stat || stat.isFile() ? (stat ? readFileSync(path, "utf8") : "") : undefined
     if (ignore === undefined) line("warn", "gitignore", ".gitignore is not a regular file. Add the runtime entries by hand.")
     else {
-      const missing = missingIgnoreLines(ignore)
+      const missing = missingIgnoreLines(ignore, journalCommit(root))
       if (missing.length) line("warn", "gitignore", `missing ${missing.join(", ")}; run openboard doctor --fix`)
       else line("ok", "gitignore", "board runtime files ignored")
     }
@@ -1091,15 +1105,16 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   } catch { line("ok", "worktrees", "none") }
   try {
     const listed = gitRead(root, ["ls-files", "--", ".board/log/events.ndjson"])
+    const commit = journalCommit(root)
+    const tracked = listed.status === 0 && !!listed.stdout.trim()
     if (!existsSync(join(root, ".board", "log", "events.ndjson"))) line("ok", "journal tracked by git", "no journal yet")
     else if (listed.status !== 0) line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson")
-    else if (listed.stdout.trim()) line("ok", "journal tracked by git", "events.ndjson is tracked")
-    else {
-      const ignored = gitRead(root, ["check-ignore", "-q", "--", ".board/log/events.ndjson"])
-      if (ignored.status === 0) line("ok", "journal tracked by git", "events.ndjson is ignored by git (the journal stays local)")
-      else if (ignored.status === 1) line("warn", "journal tracked by git", "events.ndjson is not tracked; commit .board/log/events.ndjson to keep the board history")
-      else line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson")
-    }
+    else if (commit) {
+      if (tracked) line("ok", "journal tracked by git", "events.ndjson is tracked")
+      else if (gitRead(root, ["check-ignore", "-q", "--", ".board/log/events.ndjson"]).status === 0) line("warn", "journal tracked by git", "journal.commit is on but git ignores events.ndjson; remove the .board/log/ line from .gitignore")
+      else line("warn", "journal tracked by git", "events.ndjson is not tracked; commit .board/log/events.ndjson to keep the board history")
+    } else if (tracked) line("warn", "journal tracked by git", "events.ndjson is tracked; run git rm --cached .board/log/events.ndjson to stop committing it, or set journal.commit: true")
+    else line("ok", "journal tracked by git", "events.ndjson stays local; keep history with openboard backup")
   } catch { line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson") }
 
   try {

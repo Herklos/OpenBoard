@@ -659,24 +659,30 @@ test("doctor warns about a worktree .opencode and an empty .board without a stra
   rmSync(project, { recursive: true, force: true })
 })
 
-test("doctor says whether the journal is tracked", async () => {
+test("doctor keeps the journal local by default and warns about a tracked one with the command to untrack it", async () => {
   const project = mkdtempSync(join(tmpdir(), "ob19-track-"))
   gitInit(project)
   mkdirSync(join(project, ".board", "log"), { recursive: true })
   writeFileSync(join(project, ".board", "config.yaml"), "{}\n")
   writeFileSync(join(project, ".board", "log", "events.ndjson"), "")
-  const untracked: string[] = []
-  await run(["doctor"], project, (s) => untracked.push(s))
-  assert.match(untracked.join("\n"), /warn\s+journal tracked by git: events\.ndjson is not tracked/)
-  writeFileSync(join(project, ".gitignore"), ".board/log/\n")
-  const ignored: string[] = []
-  await run(["doctor"], project, (s) => ignored.push(s))
-  assert.match(ignored.join("\n"), /ok\s+journal tracked by git: events\.ndjson is ignored by git \(the journal stays local\)/)
+  const doctor = async (...args: string[]) => {
+    const lines: string[] = []
+    await run(["doctor", ...args], project, (s) => lines.push(s), (s) => lines.push(s))
+    return lines.join("\n")
+  }
+  assert.match(await doctor(), /ok\s+journal tracked by git: events\.ndjson stays local; keep history with openboard backup/)
+  spawnSync("git", ["add", "-f", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
+  const tracked = await doctor("--fix")
+  assert.match(tracked, /warn\s+journal tracked by git: events\.ndjson is tracked; run git rm --cached \.board\/log\/events\.ndjson to stop committing it, or set journal\.commit: true/)
+  assert.match(spawnSync("git", ["ls-files", ".board/log/events.ndjson"], { cwd: project, encoding: "utf8" }).stdout, /events\.ndjson/)
+  writeFileSync(join(project, ".board", "config.yaml"), "journal:\n  commit: true\n")
+  assert.match(await doctor(), /ok\s+journal tracked by git: events\.ndjson is tracked/)
+  spawnSync("git", ["rm", "-q", "--cached", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
+  assert.match(await doctor(), /warn\s+journal tracked by git: journal\.commit is on but git ignores events\.ndjson/)
   rmSync(join(project, ".gitignore"))
-  spawnSync("git", ["add", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
-  const tracked: string[] = []
-  await run(["doctor"], project, (s) => tracked.push(s))
-  assert.match(tracked.join("\n"), /ok\s+journal tracked by git: events\.ndjson is tracked/)
+  spawnSync("git", ["add", "-f", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
+  spawnSync("git", ["rm", "-q", "--cached", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
+  assert.match(await doctor(), /warn\s+journal tracked by git: events\.ndjson is not tracked; commit \.board\/log\/events\.ndjson to keep the board history/)
   rmSync(project, { recursive: true, force: true })
 })
 
