@@ -94,6 +94,37 @@ test("two overlapping builders, exact task durations, and human wait kept out of
   for (const key of [...STATS_KEYS, ...TASK_KEYS, ...ROLE_KEYS, ...PARALLEL_KEYS]) assert.ok(doc.includes(key), key)
 })
 
+test("owner filings and approval closures are counted by kind within inclusive bounds", () => {
+  const owner = { role: "owner" }
+  const events = [
+    ev(1, 0, "filed", { id: "D-1", kind: "decision", by: owner }),
+    ev(2, 1, "advanced", { id: "D-1", phase: "awaiting_approval", pending: { gate: true } }),
+    ev(3, 2, "advanced", { id: "D-1", phase: "done" }),
+    ev(4, 2, "filed", { id: "T-1", kind: "task", by: owner }),
+    ev(5, 2, "filed", { id: "T-2", kind: "task", by: owner }),
+    ev(6, 2, "filed", { id: "S-1", kind: "spec_row", by: owner, links: [{ type: "depends_on", target: "T-1" }, { type: "depends_on", target: "T-2" }] }),
+    ev(7, 3, "filed", { id: "T-3", kind: "task", by: { role: "planner" } }),
+    ev(8, 3, "filed", { id: "S-2", kind: "spec_row", handoff: { from: "D-1" } }),
+    ev(9, 3, "filed", { id: "I-1", kind: "incident", signal: { source: "runner", signature: "runner/builder/quota" } }),
+    ev(10, 4, "advanced", { id: "T-1", phase: "awaiting_approval", pending: { gate: true } }),
+    ev(11, 4, "advanced", { id: "T-1", phase: "done", by: "policy" }),
+    ev(12, 4, "held", { id: "T-2", phase: "awaiting_approval", pending: { gate: false } }),
+    ev(13, 4, "advanced", { id: "T-3", phase: "awaiting_approval", pending: { gate: true } }),
+    ev(14, 5, "advanced", { id: "T-2", phase: "queued" }),
+    ev(15, 5, "held", { id: "T-3", phase: "held", reason: "rejected: missing evidence" }),
+    ev(16, 5, "advanced", { id: "S-1", phase: "awaiting_approval", pending: { gate: true } }),
+    ev(17, 6, "advanced", { id: "S-1", phase: "done", by: "policy" }),
+    ev(18, 6, "filed", { id: "T-4", kind: "task", by: owner }),
+  ]
+  const stats = boardStats(events, { since: at(2), until: at(5), verifiers })
+  assert.deepEqual(stats.ownerFiled, { spec_row: 1, task: 2 })
+  assert.deepEqual(stats.gates, { decision: { owner: 1, policy: 0 }, task: { owner: 1, policy: 1 } })
+  assert.deepEqual(Object.keys(stats.ownerFiled), ["spec_row", "task"])
+  assert.deepEqual(Object.keys(stats.gates), ["decision", "task"])
+  assert.deepEqual(Object.keys(stats).slice(-3), ["roles", "ownerFiled", "gates"])
+  assert.match(formatStats(stats), /ownerFiled:\n  spec_row: 1\n  task: 2\ngates:\n  decision: owner 1, policy 0\n  task: owner 1, policy 1$/)
+})
+
 test("a journal with no claim reports n/a and does not invent runner parallelism", () => {
   const stats = boardStats([
     ev(1, 0, "filed", { id: "T-9", kind: "task" }),
@@ -107,6 +138,12 @@ test("a journal with no claim reports n/a and does not invent runner parallelism
   assert.equal(stats.tasksPerHour, 6)
   assert.equal(stats.held, 0)
   assert.equal(stats.requeued, 0)
+  assert.deepEqual(stats.ownerFiled, {})
+  assert.deepEqual(stats.gates, {})
+  const empty = boardStats([], { verifiers })
+  assert.deepEqual(empty.ownerFiled, {})
+  assert.deepEqual(empty.gates, {})
+  assert.match(formatStats(empty), /ownerFiled:\n  none\ngates:\n  none$/)
 })
 
 test("a session that never stops is n/a, and idle and limit are not failures", () => {

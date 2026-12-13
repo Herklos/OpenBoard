@@ -1,7 +1,7 @@
 // Journal timings. Pure: no lock, no server, no snapshot write. Missing endpoints are "n/a (<reason>)", never 0.
 import type { BoardEvent } from "./events.ts"
 
-export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "roles"] as const
+export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "roles", "ownerFiled", "gates"] as const
 export const TASK_KEYS = ["id", "waitMs", "buildMs", "reviewWaitMs", "reviewMs", "totalMs", "humanMs"] as const
 export const ROLE_KEYS = ["sessions", "occupied", "idle", "limit", "failures", "rejections", "cycleMs"] as const
 export const PARALLEL_KEYS = ["max", "average"] as const
@@ -26,6 +26,7 @@ export type RoleStats = {
   cycleMs: StatValue
 }
 export type Parallel = { max: number; average: number }
+type GateStats = { owner: number; policy: number }
 export type BoardStats = {
   window: { since: string; until: string } | string
   tasksPerHour: StatValue
@@ -34,6 +35,8 @@ export type BoardStats = {
   requeued: StatValue
   tasks: TaskStats[]
   roles: Record<string, RoleStats> | string
+  ownerFiled: Record<string, number>
+  gates: Record<string, GateStats>
 }
 
 const na = (reason: string): string => `n/a (${reason})`
@@ -60,6 +63,7 @@ function median(values: number[]): StatValue {
 
 const empty = (reason: string): BoardStats => ({
   window: na(reason), tasksPerHour: na(reason), parallelism: na(reason), held: na(reason), requeued: na(reason), tasks: [], roles: na(reason),
+  ownerFiled: {}, gates: {},
 })
 
 const PHASE_EVENTS = new Set(["advanced", "held", "requeued", "released", "lease_expired", "lease_released"])
@@ -158,6 +162,9 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; until?:
 
   const tasks = new Map<string, TaskAcc>()
   const phase = new Map<string, string>()
+  const kinds = new Map<string, string>()
+  const ownerFiled = new Map<string, number>()
+  const gates = new Map<string, GateStats>()
   const requeued = new Set<string>()
   const sessions: Session[] = []
   const openSession = new Map<string, Session>()
@@ -210,6 +217,10 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; until?:
     if (t > last || !id) continue
     if (event.type === "filed" && typeof data.kind === "string") {
       phase.set(id, "queued")
+      kinds.set(id, data.kind)
+      if (inWindow(t) && isObject(data.by) && data.by.role === "owner") {
+        ownerFiled.set(data.kind, (ownerFiled.get(data.kind) ?? 0) + 1)
+      }
       if (data.kind === "task") tasks.set(id, { id, filed: t, human: [] })
     }
     const task = tasks.get(id)
@@ -231,6 +242,14 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; until?:
     } else if (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released") {
       phase.set(id, "queued")
     } else if (event.type === "advanced" || event.type === "held") {
+      if (event.type === "advanced" && phase.get(id) === "awaiting_approval" && leaveApproval(event) && inWindow(t)) {
+        const kind = kinds.get(id)
+        if (kind !== undefined) {
+          const row = gates.get(kind) ?? { owner: 0, policy: 0 }
+          row[data.by === "policy" ? "policy" : "owner"]++
+          gates.set(kind, row)
+        }
+      }
       if (typeof data.phase === "string") phase.set(id, data.phase)
       if (task && event.type === "advanced" && isObject(data.last) && task.submit === undefined) task.submit = t
       if (task && (data.phase === "done" || data.status === "done")) task.done = t
@@ -347,6 +366,8 @@ export function boardStats(events: BoardEvent[], opts: { since?: string; until?:
     requeued: requeued.size,
     tasks: finished.map(finishTask),
     roles: leaseStats.size || (sawRunner && !emptyWindow) ? roles : na(emptyWindow ? "empty window" : "no runner_started"),
+    ownerFiled: Object.fromEntries([...ownerFiled.keys()].sort().map((kind) => [kind, ownerFiled.get(kind)!])),
+    gates: Object.fromEntries([...gates.keys()].sort().map((kind) => [kind, gates.get(kind)!])),
   }
 }
 
@@ -376,5 +397,13 @@ export function formatStats(stats: BoardStats): string {
       lines.push(`  ${role}: sessions ${row.sessions}, occupied ${row.occupied}, idle ${row.idle}, limit ${row.limit}, failures ${failures}, rejections ${row.rejections}, cycleMs ${row.cycleMs}`)
     }
   }
+  lines.push("ownerFiled:")
+  const filings = Object.entries(stats.ownerFiled)
+  if (!filings.length) lines.push("  none")
+  for (const [kind, n] of filings) lines.push(`  ${kind}: ${n}`)
+  lines.push("gates:")
+  const gates = Object.entries(stats.gates)
+  if (!gates.length) lines.push("  none")
+  for (const [kind, row] of gates) lines.push(`  ${kind}: owner ${row.owner}, policy ${row.policy}`)
   return lines.join("\n")
 }

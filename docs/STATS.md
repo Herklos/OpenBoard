@@ -10,6 +10,8 @@ A finished task has `kind: "task"` and a later `advanced` or `held` with `phase:
 
 `rejections` counts validator reject verdicts by role in the window, including rejects that exhaust the retry loop. `cycleMs` is the median time from `claimed` to `released`, `advanced` or `held` for leases ending in the window. The full duration counts if the claim predates the window. An even sample uses the mean of its two middle durations. A role with no qualifying lease duration reports `n/a (no leases)`. Roles with lease activity or rejections can appear with zero runner sessions and `n/a (no runner_started)` occupancy.
 
+`ownerFiled` counts filings with `by.role: owner` in the window, including each child filed with a parent. `gates` counts `advanced` events in the window that leave `awaiting_approval`, grouped by the kind on the original filing. An event with `by: policy` counts under `policy`. Other approvals count under `owner`, including mid-step approvals. Rejections are excluded. Both maps have sorted kind keys and are empty when there are no counts.
+
 A count of events that did not happen is 0. A duration whose endpoint is missing is `n/a (<reason>)`, never 0. Reasons include `no events`, `empty window`, `no runner_started`, `no runner_stopped`, `no claim`, `no submission`, `no verifier claim`, `no verification`, `no filed`, `awaiting_approval open`, `bad timestamp`. A failed stop with no `cause.kind` is counted under the key `n/a (cause absent)`.
 
 `tasks` is ordered by done time, then id. Role names and failure keys are sorted.
@@ -17,15 +19,16 @@ A count of events that did not happen is 0. A duration whose endpoint is missing
 ## Names
 
 ```names
-stats: window, tasksPerHour, parallelism, held, requeued, tasks, roles
+stats: window, tasksPerHour, parallelism, held, requeued, tasks, roles, ownerFiled, gates
 window: since, until
 task: id, waitMs, buildMs, reviewWaitMs, reviewMs, totalMs, humanMs
 parallel: max, average
 role: sessions, occupied, idle, limit, failures, rejections, cycleMs
+gate: owner, policy
 ```
 
 ## Example
 
 ```json
-{"window":{"since":"2026-06-01T00:00:00.000Z","until":"2026-06-01T00:40:00.000Z"},"tasksPerHour":4.5,"parallelism":{"builder":{"max":2,"average":1.5},"reviewer":{"max":1,"average":0.3}},"held":1,"requeued":1,"tasks":[{"id":"T-2","waitMs":120000,"buildMs":600000,"reviewWaitMs":360000,"reviewMs":240000,"totalMs":1320000,"humanMs":0}],"roles":{"builder":{"sessions":2,"occupied":1,"idle":0,"limit":0,"failures":{},"rejections":0,"cycleMs":750000}}}
+{"window":{"since":"2026-06-01T00:00:00.000Z","until":"2026-06-01T00:40:00.000Z"},"tasksPerHour":4.5,"parallelism":{"builder":{"max":2,"average":1.5},"reviewer":{"max":1,"average":0.3}},"held":1,"requeued":1,"tasks":[{"id":"T-2","waitMs":120000,"buildMs":600000,"reviewWaitMs":360000,"reviewMs":240000,"totalMs":1320000,"humanMs":0}],"roles":{"builder":{"sessions":2,"occupied":1,"idle":0,"limit":0,"failures":{},"rejections":0,"cycleMs":750000}},"ownerFiled":{"task":1},"gates":{"task":{"owner":1,"policy":0}}}
 ```

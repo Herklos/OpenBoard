@@ -5,6 +5,7 @@
 ### Added
 
 - `openboard signal` queues local signals from configured sources and deduplicates ops incidents by source and signature while they are open.
+- `openboard stats` reports owner filings and approvals by owner or policy, grouped by record kind.
 
 ## 0.6.1 - 2026-12-13
 
