@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from "node:util"
+import { localTime } from "./clock.ts"
 
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
 export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "worktree_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"
@@ -40,9 +41,8 @@ export function breakerLine(role: string, count: number, cause?: Pick<Cause, "ki
 }
 
 export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message" | "provider">): string {
-  const clock = /T(\d{2}:\d{2})/.exec(until)
-  const when = clock ? `${clock[1]} UTC` : until
-  return `runner suspended: role ${role} after ${failures} failures (${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown", cause)}`
+  const when = localTime(until)
+  return `runner suspended: role ${role}${cause?.kind === "auth" ? " " : ` after ${failures} failures `}(${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown", cause)}`
 }
 export type Cause = {
   kind: CauseKind; message: string; status?: number; code?: string; provider?: string; configured?: string; actual?: string

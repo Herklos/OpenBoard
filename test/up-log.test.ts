@@ -5,6 +5,8 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { formatEvent } from "../src/tail.ts"
 import { waitingLine } from "../src/status.ts"
+import { localTime } from "../src/clock.ts"
+import { suspensionLine } from "../src/cause.ts"
 import type { BoardEvent } from "../src/events.ts"
 import { startUpLog } from "../src/up-log.ts"
 import { Board } from "../src/store.ts"
@@ -200,6 +202,46 @@ test("up explains changed idle pulses while queued roles are suspended", async (
   assert.equal(lines.filter((s) => s.includes("pulse")).length, 1)
 
   board.note("runner_started", { role: "builder", session: "ses_1" })
-  await waitForLine(lines, "pulse · 1 running (builder, 1m0s) · 0 need you · 1 queued")
+  await waitForLine(lines, "pulse · 1 running (builder, 1m0s, no claim yet) · 0 need you · 1 queued")
   assert.doesNotMatch(lines.find((s) => s.includes("pulse · 1 running"))!, /waiting:/)
+})
+
+test("times show in the local zone with its abbreviation", () => {
+  const zone = process.env.TZ
+  process.env.TZ = "Europe/Paris"
+  try {
+    assert.equal(localTime("2030-01-03T18:50:00.000Z"), "19:50 CET")
+    assert.equal(localTime("2030-07-03T18:50:00.000Z", true), "2030-07-03 20:50 CEST")
+    assert.match(suspensionLine("planner", 3, "2030-01-03T18:50:00.000Z"), /resume at 19:50 CET/)
+  } finally { process.env.TZ = zone }
+  assert.equal(localTime("not a time"), "not a time")
+})
+
+test("the startup banner does not announce a role that is about to start", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const now = new Date(ts)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => now)
+  board.file({ kind: "spec_row", title: "Queued" }, "planner")
+  board.close()
+  const line = waitingLine(p.dir, p.log, now)
+  rmSync(p.dir, { recursive: true, force: true })
+  assert.equal(line, undefined)
+})
+
+test("a paused login says what to run in the pulse and the needs-you line", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const now = new Date(ts)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => now)
+  board.file({ kind: "spec_row", title: "Queued" }, "planner")
+  const cause = { kind: "auth", provider: "xai", message: "Incorrect API key" }
+  board.note("runner_suspended", { role: "planner", until: "2026-12-12T18:50:00.000Z", failures: 0, cause })
+  const pulse = waitingLine(p.dir, p.log, now)
+  board.close()
+  rmSync(p.dir, { recursive: true, force: true })
+  assert.match(pulse ?? "", /planner suspended until .*\(auth; openboard login xai\)/)
+  const line = suspensionLine("planner", 0, "2026-12-12T18:50:00.000Z", cause)
+  assert.doesNotMatch(line, /after 0 failures/)
+  assert.match(line, /login expired or invalid: run `openboard login xai`/)
 })

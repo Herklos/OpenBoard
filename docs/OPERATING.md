@@ -371,7 +371,7 @@ sandbox:
 
 1. `openboard status`
 2. Read the runner line (`on`, `off`, or `refused`) and the role line.
-3. A suspension shows an absolute UTC time. Wait for it, change the config or the model, or resume as owner.
+3. A suspension shows an absolute time in your zone (for example `19:50 CET`). Wait for it, change the config or the model, or resume as owner.
 4. `stopped: stop file` means `.board/runner.stop` is present. `disabled by OPENBOARD_RUNNER=0` means that variable is set.
 5. `openboard tail --once` shows the last journal lines, including the cause.
 6. `ready, not started automatically` means the record is eligible and no trigger matches. Claim it from a session of that role.
@@ -456,7 +456,7 @@ These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugi
 | `sandbox` | bubblewrap on Linux or Seatbelt on macOS. Missing is `FAIL`. `OPENBOARD_UNSAFE_NO_SANDBOX=1` is `warn`. |
 | `runner` | Enabled by default or by config is `ok` and includes the limits. Explicit `runner.enabled: false` is `ok`. `OPENBOARD_RUNNER=0`, invalid config and triggers that restrict automatic starts are `warn`. Doctor offers `--fix` for the legacy trigger. |
 | `runner` (stop file) | A breaker stop file gives the resume command. For a manual stop, remove `.board/runner.stop` to start the runner. A journal trip alone gives no warning. |
-| `runner` (suspension) | A warning per suspended role gives the UTC expiry, cause kind and `openboard runner resume <role>`. |
+| `runner` (suspension) | A warning per suspended role gives the expiry in your zone, cause kind and `openboard runner resume <role>`. |
 | `runner` (config) | Doctor names unknown top-level runner keys. The runner refuses configurations with unknown keys or a runner block that is present but is not a mapping. |
 | `runner limits` | Doctor shows the global `runner.max_steps_per_session` or `runner.idle_stop_seconds` value and names the classes whose matching settings it overrides. Remove the global key from `.board/config.yaml` to use `runner.limits`. Doctor offers `--fix` for the legacy template values. Per-role overrides still take priority. |
 | `models` | With the model check enabled, runnable roles missing a local model are named. If the configured or live model is unavailable to the check, the session records `unknown` and continues. Set `model:` in `.opencode/agents/<role>.md` or set `runner.require_configured_model: false`. |

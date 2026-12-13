@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url"
 import { isLegacyRunnerTrigger, LEGACY_RUNNER_LIMITS, loadConfig, splitsTasks } from "./config.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
-import { projectionFacts, runnerStop, statusData, statusText, utcTime } from "./status.ts"
+import { localTime } from "./clock.ts"
+import { projectionFacts, runnerStop, statusData, statusText } from "./status.ts"
 import { formatEvent, logText } from "./tail.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
@@ -627,11 +628,12 @@ async function confirmApprove(yes: boolean, preview: string, out: (s: string) =>
 function previewOf(record: BoardRecord): string {
   const step = stepLabel(record.flow[record.run.pos]) ?? ""
   const last = record.run.last
+  const evidence = cleanText(last?.evidence)
   return [
     record.title,
     `step: ${step}`,
     `summary: ${cleanText(record.run.pending?.summary ?? last?.summary ?? "")}`,
-    `evidence: ${cleanText(last?.evidence)}`,
+    ...(evidence ? [`evidence: ${evidence}`] : []),
   ].join("\n")
 }
 async function gesture(cmd: string, rest: string[], root: string, boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {
@@ -1039,7 +1041,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       line("warn", "runner", logText(`${when} (.board/runner.stop); openboard runner resume ${role}`))
     }
     for (const [role, suspension] of Object.entries(board.runner.suspended))
-      line("warn", "runner", logText(`${role} suspended until ${utcTime(suspension.until, true)} (${suspension.cause?.kind ?? "unknown"}); openboard runner resume ${role}`))
+      line("warn", "runner", logText(`${role} suspended until ${localTime(suspension.until, true)} (${suspension.cause?.kind ?? "unknown"}); openboard runner resume ${role}`))
     const trees = board.worktreeList()
     const pending = board.pendingHandoffs()
     for (const p of pending) line("warn", "handoff", `${p.id} → ${p.to} pending`)

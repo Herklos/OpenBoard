@@ -151,7 +151,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
     const sessions = daily.get(at.toISOString().slice(0, 10)) ?? 0
     const activity = [...running].map(([session, run]) => {
       const card = held.get(session)
-      return `${logText(run.role, 40, secrets)}${card ? ` on ${logText(card, 32, secrets)}` : ""}, ${duration(at.getTime() - run.at)}`
+      return `${logText(run.role, 40, secrets)}${card ? ` on ${logText(card, 32, secrets)}` : ""}, ${duration(at.getTime() - run.at)}${card ? "" : ", no claim yet"}`
     }).join("; ")
     let reason: string | undefined
     if (queued && !running.size) {
