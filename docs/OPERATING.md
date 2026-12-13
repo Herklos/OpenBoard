@@ -247,7 +247,6 @@ An executor edits one working tree, so a second executor session needs `isolatio
 
 ```yaml
 runner:
-  enabled: true
   max_concurrent: 2
   max_per_role: 2
 roles:
