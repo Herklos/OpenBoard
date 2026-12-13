@@ -383,11 +383,13 @@ export class Board {
   private restored = 0
   onCommit?: (e: BoardEvent) => void
   private log: EventLog
-  readonly config: Config
+  private settings: Config
+  get config(): Config { return this.settings }
+  reconfigure(config: Config): void { this.settings = config }
   private now: () => Date
   private constructor(log: EventLog, config: Config, now: () => Date, snapshot = true, end = log.events.length) {
     this.log = log
-    this.config = config
+    this.settings = config
     this.now = now
     if (snapshot) {
       try {

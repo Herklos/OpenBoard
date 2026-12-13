@@ -656,6 +656,9 @@ export function attachRunner(runner: Runner) {
   const previous = board.onCommit
   board.onCommit = (event) => {
     try { previous?.(event) }
-    finally { if (!event.type.startsWith("runner_")) void runner.trigger() }
+    finally {
+      if (!event.type.startsWith("runner_") && event.type !== "config_reload_failed" && event.type !== "agents_changed")
+        void runner.trigger()
+    }
   }
 }

@@ -1,0 +1,117 @@
+import { createHash } from "node:crypto"
+import { readdirSync, readFileSync, watch, type FSWatcher } from "node:fs"
+import { basename, dirname, join } from "node:path"
+import { isDeepStrictEqual } from "node:util"
+import { loadConfig, type Config } from "./config.ts"
+import { logText } from "./tail.ts"
+
+type WatchOptions = {
+  debounceMs?: number
+  agentsDir?: string
+  onConfig: (config: Config, changed: string[]) => void
+  onError?: (error: string) => void
+  onAgents?: (files: string[]) => void
+}
+
+function filesIn(dir: string, suffix: string): string[] {
+  try { return readdirSync(dir).filter((name) => name.endsWith(suffix)) }
+  catch { return [] }
+}
+
+function hashes(paths: string[]): Map<string, string> {
+  const result = new Map<string, string>()
+  for (const path of paths) {
+    try { result.set(path, createHash("sha256").update(readFileSync(path)).digest("hex")) }
+    catch {}
+  }
+  return result
+}
+
+function watchDirs(dirs: string[], debounceMs: number, onBatch: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let closed = false
+  const watchers = new Map<string, FSWatcher>()
+  const schedule = () => {
+    if (closed) return
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      for (const dir of dirs) attach(dir)
+      onBatch()
+    }, debounceMs)
+    timer.unref()
+  }
+  const attach = (dir: string) => {
+    if (watchers.has(dir)) return
+    try {
+      const watcher = watch(dir, { persistent: false }, schedule)
+      watchers.set(dir, watcher)
+      watcher.on("close", () => { if (watchers.get(dir) === watcher) watchers.delete(dir) })
+      watcher.on("error", () => watcher.close())
+    } catch {}
+  }
+  for (const dir of dirs) attach(dir)
+  return {
+    schedule,
+    close() {
+      closed = true
+      clearTimeout(timer)
+      for (const watcher of watchers.values()) watcher.close()
+    },
+  }
+}
+
+export function watchConfig(boardDir: string, initial: Config, options: WatchOptions) {
+  const workflows = join(boardDir, "workflows")
+  const domains = join(boardDir, "domains")
+  const yamlPaths = (dir: string) => filesIn(dir, ".yaml").map((name) => join(dir, name))
+  let config = initial
+  let previous: Map<string, string> | undefined
+  let failure = initial.runner.error ? logText(initial.runner.error) : undefined
+  const debounceMs = options.debounceMs ?? 300
+
+  const reload = () => {
+    const next = hashes([join(boardDir, "config.yaml"), ...yamlPaths(workflows), ...yamlPaths(domains)])
+    if (isDeepStrictEqual(next, previous)) return
+    previous = next
+    let loaded: Config
+    try {
+      loaded = loadConfig(boardDir)
+      if (loaded.runner.error) throw new Error(loaded.runner.error)
+    } catch (error) {
+      const message = logText(error instanceof Error ? error.message : String(error))
+      if (message !== failure) {
+        failure = message
+        options.onError?.(message)
+      }
+      return
+    }
+    failure = undefined
+    const changed = (Object.keys(loaded) as (keyof Config)[])
+      .filter((key) => !isDeepStrictEqual(config[key], loaded[key]))
+      .map((key) => key === "leaseMinutes" ? "lease_minutes" : key === "lockRetrySeconds" ? "server" : key)
+    if (!changed.length) return
+    config = loaded
+    options.onConfig(loaded, changed)
+  }
+  const settings = watchDirs([boardDir, workflows, domains], debounceMs, reload)
+  settings.schedule()
+  const { agentsDir } = options
+  let agentsWatch: ReturnType<typeof watchDirs> | undefined
+  if (agentsDir) {
+    const agentHashes = () => hashes(filesIn(agentsDir, ".md").map((name) => join(agentsDir, name)))
+    let agents = agentHashes()
+    agentsWatch = watchDirs([dirname(agentsDir), agentsDir], debounceMs, () => {
+      const next = agentHashes()
+      const changed = [...new Set([...agents.keys(), ...next.keys()])]
+        .filter((path) => agents.get(path) !== next.get(path))
+      agents = next
+      if (changed.length) options.onAgents?.(changed.map((path) => basename(path)).sort())
+    })
+  }
+  return {
+    close() {
+      settings.close()
+      agentsWatch?.close()
+    },
+  }
+}

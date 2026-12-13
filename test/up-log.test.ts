@@ -3,6 +3,8 @@ import { appendFileSync, rmSync, writeFileSync } from "node:fs"
 import { setTimeout as delay } from "node:timers/promises"
 import { join } from "node:path"
 import { test } from "node:test"
+import { formatEvent } from "../src/tail.ts"
+import type { BoardEvent } from "../src/events.ts"
 import { startUpLog } from "../src/up-log.ts"
 import { tmp } from "./helpers.ts"
 
@@ -103,4 +105,18 @@ test("up samples verbose ticks and changed pulses at their respective intervals"
   await waitForLine(lines, "pulse · 1 running · 1 need you · 0 queued · 1")
   assert.equal(lines.filter((s) => s.includes("tick:")).length, 2)
   assert.equal(lines.filter((s) => s.includes("pulse")).length, 2)
+})
+
+
+test("config events have matching tail and up messages", () => {
+  const context = { domainTitle: (name: string) => name, secrets: [] }
+  for (const [type, data, level, message] of [
+    ["config_reloaded", { changed: ["roles", "workflows"] }, "info", "config reloaded: roles, workflows"],
+    ["config_reload_failed", { error: "Bearer secret" }, "warn", "config reload failed: Bearer [redacted] (last good config kept)"],
+    ["agents_changed", { files: ["builder.md"] }, "info", "agent files changed: builder.md (restart openboard up if a model changed)"],
+  ] as const) {
+    const event = { ts, type, data } as BoardEvent
+    assert.equal(formatEvent(event), `10:00:00 ${message}`)
+    assert.deepEqual(formatEvent(event, context), { tag: "config", level, message })
+  }
 })

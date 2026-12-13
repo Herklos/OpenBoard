@@ -6,6 +6,7 @@ import { actionFrom, isChatText } from "../actions.ts"
 import { ChatStore, targetChanged, type Proposal } from "../chat.ts"
 import { basename, dirname, join, resolve, sep } from "node:path"
 import { readAgentModels } from "../agent-models.ts"
+import { watchConfig } from "../config-watch.ts"
 import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
 import { acquireLock, readLock, LockHeld } from "../lock.ts"
@@ -153,7 +154,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const boardDir = join(root, ".board")
   const logDir = join(boardDir, "log")
   const logPath = join(logDir, "events.ndjson")
-  const config = loadConfig(boardDir)
+  let config = loadConfig(boardDir)
+  const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
   const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
   const write = Boolean(options.write)
@@ -189,7 +191,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const facts = projectionFacts(board)
       if (opts.stopFile) facts.runner = { state: "off", why: "stop file" }
       else if (journal === "stopped") {
-        const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
         const gate = runnerAvailability(board.config.runner, process.env, sandbox, false)
         facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
       }
@@ -230,7 +231,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     res.write(`${head}event: ${event}\ndata: ${payload}\n\n`)
   }
 
-  const publish = () => {
+  const publish = (configChanged = false) => {
     let snap: ReturnType<typeof snapshot>
     try { snap = snapshot() } catch { snap = { broken: true } }
     if ("broken" in snap) {
@@ -240,7 +241,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const encoded = JSON.stringify(snap.views)
     const seq = snap.seq
     const hash = snap.hash
-    if (seenSeq === seq && seenHash !== hash) {
+    if (configChanged || (seenSeq === seq && seenHash !== hash)) {
       seenSeq = seq
       seenHash = hash
       previous = encoded
@@ -680,12 +681,19 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const shownHost = loopback(host) ? "127.0.0.1" : host
   const url = `http://${shownHost}:${actual}/#t=${token}`
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
+  const configWatch = watchConfig(boardDir, config, {
+    onConfig(next) {
+      config = next
+      publish(true)
+    },
+  })
   return {
     port: actual,
     token,
     write,
     url,
     async close() {
+      configWatch.close()
       if (poll) clearInterval(poll)
       if (inboxPoll) clearInterval(inboxPoll)
       if (beat) clearInterval(beat)
