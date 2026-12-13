@@ -125,7 +125,7 @@ test("doctor: no bwrap is a blocking failure; opencode checks use PATH and omit 
   assert.equal(r.code, 1)
   assert.match(r.out, /FAIL.*sandbox/i)
   assert.match(r.out, /v9\.9\.9/)
-  assert.equal(readFileSync(trace, "utf8"), "--version \nauth list --format json \n")
+  assert.equal(readFileSync(trace, "utf8"), "--version \nauth list --format json \nmodels \n")
   const none = p.cli(["doctor"], { ...env(tmp()), PATH: "/nonexistent" })
   assert.match(none.out, /warn.*opencode/i)
 })
@@ -383,6 +383,23 @@ exit 1
     assert.match(unavailable.out, /(?:ok|warn)\s+providers: unknown \(credentials are not in auth.json\)/)
     assert.equal(unavailable.out.includes(secret), false)
   }
+})
+
+test("doctor warns about a role whose model opencode does not offer", () => {
+  const p = project()
+  const planner = join(p.dir, ".opencode/agents/planner.md")
+  writeFileSync(planner, readFileSync(planner, "utf8").replace(/^model:.*$/m, "model: xai/grok-0-missing"))
+  const bin = tmp()
+  writeFileSync(join(bin, "opencode"), `#!/bin/sh
+case "$*" in
+  --version) echo 2.5.1 ;;
+  models) printf 'xai/grok-4.5\\nxai/grok-4.7\\nopenai/gpt-6.2-sol\\n' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  const out = p.cli(["doctor"], { ...env(tmp()), PATH: bin }).out
+  assert.match(out, /warn\s+models: role planner: xai\/grok-0-missing is not offered by opencode; set another model: in \.opencode\/agents\/planner\.md \(opencode models lists them\)/)
+  assert.doesNotMatch(out, /role builder: .* is not offered/)
 })
 
 test("bin/openboard runs the bundle", () => {

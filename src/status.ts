@@ -119,7 +119,7 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   if (facts.stopFile) return "stopped: stop file"
   if (suspended) {
     const kind = suspended.cause?.kind ?? "unknown"
-    if (short) return `suspended until ${clock(suspended.until)} (${suspended.cause?.kind ? `${kind}; ` : ""}${kind === "auth" && suspended.cause?.provider ? `openboard login ${suspended.cause.provider}` : `openboard runner resume ${role}`})`
+    if (short) return `suspended until ${clock(suspended.until)} (${suspended.cause?.kind ? `${kind}; ` : ""}${kind === "auth" && suspended.cause?.provider ? `openboard login ${suspended.cause.provider}` : kind === "model_unavailable" ? `set another model: in .opencode/agents/${role}.md` : `openboard runner resume ${role}`})`
     const detail = causeDetail(suspended.cause)
     return `suspended until ${clock(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${causeHint(kind, suspended.cause)}`
   }

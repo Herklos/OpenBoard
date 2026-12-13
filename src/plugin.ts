@@ -27,6 +27,7 @@ import { Presence } from "./presence.ts"
 import { drainInbox, summaryOf, watchInbox } from "./inbox.ts"
 import { checkToolRole, OWNER_ONLY, OWNER_TOOLS, READ_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
 import { createSessionNotice } from "./notify.ts"
+import { modelProblem, modelsOffered, projectDefinesProviders } from "./models.ts"
 
 function writeResource(input: unknown): string {
   const o = (input ?? {}) as Record<string, unknown>
@@ -207,6 +208,13 @@ export default {
       const got = (await ctx.agent.get({ agentID: role }))?.data?.model
       return typeof got?.providerID === "string" ? got.providerID : undefined
     }
+    let catalog: { at: number; offered?: Set<string> } | undefined
+    const modelProblemOf = async (role: string) => {
+      if (config().runner.require_configured_model === false || projectDefinesProviders(root)) return
+      if (!catalog || Date.now() - catalog.at > 120_000) catalog = { at: Date.now(), offered: await modelsOffered(process.env.OPENBOARD_OPENCODE_BIN || "opencode", process.env) }
+      const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+      return typeof got?.providerID === "string" && typeof got?.id === "string" ? modelProblem(`${got.providerID}/${got.id}`, catalog.offered) : undefined
+    }
     const notice = createSessionNotice({
       now: () => Date.now(),
       log: (message) => console.error("openboard:", message),
@@ -290,7 +298,7 @@ export default {
       try {
         runner = new Runner({
           board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
-          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, providerOf,
+          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, providerOf, modelProblem: modelProblemOf,
         })
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())

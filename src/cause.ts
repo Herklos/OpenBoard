@@ -9,7 +9,7 @@ const HINTS: Record<CauseKind, string> = {
   permission_pending: "réponds à la demande, ou ajoute une règle allow pour cette commande",
   quota: "attendre ou changer de modèle",
   auth: "the provider login expired or is invalid: run `openboard login <provider>`",
-  model_unavailable: "choisis un modèle que le fournisseur propose",
+  model_unavailable: "set another model: in the role's file under .opencode/agents (opencode models lists them); the role resumes when you save it",
   model_mismatch: "aligne le modèle de l'agent sur celui qui est configuré, ou mets runner.require_configured_model à false",
   sandbox: "openboard doctor",
   read_only: "un autre processus tient le journal: arrête-le, puis relance opencode",
@@ -42,7 +42,7 @@ export function breakerLine(role: string, count: number, cause?: Pick<Cause, "ki
 
 export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message" | "provider">, pinned = false): string {
   const when = (pinned ? utcTime : localTime)(until)
-  return `runner suspended: role ${role}${cause?.kind === "auth" ? " " : ` after ${failures} failures `}(${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown", cause)}`
+  return `runner suspended: role ${role}${cause?.kind === "auth" || cause?.kind === "model_unavailable" ? " " : ` after ${failures} failures `}(${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown", cause)}`
 }
 export type Cause = {
   kind: CauseKind; message: string; status?: number; code?: string; provider?: string; configured?: string; actual?: string
@@ -130,7 +130,7 @@ export function extractCause(value: unknown): Cause | undefined {
     if (status >= 400 && status <= 599) found.status = status
   }
   let kind = classifyCause(found.status, found.code)
-  if (typed) kind = typed.type === "provider.auth" ? "auth" : kind === "unknown" ? "provider_error" : kind
+  if (typed) kind = typed.type === "provider.auth" ? "auth" : typed.type === "provider.no-route" ? "model_unavailable" : kind === "unknown" ? "provider_error" : kind
   const authText = /invalid_grant|invalid or unknown refresh token|(?:refresh )?token (?:has )?expired|expired (?:refresh )?token/i
   if (kind !== "auth" && !(found.status !== undefined && found.status >= 500) && authText.test(typed?.message ?? found.message ?? "")) kind = "auth"
   if (found.named) {

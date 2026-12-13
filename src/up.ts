@@ -5,6 +5,7 @@ import { createServer } from "node:net"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { readAgentModels } from "./agent-models.ts"
+import { missingModels } from "./models.ts"
 import { loadConfig } from "./config.ts"
 import { listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
@@ -185,6 +186,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
     out(`OpenBoard ${clean(opts.version ?? "dev")} · ${clean(basename(root))}`)
     out(`  domains   ${installed || "none"}${available ? `   (available: ${available})` : ""}`)
     out(`  models    ${modelList.join(" · ") || "none configured"}`)
+    if (!opts.noOpencode) for (const problem of missingModels(root, models, process.env.OPENBOARD_OPENCODE_BIN || "opencode", process.env)) out(`  warn      ${clean(problem)}`)
     out(`  runner    ${clean(gate.runner)}${gate.runner === "off" ? ` (${clean(gate.why)})` : ""} · ${clean(max_concurrent)} concurrent · ${clean(max_per_role)} per role · ${clean(max_sessions_per_day)} sessions/day · sandbox ${clean(sandbox)}`)
     try {
       const waiting = waitingLine(root, join(logDir, "events.ndjson"), new Date(), { state: gate.runner, why: gate.why })

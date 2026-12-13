@@ -4,6 +4,7 @@ import { loginRefreshedAt } from "./login.ts"
 import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
+import { modelFix } from "./models.ts"
 import { mergeWaits } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
 import type { Board, BoardRecord } from "./store.ts"
@@ -28,6 +29,8 @@ export type RunnerDeps = {
   config?: () => RunnerConfig
   fingerprint?: (role: string) => Promise<{ config: string; model: string }>
   providerOf?: (role: string) => Promise<string | undefined>
+  /** Why the role's model cannot run, or undefined when it can or nothing is known. */
+  modelProblem?: (role: string) => Promise<string | undefined>
   /** Main checkout. Required for isolation: worktree. */
   project?: string
 }
@@ -276,6 +279,11 @@ export class Runner {
       role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false, stepLimit: bounds.max_steps_per_session,
       denials: new Map(),
       provider: await this.deps.providerOf?.(role).catch(() => undefined),
+    }
+    const problem = await this.deps.modelProblem?.(role).catch(() => undefined)
+    if (problem) {
+      await this.finish(null, session, "start_failed", makeCause("model_unavailable", problem), modelFix(role))
+      return false
     }
     let id: string | undefined
     let directory: string | undefined
@@ -584,7 +592,7 @@ export class Runner {
 
   private async suspend(role: string, cause: Cause | undefined) {
     const { board, now, fingerprint } = this.deps
-    const auth = cause?.kind === "auth"
+    const auth = cause?.kind === "auth" || cause?.kind === "model_unavailable"
     const level = auth ? Math.max(board.runner.level[role] ?? 0, 0) : Math.min((board.runner.level[role] ?? -1) + 1, SUSPEND_MS.length - 1)
     const until = new Date(now().getTime() + SUSPEND_MS[auth ? SUSPEND_MS.length - 1 : level]!).toISOString()
     let fp = { config: "", model: "" }
@@ -662,7 +670,7 @@ export class Runner {
       if (outcome === "failed") {
         const failures = board.runner.failures[role] ?? 0
         if (cause?.kind === "auth") await this.pauseProvider(role, cause)
-        else if (probe || failures >= 3) await this.suspend(role, cause)
+        else if (cause?.kind === "model_unavailable" || probe || failures >= 3) await this.suspend(role, cause)
       } else if (quietStop) {
         const n = board.runner.quiet[role] ?? 0
         if (n >= 3) await this.suspend(role, cause ?? makeCause(reason === "idle" ? "idle" : "limit", "three stops without progress"))

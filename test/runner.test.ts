@@ -625,6 +625,28 @@ test("a failed idle with a provider.auth error ends the session at once, suspend
   assert.match(status, /xAI login expired or invalid: run `openboard login xAI`/)
 })
 
+test("a model opencode does not offer pauses the role before a session starts and says how to fix it", async () => {
+  const r = rig()
+  readyTask(r.t)
+  const runner = new Runner({ ...r.runner.deps, modelProblem: async (role) => role === "planner" || role === "builder" ? "xai/grok-0-missing is not offered by opencode" : undefined })
+  await runner.trigger()
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(r.created.length, 0)
+  assert.equal(stopped.outcome, "failed")
+  assert.equal(stopped.cause.kind, "model_unavailable")
+  assert.ok(r.t.board.runner.suspended[stopped.role])
+  const status = statusText(statusData(r.t.board, projectionFacts(r.t.board)))
+  assert.match(status, /xai\/grok-0-missing is not offered by opencode/)
+  assert.match(status, /set another model/)
+  assert.doesNotMatch(status, /opencode (session )?export/)
+})
+
+test("a provider.no-route error is a model_unavailable cause", () => {
+  const cause = extractCause({ type: "idle", outcome: "failed", error: { type: "provider.no-route", message: "Model unavailable: xai/grok-0-missing" } })
+  assert.equal(cause?.kind, "model_unavailable")
+  assert.match(cause!.message, /xai\/grok-0-missing/)
+})
+
 test("an auth failure pauses every role on that provider and no other, then a login marker resumes them", async () => {
   const auth = { type: "provider.auth", message: "xAI request failed (400): invalid_grant" }
   const r = rig()

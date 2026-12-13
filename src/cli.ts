@@ -28,6 +28,7 @@ import { cleanText, clearRejected, deposit, isSignalSignature, listInbox, NO_SER
 import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
+import { missingModels } from "./models.ts"
 import { startWeb } from "./web/server.ts"
 import { runUp } from "./up.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
@@ -1173,6 +1174,11 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
 
   const providers = providerLine(root, process.env)
   line(providers.level, "providers", providers.detail)
+  const modelsBin = onPath("opencode", process.env)
+  if (modelsBin) {
+    const agents = readdirNames(join(root, ".opencode", "agents")).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
+    for (const problem of missingModels(root, readAgentModels(root, agents), resolve(modelsBin), doctorOpencodeEnv(process.env))) line("warn", "models", logText(problem))
+  }
   return failed ? 1 : 0
 }
 

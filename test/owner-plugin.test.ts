@@ -7,6 +7,7 @@ import { tmpProject, A, PASS, readyTask, approvedSpecAndTask } from "./helpers.t
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { sandboxUsable, wrapShell } from "../src/sandbox.ts"
+process.env.OPENBOARD_OPENCODE_BIN = "/nonexistent/opencode"
 
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)) }
 
