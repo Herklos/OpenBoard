@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { loadConfig, parseDomain, parseRole, retrySeconds } from "../src/config.ts"
+import { loadConfig, parseDomain, parseRole, parseRunner, retrySeconds } from "../src/config.ts"
 import { tmp } from "./helpers.ts"
 
 test("server.lock_retry_seconds defaults to 5 and clamps to 1..60", () => {
@@ -46,4 +46,11 @@ workflows: []
   assert.throws(() => parseDomain("general", base.replace(", builtin: home", "") + "scope: global\n"), /screens/)
   assert.throws(() => parseDomain("general", base + "scope: other\n"))
   assert.ok(parseRole("primary", { class: "manager", mode: "other" }).error)
+})
+
+test("runner signal sources are optional, unique and exclude runner", () => {
+  assert.deepEqual(parseRunner({ signals: { sources: ["ci", "log_probe-1"] } }).signals?.sources, ["ci", "log_probe-1"])
+  assert.deepEqual(parseRunner({ signals: { incident_after: 2, sources: [] } }).signals, { incident_after: 2, sources: [] })
+  for (const sources of ["ci", ["runner"], ["Bad"], ["ci", "ci"], ["a".repeat(33)], [1]])
+    assert.match(parseRunner({ signals: { sources } }).error ?? "", /^runner\.signals\.sources/)
 })

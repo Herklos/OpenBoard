@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `openboard signal` queues local signals from configured sources and deduplicates ops incidents by source and signature while they are open.
+
 ## 0.6.1 - 2026-12-13
 
 ### Fixed

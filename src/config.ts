@@ -60,7 +60,7 @@ export type RunnerConfig = {
   max_per_role: number
   max_sessions_per_day: number
   breaker: { max_failures_per_day: number }
-  signals?: { incident_after: number }
+  signals?: { incident_after?: number; sources?: string[] }
   max_steps_per_session: number
   idle_stop_seconds: number
   /** True when that global key is written. A written global key beats the class default. */
@@ -141,6 +141,22 @@ function parseThreshold(raw: unknown, block: string, field: string, fallback: nu
   return { count }
 }
 
+const SIGNAL_SOURCE = /^[a-z0-9][a-z0-9_-]{0,31}$/
+
+function parseSignals(raw: unknown): NonNullable<RunnerConfig["signals"]> & { error?: string } {
+  if (raw === undefined) return {}
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "runner.signals must be an object" }
+  const { sources, ...threshold } = raw as Record<string, unknown>
+  const { count, error } = parseThreshold(threshold, "signals", "incident_after", 0)
+  if (error) return { error }
+  if (sources !== undefined) {
+    if (!Array.isArray(sources) || !sources.every((name) => typeof name === "string" && SIGNAL_SOURCE.test(name) && name !== "runner"))
+      return { error: "runner.signals.sources must be a list of source names matching [a-z0-9][a-z0-9_-]{0,31} (runner is reserved)" }
+    if (new Set(sources).size !== sources.length) return { error: "runner.signals.sources must be unique" }
+  }
+  return { ...(threshold.incident_after !== undefined ? { incident_after: count } : {}), ...(sources !== undefined ? { sources } : {}) }
+}
+
 function parseTriggers(raw: unknown): { triggers: Trigger[]; error?: string } {
   if (raw === undefined) return { triggers: [] }
   if (!Array.isArray(raw)) return { triggers: [], error: "runner.triggers must be a list" }
@@ -191,12 +207,12 @@ export function parseRunner(raw: unknown): RunnerConfig {
   if (limits.error) return { ...defaults, error: limits.error }
   const breaker = parseThreshold(body.breaker, "breaker", "max_failures_per_day", defaults.breaker.max_failures_per_day)
   if (breaker.error) return { ...defaults, error: breaker.error }
-  const signals = parseThreshold(body.signals, "signals", "incident_after", 0)
+  const signals = parseSignals(body.signals)
   if (signals.error) return { ...defaults, error: signals.error }
   const triggers = parseTriggers(body.triggers)
   if (triggers.error) return { ...defaults, error: triggers.error }
   const out: RunnerConfig = { ...defaults, breaker: { max_failures_per_day: breaker.count }, class_limits: limits.limits, triggers: triggers.triggers }
-  if (body.signals !== undefined) out.signals = { incident_after: signals.count }
+  if (body.signals !== undefined) out.signals = signals
   if (typeof body.enabled === "boolean") out.enabled = body.enabled
   if (typeof body.require_configured_model === "boolean") out.require_configured_model = body.require_configured_model
   if (typeof body.max_concurrent === "number") out.max_concurrent = body.max_concurrent

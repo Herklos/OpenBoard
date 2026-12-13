@@ -301,6 +301,26 @@ test("no server exits 2 and the next open applies the item", async () => {
   board.close()
 })
 
+test("signal validates CLI usage and queues without a server", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const args = ["signal", "--source", "ci", "--title", "Build failed", "--body", "See CI", "--wait", "0"]
+  for (const signature of [[], ["--signature", "bad\nvalue"], ["--signature", "x".repeat(201)]]) {
+    const usage = p.cli([...args, ...signature])
+    assert.equal(usage.code, 1, usage.out)
+    assert.match(usage.out, /Usage: openboard signal/)
+  }
+  const queued = p.cli([...args, "--signature", "build"])
+  assert.equal(queued.code, 2, queued.out)
+  assert.ok(queued.out.includes(NO_SERVER), queued.out)
+  const inbox = join(p.dir, ".board", "inbox")
+  const [name, ...rest] = readdirSync(inbox)
+  assert.deepEqual(rest, [])
+  const item = JSON.parse(readFileSync(join(inbox, name!), "utf8"))
+  assert.equal(item.action, "signal")
+  assert.deepEqual(item.args, { source: "ci", signature: "build", title: "Build failed", body: "See CI" })
+})
+
 test("start ignores triggers, refuses a guard, a gate, a suspension and owner", async () => {
   let now = new Date("2026-12-09T10:00:00Z")
   const t = tmpBoard(() => now)
@@ -453,7 +473,7 @@ test("the CLI queues a file and shows a reader as a server that will apply it", 
   assert.match(help.out, /openboard approve/)
   assert.match(help.out, /openboard start/)
   const webAt = help.out.indexOf("openboard web")
-  const fileAt = help.out.indexOf("file, approve, reject, requeue, start and runner write")
+  const fileAt = help.out.indexOf("file, signal, approve, reject, requeue, start and runner write")
   const readAt = help.out.indexOf("list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write")
   const clearAt = help.out.indexOf("inbox --clear-rejected deletes")
   assert.ok(webAt > 0 && webAt < fileAt && fileAt < readAt && readAt < clearAt)
