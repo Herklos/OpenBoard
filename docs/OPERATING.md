@@ -206,7 +206,7 @@ opencode unloads an idle project after about 60 minutes. That unload was not mea
 
 ## Runner
 
-On for new boards (`runner.enabled: true` in the template). Legacy configs with no `runner` key stay off until you add it or run `openboard doctor --fix`. `OPENBOARD_RUNNER=1` does nothing. `OPENBOARD_RUNNER=0` or `runner.enabled: false` stops it. `.board/runner.stop` stops it too.
+The runner is on by default. Set `runner.enabled: false` in `.board/config.yaml`, set `OPENBOARD_RUNNER=0`, or create `.board/runner.stop` to stop it. `OPENBOARD_RUNNER=1` is ignored.
 
 With `opencode serve`, the plugin loads when a client first touches the project directory. Before that, the first RPC returns `rpc.unavailable` (HTTP 400) and the runner does not start. Open the directory from a client first (`location.get`, or a TUI pointed at the folder), then the RPC answers. `spikes/lib/h.mjs` `warm` does that. Checked on opencode 2.5.0: `spikes/tests/t17_runner.mjs` passed (`spikes/evidence/t17_runner-2.5.0.json`), and a serve started before any client touch returned HTTP 400 `rpc.unavailable`.
 
@@ -425,7 +425,7 @@ After you change the opencode version, re-run the targeted spikes:
 
 `openboard doctor --fix` writes the plan from `init --force`: installed files that still match `.board/install.json` or `.board/domains/installed.json` and differ from the templates are replaced; a file you edited is kept and named. Missing `.gitignore` lines are appended. It refuses to apply changes while a writer holds the journal lock and leaves the journal untouched. `openboard doctor --fix --dry-run` prints that plan and writes nothing. `--dry-run` without `--fix` is an error. After a plan is applied the command prints `restart opencode to reload the config`, then the same report as plain `doctor`. Its exit code is that report.
 
-When the installed `spec-change` workflow or `templates/domains/engineering/workflows/spec-change.yaml` contains `planner.split_tasks`, and `roles.planner.writes` in `.board/config.yaml` has no `task`, `--fix` saves the current config as `.board/config.yaml.bak-<version>` (the version in `.board/install.json`, or `unknown`) and adds `task` on the writes list. Comments and the flow style of that list stay. If `.board/config.yaml.bak-<version>` already exists, `doctor --fix` refuses and writes nothing (exit 1). An aliased or unparseable writes list is reported as `kept` for a hand edit. When `.board/config.yaml` has no `runner` key, `--fix` adds `runner:\n  enabled: true` the same way. An explicit `runner.enabled: false` is left alone.
+When the installed `spec-change` workflow or `templates/domains/engineering/workflows/spec-change.yaml` contains `planner.split_tasks`, and `roles.planner.writes` in `.board/config.yaml` has no `task`, `--fix` saves the current config as `.board/config.yaml.bak-<version>` (the version in `.board/install.json`, or `unknown`) and adds `task` on the writes list. Comments and the flow style of that list stay. If `.board/config.yaml.bak-<version>` already exists, `doctor --fix` refuses and writes nothing (exit 1). An aliased or unparseable writes list is reported as `kept` for a hand edit.
 
 For legacy `code` and `pm` installs, `--fix` backs up the old descriptors as `<path>.bak-<domain-version>`, renames them to `engineering.yaml` and `projects.yaml`, and updates the manifest. It upgrades unchanged descriptors and keeps edited descriptors, including their titles. The next writer startup records the renames in the journal.
 
@@ -437,7 +437,7 @@ These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugi
 | --- | --- |
 | `node` | Node >= 22.18. Older is `FAIL`. |
 | `sandbox` | bubblewrap on Linux or Seatbelt on macOS. Missing is `FAIL`. `OPENBOARD_UNSAFE_NO_SANDBOX=1` is `warn`. |
-| `runner` | Missing key is `warn` (new boards enable it; `--fix` adds `runner.enabled: true`). Explicit `enabled: false` is `ok`. Enabled in config is `ok`. `OPENBOARD_RUNNER=0` is `warn`. Invalid config is `warn`. |
+| `runner` | Enabled by default or by config is `ok` and includes the limits. Explicit `runner.enabled: false` is `ok`. `OPENBOARD_RUNNER=0` is `warn`. Invalid config is `warn`. |
 | `approvals` | `ok` and `every gate needs the owner` when `approvals` is absent or `delegate` is empty. `ok` and `policy (N kinds delegated, keep rules M)` when at least one kind is delegated. An unknown kind or a bad keep rule is `FAIL` on `config`. |
 | `self-hosting` | `warn` and `runner from <path>` when the running CLI resolves inside the board checkout. No line when it does not. |
 | `opencode` | `opencode --version`, or `warn` if it is missing. |

@@ -52,14 +52,18 @@ function build(t: TB, clock: () => Date, setNow: (d: Date) => void, over: Partia
   return { t, cfg, created, prompts, interrupted, boardDir, end: (s: string) => waits.get(s)?.(), runner: make(t.board), make, setNow, clock }
 }
 
-test("the runner block of config.yaml is disabled by default and validated without breaking the board", () => {
+test("the runner block of config.yaml is enabled by default and validated without breaking the board", () => {
   assert.deepEqual(parseRunner(undefined), {
-    enabled: false, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
+    enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
     global_steps: false, global_idle: false, class_limits: CLASS_LIMITS, triggers: [], require_configured_model: true,
   })
+  assert.equal(parseRunner({}).enabled, true)
+  assert.equal(parseRunner({ max_concurrent: 2 }).enabled, true)
+  assert.equal(parseRunner({ enabled: false }).enabled, false)
+  assert.equal(parseRunner({ enabled: "yes" }).error, "runner.enabled must be a boolean")
   assert.equal(parseRunner({ enabled: true, max_concurrent: 3 }).max_concurrent, 3)
   assert.equal(parseRunner({ require_configured_model: false }).require_configured_model, false)
-  for (const bad of [{ enabled: "yes" }, { require_configured_model: "yes" }, { max_concurrent: 0 }, { max_per_role: 1.5 }, { max_sessions_per_day: -1 }, { max_steps_per_session: "30" }, { idle_stop_seconds: 0 }, { max_concurent: 2 }, "on", []])
+  for (const bad of [{ require_configured_model: "yes" }, { max_concurrent: 0 }, { max_per_role: 1.5 }, { max_sessions_per_day: -1 }, { max_steps_per_session: "30" }, { idle_stop_seconds: 0 }, { max_concurent: 2 }, "on", []])
     assert.match(parseRunner(bad).error ?? "", /runner/, JSON.stringify(bad))
   const t = tmpBoard()
   writeFileSync(join(t.dir, "b/config.yaml"), readFileSync(join(t.dir, "b/config.yaml"), "utf8").replace(/max_concurrent:\s*\d+/, "max_concurrent: 0"))
@@ -68,23 +72,22 @@ test("the runner block of config.yaml is disabled by default and validated witho
   assert.ok(cfg.roles.builder)
 })
 
-test("runner.enabled in config starts the runner; OPENBOARD_RUNNER=0 and the stop file keep it off", async () => {
-  // The old rule required OPENBOARD_RUNNER=1 as well as the config. That rule changed: the variable is no longer required.
-  for (const [name, over, env] of [["disabled in config", { enabled: false }, {}], ["env 0", {}, { OPENBOARD_RUNNER: "0" }]] as const) {
-    const r = rig(over, { env })
+test("the runner starts by default and respects config and environment stops", async () => {
+  for (const [why, config, env] of [
+    ["disabled in config", { enabled: false }, { OPENBOARD_RUNNER: "1" }],
+    ["disabled by OPENBOARD_RUNNER=0", {}, { OPENBOARD_RUNNER: "0" }],
+  ] as const) {
+    const r = rig(parseRunner(config), { env })
     readyTask(r.t)
     await r.runner.trigger()
-    assert.equal(r.created.length, 0, name)
-    assert.ok(!types(r.t.board).includes("runner_started"), name)
+    assert.equal(r.runner.gate().why, why)
+    assert.equal(r.created.length, 0, why)
+    assert.ok(!types(r.t.board).includes("runner_started"), why)
   }
-  const off = rig({}, { env: { OPENBOARD_RUNNER: "0" } })
-  readyTask(off.t)
-  await off.runner.trigger()
-  assert.equal(off.runner.gate().why, "disabled by OPENBOARD_RUNNER=0")
-  const bare = rig({}, { env: {} })
+  const bare = rig(parseRunner({}), { env: {} })
   readyTask(bare.t)
   await bare.runner.trigger()
-  assert.equal(bare.created.length, 1, "config alone starts a session")
+  assert.equal(bare.created.length, 1, "omitting enabled starts a session")
   assert.equal(bare.runner.gate().why, "on")
   const r = rig()
   readyTask(r.t, "Sentinel-title-77")
@@ -401,7 +404,7 @@ test("verify stays at zero differences after runner events, and doctor reports t
   assert.equal(v.code, 0, v.out)
   assert.match(v.out, /projections ok/)
   assert.match(readFileSync(join(p.dir, ".board/BOARD.md"), "utf8"), /runner suspended/)
-  assert.match(p.cli(["doctor"]).out, /runner: .*enabled by config/)
+  assert.match(p.cli(["doctor"]).out, /ok\s+runner: enabled \(limits:/)
   assert.match(p.cli(["list", "--needs-you"]).out, /runner suspended: role builder/)
 })
 

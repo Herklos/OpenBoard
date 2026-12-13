@@ -180,7 +180,7 @@ function parseTriggers(raw: unknown): { triggers: Trigger[]; error?: string } {
 
 export function parseRunner(raw: unknown): RunnerConfig {
   const defaults = {
-    enabled: false, max_concurrent: 1, max_per_role: 1,
+    enabled: true, max_concurrent: 1, max_per_role: 1,
     max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
     require_configured_model: true, global_steps: false, global_idle: false,
     class_limits: {
@@ -484,16 +484,6 @@ export function addPlannerTaskWrite(yamlText: string): string | undefined {
   const indent = " ".repeat(start - yamlText.lastIndexOf("\n", start - 1) - 1)
   const pad = yamlText[valueEnd - 1] === "\n" ? "" : eol
   return yamlText.slice(0, valueEnd) + pad + `${indent}- task${eol}` + yamlText.slice(valueEnd)
-}
-
-export function enableRunnerInConfig(yamlText: string): string | undefined {
-  let doc
-  try { doc = parseDocument(yamlText) } catch { return undefined }
-  if (doc.errors.length) return undefined
-  if (doc.has("runner")) return undefined
-  const eol = yamlText.includes("\r\n") ? "\r\n" : "\n"
-  const pad = yamlText.endsWith("\n") ? "" : eol
-  return `${yamlText}${pad}runner:${eol}  enabled: true${eol}`
 }
 
 /** Only the runner block, so a trigger does not reparse every domain and workflow. */

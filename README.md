@@ -140,7 +140,7 @@ A reader (`reader.json`) is waited on like a writer. `--wait 0` does not wait. W
 
 ## Runner
 
-`runner.enabled: true` in `.board/config.yaml` is enough. New boards ship with the runner on. The desktop app does not set `OPENBOARD_RUNNER`. That variable set to `1` is ignored. Set `OPENBOARD_RUNNER=0` or `runner.enabled: false` to stop the runner. A file `.board/runner.stop` stops it too.
+The runner is on by default. Set `runner.enabled: false` in `.board/config.yaml`, set `OPENBOARD_RUNNER=0`, or create `.board/runner.stop` to stop it. `OPENBOARD_RUNNER=1` is ignored. The desktop app does not set `OPENBOARD_RUNNER`.
 
 Defaults: one session at a time, one per role, 20 starts per UTC day, 30 tool calls per session, 120 seconds idle. A session that claims nothing is not a failure. A session that claimed and then stopped without submitting, verifying or asking for approval is one.
 

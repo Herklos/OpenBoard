@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The runner is enabled by default, including on boards without a `runner` config key.
+
 ## 0.7.0 - 2026-12-13
 
 ### Added
