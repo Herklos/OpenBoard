@@ -11,13 +11,13 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | `openboard signal` files deduplicated ops incidents from configured local sources | I-9, G-4, V-2 | `8de70c8` | verified by `test/ops.test.ts`, `test/inbox.test.ts` and `test/config.test.ts`. Merged (PR #74). |
 | Runner enabled by default unless `runner.enabled: false` | — | `e9f9904` | verified by `test/runner.test.ts` and `test/doctor-fix.test.ts`. Merged (PR #77). |
 | Doctor warns about runner triggers and repairs the legacy default | — | `ebc22b8` | verified by `test/doctor-fix.test.ts`. Merged (PR #78). |
-| Live board config, workflow and domain reload with journal notices | — | `v072-config-hot-reload` | verified on this branch by `test/config-watch.test.ts`, `test/owner-plugin.test.ts` and `test/up-log.test.ts`. |
-| Actionable runner failures and live claim and session activity | — | `v072-activity-error-reporting` | verified on this branch by `test/runner.test.ts` and `test/up-log.test.ts`. |
-| Immediate runner completion with a short streaming grace for inconclusive waits | — | `v072-activity-error-reporting` | verified on this branch by `test/runner.test.ts`. |
-| Idle runner explanations and doctor runtime repairs | — | `v072-triggering-repairs` | verified on this branch by `test/up-log.test.ts` and `test/doctor-fix.test.ts`. |
-| Doctor warns when global runner limits override configured class limits | — | `v072-triggering-repairs` | verified on this branch by `test/doctor-fix.test.ts`. |
-| New boards use class runner limits and doctor removes legacy global overrides | — | `v072-triggering-repairs` | verified on this branch by `test/doctor-fix.test.ts`. |
-| Role verification with Git and tests, and doctor checks for stored opencode credentials | — | `v072-triggering-repairs` | verified on this branch by `test/docs.test.ts` and `test/cli.test.ts`. |
+| Live board config, workflow and domain reload with journal notices | — | `0c7b653` | verified by `test/config-watch.test.ts`, `test/owner-plugin.test.ts` and `test/up-log.test.ts`. Merged (PR #80). |
+| Actionable runner failures and live claim and session activity | — | `5226f84` | verified by `test/runner.test.ts` and `test/up-log.test.ts`. Merged (PR #81). |
+| Immediate runner completion with a short streaming grace for inconclusive waits | — | `5226f84` | verified by `test/runner.test.ts`. Merged (PR #81). |
+| Idle runner explanations and doctor runtime repairs | — | `128722c` | verified by `test/up-log.test.ts` and `test/doctor-fix.test.ts`. Merged (PR #82). |
+| Doctor warns when global runner limits override configured class limits | — | `128722c` | verified by `test/doctor-fix.test.ts`. Merged (PR #82). |
+| New boards use class runner limits and doctor removes legacy global overrides | — | `128722c` | verified by `test/doctor-fix.test.ts`. Merged (PR #82). |
+| Role verification with Git and tests, and doctor checks for stored opencode credentials | — | `128722c` | verified by `test/docs.test.ts` and `test/cli.test.ts`. Merged (PR #82). |
 | Opt-in runner signals file an ops incident after repeated failures for the same role and cause | — | `cf85bfd` | verified by `test/runner.test.ts` and `test/ops.test.ts`. Merged (PR #68). |
 | `openboard stats --until` adds an inclusive upper bound and reports per-role `rejections` and median lease `cycleMs` | — | `2bee2c5` | verified by `test/stats.test.ts`. Merged (PR #69). |
 | `openboard stats` counts owner filings and approvals by owner or policy, grouped by record kind | E-3, P-4 | `6335564` | verified by `test/stats.test.ts`. Merged (PR #75). |
