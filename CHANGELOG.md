@@ -12,7 +12,8 @@
 ### Fixed
 
 - Correct opencode session export and model reload hints, report recovery after invalid config saves in the logs and the web activity feed, and clarify shell use in domain agent prompts.
-- `init` and `doctor --fix` ignore `.board/log/` by default, plus staging directories and `.bak-*` backups. `doctor` warns when the journal is tracked and names `git rm --cached`; it never untracks it.
+- `init` and `doctor --fix` ignore `.board/log/` by default, plus staging directories and `.bak-*` backups. Turning on `journal.commit` and running either command drops that directory rule so the journal can be added. `doctor` warns when the journal is tracked, including when the work tree file is gone, and names `git rm --cached`; it never untracks it.
+- `openboard backup` writes the verified prefix (a torn last line is left out) and does not replace an earlier copy in the same directory.
 - Times in `up`, `tail`, `status` and `doctor` use your local zone with its abbreviation (`retry at 22:01 CET`) instead of UTC.
 - The startup banner no longer says a role is "waiting to start", the pulse says when a running session has not claimed a card yet, and the approval preview omits an empty evidence line.
 - A provider login failure (opencode 2.5 failed idle with `provider.auth`, `invalid_grant`, expired token) ends the session at once with the provider named and pauses only the roles on that provider, with no retry or daily-session use, instead of a vague `no_progress` after 60 s.

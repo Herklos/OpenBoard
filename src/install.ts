@@ -31,6 +31,19 @@ export function missingIgnoreLines(text: string, commitJournal = false): string[
   return ignoreLines(commitJournal).filter((line) => !have.includes(line) && !have.includes(line.replace(/\/$/, "")) && !have.includes(line.replace(/\/?$/, "/")))
 }
 
+const covers = (have: string, line: string) => have === line || have === line.replace(/\/$/, "") || have === line.replace(/\/?$/, "/")
+
+/** Ignore text after this install. With `journal.commit`, the directory rule is dropped so `events.ndjson` can be added. */
+export function gitignoreText(text: string, commitJournal = false): string {
+  const drop = commitJournal ? new Set([".board/log/", ".board/log"]) : new Set<string>()
+  const lines = text.length ? text.split("\n") : []
+  if (lines.at(-1) === "") lines.pop()
+  const kept = lines.filter((line) => !drop.has(line.trim()))
+  for (const line of ignoreLines(commitJournal))
+    if (!kept.some((have) => covers(have.trim(), line))) kept.push(line)
+  return kept.length ? kept.join("\n") + "\n" : ""
+}
+
 export class InitError extends Error {
   readonly code: string
   constructor(code: string, message: string) {
@@ -147,11 +160,10 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
   const ig = join(dir, ".gitignore")
   const ignoreStat = lstatSync(ig, { throwIfNoEntry: false })
   if (!ignoreStat || ignoreStat.isFile()) {
-    const old = ignoreStat ? readFileSync(ig) : Buffer.alloc(0)
-    const missing = missingIgnoreLines(old.toString("utf8"), journalCommit(dir))
-    if (missing.length) {
-      const suffix = (old.length && old.at(-1) !== 10 ? "\n" : "") + missing.join("\n") + "\n"
-      plan.push({ path: ".gitignore", data: Buffer.concat([old, Buffer.from(suffix)]) })
+    const old = ignoreStat ? readFileSync(ig, "utf8") : ""
+    const next = gitignoreText(old, journalCommit(dir))
+    if (next !== old) {
+      plan.push({ path: ".gitignore", data: next })
       r.gitignore = ignoreStat ? "appended" : "created"
     }
   }

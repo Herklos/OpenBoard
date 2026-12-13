@@ -5,7 +5,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
 import { spawnSync } from "node:child_process"
-import { init, checkInstall, InitError, journalCommit, missingIgnoreLines, pluginDrift } from "../src/install.ts"
+import { init, applyPlan, checkInstall, InitError, journalCommit, missingIgnoreLines, pluginDrift } from "../src/install.ts"
+import { planFix } from "../src/fix.ts"
 
 const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex")
 const opts = () => ({ templates: join(ROOT, "templates"), plugin: join(built(), "plugin.js"), version: "0.0.1" })
@@ -186,7 +187,7 @@ test("pluginDrift reports a version mismatch and a plugin hash mismatch", () => 
   assert.match(hash.reason, /hash|plugin/i)
 })
 
-test("the journal is ignored unless journal.commit is on, and the ignore set pins local versus shared paths", () => {
+test("the journal is ignored unless journal.commit is on, and the ignore set pins local versus shared paths", async () => {
   const dir = tmp()
   spawnSync("git", ["init", "-q"], { cwd: dir })
   init(dir, opts())
@@ -202,4 +203,24 @@ test("the journal is ignored unless journal.commit is on, and the ignore set pin
   assert.equal(journalCommit(dir), false)
   writeFileSync(join(dir, ".board/config.yaml"), "journal:\n  commit: true\n")
   assert.equal(journalCommit(dir), true)
+  init(dir, opts())
+  assert.equal(ignored(".board/log/events.ndjson"), false)
+  assert.equal(ignored(".board/log/.lock"), true)
+  assert.equal(ignored(".board/log/events.ndjson.tmp"), true)
+  mkdirSync(join(dir, ".board/log"), { recursive: true })
+  writeFileSync(join(dir, ".board/log/events.ndjson"), "")
+  assert.equal(spawnSync("git", ["add", "--", ".board/log/events.ndjson"], { cwd: dir }).status, 0)
+
+  const fixed = tmp()
+  spawnSync("git", ["init", "-q"], { cwd: fixed })
+  init(fixed, opts())
+  writeFileSync(join(fixed, ".board/config.yaml"), "journal:\n  commit: true\n")
+  const repair = planFix(fixed, { templates: opts().templates, plugin: opts().plugin, version: opts().version })
+  applyPlan(fixed, repair.plan)
+  const ignoredAfterFix = (path: string) => spawnSync("git", ["check-ignore", "-q", "--", path], { cwd: fixed }).status === 0
+  assert.equal(ignoredAfterFix(".board/log/events.ndjson"), false)
+  assert.equal(ignoredAfterFix(".board/log/.lock"), true)
+  mkdirSync(join(fixed, ".board/log"), { recursive: true })
+  writeFileSync(join(fixed, ".board/log/events.ndjson"), "")
+  assert.equal(spawnSync("git", ["add", "--", ".board/log/events.ndjson"], { cwd: fixed }).status, 0)
 })

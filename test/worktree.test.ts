@@ -683,6 +683,12 @@ test("doctor keeps the journal local by default and warns about a tracked one wi
   spawnSync("git", ["add", "-f", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
   spawnSync("git", ["rm", "-q", "--cached", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
   assert.match(await doctor(), /warn\s+journal tracked by git: events\.ndjson is not tracked; commit \.board\/log\/events\.ndjson to keep the board history/)
+  writeFileSync(join(project, ".board", "config.yaml"), "{}\n")
+  spawnSync("git", ["add", "-f", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
+  rmSync(join(project, ".board/log/events.ndjson"))
+  const indexed = await doctor()
+  assert.match(indexed, /warn\s+journal tracked by git: events\.ndjson is tracked; run git rm --cached \.board\/log\/events\.ndjson/)
+  assert.doesNotMatch(indexed, /no journal yet/)
   rmSync(project, { recursive: true, force: true })
 })
 
