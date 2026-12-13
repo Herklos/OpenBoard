@@ -1,6 +1,6 @@
 {
   "name": "release content empty",
-  "description": "releaser.check refuses a release that ships nothing. The draft step does not. See test/guards.test.ts and templates/domains/ops/workflows/release-prepare.yaml.",
+  "description": "releaser.check refuses a release that ships nothing. The draft step does not. See test/guards.test.ts and templates/domains/projects/workflows/release-prepare.yaml.",
   "tags": [
     "pm_guards"
   ],

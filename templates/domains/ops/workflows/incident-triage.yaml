@@ -1,0 +1,8 @@
+name: incident-triage
+applies_to: incident, report
+flow:
+  - step: observer.draft
+  - step: auditor.verify
+    on_reject: observer.draft
+  - gate: human.approve
+    then: { status: approved }

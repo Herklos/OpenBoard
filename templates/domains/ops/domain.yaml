@@ -1,22 +1,36 @@
-version: 1
-content: skeleton
+version: 2
+content: full
 title: Ops
-summary: Prepare and supervise releases and maintenance.
+summary: Deploy releases, record incidents, and keep audits and reports.
 icon: cycle
-workflows: [release-prepare, release-run, release-initial]
-ready: The release and rollback plan are approved.
-done: The release is verified in the target environment.
+workflows: [deploy-release, incident-triage, audit-deployment]
+ready: The deployment, incident, audit or report is ready for review.
+done: The record is approved and any handoff is filed.
 skills: {manager: plan, executor: build, validator: verify}
-grants: {tools: [read, write, shell, test], reads: [release, task], writes: [release, task]}
+grants: {tools: [read, write, shell, test], reads: [release, task, spec_row, deployment, incident, audit, report], writes: [deployment, incident, audit, report]}
+owns: [deployment, incident, audit, report]
+screens:
+  - { id: deployments, title: Deployments, layout: list, kinds: [deployment] }
+  - { id: incidents, title: Incidents, layout: board, kinds: [incident] }
+  - { id: audits, title: Audits, layout: list, kinds: [audit] }
+  - { id: reports, title: Reports, layout: timeline, kinds: [report] }
+handoffs:
+  - { kind: incident, on: approved, to: spec_row }
+  - { kind: incident, on: approved, to: feedback }
 roles:
-  releaser:
-    class: manager
-    description: "Assembles a release from finished work and runs the checklist."
-    skill: plan
-    writes: [release]
-  challenger:
+  deployer:
+    class: executor
+    description: "Deploys an approved release and records the result."
+    skill: build
+    writes: [deployment]
+  observer:
+    class: executor
+    description: "Drafts incidents and reports from what is happening."
+    skill: build
+    writes: [incident, report]
+  auditor:
     class: validator
-    description: "Reviews project-management revisions against the frozen bar."
+    description: "Independently verifies deployments and drafts audits."
     skill: verify
-    writes: []
-    independent_of: roadmapper
+    writes: [audit]
+    independent_of: deployer

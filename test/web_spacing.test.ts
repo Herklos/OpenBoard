@@ -666,7 +666,7 @@ test("full domain labels fit and runner controls stay in the Agents drawer", { s
   const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
   for (const [kind, domain, role] of [
     ["spec_row", "engineering", "planner"], ["epic", "projects", "roadmapper"],
-    ["idea", "product", "strategist"], ["release", "ops", "releaser"],
+    ["idea", "product", "strategist"], ["deployment", "ops", "deployer"],
   ] as const) {
     const { id } = board.file({ kind, domain, title: `Review ${domain}` }, role)
     const session = `s-${domain}`

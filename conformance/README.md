@@ -9,6 +9,7 @@ Run them here with `npm run conformance`. That runs `conformance/run.ts`. Each f
 Each file is one scenario:
 
 - `name`, `description`, and `tags` (a list of strings).
+- `domains` is optional. It names extra domain folders copied onto the board, besides `engineering` and `projects`. `ops-incident-handoff.json` lists `ops` and `product`.
 - `steps`, in order. A step is either a clock move or one tool call.
 - `advance_minutes` moves the board clock forward by that many minutes. The lease in `templates/board/config.yaml` is 40 minutes.
 - A tool call has `as`, `tool`, optional `input`, and `expect`.

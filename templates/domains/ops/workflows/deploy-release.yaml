@@ -1,0 +1,9 @@
+name: deploy-release
+applies_to: deployment
+flow:
+  - step: deployer.deploy
+  - step: auditor.verify
+    on_reject: deployer.deploy
+    max_loops: 3
+  - gate: human.approve
+    then: { status: approved }
