@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path"
 import { loadConfig } from "./config.ts"
 import { ownershipMap } from "./domain.ts"
 import type { BoardEvent } from "./events.ts"
-import { formatEvent, logText } from "./tail.ts"
+import { duration, formatEvent, logText } from "./tail.ts"
 
 export type UpLogLevel = "quiet" | "info" | "verbose"
 
@@ -29,7 +29,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
 
   const records = new Map<string, { kind: string; domain: string; phase: string }>()
   const held = new Map<string, string>()
-  const running = new Map<string, { at: number; card?: string }>()
+  const running = new Map<string, { role: string; at: number; card?: string }>()
   const daily = new Map<string, number>()
   const domainTitle = (name: string) => domainTitles?.get(name) ?? name
   let limit: number | undefined
@@ -46,6 +46,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
     const session = typeof d.session === "string" ? d.session : ""
     const at = Date.parse(ts)
     const active = running.get(session)
+    const leaseSession = (d.lease as { session?: string } | undefined)?.session
     if (type === "filed" && id) {
       const kind = typeof d.kind === "string" ? d.kind : ""
       records.set(id, { kind, domain: typeof d.domain === "string" ? d.domain : owners?.get(kind) ?? "", phase: "queued" })
@@ -54,6 +55,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
       const from = (d.handoff as { from?: string } | undefined)?.from
       const entry = formatEvent(event, {
         card: type === "runner_stopped" && typeof d.record === "string" ? d.record : held.get(session) ?? active?.card,
+        runnerClaim: !!leaseSession && running.has(leaseSession),
         elapsed: active && Number.isFinite(at) ? at - active.at : undefined,
         source: from ? records.get(from) : undefined,
         target: records.get(id),
@@ -70,12 +72,11 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
         daily.set(day, (daily.get(day) ?? 0) + 1)
       }
     }
-    if (type === "runner_started" && session) running.set(session, { at: Number.isFinite(at) ? at : now().getTime(), card: held.get(session) })
+    if (type === "runner_started" && session) running.set(session, { role: typeof d.role === "string" ? d.role : "?", at: Number.isFinite(at) ? at : now().getTime(), card: held.get(session) })
     if (type === "runner_stopped") running.delete(session)
     if (type === "server_started") running.clear()
     const record = records.get(id)
     if (type === "claimed") {
-      const leaseSession = (d.lease as { session?: string } | undefined)?.session
       if (leaseSession) {
         held.set(leaseSession, id)
         const run = running.get(leaseSession)
@@ -144,7 +145,11 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
       if (phase === "awaiting_approval" || phase === "held") needs++
     }
     const sessions = daily.get(at.toISOString().slice(0, 10)) ?? 0
-    return { queued, pulse: `${running.size} running · ${needs} need you · ${queued} queued · ${sessions}${limit === undefined ? "" : `/${limit}`} sessions today` }
+    const activity = [...running].map(([session, run]) => {
+      const card = held.get(session)
+      return `${logText(run.role, 40, secrets)}${card ? ` on ${logText(card, 32, secrets)}` : ""}, ${duration(at.getTime() - run.at)}`
+    }).join("; ")
+    return { queued, pulse: `${running.size} running${activity ? ` (${activity})` : ""} · ${needs} need you · ${queued} queued · ${sessions}${limit === undefined ? "" : `/${limit}`} sessions today` }
   }
 
   read(false)

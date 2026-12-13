@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from "node:util"
+
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
 export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "worktree_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"
 
@@ -12,7 +14,7 @@ const HINTS: Record<CauseKind, string> = {
   read_only: "un autre processus tient le journal: arrête-le, puis relance opencode",
   start_failed: "relis la cause, puis relance avec openboard runner resume ou board_runner_resume",
   worktree_failed: "libère le chemin ou la branche, puis relance: la fiche reste éligible",
-  no_progress: "la session n'a pas avancé de record: corrige la tâche ou le skill",
+  no_progress: "openboard status, puis opencode export <session>",
   idle: "la session n'a rien produit: augmente idle_stop_seconds ou réduis le travail d'une étape",
   limit: "la session a atteint max_steps_per_session: augmente la limite ou découpe le travail",
   provider_error: "le texte du fournisseur est une donnée: corrige le compte ou change de modèle",
@@ -63,8 +65,11 @@ export function classifyCause(status?: number, code?: string): CauseKind {
 }
 
 export function sanitizeProviderText(raw: string, max = 300): string {
-  const clean = raw.replace(/[\u0000-\u001F\u007F]/g, "")
+  const clean = stripVTControlCharacters(raw).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
   const redacted = clean
+    .replace(/(\bAuthorization["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|(?:Basic\s+|Bearer\s+)?[^\s"',;}]+)/gi, "$1[redacted]")
+    .replace(/(\bBasic\s+)[A-Za-z0-9+/=]+/gi, "$1[redacted]")
+    .replace(/(#t=)[^\s&"']+/g, "$1[redacted]")
     .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
     .replace(/\bsk-[A-Za-z0-9_\-]{4,}\b/g, "[redacted]")
     .replace(/\b[a-fA-F0-9]{32,}\b/g, "[redacted]")
@@ -83,7 +88,7 @@ export function makeCause(kind: CauseKind, message: string, status?: number, cod
 
 const UNKNOWN: Cause = { kind: "unknown", message: "cause not available from opencode" }
 
-type Found = { status?: number; code?: string; message?: string }
+type Found = { status?: number; code?: string; message?: string; named?: { name: string; message: string } }
 
 function take(found: Found, value: unknown, depth: number) {
   if (value === null || value === undefined || depth > 8) return
@@ -96,9 +101,11 @@ function take(found: Found, value: unknown, depth: number) {
   if (typeof value !== "object") return
   if (value instanceof Error) {
     take(found, value.message, depth + 1)
-    return
   }
   const o = value as Record<string, unknown>
+  const message = objectOf(o.data)?.message ?? o.message
+  if (!found.named && typeof o.name === "string" && o.name && typeof message === "string")
+    found.named = { name: o.name, message }
   const status = [o.status, o.statusCode].find((n) => typeof n === "number" && n >= 100 && n <= 599) as number | undefined
   if (found.status === undefined && status !== undefined) found.status = status
   if (found.code === undefined && typeof o.code === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(o.code)) found.code = o.code
@@ -106,16 +113,53 @@ function take(found: Found, value: unknown, depth: number) {
   for (const key of ["error", "data", "info", "body", "response", "waited", "failed", "extra", "messages", "parts", "context", "get", "retry"]) {
     if (key in o) take(found, o[key], depth + 1)
   }
-  if (Array.isArray(value)) for (const item of value.slice(0, 30)) take(found, item, depth + 1)
+  if (Array.isArray(value)) for (const item of value.slice(-30).reverse()) take(found, item, depth + 1)
 }
 
-/** A cause only when a status or a structured code is present. A free string alone is not a cause. */
 export function extractCause(value: unknown): Cause | undefined {
   const found: Found = {}
   take(found, value, 0)
-  if (found.status === undefined && found.code === undefined) return undefined
-  const kind = classifyCause(found.status, found.code)
-  return makeCause(kind, found.message ?? kind, found.status, found.code)
+  let kind = classifyCause(found.status, found.code)
+  if (found.named) {
+    const { name } = found.named
+    if (name === "ProviderAuthError") kind = "auth"
+    else if (/Quota|RateLimit/.test(name)) kind = "quota"
+    else if (kind === "unknown") kind = "provider_error"
+  }
+  if (kind === "unknown") return undefined
+  return makeCause(kind, found.named?.message ?? found.message ?? kind, found.status, found.code)
+}
+
+function objectOf(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" ? value as Record<string, unknown> : undefined
+}
+
+export function lastAssistantText(value: unknown): string | undefined {
+  const facts = objectOf(value)
+  if (!facts) return
+  const context = objectOf(facts.context)
+  for (const source of [context?.messages ?? facts.context, facts.messages, facts.waited, value]) {
+    const messages = Array.isArray(source) ? source : [source]
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = objectOf(messages[i])
+      if ((message?.type ?? objectOf(message?.info)?.role) !== "assistant") continue
+      const parts = message?.content ?? message?.parts
+      if (!Array.isArray(parts)) continue
+      const text = parts.flatMap((value) => {
+        const part = objectOf(value)
+        return part?.type === "text" && typeof part.text === "string" ? [part.text] : []
+      }).join(" ")
+      const reply = sanitizeProviderText(text, 160).trim()
+      if (reply) return reply
+    }
+  }
+}
+
+export type RunnerDiag = { claimed: boolean; card?: string; steps: number; last_tool?: string; duration_ms: number; reply?: string }
+
+export function runnerDiagDetail(diag: RunnerDiag): string {
+  const claim = diag.claimed ? `claimed ${diag.card ?? "a card"}` : "never claimed a card"
+  return `${diag.steps} ${diag.steps === 1 ? "step" : "steps"}, ${claim}${diag.last_tool ? `, last tool ${diag.last_tool}` : ""}`
 }
 
 export function unknownCause(): Cause {

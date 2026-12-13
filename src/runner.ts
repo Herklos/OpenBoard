@@ -1,11 +1,10 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { extractCause, makeCause, unknownCause, type Cause } from "./cause.ts"
+import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, unknownCause, type Cause, type RunnerDiag } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
 import { mergeWaits } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
-import { sanitizeProviderText } from "./cause.ts"
 import type { Board, BoardRecord } from "./store.ts"
 
 export type SessionClient = {
@@ -52,6 +51,7 @@ type ActiveSession = {
   noneInARow: number
   progress: boolean
   claimedAny?: boolean
+  lastClaimed?: string
   stopping?: boolean
   modelChecked?: boolean
   claimMs?: number
@@ -308,6 +308,7 @@ export class Runner {
       if (preferId) {
         const claimed = board.claim(role, { session: id, model: "cli", agent: role, ...(session.card ? { card: session.card } : {}) }, preferId)
         if ("none" in claimed) throw new Error(`${preferId} is not eligible for ${role}.`)
+        this.noteClaim(id)
       }
       const instruction = skill ? ` Follow the ${skill} skill.` : ""
       const take = preferId
@@ -365,7 +366,7 @@ export class Runner {
     let cause = this.causeOf(value, rejected)
     if (!session.progress && session.lastDenial && (!cause || cause.kind === "unknown"))
       cause = denialCause(session.lastDenial)
-    await this.finish(id, session, cause?.kind === "permission_denied" ? "permission_denied" : "ended", cause)
+    await this.finish(id, session, cause?.kind === "permission_denied" ? "permission_denied" : "ended", cause, undefined, false, value)
   }
 
   private causeOf(value: unknown, rejected: boolean): Cause | undefined {
@@ -401,8 +402,10 @@ export class Runner {
   /** Milliseconds from runner_started to the first claim. Later claims do not move it. */
   noteClaim(id: string): void {
     const session = this.active.get(id)
-    if (!session || session.claimMs !== undefined) return
-    session.claimMs = this.deps.now().getTime() - session.startedAt
+    if (!session) return
+    session.claimedAny = true
+    session.lastClaimed = this.deps.board.heldBy(id) ?? session.lastClaimed
+    session.claimMs ??= this.deps.now().getTime() - session.startedAt
   }
 
   /**
@@ -481,10 +484,7 @@ export class Runner {
       if (ok && ["board_submit", "board_verify", "board_request_approval"].includes(tool)) session.progress = true
       if (ok && tool === "board_claim") {
         session.noneInARow = none ? session.noneInARow + 1 : 0
-        if (!none) {
-          session.claimedAny = true
-          this.noteClaim(id)
-        }
+        if (!none) this.noteClaim(id)
       }
       const reason = session.noneInARow >= 2 ? "claim_none"
         : session.steps >= session.stepLimit ? "step_limit" : undefined
@@ -518,11 +518,11 @@ export class Runner {
     if (this.active.get(id) !== session) return
     session.stopping = true
     try { await this.deps.client.interrupt(id) } catch {}
-    let found = cause
-    if (!found && reason !== "permission_pending" && this.deps.client.read) {
-      try { found = this.causeOf(await this.deps.client.read(id), false) } catch { /* the journal keeps no_progress */ }
+    let facts = session.waited?.value
+    if (!cause && reason !== "permission_pending" && this.deps.client.read) {
+      try { facts = await this.deps.client.read(id) } catch {}
     }
-    await this.finish(id, session, reason, found, why, probe)
+    await this.finish(id, session, reason, cause ?? this.causeOf(facts, false), why, probe, facts)
   }
 
   private async resumeDue(): Promise<Map<string, string>> {
@@ -558,7 +558,7 @@ export class Runner {
     })
   }
 
-  private async finish(id: string | null, session: ActiveSession, reason: string, fromSession?: Cause, why?: string, probeAttempt = false) {
+  private async finish(id: string | null, session: ActiveSession, reason: string, fromSession?: Cause, why?: string, probeAttempt = false, facts?: unknown) {
     const { board } = this.deps
     const { role, steps, progress, claimedAny } = session
     const probe = probeAttempt || typeof board.runner.probe[role] === "string"
@@ -586,11 +586,19 @@ export class Runner {
       : reason === "idle" ? "idle"
       : reason === "step_limit" ? "limit"
       : "failed"
+    const card = record ?? session.lastClaimed
+    const reply = outcome === "neutral" ? undefined : lastAssistantText(facts) ?? lastAssistantText(session.waited?.value)
+    const diag: RunnerDiag = {
+      claimed: !!(card || claimedAny), steps, duration_ms: Math.max(0, this.deps.now().getTime() - session.startedAt),
+      ...(card ? { card } : {}),
+      ...(session.lastTool ? { last_tool: sanitizeProviderText(session.lastTool) } : {}),
+      ...(reply ? { reply } : {}),
+    }
     const cause = outcome === "failed"
       ? reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))
         : reason === "permission_pending" ? (fromSession ?? makeCause("permission_pending", "a permission is waiting"))
         : reason === "permission_denied" ? (fromSession ?? denialCause(session.lastDenial ?? { action: "", resource: "" }))
-        : (fromSession ?? makeCause("no_progress", "the session ended without advancing a record"))
+        : (fromSession ?? makeCause("no_progress", runnerDiagDetail(diag) + (diag.claimed ? ", ended without board_submit" : "") + (reply ? ` · reply «${reply}»` : "")))
       : outcome === "idle" || outcome === "limit"
         ? makeCause(outcome, fromSession?.message || (outcome === "idle" ? "the session produced nothing until the idle stop" : `the session reached ${steps} steps`), fromSession?.status, fromSession?.code)
       : undefined
@@ -599,6 +607,7 @@ export class Runner {
       ? { session: id, steps, ...(summary ? { summary } : {}) } : undefined
     const stopped = board.note("runner_stopped", {
       role, session: id, reason, steps, outcome,
+      ...(outcome === "neutral" ? {} : { diag }),
       ...(reason === "step_limit" ? { limit: session.stepLimit } : {}),
       ...(reason === "idle" ? { idle_seconds: Math.round((session.idleMs ?? 0) / 1000), last_tool: session.lastTool ?? null } : {}),
       ...(claimMs === undefined ? {} : { claimMs }),

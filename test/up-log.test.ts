@@ -16,6 +16,17 @@ async function waitForLine(lines: string[], text: string) {
   assert.ok(lines.some((s) => s.includes(text)), `missing log line containing ${text}`)
 }
 
+const failed = {
+  role: "planner", session: "ses_x", outcome: "failed",
+  cause: { kind: "no_progress", message: "0 steps, never claimed a card · reply «I cannot find the board tools»" },
+  diag: { claimed: false, steps: 0, duration_ms: 41_000, reply: "I cannot find the board tools" },
+}
+const failedLine = "planner failed after 41s: no_progress (0 steps, never claimed a card) · reply «I cannot find the board tools» · next: opencode export ses_x"
+
+test("plain tail includes runner diagnostics", () => {
+  assert.equal(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent), `10:00:00 runner ${failedLine}`)
+})
+
 for (const level of ["quiet", "info", "verbose"] as const) {
   test(`up journal output at ${level} level`, async (t) => {
     const root = tmp()
@@ -31,13 +42,14 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       line("server_started", { runner: "on", why: "enabled" }),
       line("filed", { id: "E-1", kind: "epic", domain: "projects", handoff: { from: "B-3" } }),
       line("filed", { id: "T-4", kind: "task", title: "Add \x1b]0;unsafe title\x07\x1b[31mretry\n", body: "secret evidence" }),
-      line("claimed", { id: "E-1", lease: { session: "ses_ab12", role: "builder" } }),
       line("runner_started", { role: "builder", session: "ses_ab12" }),
+      line("claimed", { id: "E-1", step: "builder.build", lease: { session: "ses_ab12", role: "builder" } }),
       line("released", { id: "E-1", session: "ses_ab12" }),
       line("runner_stopped", { role: "builder", session: "ses_ab12", outcome: "advanced", steps: 14 }, "2026-12-12T10:03:12.000Z"),
       line("runner_stopped", { role: "builder", reason: "idle", idle_seconds: 120 }),
       line("runner_stopped", { role: "builder", reason: "step_limit", limit: 30 }),
       line("runner_stopped", { role: "builder", outcome: "failed", cause: { kind: "auth", message: "Authorization: Basic secret" } }),
+      line("runner_stopped", failed),
       line("runner_suspended", { role: "builder", until: ts, cause: { kind: "quota", message: "slow down" } }),
       line("runner_refused", { cause: { kind: "auth", message: "Bearer secret" } }),
       line("runner_model", { role: "builder", kind: "mismatch", message: "configured model differs" }),
@@ -55,13 +67,14 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       ["up", "server ready · runner on (enabled)"],
       ["handoff", "B-3 (brief, Product) → E-1 (epic, Projects)"],
       ["flow", "filed T-4 task “Add retry” by owner"],
-      ...(level === "verbose" ? [["flow", "builder claimed E-1"]] : []),
-      ["runner", "builder started E-1 (ses_ab12)"],
+      ["runner", "builder started (ses_ab12)"],
+      ["flow", "builder claimed E-1 (builder.build)"],
       ...(level === "verbose" ? [["flow", "released E-1"]] : []),
       ["runner", "builder done E-1 · advanced · 14 steps · 3m12s"],
       ["runner", "builder timed out: no activity for 120s"],
       ["runner", "builder hit the 30 step limit"],
       ["runner", "builder failed: auth Authorization: [redacted]"],
+      ["runner", failedLine],
       ["runner", `builder suspended until ${ts}: quota slow down`],
       ["runner", "runner refused: auth Bearer [redacted]"],
       ["runner", "builder model mismatch: configured model differs"],
@@ -101,8 +114,9 @@ test("up samples verbose ticks and changed pulses at their respective intervals"
   await waitForLine(lines, "claimed T-2")
   assert.equal(lines.filter((s) => s.includes("tick:")).length, 1)
   clock += 30_000
-  appendFileSync(logPath, line("runner_started", { role: "builder", session: "ses_1" }))
-  await waitForLine(lines, "pulse · 1 running · 1 need you · 0 queued · 1")
+  appendFileSync(logPath, line("runner_started", { role: "builder", session: "ses_1" }, "2026-12-12T09:58:50.000Z") +
+    line("claimed", { id: "T-2", lease: { role: "builder", session: "ses_1" } }))
+  await waitForLine(lines, "pulse · 1 running (builder on T-2, 2m10s) · 1 need you · 0 queued · 1")
   assert.equal(lines.filter((s) => s.includes("tick:")).length, 2)
   assert.equal(lines.filter((s) => s.includes("pulse")).length, 2)
 })

@@ -8,6 +8,14 @@
 
 ## 0.7.1 - 2026-12-13
 
+### Added
+
+- Runner stop diagnostics report claims, tool calls, elapsed time, and a sanitized assistant reply. `openboard up` shows runner claims and names running sessions in its pulse.
+
+### Fixed
+
+- Runner failures recognize named opencode provider errors and explain where sessions stopped without progress.
+
 ### Changed
 
 - The runner is enabled by default, including on boards without a `runner` config key.

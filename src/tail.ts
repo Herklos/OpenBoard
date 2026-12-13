@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from "node:util"
-import { sanitizeProviderText, suspensionLine } from "./cause.ts"
+import { runnerDiagDetail, sanitizeProviderText, suspensionLine, type RunnerDiag } from "./cause.ts"
 import type { BoardEvent } from "./events.ts"
 
 const timeOf = (ts: string) => /^(\d{4}-\d{2}-\d{2}T)?(\d{2}:\d{2}:\d{2})/.exec(ts)?.[2] ?? ts
@@ -8,10 +8,7 @@ export function logText(value: unknown, max = 300, secrets: readonly string[] = 
   let text = typeof value === "string" || typeof value === "number" ? String(value) : ""
   text = stripVTControlCharacters(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
   for (const secret of secrets) if (secret) text = text.replaceAll(secret, "[redacted]")
-  return sanitizeProviderText(text
-    .replace(/(\bAuthorization["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|(?:Basic\s+|Bearer\s+)?[^\s"',;}]+)/gi, "$1[redacted]")
-    .replace(/(\bBasic\s+)[A-Za-z0-9+/=]+/gi, "$1[redacted]")
-    .replace(/(#t=)[^\s&"']+/g, "$1[redacted]"), max)
+  return sanitizeProviderText(text, max)
 }
 
 export function duration(ms: number): string {
@@ -26,6 +23,7 @@ type UpContext = {
   target?: RecordLabel
   card?: string
   elapsed?: number
+  runnerClaim?: boolean
   source?: RecordLabel
   domainTitle: (name: string) => string
   secrets: readonly string[]
@@ -36,7 +34,7 @@ export function formatEvent(event: BoardEvent, up: UpContext): LogEntry | undefi
 export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntry | undefined {
   const t = timeOf(event.ts)
   const d = event.data as Record<string, any>
-  const value = (raw: unknown, max?: number) => up ? logText(raw, max, up.secrets) : ""
+  const value = (raw: unknown, max?: number) => logText(raw, max, up?.secrets)
   const id = value(d.id)
   const role = value(d.role)
   const card = value(up?.card)
@@ -61,9 +59,11 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       if (typeof d.handoff?.from === "string")
         return entry("handoff", `${label(value(d.handoff.from), up.source?.kind ?? "", up.source?.domain ?? "")} → ${label(id, up.target?.kind ?? "", up.target?.domain ?? "")}`)
       return entry("flow", `filed ${id} ${value(d.kind)} “${value(d.title, 60)}” by ${value(d.by?.role) || "owner"}`)
-    case "claimed":
-      return up ? entry("flow", `${value(d.lease?.role) || "?"} claimed ${id}`, "verbose")
+    case "claimed": {
+      const step = value(d.step)
+      return up ? entry("flow", `${value(d.lease?.role) || "?"} claimed ${id}${step ? ` (${step})` : ""}`, up.runnerClaim ? "info" : "verbose")
         : `${t} ${d.lease?.role ?? "?"} claimed ${d.id}`
+    }
     case "released":
       return up ? entry("flow", `released ${id}`, "verbose") : `${t} released ${d.id}`
     case "advanced":
@@ -78,10 +78,25 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       return up ? entry("runner", `${role} started${card ? ` ${card}` : ""} (${value(d.session)})`)
         : `${t} runner ${d.role} started (${d.session})`
     case "runner_stopped": {
+      const diag = d.diag as RunnerDiag | undefined
+      if (diag && ["failed", "idle", "limit"].includes(d.outcome)) {
+        const failed = d.outcome === "failed"
+        const action = failed ? "failed" : d.outcome === "idle" ? "timed out" : "hit the step limit"
+        const kind = value(d.cause?.kind) || (failed ? "unknown" : d.outcome)
+        const status = typeof d.cause?.status === "number" ? ` (${d.cause.status})` : ""
+        const detail = value(runnerDiagDetail(diag))
+        const reason = kind === "no_progress" ? "" : value(d.cause?.message, up ? 48 : 300)
+        const session = value(d.session)
+        const next = kind === "no_progress" ? ` · next: ${session ? `opencode export ${session}` : "openboard status"}` : ""
+        const start = `${role} ${action} after ${duration(diag.duration_ms)}: ${kind}${status} (${detail})${reason ? ` · ${reason}` : ""}`
+        const reply = value(diag.reply, up ? Math.max(0, 159 - start.length - next.length - " · reply «»".length) : 160)
+        const message = `${start}${reply ? ` · reply «${reply}»` : ""}${next}`
+        return up ? entry("runner", message, failed ? "error" : "warn") : `${t} runner ${message}`
+      }
       if (!up) {
         const c = d.cause
         if (d.outcome === "failed")
-          return `${t} runner ${d.role} failed: ${c?.kind ?? "unknown"}${c?.status ? ` (${c.status})` : ""} ${c?.message ?? ""}`.trim()
+          return `${t} runner ${role} failed: ${value(c?.kind) || "unknown"}${c?.status ? ` (${value(c.status)})` : ""} ${value(c?.message)}`.trim()
         return `${t} runner ${d.role} stopped: ${d.reason} (${d.outcome})`
       }
       if (d.reason === "idle") return entry("runner", `${role} timed out: no activity${typeof d.idle_seconds === "number" ? ` for ${value(d.idle_seconds)}s` : ""}`, "warn")
