@@ -115,7 +115,7 @@ test("doctor: a healthy project passes, exit 0, no secret and no OPENCODE_ varia
   assert.doesNotMatch(r.out, /FAIL/)
 })
 
-test("doctor: no bwrap is a blocking failure; opencode is only asked for its version when it is on the PATH", { skip: process.platform !== "linux" && "sandbox not usable" }, () => {
+test("doctor: no bwrap is a blocking failure; opencode checks use PATH and omit the server password", { skip: process.platform !== "linux" && "sandbox not usable" }, () => {
   const p = project()
   const bin = tmp()
   const trace = join(bin, "trace")
@@ -125,7 +125,7 @@ test("doctor: no bwrap is a blocking failure; opencode is only asked for its ver
   assert.equal(r.code, 1)
   assert.match(r.out, /FAIL.*sandbox/i)
   assert.match(r.out, /v9\.9\.9/)
-  assert.equal(readFileSync(trace, "utf8"), "--version \n")
+  assert.equal(readFileSync(trace, "utf8"), "--version \nauth list --format json \n")
   const none = p.cli(["doctor"], { ...env(tmp()), PATH: "/nonexistent" })
   assert.match(none.out, /warn.*opencode/i)
 })
@@ -333,6 +333,41 @@ test("doctor providers reports presence only and never prints auth values", () =
   assert.equal(fromEnv.out.includes(envKey), false)
   assert.equal(fromEnv.out.includes(xai), false)
   assert.equal(fromEnv.out.includes(openai), false)
+})
+
+test("doctor checks opencode's stored provider IDs when auth.json is missing", () => {
+  const p = project()
+  const planner = join(p.dir, ".opencode/agents/planner.md")
+  writeFileSync(planner, readFileSync(planner, "utf8").replace(/^model:.*$/m, "model: anthropic/claude-opus-5-5"))
+  const home = tmp()
+  const bin = tmp()
+  const oc = join(bin, "opencode")
+  const secret = "SENTINEL-SECRET-stored-do-not-print"
+  writeFileSync(oc, `#!/bin/sh
+case "$*" in
+  --version) echo 2.5.1 ;;
+  'auth list --format json')
+    printf '%s\\n' '[{"id":"XAI","name":"xAI","connections":[{"type":"credential","label":"${secret}"}]},{"id":"OpenAI","name":"OpenAI","connections":[{"type":"credential","label":"API key"}]},{"id":"anthropic-other","name":"anthropic","connections":[{"type":"credential","label":"API key"}]}]'
+    ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  const e = { ...env(home), XDG_DATA_HOME: join(home, "data"), PATH: bin, ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", XAI_API_KEY: "" }
+  const listed = p.cli(["doctor"], e)
+  assert.match(listed.out, /providers:.*builder xai present.*reviewer openai present/)
+  assert.match(listed.out, /planner anthropic absent/)
+  assert.equal(listed.out.includes(secret), false)
+
+  writeFileSync(oc, `#!/bin/sh
+if [ "$1" = "--version" ]; then echo 2.5.1; exit 0; fi
+echo "${secret}" >&2
+exit 1
+`)
+  for (const path of [bin, tmp()]) {
+    const unavailable = p.cli(["doctor"], { ...e, PATH: path })
+    assert.match(unavailable.out, /(?:ok|warn)\s+providers: unknown \(credentials are not in auth.json\)/)
+    assert.equal(unavailable.out.includes(secret), false)
+  }
 })
 
 test("bin/openboard runs the bundle", () => {

@@ -482,6 +482,10 @@ function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
   }
 }
 
+function doctorOpencodeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith("OPENCODE_")))
+}
+
 function gitRead(cwd: string, args: string[]): { status: number; stdout: string } {
   const run = spawnSync(gitBin(), args, { cwd, encoding: "utf8", timeout: 2000, env: gitEnv() })
   return { status: run.status ?? 1, stdout: run.stdout ?? "" }
@@ -879,7 +883,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   const oc = onPath("opencode", process.env)
   if (!oc) line("warn", "opencode", "not found on PATH")
   else {
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("OPENCODE_")))
+    const env = doctorOpencodeEnv(process.env)
     try {
       const raw = execFileSync(oc, ["--version"], { timeout: 5000, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n")[0] ?? ""
       const found = /(\d+\.\d+\.\d+)/.exec(raw)?.[1]
@@ -1085,47 +1089,50 @@ const PROVIDER_ENV: Record<string, readonly string[]> = {
   perplexity: ["PERPLEXITY_API_KEY"],
 }
 
-/** Provider names present in opencode's auth file. Values are never copied out. */
-function authProviderNames(env: NodeJS.ProcessEnv): Set<string> {
+function authProviderNames(env: NodeJS.ProcessEnv): Set<string> | undefined {
   const file = join(opencodeDirs(env)[1]!, "auth.json")
+  if (!existsSync(file)) {
+    const oc = onPath("opencode", env)
+    if (!oc) return
+    try {
+      const output = execFileSync(oc, ["auth", "list", "--format", "json"], {
+        timeout: 2000, killSignal: "SIGKILL", env: doctorOpencodeEnv(env), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+      })
+      const rows: unknown = JSON.parse(output)
+      if (!Array.isArray(rows) || !rows.every((row) => typeof row?.id === "string")) return
+      return new Set(rows.map((row) => row.id.toLowerCase()))
+    } catch { return }
+  }
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"))
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Set()
     const names = new Set<string>()
     for (const [name, value] of Object.entries(parsed)) {
       if (value === null || value === undefined || value === "") continue
-      names.add(name)
+      names.add(name.toLowerCase())
     }
     return names
   } catch { return new Set() }
 }
 
 function providerPresent(provider: string, names: Set<string>, env: NodeJS.ProcessEnv): boolean {
-  if (names.has(provider)) return true
-  const keys = PROVIDER_ENV[provider]
-  if (!keys) return false
-  return keys.some((key) => {
-    const value = env[key]
-    return typeof value === "string" && value.length > 0
-  })
+  const id = provider.toLowerCase()
+  return names.has(id) || (PROVIDER_ENV[id]?.some((key) => Boolean(env[key])) ?? false)
 }
 
 export function providerLine(root: string, env: NodeJS.ProcessEnv): { level: "ok" | "warn"; detail: string } {
   const note = "presence only, validity and quota are not checked"
-  const agents = join(root, ".opencode", "agents")
-  const rows: { agent: string; provider: string; present: boolean }[] = []
-  if (existsSync(agents)) {
-    const names = authProviderNames(env)
-    for (const file of readdirNames(agents)) {
-      if (!file.endsWith(".md")) continue
-      const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(join(agents, file), "utf8"))
-      const model = front ? parse(front[1]).model : undefined
-      if (typeof model !== "string" || !model.includes("/")) continue
-      const provider = model.split("/")[0]!
-      rows.push({ agent: file.slice(0, -3), provider, present: providerPresent(provider, names, env) })
-    }
-  }
-  if (rows.length === 0) return { level: "ok", detail: `no agent model to check (${note})` }
+  const agents = readdirNames(join(root, ".opencode", "agents"))
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => file.slice(0, -3))
+  const models = Object.entries(readAgentModels(root, agents)).filter(([, model]) => model !== undefined)
+  if (models.length === 0) return { level: "ok", detail: `no agent model to check (${note})` }
+  const names = authProviderNames(env)
+  if (!names) return { level: "warn", detail: "unknown (credentials are not in auth.json)" }
+  const rows = models.map(([agent, model]) => {
+    const provider = model!.split("/")[0]!
+    return { agent, provider, present: providerPresent(provider, names, env) }
+  })
   const parts = rows.map((row) => `${row.agent} ${row.provider} ${row.present ? "present" : "absent"}`)
   return { level: rows.some((row) => !row.present) ? "warn" : "ok", detail: `${parts.join(", ")} (${note})` }
 }

@@ -325,6 +325,8 @@ The fix for `permission_denied` is to add the command to the shell rules of that
 
 ## Permissions
 
+Planner, builder and reviewer agents change board state only through `board_*` tools. They can inspect files, use Git and run the project's checks as their permissions allow. Reviewers verify work read-only and have edit permission denied.
+
 A builder that sits on a permission dialog, a role line that says `permission_denied`, or a suspended role are permission failures. Check them with `openboard doctor` and `openboard status`. Inside the sandbox, `/bin/ps` is denied (`spawnSync /bin/ps EPERM`). The board still opens. The lock stores `start: "unknown"` and compares the pid only, which is weaker if a pid is reused. `doctor` warns, and `server_started` records `lock_start: unknown`. `status` names the runner and the role, including a suspension and `permission_denied`.
 
 Shell rules live in the agent file the board installed, `.opencode/agents/<role>.md`, under `permissions`. opencode applies those keys itself. A `deny` that matches the wrapper text is final: opencode refuses it before the plugin runs. A `deny` that matches only the command the agent wrote, such as `git push *`, is applied by the plugin, and also in a runner session. The sandbox wrapper does not contain the protected paths, so a deny of `*.config/opencode*` or `*.ssh*` matches only a command that cites that path.
@@ -467,7 +469,7 @@ These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugi
 | `journal` | `ok` when the hash chain is intact. A torn last line is `warn` (dropped at the next server start). A broken chain is `FAIL`. |
 | `projections` | Present only when `.board/state/status.json` records write failures. Healthy after past failures is `ok`. Still failing is `warn`. |
 | `protected` | `.board` and `.opencode` must exist (`FAIL` if not). opencode's own directories that do not exist yet are `warn`. |
-| `providers` | Each agent model, and whether that provider is present in opencode auth or in the environment. Presence only: validity and quota are not checked. |
+| `providers` | Checks each agent model's provider against opencode credentials and the environment. When `auth.json` is missing, doctor checks provider IDs from `opencode auth list` and reports unknown if the command is unavailable or fails. This checks presence only. |
 
 `openboard verify` checks the hash chain and, when config is present, the projection files. It prints `journal ok` or `journal BROKEN at line N`. A torn tail is a warning and is not truncated by `verify`. Projection mismatches name the file and say to run `openboard rebuild`. Exit 1 on a broken chain or a bad projection.
 
