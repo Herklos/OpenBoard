@@ -1193,7 +1193,8 @@ export class Board {
     }
     const saved = this.state.runner.resume[r.id]
     const note = saved && (typeof saved.summary === "string" ? { ...saved, summary: sanitizeProviderText(saved.summary, 500) } : saved)
-    this.commit("claimed", { id: r.id, lease, ...(note ? { resumed_from: note } : {}) })
+    const step = this.entry(r)
+    this.commit("claimed", { id: r.id, lease, ...(step && "step" in step ? { step: step.step } : {}), ...(note ? { resumed_from: note } : {}) })
     return { record: this.rec(r.id), verifies: this.isVerifyStage(r), ...(note ? { resumed_from: note } : {}) }
   }
 

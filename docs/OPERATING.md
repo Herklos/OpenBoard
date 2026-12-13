@@ -59,7 +59,7 @@ Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-rol
 
 `openboard up` starts the local opencode server and web page. Its startup block shows the OpenBoard version, project name, installed and available domains, configured models, and runner limits. The usual `opencode:`, `web:`, and Ctrl+C lines follow. The `web:` link contains the connection token. Ctrl+C closes the web page and stops opencode when `up` started it.
 
-By default, `up` follows new journal entries and prints tagged lines for runner activity, workflow changes, handoffs, and inbox outcomes. It prints a pulse when activity totals change, at most once per minute. Terminals show local time, and redirected output uses ISO 8601 timestamps with a UTC offset. `--verbose` adds claims, releases, and a runner and queue count at most every 30 seconds. `--quiet` keeps the connection lines and errors. The flags are mutually exclusive and override `OPENBOARD_LOG=quiet|info|verbose`, which defaults to `info`. The log reader leaves the journal untouched.
+By default, `up` follows new journal entries and prints tagged lines for runner activity, workflow changes, handoffs, and inbox outcomes. It prints a pulse at most once per minute while sessions are running or when activity totals change. Terminals show local time, and redirected output uses ISO 8601 timestamps with a UTC offset. `--verbose` adds interactive claims, releases, and a runner and queue count at most every 30 seconds. `--quiet` keeps the connection lines and errors. The flags are mutually exclusive and override `OPENBOARD_LOG=quiet|info|verbose`, which defaults to `info`. The log reader leaves the journal untouched.
 
 ### Live configuration
 
@@ -287,7 +287,13 @@ The runner refuses to start when the sandbox is missing and when `OPENBOARD_UNSA
 
 After a failed session the role waits 30 seconds, then 2 minutes. A third consecutive failure suspends it. The first suspension lasts 10 minutes, then 30 minutes, 1 hour, 3 hours, and 6 hours after that. The sweep writes `runner_resumed` with `via: "backoff"` when `until` is reached and starts one session. If that session fails, the next level applies. A change to the hash of `.board/config.yaml` or of the role's model resumes early (`via: "config_changed"` or `via: "model_changed"`). `board_runner_resume` is still owner-only and writes `via: "owner"`. One record advanced resets the level. A failed start counts in `max_sessions_per_day`.
 
-`runner_stopped` and `runner_refused` carry `cause` (`kind`, `message`, and sometimes `status` and `code`). `kind` is `quota` or `auth` only from the HTTP status or a known code, not from a free sentence. The message is cut to 300 characters. Keys and tokens are replaced with `[redacted]`. It is data.
+`runner_stopped` and `runner_refused` can carry `cause` (`kind`, `message`, and sometimes `status` and `code`). HTTP statuses, structured codes, and named opencode errors classify provider failures. The message is cut to 300 characters with keys and tokens redacted.
+
+When opencode's wait returns, a provider error, a completed assistant message, or an idle session status lets the runner finish immediately. If the result is inconclusive after recent activity, the runner checks again on each sweep. It finishes once the session stays quiet for 30 seconds or the configured idle limit if shorter. New activity restarts that grace period.
+
+Every non-neutral `runner_stopped` includes `diag`. Read `claimed` to see whether the runner picked up work and `card` for the held or last claimed record. `steps` counts tool calls, `last_tool` names the most recent one when present, and `duration_ms` is the elapsed session time. `reply` is the last available assistant text, sanitized and cut to 160 characters.
+
+For `no_progress`, `openboard status` shows where the session stopped and the reply when available. Run `opencode export <session>` for the session details. `openboard tail` and `openboard up` show stop diagnostics for failures, idle stops, and step limits. At the default log level, `openboard up` also shows runner claims with their workflow step and names active roles, held cards, and elapsed times in the pulse.
 
 A runner session (not an interactive one) compares the agent model with the model on the first `board_*` tool. A difference is `cause.kind` `model_mismatch` with `configured` and `actual`. The session stops, the record is released if that session held it, and the failure counts like any other. If the live model cannot be read, the journal gets `runner_model` with `kind: "unknown"` and the session continues. `runner.require_configured_model: false` turns the check off. That is written on `server_started` and shown by `board_status`.
 

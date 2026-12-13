@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gitEnv } from "../src/root.ts"
 import { A, B, PASS, ROOT, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
-import { extractCause, sanitizeProviderText, suspensionLine } from "../src/cause.ts"
+import { extractCause, lastAssistantText, sanitizeProviderText, sessionFinished, suspensionLine } from "../src/cause.ts"
 import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, snapshotSum } from "../src/store.ts"
 import { CLASS_LIMITS, limitsFor, loadConfig, parseRunner, type RunnerConfig } from "../src/config.ts"
@@ -435,7 +435,7 @@ test("an idle stop keeps the provider error opencode stored on the session", asy
     prompt: async () => {},
     wait: () => new Promise<void>(() => {}),
     interrupt: async () => {},
-    read: async () => ({ context: [{ error: { status: 429, message: "slow down", response: { body: JSON.stringify({ error: { code: "rate_limit_exceeded", message: "slow down" } }) } } }] }),
+    read: async () => ({ context: [{ type: "assistant", content: [{ type: "text", text: "waiting on the provider" }], error: { status: 429, message: "slow down", response: { body: JSON.stringify({ error: { code: "rate_limit_exceeded", message: "slow down" } }) } } }] }),
   }
   const runner = new Runner({ ...(r.runner as any).deps, client })
   await runner.trigger()
@@ -447,6 +447,7 @@ test("an idle stop keeps the provider error opencode stored on the session", asy
   assert.equal(stopped.cause.status, 429)
   assert.equal(stopped.cause.code, "rate_limit_exceeded")
   assert.equal(stopped.cause.message, "slow down")
+  assert.deepEqual(stopped.diag, { claimed: false, steps: 0, duration_ms: 31_000, reply: "waiting on the provider" })
 })
 
 test("a slow create with overlapping triggers still respects max_concurrent and the daily limit", async () => {
@@ -501,6 +502,8 @@ test("a session whose wait resolved while it was still working is not a failure"
   assert.deepEqual(events(r.t.board, "runner_stopped"), [])
   r.setNow(new Date("2026-12-09T10:00:46Z"))
   r.runner.toolCalled("ses-1", "board_submit", true)
+  await r.runner.sweep()
+  assert.deepEqual(events(r.t.board, "runner_stopped"), [])
   r.setNow(new Date("2026-12-09T10:03:00Z"))
   await r.runner.sweep()
   const stopped = events(r.t.board, "runner_stopped")
@@ -509,23 +512,101 @@ test("a session whose wait resolved while it was still working is not a failure"
   assert.equal(r.t.board.runner.failures.builder ?? 0, 0)
 })
 
-test("a session that ended and stayed quiet for the idle window is no_progress", async () => {
-  const r = rig({ idle_stop_seconds: 120 })
-  readyTask(r.t)
-  await r.runner.trigger()
+test("assistant completion requires a terminal finish or an error", () => {
+  const reply = assistant("Checking")
+  for (const finish of ["tool-calls", "tool_use", "unknown", undefined]) {
+    assert.equal(sessionFinished({ ...reply, info: { ...reply.info, finish, time: { completed: 123 } } }), false, finish)
+  }
+  for (const finish of ["stop", "end_turn", "length", "content-filter", "error"]) {
+    assert.equal(sessionFinished({ ...reply, info: { ...reply.info, finish, time: { completed: 123 } } }), true, finish)
+  }
+  assert.equal(sessionFinished(assistant("Checking", { name: "UnrecognizedError" })), true)
+})
+
+test("a completed tool-call turn gets a short grace and keeps the latest diagnostics", async () => {
+  const r = rig()
+  const card = r.t.board.file({ kind: "spec_row", title: "Draft" }, "planner").id
+  let reads = 0
+  const reply = assistant("Checking sk-abc123456")
+  const toolTurn = { ...reply, info: { ...reply.info, finish: "tool-calls", time: { completed: 123 } } }
+  const runner = new Runner({ ...r.runner.deps, client: {
+    ...r.runner.deps.client,
+    wait: async (id) => {
+      await r.runner.deps.client.wait(id)
+      return { waited: toolTurn }
+    },
+    read: async () => { reads++; return { context: [{ type: "assistant", finish: "stop" }, toolTurn] } },
+  } })
+  await runner.trigger()
   r.setNow(new Date("2026-12-09T10:00:10Z"))
-  r.runner.toolCalled("ses-1", "board_claim", true, false)
+  r.t.board.claim("planner", { session: "ses-1", model: "anthropic/claude", agent: "planner" })
+  runner.toolCalled("ses-1", "board_claim", true)
+  runner.toolCalled("ses-1", "read", true)
   r.end("ses-1")
   await settle()
-  r.setNow(new Date("2026-12-09T10:01:00Z"))
-  await r.runner.sweep()
+  const readsAfterWait = reads
+  r.setNow(new Date("2026-12-09T10:00:39Z"))
+  await runner.sweep()
   assert.deepEqual(events(r.t.board, "runner_stopped"), [])
-  r.setNow(new Date("2026-12-09T10:02:11Z"))
-  await r.runner.sweep()
-  const stopped = events(r.t.board, "runner_stopped")
-  assert.equal(stopped.length, 1)
-  assert.equal(stopped[0].outcome, "failed")
-  assert.equal(stopped[0].cause.kind, "no_progress")
+  assert.equal(reads, readsAfterWait + 1)
+  r.setNow(new Date("2026-12-09T10:00:40Z"))
+  await runner.sweep()
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.outcome, "failed")
+  assert.equal(stopped.cause.kind, "no_progress")
+  assert.deepEqual(stopped.diag, { claimed: true, card, steps: 2, last_tool: "read", duration_ms: 40_000, reply: "Checking [redacted]" })
+  assert.match(stopped.cause.message, /claimed S-1, last tool read, ended without board_submit/)
+})
+
+test("terminal session facts finish an active session without waiting for the grace", async () => {
+  const reply = assistant("No changes")
+  const completed = { ...reply, info: { ...reply.info, finish: "stop", time: { completed: 123 } } }
+  const finished = { type: "assistant", content: reply.parts, finish: "stop" }
+  const auth = { name: "ProviderAuthError", data: { message: "bad key sk-abc123456" } }
+  for (const [waited, read, kind, message] of [
+    [{ waited: completed }, undefined, "no_progress", "No changes"],
+    [{ context: [finished] }, undefined, "no_progress", "No changes"],
+    [{ waited: assistant("No changes", auth) }, undefined, "auth", "bad key [redacted]"],
+    [{ context: [reply] }, { get: { status: { type: "idle" } } }, "no_progress", "No changes"],
+  ] as const) {
+    const r = rig()
+    readyTask(r.t)
+    const runner = new Runner({ ...r.runner.deps, client: {
+      ...r.runner.deps.client,
+      wait: async () => waited,
+      read: async () => read,
+    } })
+    await runner.trigger()
+    r.setNow(new Date("2026-12-09T10:00:10Z"))
+    runner.toolCalled("ses-1", "read", true)
+    await settle()
+    const [stopped] = events(r.t.board, "runner_stopped")
+    assert.equal(stopped?.cause.kind, kind)
+    assert.ok(stopped.cause.message.includes(message))
+    assert.deepEqual(stopped.diag, { claimed: false, steps: 1, last_tool: "read", duration_ms: 10_000, reply: "No changes" })
+  }
+})
+
+test("the next sweep can find a provider error before the wait grace expires", async () => {
+  const r = rig()
+  readyTask(r.t)
+  let error: { status: number; message: string } | undefined
+  const runner = new Runner({ ...r.runner.deps, client: {
+    ...r.runner.deps.client,
+    read: async () => ({ context: [assistant("Latest reply", error)] }),
+  } })
+  await runner.trigger()
+  r.setNow(new Date("2026-12-09T10:00:10Z"))
+  runner.toolCalled("ses-1", "read", true)
+  r.end("ses-1")
+  await settle()
+  assert.deepEqual(events(r.t.board, "runner_stopped"), [])
+  error = { status: 429, message: "rate limited" }
+  r.setNow(new Date("2026-12-09T10:00:15Z"))
+  await runner.sweep()
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.deepEqual(stopped?.cause, { kind: "quota", status: 429, message: "rate limited" })
+  assert.equal(stopped.diag.reply, "Latest reply")
 })
 
 test("the unsafe sandbox override is refused for unattended sessions", async () => {
@@ -627,6 +708,73 @@ test("a resume that starts no session does not arm a probe; a later failure does
   assert.equal(r.t.board.runner.failures.builder, 1)
   assert.equal(r.t.board.runner.suspended.builder, undefined)
   assert.equal(r.t.board.runner.level.builder, 0)
+})
+
+const assistant = (text: string, error?: unknown) => ({
+  info: { role: "assistant", error },
+  parts: [{ type: "reasoning", text: "private reasoning" }, { type: "text", text }],
+})
+
+test("runner stop diagnostics explain an unclaimed session in status and views", async () => {
+  const r = rig()
+  r.t.board.file({ kind: "spec_row", title: "Draft" }, "planner")
+  await r.runner.trigger()
+  r.setNow(new Date("2026-12-09T10:00:41Z"))
+  r.end("ses-1")
+  await settle()
+  const stopped = events(r.t.board, "runner_stopped")[0]
+  assert.deepEqual(stopped.diag, { claimed: false, steps: 0, duration_ms: 41_000 })
+  assert.deepEqual(stopped.cause, { kind: "no_progress", message: "0 steps, never claimed a card" })
+  const status = statusData(r.t.board, projectionFacts(r.t.board))
+  assert.match(statusText(status), /no_progress: 0 steps, never claimed a card/)
+  const view = viewsFromBoard(r.t.board, { now: r.clock(), view: "failures" }) as { failures?: { events: { message: string }[] } }
+  assert.equal(view.failures?.events[0]?.message, stopped.cause.message)
+})
+
+test("runner diagnostics retain the last claim after release and sanitize the final reply", async () => {
+  const r = rig()
+  const card = r.t.board.file({ kind: "spec_row", title: "Draft" }, "planner").id
+  const reply = "bad key [redacted] " + "more text ".repeat(20)
+  const client = {
+    create: async () => "ses-e",
+    prompt: async () => {},
+    wait: async () => ({ context: [assistant("old"), assistant("bad key sk-abc123456 \n" + "more text ".repeat(20))] }),
+    interrupt: async () => {},
+  }
+  const runner = new Runner({ ...r.runner.deps, client })
+  await runner.trigger()
+  r.t.board.claim("planner", { session: "ses-e", model: "anthropic/claude", agent: "planner" })
+  runner.toolCalled("ses-e", "board_claim", true)
+  assert.equal(events(r.t.board, "claimed").at(-1).step, "planner.draft_spec")
+  r.t.board.release("ses-e", card)
+  runner.toolCalled("ses-e", "read", true)
+  await settle()
+  const stopped = events(r.t.board, "runner_stopped")[0]
+  assert.deepEqual(stopped.diag, { claimed: true, card: "S-1", steps: 2, last_tool: "read", duration_ms: 0, reply: reply.slice(0, 160) })
+  assert.equal(stopped.cause.message, `2 steps, claimed S-1, last tool read, ended without board_submit · reply «${reply.slice(0, 160)}»`)
+})
+
+test("named opencode errors and assistant replies are read from session facts", async () => {
+  const error = { name: "ProviderAuthError", data: { message: "bad key sk-abc123456" } }
+  const waited = { waited: assistant("", error) }
+  const r = rig()
+  readyTask(r.t)
+  const runner = new Runner({ ...r.runner.deps, client: { ...r.runner.deps.client, wait: async () => waited } })
+  await runner.trigger()
+  await settle()
+  const auth = { kind: "auth", message: "bad key [redacted]" }
+  assert.deepEqual(events(r.t.board, "runner_stopped")[0].cause, auth)
+  assert.deepEqual(extractCause({ context: [assistant("", error)] }), auth)
+  for (const [name, kind] of [["QuotaError", "quota"], ["RateLimitError", "quota"], ["APIError", "provider_error"], ["UnknownError", "provider_error"]]) {
+    assert.deepEqual(extractCause({ get: { error: { name, message: "details" } } }), { kind, message: "details" })
+  }
+  assert.equal(extractCause("ProviderAuthError"), undefined)
+  assert.equal(lastAssistantText({ context: [assistant("old"), assistant("hello sk-abc123456"), { info: { role: "user" }, parts: [{ type: "text", text: "ignore" }] }] }), "hello [redacted]")
+  assert.equal(lastAssistantText({ context: [
+    { type: "assistant", content: [{ type: "text", text: "earlier" }] },
+    { type: "assistant", content: [{ type: "text", text: "reply" }, { type: "tool", text: "tool output" }] },
+    { type: "user", content: [{ type: "text", text: "latest user message" }] },
+  ] }), "reply")
 })
 
 test("a provider cause is stored, classified from status and code, and hostile text is only data", async () => {
