@@ -404,7 +404,7 @@ function parseHandoffs(name: string, raw: unknown): DomainHandoff[] {
 }
 
 export function parseDomain(name: string, text: string): Domain {
-  const d = parse(text)
+  const d = parse(text, { prettyErrors: false })
   const scope = d?.scope === undefined ? "domain" : d.scope
   const version = d?.version === undefined ? 1 : d.version
   const content = d?.content === undefined ? "skeleton" : d.content
@@ -537,7 +537,17 @@ export function loadRunnerConfig(boardDir: string): RunnerConfig {
 
 export function loadConfig(boardDir: string): Config {
   const cfgPath = join(boardDir, "config.yaml")
-  const raw = existsSync(cfgPath) ? (parse(readFileSync(cfgPath, "utf8")) ?? {}) : {}
+  const raw = existsSync(cfgPath) ? (parse(readFileSync(cfgPath, "utf8"), { prettyErrors: false }) ?? {}) : {}
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("config.yaml must be an object.")
+  for (const key of ["roles", "push"]) {
+    if (raw[key] != null && (typeof raw[key] !== "object" || Array.isArray(raw[key])))
+      throw new Error(`${key} must be an object.`)
+  }
+  const leaseMinutes = raw.lease_minutes ?? 40
+  if (!positive(leaseMinutes, true)) throw new Error("lease_minutes must be a positive number.")
+  const families = raw.families ?? DEFAULT_FAMILIES
+  if (!Array.isArray(families) || !families.every((entry) => typeof entry?.contains === "string" && typeof entry?.family === "string"))
+    throw new Error("families must be a list of contains and family strings.")
   const enabled = raw.push?.enabled === undefined ? true : raw.push.enabled
   if (typeof enabled !== "boolean") throw new Error("push.enabled must be a boolean.")
   const domains: Record<string, Domain> = Object.create(null)
@@ -564,7 +574,9 @@ export function loadConfig(boardDir: string): Config {
   const wfDir = join(boardDir, "workflows")
   if (existsSync(wfDir)) {
     for (const f of readdirSync(wfDir).filter((n) => n.endsWith(".yaml")).sort()) {
-      const w = parse(readFileSync(join(wfDir, f), "utf8"))
+      const w = parse(readFileSync(join(wfDir, f), "utf8"), { prettyErrors: false })
+      if (typeof w?.name !== "string" || typeof w.applies_to !== "string" || !Array.isArray(w.flow))
+        throw new Error(`Invalid workflow metadata in ${f}.`)
       workflows[w.name] = { name: w.name, applies_to: w.applies_to, flow: w.flow, trigger: w.trigger }
     }
   }
@@ -576,7 +588,7 @@ export function loadConfig(boardDir: string): Config {
   const { error: _sandboxError, ...sandboxConfig } = sandbox
   const server = raw.server
   const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
-  return { push: { enabled }, sandbox: sandboxConfig, approvals, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner, lockRetrySeconds }
+  return { push: { enabled }, sandbox: sandboxConfig, approvals, leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

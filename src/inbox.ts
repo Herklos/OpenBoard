@@ -206,7 +206,7 @@ function applySignal(board: Board, args: Record<string, unknown>) {
   if (!isSignalSignature(signature)) invalid("schema_invalid", "Signature must be 1–200 characters without line breaks or control characters.", "Pass --signature.")
   if (!title?.trim()) invalid("schema_invalid", "A title is required.", "Pass --title.")
   if (!board.config.runner.signals?.sources?.includes(source))
-    invalid("signal_source_not_enabled", `Signal source ${JSON.stringify(source)} is not enabled.`, "Add the source to runner.signals.sources in .board/config.yaml, then restart with opencode serve.")
+    invalid("signal_source_not_enabled", `Signal source ${JSON.stringify(source)} is not enabled.`, "Add the source to runner.signals.sources in .board/config.yaml.")
   return board.fileSignal({ source, signature, title, body })
 }
 

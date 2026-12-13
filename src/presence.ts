@@ -79,6 +79,11 @@ export class Presence {
     return presence
   }
 
+  reconfigure(config: Config): void {
+    this.opts.config = config
+    this.board.reconfigure(config)
+  }
+
   get retrySeconds(): number { return this.opts.config.lockRetrySeconds }
 
   async claim(): Promise<void> {
@@ -153,6 +158,7 @@ export class Presence {
       opened.close()
       this.mode = "reader"
       this.tookOverFrom = undefined
+      reading.reconfigure(this.opts.config)
       this.board = reading
       if (this.closed) return
       throw e

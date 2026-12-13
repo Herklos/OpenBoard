@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { setTimeout as delay } from "node:timers/promises"
 import { join } from "node:path"
 import { tmpProject, A, PASS, readyTask, approvedSpecAndTask } from "./helpers.ts"
 import { Board } from "../src/store.ts"
@@ -25,14 +26,36 @@ test("/file through the owner agent files a spec row", async () => {
     event: { subscribe: async function* () {} },
     agent: { get: async () => ({ data: {} }) },
   }
-  let close: (() => void) | undefined
+  let close: (() => Promise<void>) | undefined
   try {
     close = await plugin.setup(ctx)
     const filed = JSON.parse((await registered.get("board_file")!({ kind: "spec_row", title: "Retry bound" }, { sessionID: "owner-session", agent: "owner" })).content)
     assert.equal(filed.id, "S-1")
     assert.equal(filed.step, "planner.draft_spec")
+    const boardDir = join(p.dir, ".board")
+    const configPath = join(boardDir, "config.yaml")
+    const initial = loadConfig(boardDir)
+    const fileAsWriter = () => registered.get("board_file")!({ kind: "spec_row", title: "Live settings" }, { sessionID: "writer-session", agent: "new-writer" })
+    const awaitNote = async (type: string) => {
+      for (let i = 0; i < 100; i++) {
+        const board = Board.openReadOnly(p.log, initial)
+        const note = board.events.find((event) => event.type === type)
+        board.close()
+        if (note) return note.data
+        await delay(20)
+      }
+      assert.fail(`Missing ${type}`)
+    }
+    await assert.rejects(fileAsWriter(), /unknown_role/)
+    const original = readFileSync(configPath, "utf8")
+    writeFileSync(configPath, original.replace(/^roles:$/m, "roles:\n  new-writer: { class: manager, writes: [spec_row] }"))
+    assert.deepEqual(await awaitNote("config_reloaded"), { changed: ["roles"] })
+    assert.equal(JSON.parse((await fileAsWriter()).content).id, "S-2")
+    writeFileSync(configPath, "roles: [\n")
+    assert.equal(typeof (await awaitNote("config_reload_failed")).error, "string")
+    assert.equal(JSON.parse((await fileAsWriter()).content).id, "S-3")
   } finally {
-    close?.()
+    await close?.()
     process.env = original
     rmSync(p.dir, { recursive: true, force: true })
   }

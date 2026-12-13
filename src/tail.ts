@@ -46,7 +46,16 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
     return details ? `${id} (${details})` : id
   }
   const entry = (tag: string, message: string, level: LogEntry["level"] = "info"): LogEntry => ({ tag, level, message })
+  const configEntry = (message: string, level: LogEntry["level"] = "info") =>
+    up ? entry("config", message, level) : `${t} ${message}`
+  const list = (raw: unknown) => Array.isArray(raw) ? raw.map((item) => logText(item, 100, up?.secrets)).join(", ") : ""
   switch (event.type) {
+    case "config_reloaded":
+      return configEntry(`config reloaded: ${list(d.changed)}`)
+    case "config_reload_failed":
+      return configEntry(`config reload failed: ${logText(d.error, 300, up?.secrets)} (last good config kept)`, "warn")
+    case "agents_changed":
+      return configEntry(`agent files changed: ${list(d.files)} (restart openboard up if a model changed)`)
     case "filed":
       if (!up) return `${t} ${d.by?.role ?? "owner"} filed ${d.id}`
       if (typeof d.handoff?.from === "string")

@@ -337,7 +337,7 @@ Next:
           for (const line of fix.lines) out(line)
           if (!flag("--dry-run")) {
             applyPlan(realpathSync(root), fix.plan)
-            if (fix.plan.length) out("restart opencode to reload the config")
+            if (fix.plan.length) out("start opencode to load the updated files")
           }
         }
         return await doctor(root, out)

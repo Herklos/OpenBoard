@@ -7,6 +7,7 @@ import { dirname, join } from "node:path"
 import { statusData } from "./status.ts"
 import { Board, BoardError, type Actor } from "./store.ts"
 import { viewsFromBoard } from "./views.ts"
+import { watchConfig } from "./config-watch.ts"
 import { familyOf, loadConfig, type Config } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
@@ -92,10 +93,12 @@ export default {
     const boardDir = join(root, ".board")
     // One server process = one writer. The log is the truth; opening it replays it and drops a torn last line.
     const logPath = join(boardDir, "log", "events.ndjson")
-    const config = loadConfig(boardDir)
+    const initialConfig = loadConfig(boardDir)
+    const config = () => presence?.board.config ?? initialConfig
     const stop = new AbortController()
     let writerStop = new AbortController()
     let presence: Presence | undefined
+    let configWatch: ReturnType<typeof watchConfig> | undefined
     let inboxWatch: { close(): void } | undefined
     try {
     const forms = new Map<string, { sessionID: string; formID: string }>()
@@ -103,7 +106,7 @@ export default {
     const locationRunner = () => isPrincipal ? runner : writerFor(principal)?.runner
     let projections: Projections | undefined
     const facts = () => {
-      const gate = runner ? runner.gate() : runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
+      const gate = runner ? runner.gate() : runnerAvailability(config().runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
       const holder = readLock(join(boardDir, "log"))
       const since = presence.since?.toISOString()
       return {
@@ -126,7 +129,7 @@ export default {
               ...(presence.tookOverFrom !== undefined ? { tookOverFrom: presence.tookOverFrom } : {}),
             },
         runner: gate.refused ? { state: "refused" as const, why: gate.why } : { state: gate.runner, why: gate.why },
-        requireConfiguredModel: config.runner.require_configured_model,
+        requireConfiguredModel: config().runner.require_configured_model,
         live: runner?.live(),
         stopFile: existsSync(join(boardDir, "runner.stop")),
         families,
@@ -135,21 +138,29 @@ export default {
     }
     const currentBoard = () => {
       if (presence.mode === "writer") return presence.board
-      const snapshot = Board.openReadOnly(logPath, config)
+      const snapshot = Board.openReadOnly(logPath, config())
       snapshot.sweep()
       bindStatus(snapshot, facts)
       return snapshot
     }
     const guarded = protectedPaths(root, process.env)
-    const reads = readDenies(process.env, config.sandbox?.deny_read ?? [], config.sandbox?.allow_read ?? [])
+    const readRules = () => readDenies(process.env, config().sandbox.deny_read, config().sandbox.allow_read)
 
     // Tier 3 is mandatory: without a usable sandbox no work agent starts, unless the owner opts out.
     const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
     const readModel = async (id: string) => (await ctx.agent.get({ agentID: id }))?.data?.model
-    const families = await independentFamilies(config.roles, config.families, readModel)
+    let families = await independentFamilies(initialConfig.roles, initialConfig.families, readModel)
+    let familyRevision = 0
+    const refreshFamilies = async () => {
+      const revision = ++familyRevision
+      const { roles, families: rules } = config()
+      const next = await independentFamilies(roles, rules, readModel)
+      if (revision === familyRevision && !stop.signal.aborted) families = next
+    }
     const familyOfRole = async (agentID: string) => {
-      const family = await familyOfAgent(agentID, config.families, readModel)
-      if (Object.hasOwn(families, agentID)) families[agentID] = family
+      const revision = familyRevision
+      const family = await familyOfAgent(agentID, config().families, readModel)
+      if (revision === familyRevision && Object.hasOwn(families, agentID)) families[agentID] = family
       return family
     }
     const runnerClient = {
@@ -220,7 +231,7 @@ export default {
     }
     const push = createPush({
       send: ctx.experimental?.push?.send?.bind(ctx.experimental.push),
-      enabled: config.push.enabled,
+      enabled: () => config().push.enabled,
       session: approvalsSession,
     })
     const sync = async () => {
@@ -258,15 +269,16 @@ export default {
         else if (type === "runner_resumed") void notice.sync("resume")
       }
       const command = processCommand(process.pid)
+      const reads = readRules()
       const noteStart = (gate: { runner: string; why: string }) => board.note("server_started", {
         pid: process.pid, runner: gate.runner, why: gate.why,
-        require_configured_model: config.runner.require_configured_model,
+        require_configured_model: config().runner.require_configured_model,
         ...(command ? { command } : {}),
         ...(reads.removed.length ? { allow_read: reads.removed } : {}),
         lock_start: processStart(process.pid) ?? "unknown",
         ...(info.takeover ? { takeover: true, ...(info.previous ? { previous: info.previous } : {}) } : {}),
       })
-      if (info.takeover) noteStart(runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop"))))
+      if (info.takeover) noteStart(runnerAvailability(config().runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop"))))
       if (sandbox === "off") board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
       for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
       projections = new Projections(boardDir, board)
@@ -274,7 +286,7 @@ export default {
       try {
         runner = new Runner({
           board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
-          familyOfAgent: familyOfRole, fingerprint,
+          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint,
         })
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())
@@ -313,7 +325,7 @@ export default {
       await drainInbox(board, boardDir, { runner, resolveProposal, deferChat: true }).catch(() => {})
     }
     presence = await Presence.open({
-      logPath, config,
+      logPath, config: initialConfig,
       eager: isPrincipal,
       sweepMs: Number(process.env.OPENBOARD_SWEEP_MS) || 30_000,
       readerStatePath: join(boardDir, "state", "reader.json"),
@@ -351,7 +363,7 @@ export default {
           input: def.input,
           options: { codemode: false },
           async execute(input: unknown, c: any) {
-            try { checkToolRole(def.name, config.roles[c.agent]) }
+            try { checkToolRole(def.name, config().roles[c.agent]) }
             catch (error) {
               if (!(error instanceof BoardError)) throw error
               throw refusal(error.code, error.message, "Use a tool allowed for this role.")
@@ -498,6 +510,7 @@ export default {
       const command = e.command
       const sid = String(e.sessionID ?? "")
       const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
+      const reads = readRules()
       const boxed = tree
         ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree))
         : sandboxEnv(guarded, process.platform, reads.active)
@@ -566,13 +579,33 @@ export default {
       primary,
       resolveProposal,
     })
+    const noteConfig = (type: string, data: Record<string, unknown>) => {
+      const board = presence.board
+      const owner = board.lockOwner
+      if (presence.mode === "writer" && board.writable && owner && readLock(dirname(logPath))?.id === owner.id) board.note(type, data)
+    }
+    configWatch = watchConfig(boardDir, initialConfig, {
+      agentsDir: join(root, ".opencode", "agents"),
+      onConfig(next, changed) {
+        presence.reconfigure(next)
+        void refreshFamilies()
+        noteConfig("config_reloaded", { changed })
+      },
+      onError: (error) => noteConfig("config_reload_failed", { error }),
+      onAgents(files) {
+        void refreshFamilies()
+        noteConfig("agents_changed", { files })
+      },
+    })
     return async () => {
+      configWatch.close()
       stop.abort()
       writerStop.abort()
       inboxWatch.close()
       await presence.close()
     }
     } catch (e) {
+      configWatch?.close()
       stop.abort()
       writerStop.abort()
       inboxWatch?.close()

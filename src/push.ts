@@ -6,7 +6,7 @@ type Notification = { id: string; sessionID: string; title?: string; body: strin
 
 export function createPush({ send, enabled, session }: {
   send?: (notification: Notification) => Promise<void>
-  enabled: boolean
+  enabled: boolean | (() => boolean)
   session: () => string | Promise<string>
 }) {
   const announced = new Set<string>()
@@ -18,7 +18,7 @@ export function createPush({ send, enabled, session }: {
       for (const record of records) announced.add(keyOf(record))
     },
     async notify(records: readonly WaitingRecord[]) {
-      if (!enabled || !send) return
+      if (!send || !(typeof enabled === "function" ? enabled() : enabled)) return
       for (const record of records) {
         const key = keyOf(record)
         if (announced.has(key) || sending.has(key)) continue

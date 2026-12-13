@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- OpenBoard reloads board settings, workflows, and domains live and keeps the last good configuration after an invalid save.
+
 ## 0.7.1 - 2026-12-13
 
 ### Changed
