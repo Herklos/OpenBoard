@@ -10,6 +10,7 @@ import { modelFix } from "./models.ts"
 import { formatProcessStart, holderAdvice, processCommand } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { Board, type BoardRecord } from "./store.ts"
+import { clip } from "./text.ts"
 
 export type StatusFacts = {
   now: Date
@@ -58,7 +59,7 @@ const stepRole = (record: BoardRecord) => {
 
 
 function quote(message: string): string {
-  const short = message.replace(/\s+/g, " ").slice(0, 80)
+  const short = clip(message.replace(/\s+/g, " "), 80)
   return `« ${short} »`
 }
 
@@ -153,13 +154,14 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
     }
   }
   const people = board.records().filter(needsPerson)
+  const mine = people.filter((record) => spec?.writes.includes(record.kind))
   if (short) {
     if (eligible.length) return "waiting to start"
     return queued.some((record) => board.blockedBy(record.id).some((id) => people.some((person) => person.id === id)))
       ? "needs a person" : "has no eligible records"
   }
   const limited = capNote(spec, board.config.runner.max_per_role)
-  if (!queued.length && people.length) return `waiting: records need a person (${people.map((record) => record.id).join(", ")})${limited}`
+  if (!queued.length && mine.length) return `waiting: records need a person (${mine.map((record) => record.id).join(", ")})${limited}`
   const ready = readyNotTriggered(board, role, facts.readonly).length
   if (ready) return `waiting: ${ready} ready, not started automatically (no trigger matches)${limited}`
   return `waiting: no eligible records${limited}`
@@ -189,6 +191,7 @@ function runningFromJournal(board: Board): { role: string; session: string; step
   const open = new Map<string, { role: string; session: string }>()
   for (const event of board.events) {
     const data = event.data
+    if (event.type === "server_started") open.clear()
     if (event.type === "runner_started" && typeof data.session === "string" && typeof data.role === "string")
       open.set(data.session, { role: data.role, session: data.session })
     if (event.type === "runner_stopped" && typeof data.session === "string") open.delete(data.session)
@@ -257,7 +260,7 @@ export function parkReason(record: BoardRecord): string {
     if (summary) {
       const lead = summary.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split(/\n\n+/)[0] ?? summary
       const flat = lead.replace(/\s+/g, " ").trim()
-      return flat.length > 120 ? `${flat.slice(0, 117)}…` : flat
+      return flat.length > 120 ? `${clip(flat, 117)}…` : flat
     }
   }
   return "no green check"
@@ -337,7 +340,7 @@ export type MergeWait = { target: string; branch: string; base: string }
 
 function boundNote(value: unknown): string | undefined {
   if (typeof value !== "string") return
-  const text = value.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, 200)
+  const text = clip(value.replace(/[\u0000-\u001F\u007F]/g, ""), 200)
   return text || undefined
 }
 

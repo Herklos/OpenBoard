@@ -12,6 +12,7 @@ export { KINDS }
 import { canonicalDomain } from "./domain-alias.ts"
 
 import { checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
+import { clip } from "./text.ts"
 
 export class BoardError extends Error {
   readonly code: string
@@ -175,7 +176,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => !!value &
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
 const boundText = (value: unknown, max: number): string | undefined => {
   if (typeof value !== "string") return
-  const text = value.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, max)
+  const text = clip(value.replace(/[\u0000-\u001F\u007F]/g, ""), max)
   return text || undefined
 }
 function validRunnerV2(value: unknown): boolean {

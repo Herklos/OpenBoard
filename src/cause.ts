@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util"
 import { localTime, utcTime } from "./clock.ts"
+import { clip } from "./text.ts"
 
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
 export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "worktree_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"
@@ -77,7 +78,7 @@ export function sanitizeProviderText(raw: string, max = 300): string {
     .replace(/\bsk-[A-Za-z0-9_\-]{4,}\b/g, "[redacted]")
     .replace(/\b[a-fA-F0-9]{32,}\b/g, "[redacted]")
     .replace(/\b[A-Za-z0-9+/]{40,}={0,2}\b/g, "[redacted]")
-  return redacted.length > max ? redacted.slice(0, max) : redacted
+  return clip(redacted, max)
 }
 
 export function makeCause(kind: CauseKind, message: string, status?: number, code?: string, models?: { configured?: string; actual?: string }): Cause {

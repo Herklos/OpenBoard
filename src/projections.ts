@@ -6,6 +6,7 @@ import { breakerLine, suspensionLine } from "./cause.ts"
 import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
+import { clip } from "./text.ts"
 
 const SNAPSHOT = "state/snapshot.json"
 const breaks = /\r\n|[\r\n\u0085\u2028\u2029]/g
@@ -14,7 +15,7 @@ const flow = (value: unknown) => canonical(value).replace(/[\u0085\u2028\u2029]/
 const markdown = (text: string) => oneLine(text).replace(/[\\`*_{}\[\]<>#!|~&]/g, "\\$&")
 const bound = (text: string) => {
   const flat = text.replace(/\s+/g, " ").trim()
-  return flat.length > 240 ? `${flat.slice(0, 239)}…` : flat
+  return flat.length > 240 ? `${clip(flat, 239)}…` : flat
 }
 const cell = (text: string) => oneLine(text).replace(/[\\|\[\]<>`]/g, "\\$&")
 const recordPath = (id: string) => `records/${id.replace(/[^A-Za-z0-9_-]/g, "_")}.md`

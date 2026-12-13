@@ -302,6 +302,11 @@ test("agent lines match statusData for a person, the same family, and ready work
   }
   const line = (role: string) => data.roles.find((item) => item.role === role)!.line
   assert.equal(line("planner"), `waiting: records need a person (${waiting.id})`)
+  const planner = t.board.config.roles.planner!
+  const writes = planner.writes
+  planner.writes = writes.filter((kind) => kind !== "task")
+  assert.equal(statusData(t.board, viewsStatusFacts(t.board, opts)).roles.find((item) => item.role === "planner")!.line, "waiting: no eligible records")
+  planner.writes = writes
   assert.equal(line("reviewer"), "blocked: same family as the work (openai)")
   assert.equal(line("builder"), "waiting: 1 ready, not started automatically (no trigger matches)")
   assert.equal(ready.run.phase, "queued")
@@ -1334,4 +1339,14 @@ test("shared render neutralizes a hostile title and marks a cut", () => {
   ].join("\n"))
   assert.equal(cut.truncated, true)
   assert.equal(cut.board.truncated, true)
+})
+
+test("a session left open before a restart is not shown as running", () => {
+  const t = tmpBoard(() => NOW)
+  t.board.note("runner_started", { role: "planner", session: "ses-old", agent: "planner" })
+  t.board.note("server_started", { pid: 1, runner: "on", why: "test" })
+  t.board.note("runner_started", { role: "reviewer", session: "ses-new", agent: "reviewer" })
+  const lines = Object.fromEntries(statusData(t.board, viewsStatusFacts(t.board, { now: NOW })).roles.map((role) => [role.role, role.line]))
+  assert.doesNotMatch(lines.planner!, /running/)
+  assert.match(lines.reviewer!, /running \(session ses-new/)
 })

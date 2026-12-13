@@ -32,6 +32,13 @@ test("plain tail includes runner diagnostics", () => {
   assert.equal(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent), `10:00:00 runner ${failedLine}`)
 })
 
+test("a verify reject that sends a record back names the reason and the round", () => {
+  const sent = { ts, type: "advanced", data: { id: "S-1", pos: 1, phase: "queued", loops: 1, reason: "clause 2 is untestable" } } as BoardEvent
+  assert.equal(formatEvent(sent), "10:00:00 S-1 sent back (round 1): clause 2 is untestable")
+  const up = formatEvent(sent, { domainTitle: () => "", secrets: [] })
+  assert.equal(up && "message" in up ? up.message : "", "S-1 · sent back (round 1): clause 2 is untestable")
+})
+
 test("held names its reason and a quota cause on HTTP 200 has no status", () => {
   const held = { ts, type: "held", data: { id: "T-1", phase: "held", reason: "loop_exhausted: tests" } } as BoardEvent
   assert.equal(formatEvent(held), "10:00:00 T-1 held: loop_exhausted: tests")

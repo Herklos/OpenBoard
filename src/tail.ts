@@ -71,6 +71,10 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       return up ? entry("flow", `released ${id}`, "verbose") : `${t} released ${d.id}`
     case "advanced":
     case "held": {
+      if (event.type === "advanced" && typeof d.reason === "string" && d.reason) {
+        const sent = `sent back${typeof d.loops === "number" ? ` (round ${d.loops})` : ""}: ${value(d.reason, 160)}`
+        return up ? entry("flow", `${id} · ${sent}`) : `${t} ${d.id} ${sent}`
+      }
       const reason = event.type === "held" && d.reason ? value(d.reason, 160) : ""
       const phase = d.phase === "awaiting_approval" ? "approval needed from you" : value(d.phase ?? d.status ?? event.type)
       if (!up) return reason ? `${t} ${value(d.id)} held: ${reason}` : `${t} ${d.id} ${event.type}`

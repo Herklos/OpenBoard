@@ -781,7 +781,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
 }
 const QUEUED_LINE = "queued for the server (not applied yet); openboard inbox shows it"
 function decisionText(boardDir: string, cmd: string, text: string, name = ""): string {
-  if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue") return text
+  if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue" && cmd !== "file") return text
   if (text.startsWith("queued ")) return QUEUED_LINE
   let body: { id?: unknown; phase?: unknown; step?: unknown; already?: unknown }
   try { body = JSON.parse(text) } catch { return text }
@@ -793,16 +793,19 @@ function decisionText(boardDir: string, cmd: string, text: string, name = ""): s
   if (!id) return text
   let phase = typeof body.phase === "string" ? body.phase : ""
   let step = typeof body.step === "string" ? body.step : ""
+  let filed = ""
   if (typeof body.phase !== "string") {
     try {
       const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
       try {
         const record = board.get(id)
+        filed = `${record.kind} “${logText(record.title, 60)}”`
         phase = record.run.phase
         step = record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : (stepLabel(record.flow[record.run.pos]) ?? "")
       } finally { board.close() }
     } catch { /* the id is still named */ }
   }
+  if (cmd === "file") return `filed ${id}${filed ? ` · ${filed}` : ""}${step ? ` · next ${step} (${phase})` : ""}`
   if (cmd === "approve") return `approved ${id} · now ${step || phase} (${phase})`
   if (cmd === "reject") return `rejected ${id} · back to ${phase}${step ? ` (${step})` : ""}`
   return step ? `requeued ${id} · ${step} (${phase})` : `requeued ${id}`

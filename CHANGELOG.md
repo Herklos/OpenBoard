@@ -13,7 +13,10 @@
 
 - Correct opencode session export and model reload hints, report recovery after invalid config saves in the logs and the web activity feed, and clarify shell use in domain agent prompts.
 - `openboard backup` writes the verified prefix (a torn last line is left out) and does not replace an earlier copy in the same directory.
-- A role whose model opencode does not list, or a `provider.no-route` error, pauses that role as `model_unavailable` without a daily session or a failure-breaker count. Set the model in `.opencode/agents/<role>.md` and run `opencode reload`; the role resumes once the model changes. `doctor` and `up` warn, using `OPENBOARD_OPENCODE_BIN` when it is set, and they skip the check when the catalog cannot be read or the project defines a provider outside comments.
+- A role whose model opencode does not list is paused before a session starts, with a hint to set another model; `doctor` and `up` warn about it. A `provider.no-route` error is a `model_unavailable` cause.
+- Truncated text no longer ends in half of an emoji (a `�` in summaries, logs and status).
+- `status` names a waiting record only on the roles that can write its kind, and no longer shows a session left open before a restart as running.
+- `file` prints a sentence, and a record sent back by a verify reject prints the reason and the round.
 - `init` and `doctor --fix` ignore `.board/log/` by default, plus staging directories and `.bak-*` backups. `doctor` warns when the journal is tracked and names `git rm --cached`; it never untracks it.
 - Times in `up`, `tail`, `status` and `doctor` use your local zone with its abbreviation (`retry at 22:01 CET`) instead of UTC.
 - The startup banner no longer says a role is "waiting to start", the pulse says when a running session has not claimed a card yet, and the approval preview omits an empty evidence line.

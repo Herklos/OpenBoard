@@ -385,6 +385,7 @@ function indexState(state: ViewsInput): StateIndex {
   const lastExit = new Map<string, Exit>()
   for (const event of state.events) {
     const data = event.data
+    if (event.type === "server_started") running.clear()
     if (event.type === "runner_started" && typeof data.role === "string" && typeof data.session === "string") running.set(data.role, data.session)
     if (event.type === "runner_stopped" && typeof data.role === "string") {
       running.delete(data.role)
