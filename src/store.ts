@@ -98,7 +98,8 @@ export function historyActorOf(
     case "lease_released":
       break
     case "advanced":
-      if (data.last) actor = data.last
+      if (data.by === "policy") actor = { role: "policy" }
+      else if (data.last) actor = data.last
       break
     case "held":
       break
@@ -654,6 +655,35 @@ export class Board {
     if (l.session !== session) throw new BoardError("not_lease_holder", `${r.id} is leased by another session.`, "Take other work with board_claim.")
     return l
   }
+  private policyCloses(record: BoardRecord, roleName: string): boolean {
+    const approvals = this.config.approvals
+    if (!approvals?.delegate.includes(record.kind)) return false
+    if (this.config.roles[roleName]?.class !== "validator") return false
+    return !approvals.keep.some((rule) => rule.kind === record.kind && record.fields[rule.field] === rule.equals)
+  }
+
+  private land(id: string, roleName: string, transition: ReturnType<Board["advanceFrom"]>, extra?: Record<string, unknown>): BoardRecord {
+    const current = this.rec(id)
+    this.checkPublication(current, transition.status)
+    this.commit("advanced", { id, ...transition, ...extra })
+    let next = this.rec(id)
+    const gate = next.flow[next.run.pos]
+    if (next.run.phase === "awaiting_approval" && next.run.pending?.gate === true && gate && "gate" in gate && this.policyCloses(next, roleName)) {
+      const closed = this.advanceFrom(next, next.run.pos)
+      const status = gate.then?.status ?? closed.status
+      try { this.checkPublication(next, status) }
+      catch (error) {
+        if (!(error instanceof BoardError)) throw error
+        this.fireHandoffs(next)
+        return next
+      }
+      this.commit("advanced", { id, ...closed, status, by: "policy" })
+      next = this.rec(id)
+    }
+    this.fireHandoffs(next)
+    return next
+  }
+
   private advanceFrom(r: BoardRecord, fromPos: number, last?: Submission) {
     const pos = fromPos + 1
     const next = r.flow[pos]
@@ -1070,11 +1100,7 @@ export class Board {
     if (error) throw new BoardError(error.code, error.message, error.next)
     const last: Submission = { commit: input.commit, evidence: input.evidence, summary: input.summary, session, role: l.role, model: l.model, family: l.family }
     const transition = this.advanceFrom(r, r.run.pos, last)
-    this.checkPublication(r, transition.status)
-    this.commit("advanced", { id, ...transition, ...(fields && { fields }) })
-    const next = this.rec(id)
-    this.fireHandoffs(next)
-    return next
+    return this.land(id, l.role, transition, fields && { fields })
   }
 
   verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string }): BoardRecord {
@@ -1093,11 +1119,7 @@ export class Board {
         throw new BoardError("same_family", `The work was produced by the ${l.family} family; its verifier must be a different family.`, "Reject or release; another family must accept.")
       if (r.run.last && r.run.last.session === session) throw new BoardError("self_verify", "A session cannot verify its own work.", "Release the record.")
       const transition = this.advanceFrom(r, r.run.pos)
-      this.checkPublication(r, transition.status)
-      this.commit("advanced", { id, ...transition })
-      const next = this.rec(id)
-      this.fireHandoffs(next)
-      return next
+      return this.land(id, l.role, transition)
     }
     // reject
     if (!v.reason) throw new BoardError("reason_required", "A reject needs a reason quoting the failing clause.", "Add reason.")

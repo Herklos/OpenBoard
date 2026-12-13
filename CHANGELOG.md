@@ -5,6 +5,7 @@
 ### Added
 
 - `openboard --version`, `-v`, and `version` print `openboard <version>` and exit 0. No project is required. `openboard --help` lists them.
+- Optional `approvals` in `.board/config.yaml`. A delegated kind closes its gate when a validator finished the step before it, no keep rule matches, and publication guards pass. The closing event is the same `advanced` transition as an owner approve, with `by: policy`. An absent policy leaves every gate with the owner. `openboard doctor` prints the policy or `approvals: every gate needs the owner`.
 
 ## 0.4.2 - 2026-12-13
 
