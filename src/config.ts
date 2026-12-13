@@ -15,6 +15,8 @@ export type Role = {
   writes: string[]
   independent_of?: string
   check?: string
+  /** New linked records one board_file call may create. Unset means the board limit (10). */
+  max_children?: number
   /** Wins over the global keys and the class defaults. */
   runner?: Partial<RoleLimits>
   /** Executor sessions get a git worktree. Other classes refuse it. */
@@ -258,6 +260,8 @@ export function parseRole(name: string, r: any): Role & { error?: string } {
     return { class: r.class, writes: [], error: `roles.${name}.isolation worktree is only for an executor` }
   for (const key of ROLE_KEYS) if (r[key] !== undefined && typeof r[key] !== "string")
     return { class: r.class, writes: [], error: `invalid role ${name}` }
+  if (r.max_children !== undefined && !(Number.isInteger(r.max_children) && r.max_children >= 0 && r.max_children <= 10))
+    return { class: r.class, writes: [], error: `roles.${name}.max_children must be an integer from 0 to 10` }
   let runner: Partial<RoleLimits> | undefined
   if (r.runner !== undefined) {
     if (!r.runner || typeof r.runner !== "object" || Array.isArray(r.runner))
@@ -273,6 +277,7 @@ export function parseRole(name: string, r: any): Role & { error?: string } {
   }
   return {
     class: r.class, description: r.description, skill: r.skill, writes: r.writes ?? [], independent_of: r.independent_of, check: r.check,
+    ...(r.max_children !== undefined ? { max_children: r.max_children as number } : {}),
     ...(r.mode ? { mode: "interactive" as const } : {}), ...(runner ? { runner } : {}), ...(r.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
   }
 }

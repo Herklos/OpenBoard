@@ -1,0 +1,73 @@
+{
+  "name": "a strategist brief files one record",
+  "description": "The product strategist files the brief it was asked for. Unrequested linked children are refused with a hint, so one brief gives one record.",
+  "tags": [
+    "product",
+    "filing"
+  ],
+  "domains": [
+    "product"
+  ],
+  "steps": [
+    {
+      "as": {
+        "agent": "strategist",
+        "session": "s-strat",
+        "model": "xai/grok-4.5"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "brief",
+        "title": "Weekly digest",
+        "links": [
+          {
+            "type": "related_to",
+            "new": {
+              "title": "Digest layout"
+            }
+          },
+          {
+            "type": "related_to",
+            "new": {
+              "title": "Digest cadence"
+            }
+          },
+          {
+            "type": "related_to",
+            "new": {
+              "title": "Digest opt-out"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "error": "too_many_children"
+      }
+    },
+    {
+      "as": {
+        "agent": "strategist",
+        "session": "s-strat",
+        "model": "xai/grok-4.5"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "brief",
+        "title": "Weekly digest"
+      },
+      "expect": {
+        "ok": true,
+        "result": {
+          "id": "B-1"
+        }
+      }
+    }
+  ],
+  "final": {
+    "records": {
+      "B-1": {
+        "status": "open"
+      }
+    }
+  }
+}
