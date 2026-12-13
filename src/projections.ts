@@ -50,7 +50,7 @@ function recordFile(r: BoardRecord, history: ReturnType<Board["history"]>, lease
 function boardFile(board: Board, seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>, suspended: ReturnType<Board["suspendedRoles"]>, runnerSection: string, attention: string[]): string {
   const lines = ["# Board", "", seq ? `Journal position: seq ${seq}, hash ${hash.slice(0, 12)}` : "empty journal", "", "## Needs you", ""]
   const waiting = records.filter(({ run }) => run.phase === "awaiting_approval" || run.phase === "held")
-  const tripped = board.runner.breaker?.tripped
+  const tripped = board.runner.breaker?.tripped?.day === board.utcDay() ? board.runner.breaker.tripped : undefined
   if (!waiting.length && !suspended.length && !tripped) lines.push("Nothing waits for you.")
   for (const record of waiting) {
     const { id, title, run } = record

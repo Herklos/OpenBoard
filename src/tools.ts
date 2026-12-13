@@ -142,7 +142,7 @@ export const TOOLS: ToolDef[] = [
           id: `runner:${role}`, kind: "runner", title: suspensionLine(role, failures, until, cause),
           phase: "suspended", status: "held", reason, resume: "board_runner_resume",
         })),
-        ...(b.runner.breaker?.tripped ? [{
+        ...(b.runner.breaker?.tripped?.day === b.utcDay() ? [{
           id: `breaker:${b.runner.breaker.tripped.role}`, kind: "runner",
           title: breakerLine(b.runner.breaker.tripped.role, b.runner.breaker.tripped.count, b.runner.breaker.tripped.cause),
           phase: "breaker", status: "held", resume: "openboard runner resume",

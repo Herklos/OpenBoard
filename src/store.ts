@@ -426,6 +426,7 @@ export class Board {
   static readonly NOTE_MAX = 500
   get lockOwner(): { pid: number; start: string; id: string } | undefined { return this.log.owner }
   get runner(): Readonly<RunnerState> { return this.state.runner }
+  utcDay(): string { return this.now().toISOString().slice(0, 10) }
   worktree(id: string): RunnerState["worktrees"][string] | undefined { return this.state.runner.worktrees[id] }
   worktreeList(): { id: string; path: string; branch: string; base: string; head: string }[] {
     return Object.entries(this.state.runner.worktrees).map(([id, tree]) => ({ id, ...tree })).sort((a, b) => a.id < b.id ? -1 : 1)

@@ -1338,10 +1338,34 @@ test("the daily failure breaker trips at N, stays quiet below N, clears on resum
   assert.equal(events(quota.t.board, "runner_breaker_tripped")[0].count, 2)
   assert.equal(events(quota.t.board, "runner_breaker_tripped")[0].cause.code, "resource_exhausted")
   quota.setNow(new Date("2026-12-10T00:00:01Z"))
+  const staleNeeds = JSON.parse(runTool(TOOLS.find((x) => x.name === "board_list")!, quota.t.board, { session: "x", model: "", agent: "owner" }, { needs_you: true }).text)
+  assert.equal(staleNeeds.some((x: { id: string }) => x.id.startsWith("breaker:")), false)
+  const staleMd = projectionFiles(quota.t.board)["BOARD.md"]!
+  assert.doesNotMatch(staleMd.slice(staleMd.indexOf("## Needs you"), staleMd.indexOf("## Leases")), /runner breaker/)
   await new Runner({ ...(quota.runner as any).deps, client: { ...exhausted, create: async () => "ses-next" } }).trigger()
   await settle()
   assert.equal(existsSync(join(quota.boardDir, "runner.stop")), false, "a new UTC day drops the breaker stop")
   assert.equal(events(quota.t.board, "runner_started").length, 3)
+  assert.equal(events(quota.t.board, "runner_breaker_reset").length, 1)
+  assert.equal(quota.t.board.runner.breaker.tripped, undefined)
+  assert.equal(quota.t.board.runner.breaker.starts + quota.t.board.runner.breaker.exhausted, 1)
+})
+
+test("list --needs-you omits a breaker tripped on another UTC day and keeps today's", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const today = new Date().toISOString().slice(0, 10)
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+  const cause = { kind: "start_failed", message: "nope" }
+  const openAt = (day: string) => Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date(`${day}T12:00:00.000Z`))
+  const stale = openAt(yesterday)
+  stale.note("runner_breaker_tripped", { count: 2, role: "builder", day: yesterday, cause })
+  stale.close()
+  assert.doesNotMatch(p.cli(["list", "--needs-you"]).out, /runner breaker/)
+  const live = openAt(today)
+  live.note("runner_breaker_tripped", { count: 2, role: "builder", day: today, cause })
+  live.close()
+  assert.match(p.cli(["list", "--needs-you"]).out, /runner breaker: 2 failures today/)
 })
 
 test("worktree role does not start twice on one card", async () => {

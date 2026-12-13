@@ -247,7 +247,7 @@ Next:
               for (const { role, failures, until, cause } of board.suspendedRoles())
                 out(suspensionLine(role, failures, until, cause))
               const tripped = board.runner.breaker?.tripped
-              if (tripped) out(breakerLine(tripped.role, tripped.count, tripped.cause))
+              if (tripped && tripped.day === board.utcDay()) out(breakerLine(tripped.role, tripped.count, tripped.cause))
             }
             return 0
           }

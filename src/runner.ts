@@ -126,17 +126,21 @@ export class Runner {
     return join(this.deps.boardDir, "runner.stop")
   }
 
-  /** A breaker stop is marked in the file. A new UTC day removes only that mark. */
   private clearStaleBreakerStop() {
-    const path = this.breakerStopPath()
-    if (!existsSync(path)) return
-    let text = ""
-    try { text = readFileSync(path, "utf8") } catch { return }
-    if (text !== "breaker\n") return
     const today = this.deps.now().toISOString().slice(0, 10)
-    const tripped = this.deps.board.runner.breaker?.tripped
-    if (tripped && tripped.day === today) return
-    try { rmSync(path) } catch { /* the next sweep tries again */ }
+    const path = this.breakerStopPath()
+    if (existsSync(path)) {
+      let text = ""
+      try { text = readFileSync(path, "utf8") } catch { text = "" }
+      const tripped = this.deps.board.runner.breaker?.tripped
+      if (text === "breaker\n" && (!tripped || tripped.day !== today)) {
+        try { rmSync(path) } catch { /* the next sweep tries again */ }
+      }
+    }
+    const tally = this.deps.board.runner.breaker
+    if (!tally?.day || tally.day === today) return
+    if (!tally.tripped && tally.starts === 0 && tally.exhausted === 0) return
+    this.deps.board.note("runner_breaker_reset", { role: tally.tripped?.role ?? tally.last?.role ?? "" })
   }
 
   private armBreaker(cfg: RunnerConfig) {
