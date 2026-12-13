@@ -501,21 +501,34 @@ export function isLegacyRunnerTrigger(triggers: unknown): boolean {
   return isDeepStrictEqual(triggers, [{ kind: "task", step: "builder.implement" }])
 }
 
+export const LEGACY_RUNNER_LIMITS: RoleLimits = { max_steps_per_session: 30, idle_stop_seconds: 120 }
+
 export function removeLegacyRunnerTrigger(yamlText: string): string | undefined {
+  return removeRunnerSetting(yamlText, "triggers", (runner) => isLegacyRunnerTrigger(runner.triggers))
+}
+
+export function removeLegacyRunnerLimits(yamlText: string): string {
+  for (const key of ["max_steps_per_session", "idle_stop_seconds"] as const) {
+    yamlText = removeRunnerSetting(yamlText, key, (runner) =>
+      runner[key] === LEGACY_RUNNER_LIMITS[key] && parseLimits(runner.limits, CLASS_LIMITS).configured !== undefined,
+    ) ?? yamlText
+  }
+  return yamlText
+}
+
+function removeRunnerSetting(yamlText: string, setting: string, matches: (runner: Record<string, unknown>) => boolean): string | undefined {
   let doc
-  let triggers: unknown
   try {
     doc = parseDocument(yamlText, { keepSourceTokens: true })
-    if (doc.errors.length) return undefined
-    triggers = doc.toJS()?.runner?.triggers
+    if (doc.errors.length || !matches(doc.toJS()?.runner ?? {})) return undefined
   } catch { return undefined }
-  if (!isLegacyRunnerTrigger(triggers)) return undefined
   const runner = doc.get("runner", true)
   if (!isMap(runner)) return undefined
-  const index = runner.items.findIndex(({ key }) => isScalar(key) && key.value === "triggers")
+  const index = runner.items.findIndex(({ key }) => isScalar(key) && key.value === setting)
   const pair = runner.items[index]
   const value = pair?.value
   if (!isScalar(pair?.key) || !pair.key.range || !isNode(value) || !value.range) return undefined
+  if (isScalar(value) && value.anchor) return undefined
   const start = pair.srcToken?.start.find((token) => token.type === "explicit-key-ind")?.offset ?? pair.key.range[0]
   const end = value.range[1]
   const source = runner.srcToken

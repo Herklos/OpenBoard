@@ -33,7 +33,7 @@ export function planBackup(root: string, path: string, version: string | undefin
 }
 
 export type Write = (path: string, data: string | Buffer) => void
-export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write; migrateDomains?: boolean }
+export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write; migrateDomains?: boolean; preservedConfig?: string }
 export type DomainReport = { created: string[]; updated: string[]; unchanged: string[]; skipped: { path: string; reason: string }[] }
 export type InitReport = DomainReport & { gitignore: "created" | "appended" | "unchanged"; domains: { engineering: DomainReport; general?: DomainReport } }
 export type Plan = { path: string; data?: string | Buffer; directory?: true }[]
@@ -116,9 +116,13 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
     throw new InitError("log_format", `The journal here is format ${prev.logFormat}, this OpenBoard writes format ${LOG_FORMAT}. Migrate or use a matching OpenBoard.`)
 
   const wanted = templateFiles(o.templates)
+  const configPath = ".board/config.yaml"
+  const matchesConfigTemplate = o.preservedConfig !== undefined && wanted[configPath]?.toString("utf8") === o.preservedConfig
+  if (o.preservedConfig !== undefined) delete wanted[configPath]
   const devEntry = existsSync(join(dir, DEV_ENTRY))
   if (!devEntry) wanted[PLUGIN_PATH] = readFileSync(o.plugin)
   const { plan, files, report } = planFiles(dir, wanted, prev?.files, o.force)
+  if (matchesConfigTemplate) files[configPath] = sha(o.preservedConfig!)
   if (devEntry) report.skipped.unshift({ path: PLUGIN_PATH, reason: `${DEV_ENTRY} is this checkout's own plugin entry` })
   const domain = planDomain(dir, "engineering", o, plan, files)
   const general = o.migrateDomains ? undefined : planDomain(dir, "general", o, [...plan, ...domain.plan], files)

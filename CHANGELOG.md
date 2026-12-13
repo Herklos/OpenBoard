@@ -12,6 +12,7 @@
 
 - Runner failures recognize named opencode provider errors and explain where sessions stopped without progress.
 - Ended runner sessions report failures as soon as opencode confirms completion. An inconclusive wait gets a short grace for streaming activity.
+- New boards use class runner limits. `doctor --fix` backs up the config and removes legacy global overrides when class limits are present.
 - Doctor reports stop files, suspended roles, ignored runner keys, and missing agent models. `doctor --fix` restores missing runtime directories and backs up `.gitignore` before appending missing runtime entries.
 - Doctor warns when global runner step or idle limits override configured class limits and names the affected classes.
 

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
-import { addPlannerTaskWrite, removeLegacyRunnerTrigger, removeMatchingRoles, splitsTasks } from "./config.ts"
+import { addPlannerTaskWrite, removeLegacyRunnerLimits, removeLegacyRunnerTrigger, removeMatchingRoles, splitsTasks } from "./config.ts"
 import { resolveInstalled } from "./domain-alias.ts"
 import { installedDomains, planDomain } from "./domain.ts"
 import { planBackup, planInit, readInstall, type Plan } from "./install.ts"
@@ -43,31 +43,34 @@ export function embeddedPmRoles(configText: string): string[] {
 }
 
 export function planFix(root: string, o: { templates: string; plugin: string; version: string; dryRun?: boolean }): { lines: string[]; plan: Plan } {
-  const { plan, report } = planInit(root, { templates: o.templates, plugin: o.plugin, version: o.version, force: true, migrateDomains: true })
+  const configPath = join(root, CONFIG)
+  const original = existsSync(configPath) ? readFileSync(configPath, "utf8") : undefined
+  let config
+  try { if (original !== undefined) config = parse(original) } catch {}
+  const runner = config?.runner
+  const keepConfig = runner && (Object.hasOwn(runner, "max_steps_per_session") || Object.hasOwn(runner, "idle_stop_seconds"))
+  const preservedConfig = keepConfig && original !== undefined ? removeLegacyRunnerLimits(original) : undefined
+  const { plan, report } = planInit(root, { templates: o.templates, plugin: o.plugin, version: o.version, force: true, migrateDomains: true, preservedConfig })
   const ignore = plan.findIndex((entry) => entry.path === ".gitignore")
   const ignorePath = join(root, ".gitignore")
   if (ignore >= 0 && existsSync(ignorePath))
     plan.splice(ignore, 0, planBackup(root, ".gitignore", readInstall(root)?.version, readFileSync(ignorePath)))
   const split = [join(root, FLOW), join(o.templates, "domains/engineering/workflows/spec-change.yaml")].some((f) => existsSync(f) && splitsTasks(readFileSync(f, "utf8")))
-  const configPath = join(root, CONFIG)
   let refreshed = plan.findIndex((e) => e.path === CONFIG)
   let edited = false
   let hand = false
   let pmCustom: string[] = []
   let pmRemoved: string[] = []
   let hadEmbedded = false
-  if (existsSync(configPath)) {
-    const original = readFileSync(configPath, "utf8")
-    let config
-    try { config = parse(original) } catch {}
-    const triggers = config?.runner?.triggers
+  if (original !== undefined) {
+    const triggers = runner?.triggers
     if (refreshed >= 0 && Array.isArray(triggers) && triggers.length > 0) {
       plan.splice(refreshed, 1)
       refreshed = -1
     }
     hadEmbedded = embeddedPmRoles(original).length > 0
-    let next = original
-    const plannerEdit = refreshed < 0 && split ? addPlannerTaskWrite(original) : undefined
+    let next = preservedConfig ?? original
+    const plannerEdit = refreshed < 0 && split ? addPlannerTaskWrite(next) : undefined
     if (plannerEdit !== undefined) next = plannerEdit
     if (hadEmbedded && refreshed < 0) {
       const result = removeMatchingRoles(next, V034_PM_ROLES)

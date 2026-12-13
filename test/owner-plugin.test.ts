@@ -589,7 +589,7 @@ test("a message update with no tool call pushes the runner idle stop back", { sk
   const { default: plugin } = await import("../src/plugin.ts")
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
-  writeFileSync(join(p.dir, ".board/config.yaml"), readFileSync(join(p.dir, ".board/config.yaml"), "utf8").replace(/idle_stop_seconds:\s*\d+/, "idle_stop_seconds: 2"))
+  writeFileSync(join(p.dir, ".board/config.yaml"), readFileSync(join(p.dir, ".board/config.yaml"), "utf8").replace(/(executor: { [^\n]*idle_stop_seconds: )\d+/, (_match, prefix) => prefix + "2"))
   const seeded = Board.open(p.log, loadConfig(join(p.dir, ".board")))
   readyTask({ board: seeded } as ReturnType<typeof import("./helpers.ts").tmpBoard>)
   seeded.close()

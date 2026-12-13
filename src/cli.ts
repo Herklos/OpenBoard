@@ -4,7 +4,7 @@ import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { isLegacyRunnerTrigger, loadConfig, splitsTasks } from "./config.ts"
+import { isLegacyRunnerTrigger, LEGACY_RUNNER_LIMITS, loadConfig, splitsTasks } from "./config.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { projectionFacts, runnerStop, statusData, statusText, utcTime } from "./status.ts"
@@ -805,8 +805,13 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       ["idle_stop_seconds", runner.global_idle],
     ] as const) {
       const classes = runner.configured_limit_classes?.[key]
-      if (isGlobal && classes?.length)
-        line("warn", "runner limits", `runner.${key}: ${runner[key]} overrides runner.limits for ${classes.join(", ")}. Remove runner.${key} to use runner.limits`)
+      if (!isGlobal || !classes) continue
+      const legacy = runner[key] === LEGACY_RUNNER_LIMITS[key]
+      const hint = legacy ? ". openboard doctor --fix removes it" : ""
+      if (classes.length)
+        line("warn", "runner limits", `runner.${key}: ${runner[key]} overrides runner.limits for ${classes.join(", ")}. Remove runner.${key} to use runner.limits${hint}`)
+      else if (legacy)
+        line("warn", "runner limits", `runner.${key}: ${runner[key]} overrides class defaults. Remove runner.${key} to use runner.limits${hint}`)
     }
     if (runner.require_configured_model !== false) {
       const roles = Object.keys(cfg.roles).filter((role) => role !== "owner" && cfg.roles[role]?.mode !== "interactive")

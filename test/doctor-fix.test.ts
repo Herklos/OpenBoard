@@ -271,6 +271,43 @@ test("doctor names ignored runner keys and reports a null runner once", () => {
   assert.equal(p.cli(["doctor"]).out.match(/runner must be an object/g)?.length, 1)
 })
 
+test("fresh init uses class runner limits without an override warning", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  assert.doesNotMatch(p.cli(["doctor"]).out, /overrides runner\.limits/)
+})
+
+test("doctor fixes legacy global runner limits and preserves the rest of the config", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const path = join(p.dir, ".board/config.yaml")
+  const config = readFileSync(path, "utf8").replace(/^  (max_steps_per_session|idle_stop_seconds): .*\n/gm, "")
+  const kept = config.replace("  limits:\n", "  # Keep these limits\n  limits:\n")
+  const legacy = kept.replace("  limits:\n", "  max_steps_per_session: 30\n  idle_stop_seconds: 120 # old template\n  limits:\n")
+  writeFileSync(path, legacy)
+  const installPath = join(p.dir, ".board/install.json")
+  const install = JSON.parse(readFileSync(installPath, "utf8"))
+  install.files[".board/config.yaml"] = sha(legacy)
+  writeFileSync(installPath, JSON.stringify(install))
+  const backup = path + ".bak-" + install.version
+
+  const { out } = p.cli(["doctor"])
+  assert.match(out, /runner\.max_steps_per_session: 30 overrides runner\.limits.*openboard doctor --fix/)
+  assert.match(out, /runner\.idle_stop_seconds: 120 overrides runner\.limits.*openboard doctor --fix/)
+  assert.match(p.cli(["doctor", "--fix", "--dry-run"]).out, /would fix \.board\/config\.yaml: updated/)
+  assert.equal(readFileSync(path, "utf8"), legacy)
+  writeFileSync(backup, "existing")
+  const blocked = snapshot(p.dir)
+  assert.equal(p.cli(["doctor", "--fix"]).code, 1)
+  assert.deepEqual(snapshot(p.dir), blocked)
+  rmSync(backup)
+
+  assert.match(p.cli(["doctor", "--fix"]).out, /fix \.board\/config\.yaml: updated/)
+  assert.equal(readFileSync(backup, "utf8"), legacy)
+  assert.equal(readFileSync(path, "utf8"), kept)
+  assert.match(p.cli(["doctor", "--fix"]).out, /nothing to fix/)
+})
+
 test("doctor warns when global runner limits override configured class limits", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
@@ -285,11 +322,15 @@ test("doctor warns when global runner limits override configured class limits", 
   }
   const combined = withRunner(globals + limits)
   writeFileSync(path, combined)
+  const installPath = join(p.dir, ".board/install.json")
+  const install = JSON.parse(readFileSync(installPath, "utf8"))
+  install.files[".board/config.yaml"] = sha(combined)
+  writeFileSync(installPath, JSON.stringify(install, null, 2) + "\n")
   const { out } = p.cli(["doctor", "--fix"])
   assert.match(out, /warn.*runner\.max_steps_per_session: 90 overrides runner\.limits for manager, validator\. Remove runner\.max_steps_per_session to use runner\.limits/)
   assert.match(out, /warn.*runner\.idle_stop_seconds: 45\.5 overrides runner\.limits for executor\. Remove runner\.idle_stop_seconds to use runner\.limits/)
   assert.equal(readFileSync(path, "utf8"), combined)
-  assert.doesNotMatch(out, /fix \.board\/config\.yaml/)
+  assert.doesNotMatch(out, /openboard doctor --fix|fix \.board\/config\.yaml/)
 })
 
 test("doctor reports missing role models when the configured model check is enabled", () => {

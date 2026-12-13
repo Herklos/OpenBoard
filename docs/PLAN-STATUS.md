@@ -16,6 +16,7 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | Immediate runner completion with a short streaming grace for inconclusive waits | — | `v072-activity-error-reporting` | verified on this branch by `test/runner.test.ts`. |
 | Idle runner explanations and doctor runtime repairs | — | `v072-triggering-repairs` | verified on this branch by `test/up-log.test.ts` and `test/doctor-fix.test.ts`. |
 | Doctor warns when global runner limits override configured class limits | — | `v072-triggering-repairs` | verified on this branch by `test/doctor-fix.test.ts`. |
+| New boards use class runner limits and doctor removes legacy global overrides | — | `v072-triggering-repairs` | verified on this branch by `test/doctor-fix.test.ts`. |
 | Opt-in runner signals file an ops incident after repeated failures for the same role and cause | — | `cf85bfd` | verified by `test/runner.test.ts` and `test/ops.test.ts`. Merged (PR #68). |
 | `openboard stats --until` adds an inclusive upper bound and reports per-role `rejections` and median lease `cycleMs` | — | `2bee2c5` | verified by `test/stats.test.ts`. Merged (PR #69). |
 | `openboard stats` counts owner filings and approvals by owner or policy, grouped by record kind | E-3, P-4 | `6335564` | verified by `test/stats.test.ts`. Merged (PR #75). |
