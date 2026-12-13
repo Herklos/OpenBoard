@@ -5,6 +5,12 @@
 ### Added
 
 - `openboard --version`, `-v`, and `version` print `openboard <version>` and exit 0. No project is required. `openboard --help` lists them.
+- `sandbox.network: deny` in `.board/config.yaml` gives agent shells no network (`--unshare-net` in bubblewrap, `(deny network*)` in Seatbelt). Off by default.
+- `sandbox.env_allow` adds environment variable names (or `PREFIX_*`) that agent shells keep.
+
+### Changed
+
+- Agent shells keep only an allowlist of environment variables (`ENV_ALLOW` in `src/sandbox.ts`) instead of losing only `OPENCODE*`. Secrets such as `GITHUB_TOKEN`, `AWS_*`, provider keys and `SSH_AUTH_SOCK` no longer reach them. Put a variable back with `sandbox.env_allow`.
 
 ## 0.4.2 - 2026-12-13
 

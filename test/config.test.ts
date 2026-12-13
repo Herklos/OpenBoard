@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { loadConfig, parseDomain, parseRole, retrySeconds } from "../src/config.ts"
+import { loadConfig, parseDomain, parseRole, parseSandbox, retrySeconds } from "../src/config.ts"
 import { tmp } from "./helpers.ts"
 
 test("server.lock_retry_seconds defaults to 5 and clamps to 1..60", () => {
@@ -46,4 +46,14 @@ workflows: []
   assert.throws(() => parseDomain("general", base.replace(", builtin: home", "") + "scope: global\n"), /screens/)
   assert.throws(() => parseDomain("general", base + "scope: other\n"))
   assert.ok(parseRole("primary", { class: "manager", mode: "other" }).error)
+})
+
+test("sandbox.network and sandbox.env_allow are parsed and checked", () => {
+  assert.deepEqual(parseSandbox(undefined), { deny_read: [], allow_read: [], network: "allow", env_allow: [] })
+  assert.deepEqual(parseSandbox({ network: "deny", env_allow: ["GOPATH", "MY_TOOL_*"] }), { deny_read: [], allow_read: [], network: "deny", env_allow: ["GOPATH", "MY_TOOL_*"] })
+  assert.match(parseSandbox({ network: "off" }).error ?? "", /network must be allow or deny/)
+  assert.match(parseSandbox({ network: true }).error ?? "", /network must be allow or deny/)
+  assert.match(parseSandbox({ env_allow: "PATH" }).error ?? "", /env_allow must be a list/)
+  assert.match(parseSandbox({ env_allow: ["A B"] }).error ?? "", /not a variable name: A B/)
+  assert.match(parseSandbox({ env_allow: ["$(id)"] }).error ?? "", /not a variable name/)
 })

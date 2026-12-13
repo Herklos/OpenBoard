@@ -141,9 +141,10 @@ export default {
     }
     const guarded = protectedPaths(root, process.env)
     const reads = readDenies(process.env, config.sandbox?.deny_read ?? [], config.sandbox?.allow_read ?? [])
+    const boxOpts = { network: config.sandbox?.network ?? "allow", envAllow: config.sandbox?.env_allow ?? [] } as const
 
     // Tier 3 is mandatory: without a usable sandbox no work agent starts, unless the owner opts out.
-    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable(process.platform, boxOpts) ? "on" : "unavailable"
     const readModel = async (id: string) => (await ctx.agent.get({ agentID: id }))?.data?.model
     const families = await independentFamilies(config.roles, config.families, readModel)
     const familyOfRole = async (agentID: string) => {
@@ -263,6 +264,8 @@ export default {
         require_configured_model: config.runner.require_configured_model,
         ...(command ? { command } : {}),
         ...(reads.removed.length ? { allow_read: reads.removed } : {}),
+        ...(boxOpts.network === "deny" ? { network: "deny" } : {}),
+        ...(boxOpts.envAllow.length ? { env_allow: boxOpts.envAllow } : {}),
         lock_start: processStart(process.pid) ?? "unknown",
         ...(info.takeover ? { takeover: true, ...(info.previous ? { previous: info.previous } : {}) } : {}),
       })
@@ -496,10 +499,10 @@ export default {
       const sid = String(e.sessionID ?? "")
       const tree = runner?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
       const boxed = tree
-        ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree))
-        : sandboxEnv(guarded, process.platform, reads.active)
+        ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree), boxOpts)
+        : sandboxEnv(guarded, process.platform, reads.active, boxOpts)
       for (const [k, v] of Object.entries(boxed)) e.env[k] = v
-      e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active)
+      e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active, boxOpts)
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)
     })

@@ -731,6 +731,13 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     else if (applied === "not verified") line("warn", "sandbox reads", "not verified")
     else if (applied === "empty") line("warn", "sandbox reads", "credential read list is empty")
     else line("warn", "sandbox reads", "credential paths are missing from the generated sandbox arguments")
+    const network = cfg.sandbox?.network ?? "allow"
+    if (network === "deny" && sandboxUsable(process.platform, { network })) line("ok", "sandbox network", "agent shells have no network")
+    else if (network === "deny") line("FAIL", "sandbox network", "sandbox.network: deny is set but the sandbox cannot isolate the network")
+    else line("ok", "sandbox network", "not limited (set sandbox.network: deny to cut it off)")
+    const envAllow = cfg.sandbox?.env_allow ?? []
+    if (envAllow.includes("*")) line("warn", "sandbox env", "env_allow has *; every variable but OPENCODE* reaches agent shells")
+    else line("ok", "sandbox env", `allowlist${envAllow.length ? ` plus ${envAllow.join(", ")}` : ""}`)
   } catch { line("warn", "sandbox reads", "config could not be read") }
   line("warn", "shell prompt", "an always reply is saved for the sandbox wrapper, not for the command the agent wrote, so it can allow every shell")
   if (process.platform === "darwin" && processStart(process.pid) === "unknown")
