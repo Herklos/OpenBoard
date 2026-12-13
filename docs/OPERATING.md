@@ -10,7 +10,7 @@ Start opencode in the project directory. The plugin `.opencode/plugins/openboard
 
 Stop by stopping that opencode process. The journal is append-only and fsynced per line (`src/events.ts`), so a crash loses at most a torn last line.
 
-`openboard` itself is not a server. `openboard list`, `show`, `board`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
+`openboard` itself is not a server. `openboard --version`, `-v` and `version` print `openboard <version>` and exit 0 with no project. `openboard list`, `show`, `board`, `verify`, `rebuild`, `export` and `doctor` never write `.board/log/` (`src/cli.ts`).
 
 The shell permission prompt shows the wrapper, `sandbox-exec -p "$OB_SB_PROFILE"` on macOS or a split of `$OB_SB_ARGS` for bubblewrap, and the command the agent typed as the last quoted argument. opencode does not give the plugin a separate display string (`src/plugin.ts`, `README.md`). The rules are still evaluated on the agent's command, not on the wrapper.
 

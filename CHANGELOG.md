@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `openboard --version`, `-v`, and `version` print `openboard <version>` and exit 0. No project is required. `openboard --help` lists them.
+
 ## 0.4.2 - 2026-12-13
 
 ### Added

@@ -38,6 +38,7 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 
 const HELP = `openboard ${version}
 
+  openboard --version | -v | version        print openboard ${version} and exit
   openboard init [dir] [--force]            install the plugin, agents, skills and .board/ templates (default: .)
   openboard init --clients --client-config <dir>  install the TUI plugin in an existing client config directory
   openboard domain                          manage domain templates
@@ -100,6 +101,9 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
     switch (cmd) {
       case undefined: case "help": case "--help": case "-h":
         out(HELP)
+        return 0
+      case "version": case "--version": case "-v":
+        out(`openboard ${version}`)
         return 0
       case "domain":
         return domainCommand(rest, root, here("../templates"), out)
