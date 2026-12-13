@@ -53,7 +53,7 @@ openboard board --kind spec_row --json
 
 `openboard board nope` exits non-zero and names the valid views. An unknown flag is refused, same as `openboard list`. Width follows the terminal, 80 when stdout is not a terminal. There is no color when stdout is not a terminal. A cell that does not fit ends with `…`.
 
-Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections and median lease cycle time for an inclusive date range. [Stats reference](STATS.md)
+Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections, median lease cycle time, owner filings, and approvals by owner or policy for an inclusive date range. [Stats reference](STATS.md)
 
 ## Starting the server and web page
 
