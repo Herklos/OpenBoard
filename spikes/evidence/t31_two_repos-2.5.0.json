@@ -1,0 +1,130 @@
+{
+  "test": "t31_two_repos-2.5.0",
+  "verdict": "PASS",
+  "why": "One opencode server ran a builder and reviewer for each location. Both tasks reached done, each journal contained only its own records, and both projections verified.",
+  "platform": "linux",
+  "data": {
+    "projects": [
+      {
+        "title": "first repository task",
+        "pid": 1419756,
+        "checks": {
+          "sameServer": true,
+          "onlyOwnRecords": true,
+          "done": true,
+          "runnerClaims": true,
+          "verified": true
+        },
+        "filed": [
+          {
+            "id": "S-1",
+            "title": "first repository task spec"
+          },
+          {
+            "id": "T-1",
+            "title": "first repository task"
+          }
+        ],
+        "starts": [
+          {
+            "role": "builder",
+            "session": "ses_d921387bcffeAykHlNEgNwkh7u",
+            "agent": "builder"
+          },
+          {
+            "role": "reviewer",
+            "session": "ses_d921386e1ffeMlHG4cRcoUPPqX",
+            "agent": "reviewer"
+          }
+        ],
+        "claims": [
+          {
+            "id": "T-1",
+            "lease": {
+              "session": "ses_d921387bcffeAykHlNEgNwkh7u",
+              "role": "builder",
+              "agent": "builder",
+              "model": "fakea/m1",
+              "family": "alpha",
+              "expiresAt": "2026-12-13T06:22:23.602Z"
+            }
+          },
+          {
+            "id": "T-1",
+            "lease": {
+              "session": "ses_d921386e1ffeMlHG4cRcoUPPqX",
+              "role": "reviewer",
+              "agent": "reviewer",
+              "model": "fakeb/m1",
+              "family": "beta",
+              "expiresAt": "2026-12-13T06:22:23.841Z"
+            }
+          }
+        ],
+        "verify": "writer: pid 1419756 holds the journal (live)\njournal ok: 19 events, hash chain intact\nprojections ok",
+        "verifyError": ""
+      },
+      {
+        "title": "second repository task",
+        "pid": 1419756,
+        "checks": {
+          "sameServer": true,
+          "onlyOwnRecords": true,
+          "done": true,
+          "runnerClaims": true,
+          "verified": true
+        },
+        "filed": [
+          {
+            "id": "S-1",
+            "title": "second repository task spec"
+          },
+          {
+            "id": "T-1",
+            "title": "second repository task"
+          }
+        ],
+        "starts": [
+          {
+            "role": "builder",
+            "session": "ses_d92137eecffe80N39YaPZlCH0H",
+            "agent": "builder"
+          },
+          {
+            "role": "reviewer",
+            "session": "ses_d92137e27ffe8ZPOJ55tnaTGo9",
+            "agent": "reviewer"
+          }
+        ],
+        "claims": [
+          {
+            "id": "T-1",
+            "lease": {
+              "session": "ses_d92137eecffe80N39YaPZlCH0H",
+              "role": "builder",
+              "agent": "builder",
+              "model": "fakea/m1",
+              "family": "alpha",
+              "expiresAt": "2026-12-13T06:22:25.867Z"
+            }
+          },
+          {
+            "id": "T-1",
+            "lease": {
+              "session": "ses_d92137e27ffe8ZPOJ55tnaTGo9",
+              "role": "reviewer",
+              "agent": "reviewer",
+              "model": "fakeb/m1",
+              "family": "beta",
+              "expiresAt": "2026-12-13T06:22:26.053Z"
+            }
+          }
+        ],
+        "verify": "writer: pid 1419756 holds the journal (live)\njournal ok: 19 events, hash chain intact\nprojections ok",
+        "verifyError": ""
+      }
+    ],
+    "serverPid": 1419756
+  },
+  "at": "2026-12-13T05:42:26.384Z"
+}
