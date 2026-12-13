@@ -43,7 +43,7 @@ A code change runs as one path (`templates/domains/engineering/workflows/spec-ch
 
 1. The planner drafts the spec (`planner.draft_spec`).
 2. The reviewer critiques it (`reviewer.critique`). A different model family must accept.
-3. A person approves (`human.approve`). There is no auto-approval. The record becomes `approved` and moves to the next step.
+3. The gate is `human.approve`. With no `approvals` block, a person approves and the record becomes `approved`. When `approvals.delegate` lists the kind, the step just before the gate was finished by a validator (`board_verify` accept, or that role's own submit), no `approvals.keep` rule matches, and publication guards pass, the gate closes in the same transition as an owner approve and the event carries `by: policy`. A keep rule wins over delegate. An unknown kind stays with the owner. `requestApproval` (`pending.gate` false) is never closed by policy. A later edit of the policy does not reopen a record that is already approved and does not close a gate that was already reached.
 4. The planner files one task per unit of work (`planner.split_tasks`), each citing the spec, with one `board_file` call per task and no cap per spec (a call takes at most 10 new linked records). The spec stays `approved`, so a builder may claim a task while this step is open. The last step does not turn an already approved record into `done` (`src/store.ts`).
 5. The builder implements (`builder.implement`) and submits test evidence.
 6. The reviewer verifies (`reviewer.verify`). The task is `done`.

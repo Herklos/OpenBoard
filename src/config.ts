@@ -257,11 +257,47 @@ export function parseSandbox(raw: unknown): SandboxConfig & { error?: string } {
   return { deny_read: deny, allow_read: allow }
 }
 
+export type KeepRule = { kind: string; field: string; equals: string }
+export type ApprovalsConfig = { delegate: string[]; keep: KeepRule[] }
+
+export function parseApprovals(raw: unknown): ApprovalsConfig {
+  if (raw === undefined) return { delegate: [], keep: [] }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("approvals must be an object")
+  const body = raw as Record<string, unknown>
+  for (const key of Object.keys(body)) {
+    if (key !== "delegate" && key !== "keep") throw new Error(`approvals.${key} must be a recognized key`)
+  }
+  const delegate = body.delegate === undefined ? [] : body.delegate
+  if (!Array.isArray(delegate) || !delegate.every((item) => typeof item === "string" && item))
+    throw new Error("approvals.delegate must be a list of kinds")
+  for (let i = 0; i < delegate.length; i++) {
+    if (!TRIGGER_KINDS.includes(delegate[i]!)) throw new Error(`approvals.delegate[${i}] is an unknown kind`)
+  }
+  const keepRaw = body.keep === undefined ? [] : body.keep
+  if (!Array.isArray(keepRaw)) throw new Error("approvals.keep must be a list")
+  const keep: KeepRule[] = []
+  for (let i = 0; i < keepRaw.length; i++) {
+    const item = keepRaw[i]
+    if (!item || typeof item !== "object" || Array.isArray(item))
+      throw new Error(`approvals.keep[${i}] must have kind, field and equals`)
+    const row = item as Record<string, unknown>
+    if (Object.keys(row).some((key) => key !== "kind" && key !== "field" && key !== "equals")
+      || typeof row.kind !== "string" || !row.kind
+      || typeof row.field !== "string" || !row.field
+      || typeof row.equals !== "string" || !row.equals)
+      throw new Error(`approvals.keep[${i}] must have kind, field and equals`)
+    if (!TRIGGER_KINDS.includes(row.kind)) throw new Error(`approvals.keep[${i}].kind is an unknown kind`)
+    keep.push({ kind: row.kind, field: row.field, equals: row.equals })
+  }
+  return { delegate: delegate as string[], keep }
+}
+
 export type Config = {
   push: { enabled: boolean }
   sandbox: SandboxConfig
   domains: Record<string, Domain>
   runner: RunnerConfig
+  approvals: ApprovalsConfig
   lockRetrySeconds: number
   leaseMinutes: number
   roles: Record<string, Role>
@@ -463,6 +499,7 @@ export function loadConfig(boardDir: string): Config {
       workflows[w.name] = { name: w.name, applies_to: w.applies_to, flow: w.flow, trigger: w.trigger }
     }
   }
+  const approvals = parseApprovals(raw.approvals)
   const runner = parseRunner(raw.runner)
   if (roleError && !runner.error) runner.error = roleError
   const sandbox = parseSandbox(raw.sandbox)
@@ -470,7 +507,7 @@ export function loadConfig(boardDir: string): Config {
   const { error: _sandboxError, ...sandboxConfig } = sandbox
   const server = raw.server
   const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
-  return { push: { enabled }, sandbox: sandboxConfig, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner, lockRetrySeconds }
+  return { push: { enabled }, sandbox: sandboxConfig, approvals, leaseMinutes: raw.lease_minutes ?? 40, roles, families: raw.families ?? DEFAULT_FAMILIES, workflows, domains, runner, lockRetrySeconds }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

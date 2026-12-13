@@ -2,7 +2,7 @@
 
 These JSON files are calls against the OpenBoard board tools. An executor on another product can replay the same files. This suite does not change that product.
 
-Run them here with `npm run conformance`. That runs `conformance/run.ts`. Each file is one scenario on a fresh board. There are 36 scenario files. The process prints one line per scenario, then `N scenarios, P passed, F failed`. It exits 1 when any scenario fails.
+Run them here with `npm run conformance`. That runs `conformance/run.ts`. Each file is one scenario on a fresh board. There are 37 scenario files. The process prints one line per scenario, then `N scenarios, P passed, F failed`. It exits 1 when any scenario fails.
 
 ## Format
 
@@ -17,6 +17,7 @@ Each file is one scenario:
 - `input` is the tool argument object. Omit it for an empty input.
 - `expect` is `{ "ok": true }` when the call must not refuse, or `{ "error": "<code>" }` when it must refuse with that code. The code is the `error` field of the tool JSON result.
 - `expect.result` is optional on an `ok` step. It is an object compared as a subset of the tool's JSON: each named field must be present and match, and nested objects are compared the same way. Arrays and scalars must be equal. `{ "ok": true }` alone does not look at the body, so a claim that returns `{ "none": true }` and a claim that returns a record both pass it. Use `"result": { "none": true }` when the call must claim nothing, or `"result": { "id": "T-1" }` when it must return that record.
+- `approvals` is optional. When it is set, the runner appends that object as the `approvals` block of the scenario `config.yaml` before the first step. Other scenarios leave the template config unchanged, so every gate stays with the owner.
 - `final.records` is optional. For each record id, the named fields are compared with the board record: `status`, `phase` (`run.phase`), `step` (the current flow entry: a step name or a gate name), `tags`, and `reason` (`run.reason`).
 
 Record ids are assigned in filing order per kind: `S-1`, `T-1`, `E-1`, `I-1`, `R-1`, and so on.

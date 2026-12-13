@@ -744,6 +744,8 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       const raw = parse(readFileSync(join(root, ".board/config.yaml"), "utf8"))
       hasRunnerKey = raw !== null && typeof raw === "object" && !Array.isArray(raw) && Object.hasOwn(raw, "runner")
     } catch { /* config already failed above or is unreadable */ }
+    if (!cfg.approvals.delegate.length) line("ok", "approvals", "every gate needs the owner")
+    else line("ok", "approvals", `policy (${cfg.approvals.delegate.length} kinds delegated, keep rules ${cfg.approvals.keep.length})`)
     if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
     else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
     else if (!hasRunnerKey) line("warn", "runner", "not configured; new boards enable it (add runner: enabled: true, or run openboard doctor --fix)")

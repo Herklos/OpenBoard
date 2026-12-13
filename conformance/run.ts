@@ -1,8 +1,9 @@
 // Runs conformance/*.json against a fresh board. No network, no writes outside a temp directory.
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
+import { stringify } from "yaml"
 import { loadConfig } from "../src/config.ts"
 import { Board, stepLabel, type Actor, type BoardRecord } from "../src/store.ts"
 import { OWNER_ONLY, OWNER_TOOLS, TOOLS, runTool, type ToolDef } from "../src/tools.ts"
@@ -15,6 +16,8 @@ export type Scenario = {
   name: string
   description: string
   tags: string[]
+  /** Optional approvals block written into the scenario board before the first step. */
+  approvals?: unknown
   steps: Step[]
   final?: { records: Record<string, Partial<{ status: string; phase: string; step: string; tags: string[]; reason: string }>> }
 }
@@ -22,7 +25,7 @@ export type ScenarioResult = { name: string; ok: boolean; failure?: string }
 
 const tools = new Map<string, ToolDef>([...TOOLS, ...OWNER_TOOLS].map((tool) => [tool.name, tool]))
 
-function openBoard(now: () => Date): { dir: string; board: Board } {
+function openBoard(now: () => Date, approvals?: unknown): { dir: string; board: Board } {
   const dir = mkdtempSync(join(tmpdir(), "openboard-conf-"))
   mkdirSync(join(dir, "log"), { recursive: true })
   const boardDir = join(dir, "b")
@@ -35,6 +38,12 @@ function openBoard(now: () => Date): { dir: string; board: Board } {
   for (const domain of ["engineering", "projects"]) {
     const root = new URL(`../templates/domains/${domain}`, import.meta.url).pathname
     cpSync(join(root, "domain.yaml"), join(boardDir, "domains", `${domain}.yaml`))
+  }
+  if (approvals !== undefined) {
+    const cfg = join(boardDir, "config.yaml")
+    const text = readFileSync(cfg, "utf8")
+    const pad = text.endsWith("\n") ? "" : "\n"
+    writeFileSync(cfg, `${text}${pad}approvals:\n${stringify(approvals).replace(/^/gm, "  ")}`)
   }
   return { dir, board: Board.open(join(dir, "log", "events.ndjson"), loadConfig(boardDir), now) }
 }
@@ -66,7 +75,7 @@ function observed(record: BoardRecord) {
 /** One scenario, one temp board, then the temp directory is removed. */
 export function runScenario(scenario: Scenario): ScenarioResult {
   let clock = Date.parse("2026-01-01T00:00:00Z")
-  const { dir, board } = openBoard(() => new Date(clock))
+  const { dir, board } = openBoard(() => new Date(clock), scenario.approvals)
   const fail = (failure: string): ScenarioResult => ({ name: scenario.name, ok: false, failure })
   try {
     for (let i = 0; i < scenario.steps.length; i++) {

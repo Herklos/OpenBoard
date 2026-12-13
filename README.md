@@ -148,7 +148,7 @@ In the Projects workflow `roadmap-planning`, the roadmapper drafts, the challeng
 
 What runs by itself: claiming the next record, retrying after a failure (30 seconds, then 2 minutes, then a suspension), and lifting a suspension when its time is up or when `.board/config.yaml` or the role's model changes. After a person approves a spec, the runner starts the planner on `split_tasks`, then the builder and the reviewer on the tasks that planner filed. A failed start counts toward `max_sessions_per_day`, so the daily cap also stops automatic retries.
 
-What does not run by itself: `human.approve` and `/approve`. There is no auto-approval. A read-only server retries and takes the lock after the holder exits.
+What does not run by itself: `human.approve` and `/approve`, unless `.board/config.yaml` sets `approvals.delegate` for that kind. With no `approvals` block, every gate still needs the owner. A keep rule (for example a decision whose `impact` is `architecture`) stays with the owner. A read-only server retries and takes the lock after the holder exits.
 
 ## Follow the flow
 

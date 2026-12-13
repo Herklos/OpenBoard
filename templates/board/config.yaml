@@ -50,3 +50,9 @@ runner:
     validator: { max_steps_per_session: 60, idle_stop_seconds: 300 }
 #   triggers:
 #     - { kind: task, step: builder.implement }
+# approvals.delegate lists kinds whose gates may close when a validator finished the step before the gate.
+# approvals.keep always stays with the owner and wins over delegate. Absent approvals: every gate needs the owner.
+# approvals:
+#   delegate: [task, spec_row, decision, roadmap_phase, release, milestone, risk, idea, feedback, persona, vision, experience, goal, brief]
+#   keep:
+#     - { kind: decision, field: impact, equals: architecture }
