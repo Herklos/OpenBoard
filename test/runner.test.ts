@@ -1106,7 +1106,7 @@ test("board_status and the BOARD.md section name the role state without writing"
   assert.ok(!("none" in held))
   const facts = { ...projectionFacts(r.t.board), now: r.clock(), live: r.runner.live(), runner: { state: "on" as const, why: "on" }, server: { mode: "writer" as const, pid: 7, since: "2026-12-09T10:00:00.000Z" } }
   const data = statusData(r.t.board, facts)
-  assert.match(data.roles.find((role) => role.role === "builder")!.line, /running \(session ses-1, étape 1\)/)
+  assert.match(data.roles.find((role) => role.role === "builder")!.line, /running \(session ses-1, step 1\)/)
   const text = statusText(data)
   assert.match(text, /Runner: on \(on\)/)
   const tool = TOOLS.find((item) => item.name === "board_status")!

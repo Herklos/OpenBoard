@@ -127,7 +127,7 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
     return `suspended until ${clock(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${kind === "model_unavailable" ? fix : causeHint(kind, suspended.cause)}`
   }
   const active = live ?? (short ? undefined : runningFromJournal(board).find((item) => item.role === role))
-  if (active) return active.steps === undefined ? `running (session ${active.session})` : `running (session ${active.session}, étape ${active.steps})`
+  if (active) return active.steps === undefined ? `running (session ${active.session})` : `running (session ${active.session}, step ${active.steps})`
   if (starts >= max) return `daily limit reached (${max} starts, UTC day)`
   const retryAt = runner.retryUntil[role]
   const failures = runner.failures[role] ?? 0

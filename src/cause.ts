@@ -5,22 +5,22 @@ import { clip } from "./text.ts"
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
 export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "worktree_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"
 
-const HINTS: Record<CauseKind, string> = {
-  permission_denied: "ajoute la commande aux règles shell de l'agent dans .opencode/agents ou à `sandbox.allow_read` si c'est une lecture",
-  permission_pending: "réponds à la demande, ou ajoute une règle allow pour cette commande",
-  quota: "attendre ou changer de modèle",
+export const HINTS: Record<CauseKind, string> = {
+  permission_denied: "add the command to the agent's shell rules in .opencode/agents, or to `sandbox.allow_read` if it is a read",
+  permission_pending: "answer the request, or add an allow rule for this command",
+  quota: "wait, or switch to another model",
   auth: "the provider login expired or is invalid: run `openboard login <provider>`",
   model_unavailable: "set another model: in .opencode/agents/<role>.md, then run `opencode reload`; the role resumes by itself once the model changes",
-  model_mismatch: "aligne le modèle de l'agent sur celui qui est configuré, ou mets runner.require_configured_model à false",
+  model_mismatch: "set the agent's model to the configured one, or set runner.require_configured_model to false",
   sandbox: "openboard doctor",
-  read_only: "un autre processus tient le journal: arrête-le, puis relance opencode",
-  start_failed: "relis la cause, puis relance avec openboard runner resume ou board_runner_resume",
-  worktree_failed: "libère le chemin ou la branche, puis relance: la fiche reste éligible",
-  no_progress: "openboard status, puis opencode session export <session>",
-  idle: "la session n'a rien produit: augmente idle_stop_seconds ou réduis le travail d'une étape",
-  limit: "la session a atteint max_steps_per_session: augmente la limite ou découpe le travail",
-  provider_error: "le texte du fournisseur est une donnée: corrige le compte ou change de modèle",
-  unknown: "la cause n'est pas disponible: relis openboard tail",
+  read_only: "another process holds the journal: stop it, then restart opencode",
+  start_failed: "read the cause, then restart with openboard runner resume or board_runner_resume",
+  worktree_failed: "free the path or the branch, then retry: the card stays eligible",
+  no_progress: "openboard status, then opencode session export <session>",
+  idle: "the session produced nothing: raise idle_stop_seconds or shrink the work of one step",
+  limit: "the session reached max_steps_per_session: raise the limit or split the work",
+  provider_error: "the provider's text is data: fix the account or switch to another model",
+  unknown: "the cause is not available: read openboard tail",
 }
 
 export function causeHint(kind: CauseKind, cause?: Pick<Cause, "provider">): string {
