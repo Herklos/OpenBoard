@@ -598,7 +598,7 @@ export class Runner {
     const claimMs = session.claimMs
     const resume = record && (reason === "idle" || reason === "step_limit")
       ? { session: id, steps, ...(summary ? { summary } : {}) } : undefined
-    board.note("runner_stopped", {
+    const stopped = board.note("runner_stopped", {
       role, session: id, reason, steps, outcome,
       ...(reason === "step_limit" ? { limit: session.stepLimit } : {}),
       ...(reason === "idle" ? { idle_seconds: Math.round((session.idleMs ?? 0) / 1000), last_tool: session.lastTool ?? null } : {}),
@@ -606,7 +606,8 @@ export class Runner {
       ...(why ? { why } : {}), ...(cause ? { cause } : {}), ...(record ? { record } : {}),
       ...(resume && record ? { resume_for: record, resume } : {}),
     })
-    this.armBreaker(this.config())
+    const cfg = this.config()
+    this.armBreaker(cfg)
     if (!Object.hasOwn(board.runner.suspended, role)) {
       if (outcome === "failed") {
         const failures = board.runner.failures[role] ?? 0
@@ -616,7 +617,33 @@ export class Runner {
         if (n >= 3) await this.suspend(role, cause ?? makeCause(reason === "idle" ? "idle" : "limit", "three stops without progress"))
       }
     }
+    const threshold = cfg.signals?.incident_after
+    if (outcome === "failed" && cause && !cfg.error && threshold) {
+      this.fileFailureSignal(role, cause, stopped.ts.slice(0, 10), threshold)
+    }
     void this.trigger()
+  }
+
+  private fileFailureSignal(role: string, cause: Cause, day: string, threshold: number) {
+    const { board } = this.deps
+    try {
+      if (board.ownerOfKind("incident") !== "ops") return
+      const { kind } = cause
+      const count = board.events.filter(({ ts, type, data }) =>
+        type === "runner_stopped" && ts.startsWith(day) && data.outcome === "failed"
+        && data.role === role && (data.cause as Cause | undefined)?.kind === kind).length
+      if (count < threshold) return
+      const signature = `runner/${role}/${kind}`
+      if (board.records().some((r) => r.kind === "incident" && r.run.phase !== "done" && r.run.phase !== "failed" && r.fields.signature === signature)) return
+      const command = Object.hasOwn(board.runner.suspended, role) ? `openboard runner resume ${role}` : "openboard status"
+      board.file({
+        kind: "incident",
+        domain: "ops",
+        title: `Runner failure: ${kind} (${role})`,
+        body: `${count} failures on ${day} (UTC).\n\nLatest cause: ${sanitizeProviderText(cause.message)}\n\nNext command: ${command}`,
+        fields: { signature, source: "runner", role, cause: kind },
+      }, undefined, { signal: { source: "runner", signature } })
+    } catch {}
   }
 }
 

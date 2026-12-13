@@ -48,6 +48,7 @@ runner:
     manager: { max_steps_per_session: 60, idle_stop_seconds: 300 }
     executor: { max_steps_per_session: 400, idle_stop_seconds: 600 }
     validator: { max_steps_per_session: 60, idle_stop_seconds: 300 }
+#   signals: { incident_after: 3 } # Requires ops. Omit or set to 0 to disable.
 #   triggers:
 #     - { kind: task, step: builder.implement }
 # approvals.delegate lists kinds whose gates may close when a validator finished the step before the gate.

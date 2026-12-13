@@ -60,6 +60,7 @@ export type RunnerConfig = {
   max_per_role: number
   max_sessions_per_day: number
   breaker: { max_failures_per_day: number }
+  signals?: { incident_after: number }
   max_steps_per_session: number
   idle_stop_seconds: number
   /** True when that global key is written. A written global key beats the class default. */
@@ -127,17 +128,17 @@ function parseLimits(raw: unknown, base: Record<RoleClass, RoleLimits>): { limit
   return { limits }
 }
 
-function parseBreaker(raw: unknown): { max_failures_per_day: number; error?: string } {
-  if (raw === undefined) return { max_failures_per_day: 10 }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { max_failures_per_day: 10, error: "runner.breaker must be an object" }
-  let max = 10
+function parseThreshold(raw: unknown, block: string, field: string, fallback: number): { count: number; error?: string } {
+  if (raw === undefined) return { count: fallback }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { count: fallback, error: `runner.${block} must be an object` }
+  let count = fallback
   for (const [key, value] of Object.entries(raw)) {
-    if (key !== "max_failures_per_day") return { max_failures_per_day: 10, error: `runner.breaker.${key} must be a recognized key` }
+    if (key !== field) return { count: fallback, error: `runner.${block}.${key} must be a recognized key` }
     if (typeof value !== "number" || !Number.isInteger(value) || value < 0)
-      return { max_failures_per_day: 10, error: "runner.breaker.max_failures_per_day must be a non-negative integer" }
-    max = value
+      return { count: fallback, error: `runner.${block}.${field} must be a non-negative integer` }
+    count = value
   }
-  return { max_failures_per_day: max }
+  return { count }
 }
 
 function parseTriggers(raw: unknown): { triggers: Trigger[]; error?: string } {
@@ -175,7 +176,7 @@ export function parseRunner(raw: unknown): RunnerConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...defaults, error: "runner must be an object" }
   const body = raw as Record<string, unknown>
   for (const [key, value] of Object.entries(body)) {
-    if (key === "limits" || key === "triggers" || key === "worktrees_dir" || key === "base_branch" || key === "breaker") continue
+    if (key === "limits" || key === "triggers" || key === "worktrees_dir" || key === "base_branch" || key === "breaker" || key === "signals") continue
     if (!Object.hasOwn(defaults, key) || key === "global_steps" || key === "global_idle" || key === "class_limits")
       return { ...defaults, error: `runner.${key} must be a recognized key` }
     if (key === "enabled" || key === "require_configured_model") {
@@ -188,11 +189,14 @@ export function parseRunner(raw: unknown): RunnerConfig {
   }
   const limits = parseLimits(body.limits, defaults.class_limits)
   if (limits.error) return { ...defaults, error: limits.error }
-  const breaker = parseBreaker(body.breaker)
+  const breaker = parseThreshold(body.breaker, "breaker", "max_failures_per_day", defaults.breaker.max_failures_per_day)
   if (breaker.error) return { ...defaults, error: breaker.error }
+  const signals = parseThreshold(body.signals, "signals", "incident_after", 0)
+  if (signals.error) return { ...defaults, error: signals.error }
   const triggers = parseTriggers(body.triggers)
   if (triggers.error) return { ...defaults, error: triggers.error }
-  const out: RunnerConfig = { ...defaults, breaker: { max_failures_per_day: breaker.max_failures_per_day }, class_limits: limits.limits, triggers: triggers.triggers }
+  const out: RunnerConfig = { ...defaults, breaker: { max_failures_per_day: breaker.count }, class_limits: limits.limits, triggers: triggers.triggers }
+  if (body.signals !== undefined) out.signals = { incident_after: signals.count }
   if (typeof body.enabled === "boolean") out.enabled = body.enabled
   if (typeof body.require_configured_model === "boolean") out.require_configured_model = body.require_configured_model
   if (typeof body.max_concurrent === "number") out.max_concurrent = body.max_concurrent

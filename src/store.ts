@@ -847,7 +847,7 @@ export class Board {
   }
   /** An audit line that changes no record. */
   note(type: string, data: Record<string, unknown>) {
-    this.commit(type, data)
+    return this.commit(type, data)
   }
 
   /** Extra fields merged into each commit while `fn` runs. Data keys win. */
@@ -929,7 +929,7 @@ export class Board {
     }
   }
 
-  private ownerOfKind(kind: string): string | undefined {
+  ownerOfKind(kind: string): string | undefined {
     for (const domain of Object.values(this.config.domains)) {
       if ((domain.owns ?? []).includes(kind)) return canonicalDomain(domain.name)
     }
@@ -961,7 +961,7 @@ export class Board {
           const sections = [`From ${source.id} (${source.kind}): ${source.title}`]
           if (source.body) sections.push(source.body)
           if (typeof fields.acceptance === "string" && fields.acceptance.trim()) sections.push(`Acceptance criteria:\n${fields.acceptance}`)
-          this.file({ kind: handoff.to, title: source.title, body: sections.join("\n\n"), fields, refs: [source.id], domain: domainName }, undefined, { from: source.id })
+          this.file({ kind: handoff.to, title: source.title, body: sections.join("\n\n"), fields, refs: [source.id], domain: domainName }, undefined, { handoff: { from: source.id } })
         } catch { /* pending via pendingHandoffs(); retried on sweep/open */ }
         finally { this.handoffsBusy = false }
       }
@@ -992,7 +992,7 @@ export class Board {
     for (const record of [...this.state.records.values()]) this.fireHandoffs(record)
   }
 
-  file(input: FileInput, actorRole?: string, handoff?: { from: string }): BoardRecord {
+  file(input: FileInput, actorRole?: string, metadata?: { handoff: { from: string } } | { signal: { source: "runner"; signature: string } }): BoardRecord {
     const parent = this.prepareFile(input, actorRole)
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
@@ -1044,7 +1044,7 @@ export class Board {
     this.sweep()
     const by: { role: string } | undefined = actorRole ? { role: actorRole } : undefined
     for (const child of children) this.commit("filed", { ...child, ...(by ? { by } : {}) })
-    this.commit("filed", { ...parent, id, links, ...(by ? { by } : {}), ...(handoff ? { handoff } : {}) })
+    this.commit("filed", { ...parent, id, links, ...(by ? { by } : {}), ...metadata })
     return this.rec(id)
   }
 
