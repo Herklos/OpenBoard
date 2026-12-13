@@ -5,6 +5,11 @@
 ### Fixed
 
 - Correct opencode session export and model reload hints, report recovery after invalid config saves in the logs and the web activity feed, and clarify shell use in domain agent prompts.
+- `openboard approve`, `reject` and `requeue` print the new state, or say the item is still queued when the server has not applied it.
+- `openboard show` prints verification evidence stored on the last verdict or the submission it judged.
+- Doctor treats a gitignored journal as local. A journal that is neither tracked nor ignored still warns.
+- Tail and `openboard up` include a held reason, and they print a provider status only when it is an HTTP error.
+- The `openboard up` pulse names the retry time and cause, and a suspended role names its cause.
 
 ## 0.7.2 - 2026-12-13
 

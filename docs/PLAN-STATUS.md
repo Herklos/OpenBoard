@@ -19,6 +19,7 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | New boards use class runner limits and doctor removes legacy global overrides | — | `128722c` | verified by `test/doctor-fix.test.ts`. Merged (PR #82). |
 | Role verification with Git and tests, and doctor checks for stored opencode credentials | — | `128722c` | verified by `test/docs.test.ts` and `test/cli.test.ts`. Merged (PR #82). |
 | Opencode session export and model reload hints, config recovery notices, and shell guidance for domain agents | — | pending merge | verified on this branch by `test/up-log.test.ts`, `test/config-watch.test.ts`, `test/owner-plugin.test.ts` and `test/docs.test.ts`. |
+| Approval lines, verify evidence, an ignored journal, held reasons, HTTP cause status and the retry pulse | — | pending merge | verified on this branch by `test/cli.test.ts`, `test/up-log.test.ts`, `test/runner.test.ts` and `test/worktree.test.ts`. |
 | Opt-in runner signals file an ops incident after repeated failures for the same role and cause | — | `cf85bfd` | verified by `test/runner.test.ts` and `test/ops.test.ts`. Merged (PR #68). |
 | `openboard stats --until` adds an inclusive upper bound and reports per-role `rejections` and median lease `cycleMs` | — | `2bee2c5` | verified by `test/stats.test.ts`. Merged (PR #69). |
 | `openboard stats` counts owner filings and approvals by owner or policy, grouped by record kind | E-3, P-4 | `6335564` | verified by `test/stats.test.ts`. Merged (PR #75). |

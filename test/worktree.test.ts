@@ -668,6 +668,11 @@ test("doctor says whether the journal is tracked", async () => {
   const untracked: string[] = []
   await run(["doctor"], project, (s) => untracked.push(s))
   assert.match(untracked.join("\n"), /warn\s+journal tracked by git: events\.ndjson is not tracked/)
+  writeFileSync(join(project, ".gitignore"), ".board/log/\n")
+  const ignored: string[] = []
+  await run(["doctor"], project, (s) => ignored.push(s))
+  assert.match(ignored.join("\n"), /ok\s+journal tracked by git: events\.ndjson is ignored by git \(the journal stays local\)/)
+  rmSync(join(project, ".gitignore"))
   spawnSync("git", ["add", ".board/log/events.ndjson"], { cwd: project, env: gitEnv() })
   const tracked: string[] = []
   await run(["doctor"], project, (s) => tracked.push(s))

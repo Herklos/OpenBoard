@@ -191,6 +191,7 @@ test("list rejects an unknown status and an unknown flag; show names the step, t
   const show = p.cli(["show", "S-1"])
   assert.match(show.out, /step: 3\/4/)
   assert.match(show.out, /last verify: accept by reviewer/)
+  assert.match(show.out, / {2}evidence: draft/)
   assert.match(show.out, /history:/)
   assert.match(show.out, /filed planner/)
   assert.doesNotMatch(show.out, /undefined/)
@@ -385,10 +386,60 @@ test("approve without a terminal refuses without --yes and queues the approval w
   assert.equal(existsSync(join(p.dir, ".board/inbox")) ? readdirSync(join(p.dir, ".board/inbox")).filter((f) => f.endsWith(".json")).length : 0, 0)
   const queued = p.cli(["approve", p.spec, "--yes", "--wait", "0"])
   assert.match(queued.out, /Retries are bounded/)
+  assert.match(queued.out, /not applied yet/)
+  assert.doesNotMatch(queued.out, /approved /)
   assert.doesNotMatch(queued.out, /needs --yes/)
   const files = readdirSync(join(p.dir, ".board/inbox")).filter((f) => f.endsWith(".json"))
   assert.equal(files.length, 1)
   assert.equal(JSON.parse(readFileSync(join(p.dir, ".board/inbox", files[0]!), "utf8")).action, "approve")
+  mkdirSync(join(p.dir, ".board/state"), { recursive: true })
+  writeFileSync(join(p.dir, ".board/state/reader.json"), "{\"seconds\":5}\n")
+  const waiting = p.cli(["approve", p.spec, "--yes", "--wait", "0"])
+  assert.equal(waiting.code, 0, waiting.out)
+  assert.match(waiting.out, /queued for the server \(not applied yet\); openboard inbox shows it/)
+  assert.doesNotMatch(waiting.out, /approved /)
+})
+
+test("approve, reject and requeue print the new state", async () => {
+  const p = project()
+  const boardDir = join(p.dir, ".board")
+  mkdirSync(join(boardDir, "state"), { recursive: true })
+  writeFileSync(join(boardDir, "state/reader.json"), "{\"seconds\":5}\n")
+  const board = Board.open(p.log, loadConfig(boardDir))
+  const run = (args: string[]) => {
+    const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), ...args], { cwd: p.dir })
+    let out = ""
+    child.stdout?.setEncoding("utf8")
+    child.stderr?.setEncoding("utf8")
+    child.stdout?.on("data", (chunk) => { out += chunk })
+    child.stderr?.on("data", (chunk) => { out += chunk })
+    return { child, text: () => out }
+  }
+  const finish = async (args: string[]) => {
+    const started = run(args)
+    for (let i = 0; i < 50 && !readdirSync(join(boardDir, "inbox")).some((name) => name.endsWith(".json")); i++)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    await drainInbox(board, boardDir)
+    const code = await new Promise<number>((resolve) => started.child.once("exit", (code) => resolve(code ?? 1)))
+    return { code, out: started.text() }
+  }
+  const approved = await finish(["approve", p.spec, "--yes", "--wait", "3"])
+  assert.equal(approved.code, 0, approved.out)
+  assert.match(approved.out, /approved S-1 · now planner\.split_tasks \(queued\)/)
+  assert.doesNotMatch(approved.out, /\{"id"/)
+  const other = board.file({ kind: "spec_row", title: "Second gate" }, "planner")
+  board.claim("planner", { session: "s-plan-2", model: "anthropic/claude-opus-5-5", agent: "planner" }, other.id)
+  board.submit("s-plan-2", other.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-rev-2", model: "openai/gpt-6.2-sol", agent: "reviewer" }, other.id)
+  board.verify("s-rev-2", other.id, { verdict: "accept" })
+  const rejected = await finish(["reject", other.id, "--note", "hold it", "--wait", "3"])
+  assert.equal(rejected.code, 0, rejected.out)
+  assert.match(rejected.out, new RegExp(`rejected ${other.id} · back to held`))
+  const requeued = await finish(["requeue", other.id, "--wait", "3"])
+  assert.equal(requeued.code, 0, requeued.out)
+  assert.match(requeued.out, new RegExp(`requeued ${other.id}`))
+  assert.doesNotMatch(requeued.out, /\{"id"/)
+  board.close()
 })
 
 test("doctor reports plugin version drift with doctor --fix remedy", { skip: !withSandbox && "sandbox not usable" }, () => {

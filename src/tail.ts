@@ -69,9 +69,12 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
     case "released":
       return up ? entry("flow", `released ${id}`, "verbose") : `${t} released ${d.id}`
     case "advanced":
-    case "held":
-      if (!up) return `${t} ${d.id} ${event.type}`
-      return entry("flow", `${id} · ${d.phase === "awaiting_approval" ? "approval needed from you" : value(d.phase ?? d.status ?? event.type)}`)
+    case "held": {
+      const reason = event.type === "held" && d.reason ? value(d.reason, 160) : ""
+      const phase = d.phase === "awaiting_approval" ? "approval needed from you" : value(d.phase ?? d.status ?? event.type)
+      if (!up) return reason ? `${t} ${value(d.id)} held: ${reason}` : `${t} ${d.id} ${event.type}`
+      return entry("flow", `${id} · ${phase}${reason ? `: ${reason}` : ""}`)
+    }
     case "decided":
       return up ? entry("flow", `${id} decided${d.via ? ` via ${value(d.via)}` : ""}`) : `${t} decided`
     case "requeued":
@@ -85,7 +88,7 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
         const failed = d.outcome === "failed"
         const action = failed ? "failed" : d.outcome === "idle" ? "timed out" : "hit the step limit"
         const kind = value(d.cause?.kind) || (failed ? "unknown" : d.outcome)
-        const status = typeof d.cause?.status === "number" ? ` (${d.cause.status})` : ""
+        const status = typeof d.cause?.status === "number" && d.cause.status >= 400 ? ` (${d.cause.status})` : ""
         const detail = value(runnerDiagDetail(diag))
         const reason = kind === "no_progress" ? "" : value(d.cause?.message, up ? 48 : 300)
         const session = value(d.session)
@@ -98,7 +101,7 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       if (!up) {
         const c = d.cause
         if (d.outcome === "failed")
-          return `${t} runner ${role} failed: ${value(c?.kind) || "unknown"}${c?.status ? ` (${value(c.status)})` : ""} ${value(c?.message)}`.trim()
+          return `${t} runner ${role} failed: ${value(c?.kind) || "unknown"}${typeof c?.status === "number" && c.status >= 400 ? ` (${value(c.status)})` : ""} ${value(c?.message)}`.trim()
         return `${t} runner ${d.role} stopped: ${d.reason} (${d.outcome})`
       }
       if (d.reason === "idle") return entry("runner", `${role} timed out: no activity${typeof d.idle_seconds === "number" ? ` for ${value(d.idle_seconds)}s` : ""}`, "warn")

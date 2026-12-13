@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { formatEvent } from "../src/tail.ts"
+import { waitingLine } from "../src/status.ts"
 import type { BoardEvent } from "../src/events.ts"
 import { startUpLog } from "../src/up-log.ts"
 import { Board } from "../src/store.ts"
@@ -27,6 +28,33 @@ const failedLine = "planner failed after 41s: no_progress (0 steps, never claime
 
 test("plain tail includes runner diagnostics", () => {
   assert.equal(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent), `10:00:00 runner ${failedLine}`)
+})
+
+test("held names its reason and a quota cause on HTTP 200 has no status", () => {
+  const held = { ts, type: "held", data: { id: "T-1", phase: "held", reason: "loop_exhausted: tests" } } as BoardEvent
+  assert.equal(formatEvent(held), "10:00:00 T-1 held: loop_exhausted: tests")
+  const up = formatEvent(held, { domainTitle: () => "", secrets: [] })
+  assert.equal(up && "message" in up ? up.message : "", "T-1 · held: loop_exhausted: tests")
+  const cause = { kind: "quota", status: 200, message: "slow" }
+  const stopped = formatEvent({ ts, type: "runner_stopped", data: { role: "builder", outcome: "failed", cause } } as BoardEvent) as string
+  assert.equal(stopped.includes("(200)"), false)
+  assert.match(stopped, /quota/)
+})
+
+test("a role in retry backoff names the time and the cause", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const now = new Date(ts)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => now)
+  board.file({ kind: "spec_row", title: "Queued" }, "planner")
+  board.note("runner_stopped", { role: "planner", session: "s", outcome: "failed", cause: { kind: "quota", message: "slow" } })
+  const retry = waitingLine(p.dir, p.log, now)
+  board.note("runner_suspended", { role: "planner", until: "2026-12-12T18:50:00.000Z", failures: 3, cause: { kind: "quota", message: "slow" } })
+  const suspended = waitingLine(p.dir, p.log, now)
+  board.close()
+  rmSync(p.dir, { recursive: true, force: true })
+  assert.match(retry ?? "", /planner retry at 10:00 UTC \(quota\)/)
+  assert.match(suspended ?? "", /planner suspended until 18:50 UTC \(quota/)
 })
 
 for (const level of ["quiet", "info", "verbose"] as const) {
@@ -56,7 +84,7 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       line("runner_refused", { cause: { kind: "auth", message: "Bearer secret" } }),
       line("runner_model", { role: "builder", kind: "mismatch", message: "configured model differs" }),
       line("advanced", { id: "E-1", pos: 2, phase: "awaiting_approval", last: { summary: "secret" } }),
-      line("held", { id: "T-4", phase: "held", reason: "secret" }),
+      line("held", { id: "T-4", phase: "held", reason: "needs review" }),
       line("decided", { id: "E-1", via: "form" }),
       line("inbox_applied", { action: "approve", result: { id: "E-1" }, via: "web" }),
       line("inbox_refused", { error: { code: "stale_approval", message: "secret" } }),
@@ -81,7 +109,7 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       ["runner", "runner refused: auth Bearer [redacted]"],
       ["runner", "builder model mismatch: configured model differs"],
       ["flow", "E-1 · approval needed from you"],
-      ["flow", "T-4 · held"],
+      ["flow", "T-4 · held: needs review"],
       ["flow", "E-1 decided via form"],
       ["inbox", "approve E-1 via web"],
       ["inbox", "rejected: stale_approval"],

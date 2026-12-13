@@ -106,7 +106,7 @@ function take(found: Found, value: unknown, depth: number) {
   const message = objectOf(o.data)?.message ?? o.message
   if (!found.named && typeof o.name === "string" && o.name && typeof message === "string")
     found.named = { name: o.name, message }
-  const status = [o.status, o.statusCode].find((n) => typeof n === "number" && n >= 100 && n <= 599) as number | undefined
+  const status = [o.status, o.statusCode].find((n) => typeof n === "number" && n >= 400 && n <= 599) as number | undefined
   if (found.status === undefined && status !== undefined) found.status = status
   if (found.code === undefined && typeof o.code === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(o.code)) found.code = o.code
   if (found.message === undefined && typeof o.message === "string") found.message = o.message

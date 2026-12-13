@@ -282,7 +282,13 @@ Next:
           const hist = board.history(id)
           const verdicts = hist.entries.filter((e) => e.event === "accepted" || e.event === "rejected")
           const last = verdicts.at(-1)
-          if (last) out(`last verify: ${last.event === "accepted" ? "accept" : "reject"} by ${last.by?.role ?? "unknown"}${last.reason ? ` — ${last.reason}` : ""}`)
+          if (last) {
+            out(`last verify: ${last.event === "accepted" ? "accept" : "reject"} by ${last.by?.role ?? "unknown"}${last.reason ? ` — ${last.reason}` : ""}`)
+            const stored = last.evidence ?? last.summary ?? [...hist.entries].reverse().find((entry) => entry.event === "submitted" && (entry.evidence !== undefined || entry.summary))?.evidence
+              ?? [...hist.entries].reverse().find((entry) => entry.event === "submitted")?.summary
+            const evidence = stored === undefined || stored === "" ? "" : cleanText(stored)
+            if (evidence) out(`  evidence: ${evidence}`)
+          }
           if (hist.entries.length) {
             out("history:")
             for (const e of hist.entries) out(`  ${historyText(e)}`)
@@ -706,7 +712,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
       ...(fields.size ? { fields: Object.fromEntries(fields) } : {}),
       ...(refs.length ? { refs } : {}),
     })
-    return finish(boardDir, name, wait, out, err)
+    return finish(boardDir, name, wait, out, err, cmd)
   }
   if (cmd === "start") {
     knownFlags(rest, new Set(["--wait"]))
@@ -714,7 +720,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     const role = positional[0]
     if (!role) throw new InitError("usage", `Usage: openboard start <role> [<id>]\n\n${HELP}`)
     const { name } = deposit(boardDir, "start", { role, ...(positional[1] ? { id: positional[1] } : {}) })
-    return finish(boardDir, name, wait, out, err)
+    return finish(boardDir, name, wait, out, err, cmd)
   }
   knownFlags(rest, new Set(["--note", "--yes", "--wait"]))
   const positional = rest.filter((arg) => !arg.startsWith("-") && arg !== flagValue(rest, "--note") && arg !== flagValue(rest, "--wait"))
@@ -738,12 +744,33 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     } finally { board.close() }
   }
   const { name } = deposit(boardDir, cmd, { id, ...(note !== undefined ? { note } : {}) }, seen)
-  return finish(boardDir, name, wait, out, err)
+  return finish(boardDir, name, wait, out, err, cmd)
 }
-async function finish(boardDir: string, name: string, wait: number, out: (s: string) => void, err: (s: string) => void): Promise<number> {
+function decisionText(boardDir: string, cmd: string, text: string): string {
+  if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue") return text
+  if (text.startsWith("queued ")) return "queued for the server (not applied yet); openboard inbox shows it"
+  let body: { id?: unknown }
+  try { body = JSON.parse(text) } catch { return text }
+  if (typeof body.id !== "string" || !body.id) return text
+  const id = body.id
+  let step = ""
+  let phase = ""
+  try {
+    const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try {
+      const record = board.get(id)
+      phase = record.run.phase
+      step = record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : (stepLabel(record.flow[record.run.pos]) ?? "")
+    } finally { board.close() }
+  } catch { /* the id is still named */ }
+  if (cmd === "approve") return `approved ${id} · now ${step || phase} (${phase})`
+  if (cmd === "reject") return `rejected ${id} · back to ${phase}${step ? ` (${step})` : ""}`
+  return step ? `requeued ${id} · ${step} (${phase})` : `requeued ${id}`
+}
+async function finish(boardDir: string, name: string, wait: number, out: (s: string) => void, err: (s: string) => void, cmd = ""): Promise<number> {
   const result = await waitForItem(boardDir, name, wait)
   if (result.code === 2) err(NO_SERVER)
-  else if (result.code === 0) out(result.text)
+  else if (result.code === 0) out(decisionText(boardDir, cmd, result.text))
   else err(result.text)
   return result.code
 }
@@ -1022,8 +1049,16 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     for (const tree of extras) warnCopy(tree.id, tree.path, false)
   } catch { line("ok", "worktrees", "none") }
   try {
-    const tracked = gitRead(root, ["ls-files", "--", ".board/log/events.ndjson"]).stdout.trim()
-    line(tracked ? "ok" : "warn", "journal tracked by git", tracked ? "events.ndjson is tracked" : "events.ndjson is not tracked")
+    const listed = gitRead(root, ["ls-files", "--", ".board/log/events.ndjson"])
+    if (!existsSync(join(root, ".board", "log", "events.ndjson"))) line("ok", "journal tracked by git", "no journal yet")
+    else if (listed.status !== 0) line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson")
+    else if (listed.stdout.trim()) line("ok", "journal tracked by git", "events.ndjson is tracked")
+    else {
+      const ignored = gitRead(root, ["check-ignore", "-q", "--", ".board/log/events.ndjson"])
+      if (ignored.status === 0) line("ok", "journal tracked by git", "events.ndjson is ignored by git (the journal stays local)")
+      else if (ignored.status === 1) line("warn", "journal tracked by git", "events.ndjson is not tracked; commit .board/log/events.ndjson to keep the board history")
+      else line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson")
+    }
   } catch { line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson") }
 
   try {

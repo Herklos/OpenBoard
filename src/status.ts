@@ -115,8 +115,8 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   const max = board.config.runner.max_sessions_per_day
   if (facts.stopFile) return "stopped: stop file"
   if (suspended) {
-    if (short) return `suspended until ${utcTime(suspended.until)} (openboard runner resume ${role})`
     const kind = suspended.cause?.kind ?? "unknown"
+    if (short) return `suspended until ${utcTime(suspended.until)} (${suspended.cause?.kind ? `${kind}; ` : ""}openboard runner resume ${role})`
     const detail = causeDetail(suspended.cause)
     return `suspended until ${utcTime(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${causeHint(kind)}`
   }
@@ -127,7 +127,7 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   const failures = runner.failures[role] ?? 0
   const quiet = runner.quiet[role] ?? 0
   if (retryAt && (short ? Date.parse(retryAt) > facts.now.getTime() : failures > 0 || quiet > 0)) {
-    if (short) return `retry at ${utcTime(retryAt)}`
+    if (short) return `retry at ${utcTime(retryAt)} (${lastCause(board, role)?.kind ?? "unknown"})`
     const cause = lastCause(board, role)
     const detail = cause ? `${cause.kind}, ${quote(cause.message)}` : "unknown, « cause not available from opencode »"
     const which = failures > 0 ? `failure ${failures}/3` : `quiet ${quiet}/3`
