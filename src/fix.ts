@@ -56,7 +56,8 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
     const original = readFileSync(configPath, "utf8")
     let config
     try { config = parse(original) } catch {}
-    if (refreshed >= 0 && Array.isArray(config?.runner?.triggers)) {
+    const triggers = config?.runner?.triggers
+    if (refreshed >= 0 && Array.isArray(triggers) && triggers.length > 0) {
       plan.splice(refreshed, 1)
       refreshed = -1
     }

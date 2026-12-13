@@ -95,9 +95,11 @@ test("doctor --fix refuses to overwrite an existing backup and --dry-run alone i
   assert.match(usage.out, /--fix/)
 })
 
-test("doctor --fix replaces an outdated config that was never edited, with a backup, once", () => {
+test("doctor --fix replaces an unedited outdated config with empty runner triggers, with a backup, once", () => {
   const p = oldProject()
-  const untouched = p.config.replace("writes: [spec_row, decision] # planner stays narrow", "writes: [spec_row, decision]")
+  const untouched = p.config
+    .replace("writes: [spec_row, decision] # planner stays narrow", "writes: [spec_row, decision]")
+    .replace("runner:\n", "runner:\n  triggers: []\n")
   writeFileSync(p.at(".board/config.yaml"), untouched)
   const install = JSON.parse(readFileSync(p.at(".board/install.json"), "utf8"))
   install.files[".board/config.yaml"] = sha(untouched)
@@ -106,7 +108,9 @@ test("doctor --fix replaces an outdated config that was never edited, with a bac
   assert.equal(r.out.match(/fix \.board\/config\.yaml: updated/g)?.length, 1, r.out)
   assert.doesNotMatch(r.out, /kept \.board\/config\.yaml/)
   assert.equal(readFileSync(p.at(".board/config.yaml.bak-0.1.0"), "utf8"), untouched)
-  assert.match(readFileSync(p.at(".board/config.yaml"), "utf8"), /writes: \[spec_row, decision, task\]/)
+  const config = readFileSync(p.at(".board/config.yaml"), "utf8")
+  assert.match(config, /writes: \[spec_row, decision, task\]/)
+  assert.doesNotMatch(config, /triggers: \[\]/)
 })
 
 test("addPlannerTaskWrite edits only the planner writes list, in flow or block style", () => {
