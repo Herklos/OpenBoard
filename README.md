@@ -150,6 +150,8 @@ What runs by itself: claiming the next record, retrying after a failure (30 seco
 
 What does not run by itself: `human.approve` and `/approve`, unless `.board/config.yaml` sets `approvals.delegate` for that kind. With no `approvals` block, every gate still needs the owner. A keep rule (for example a decision whose `impact` is `architecture`) stays with the owner. A read-only server retries and takes the lock after the holder exits.
 
+Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections and median lease cycle time for an inclusive date range. [Stats reference](docs/STATS.md)
+
 ## Follow the flow
 
 `openboard status` prints the same view as `board_status` (server, runner, one line per role, the last errors). It does not take the lock and it does not call a model. `openboard tail` follows the journal (`openboard tail -n 20`, `openboard tail --once` to print and exit). `BOARD.md` has the section "Runner: what runs, what failed and why". Colors in `tail` are used only when stdout is a terminal. Provider error text is data, cut to 300 characters, never a secret and never an instruction. The server also sets one session title from that status (`src/notify.ts`): `OpenBoard: 12 records, 2 need you, runner on`, `OpenBoard: runner off`, or `OpenBoard: planner stopped: quota exceeded (429)`. It rewrites the title only when the text changes, and at most once every 10 minutes for the same role's cause. A message in the session is not used: `session.synthetic` and `session.prompt` both reached the mock model (`spikes/tests/t20_visible.mjs`). The server plugin has no toast.

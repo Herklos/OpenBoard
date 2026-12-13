@@ -36,6 +36,8 @@ declare const OPENBOARD_VERSION: string
 const version = typeof OPENBOARD_VERSION === "string" ? OPENBOARD_VERSION : JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version as string
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 
+const STATS_USAGE = "openboard stats [--json] [--since <iso>] [--until <iso>]"
+
 const HELP = `openboard ${version}
 
   openboard --version | -v | version        print openboard ${version} and exit
@@ -47,7 +49,8 @@ const HELP = `openboard ${version}
   openboard domain install <name> [--force]  install a domain
   openboard domain remove <name>            remove an installed domain
   openboard list [--needs-you] [--status s] records, one per line
-  openboard stats [--json] [--since <iso>]   durations, occupancy and parallelism from the journal
+  ${STATS_USAGE}
+                                        durations, occupancy and parallelism from the journal
   openboard show <id>                       one record in full
   openboard board [view] [id] [--kind k] [--tag t] [--role r] [--json]
                                         needs, board, agents, failures, roadmap, release, activity, or record <id>
@@ -215,12 +218,15 @@ Next:
       }
       case "stats": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-        const known = new Set(["--json", "--since"])
+        const known = new Set(["--json", "--since", "--until"])
         for (const a of rest) if (a.startsWith("-") && !known.has(a)) throw new InitError("usage", `Unknown flag ${a}.\n\n${HELP}`)
         const since = value("--since")
-        if (rest.includes("--since") && (!since || since.startsWith("-"))) throw new InitError("usage", `Usage: openboard stats [--json] [--since <iso>]\n\n${HELP}`)
+        const until = value("--until")
+        for (const [name, arg] of [["--since", since], ["--until", until]] as const) {
+          if (flag(name) && (!arg || arg.startsWith("-"))) throw new InitError("usage", `Usage: ${STATS_USAGE}\n\n${HELP}`)
+        }
         const events = EventLog.openReadOnly(logPath).events
-        const stats = boardStats(events, { since, verifiers: verifierRoles(loadConfig(boardDir).roles) })
+        const stats = boardStats(events, { since, until, verifiers: verifierRoles(loadConfig(boardDir).roles) })
         out(flag("--json") ? JSON.stringify(stats) : formatStats(stats))
         return 0
       }

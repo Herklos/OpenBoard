@@ -2,11 +2,13 @@
 
 `src/stats.ts` is the only place that calculates these figures. `openboard stats` prints them. `openboard stats --json` prints the same object as one JSON line. `openboard list` reads through `Board.openReadOnly`. `openboard stats` reads the raw journal (`EventLog.openReadOnly`): no lock, no server, no snapshot write.
 
-`--since <iso>` sets the start of the window. The end is the last event timestamp. Task durations still use that task's events from before the window. Rates, parallelism, occupancy and `requeued` use the window. `held` is the number of records whose phase is `held` at the end of the journal.
+`--since <iso>` and `--until <iso>` set the inclusive window bounds. The defaults are the first and last journal timestamps. An explicit end before an explicit start is a usage error. Task durations still use events from before the window. Rates, parallelism, occupancy and `requeued` use the window. `held` counts records in the held phase at the end of the window.
 
-Times are milliseconds. `tasksPerHour`, `average` and `occupied` are rounded to 6 decimal places. `occupied` is the share of the window in which the role had at least one session, from 0 to 1. `average` is the time-weighted count of simultaneous sessions of that role. `max` is the peak of that count. Sessions are `runner_started` to `runner_stopped` for the same role and session.
+Times are milliseconds. `tasksPerHour`, `average` and `occupied` are rounded to 6 decimal places. `occupied` is the share of the window in which the role had at least one session, from 0 to 1. `average` is the time-weighted count of simultaneous sessions of that role. `max` is the peak of that count. Sessions are `runner_started` to `runner_stopped` for the same role and session. A session with a recorded stop contributes only its overlap with the window, even if it stops after `--until`. Stop outcomes count only when the stop falls within the window.
 
 A finished task has `kind: "task"` and a later `advanced` or `held` with `phase: "done"` or `status: "done"`. `waitMs` is filing to the first `claimed`. `buildMs` is that claim to the first `advanced` that carries `last` (the submission). `reviewWaitMs` is that submission to the next `claimed` whose role is a verifier (`class: validator` or `independent_of` in config). `reviewMs` is that claim to the next event that leaves the lease (`advanced`, `held`, `released`, `requeued`, `lease_expired`, `lease_released`). `totalMs` is filing to done. `humanMs` is time in `awaiting_approval` (`advanced` or `held` with that phase, until the next event that leaves it). Human time is subtracted from each machine span it overlaps. It is not added into `totalMs`.
+
+`rejections` counts validator reject verdicts by role in the window, including rejects that exhaust the retry loop. `cycleMs` is the median time from `claimed` to `released`, `advanced` or `held` for leases ending in the window. The full duration counts if the claim predates the window. An even sample uses the mean of its two middle durations. A role with no qualifying lease duration reports `n/a (no leases)`. Roles with lease activity or rejections can appear with zero runner sessions and `n/a (no runner_started)` occupancy.
 
 A count of events that did not happen is 0. A duration whose endpoint is missing is `n/a (<reason>)`, never 0. Reasons include `no events`, `empty window`, `no runner_started`, `no runner_stopped`, `no claim`, `no submission`, `no verifier claim`, `no verification`, `no filed`, `awaiting_approval open`, `bad timestamp`. A failed stop with no `cause.kind` is counted under the key `n/a (cause absent)`.
 
@@ -19,11 +21,11 @@ stats: window, tasksPerHour, parallelism, held, requeued, tasks, roles
 window: since, until
 task: id, waitMs, buildMs, reviewWaitMs, reviewMs, totalMs, humanMs
 parallel: max, average
-role: sessions, occupied, idle, limit, failures
+role: sessions, occupied, idle, limit, failures, rejections, cycleMs
 ```
 
 ## Example
 
 ```json
-{"window":{"since":"2026-06-01T00:00:00.000Z","until":"2026-06-01T00:40:00.000Z"},"tasksPerHour":4.5,"parallelism":{"builder":{"max":2,"average":1.5},"reviewer":{"max":1,"average":0.3}},"held":1,"requeued":1,"tasks":[{"id":"T-2","waitMs":120000,"buildMs":600000,"reviewWaitMs":360000,"reviewMs":240000,"totalMs":1320000,"humanMs":0}],"roles":{"builder":{"sessions":2,"occupied":1,"idle":0,"limit":0,"failures":{}}}}
+{"window":{"since":"2026-06-01T00:00:00.000Z","until":"2026-06-01T00:40:00.000Z"},"tasksPerHour":4.5,"parallelism":{"builder":{"max":2,"average":1.5},"reviewer":{"max":1,"average":0.3}},"held":1,"requeued":1,"tasks":[{"id":"T-2","waitMs":120000,"buildMs":600000,"reviewWaitMs":360000,"reviewMs":240000,"totalMs":1320000,"humanMs":0}],"roles":{"builder":{"sessions":2,"occupied":1,"idle":0,"limit":0,"failures":{},"rejections":0,"cycleMs":750000}}}
 ```

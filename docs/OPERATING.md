@@ -53,6 +53,8 @@ openboard board --kind spec_row --json
 
 `openboard board nope` exits non-zero and names the valid views. An unknown flag is refused, same as `openboard list`. Width follows the terminal, 80 when stdout is not a terminal. There is no color when stdout is not a terminal. A cell that does not fit ends with `…`.
 
+Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections and median lease cycle time for an inclusive date range. [Stats reference](STATS.md)
+
 ## Starting the server and web page
 
 `openboard up` starts the local opencode server and web page. Its startup block shows the OpenBoard version, project name, installed and available domains, configured models, and runner limits. The usual `opencode:`, `web:`, and Ctrl+C lines follow. The `web:` link contains the connection token. Ctrl+C closes the web page and stops opencode when `up` started it.
