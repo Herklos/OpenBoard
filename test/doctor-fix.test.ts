@@ -1,11 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpProject } from "./helpers.ts"
 import { Board } from "../src/store.ts"
-import { addPlannerTaskWrite, loadConfig } from "../src/config.ts"
+import { addPlannerTaskWrite, loadConfig, removeLegacyRunnerTrigger } from "../src/config.ts"
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex")
 const OLD_PLUGIN = "// plugin 0.1.0\n"
@@ -164,4 +164,75 @@ test("doctor reports the default runner and doctor --fix preserves runner settin
   assert.match(p.cli(["doctor"]).out, /ok\s+runner: disabled in config \(runner\.enabled: false\)/)
   assert.match(p.cli(["doctor", "--fix"]).out, /nothing to fix/)
   assert.equal(readFileSync(path, "utf8"), disabled)
+})
+
+const legacyTrigger = "  triggers:\n    - { kind: task, step: builder.implement }\n"
+
+test("doctor warns about the legacy trigger and --fix removes it with a backup", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const path = join(p.dir, ".board/config.yaml")
+  const original = readFileSync(path, "utf8")
+  const legacy = original.replace("runner:\n", "runner:\n" + legacyTrigger)
+  writeFileSync(path, legacy)
+  const installPath = join(p.dir, ".board/install.json")
+  const install = JSON.parse(readFileSync(installPath, "utf8"))
+  install.files[".board/config.yaml"] = sha(legacy)
+  writeFileSync(installPath, JSON.stringify(install))
+  const backup = path + ".bak-" + install.version
+
+  const warning = /warn\s+runner:.*kind: task.*step: builder\.implement.*only matching eligible records start automatically.*others wait.*remove runner\.triggers.*openboard doctor --fix/
+  assert.match(p.cli(["doctor"]).out, warning)
+  const before = snapshot(p.dir)
+  assert.match(p.cli(["doctor", "--fix", "--dry-run"]).out, /would fix \.board\/config\.yaml: updated/)
+  assert.deepEqual(snapshot(p.dir), before)
+
+  writeFileSync(backup, "existing")
+  const blocked = snapshot(p.dir)
+  assert.equal(p.cli(["doctor", "--fix"]).code, 1)
+  assert.deepEqual(snapshot(p.dir), blocked)
+  rmSync(backup)
+
+  assert.match(p.cli(["doctor", "--fix"]).out, /fix \.board\/config\.yaml: updated/)
+  assert.equal(readFileSync(backup, "utf8"), legacy)
+  assert.equal(readFileSync(path, "utf8"), original)
+  assert.doesNotMatch(p.cli(["doctor"]).out, /warn\s+runner:.*runner\.triggers/)
+  assert.match(p.cli(["doctor", "--fix"]).out, /nothing to fix/)
+})
+
+test("doctor warns about custom triggers without offering to remove them", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const path = join(p.dir, ".board/config.yaml")
+  const original = readFileSync(path, "utf8")
+  for (const triggers of [
+    "[{ kind: spec_row }, { kind: task }]",
+    "[{ kind: task, step: builder.implement, status: queued }]",
+  ]) {
+    const config = original.replace("runner:\n", `runner:\n  triggers: ${triggers}\n`)
+    writeFileSync(path, config)
+    const warning = p.cli(["doctor"]).out.split("\n").find((line) => /warn\s+runner:.*runner\.triggers/.test(line))
+    assert.ok(warning)
+    assert.doesNotMatch(warning, /--fix/)
+    assert.match(p.cli(["doctor", "--fix"]).out, /nothing to fix/)
+    assert.equal(readFileSync(path, "utf8"), config)
+  }
+  for (const runner of ["runner:\n  triggers: []", "runner:\n  enabled: false\n" + legacyTrigger.trimEnd()]) {
+    writeFileSync(path, original.replace(/runner:\n  enabled: true/, runner))
+    assert.doesNotMatch(p.cli(["doctor"]).out, /warn\s+runner:.*runner\.triggers/)
+  }
+})
+
+test("removeLegacyRunnerTrigger removes only the exact legacy list", () => {
+  const cases: [string, string | undefined][] = [
+    ["runner:\n" + legacyTrigger + "  max_concurrent: 2 # keep\n", "runner:\n  max_concurrent: 2 # keep\n"],
+    ["runner: { enabled: true, triggers: [{ step: builder.implement, kind: task }], max_concurrent: 2 } # keep\n", "runner: { enabled: true, max_concurrent: 2 } # keep\n"],
+    ["runner: { triggers: [{ kind: task, step: builder.implement }], enabled: true }\n", "runner: { enabled: true }\n"],
+    ["runner:\n" + legacyTrigger.replace("- { kind: task, step: builder.implement }", "- kind: task\n      step: builder.implement"), "runner:\n  {}\n"],
+    ...["[]", "[{ kind: spec_row, step: builder.implement }]", "[{ kind: task, step: builder.other }]",
+      "[{ kind: task, step: builder.implement, status: queued }]", "[{ kind: task, step: builder.implement, extra: true }]",
+      "[{ kind: task, step: builder.implement }, { kind: task }]"].map((triggers): [string, undefined] => [`runner:\n  triggers: ${triggers}\n`, undefined]),
+    ["runner: { enabled: true }\n", undefined],
+  ]
+  for (const [input, want] of cases) assert.equal(removeLegacyRunnerTrigger(input), want, input)
 })

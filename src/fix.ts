@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
-import { addPlannerTaskWrite, removeMatchingRoles, splitsTasks } from "./config.ts"
+import { addPlannerTaskWrite, removeLegacyRunnerTrigger, removeMatchingRoles, splitsTasks } from "./config.ts"
 import { resolveInstalled } from "./domain-alias.ts"
 import { installedDomains, planDomain } from "./domain.ts"
 import { planBackup, planInit, readInstall, type Plan } from "./install.ts"
@@ -46,7 +46,7 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
   const { plan, report } = planInit(root, { templates: o.templates, plugin: o.plugin, version: o.version, force: true, migrateDomains: true })
   const split = [join(root, FLOW), join(o.templates, "domains/engineering/workflows/spec-change.yaml")].some((f) => existsSync(f) && splitsTasks(readFileSync(f, "utf8")))
   const configPath = join(root, CONFIG)
-  const refreshed = plan.findIndex((e) => e.path === CONFIG)
+  let refreshed = plan.findIndex((e) => e.path === CONFIG)
   let edited = false
   let hand = false
   let pmCustom: string[] = []
@@ -54,6 +54,12 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
   let hadEmbedded = false
   if (existsSync(configPath)) {
     const original = readFileSync(configPath, "utf8")
+    let config
+    try { config = parse(original) } catch {}
+    if (refreshed >= 0 && Array.isArray(config?.runner?.triggers)) {
+      plan.splice(refreshed, 1)
+      refreshed = -1
+    }
     hadEmbedded = embeddedPmRoles(original).length > 0
     let next = original
     const plannerEdit = refreshed < 0 && split ? addPlannerTaskWrite(original) : undefined
@@ -66,8 +72,8 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
         if (result.removed.length) next = result.text
       }
     }
-    let writes: unknown
-    try { writes = parse(original)?.roles?.planner?.writes } catch {}
+    next = removeLegacyRunnerTrigger(next) ?? next
+    const writes: unknown = config?.roles?.planner?.writes
     if (refreshed < 0 && split && plannerEdit === undefined && Array.isArray(writes) && !writes.includes("task")) hand = true
     const changed = next !== original
     if (refreshed >= 0 || changed) {
