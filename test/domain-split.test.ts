@@ -31,6 +31,7 @@ test("shipped agent models have the expected defaults and independent validator 
     primary: "xai/grok-4.5", builder: "xai/grok-4.7", reviewer: "openai/gpt-6.2-sol", planner: "xai/grok-4.5",
     strategist: "xai/grok-4.5", analyst: "xai/grok-4.5", critic: "openai/gpt-6.2-sol",
     roadmapper: "xai/grok-4.5", releaser: "xai/grok-4.5", challenger: "openai/gpt-6.2-sol",
+    deployer: "xai/grok-4.7", observer: "xai/grok-4.5", auditor: "openai/gpt-6.2-sol",
   }
   const models: Record<string, string> = {}
   for (const file of readdirSync(T, { recursive: true, encoding: "utf8" }).filter((f) => /(?:^|\/)agents\/[^/]+\.md$/.test(f))) {
@@ -43,7 +44,7 @@ test("shipped agent models have the expected defaults and independent validator 
   }
   assert.deepEqual(models, expected)
   const dir = project()
-  for (const domain of ["projects", "product"]) installDomain(dir, domain, { templates: T })
+  for (const domain of ["projects", "product", "ops"]) installDomain(dir, domain, { templates: T })
   const { roles, families } = loadConfig(join(dir, ".board"))
   for (const [name, role] of Object.entries(roles)) {
     if (!role.independent_of) continue
@@ -379,6 +380,14 @@ test("product install creates strategist, analyst and critic agent files", () =>
   const dir = project()
   installDomain(dir, "product", { templates: T })
   for (const name of ["strategist", "analyst", "critic"]) {
+    assert.ok(existsSync(join(dir, `.opencode/agents/${name}.md`)), name)
+  }
+})
+
+test("ops install creates deployer, observer and auditor agent files", () => {
+  const dir = project()
+  installDomain(dir, "ops", { templates: T })
+  for (const name of ["deployer", "observer", "auditor"]) {
     assert.ok(existsSync(join(dir, `.opencode/agents/${name}.md`)), name)
   }
 })
