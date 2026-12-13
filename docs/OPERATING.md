@@ -315,6 +315,19 @@ sandbox:
 
 `allow_read` only removes a path that is already on the denied list (or a file under it). Writes to `.board/` and `.opencode/`, and shell outside the sandbox, stay refused.
 
+Agent shells keep only a short list of environment variables (`ENV_ALLOW` in `src/sandbox.ts`: `PATH`, `HOME`, `USER`, `SHELL`, `TERM`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, the XDG directories, CA bundle paths and a few more). Everything else, such as `GITHUB_TOKEN`, `AWS_*`, provider API keys, `SSH_AUTH_SOCK` and proxy URLs, is unset before the sandbox starts. Add names with `sandbox.env_allow`; a trailing `*` is a prefix, and `*` alone keeps every variable except `OPENCODE*`. The network is open unless you set `sandbox.network: deny`. Then an agent shell has no network at all, loopback to the host included (a new network namespace on Linux, `(deny network*)` in Seatbelt), so `npm install` or `git push` from an agent fails:
+
+```yaml
+sandbox:
+  network: deny
+  env_allow:
+    - GOPATH
+    - HTTPS_PROXY
+    - MY_TOOL_*
+```
+
+`openboard doctor` reports both, and `server_started` records them when they differ from the default.
+
 ## The runner is not moving
 
 1. `openboard status`

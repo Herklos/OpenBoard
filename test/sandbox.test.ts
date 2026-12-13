@@ -1,10 +1,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
-import { credentialReadPaths, opencodeDirs, outsideProject, protectedPaths, readDenies, sandboxEnv, sandboxReadsCheck, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
+import { bwrapArgs, credentialReadPaths, opencodeDirs, outsideProject, protectedPaths, readDenies, sandboxEnv, sandboxReadsCheck, sandboxUsable, seatbeltProfile, shellEffect, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
 import { tmp, tmpBoard } from "./helpers.ts"
 
 const r = (resource: string, effect: Rule["effect"]): Rule => ({ action: "shell", resource, effect })
@@ -82,7 +82,7 @@ test("the agent shell receives only its own command, apostrophes and newline inc
   writeFileSync(agent, "#!/bin/sh\nprintf '%s\\n' \"$1\" > \"$FAKE_OUT\"\nprintf '%s' \"$2\" >> \"$FAKE_OUT\"\n")
   chmodSync(agent, 0o755)
   const command = "echo 'a b'\nsecond"
-  const wrapped = wrapShell(command, agent, [join(dir, ".board")])
+  const wrapped = wrapShell(command, agent, [join(dir, ".board")], process.platform, [], { envAllow: ["FAKE_OUT"] })
   const r = spawnSync("/bin/sh", ["-c", wrapped], { cwd: dir, encoding: "utf8", env: { ...process.env, FAKE_OUT: out, HOME: dir, ...sandboxEnv([join(dir, ".board")]) } })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(readFileSync(out, "utf8"), `-c\n${command}`)
@@ -402,4 +402,70 @@ test("the builder template refuses opencode itself and still allows reading .ope
     for (const command of ["cat .opencode/agents/builder.md", "ls .opencode", "npm test", "git status"])
       assert.notEqual(shellEffect(rule, command), "deny", command)
   }
+})
+
+test("agent shells keep only allowlisted variables; env_allow adds names and prefixes", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-envallow-"))
+  mkdirSync(join(dir, ".board"))
+  const guarded = [join(dir, ".board")]
+  const run = (envAllow?: string[]) => spawnSync("/bin/sh", ["-c", wrapShell("env", "/bin/sh", guarded, process.platform, [], { envAllow })], {
+    cwd: dir, encoding: "utf8",
+    env: {
+      ...process.env, HOME: dir, LC_ALL: "C", GITHUB_TOKEN: "ghp_secret1", AWS_SECRET_ACCESS_KEY: "aws-secret2",
+      ANTHROPIC_API_KEY: "sk-secret3", SSH_AUTH_SOCK: "/tmp/agent.sock", MY_TOOL_HOME: "/opt/tool", MY_TOOL_MODE: "fast",
+      OPENCODE_SERVER_PASSWORD: "hunter2-secret", ...sandboxEnv(guarded),
+    },
+  })
+  const plain = run()
+  assert.equal(plain.status, 0, plain.stderr)
+  for (const secret of ["ghp_secret1", "aws-secret2", "sk-secret3", "agent.sock", "hunter2-secret", "MY_TOOL_"]) assert.doesNotMatch(plain.stdout, new RegExp(secret))
+  assert.match(plain.stdout, /^PATH=/m)
+  assert.match(plain.stdout, new RegExp(`^HOME=${dir}$`, "m"))
+  assert.match(plain.stdout, /^LC_ALL=C$/m)
+  const extended = run(["MY_TOOL_*", "GITHUB_TOKEN"])
+  assert.equal(extended.status, 0, extended.stderr)
+  assert.match(extended.stdout, /^MY_TOOL_HOME=\/opt\/tool$/m)
+  assert.match(extended.stdout, /^MY_TOOL_MODE=fast$/m)
+  assert.match(extended.stdout, /^GITHUB_TOKEN=ghp_secret1$/m)
+  assert.doesNotMatch(extended.stdout, /aws-secret2|hunter2-secret/)
+  const all = run(["*"])
+  assert.match(all.stdout, /aws-secret2/)
+  assert.doesNotMatch(all.stdout, /hunter2-secret/, "OPENCODE_* is removed even with *")
+})
+
+test("env_allow refuses names that are not variable names", () => {
+  for (const bad of ["A B", "X'", "$(id)", "A|B", "A=1", "*X", ""]) assert.throws(() => wrapShell("true", "/bin/sh", [], "linux", [], { envAllow: [bad] }), bad)
+})
+
+test("sandbox.network: deny adds --unshare-net on Linux and (deny network*) on macOS; allow is unchanged", () => {
+  assert.ok(!bwrapArgs([], []).includes("--unshare-net"))
+  assert.ok(bwrapArgs([], [], { network: "deny" }).includes("--unshare-net"))
+  assert.ok(sandboxEnv([], "linux", [], { network: "deny" }).OB_SB_ARGS!.split("\n").includes("--unshare-net"))
+  assert.doesNotMatch(seatbeltProfile([]), /network/)
+  assert.match(seatbeltProfile([], [], { network: "deny" }), /^\(deny network\*\)$/m)
+  assert.match(sandboxEnv([], "darwin", [], { network: "deny" }).OB_SB_PROFILE!, /\(deny network\*\)/)
+})
+
+const netIsolated = process.platform === "linux" && sandboxUsable("linux", { network: "deny" })
+
+test("with network: deny an agent shell cannot reach a server on the host, even on loopback", { skip: !netIsolated && "sandbox not usable" }, async () => {
+  const { createServer } = await import("node:net")
+  const server = createServer((s) => s.end("reached\n"))
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok))
+  const port = (server.address() as { port: number }).port
+  try {
+    const dir = mkdtempSync(join(tmpdir(), "ob-net-"))
+    const probe = `node -e "require('net').connect(${port},'127.0.0.1').on('data',d=>{process.stdout.write(d);process.exit(0)}).on('error',e=>{console.log(e.code);process.exit(3)})"`
+    const go = (network: "allow" | "deny") => new Promise<{ status: number | null; stdout: string }>((ok) => {
+      const child = spawn("/bin/sh", ["-c", wrapShell(probe, "/bin/sh", [], "linux", [], { network })], { cwd: dir, env: { ...process.env, ...sandboxEnv([], "linux", [], { network }) } })
+      let stdout = ""
+      child.stdout.on("data", (d: Buffer) => { stdout += d })
+      child.on("close", (status: number | null) => ok({ status, stdout }))
+    })
+    const open = await go("allow")
+    assert.equal(open.stdout, "reached\n")
+    const shut = await go("deny")
+    assert.equal(shut.status, 3, shut.stdout)
+    assert.match(shut.stdout, /ECONNREFUSED|ENETUNREACH/)
+  } finally { server.close() }
 })

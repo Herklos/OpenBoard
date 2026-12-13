@@ -7,11 +7,34 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
-export function sandboxUsable(platform = process.platform): boolean {
+/**
+ * Opt-in hardening from `sandbox:` in `.board/config.yaml`. `network: "deny"` gives the agent shell no network
+ * (a new network namespace on Linux, `(deny network*)` on macOS). `envAllow` adds names (a trailing `*` is a prefix)
+ * to the environment variables an agent shell keeps (`ENV_ALLOW`).
+ */
+export type SandboxOptions = { network?: "allow" | "deny"; envAllow?: string[] }
+
+/**
+ * The environment an agent shell keeps. Everything else (GITHUB_TOKEN, AWS_*, provider keys, SSH_AUTH_SOCK,
+ * proxy URLs with credentials) is unset by the wrapper before the sandbox starts. A trailing `*` is a prefix.
+ */
+export const ENV_ALLOW = [
+  "PATH", "HOME", "USER", "LOGNAME", "SHELL", "PWD", "SHLVL", "HOSTNAME", "TERM", "COLORTERM", "NO_COLOR", "FORCE_COLOR",
+  "LANG", "LANGUAGE", "LC_*", "TZ", "TMPDIR", "TMP", "TEMP", "EDITOR", "VISUAL", "PAGER",
+  "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+  "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CI",
+  "SHELLOPTS", "BASHOPTS", // read-only once bash imports them; unsetting would stop the wrapper
+  "OB_SB_PROFILE", "OB_SB_ARGS", // the wrapper reads these after the unset
+]
+
+/** A name the env allowlist accepts: a variable name, optionally ending in `*`, or `*` alone (keep everything). */
+export const ENV_NAME = /^(?:[A-Za-z_][A-Za-z0-9_]*\*?|\*)$/
+
+export function sandboxUsable(platform = process.platform, opts: SandboxOptions = {}): boolean {
   if (platform !== "darwin" && platform !== "linux") return false
   const marker = "ob-sb-ok"
-  const wrapped = wrapShell(`printf '%s\\n' ${marker}`, "/bin/sh", [], platform)
-  const r = spawnSync("/bin/sh", ["-c", wrapped], { encoding: "utf8", env: { ...process.env, ...sandboxEnv([], platform) } })
+  const wrapped = wrapShell(`printf '%s\\n' ${marker}`, "/bin/sh", [], platform, [], opts)
+  const r = spawnSync("/bin/sh", ["-c", wrapped], { encoding: "utf8", env: { ...process.env, ...sandboxEnv([], platform, [], opts) } })
   return r.status === 0 && r.stdout.trim() === marker
 }
 
@@ -98,15 +121,25 @@ function seatbeltPaths(paths: string[], followLinks = true): string[] {
   return [...out]
 }
 
-export function seatbeltProfile(protectedPaths: string[], denyRead: string[] = []): string {
+export function seatbeltProfile(protectedPaths: string[], denyRead: string[] = [], opts: SandboxOptions = {}): string {
   const writes = seatbeltPaths(protectedPaths).map((p) => `  (subpath ${p})\n`).join("")
   const reads = seatbeltPaths(denyRead)
   const readDeny = reads.length ? `(deny file-read*\n${reads.map((p) => `  (subpath ${p})\n`).join("")})\n` : ""
-  return `(version 1)\n(allow default)\n(deny file-write*\n${writes})\n${readDeny}`
+  const net = opts.network === "deny" ? "(deny network*)\n" : ""
+  return `(version 1)\n(allow default)\n(deny file-write*\n${writes})\n${readDeny}${net}`
 }
 
 /** POSIX unset of OPENCODE and OPENCODE_*. No apostrophe: one single-quoted script for bash, dash, zsh and fish. */
 const stripOpencode = `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); `
+
+/** POSIX unset of every variable not on the allowlist. sed -E keeps it the same on GNU and BSD sed. No apostrophe. */
+function stripUnlisted(extra: string[] = []): string {
+  const names = [...ENV_ALLOW, ...extra]
+  for (const n of names) if (!ENV_NAME.test(n)) throw new Error(`sandbox.env_allow: not a variable name: ${n}`)
+  if (names.includes("*")) return ""
+  const alt = names.map((n) => n.endsWith("*") ? `${n.slice(0, -1)}[A-Za-z0-9_]*` : n).join("|")
+  return `eval $(env | sed -nE -e "/^(${alt})=/d" -e "s/^([A-Za-z_][A-Za-z0-9_]*)=.*/unset \\1;/p"); `
+}
 
 function readMaskArgs(paths: string[]): string[] {
   const args: string[] = []
@@ -125,17 +158,19 @@ function readMaskArgs(paths: string[]): string[] {
 export const SB_PROFILE = "OB_SB_PROFILE"
 export const SB_ARGS = "OB_SB_ARGS"
 
-export function bwrapArgs(protectedDirs: string[], denyRead: string[]): string[] {
+export function bwrapArgs(protectedDirs: string[], denyRead: string[], opts: SandboxOptions = {}): string[] {
   const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
   const binds = protectedDirs.filter((p) => existsSync(p) && !hidden.has(p) && !hidden.has((() => { try { return realpathSync(p) } catch { return p } })())).flatMap((p) => ["--ro-bind", p, p])
-  const args = ["--dev-bind", "/", "/", ...binds, ...readMaskArgs(denyRead), "--unshare-pid", "--die-with-parent"]
+  const args = ["--dev-bind", "/", "/", ...binds, ...readMaskArgs(denyRead), "--unshare-pid", ...netArgs(opts), "--die-with-parent"]
   if (args.some((a) => a.includes("\n") || a.includes("\0"))) throw new Error("bubblewrap argument contains a newline")
   return args
 }
 
-export function sandboxEnv(protectedDirs: string[], platform = process.platform, denyRead: string[] = []): Record<string, string> {
-  if (platform === "darwin") return { [SB_PROFILE]: seatbeltProfile(protectedDirs, denyRead) }
-  return { [SB_ARGS]: bwrapArgs(protectedDirs, denyRead).join("\n") }
+const netArgs = (opts: SandboxOptions) => opts.network === "deny" ? ["--unshare-net"] : []
+
+export function sandboxEnv(protectedDirs: string[], platform = process.platform, denyRead: string[] = [], opts: SandboxOptions = {}): Record<string, string> {
+  if (platform === "darwin") return { [SB_PROFILE]: seatbeltProfile(protectedDirs, denyRead, opts) }
+  return { [SB_ARGS]: bwrapArgs(protectedDirs, denyRead, opts).join("\n") }
 }
 
 /**
@@ -148,14 +183,14 @@ function underAny(path: string, roots: string[]): boolean {
   return roots.some((root) => abs === resolve(root) || abs.startsWith(resolve(root) + sep))
 }
 
-export function worktreeSandboxEnv(principal: string, allowWrite: string[], protectedDirs: string[], platform = process.platform, denyRead: string[] = [], worktreesDir?: string): Record<string, string> {
+export function worktreeSandboxEnv(principal: string, allowWrite: string[], protectedDirs: string[], platform = process.platform, denyRead: string[] = [], worktreesDir?: string, opts: SandboxOptions = {}): Record<string, string> {
   const writable = allowWrite.filter((path) => !isLink(path))
   const locked = protectedDirs.filter((path) => underAny(path, writable))
   if (platform === "darwin") {
     const deny = seatbeltPaths([principal, ...(worktreesDir ? [worktreesDir] : [])]).map((p) => `  (subpath ${p})\n`).join("")
     const allow = seatbeltPaths(writable, false).map((p) => `  (subpath ${p})\n`).join("")
     const again = seatbeltPaths(locked).map((p) => `  (subpath ${p})\n`).join("")
-    const profile = seatbeltProfile(protectedDirs, denyRead) + `(deny file-write*\n${deny})\n(allow file-write*\n${allow})\n` + (again ? `(deny file-write*\n${again})\n` : "")
+    const profile = seatbeltProfile(protectedDirs, denyRead, opts) + `(deny file-write*\n${deny})\n(allow file-write*\n${allow})\n` + (again ? `(deny file-write*\n${again})\n` : "")
     return { [SB_PROFILE]: profile }
   }
   const args = ["--dev-bind", "/", "/", "--ro-bind", principal, principal]
@@ -170,7 +205,7 @@ export function worktreeSandboxEnv(principal: string, allowWrite: string[], prot
     if ((real.startsWith(principal + sep) || real === principal) && !underAny(real, allowWrite)) continue
     args.push("--ro-bind", path, path)
   }
-  args.push(...readMaskArgs(denyRead), "--unshare-pid", "--die-with-parent")
+  args.push(...readMaskArgs(denyRead), "--unshare-pid", ...netArgs(opts), "--die-with-parent")
   if (args.some((a) => a.includes("\n") || a.includes("\0"))) throw new Error("bubblewrap argument contains a newline")
   return { [SB_ARGS]: args.join("\n") }
 }
@@ -204,10 +239,11 @@ function sandboxReadsCheckUnchecked(active: string[], platform: string): "ok" | 
   return "not verified"
 }
 
-export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = []): string {
+export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = [], opts: SandboxOptions = {}): string {
+  const strip = stripOpencode + stripUnlisted(opts.envAllow)
   if (platform === "darwin")
-    return `exec /bin/sh -c '${stripOpencode}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
-  return `exec /bin/sh -c '${stripOpencode}shell=$1; cmd=$2; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
+    return `exec /bin/sh -c '${strip}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
+  return `exec /bin/sh -c '${strip}shell=$1; cmd=$2; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {
