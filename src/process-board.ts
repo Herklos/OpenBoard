@@ -1,8 +1,9 @@
+import type { Runner } from "./runner.ts"
 import type { Board } from "./store.ts"
 
 const KEY = Symbol.for("openboard.boards")
 
-export type ProcessBoard = { principal: string; board?: Board; claim?: () => Promise<Board> }
+export type ProcessBoard = { principal: string; board?: Board; runner?: Runner; claim?: () => Promise<Board> }
 
 type Bag = { boards?: Map<string, ProcessBoard> }
 
@@ -19,9 +20,10 @@ export function processBoards(): Map<string, ProcessBoard> {
   return held.boards
 }
 
-export function publishWriter(principal: string, board: Board): void {
+export function publishWriter(principal: string, board: Board, runner?: Runner): void {
   const slot = processBoards().get(principal) ?? { principal }
   slot.board = board
+  slot.runner = runner
   slot.principal = principal
   processBoards().set(principal, slot)
 }
@@ -50,5 +52,8 @@ export function worktreeWriteBlock(principal: string): { message: string; remedy
 
 export function forgetWriter(principal: string, board: Board): void {
   const slot = processBoards().get(principal)
-  if (slot?.board === board) slot.board = undefined
+  if (slot?.board === board) {
+    slot.board = undefined
+    slot.runner = undefined
+  }
 }

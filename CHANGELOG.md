@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Worktree builders claim their assigned cards and report progress to the principal runner. Verified two overlapping builder sessions with separate worktrees, branches and leases on opencode 2.5.0 on Linux.
+
 ## 0.6.0 - 2026-12-13
 
 ### Added

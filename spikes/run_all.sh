@@ -27,7 +27,7 @@ for v in $VERSIONS; do
     t0_e2e t1_claim_race t5_crash t6_phone_form t10_shell_rules t12_seatbelt \
     t13_two_servers t14_pm_tools t15_domains t16_projections t17_runner t18_clients_push \
     t19_runner_failures t20_visible t23_guards t24_spec_to_tasks t25_lock_takeover \
-    t26_inbox t27_tui_surfaces t28_desktop_surfaces t29_worktree_card
+    t26_inbox t27_tui_surfaces t28_desktop_surfaces t29_worktree_card t30_parallel_builders
   do run node tests/$t.mjs $v; done
   # Linux-only: each script writes SKIP (needs Linux) when platform is not linux.
   run node tests/t4_bypass.mjs $v

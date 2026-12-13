@@ -1,0 +1,268 @@
+{
+  "test": "t30_parallel_builders-2.5.0",
+  "verdict": "PASS",
+  "why": "two overlapping builder sessions complete independent tasks in distinct worktrees with distinct leases and clean projections",
+  "platform": "linux",
+  "data": {
+    "ids": [
+      "T-1",
+      "T-2"
+    ],
+    "done": true,
+    "overlap": true,
+    "isolated": true,
+    "distinct": true,
+    "cleanClaims": true,
+    "runner": [
+      {
+        "seq": 23,
+        "ts": "2026-12-13T05:37:14.405Z",
+        "type": "runner_started",
+        "data": {
+          "role": "builder",
+          "session": "ses_d92183f6effebHdWArFEi7H44w",
+          "agent": "builder"
+        },
+        "prev": "09295f1c4d066f07dbd705ea0e5d043cbb3e5cfc33acd33f92ea706e419c08f1",
+        "hash": "f40eb60e34265d6f971063a63848d4e82347a00ddbbb54be292c7d340efd3b51"
+      },
+      {
+        "seq": 25,
+        "ts": "2026-12-13T05:37:14.771Z",
+        "type": "runner_started",
+        "data": {
+          "role": "builder",
+          "session": "ses_d92183e0affetxdUq2pbp3GL0M",
+          "agent": "builder"
+        },
+        "prev": "6ac993647bfe65a3fa8cf19e81e8e25feb79606df3b5eade763ef6ece2b5afa1",
+        "hash": "7493d0a2a38db8de6e76b8bd2d66b2014cfea013135cb29b702ebf2d3c6a0a0f"
+      },
+      {
+        "seq": 28,
+        "ts": "2026-12-13T05:37:15.215Z",
+        "type": "runner_started",
+        "data": {
+          "role": "reviewer",
+          "session": "ses_d92183c4fffeuyCEM9PUOW428R",
+          "agent": "reviewer"
+        },
+        "prev": "37efac34dae89df356b89e1a00ef5ea1ca848798edbf7cd95efaa9c0dcf40ccd",
+        "hash": "e91106657a14fcfd516828b7abb38614c3c776ec3e6f1d116e7241727f5d03e3"
+      },
+      {
+        "seq": 29,
+        "ts": "2026-12-13T05:37:15.224Z",
+        "type": "runner_stopped",
+        "data": {
+          "role": "builder",
+          "session": "ses_d92183f6effebHdWArFEi7H44w",
+          "reason": "claim_none",
+          "steps": 4,
+          "outcome": "advanced",
+          "claimMs": 445
+        },
+        "prev": "e91106657a14fcfd516828b7abb38614c3c776ec3e6f1d116e7241727f5d03e3",
+        "hash": "e4420ef66244bcdeee831ae0df6c79af2b8abc56f754c50a2f51c0aa57aa67a2"
+      },
+      {
+        "seq": 34,
+        "ts": "2026-12-13T05:37:15.396Z",
+        "type": "runner_started",
+        "data": {
+          "role": "reviewer",
+          "session": "ses_d92183b8cffet2N7o48pX3Ydoz",
+          "agent": "reviewer"
+        },
+        "prev": "03bdf3566caae562e0a3298face29bf46baaef0b5a86bad35b512992ccefe074",
+        "hash": "97fbf8d01ccdffced583e99f1244e8c5c7d18d921bd69fac0c7e3e5f66dbcfe3"
+      },
+      {
+        "seq": 36,
+        "ts": "2026-12-13T05:37:15.546Z",
+        "type": "runner_stopped",
+        "data": {
+          "role": "builder",
+          "session": "ses_d92183e0affetxdUq2pbp3GL0M",
+          "reason": "claim_none",
+          "steps": 4,
+          "outcome": "advanced",
+          "claimMs": 575
+        },
+        "prev": "d7f5738cbba8b356b4eb980bbd941cba901284d0b39ebfd61e2c319f5b6976f3",
+        "hash": "c7d8b278cc650f715b6bd6d564500abf15387586a7644c9815b8dd045debf0a8"
+      },
+      {
+        "seq": 38,
+        "ts": "2026-12-13T05:37:15.649Z",
+        "type": "runner_stopped",
+        "data": {
+          "role": "reviewer",
+          "session": "ses_d92183c4fffeuyCEM9PUOW428R",
+          "reason": "claim_none",
+          "steps": 4,
+          "outcome": "advanced",
+          "claimMs": 94
+        },
+        "prev": "7a8f08f3fa06b12971154eaf3bf2db3c99593590a42407a252797a07420c0d65",
+        "hash": "06a95af4074da5a74852716d59e2a9c8d0f488cde27a299a1f7d2e6255c0c49a"
+      },
+      {
+        "seq": 39,
+        "ts": "2026-12-13T05:37:15.709Z",
+        "type": "runner_stopped",
+        "data": {
+          "role": "reviewer",
+          "session": "ses_d92183b8cffet2N7o48pX3Ydoz",
+          "reason": "claim_none",
+          "steps": 4,
+          "outcome": "advanced",
+          "claimMs": 131
+        },
+        "prev": "06a95af4074da5a74852716d59e2a9c8d0f488cde27a299a1f7d2e6255c0c49a",
+        "hash": "e2a2465e601d5952bec76cd2b4c39ee803385a36c7e11602d687ef11003575a5"
+      }
+    ],
+    "worktrees": [
+      {
+        "seq": 22,
+        "ts": "2026-12-13T05:37:14.380Z",
+        "type": "worktree_created",
+        "data": {
+          "id": "T-1",
+          "path": "/workspace/etienne/openboard/v061/run/t30-2.5.0/proj.worktrees/T-1",
+          "branch": "board/T-1-parallel-first",
+          "base": "master",
+          "head": "0a84e8384c6cfdc901d1e4139d4be4331468e972"
+        },
+        "prev": "8f3e581be9c02c8eb075274358131f9147062b2d73cf6aa6ae2461537f550554",
+        "hash": "09295f1c4d066f07dbd705ea0e5d043cbb3e5cfc33acd33f92ea706e419c08f1"
+      },
+      {
+        "seq": 24,
+        "ts": "2026-12-13T05:37:14.737Z",
+        "type": "worktree_created",
+        "data": {
+          "id": "T-2",
+          "path": "/workspace/etienne/openboard/v061/run/t30-2.5.0/proj.worktrees/T-2",
+          "branch": "board/T-2-parallel-second",
+          "base": "master",
+          "head": "0a84e8384c6cfdc901d1e4139d4be4331468e972"
+        },
+        "prev": "f40eb60e34265d6f971063a63848d4e82347a00ddbbb54be292c7d340efd3b51",
+        "hash": "6ac993647bfe65a3fa8cf19e81e8e25feb79606df3b5eade763ef6ece2b5afa1"
+      }
+    ],
+    "claims": [
+      {
+        "seq": 26,
+        "ts": "2026-12-13T05:37:14.795Z",
+        "type": "claimed",
+        "data": {
+          "id": "T-1",
+          "lease": {
+            "session": "ses_d92183f6effebHdWArFEi7H44w",
+            "role": "builder",
+            "agent": "builder",
+            "model": "fakea/m1",
+            "family": "alpha",
+            "expiresAt": "2026-12-13T06:17:14.795Z"
+          }
+        },
+        "prev": "7493d0a2a38db8de6e76b8bd2d66b2014cfea013135cb29b702ebf2d3c6a0a0f",
+        "hash": "c3ef687f7d10121d5f0f0daffa35e79c16815c60f7a430303a6a90733389f5de"
+      },
+      {
+        "seq": 30,
+        "ts": "2026-12-13T05:37:15.271Z",
+        "type": "claimed",
+        "data": {
+          "id": "T-1",
+          "lease": {
+            "session": "ses_d92183c4fffeuyCEM9PUOW428R",
+            "role": "reviewer",
+            "agent": "reviewer",
+            "model": "fakeb/m1",
+            "family": "beta",
+            "expiresAt": "2026-12-13T06:17:15.271Z"
+          }
+        },
+        "prev": "e4420ef66244bcdeee831ae0df6c79af2b8abc56f754c50a2f51c0aa57aa67a2",
+        "hash": "0fecda658d910499390c7c73cd1451352e86a3c1d9452edfe9385169eb3f4b0e"
+      },
+      {
+        "seq": 31,
+        "ts": "2026-12-13T05:37:15.291Z",
+        "type": "claimed",
+        "data": {
+          "id": "T-2",
+          "lease": {
+            "session": "ses_d92183e0affetxdUq2pbp3GL0M",
+            "role": "builder",
+            "agent": "builder",
+            "model": "fakea/m1",
+            "family": "alpha",
+            "expiresAt": "2026-12-13T06:17:15.291Z"
+          }
+        },
+        "prev": "0fecda658d910499390c7c73cd1451352e86a3c1d9452edfe9385169eb3f4b0e",
+        "hash": "ba31de2587e7e1951b7a206ad7717e873e270033f0762f0ccfe02b53f7d367b7"
+      },
+      {
+        "seq": 35,
+        "ts": "2026-12-13T05:37:15.504Z",
+        "type": "claimed",
+        "data": {
+          "id": "T-2",
+          "lease": {
+            "session": "ses_d92183b8cffet2N7o48pX3Ydoz",
+            "role": "reviewer",
+            "agent": "reviewer",
+            "model": "fakeb/m1",
+            "family": "beta",
+            "expiresAt": "2026-12-13T06:17:15.504Z"
+          }
+        },
+        "prev": "97fbf8d01ccdffced583e99f1244e8c5c7d18d921bd69fac0c7e3e5f66dbcfe3",
+        "hash": "d7f5738cbba8b356b4eb980bbd941cba901284d0b39ebfd61e2c319f5b6976f3"
+      }
+    ],
+    "claimResults": [
+      [
+        {
+          "status": "completed",
+          "id": "T-1",
+          "depends_on": []
+        },
+        {
+          "status": "completed",
+          "none": true
+        },
+        {
+          "status": "completed",
+          "none": true
+        }
+      ],
+      [
+        {
+          "status": "completed",
+          "id": "T-2",
+          "depends_on": []
+        },
+        {
+          "status": "completed",
+          "none": true
+        },
+        {
+          "status": "error",
+          "error": {
+            "type": "aborted",
+            "message": "Tool execution interrupted"
+          }
+        }
+      ]
+    ],
+    "verify": "writer: pid 1398098 holds the journal (live)\njournal ok: 39 events, hash chain intact\nprojections ok"
+  },
+  "at": "2026-12-13T05:37:16.026Z"
+}

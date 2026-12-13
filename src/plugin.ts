@@ -100,6 +100,7 @@ export default {
     try {
     const forms = new Map<string, { sessionID: string; formID: string }>()
     let runner: Runner | undefined
+    const locationRunner = () => isPrincipal ? runner : writerFor(principal)?.runner
     let projections: Projections | undefined
     const facts = () => {
       const gate = runner ? runner.gate() : runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
@@ -247,7 +248,6 @@ export default {
     let chain: Promise<unknown> = Promise.resolve()
     const flush = () => (chain = chain.then(sync).catch(() => {}))
     const armWriter = async (board: Board, info: { takeover: boolean; previous?: { pid: number; start: string } }) => {
-      publishWriter(principal, board)
       for (const r of board.list()) known.set(r.id, sig(r))
       bindStatus(board, facts)
       const note = board.note.bind(board)
@@ -279,6 +279,7 @@ export default {
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())
       } catch { runner = undefined }
+      publishWriter(principal, board, runner)
       board.releaseOrphanLeases()
       push.seed(board.list({ needsYou: true }))
       writerStop = new AbortController()
@@ -377,6 +378,7 @@ export default {
             const toolBoard = claimed ?? shared?.board ?? (!READ_TOOLS.has(def.name) ? presence.board : currentBoard())
             if (OWNER_ONLY.has(def.name) && c.agent !== "owner") throw refusal("owner_only", `${def.name} is for the owner agent only.`, "Use board_request_approval and wait for the owner.")
             const sessionID = String(c.sessionID)
+            const runner = locationRunner()
             const watch = runner?.needsModelCheck(sessionID) === true
             let model = ""
             let actual: string | undefined
@@ -467,7 +469,7 @@ export default {
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------
     // ---- enforcement -------------------------------------------------------------------------------------------------
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
-    const fileRoot = (sid: string) => runner?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
+    const fileRoot = (sid: string) => locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
     const guardsFor = (sid: string) => {
       const base = fileRoot(sid)
       if (base === root || base === principal) return guarded
@@ -475,6 +477,7 @@ export default {
     }
     await ctx.tool.hook("execute.before", (e: any) => {
       const sid = String(e.sessionID ?? "")
+      const runner = locationRunner()
       const base = fileRoot(sid)
       if (!isPrincipal && outsideProject(base, e.tool, e.input)) {
         throw refusal("outside_project", "A worktree session can write only inside its worktree.", "Write inside the worktree. The journal is the main checkout's.")
@@ -494,7 +497,7 @@ export default {
       for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
       const sid = String(e.sessionID ?? "")
-      const tree = runner?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
+      const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
       const boxed = tree
         ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree))
         : sandboxEnv(guarded, process.platform, reads.active)
@@ -506,6 +509,7 @@ export default {
     const FILE = new Set(["edit", "write", "patch", "apply_patch", "multiedit"])
     await ctx.permission.hook("evaluate", async (e: any) => {
       const sid = String(e.sessionID ?? "")
+      const runner = locationRunner()
       const owned = !!runner?.owns(sid)
       const resources = Array.isArray(e.resources) ? e.resources as string[] : []
       let noted = false

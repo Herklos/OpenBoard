@@ -753,3 +753,76 @@ test("ensureWorktree passes a hostile title and id as one git argument", () => {
   rmSync(outside, { recursive: true, force: true })
   rmSync(project, { recursive: true, force: true })
 })
+
+test("the second worktree session claims its own card and reports progress to the principal runner", {
+  skip: !sandboxUsable() && "sandbox not usable",
+}, async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const project = realpathSync(p.dir)
+  gitInit(project)
+  const boardDir = join(project, ".board")
+  const configPath = join(boardDir, "config.yaml")
+  writeFileSync(configPath, readFileSync(configPath, "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n"))
+  const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+  const fixture = tmpBoard()
+  fixture.board.close()
+  const t = { ...fixture, board }
+  const first = readyTask(t, "first")
+  const second = readyTask(t, "second")
+  const sessions: string[] = []
+  const runner = new Runner({
+    board, boardDir, now: () => new Date(), sandbox: "on", env: {}, project,
+    familyOfAgent: async () => "openai", config: () => limits,
+    client: {
+      async create() { const id = `ses-${sessions.length + 1}`; sessions.push(id); return id },
+      async prompt() {},
+      wait: () => new Promise<void>(() => {}),
+      async interrupt() {},
+    },
+  })
+  let close: (() => Promise<void>) | undefined
+  try {
+    await runner.trigger()
+    assert.equal(sessions.length, 2)
+    publishWriter(project, board, runner)
+    type Execute = (input: unknown, ctx: unknown) => Promise<{ content: string }>
+    const tools = new Map<string, Execute>()
+    const model = { providerID: "anthropic", id: "claude-opus-5-5" }
+    close = await plugin.setup({
+      location: { directory: board.worktree(second)!.path },
+      tool: {
+        transform(edit: (editor: unknown) => void) {
+          edit({ add: (tool: { name: string; execute: Execute }) => tools.set(tool.name, tool.execute) })
+        },
+        hook() {},
+      },
+      rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+      shell: { hook() {} },
+      permission: { hook() {} },
+      storage: { get: async () => undefined, set: async () => {} },
+      session: {
+        list: async () => [],
+        create: async () => ({ id: "notice" }),
+        update: async () => {},
+        context: async () => [{ type: "assistant", model }],
+      },
+      agent: { get: async () => ({ data: { model } }) },
+    })
+    await tools.get("board_claim")!({}, { agent: "builder", sessionID: sessions[1] })
+    assert.equal(board.heldBy(sessions[1]!), second)
+    assert.equal(board.get(first).run.phase, "queued")
+    await tools.get("board_submit")!({ id: second, evidence: { check: "npm test", exit_code: 0 } },
+      { agent: "builder", sessionID: sessions[1] })
+    assert.equal(runner.live().find(({ session }) => session === sessions[1])?.steps, 2)
+  } finally {
+    await close?.()
+    forgetWriter(project, board)
+    await runner.halt(false)
+    board.close()
+    rmSync(project, { recursive: true, force: true })
+    rmSync(project + ".worktrees", { recursive: true, force: true })
+    rmSync(t.dir, { recursive: true, force: true })
+  }
+})
