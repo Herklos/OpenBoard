@@ -59,7 +59,7 @@ Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-rol
 
 `openboard up` starts the local opencode server and web page. Its startup block shows the OpenBoard version, project name, installed and available domains, configured models, and runner limits. The usual `opencode:`, `web:`, and Ctrl+C lines follow. The `web:` link contains the connection token. Ctrl+C closes the web page and stops opencode when `up` started it.
 
-By default, `up` follows new journal entries and prints tagged lines for runner activity, workflow changes, handoffs, and inbox outcomes. It prints a pulse at most once per minute while sessions are running or when activity totals change. Terminals show local time, and redirected output uses ISO 8601 timestamps with a UTC offset. `--verbose` adds interactive claims, releases, and a runner and queue count at most every 30 seconds. `--quiet` keeps the connection lines and errors. The flags are mutually exclusive and override `OPENBOARD_LOG=quiet|info|verbose`, which defaults to `info`. The log reader leaves the journal untouched.
+By default, `up` follows new journal entries and prints tagged lines for runner activity, workflow changes, handoffs, and inbox outcomes. It prints a pulse when the text changes, at most once per minute. The pulse names running roles, their claimed cards when available, and elapsed session times. Runner claim lines appear at the default info level. When cards are queued and no session is running, the pulse adds a `waiting:` explanation for up to two roles and a count of additional roles. The startup banner shows the explanation once when work is queued. Terminals show local time, and redirected output uses ISO 8601 timestamps with a UTC offset. `--verbose` adds interactive claims, releases, and a runner and queue count at most every 30 seconds. `--quiet` keeps the connection lines and errors. The flags are mutually exclusive and override `OPENBOARD_LOG=quiet|info|verbose`, which defaults to `info`. The log reader leaves the journal untouched.
 
 ### Live configuration
 
@@ -218,7 +218,7 @@ With `opencode serve`, the plugin loads when a client first touches the project 
 
 Costs and limits (defaults in `templates/board/config.yaml` and `src/config.ts`): one concurrent session, one per role, 20 starts per UTC day (`max_sessions_per_day`). Steps and idle time depend on the role class unless you write a number. The day is UTC, from journal timestamps.
 
-Priority, first match wins: `roles.<name>.runner`, then a global `max_steps_per_session` or `idle_stop_seconds` when that key is written, then the class default. Class defaults: manager and validator 60 steps and 300 seconds, executor 400 steps and 600 seconds. `runner.limits.<class>` changes the class default.
+Limits come from `runner.limits.<class>` or the class defaults. Managers and validators default to 60 steps and 300 seconds, and executors default to 400 steps and 600 seconds. An explicit global `max_steps_per_session` or `idle_stop_seconds` overrides the corresponding limit for every class. A setting in `roles.<name>.runner` takes priority for that role. New boards use class limits.
 
 An executor runs at most one session, even when `max_per_role` is higher, because it edits the working tree. `openboard status` and `BOARD.md` then say `limited to 1 session (it edits the working tree)`. With `isolation: worktree` they say `isolation worktree, cap <max_per_role>`. Manager and validator roles use `max_per_role`.
 
@@ -324,6 +324,8 @@ The fix for `permission_denied` is to add the command to the shell rules of that
 `npm install` that reads a token from `~/.npmrc` fails inside the sandbox. Put the file back with `sandbox.allow_read` in `.board/config.yaml` (an absolute path, or `~/...`). That removal is logged on `server_started`. `git` in the project and `npm test` do not need those paths.
 
 ## Permissions
+
+Planner, builder and reviewer agents change board state only through `board_*` tools. They can inspect files, use Git and run the project's checks as their permissions allow. Reviewers verify work read-only and have edit permission denied.
 
 A builder that sits on a permission dialog, a role line that says `permission_denied`, or a suspended role are permission failures. Check them with `openboard doctor` and `openboard status`. Inside the sandbox, `/bin/ps` is denied (`spawnSync /bin/ps EPERM`). The board still opens. The lock stores `start: "unknown"` and compares the pid only, which is weaker if a pid is reused. `doctor` warns, and `server_started` records `lock_start: unknown`. `status` names the runner and the role, including a suspension and `permission_denied`.
 
@@ -434,9 +436,9 @@ After you change the opencode version, re-run the targeted spikes:
 
 `openboard doctor` prints one line per check. `ok` is fine. `warn` does not by itself make the command fail. `FAIL` makes it exit 1. Plain `doctor` only reads.
 
-`openboard doctor --fix` writes the plan from `init --force`: installed files that still match `.board/install.json` or `.board/domains/installed.json` and differ from the templates are replaced; a file you edited is kept and named. Missing `.gitignore` lines are appended. It refuses to apply changes while a writer holds the journal lock and leaves the journal untouched. `openboard doctor --fix --dry-run` prints that plan and writes nothing. `--dry-run` without `--fix` is an error. After a plan is applied the command prints `start opencode to load the updated files`, then the same report as plain `doctor`. Its exit code is that report.
+`openboard doctor --fix` writes the plan from `init --force`: installed files that still match `.board/install.json` or `.board/domains/installed.json` and differ from the templates are replaced; a file you edited is kept and named. It creates missing `.board/inbox/` and `.board/state/` directories and appends missing runtime entries to `.gitignore`. Before appending to an existing `.gitignore`, it saves the original as `.gitignore.bak-<version>` using the installed version or `unknown`. If that backup already exists, the repair exits 1 before writing anything. It refuses to apply changes while a writer holds the journal lock and leaves the journal untouched. `openboard doctor --fix --dry-run` prints that plan and writes nothing. `--dry-run` without `--fix` is an error. After a plan is applied the command prints `start opencode to load the updated files`, then the same report as plain `doctor`. Its exit code is that report.
 
-When the installed `spec-change` workflow or `templates/domains/engineering/workflows/spec-change.yaml` contains `planner.split_tasks`, and `roles.planner.writes` in `.board/config.yaml` has no `task`, `--fix` saves the current config as `.board/config.yaml.bak-<version>` (the version in `.board/install.json`, or `unknown`) and adds `task` on the writes list. Comments and the flow style of that list stay. If `.board/config.yaml.bak-<version>` already exists, `doctor --fix` refuses and writes nothing (exit 1). An aliased or unparseable writes list is reported as `kept` for a hand edit. With the same backup, `--fix` removes `runner.triggers` when its sole entry is `{ kind: task, step: builder.implement }`.
+When the installed `spec-change` workflow or `templates/domains/engineering/workflows/spec-change.yaml` contains `planner.split_tasks`, and `roles.planner.writes` in `.board/config.yaml` has no `task`, `--fix` saves the current config as `.board/config.yaml.bak-<version>` (the version in `.board/install.json`, or `unknown`) and adds `task` on the writes list. Comments and the flow style of that list stay. If `.board/config.yaml.bak-<version>` already exists, `doctor --fix` refuses and writes nothing (exit 1). An aliased or unparseable writes list is reported as `kept` for a hand edit. With the same backup, `--fix` removes `runner.triggers` when its sole entry is `{ kind: task, step: builder.implement }`. With `runner.limits` present, the same backup protects removal of legacy global `runner.max_steps_per_session: 30` and `runner.idle_stop_seconds: 120`. Edit other global values by hand.
 
 For legacy `code` and `pm` installs, `--fix` backs up the old descriptors as `<path>.bak-<domain-version>`, renames them to `engineering.yaml` and `projects.yaml`, and updates the manifest. It upgrades unchanged descriptors and keeps edited descriptors, including their titles. The next writer startup records the renames in the journal.
 
@@ -449,6 +451,12 @@ These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugi
 | `node` | Node >= 22.18. Older is `FAIL`. |
 | `sandbox` | bubblewrap on Linux or Seatbelt on macOS. Missing is `FAIL`. `OPENBOARD_UNSAFE_NO_SANDBOX=1` is `warn`. |
 | `runner` | Enabled by default or by config is `ok` and includes the limits. Explicit `runner.enabled: false` is `ok`. `OPENBOARD_RUNNER=0`, invalid config and triggers that restrict automatic starts are `warn`. Doctor offers `--fix` for the legacy trigger. |
+| `runner` (stop file) | A breaker stop file gives the resume command. For a manual stop, remove `.board/runner.stop` to start the runner. A journal trip alone gives no warning. |
+| `runner` (suspension) | A warning per suspended role gives the UTC expiry, cause kind and `openboard runner resume <role>`. |
+| `runner` (config) | Doctor names unknown top-level runner keys. The runner refuses configurations with unknown keys or a runner block that is present but is not a mapping. |
+| `runner limits` | Doctor shows the global `runner.max_steps_per_session` or `runner.idle_stop_seconds` value and names the classes whose matching settings it overrides. Remove the global key from `.board/config.yaml` to use `runner.limits`. Doctor offers `--fix` for the legacy template values. Per-role overrides still take priority. |
+| `models` | With the model check enabled, runnable roles missing a local model are named. If the configured or live model is unavailable to the check, the session records `unknown` and continues. Set `model:` in `.opencode/agents/<role>.md` or set `runner.require_configured_model: false`. |
+| `runtime` and `gitignore` | Missing `.board/inbox/`, `.board/state/` and runtime ignore entries are warnings. Run `openboard doctor --fix` to restore them. |
 | `approvals` | `ok` and `every gate needs the owner` when `approvals` is absent or `delegate` is empty. `ok` and `policy (N kinds delegated, keep rules M)` when at least one kind is delegated. An unknown kind or a bad keep rule is `FAIL` on `config`. |
 | `self-hosting` | `warn` and `runner from <path>` when the running CLI resolves inside the board checkout. No line when it does not. |
 | `opencode` | `opencode --version`, or `warn` if it is missing. |
@@ -461,7 +469,7 @@ These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugi
 | `journal` | `ok` when the hash chain is intact. A torn last line is `warn` (dropped at the next server start). A broken chain is `FAIL`. |
 | `projections` | Present only when `.board/state/status.json` records write failures. Healthy after past failures is `ok`. Still failing is `warn`. |
 | `protected` | `.board` and `.opencode` must exist (`FAIL` if not). opencode's own directories that do not exist yet are `warn`. |
-| `providers` | Each agent model, and whether that provider is present in opencode auth or in the environment. Presence only: validity and quota are not checked. |
+| `providers` | Checks each agent model's provider against opencode credentials and the environment. When `auth.json` is missing, doctor checks provider IDs from `opencode auth list` and reports unknown if the command is unavailable or fails. This checks presence only. |
 
 `openboard verify` checks the hash chain and, when config is present, the projection files. It prints `journal ok` or `journal BROKEN at line N`. A torn tail is a warning and is not truncated by `verify`. Projection mismatches name the file and say to run `openboard rebuild`. Exit 1 on a broken chain or a bad projection.
 

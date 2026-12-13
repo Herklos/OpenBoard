@@ -67,6 +67,7 @@ export type RunnerConfig = {
   global_steps: boolean
   global_idle: boolean
   class_limits: Record<RoleClass, RoleLimits>
+  configured_limit_classes?: Record<keyof RoleLimits, RoleClass[]>
   triggers: Trigger[]
   /** When true, a runner session whose live model is not the agent model fails. Default true. */
   require_configured_model: boolean
@@ -74,6 +75,7 @@ export type RunnerConfig = {
   worktrees_dir?: string
   /** Branch recorded when a card worktree is created. Default is the checkout's current branch. */
   base_branch?: string
+  unknownKeys?: string[]
   error?: string
 }
 
@@ -110,12 +112,17 @@ export function triggerMatches(record: { kind: string; status: string; flow: Flo
   })
 }
 
-function parseLimits(raw: unknown, base: Record<RoleClass, RoleLimits>): { limits: Record<RoleClass, RoleLimits>; error?: string } {
+function parseLimits(raw: unknown, base: Record<RoleClass, RoleLimits>): {
+  limits: Record<RoleClass, RoleLimits>
+  configured?: Record<keyof RoleLimits, RoleClass[]>
+  error?: string
+} {
   const limits = {
     manager: { ...base.manager }, executor: { ...base.executor }, validator: { ...base.validator },
   }
   if (raw === undefined) return { limits }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { limits, error: "runner.limits must be an object" }
+  const configured: Record<keyof RoleLimits, RoleClass[]> = { max_steps_per_session: [], idle_stop_seconds: [] }
   for (const [key, value] of Object.entries(raw)) {
     if (key !== "manager" && key !== "executor" && key !== "validator") return { limits, error: `runner.limits.${key} must be a recognized class` }
     if (!value || typeof value !== "object" || Array.isArray(value)) return { limits, error: `runner.limits.${key} must be an object` }
@@ -123,9 +130,10 @@ function parseLimits(raw: unknown, base: Record<RoleClass, RoleLimits>): { limit
       if (field !== "max_steps_per_session" && field !== "idle_stop_seconds") return { limits, error: `runner.limits.${key}.${field} must be a recognized key` }
       if (!positive(n, field === "idle_stop_seconds")) return { limits, error: `runner.limits.${key}.${field} must be a positive ${field === "idle_stop_seconds" ? "number" : "integer"}` }
       limits[key][field] = n as number
+      configured[field].push(key)
     }
   }
-  return { limits }
+  return { limits, configured }
 }
 
 function parseThreshold(raw: unknown, block: string, field: string, fallback: number): { count: number; error?: string } {
@@ -191,10 +199,12 @@ export function parseRunner(raw: unknown): RunnerConfig {
   if (raw === undefined) return defaults
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...defaults, error: "runner must be an object" }
   const body = raw as Record<string, unknown>
+  const scalarKeys = ["enabled", "require_configured_model", "max_concurrent", "max_per_role", "max_sessions_per_day", "max_steps_per_session", "idle_stop_seconds"]
+  const knownKeys = [...scalarKeys, "limits", "triggers", "worktrees_dir", "base_branch", "breaker", "signals"]
+  const unknownKeys = Object.keys(body).filter((key) => !knownKeys.includes(key))
+  if (unknownKeys.length) return { ...defaults, unknownKeys, error: `runner.${unknownKeys[0]} must be a recognized key` }
   for (const [key, value] of Object.entries(body)) {
-    if (key === "limits" || key === "triggers" || key === "worktrees_dir" || key === "base_branch" || key === "breaker" || key === "signals") continue
-    if (!Object.hasOwn(defaults, key) || key === "global_steps" || key === "global_idle" || key === "class_limits")
-      return { ...defaults, error: `runner.${key} must be a recognized key` }
+    if (!scalarKeys.includes(key)) continue
     if (key === "enabled" || key === "require_configured_model") {
       if (typeof value !== "boolean") return { ...defaults, error: `runner.${key} must be a boolean` }
     } else {
@@ -230,6 +240,7 @@ export function parseRunner(raw: unknown): RunnerConfig {
   }
   out.global_steps = Object.hasOwn(body, "max_steps_per_session")
   out.global_idle = Object.hasOwn(body, "idle_stop_seconds")
+  if (limits.configured) out.configured_limit_classes = limits.configured
   return out
 }
 
@@ -490,21 +501,34 @@ export function isLegacyRunnerTrigger(triggers: unknown): boolean {
   return isDeepStrictEqual(triggers, [{ kind: "task", step: "builder.implement" }])
 }
 
+export const LEGACY_RUNNER_LIMITS: RoleLimits = { max_steps_per_session: 30, idle_stop_seconds: 120 }
+
 export function removeLegacyRunnerTrigger(yamlText: string): string | undefined {
+  return removeRunnerSetting(yamlText, "triggers", (runner) => isLegacyRunnerTrigger(runner.triggers))
+}
+
+export function removeLegacyRunnerLimits(yamlText: string): string {
+  for (const key of ["max_steps_per_session", "idle_stop_seconds"] as const) {
+    yamlText = removeRunnerSetting(yamlText, key, (runner) =>
+      runner[key] === LEGACY_RUNNER_LIMITS[key] && parseLimits(runner.limits, CLASS_LIMITS).configured !== undefined,
+    ) ?? yamlText
+  }
+  return yamlText
+}
+
+function removeRunnerSetting(yamlText: string, setting: string, matches: (runner: Record<string, unknown>) => boolean): string | undefined {
   let doc
-  let triggers: unknown
   try {
     doc = parseDocument(yamlText, { keepSourceTokens: true })
-    if (doc.errors.length) return undefined
-    triggers = doc.toJS()?.runner?.triggers
+    if (doc.errors.length || !matches(doc.toJS()?.runner ?? {})) return undefined
   } catch { return undefined }
-  if (!isLegacyRunnerTrigger(triggers)) return undefined
   const runner = doc.get("runner", true)
   if (!isMap(runner)) return undefined
-  const index = runner.items.findIndex(({ key }) => isScalar(key) && key.value === "triggers")
+  const index = runner.items.findIndex(({ key }) => isScalar(key) && key.value === setting)
   const pair = runner.items[index]
   const value = pair?.value
   if (!isScalar(pair?.key) || !pair.key.range || !isNode(value) || !value.range) return undefined
+  if (isScalar(value) && value.anchor) return undefined
   const start = pair.srcToken?.start.find((token) => token.type === "explicit-key-ind")?.offset ?? pair.key.range[0]
   const end = value.range[1]
   const source = runner.srcToken

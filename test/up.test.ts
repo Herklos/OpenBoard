@@ -4,7 +4,9 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSy
 import { basename, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { loadConfig } from "../src/config.ts"
 import { acquireLock, readLock } from "../src/lock.ts"
+import { Board } from "../src/store.ts"
 import { ROOT, tmp, tmpProject } from "./helpers.ts"
 
 const main = join(ROOT, "src/main.ts")
@@ -61,10 +63,11 @@ test("openboard up spawns fake opencode, prints the status block, and SIGTERM re
   assert.equal(p.cli(["init"]).code, 0)
   const bin = fakeOpencode(p.dir)
   const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_UP_TIMEOUT_MS: "10000" })
-  await waitFor(() => /web: http:\/\//.test(out()) && /opencode: pid /.test(out()))
+  t.after(() => { child.kill("SIGTERM") })
+  await waitFor(() => /Ctrl\+C stops both/.test(out()))
   assert.match(out(), /opencode: pid \d+ on http:\/\/127\.0\.0\.1:\d+ \(started by openboard up\)/)
   assert.match(out(), /web: http:\/\/127\.0\.0\.1:\d+/)
-  assert.match(out(), /Ctrl\+C stops both/)
+  assert.doesNotMatch(out(), /^  waiting:/m)
   assert.ok(readLock(join(p.dir, ".board/log")))
   const pidMatch = /opencode: pid (\d+)/.exec(out())
   assert.ok(pidMatch)
@@ -93,14 +96,20 @@ test("openboard up with an existing lock holder does not spawn and does not sign
   const p = tmpProject()
   t.after(() => rmSync(p.dir, { recursive: true, force: true }))
   assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  board.file({ kind: "spec_row", title: "Queued work" }, "planner")
+  board.close()
   mkdirSync(join(p.dir, ".board/log"), { recursive: true })
   const held = acquireLock(join(p.dir, ".board/log"))
   t.after(() => held.release())
   const bin = fakeOpencode(p.dir)
-  const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin })
-  await waitFor(() => /already running here/.test(out()) && /web: http:\/\//.test(out()))
+  const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_RUNNER: "0" })
+  t.after(() => { child.kill("SIGTERM") })
+  await waitFor(() => out().includes("Ctrl+C stops the web page"))
   assert.match(out(), new RegExp(`opencode: already running here \\(pid ${held.owner.pid}`))
+  assert.match(out(), /web: http:\/\//)
   assert.match(out(), /Ctrl\+C stops the web page; the existing opencode keeps running/)
+  assert.deepEqual(out().match(/^  waiting:.*$/gm), ["  waiting: runner off (disabled by OPENBOARD_RUNNER=0)"])
   child.kill("SIGTERM")
   await waitFor(() => child.exitCode !== null || child.signalCode !== null)
   assert.equal(child.exitCode, 0)

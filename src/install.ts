@@ -1,6 +1,6 @@
 // `openboard init`: copies the plugin bundle and the templates into a project. Nothing here imports opencode.
 import { createHash } from "node:crypto"
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { planDomain } from "./domain.ts"
 import { boardRoot } from "./root.ts"
@@ -10,6 +10,13 @@ export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
 const DEV_ENTRY = ".opencode/plugins/board.ts"
 const INSTALL = ".board/install.json"
 const IGNORE = [".board/state/", ".board/records/", ".board/BOARD.md", ".board/log/*.tmp", ".board/runner.stop", ".board/log/.lock", ".board/inbox/", ".board/chat/"]
+
+export const RUNTIME_DIRS = [".board/inbox", ".board/state"]
+
+export function missingIgnoreLines(text: string): string[] {
+  const have = text.split("\n").map((line) => line.trim())
+  return IGNORE.filter((line) => !have.includes(line) && !have.includes(line.replace(/\/$/, "")) && !have.includes(line.replace(/\/?$/, "/")))
+}
 
 export class InitError extends Error {
   readonly code: string
@@ -21,15 +28,15 @@ export class InitError extends Error {
 
 export function planBackup(root: string, path: string, version: string | undefined, data: string | Buffer): Plan[number] {
   const bak = `${path}.bak-${version && /^[\w.+-]+$/.test(version) ? version : "unknown"}`
-  if (existsSync(join(root, bak))) throw new InitError("backup_exists", `${bak} already exists. Move it away so ${path} can be backed up before it changes.`)
+  if (lstatSync(join(root, bak), { throwIfNoEntry: false })) throw new InitError("backup_exists", `${bak} already exists. Move it away so ${path} can be backed up before it changes.`)
   return { path: bak, data }
 }
 
 export type Write = (path: string, data: string | Buffer) => void
-export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write; migrateDomains?: boolean }
+export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write; migrateDomains?: boolean; preservedConfig?: string }
 export type DomainReport = { created: string[]; updated: string[]; unchanged: string[]; skipped: { path: string; reason: string }[] }
 export type InitReport = DomainReport & { gitignore: "created" | "appended" | "unchanged"; domains: { engineering: DomainReport; general?: DomainReport } }
-export type Plan = { path: string; data?: string | Buffer }[]
+export type Plan = { path: string; data?: string | Buffer; directory?: true }[]
 type Installed = { version: string; logFormat: number; files: Record<string, string> }
 
 export const sha = (b: string | Buffer) => createHash("sha256").update(b).digest("hex")
@@ -109,9 +116,13 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
     throw new InitError("log_format", `The journal here is format ${prev.logFormat}, this OpenBoard writes format ${LOG_FORMAT}. Migrate or use a matching OpenBoard.`)
 
   const wanted = templateFiles(o.templates)
+  const configPath = ".board/config.yaml"
+  const matchesConfigTemplate = o.preservedConfig !== undefined && wanted[configPath]?.toString("utf8") === o.preservedConfig
+  if (o.preservedConfig !== undefined) delete wanted[configPath]
   const devEntry = existsSync(join(dir, DEV_ENTRY))
   if (!devEntry) wanted[PLUGIN_PATH] = readFileSync(o.plugin)
   const { plan, files, report } = planFiles(dir, wanted, prev?.files, o.force)
+  if (matchesConfigTemplate) files[configPath] = sha(o.preservedConfig!)
   if (devEntry) report.skipped.unshift({ path: PLUGIN_PATH, reason: `${DEV_ENTRY} is this checkout's own plugin entry` })
   const domain = planDomain(dir, "engineering", o, plan, files)
   const general = o.migrateDomains ? undefined : planDomain(dir, "general", o, [...plan, ...domain.plan], files)
@@ -121,14 +132,19 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
   if (!prev || record !== readFileSync(join(dir, INSTALL), "utf8")) plan.push({ path: INSTALL, data: record })
 
   const ig = join(dir, ".gitignore")
-  const old = existsSync(ig) ? readFileSync(ig, "utf8") : ""
-  const have = old.split("\n").map((l) => l.trim())
-  const missing = IGNORE.filter((l) => !have.includes(l) && !have.includes(l.replace(/\/$/, "")) && !have.includes(l.replace(/\/?$/, "/")))
-  if (missing.length) {
-    plan.push({ path: ".gitignore", data: old + (old && !old.endsWith("\n") ? "\n" : "") + missing.join("\n") + "\n" })
-    r.gitignore = old ? "appended" : "created"
+  const ignoreStat = lstatSync(ig, { throwIfNoEntry: false })
+  if (!ignoreStat || ignoreStat.isFile()) {
+    const old = ignoreStat ? readFileSync(ig) : Buffer.alloc(0)
+    const missing = missingIgnoreLines(old.toString("utf8"))
+    if (missing.length) {
+      const suffix = (old.length && old.at(-1) !== 10 ? "\n" : "") + missing.join("\n") + "\n"
+      plan.push({ path: ".gitignore", data: Buffer.concat([old, Buffer.from(suffix)]) })
+      r.gitignore = ignoreStat ? "appended" : "created"
+    }
   }
 
+  for (const path of RUNTIME_DIRS)
+    if (!lstatSync(join(dir, path), { throwIfNoEntry: false })) plan.push({ path, directory: true })
   return { plan: [...plan, ...domain.plan, ...(general?.plan ?? [])], report: r }
 }
 
@@ -172,10 +188,12 @@ export function applyPlan(dir: string, plan: Plan, write: Write = writeAtomic) {
   const done: { full: string; was: Buffer | undefined }[] = []
   const madeDirs: string[] = []
   try {
-    for (const { path, data } of plan) {
+    for (const { path, data, directory } of plan) {
       const full = join(dir, path)
-      for (let d = dirname(full); !existsSync(d); d = dirname(d)) madeDirs.push(d)
-      mkdirSync(dirname(full), { recursive: true })
+      const parent = directory ? full : dirname(full)
+      for (let d = parent; !existsSync(d); d = dirname(d)) madeDirs.push(d)
+      mkdirSync(parent, { recursive: true })
+      if (directory) continue
       const was = existsSync(full) ? readFileSync(full) : undefined
       done.push({ full, was })
       if (data === undefined) rmSync(full)

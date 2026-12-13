@@ -1,18 +1,19 @@
 // The `openboard` command: init, read-only views (list, show, stats, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
-import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
+import { tmpdir } from "node:os"
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { isLegacyRunnerTrigger, loadConfig, splitsTasks } from "./config.ts"
+import { isLegacyRunnerTrigger, LEGACY_RUNNER_LIMITS, loadConfig, splitsTasks } from "./config.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
-import { projectionFacts, statusData, statusText } from "./status.ts"
-import { formatEvent } from "./tail.ts"
+import { projectionFacts, runnerStop, statusData, statusText, utcTime } from "./status.ts"
+import { formatEvent, logText } from "./tail.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
-import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, PLUGIN_PATH, pluginDrift, tuiPluginStatus } from "./install.ts"
+import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
@@ -482,6 +483,11 @@ function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
   }
 }
 
+function doctorOpencodeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR } = env
+  return { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR }
+}
+
 function gitRead(cwd: string, args: string[]): { status: number; stdout: string } {
   const run = spawnSync(gitBin(), args, { cwd, encoding: "utf8", timeout: 2000, env: gitEnv() })
   return { status: run.status ?? 1, stdout: run.stdout ?? "" }
@@ -794,10 +800,31 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     const runner = cfg.runner
     if (!cfg.approvals.delegate.length) line("ok", "approvals", "every gate needs the owner")
     else line("ok", "approvals", `policy (${cfg.approvals.delegate.length} kinds delegated, keep rules ${cfg.approvals.keep.length})`)
-    if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
+    if (runner.unknownKeys?.length)
+      line("warn", "runner", `unknown keys ${logText(runner.unknownKeys.join(", "))} ignored. The runner refuses this config. Correct runner in .board/config.yaml.`)
+    else if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
     else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
     else if (!runner.enabled) line("ok", "runner", "disabled in config (runner.enabled: false)")
     else line("ok", "runner", `enabled (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
+    for (const [key, isGlobal] of [
+      ["max_steps_per_session", runner.global_steps],
+      ["idle_stop_seconds", runner.global_idle],
+    ] as const) {
+      const classes = runner.configured_limit_classes?.[key]
+      if (!isGlobal || !classes) continue
+      const legacy = runner[key] === LEGACY_RUNNER_LIMITS[key]
+      const hint = legacy ? ". openboard doctor --fix removes it" : ""
+      if (classes.length)
+        line("warn", "runner limits", `runner.${key}: ${runner[key]} overrides runner.limits for ${classes.join(", ")}. Remove runner.${key} to use runner.limits${hint}`)
+      else if (legacy)
+        line("warn", "runner limits", `runner.${key}: ${runner[key]} overrides class defaults. Remove runner.${key} to use runner.limits${hint}`)
+    }
+    if (runner.require_configured_model !== false) {
+      const roles = Object.keys(cfg.roles).filter((role) => role !== "owner" && cfg.roles[role]?.mode !== "interactive")
+      for (const [role, model] of Object.entries(readAgentModels(root, roles))) {
+        if (!model) line("warn", "models", logText(`role ${role} has no configured model; the model check reports unknown if no model is available. Set model: in .opencode/agents/${role}.md or runner.require_configured_model: false`))
+      }
+    }
     const incidentAfter = runner.signals?.incident_after
     const sources = runner.signals?.sources ?? []
     const threshold = incidentAfter ? `runner failures file an incident after ${incidentAfter}` : "off"
@@ -832,10 +859,23 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       line("warn", "gitignore", `${file} is tracked; git rm --cached ${file}`)
   } catch { /* not a git checkout, or git is missing */ }
   try {
-    const ignore = existsSync(join(root, ".gitignore")) ? readFileSync(join(root, ".gitignore"), "utf8") : ""
-    if (ignore.includes(".board/inbox/")) line("ok", "inbox", ".board/inbox/ is gitignored")
-    else line("warn", "inbox", ".board/inbox/ is not in .gitignore. Run openboard init or add the line.")
-  } catch { line("warn", "inbox", "could not read .gitignore") }
+    const path = join(root, ".gitignore")
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    const ignore = !stat || stat.isFile() ? (stat ? readFileSync(path, "utf8") : "") : undefined
+    if (ignore === undefined) line("warn", "gitignore", ".gitignore is not a regular file. Add the runtime entries by hand.")
+    else {
+      const missing = missingIgnoreLines(ignore)
+      if (missing.length) line("warn", "gitignore", `missing ${missing.join(", ")}; run openboard doctor --fix`)
+      else line("ok", "gitignore", "board runtime files ignored")
+    }
+  } catch { line("warn", "gitignore", "could not read .gitignore") }
+  for (const path of RUNTIME_DIRS) {
+    const stat = statSync(join(root, path), { throwIfNoEntry: false })
+    if (!stat && !lstatSync(join(root, path), { throwIfNoEntry: false })) line("warn", "runtime", `${path} missing; run openboard doctor --fix`)
+    else if (!stat?.isDirectory()) line("warn", "runtime", `${path} must be a directory; move the existing file, then run openboard doctor --fix`)
+  }
+  const stop = runnerStop(join(root, ".board"))
+  if (stop === "manual") line("warn", "runner", "manual stop: remove .board/runner.stop to start the runner")
 
   const ocDirs = opencodeDirs(process.env)
   const missingOc = ocDirs.filter((d) => !existsSync(d))
@@ -845,7 +885,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   const oc = onPath("opencode", process.env)
   if (!oc) line("warn", "opencode", "not found on PATH")
   else {
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("OPENCODE_")))
+    const env = doctorOpencodeEnv(process.env)
     try {
       const raw = execFileSync(oc, ["--version"], { timeout: 5000, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n")[0] ?? ""
       const found = /(\d+\.\d+\.\d+)/.exec(raw)?.[1]
@@ -925,6 +965,14 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   line("ok", "board root", root)
   try {
     const board = Board.openReadOnly(join(root, ".board/log/events.ndjson"), loadConfig(join(root, ".board")))
+    if (stop === "breaker") {
+      const breaker = board.runner.breaker
+      const role = breaker.tripped?.role || breaker.last?.role || "<role>"
+      const when = breaker.tripped?.day === new Date().toISOString().slice(0, 10) ? "breaker tripped today" : "breaker stop file remains"
+      line("warn", "runner", logText(`${when} (.board/runner.stop); openboard runner resume ${role}`))
+    }
+    for (const [role, suspension] of Object.entries(board.runner.suspended))
+      line("warn", "runner", logText(`${role} suspended until ${utcTime(suspension.until, true)} (${suspension.cause?.kind ?? "unknown"}); openboard runner resume ${role}`))
     const trees = board.worktreeList()
     const pending = board.pendingHandoffs()
     for (const p of pending) line("warn", "handoff", `${p.id} → ${p.to} pending`)
@@ -1043,47 +1091,51 @@ const PROVIDER_ENV: Record<string, readonly string[]> = {
   perplexity: ["PERPLEXITY_API_KEY"],
 }
 
-/** Provider names present in opencode's auth file. Values are never copied out. */
-function authProviderNames(env: NodeJS.ProcessEnv): Set<string> {
+function authProviderNames(env: NodeJS.ProcessEnv): Set<string> | undefined {
   const file = join(opencodeDirs(env)[1]!, "auth.json")
+  if (!existsSync(file)) {
+    const oc = onPath("opencode", env)
+    if (!oc) return
+    try {
+      // OpenCode loads project plugins during auth listing. A plugin can write to the board.
+      const output = execFileSync(resolve(oc), ["auth", "list", "--format", "json"], {
+        cwd: tmpdir(), timeout: 2000, killSignal: "SIGKILL", env: doctorOpencodeEnv(env), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+      })
+      const rows: unknown = JSON.parse(output)
+      if (!Array.isArray(rows) || !rows.every((row) => typeof row?.id === "string")) return
+      return new Set(rows.map((row) => row.id.toLowerCase()))
+    } catch { return }
+  }
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"))
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Set()
     const names = new Set<string>()
     for (const [name, value] of Object.entries(parsed)) {
       if (value === null || value === undefined || value === "") continue
-      names.add(name)
+      names.add(name.toLowerCase())
     }
     return names
   } catch { return new Set() }
 }
 
 function providerPresent(provider: string, names: Set<string>, env: NodeJS.ProcessEnv): boolean {
-  if (names.has(provider)) return true
-  const keys = PROVIDER_ENV[provider]
-  if (!keys) return false
-  return keys.some((key) => {
-    const value = env[key]
-    return typeof value === "string" && value.length > 0
-  })
+  const id = provider.toLowerCase()
+  return names.has(id) || (PROVIDER_ENV[id]?.some((key) => Boolean(env[key])) ?? false)
 }
 
 export function providerLine(root: string, env: NodeJS.ProcessEnv): { level: "ok" | "warn"; detail: string } {
   const note = "presence only, validity and quota are not checked"
-  const agents = join(root, ".opencode", "agents")
-  const rows: { agent: string; provider: string; present: boolean }[] = []
-  if (existsSync(agents)) {
-    const names = authProviderNames(env)
-    for (const file of readdirNames(agents)) {
-      if (!file.endsWith(".md")) continue
-      const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(join(agents, file), "utf8"))
-      const model = front ? parse(front[1]).model : undefined
-      if (typeof model !== "string" || !model.includes("/")) continue
-      const provider = model.split("/")[0]!
-      rows.push({ agent: file.slice(0, -3), provider, present: providerPresent(provider, names, env) })
-    }
-  }
-  if (rows.length === 0) return { level: "ok", detail: `no agent model to check (${note})` }
+  const agents = readdirNames(join(root, ".opencode", "agents"))
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => file.slice(0, -3))
+  const models = Object.entries(readAgentModels(root, agents)).filter(([, model]) => model !== undefined)
+  if (models.length === 0) return { level: "ok", detail: `no agent model to check (${note})` }
+  const names = authProviderNames(env)
+  if (!names) return { level: "warn", detail: "unknown (credentials are not in auth.json)" }
+  const rows = models.map(([agent, model]) => {
+    const provider = model!.split("/")[0]!
+    return { agent, provider, present: providerPresent(provider, names, env) }
+  })
   const parts = rows.map((row) => `${row.agent} ${row.provider} ${row.present ? "present" : "absent"}`)
   return { level: rows.some((row) => !row.present) ? "warn" : "ok", detail: `${parts.join(", ")} (${note})` }
 }

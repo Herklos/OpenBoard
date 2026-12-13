@@ -61,6 +61,15 @@ test("PLAN-STATUS verdict paths exist, and OB22 is this unmerged branch", () => 
   }
 })
 
+test("the reviewer prompt permits git and test commands while denying edits", () => {
+  const reviewer = read("templates/opencode/agents/reviewer.md")
+  assert.doesNotMatch(reviewer, /work only through/i)
+  assert.match(reviewer, /\bboard state\b.*`board_\*`/i)
+  assert.match(reviewer, /\bgit status\b.*\bgit diff\b.*\bgit show\b.*\bgit log\b/)
+  assert.match(reviewer, /test commands/)
+  assert.match(reviewer, /action: edit\s+resource: "\*"\s+effect: deny/)
+})
+
 test("the JSX note ends the build skill", () => {
   const note = "A client plugin that renders JSX has to compile that JSX for the host. That cost is not proven. Use the dialogs and the status slot measured by t27 unless a spike measures the JSX.\n"
   assert.ok(read("templates/domains/engineering/skills/build/SKILL.md").endsWith(note))

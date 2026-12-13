@@ -1,9 +1,13 @@
 // One status calculation for board_status, BOARD.md, `openboard status` and later the desktop.
 // BOARD.md passes journal facts only, so a later `openboard verify` does not depend on the clock or the environment.
+import { readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
+import { readAgentModels } from "./agent-models.ts"
 import { causeDetail, causeHint, type Cause } from "./cause.ts"
-import { triggerMatches } from "./config.ts"
+import { familyOf, loadConfig, triggerMatches } from "./config.ts"
 import { formatProcessStart, holderAdvice, processCommand } from "./lock.ts"
-import type { Board, BoardRecord } from "./store.ts"
+import { runnerAvailability } from "./runner.ts"
+import { Board, type BoardRecord } from "./store.ts"
 
 export type StatusFacts = {
   now: Date
@@ -49,9 +53,9 @@ const stepRole = (record: BoardRecord) => {
   return entry && "step" in entry ? entry.step.split(".")[0] : undefined
 }
 
-function clock(iso: string): string {
+export function utcTime(iso: string, includeDate = false): string {
   const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)
-  return match ? `${match[1]} ${match[2]} UTC` : iso
+  return match ? `${includeDate ? `${match[1]} ` : ""}${match[2]} UTC` : iso
 }
 
 function quote(message: string): string {
@@ -59,8 +63,50 @@ function quote(message: string): string {
   return `« ${short} »`
 }
 
-function roleLine(board: Board, role: string, facts: StatusFacts): string {
-  if (board.config.roles[role]?.mode === "interactive") return "Primary · chat"
+export function runnerStop(boardDir: string): "breaker" | "manual" | undefined {
+  const path = join(boardDir, "runner.stop")
+  try {
+    const stat = statSync(path)
+    return stat.isFile() && stat.size === 8 && readFileSync(path, "utf8") === "breaker\n" ? "breaker" : "manual"
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "manual"
+  }
+}
+
+export function waitingLine(root: string, logPath: string, now: Date, startupRunner?: StatusFacts["runner"]): string | undefined {
+  const boardDir = join(root, ".board")
+  const board = Board.openReadOnly(logPath, loadConfig(boardDir), () => now)
+  try {
+    const records = board.records()
+    const queued = records.filter((record) => record.run.phase === "queued")
+    if (!queued.length) return
+    const stop = runnerStop(boardDir)
+    if (stop === "breaker") {
+      const role = board.runner.breaker.tripped?.role || board.runner.breaker.last?.role || "<role>"
+      return `waiting: breaker stop file (openboard runner resume ${role})`
+    }
+    if (stop) return "waiting: manual stop file (remove .board/runner.stop)"
+    const facts = { ...projectionFacts(board), now, readonly: true }
+    const gate = runnerAvailability(board.config.runner, process.env, "on", false)
+    const runner = gate.runner === "off" ? { state: gate.runner, why: gate.why }
+      : facts.server.mode === "none" && facts.runner.state !== "refused" ? startupRunner
+      : facts.runner
+    if (runner && runner.state !== "on" && runner.why !== "stop file") return `waiting: runner off (${runner.why})`
+    const roles = [...new Set(queued.map(stepRole).filter((role): role is string => !!role))]
+    const selected = roles.slice(0, 2)
+    const models = readAgentModels(root, selected.filter((role) => board.config.roles[role]?.independent_of))
+    const families = Object.fromEntries(Object.entries(models).map(([role, model]) =>
+      [role, model ? familyOf(model, board.config.families) : undefined]))
+    const clauses = selected.map((role) => `${role} ${roleLine(board, role, { ...facts, families }, true)}`)
+    if (roles.length > selected.length) clauses.push(`+${roles.length - selected.length}`)
+    return `waiting: ${clauses.join(" · ") || (records.some(needsPerson) ? "records need a person" : "no eligible records")}`
+  } finally { board.close() }
+}
+
+const needsPerson = (record: BoardRecord) => record.run.phase === "awaiting_approval" || record.run.phase === "held"
+
+function roleLine(board: Board, role: string, facts: StatusFacts, short = false): string {
+  if (board.config.roles[role]?.mode === "interactive") return short ? "needs a person" : "Primary · chat"
   const runner = board.runner
   const suspended = runner.suspended[role]
   const live = facts.live?.find((item) => item.role === role)
@@ -69,31 +115,44 @@ function roleLine(board: Board, role: string, facts: StatusFacts): string {
   const max = board.config.runner.max_sessions_per_day
   if (facts.stopFile) return "stopped: stop file"
   if (suspended) {
+    if (short) return `suspended until ${utcTime(suspended.until)} (openboard runner resume ${role})`
     const kind = suspended.cause?.kind ?? "unknown"
     const detail = causeDetail(suspended.cause)
-    return `suspended until ${clock(suspended.until)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${causeHint(kind)}`
+    return `suspended until ${utcTime(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${causeHint(kind)}`
   }
-  const active = live ?? runningFromJournal(board).find((item) => item.role === role)
+  const active = live ?? (short ? undefined : runningFromJournal(board).find((item) => item.role === role))
   if (active) return active.steps === undefined ? `running (session ${active.session})` : `running (session ${active.session}, étape ${active.steps})`
   if (starts >= max) return `daily limit reached (${max} starts, UTC day)`
   const retryAt = runner.retryUntil[role]
   const failures = runner.failures[role] ?? 0
   const quiet = runner.quiet[role] ?? 0
-  if (retryAt && (failures > 0 || quiet > 0)) {
+  if (retryAt && (short ? Date.parse(retryAt) > facts.now.getTime() : failures > 0 || quiet > 0)) {
+    if (short) return `retry at ${utcTime(retryAt)}`
     const cause = lastCause(board, role)
     const detail = cause ? `${cause.kind}, ${quote(cause.message)}` : "unknown, « cause not available from opencode »"
     const which = failures > 0 ? `failure ${failures}/3` : `quiet ${quiet}/3`
-    return `waiting: retry at ${clock(retryAt)} (${which}: ${detail})`
+    return `waiting: retry at ${utcTime(retryAt, true)} (${which}: ${detail})`
   }
   const queued = board.records().filter((record) => record.run.phase === "queued" && stepRole(record) === role)
   const spec = board.config.roles[role]
+  const eligible = short ? board.eligible(role, { readonly: true }) : []
+  const matching = eligible.filter((record) => triggerMatches(record, board.config.runner.triggers))
+  if (eligible.length && !matching.length) return "has no trigger matches"
   if (spec?.independent_of && facts.families && queued.length) {
     const family = facts.families[role]
-    if (family === undefined) return `blocked: the family of ${role} cannot be read`
-    const blocked = queued.filter((record) => record.run.last && record.run.last.family === family)
-    if (blocked.length === queued.length) return `blocked: same family as the work (${family})`
+    const candidates = short ? matching : queued
+    if (candidates.length) {
+      if (family === undefined) return short ? "blocked: family unknown" : `blocked: the family of ${role} cannot be read`
+      if (candidates.every((record) => record.run.last?.family === family)) return `blocked: same family as the work (${family})`
+      if (short && candidates.every((record) => !record.run.last || record.run.last.family === family)) return "blocked: no independent work"
+    }
   }
-  const people = board.records().filter((record) => record.run.phase === "awaiting_approval" || record.run.phase === "held")
+  const people = board.records().filter(needsPerson)
+  if (short) {
+    if (eligible.length) return "waiting to start"
+    return queued.some((record) => board.blockedBy(record.id).some((id) => people.some((person) => person.id === id)))
+      ? "needs a person" : "has no eligible records"
+  }
   const limited = capNote(spec, board.config.runner.max_per_role)
   if (!queued.length && people.length) return `waiting: records need a person (${people.map((record) => record.id).join(", ")})${limited}`
   const ready = readyNotTriggered(board, role, facts.readonly).length
@@ -173,7 +232,7 @@ export function specsWithoutTasks(board: Board, now?: Date): string[] {
     if (tasks.some((task) => task.cites.includes(spec.id))) continue
     const approved = [...board.history(spec.id).entries].reverse().find((entry) => entry.event === "approved")
     const since = approved?.ts ?? board.history(spec.id).updated
-    lines.push(`${spec.id} approved, no task cites it (${now ? `for ${age(since, now)}` : `approved ${clock(since)}`})`)
+    lines.push(`${spec.id} approved, no task cites it (${now ? `for ${age(since, now)}` : `approved ${utcTime(since, true)}`})`)
   }
   return lines
 }
@@ -223,7 +282,7 @@ export function parkLine(board: Board, record: BoardRecord): string | undefined 
   const gate = record.run.phase === "awaiting_approval" && record.run.pending?.gate === true
   const entry = [...history.entries].reverse().find((item) => gate ? item.event === "accepted" : item.event === "held" || item.event === "approval_requested")
   const who = entry?.by?.role ?? (gate ? "workflow" : "owner")
-  return `${record.id} since ${clock(entry?.ts ?? history.updated)}: ${parkReason(record)}, parked by ${who}. ${parkAction(record)}`
+  return `${record.id} since ${utcTime(entry?.ts ?? history.updated, true)}: ${parkReason(record)}, parked by ${who}. ${parkAction(record)}`
 }
 
 export function statusData(board: Board, facts: StatusFacts): StatusData {
