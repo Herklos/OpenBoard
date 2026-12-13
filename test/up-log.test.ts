@@ -6,7 +6,9 @@ import { test } from "node:test"
 import { formatEvent } from "../src/tail.ts"
 import type { BoardEvent } from "../src/events.ts"
 import { startUpLog } from "../src/up-log.ts"
-import { tmp } from "./helpers.ts"
+import { Board } from "../src/store.ts"
+import { loadConfig } from "../src/config.ts"
+import { tmp, tmpProject } from "./helpers.ts"
 
 const ts = "2026-12-12T10:00:00.000Z"
 const line = (type: string, data: Record<string, unknown>, at = ts) => JSON.stringify({ ts: at, type, data }) + "\n"
@@ -133,4 +135,27 @@ test("config events have matching tail and up messages", () => {
     assert.equal(formatEvent(event), `10:00:00 ${message}`)
     assert.deepEqual(formatEvent(event, context), { tag: "config", level, message })
   }
+})
+
+test("up explains changed idle pulses while queued roles are suspended", async (t) => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date(ts))
+  board.note("server_started", { runner: "on" })
+  let clock = Date.parse(ts)
+  const lines: string[] = []
+  const log = startUpLog({ root: p.dir, logPath: p.log, level: "info", out: (s) => lines.push(s), now: () => new Date(clock) })
+  t.after(() => { log.stop(); board.close(); rmSync(p.dir, { recursive: true, force: true }) })
+
+  board.note("runner_suspended", { role: "planner", until: "2026-12-12T18:50:00.000Z" })
+  board.file({ kind: "spec_row", title: "Queued work" }, "planner")
+  await waitForLine(lines, "waiting: planner suspended until 18:50 UTC (openboard runner resume planner)")
+  clock += 60_000
+  board.note("server_started", { runner: "on" })
+  await waitForLine(lines, "server ready")
+  assert.equal(lines.filter((s) => s.includes("pulse")).length, 1)
+
+  board.note("runner_started", { role: "builder", session: "ses_1" })
+  await waitForLine(lines, "pulse · 1 running (builder, 1m0s) · 0 need you · 1 queued")
+  assert.doesNotMatch(lines.find((s) => s.includes("pulse · 1 running"))!, /waiting:/)
 })

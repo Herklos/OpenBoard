@@ -1,18 +1,18 @@
 // The `openboard` command: init, read-only views (list, show, stats, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
-import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isLegacyRunnerTrigger, loadConfig, splitsTasks } from "./config.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
-import { projectionFacts, statusData, statusText } from "./status.ts"
-import { formatEvent } from "./tail.ts"
+import { projectionFacts, runnerStop, statusData, statusText, utcTime } from "./status.ts"
+import { formatEvent, logText } from "./tail.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
-import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, PLUGIN_PATH, pluginDrift, tuiPluginStatus } from "./install.ts"
+import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
@@ -794,10 +794,18 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     const runner = cfg.runner
     if (!cfg.approvals.delegate.length) line("ok", "approvals", "every gate needs the owner")
     else line("ok", "approvals", `policy (${cfg.approvals.delegate.length} kinds delegated, keep rules ${cfg.approvals.keep.length})`)
-    if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
+    if (runner.unknownKeys?.length)
+      line("warn", "runner", `unknown keys ${logText(runner.unknownKeys.join(", "))} ignored. The runner refuses this config. Correct runner in .board/config.yaml.`)
+    else if (runner.error) line("warn", "runner", `invalid: ${runner.error}`)
     else if (process.env.OPENBOARD_RUNNER === "0") line("warn", "runner", "disabled by OPENBOARD_RUNNER=0")
     else if (!runner.enabled) line("ok", "runner", "disabled in config (runner.enabled: false)")
     else line("ok", "runner", `enabled (limits: ${runner.max_concurrent} concurrent, ${runner.max_per_role} per role, ${runner.max_sessions_per_day} per UTC day). Class defaults apply unless a global or per-role limit is written. OPENBOARD_RUNNER=1 is ignored; OPENBOARD_RUNNER=0 stops it`)
+    if (runner.require_configured_model !== false) {
+      const roles = Object.keys(cfg.roles).filter((role) => role !== "owner" && cfg.roles[role]?.mode !== "interactive")
+      for (const [role, model] of Object.entries(readAgentModels(root, roles))) {
+        if (!model) line("warn", "models", logText(`role ${role} has no configured model; the model check reports unknown if no model is available. Set model: in .opencode/agents/${role}.md or runner.require_configured_model: false`))
+      }
+    }
     const incidentAfter = runner.signals?.incident_after
     const sources = runner.signals?.sources ?? []
     const threshold = incidentAfter ? `runner failures file an incident after ${incidentAfter}` : "off"
@@ -832,10 +840,23 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       line("warn", "gitignore", `${file} is tracked; git rm --cached ${file}`)
   } catch { /* not a git checkout, or git is missing */ }
   try {
-    const ignore = existsSync(join(root, ".gitignore")) ? readFileSync(join(root, ".gitignore"), "utf8") : ""
-    if (ignore.includes(".board/inbox/")) line("ok", "inbox", ".board/inbox/ is gitignored")
-    else line("warn", "inbox", ".board/inbox/ is not in .gitignore. Run openboard init or add the line.")
-  } catch { line("warn", "inbox", "could not read .gitignore") }
+    const path = join(root, ".gitignore")
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    const ignore = !stat || stat.isFile() ? (stat ? readFileSync(path, "utf8") : "") : undefined
+    if (ignore === undefined) line("warn", "gitignore", ".gitignore is not a regular file. Add the runtime entries by hand.")
+    else {
+      const missing = missingIgnoreLines(ignore)
+      if (missing.length) line("warn", "gitignore", `missing ${missing.join(", ")}; run openboard doctor --fix`)
+      else line("ok", "gitignore", "board runtime files ignored")
+    }
+  } catch { line("warn", "gitignore", "could not read .gitignore") }
+  for (const path of RUNTIME_DIRS) {
+    const stat = statSync(join(root, path), { throwIfNoEntry: false })
+    if (!stat && !lstatSync(join(root, path), { throwIfNoEntry: false })) line("warn", "runtime", `${path} missing; run openboard doctor --fix`)
+    else if (!stat?.isDirectory()) line("warn", "runtime", `${path} must be a directory; move the existing file, then run openboard doctor --fix`)
+  }
+  const stop = runnerStop(join(root, ".board"))
+  if (stop === "manual") line("warn", "runner", "manual stop: remove .board/runner.stop to start the runner")
 
   const ocDirs = opencodeDirs(process.env)
   const missingOc = ocDirs.filter((d) => !existsSync(d))
@@ -925,6 +946,14 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   line("ok", "board root", root)
   try {
     const board = Board.openReadOnly(join(root, ".board/log/events.ndjson"), loadConfig(join(root, ".board")))
+    if (stop === "breaker") {
+      const breaker = board.runner.breaker
+      const role = breaker.tripped?.role || breaker.last?.role || "<role>"
+      const when = breaker.tripped?.day === new Date().toISOString().slice(0, 10) ? "breaker tripped today" : "breaker stop file remains"
+      line("warn", "runner", logText(`${when} (.board/runner.stop); openboard runner resume ${role}`))
+    }
+    for (const [role, suspension] of Object.entries(board.runner.suspended))
+      line("warn", "runner", logText(`${role} suspended until ${utcTime(suspension.until, true)} (${suspension.cause?.kind ?? "unknown"}); openboard runner resume ${role}`))
     const trees = board.worktreeList()
     const pending = board.pendingHandoffs()
     for (const p of pending) line("warn", "handoff", `${p.id} → ${p.to} pending`)

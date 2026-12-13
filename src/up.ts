@@ -10,6 +10,7 @@ import { listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { sandboxUsable } from "./sandbox.ts"
+import { waitingLine } from "./status.ts"
 import { logText } from "./tail.ts"
 import { startUpLog, upLine, type UpLogLevel } from "./up-log.ts"
 import { startWeb, type WebHandle } from "./web/server.ts"
@@ -162,6 +163,10 @@ export async function runUp(opts: UpOptions): Promise<number> {
     out(`  domains   ${installed || "none"}${available ? `   (available: ${available})` : ""}`)
     out(`  models    ${modelList.join(" · ") || "none configured"}`)
     out(`  runner    ${clean(gate.runner)}${gate.runner === "off" ? ` (${clean(gate.why)})` : ""} · ${clean(max_concurrent)} concurrent · ${clean(max_per_role)} per role · ${clean(max_sessions_per_day)} sessions/day · sandbox ${clean(sandbox)}`)
+    try {
+      const waiting = waitingLine(root, join(logDir, "events.ndjson"), new Date(), { state: gate.runner, why: gate.why })
+      if (waiting) out(`  ${logText(waiting, 500, secrets)}`)
+    } catch { /* the journal may still be opening */ }
   }
 
   if (!opts.noOpencode) {

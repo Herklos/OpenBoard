@@ -44,6 +44,10 @@ export function embeddedPmRoles(configText: string): string[] {
 
 export function planFix(root: string, o: { templates: string; plugin: string; version: string; dryRun?: boolean }): { lines: string[]; plan: Plan } {
   const { plan, report } = planInit(root, { templates: o.templates, plugin: o.plugin, version: o.version, force: true, migrateDomains: true })
+  const ignore = plan.findIndex((entry) => entry.path === ".gitignore")
+  const ignorePath = join(root, ".gitignore")
+  if (ignore >= 0 && existsSync(ignorePath))
+    plan.splice(ignore, 0, planBackup(root, ".gitignore", readInstall(root)?.version, readFileSync(ignorePath)))
   const split = [join(root, FLOW), join(o.templates, "domains/engineering/workflows/spec-change.yaml")].some((f) => existsSync(f) && splitsTasks(readFileSync(f, "utf8")))
   const configPath = join(root, CONFIG)
   let refreshed = plan.findIndex((e) => e.path === CONFIG)
@@ -98,7 +102,7 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
   const prefix = o.dryRun ? "would fix" : "fix"
   const lines: string[] = []
   if (plan.length === 0 && !pmCustom.length) lines.push("nothing to fix")
-  else for (const entry of plan) lines.push(`${prefix} ${entry.path}: ${entry.data === undefined ? "removed" : existsSync(join(root, entry.path)) ? "updated" : "created"}`)
+  else for (const entry of plan) lines.push(`${prefix} ${entry.path}: ${!entry.directory && entry.data === undefined ? "removed" : existsSync(join(root, entry.path)) ? "updated" : "created"}`)
   for (const s of report.skipped) if (!(edited && s.path === CONFIG)) lines.push(`kept ${s.path}: ${s.reason}`)
   if (hand) lines.push(`kept ${CONFIG}: add task to roles.planner.writes by hand`)
   if (pmCustom.length) lines.push(`kept ${CONFIG}: customised PM roles (${pmCustom.join(", ")}); not overwritten`)

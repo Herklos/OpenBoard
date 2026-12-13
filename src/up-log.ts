@@ -3,15 +3,16 @@ import { basename, dirname, join } from "node:path"
 import { loadConfig } from "./config.ts"
 import { ownershipMap } from "./domain.ts"
 import type { BoardEvent } from "./events.ts"
+import { waitingLine } from "./status.ts"
 import { duration, formatEvent, logText } from "./tail.ts"
 
 export type UpLogLevel = "quiet" | "info" | "verbose"
 
-export function upLine(at: Date, tag: string, message: string): string {
+export function upLine(at: Date, tag: string, message: string, max = 200): string {
   const tty = process.stdout.isTTY
   const time = tty ? at.toTimeString().slice(0, 8) : at.toISOString().replace(/Z$/, "+00:00")
-  const line = `${time}  ${tag.padEnd(8)}  ${message}`.slice(0, 200)
-  return tty ? `\x1b[2m${time}\x1b[0m${line.slice(time.length, 192)}` : line
+  const line = `${time}  ${tag.padEnd(8)}  ${message}`.slice(0, max)
+  return tty ? `\x1b[2m${time}\x1b[0m${line.slice(time.length, max - 8)}` : line
 }
 
 type Options = {
@@ -137,6 +138,9 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
 
   let lastPulse = -Infinity
   let lastTick = now().getTime()
+  let waiting: string | undefined
+  let waitingCheckedAt = -Infinity
+  let waitingPosition = ""
   const counts = (at: Date) => {
     let needs = 0
     let queued = 0
@@ -149,7 +153,17 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
       const card = held.get(session)
       return `${logText(run.role, 40, secrets)}${card ? ` on ${logText(card, 32, secrets)}` : ""}, ${duration(at.getTime() - run.at)}`
     }).join("; ")
-    return { queued, pulse: `${running.size} running${activity ? ` (${activity})` : ""} · ${needs} need you · ${queued} queued · ${sessions}${limit === undefined ? "" : `/${limit}`} sessions today` }
+    let reason: string | undefined
+    if (queued && !running.size) {
+      const position = `${identity}:${offset}`
+      if (position !== waitingPosition || at.getTime() - waitingCheckedAt >= 10_000) {
+        waitingPosition = position
+        waitingCheckedAt = at.getTime()
+        try { waiting = waitingLine(root, logPath, at) } catch { waiting = undefined }
+      }
+      reason = waiting
+    }
+    return { queued, pulse: logText(`pulse · ${running.size} running${activity ? ` (${activity})` : ""} · ${needs} need you · ${queued} queued · ${sessions}${limit === undefined ? "" : `/${limit}`} sessions today${reason ? ` · ${reason}` : ""}`, 500, secrets) }
   }
 
   read(false)
@@ -168,7 +182,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
     if (pulse !== previousPulse && time - lastPulse >= 60_000) {
       previousPulse = pulse
       lastPulse = time
-      out(upLine(at, "up", logText(`pulse · ${pulse}`)))
+      out(upLine(at, "up", pulse, 540))
     }
   }
 

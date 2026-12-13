@@ -74,6 +74,7 @@ export type RunnerConfig = {
   worktrees_dir?: string
   /** Branch recorded when a card worktree is created. Default is the checkout's current branch. */
   base_branch?: string
+  unknownKeys?: string[]
   error?: string
 }
 
@@ -191,10 +192,12 @@ export function parseRunner(raw: unknown): RunnerConfig {
   if (raw === undefined) return defaults
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...defaults, error: "runner must be an object" }
   const body = raw as Record<string, unknown>
+  const scalarKeys = ["enabled", "require_configured_model", "max_concurrent", "max_per_role", "max_sessions_per_day", "max_steps_per_session", "idle_stop_seconds"]
+  const knownKeys = [...scalarKeys, "limits", "triggers", "worktrees_dir", "base_branch", "breaker", "signals"]
+  const unknownKeys = Object.keys(body).filter((key) => !knownKeys.includes(key))
+  if (unknownKeys.length) return { ...defaults, unknownKeys, error: `runner.${unknownKeys[0]} must be a recognized key` }
   for (const [key, value] of Object.entries(body)) {
-    if (key === "limits" || key === "triggers" || key === "worktrees_dir" || key === "base_branch" || key === "breaker" || key === "signals") continue
-    if (!Object.hasOwn(defaults, key) || key === "global_steps" || key === "global_idle" || key === "class_limits")
-      return { ...defaults, error: `runner.${key} must be a recognized key` }
+    if (!scalarKeys.includes(key)) continue
     if (key === "enabled" || key === "require_configured_model") {
       if (typeof value !== "boolean") return { ...defaults, error: `runner.${key} must be a boolean` }
     } else {

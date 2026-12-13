@@ -240,3 +240,72 @@ test("removeLegacyRunnerTrigger removes only the exact legacy list", () => {
   ]
   for (const [input, want] of cases) assert.equal(removeLegacyRunnerTrigger(input), want, input)
 })
+
+test("doctor distinguishes a breaker stop file from a manual stop", () => {
+  const p = oldProject()
+  const stop = p.at(".board/runner.stop")
+  const board = Board.open(p.log, loadConfig(p.at(".board")))
+  board.note("runner_breaker_tripped", { role: "planner" })
+  board.close()
+  assert.doesNotMatch(p.cli(["doctor"]).out, /warn.*breaker tripped today/)
+  writeFileSync(stop, "breaker\n")
+  assert.match(p.cli(["doctor"]).out, /warn.*breaker tripped today.*openboard runner resume planner/)
+  writeFileSync(stop, "")
+  assert.match(p.cli(["doctor"]).out, /warn.*remove \.board\/runner.stop to start the runner/)
+})
+
+test("doctor reports suspended roles with their cause and resume command", () => {
+  const p = oldProject()
+  const board = Board.open(p.log, loadConfig(p.at(".board")))
+  board.note("runner_suspended", { role: "planner", until: "2030-01-03T18:50:00.000Z", cause: { kind: "no_progress", message: "no claim" } })
+  board.close()
+  assert.match(p.cli(["doctor"]).out, /warn.*planner suspended until 2030-01-03 18:50 UTC.*no_progress.*openboard runner resume planner/)
+})
+
+test("doctor names ignored runner keys and reports a null runner once", () => {
+  const p = oldProject()
+  const config = p.at(".board/config.yaml")
+  writeFileSync(config, p.config.replace("runner:\n", "runner:\n  extra: 1\n  typo: true\n"))
+  assert.match(p.cli(["doctor"]).out, /warn.*extra.*typo.*ignored/)
+  writeFileSync(config, p.config.replace(/^runner:\n(?: +[^\n]*\n)*/m, "runner: null\n"))
+  assert.equal(p.cli(["doctor"]).out.match(/runner must be an object/g)?.length, 1)
+})
+
+test("doctor reports missing role models when the configured model check is enabled", () => {
+  const p = oldProject()
+  const config = p.at(".board/config.yaml")
+  const agent = p.at(".opencode/agents/planner.md")
+  writeFileSync(agent, readFileSync(agent, "utf8").replace(/^model:.*\n/m, ""))
+  assert.match(p.cli(["doctor"]).out, /warn.*role planner has no configured model.*unknown.*planner\.md.*require_configured_model: false/)
+  writeFileSync(config, p.config.replace("runner:\n", "runner:\n  require_configured_model: false\n"))
+  assert.doesNotMatch(p.cli(["doctor"]).out, /role planner has no configured model/)
+})
+
+test("doctor repairs missing runtime directories and appends missing ignore lines with a backup", () => {
+  const p = oldProject()
+  const dirs = [".board/inbox", ".board/state"]
+  for (const dir of dirs) rmSync(p.at(dir), { recursive: true, force: true })
+  const ignore = readFileSync(p.at(".gitignore"), "utf8").replace(".board/runner.stop\n", "") + "# keep"
+  writeFileSync(p.at(".gitignore"), ignore)
+  const before = snapshot(p.dir)
+  const report = p.cli(["doctor"]).out
+  assert.match(report, /warn.*\.board\/inbox.*missing/)
+  assert.match(report, /warn.*\.board\/state.*missing/)
+  assert.match(report, /warn.*gitignore.*\.board\/runner.stop/)
+  const dry = p.cli(["doctor", "--fix", "--dry-run"]).out
+  for (const path of [...dirs, ".gitignore", ".gitignore.bak-0.1.0"])
+    assert.ok(dry.includes(`would fix ${path}:`), dry)
+  assert.deepEqual(snapshot(p.dir), before)
+  for (const dir of dirs) assert.equal(existsSync(p.at(dir)), false)
+  writeFileSync(p.at(".gitignore.bak-0.1.0"), "older")
+  const guarded = snapshot(p.dir)
+  assert.equal(p.cli(["doctor", "--fix"]).code, 1)
+  assert.deepEqual(snapshot(p.dir), guarded)
+  for (const dir of dirs) assert.equal(existsSync(p.at(dir)), false)
+  rmSync(p.at(".gitignore.bak-0.1.0"))
+  p.cli(["doctor", "--fix"])
+  for (const dir of dirs) assert.ok(statSync(p.at(dir)).isDirectory())
+  assert.equal(readFileSync(p.at(".gitignore.bak-0.1.0"), "utf8"), ignore)
+  assert.equal(readFileSync(p.at(".gitignore"), "utf8"), ignore + "\n.board/runner.stop\n.board/inbox/\n")
+  assert.match(p.cli(["doctor", "--fix"]).out, /nothing to fix/)
+})
