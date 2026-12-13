@@ -29,7 +29,7 @@ import { runUp } from "./up.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
 import { boardRoot, gitBin, gitEnv } from "./root.ts"
-import { branchView, opencodeLinkOk } from "./worktree.ts"
+import { branchView, diffUnder, opencodeLinkOk } from "./worktree.ts"
 import { boardStats, formatStats, verifierRoles } from "./stats.ts"
 
 declare const OPENBOARD_VERSION: string
@@ -57,8 +57,8 @@ const HELP = `openboard ${version}
   openboard export <dir>                    export readable projections
   openboard verify                          check the journal's hash chain and projections
   openboard doctor [--fix [--dry-run]]      check the install, the sandbox and the journal
-  openboard worktree list|show <id>|remove <id>
-                                        card branch, diffstat, and the merge command. remove deletes the worktree only when the card is done. The journal is not written.
+  openboard worktree list|show <id>|remove <id>|check <id>
+                                        card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
   openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID] [--field key=value]... [--ref ID]...
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
   openboard reject <id> --note "…" [--wait <s>]
@@ -482,8 +482,8 @@ function gitRead(cwd: string, args: string[]): { status: number; stdout: string 
 function worktreeCommand(root: string, rest: string[], out: (s: string) => void, err: (s: string) => void): number {
   const sub = rest[0]
   const id = rest[1]
-  if (sub !== "list" && sub !== "show" && sub !== "remove") throw new InitError("usage", "Usage: openboard worktree list|show|remove <id>")
-  if ((sub === "show" || sub === "remove") && !id) throw new InitError("usage", `Usage: openboard worktree ${sub} <id>`)
+  if (sub !== "list" && sub !== "show" && sub !== "remove" && sub !== "check") throw new InitError("usage", "Usage: openboard worktree list|show|remove|check <id>")
+  if ((sub === "show" || sub === "remove" || sub === "check") && !id) throw new InitError("usage", `Usage: openboard worktree ${sub} <id>`)
   const boardDir = join(root, ".board")
   const logPath = join(boardDir, "log", "events.ndjson")
   if (!existsSync(join(boardDir, "config.yaml"))) throw new InitError("no_project", projectError)
@@ -504,6 +504,16 @@ function worktreeCommand(root: string, rest: string[], out: (s: string) => void,
     }
     const tree = trees.find((item) => item.id === id)
     if (!tree) { err(`no worktree for ${id}`); return 1 }
+    if (sub === "check") {
+      if (!existsSync(tree.path)) { err(`no worktree for ${id}`); return 1 }
+      const board = diffUnder(tree, ".board/")
+      const opencode = diffUnder(tree, ".opencode")
+      if (board === null || opencode === null) { err("worktree check: git diff failed"); return 1 }
+      const files = [...board, ...opencode]
+      if (!files.length) return 0
+      err(files.join("\n"))
+      return 1
+    }
     if (sub === "show") {
       const onDisk = existsSync(tree.path)
       out(`${tree.id} ${tree.branch}`)
@@ -703,6 +713,15 @@ async function finish(boardDir: string, name: string, wait: number, out: (s: str
   else err(result.text)
   return result.code
 }
+function selfHostRunner(board: string): string | undefined {
+  const cli = fileURLToPath(import.meta.url)
+  let boardReal = resolve(board)
+  let cliReal = resolve(cli)
+  try { boardReal = realpathSync(board) } catch { /* the checkout path is missing */ }
+  try { cliReal = realpathSync(cli) } catch { /* the CLI path is missing */ }
+  if (cliReal === boardReal || cliReal.startsWith(boardReal + sep)) return cliReal
+}
+
 async function doctor(root: string, out: (s: string) => void): Promise<number> {
   let failed = 0
   const line = (level: "ok" | "warn" | "FAIL", name: string, detail: string) => {
@@ -712,6 +731,8 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   const [maj = 0, min = 0] = process.versions.node.split(".").map(Number)
   maj > 22 || (maj === 22 && min >= 18) ? line("ok", "node", `v${process.versions.node}`) : line("FAIL", "node", `v${process.versions.node}, OpenBoard needs >= 22.18`)
   { const b = doctorBuild(here("..")); line(b.level, "build", b.detail) }
+  const runnerFrom = selfHostRunner(root)
+  if (runnerFrom) line("warn", "self-hosting", `runner from ${runnerFrom}`)
 
   if (process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1") line("warn", "sandbox", "disabled by OPENBOARD_UNSAFE_NO_SANDBOX=1; agent shells run unconfined")
   else if (process.platform === "linux") {

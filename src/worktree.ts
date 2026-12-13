@@ -224,10 +224,14 @@ export function branchView(project: string, tree: TreeRecord): BranchView {
   }
 }
 
-function changedUnder(tree: TreeRecord, prefix: string): string[] {
+export function diffUnder(tree: TreeRecord, prefix: string): string[] | null {
   const dirty = git(tree.path, ["diff", "--name-only", `${tree.base}...HEAD`, "--", prefix.replace(/\/$/, "")])
-  if (dirty.status !== 0) return []
+  if (dirty.status !== 0) return null
   return dirty.stdout.split("\n").map((l) => l.trim()).filter((l) => l === prefix.replace(/\/$/, "") || l.startsWith(prefix.endsWith("/") ? prefix : prefix + "/"))
+}
+
+export function changedUnder(tree: TreeRecord, prefix: string): string[] {
+  return diffUnder(tree, prefix) ?? []
 }
 
 
