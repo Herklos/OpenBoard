@@ -11,6 +11,8 @@ import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, snapshotSum } from "../src/store.ts"
 import { CLASS_LIMITS, limitsFor, loadConfig, parseRunner, type RunnerConfig } from "../src/config.ts"
 import { Runner } from "../src/runner.ts"
+import { writeLoginMarker } from "../src/login.ts"
+import { formatEvent } from "../src/tail.ts"
 import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
 import { Projections, compareProjections, projectionFiles, snapshotOf } from "../src/projections.ts"
 import { deposit, drainInbox } from "../src/inbox.ts"
@@ -585,6 +587,79 @@ test("terminal session facts finish an active session without waiting for the gr
     assert.ok(stopped.cause.message.includes(message))
     assert.deepEqual(stopped.diag, { claimed: false, steps: 1, last_tool: "read", duration_ms: 10_000, reply: "No changes" })
   }
+})
+
+const failedIdle = (error?: unknown) => ({
+  get: { outcome: "failed", cost: 0, tokens: { input: 0, output: 0 }, time: { created: 1, updated: 2, idle: 3 } },
+  context: [
+    { id: "msg_1", type: "user", text: "OpenBoard runner. You are the planner role." },
+    { id: "msg_2", type: "idle", outcome: "failed", ...(error ? { error } : {}) },
+  ],
+})
+
+async function endedAfterActivity(r: ReturnType<typeof rig>, value: unknown) {
+  let release = () => {}
+  const runner = new Runner({ ...r.runner.deps, client: { ...r.runner.deps.client, wait: () => new Promise<unknown>((resolve) => { release = () => resolve(value) }) } })
+  await runner.trigger()
+  r.setNow(new Date("2026-12-09T10:00:05Z"))
+  runner.noteActivity("ses-1")
+  release()
+  await settle()
+  return runner
+}
+
+test("a failed idle with a provider.auth error ends the session at once, suspends the role and names the login", async () => {
+  const auth = { type: "provider.auth", message: 'xAI request failed (400): {"error":"invalid_grant","error_description":"Invalid or unknown refresh token"} Bearer abc123' }
+  const r = rig()
+  readyTask(r.t)
+  await endedAfterActivity(r, failedIdle(auth))
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.outcome, "failed")
+  assert.equal(stopped.cause.kind, "auth")
+  assert.equal(stopped.cause.provider, "xAI")
+  assert.match(stopped.cause.message, /invalid_grant/)
+  assert.doesNotMatch(stopped.cause.message, /abc123/)
+  assert.ok(r.t.board.runner.suspended[stopped.role])
+  const status = statusText(statusData(r.t.board, projectionFacts(r.t.board)))
+  assert.match(status, /xAI login expired or invalid: run `openboard login xAI`/)
+})
+
+test("an auth failure pauses every role on that provider and no other, then a login marker resumes them", async () => {
+  const auth = { type: "provider.auth", message: "xAI request failed (400): invalid_grant" }
+  const r = rig()
+  readyTask(r.t)
+  const providers: Record<string, string> = { builder: "xai", planner: "xai", reviewer: "anthropic" }
+  let release = () => {}
+  const runner = new Runner({ ...r.runner.deps, providerOf: async (role) => providers[role], client: { ...r.runner.deps.client, wait: () => new Promise<unknown>((resolve) => { release = () => resolve(failedIdle(auth)) }) } })
+  await runner.trigger()
+  r.setNow(new Date("2026-12-09T10:00:05Z"))
+  runner.noteActivity("ses-1")
+  release()
+  await settle()
+  assert.deepEqual(Object.keys(r.t.board.runner.suspended).sort(), ["builder", "planner"])
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.cause.provider, "xai")
+  assert.equal(r.t.board.runner.suspended.builder!.cause?.provider, "xai")
+  assert.match(statusText(statusData(r.t.board, projectionFacts(r.t.board))), /xai login expired or invalid: run `openboard login xai`/)
+  writeLoginMarker(r.boardDir, "anthropic", new Date("2026-12-09T10:01:00Z"))
+  r.setNow(new Date("2026-12-09T10:02:00Z"))
+  await runner.sweep()
+  assert.deepEqual(Object.keys(r.t.board.runner.suspended).sort(), ["builder", "planner"])
+  writeLoginMarker(r.boardDir, "xai", new Date("2026-12-09T10:03:00Z"))
+  r.setNow(new Date("2026-12-09T10:04:00Z"))
+  await runner.sweep()
+  assert.deepEqual(Object.keys(r.t.board.runner.suspended), [])
+  assert.deepEqual(events(r.t.board, "runner_resumed").map((e) => [e.role, e.via]).sort(), [["builder", "login_refreshed"], ["planner", "login_refreshed"]])
+  assert.match(formatEvent(r.t.board.events.findLast((e) => e.type === "runner_resumed")!), /login refreshed: resuming (builder|planner)/)
+})
+
+test("a failed idle without an error text still ends the session at once", async () => {
+  const r = rig()
+  readyTask(r.t)
+  await endedAfterActivity(r, failedIdle())
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.outcome, "failed")
+  assert.equal(stopped.cause.kind, "no_progress")
 })
 
 test("the next sweep can find a provider error before the wait grace expires", async () => {
@@ -1662,6 +1737,7 @@ function signalRig(incidentAfter?: number, ops = true) {
       ...runner.deps,
       client: { ...runner.deps.client, wait: async () => ({ status, message }) },
     })
+    if (runner.deps.board.runner.suspended.builder) runner.deps.board.note("runner_resumed", { role: "builder", via: "config_changed" })
     assert.equal((await failed.forceStart("builder", id)).ok, true)
     await settle()
   }
@@ -1749,7 +1825,7 @@ test("a refused incident filing leaves the runner able to continue", async () =>
   file.mock.restore()
   await fail(runner, 401, "failure again")
   const [incident] = board.records().filter((r) => r.kind === "incident")
-  assert.match(incident?.body ?? "", /openboard status/)
+  assert.match(incident?.body ?? "", /openboard runner resume builder/)
   assert.equal(events(board, "runner_stopped").length, 2)
   board.close()
 })

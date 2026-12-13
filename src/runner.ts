@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { readLoginMarker } from "./login.ts"
 import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
@@ -26,6 +27,7 @@ export type RunnerDeps = {
   familyOfAgent: (agent: string) => Promise<string | undefined>
   config?: () => RunnerConfig
   fingerprint?: (role: string) => Promise<{ config: string; model: string }>
+  providerOf?: (role: string) => Promise<string | undefined>
   /** Main checkout. Required for isolation: worktree. */
   project?: string
 }
@@ -545,6 +547,8 @@ export class Runner {
           else if (next.model !== suspended.fingerprint.model) via = "model_changed"
         } catch { /* keep the suspension; the next sweep tries again */ }
       }
+      const marker = suspended.cause?.kind === "auth" ? readLoginMarker(this.deps.boardDir) : undefined
+      if (!via && marker && marker.provider === suspended.cause?.provider && Date.parse(marker.at) > Date.parse(suspended.ts)) via = "login_refreshed"
       if (!via && Date.parse(suspended.until) <= now().getTime()) via = "backoff"
       if (via) {
         board.note("runner_resumed", { role, via })
@@ -554,10 +558,24 @@ export class Runner {
     return due
   }
 
+  /** A login problem pauses every role on that provider, with no retries until the login is refreshed. */
+  private async pauseProvider(role: string, cause: Cause) {
+    const { board, providerOf } = this.deps
+    const provider = (await providerOf?.(role).catch(() => undefined)) ?? cause.provider
+    if (provider) cause.provider = provider
+    const peers = [role]
+    for (const other of Object.keys(board.config.roles)) {
+      if (other === role || other === "owner" || board.config.roles[other]?.mode === "interactive") continue
+      if (provider && await providerOf?.(other).catch(() => undefined) === provider) peers.push(other)
+    }
+    for (const peer of peers) if (!Object.hasOwn(board.runner.suspended, peer)) await this.suspend(peer, cause)
+  }
+
   private async suspend(role: string, cause: Cause | undefined) {
     const { board, now, fingerprint } = this.deps
-    const level = Math.min((board.runner.level[role] ?? -1) + 1, SUSPEND_MS.length - 1)
-    const until = new Date(now().getTime() + SUSPEND_MS[level]!).toISOString()
+    const auth = cause?.kind === "auth"
+    const level = auth ? Math.max(board.runner.level[role] ?? 0, 0) : Math.min((board.runner.level[role] ?? -1) + 1, SUSPEND_MS.length - 1)
+    const until = new Date(now().getTime() + SUSPEND_MS[auth ? SUSPEND_MS.length - 1 : level]!).toISOString()
     let fp = { config: "", model: "" }
     try { if (fingerprint) fp = await fingerprint(role) } catch { fp = { config: "unreadable", model: "unread" } }
     const failures = board.runner.failures[role] ?? 0
@@ -627,7 +645,8 @@ export class Runner {
     if (!Object.hasOwn(board.runner.suspended, role)) {
       if (outcome === "failed") {
         const failures = board.runner.failures[role] ?? 0
-        if (probe || failures >= 3) await this.suspend(role, cause)
+        if (cause?.kind === "auth") await this.pauseProvider(role, cause)
+        else if (probe || failures >= 3) await this.suspend(role, cause)
       } else if (quietStop) {
         const n = board.runner.quiet[role] ?? 0
         if (n >= 3) await this.suspend(role, cause ?? makeCause(reason === "idle" ? "idle" : "limit", "three stops without progress"))

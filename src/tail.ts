@@ -116,6 +116,7 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       return up ? entry("runner", `${role} suspended until ${value(d.until)}: ${cause()}`, "error")
         : `${t} ${suspensionLine(String(d.role ?? ""), Number(d.failures ?? 0), String(d.until ?? ""), d.cause)}`
     case "runner_resumed":
+      if (d.via === "login_refreshed") return up ? entry("runner", `login refreshed: resuming ${role}`) : `${t} login refreshed: resuming ${d.role}`
       return up ? entry("runner", `${role} resumed (${value(d.via) || "owner"})`)
         : `${t} runner ${d.role} resumed (${d.via ?? "owner"})`
     case "runner_breaker_tripped":

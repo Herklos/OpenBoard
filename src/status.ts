@@ -118,7 +118,7 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
     const kind = suspended.cause?.kind ?? "unknown"
     if (short) return `suspended until ${utcTime(suspended.until)} (${suspended.cause?.kind ? `${kind}; ` : ""}openboard runner resume ${role})`
     const detail = causeDetail(suspended.cause)
-    return `suspended until ${utcTime(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${causeHint(kind)}`
+    return `suspended until ${utcTime(suspended.until, true)} (level ${suspended.level}): ${kind}${detail === kind ? "" : ` (${detail.slice(kind.length + 2)})`}. Fix: ${causeHint(kind, suspended.cause)}`
   }
   const active = live ?? (short ? undefined : runningFromJournal(board).find((item) => item.role === role))
   if (active) return active.steps === undefined ? `running (session ${active.session})` : `running (session ${active.session}, étape ${active.steps})`

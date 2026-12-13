@@ -203,6 +203,10 @@ export default {
       } catch {}
       return { config: configHash, model }
     }
+    const providerOf = async (role: string) => {
+      const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+      return typeof got?.providerID === "string" ? got.providerID : undefined
+    }
     const notice = createSessionNotice({
       now: () => Date.now(),
       log: (message) => console.error("openboard:", message),
@@ -286,7 +290,7 @@ export default {
       try {
         runner = new Runner({
           board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
-          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint,
+          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, providerOf,
         })
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())

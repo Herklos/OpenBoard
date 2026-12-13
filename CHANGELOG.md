@@ -4,11 +4,13 @@
 
 ### Added
 
+- `openboard login <provider>` runs `opencode auth login` and resumes the roles paused on that provider.
 - `openboard stop [--force]` stops the running `openboard up` or an opencode serve it left behind, and names any other holder. `doctor --fix` names the holder (pid, command, start) and points at it.
 
 ### Fixed
 
 - Correct opencode session export and model reload hints, report recovery after invalid config saves in the logs and the web activity feed, and clarify shell use in domain agent prompts.
+- A provider login failure (opencode 2.5 failed idle with `provider.auth`, `invalid_grant`, expired token) ends the session at once with the provider named and pauses only the roles on that provider, with no retry or daily-session use, instead of a vague `no_progress` after 60 s.
 - `openboard up` stops its opencode on SIGHUP and crashes, records the serve in `.board/state/up-serve.json`, and stops a serve left by a killed `up` at its next start.
 - `openboard approve`, `reject` and `requeue` print the new state, or say the item is still queued when the server has not applied it.
 - `openboard show` prints verification evidence stored on the last verdict or the submission it judged.

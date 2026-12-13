@@ -7,7 +7,7 @@ const HINTS: Record<CauseKind, string> = {
   permission_denied: "ajoute la commande aux règles shell de l'agent dans .opencode/agents ou à `sandbox.allow_read` si c'est une lecture",
   permission_pending: "réponds à la demande, ou ajoute une règle allow pour cette commande",
   quota: "attendre ou changer de modèle",
-  auth: "vérifie l'identifiant du fournisseur avec openboard doctor",
+  auth: "the provider login expired or is invalid: run `openboard login <provider>`",
   model_unavailable: "choisis un modèle que le fournisseur propose",
   model_mismatch: "aligne le modèle de l'agent sur celui qui est configuré, ou mets runner.require_configured_model à false",
   sandbox: "openboard doctor",
@@ -21,7 +21,8 @@ const HINTS: Record<CauseKind, string> = {
   unknown: "la cause n'est pas disponible: relis openboard tail",
 }
 
-export function causeHint(kind: CauseKind): string {
+export function causeHint(kind: CauseKind, cause?: Pick<Cause, "provider">): string {
+  if (kind === "auth" && cause?.provider) return `${cause.provider} login expired or invalid: run \`openboard login ${cause.provider}\``
   return HINTS[kind]
 }
 
@@ -30,6 +31,7 @@ export function causeDetail(cause?: Pick<Cause, "kind" | "action" | "resource" |
   const kind = cause?.kind ?? "unknown"
   const resource = cause?.resource ? sanitizeProviderText(cause.resource, 80) : cause?.message ? sanitizeProviderText(cause.message, 80) : ""
   const action = cause?.action ? sanitizeProviderText(cause.action, 40) : ""
+  if (!action && kind === "auth" && resource) return `${kind}: ${resource}`
   return action ? `${kind}: ${action}${resource ? ` «${resource}»` : ""}` : kind
 }
 
@@ -37,13 +39,13 @@ export function breakerLine(role: string, count: number, cause?: Pick<Cause, "ki
   return `runner breaker: ${count} failures today (${causeDetail(cause)}). Resume with openboard runner resume ${role}.`
 }
 
-export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
+export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message" | "provider">): string {
   const clock = /T(\d{2}:\d{2})/.exec(until)
   const when = clock ? `${clock[1]} UTC` : until
-  return `runner suspended: role ${role} after ${failures} failures (${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown")}`
+  return `runner suspended: role ${role} after ${failures} failures (${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown", cause)}`
 }
 export type Cause = {
-  kind: CauseKind; message: string; status?: number; code?: string; configured?: string; actual?: string
+  kind: CauseKind; message: string; status?: number; code?: string; provider?: string; configured?: string; actual?: string
   tool?: string; action?: string; resource?: string
 }
 
@@ -51,7 +53,7 @@ const QUOTA_CODES = new Set([
   "insufficient_quota", "rate_limit_exceeded", "billing_hard_limit_reached",
   "subscription_sharing_usage_limit_exceeded", "quota_exceeded",
 ])
-const AUTH_CODES = new Set(["invalid_api_key", "invalid_authentication", "authentication_error", "unauthorized"])
+const AUTH_CODES = new Set(["invalid_grant", "invalid_api_key", "invalid_authentication", "authentication_error", "unauthorized"])
 const MODEL_CODES = new Set(["model_not_found", "model_unavailable", "model_not_available"])
 
 export function classifyCause(status?: number, code?: string): CauseKind {
@@ -88,7 +90,7 @@ export function makeCause(kind: CauseKind, message: string, status?: number, cod
 
 const UNKNOWN: Cause = { kind: "unknown", message: "cause not available from opencode" }
 
-type Found = { status?: number; code?: string; message?: string; named?: { name: string; message: string } }
+type Found = { status?: number; code?: string; message?: string; named?: { name: string; message: string }; typed?: { type: string; message: string } }
 
 function take(found: Found, value: unknown, depth: number) {
   if (value === null || value === undefined || depth > 8) return
@@ -106,6 +108,8 @@ function take(found: Found, value: unknown, depth: number) {
   const message = objectOf(o.data)?.message ?? o.message
   if (!found.named && typeof o.name === "string" && o.name && typeof message === "string")
     found.named = { name: o.name, message }
+  if (!found.typed && typeof o.type === "string" && o.type.startsWith("provider.") && typeof message === "string")
+    found.typed = { type: o.type, message }
   const status = [o.status, o.statusCode].find((n) => typeof n === "number" && n >= 400 && n <= 599) as number | undefined
   if (found.status === undefined && status !== undefined) found.status = status
   if (found.code === undefined && typeof o.code === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(o.code)) found.code = o.code
@@ -119,7 +123,14 @@ function take(found: Found, value: unknown, depth: number) {
 export function extractCause(value: unknown): Cause | undefined {
   const found: Found = {}
   take(found, value, 0)
+  const typed = found.typed
+  if (typed && found.status === undefined) {
+    const status = Number(/\((\d{3})\)/.exec(typed.message)?.[1])
+    if (status >= 400 && status <= 599) found.status = status
+  }
   let kind = classifyCause(found.status, found.code)
+  if (typed) kind = typed.type === "provider.auth" ? "auth" : kind === "unknown" ? "provider_error" : kind
+  if (kind !== "auth" && /invalid_grant|refresh token|token (?:has )?expired|expired token/i.test(typed?.message ?? found.message ?? "")) kind = "auth"
   if (found.named) {
     const { name } = found.named
     if (name === "ProviderAuthError") kind = "auth"
@@ -127,7 +138,18 @@ export function extractCause(value: unknown): Cause | undefined {
     else if (kind === "unknown") kind = "provider_error"
   }
   if (kind === "unknown") return undefined
-  return makeCause(kind, found.named?.message ?? found.message ?? kind, found.status, found.code)
+  const cause = makeCause(kind, found.named?.message ?? typed?.message ?? found.message ?? kind, found.status, found.code)
+  const provider = /^([A-Za-z][\w.-]{0,30}) request failed/.exec(typed?.message ?? "")?.[1]
+  if (provider) cause.provider = provider
+  return cause
+}
+
+function failedOutcome(value: unknown, depth = 0): boolean {
+  if (depth > 6) return false
+  if (Array.isArray(value)) return value.slice(-30).some((item) => failedOutcome(item, depth + 1))
+  const o = objectOf(value)
+  if (!o) return false
+  return o.outcome === "failed" || ["waited", "get", "info", "context", "messages"].some((key) => failedOutcome(o[key], depth + 1))
 }
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
@@ -150,6 +172,7 @@ function* assistantMessages(value: unknown) {
 const TERMINAL_FINISHES = new Set(["stop", "end_turn", "length", "content-filter", "error"])
 
 export function sessionFinished(value: unknown): boolean {
+  if (failedOutcome(value)) return true
   const facts = objectOf(value)
   if ([facts, objectOf(facts?.get), objectOf(facts?.waited)].some((session) =>
     session?.status === "idle" || objectOf(session?.status)?.type === "idle")) return true

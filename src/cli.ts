@@ -13,6 +13,7 @@ import { formatEvent, logText } from "./tail.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
+import { loginCommand } from "./login.ts"
 import { holderMessage, stopBoard } from "./stop.ts"
 import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
@@ -62,6 +63,7 @@ const HELP = `openboard ${version}
   openboard export <dir>                    export readable projections
   openboard verify                          check the journal's hash chain and projections
   openboard doctor [--fix [--dry-run]]      check the install, the sandbox and the journal
+  openboard login <provider>                run opencode auth login for the provider, then resume the roles paused on it
   openboard stop [--force]                  stop what holds the board: openboard up, or an opencode serve it left behind. --force also stops an opencode that up did not start
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
@@ -337,6 +339,9 @@ Next:
       }
       case "worktree":
         return worktreeCommand(root, rest, out, err)
+      case "login":
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        return await loginCommand(boardDir, rest[0], out, err)
       case "stop":
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         return await stopBoard(boardDir, flag("--force"), out, err)
