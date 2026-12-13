@@ -1,11 +1,13 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
+import { fileURLToPath } from "node:url"
 import { run } from "../src/cli.ts"
 import { processStart, readLock } from "../src/lock.ts"
-import { tmpProject } from "./helpers.ts"
+import { reapOrphanedServe } from "../src/stop.ts"
+import { ROOT, tmpProject } from "./helpers.ts"
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 const spawnProc = (...words: string[]): ChildProcess =>
@@ -88,6 +90,180 @@ test("stop refuses a holder that up did not spawn unless --force", async (t) => 
   assert.equal(forced.code, 0)
   assert.match(forced.text(), new RegExp(`stopped pid ${foreign.pid}`))
   assert.equal(alive(foreign.pid!), false)
+})
+
+test("stop --force does not signal a lock whose start is unknown", async (t) => {
+  const b = board()
+  t.after(b.done)
+  const foreign = spawnProc("opencode", "serve")
+  t.after(() => foreign.kill("SIGKILL"))
+  mkdirSync(join(b.dir, ".board/log"), { recursive: true })
+  writeFileSync(join(b.dir, ".board/log/.lock"), JSON.stringify({ pid: foreign.pid, start: "unknown", id: "holder" }))
+  const forced = await b.stop("--force")
+  assert.notEqual(forced.code, 0)
+  assert.doesNotMatch(forced.text(), /stopped/)
+  assert.equal(alive(foreign.pid!), true)
+})
+
+test("stop --force waits until the holder exits and kills it after five seconds", async (t) => {
+  const b = board()
+  t.after(b.done)
+  const lockFile = join(b.dir, ".board/log/.lock")
+  mkdirSync(join(b.dir, ".board/log"), { recursive: true })
+  const ready = join(b.dir, "ready")
+  const script = join(b.dir, "linger.js")
+  writeFileSync(script, `const fs=require('node:fs'); fs.writeFileSync(process.argv[3], '1'); process.on('SIGTERM', () => { try { fs.unlinkSync(process.argv[2]) } catch {} }); setInterval(() => {}, 1000)\n`)
+  const foreign = spawn(process.execPath, [script, lockFile, ready], { stdio: ["ignore", "pipe", "pipe"], detached: true })
+  foreign.stdout?.resume()
+  foreign.stderr?.resume()
+  t.after(() => foreign.kill("SIGKILL"))
+  const readyAt = Date.now()
+  while (!existsSync(ready)) {
+    if (Date.now() - readyAt > 3000) throw new Error("linger did not start")
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  writeFileSync(lockFile, JSON.stringify({ pid: foreign.pid, start: processStart(foreign.pid!), id: "linger" }))
+  const started = Date.now()
+  const forced = await b.stop("--force")
+  assert.equal(forced.code, 0, forced.text())
+  assert.match(forced.text(), new RegExp(`stopped pid ${foreign.pid}`))
+  const deadline = Date.now() + 2000
+  while (alive(foreign.pid!) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20))
+  assert.equal(alive(foreign.pid!), false)
+  assert.equal(existsSync(lockFile), false)
+  assert.ok(Date.now() - started >= 5000)
+})
+
+test("stop treats the child of a recorded wrapper as the serve up started", async (t) => {
+  const b = board()
+  t.after(b.done)
+  const childFile = join(b.dir, "child-pid")
+  const wrapper = spawn(process.execPath, ["-e", `
+    const { spawn } = require("node:child_process");
+    const fs = require("node:fs");
+    const child = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    fs.writeFileSync(process.argv[1], String(child.pid));
+    process.on("SIGTERM", () => { try { child.kill("SIGTERM") } catch {} process.exit(0) });
+    setInterval(() => {}, 1000);
+  `, childFile], { stdio: "ignore" })
+  t.after(() => wrapper.kill("SIGKILL"))
+  const start = Date.now()
+  while (!existsSync(childFile)) {
+    if (Date.now() - start > 5000) throw new Error("wrapper child did not start")
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  const childPid = Number(readFileSync(childFile, "utf8"))
+  mkdirSync(join(b.dir, ".board/log"), { recursive: true })
+  writeFileSync(join(b.dir, ".board/log/.lock"), JSON.stringify({ pid: childPid, start: processStart(childPid), id: "child" }))
+  b.record(wrapper, { pid: 2 ** 22, start: "gone" })
+  const r = await b.stop()
+  assert.equal(r.code, 0)
+  assert.match(r.text(), new RegExp(`stopped orphaned opencode serve \\(pid ${wrapper.pid},`))
+  assert.doesNotMatch(r.text(), /did not start it/)
+  assert.equal(alive(wrapper.pid!), false)
+  assert.equal(alive(childPid), false)
+})
+
+test("a record without a port is not a serve and is not signalled", async (t) => {
+  const b = board()
+  t.after(b.done)
+  const serve = spawnProc("opencode", "serve")
+  t.after(() => serve.kill("SIGKILL"))
+  mkdirSync(join(b.dir, ".board/state"), { recursive: true })
+  writeFileSync(b.recordFile, JSON.stringify({ pid: serve.pid, start: processStart(serve.pid!), up: { pid: 2 ** 22, start: "gone" } }))
+  const r = await b.stop()
+  assert.equal(r.code, 0)
+  assert.match(r.text(), /nothing running/)
+  assert.equal(alive(serve.pid!), true)
+})
+
+test("orphan cleanup keeps the record when it is interrupted after SIGTERM", async (t) => {
+  const b = board()
+  t.after(b.done)
+  const marker = join(b.dir, "termed")
+  const serve = spawn(process.execPath, ["-e", "const fs=require('node:fs'); process.on('SIGTERM', () => fs.writeFileSync(process.argv[1], '1')); setInterval(() => {}, 1000)", marker], { stdio: "ignore", detached: true })
+  serve.unref()
+  t.after(() => serve.kill("SIGKILL"))
+  mkdirSync(join(b.dir, ".board/state"), { recursive: true })
+  writeFileSync(b.recordFile, JSON.stringify({ pid: serve.pid, start: processStart(serve.pid!), port: 1, up: { pid: 2 ** 22, start: "gone" } }))
+  const reaper = spawn(process.execPath, ["--experimental-strip-types", "-e", `
+    import { reapOrphanedServe } from ${JSON.stringify(fileURLToPath(new URL("../src/stop.ts", import.meta.url)))};
+    await reapOrphanedServe(${JSON.stringify(join(b.dir, ".board"))});
+  `], { stdio: "ignore" })
+  const start = Date.now()
+  while (!existsSync(marker)) {
+    if (Date.now() - start > 5000) throw new Error("reaper did not signal")
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  reaper.kill("SIGKILL")
+  await new Promise((r) => reaper.once("exit", r))
+  assert.equal(existsSync(b.recordFile), true)
+  assert.equal(alive(serve.pid!), true)
+  const again = await reapOrphanedServe(join(b.dir, ".board"))
+  assert.equal(again?.pid, serve.pid)
+  const deadline = Date.now() + 2000
+  while (alive(serve.pid!) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20))
+  assert.equal(alive(serve.pid!), false)
+  assert.equal(existsSync(b.recordFile), false)
+})
+
+test("a later up keeps an earlier serve record when it shuts down", async (t) => {
+  const b = board()
+  t.after(b.done)
+  const first = spawnProc("opencode", "serve")
+  const second = spawnProc("opencode", "serve")
+  t.after(() => { first.kill("SIGKILL"); second.kill("SIGKILL") })
+  const boardDir = join(b.dir, ".board")
+  const call = (cmd: string, pid: number, port: number) => new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ["--experimental-strip-types", "-e", `
+      import { writeServeRecord, clearServeRecord } from ${JSON.stringify(fileURLToPath(new URL("../src/stop.ts", import.meta.url)))};
+      if (process.env.CMD === "write") writeServeRecord(process.env.DIR, { pid: Number(process.env.PID), port: Number(process.env.PORT) });
+      else clearServeRecord(process.env.DIR);
+    `], { env: { ...process.env, CMD: cmd, DIR: boardDir, PID: String(pid), PORT: String(port) } })
+    child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`${cmd} exited ${code}`)))
+  })
+  await call("write", first.pid!, 1)
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ["--experimental-strip-types", "-e", `
+      import { writeServeRecord, clearServeRecord } from ${JSON.stringify(fileURLToPath(new URL("../src/stop.ts", import.meta.url)))};
+      writeServeRecord(process.env.DIR, { pid: Number(process.env.PID), port: Number(process.env.PORT) });
+      clearServeRecord(process.env.DIR);
+    `], { env: { ...process.env, DIR: boardDir, PID: String(second.pid), PORT: "2" } })
+    child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`overlap exited ${code}`)))
+  })
+  assert.equal(existsSync(b.recordFile), true)
+  const r = await b.stop()
+  assert.equal(r.code, 0)
+  assert.match(r.text(), new RegExp(`stopped orphaned opencode serve \\(pid ${first.pid},`))
+  assert.equal(alive(first.pid!), false)
+  assert.equal(alive(second.pid!), true)
+})
+
+test("stop ends openboard up --no-opencode when the journal is free", async (t) => {
+  const b = board()
+  t.after(b.done)
+  const main = join(ROOT, "src/main.ts")
+  const up = spawn(process.execPath, [main, "up", "--port", "0", "--no-opencode"], { cwd: b.dir, stdio: ["ignore", "pipe", "pipe"] })
+  t.after(() => up.kill("SIGKILL"))
+  let out = ""
+  up.stdout?.setEncoding("utf8")
+  up.stderr?.setEncoding("utf8")
+  up.stdout?.on("data", (c) => { out += c })
+  up.stderr?.on("data", (c) => { out += c })
+  const start = Date.now()
+  while (!/Ctrl\+C stops the web page/.test(out)) {
+    if (Date.now() - start > 15000) throw new Error(out || "up did not start")
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  const r = await b.stop()
+  assert.equal(r.code, 0)
+  assert.match(r.text(), new RegExp(`stopped openboard up \\(pid ${up.pid}\\)`))
+  const exited = Date.now()
+  while (up.exitCode === null && up.signalCode === null) {
+    if (Date.now() - exited > 8000) break
+    await new Promise((r) => setTimeout(r, 30))
+  }
+  assert.equal(alive(up.pid!), false)
 })
 
 test("doctor --fix points at openboard stop when a holder is live, and ignores a stale lock", async (t) => {

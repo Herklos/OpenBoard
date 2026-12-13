@@ -70,6 +70,26 @@ test("take and release preserve the free file, and a live owner cannot be displa
   next.release()
 })
 
+test("a zombie pid does not keep the lock", async (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const parent = spawn("python3", ["-c", "import os, time, sys\npid = os.fork()\nif pid == 0:\n    os._exit(0)\nsys.stdout.write(str(pid) + '\\n')\nsys.stdout.flush()\ntime.sleep(30)\n"], { stdio: ["ignore", "pipe", "ignore"] })
+  t.after(() => parent.kill("SIGKILL"))
+  const line = await new Promise<string>((resolve, reject) => {
+    let buf = ""
+    parent.stdout!.setEncoding("utf8")
+    parent.stdout!.on("data", (c) => { buf += c; if (buf.includes("\n")) resolve(buf) })
+    parent.once("exit", () => reject(new Error("zombie parent exited")))
+  })
+  const pid = Number(line.trim())
+  const start = processStart(pid)
+  assert.ok(start)
+  writeFileSync(join(dir, ".lock"), JSON.stringify({ pid, start, id: "zombie" }))
+  assert.equal(readLock(dir), undefined)
+  const held = acquireLock(dir)
+  held.release()
+})
+
 test("a live holder whose start is unknown keeps the lock", (t) => {
   const dir = tmp()
   t.after(() => rmSync(dir, { recursive: true, force: true }))

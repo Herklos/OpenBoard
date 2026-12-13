@@ -90,13 +90,26 @@ export function processStart(pid: number): string | undefined {
   }
 }
 
+export function processAlive(pid: number): boolean {
+  if (process.platform === "linux") {
+    const stat = read(`/proc/${pid}/stat`)
+    if (!stat) return false
+    const state = stat.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[0]
+    if (state === "Z") return false
+  } else {
+    const ps = spawnSync("/bin/ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 1000 })
+    if (ps.status === 0 && ps.stdout.trim().startsWith("Z")) return false
+  }
+  try { process.kill(pid, 0); return true }
+  catch (e) { return isError(e, "EPERM") }
+}
+
 function live(content: string | undefined): Owner | undefined {
   if (!content) return
   let owner: Owner
   try { owner = JSON.parse(content) } catch { return }
   if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 || !owner.start || typeof owner.start !== "string" || typeof owner.id !== "string") return
-  try { process.kill(owner.pid, 0) }
-  catch (e) { if (!isError(e, "EPERM")) return }
+  if (!processAlive(owner.pid)) return
   const start = processStart(owner.pid)
   if (start === owner.start || start === "unknown" || owner.start === "unknown") return owner
 }
