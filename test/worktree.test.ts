@@ -3,7 +3,8 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { boardRoot, gitEnv } from "../src/root.ts"
 import { publishWriter, writerFor, forgetWriter, worktreeWriteBlock } from "../src/process-board.ts"
 import { CLASS_LIMITS, loadConfig, type RunnerConfig } from "../src/config.ts"
@@ -15,7 +16,7 @@ import { projectionFacts, statusData, statusText } from "../src/status.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { branchName, branchView, cardSlug, ensureWorktree, gitWriteRoots, worktreesDir } from "../src/worktree.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { built, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { built, readyTask, ROOT, tmpBoard, tmpProject } from "./helpers.ts"
 import { run } from "../src/cli.ts"
 import { init } from "../src/install.ts"
 import { homedir } from "node:os"
@@ -190,6 +191,110 @@ exit 0
     const cmd = line.split(/\s+/)[0]
     assert.ok(!["merge", "commit", "push", "rebase", "checkout", "add", "reset"].includes(cmd ?? ""), line)
   }
+})
+
+function gitSpy(log: string, nameOnly: string, diffStatus = 0): string {
+  return `#!/bin/sh
+echo "$@" >> ${JSON.stringify(log)}
+for a in "$@"; do
+  case "$a" in
+    merge|push|rebase|checkout|commit|add|reset|switch|clean) echo write >&2; exit 9;;
+  esac
+done
+if [ "$1" = worktree ]; then echo write >&2; exit 9; fi
+if [ "$1" = rev-list ]; then echo 0; exit 0; fi
+if [ "$1" = merge-base ]; then exit 1; fi
+if [ "$1" = rev-parse ]; then echo abcdef1234567890abcdef; exit 0; fi
+if [ "$1" = diff ]; then
+  case "$*" in
+    *name-only*) printf '%b' ${JSON.stringify(nameOnly)}; exit ${diffStatus};;
+  esac
+  exit ${diffStatus}
+fi
+exit 0
+`
+}
+
+async function notedWorktree(project: ReturnType<typeof tmpProject>) {
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  board.note("worktree_created", { id: "T-1", path: project.dir, branch: "board/T-1-card", base: "main", head: "abc" })
+  board.close()
+}
+
+test("worktree check exits 0 when the card branch changes nothing under .board or .opencode", async () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  await notedWorktree(project)
+  const spy = join(project.dir, "git-spy")
+  writeFileSync(spy, gitSpy(join(project.dir, "spy.log"), ""))
+  chmodSync(spy, 0o755)
+  const prev = process.env.OPENBOARD_GIT
+  process.env.OPENBOARD_GIT = spy
+  const lines: string[] = []
+  try {
+    const code = await run(["worktree", "check", "T-1"], project.dir, (s) => lines.push(s), (s) => lines.push(s))
+    assert.equal(code, 0, lines.join("\n"))
+    assert.equal(lines.join("\n"), "")
+  } finally {
+    if (prev === undefined) delete process.env.OPENBOARD_GIT
+    else process.env.OPENBOARD_GIT = prev
+  }
+})
+
+test("worktree check exits 1 and names .board and .opencode files", async () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  await notedWorktree(project)
+  const spy = join(project.dir, "git-spy")
+  writeFileSync(spy, gitSpy(join(project.dir, "spy.log"), ".board/log/events.ndjson\n.opencode/plugins/board.ts\n"))
+  chmodSync(spy, 0o755)
+  const prev = process.env.OPENBOARD_GIT
+  process.env.OPENBOARD_GIT = spy
+  const lines: string[] = []
+  try {
+    const code = await run(["worktree", "check", "T-1"], project.dir, (s) => lines.push(s), (s) => lines.push(s))
+    assert.equal(code, 1)
+  } finally {
+    if (prev === undefined) delete process.env.OPENBOARD_GIT
+    else process.env.OPENBOARD_GIT = prev
+  }
+  assert.deepEqual(lines.join("\n").split("\n").filter(Boolean), [".board/log/events.ndjson", ".opencode/plugins/board.ts"])
+})
+
+test("worktree check exits 1 when git cannot compute the diff", async () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  await notedWorktree(project)
+  const spy = join(project.dir, "git-spy")
+  writeFileSync(spy, gitSpy(join(project.dir, "spy.log"), "", 1))
+  chmodSync(spy, 0o755)
+  const prev = process.env.OPENBOARD_GIT
+  process.env.OPENBOARD_GIT = spy
+  const lines: string[] = []
+  try {
+    const code = await run(["worktree", "check", "T-1"], project.dir, (s) => lines.push(s), (s) => lines.push(s))
+    assert.equal(code, 1)
+  } finally {
+    if (prev === undefined) delete process.env.OPENBOARD_GIT
+    else process.env.OPENBOARD_GIT = prev
+  }
+  assert.match(lines.join("\n"), /git diff failed/)
+})
+
+test("doctor warns when the running CLI resolves inside the board checkout", async () => {
+  const lines: string[] = []
+  const checkout = dirname(realpathSync(ROOT))
+  await run(["doctor"], checkout, (s) => lines.push(s))
+  const cli = realpathSync(fileURLToPath(new URL("../src/cli.ts", import.meta.url)))
+  const text = lines.join("\n")
+  assert.match(text, new RegExp(`warn\\s+self-hosting: runner from ${cli.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+})
+
+test("doctor does not warn about self-hosting when the CLI is outside the board", async () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const out = project.cli(["doctor"]).out
+  assert.doesNotMatch(out, /self-hosting/)
 })
 
 test("a slug stops at 40 characters and keeps only a-z, 0-9 and dashes", () => {
