@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { readLoginMarker } from "./login.ts"
+import { loginRefreshedAt } from "./login.ts"
 import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
@@ -62,6 +62,7 @@ type ActiveSession = {
   idleMs?: number
   denials: Map<string, number>
   lastDenial?: { action: string; resource: string }
+  provider?: string
   card?: string
   waited?: { value: unknown; at: number }
 }
@@ -274,6 +275,7 @@ export class Runner {
     const session: ActiveSession = {
       role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false, stepLimit: bounds.max_steps_per_session,
       denials: new Map(),
+      provider: await this.deps.providerOf?.(role).catch(() => undefined),
     }
     let id: string | undefined
     let directory: string | undefined
@@ -547,8 +549,8 @@ export class Runner {
           else if (next.model !== suspended.fingerprint.model) via = "model_changed"
         } catch { /* keep the suspension; the next sweep tries again */ }
       }
-      const marker = suspended.cause?.kind === "auth" ? readLoginMarker(this.deps.boardDir) : undefined
-      if (!via && marker && marker.provider === suspended.cause?.provider && Date.parse(marker.at) > Date.parse(suspended.ts)) via = "login_refreshed"
+      const refreshed = suspended.cause?.kind === "auth" && suspended.cause.provider ? loginRefreshedAt(this.deps.boardDir, suspended.cause.provider) : undefined
+      if (!via && refreshed && Date.parse(refreshed) > Date.parse(suspended.ts)) via = "login_refreshed"
       if (!via && Date.parse(suspended.until) <= now().getTime()) via = "backoff"
       if (via) {
         board.note("runner_resumed", { role, via })
@@ -561,14 +563,23 @@ export class Runner {
   /** A login problem pauses every role on that provider, with no retries until the login is refreshed. */
   private async pauseProvider(role: string, cause: Cause) {
     const { board, providerOf } = this.deps
-    const provider = (await providerOf?.(role).catch(() => undefined)) ?? cause.provider
-    if (provider) cause.provider = provider
-    const peers = [role]
-    for (const other of Object.keys(board.config.roles)) {
-      if (other === role || other === "owner" || board.config.roles[other]?.mode === "interactive") continue
-      if (provider && await providerOf?.(other).catch(() => undefined) === provider) peers.push(other)
+    const provider = cause.provider
+    if (!provider) {
+      const held = board.runner.suspended[role]
+      if (!(held?.cause?.kind === "auth")) await this.suspend(role, cause)
+      return
     }
-    for (const peer of peers) if (!Object.hasOwn(board.runner.suspended, peer)) await this.suspend(peer, cause)
+    const peers: string[] = []
+    for (const other of Object.keys(board.config.roles)) {
+      if (other === "owner" || board.config.roles[other]?.mode === "interactive") continue
+      const current = providerOf ? await providerOf(other).catch(() => undefined) : other === role ? provider : undefined
+      if (provider && current === provider) peers.push(other)
+    }
+    for (const peer of peers) {
+      const held = board.runner.suspended[peer]
+      if (held?.cause?.kind === "auth" && held.cause.provider === provider) continue
+      await this.suspend(peer, cause)
+    }
   }
 
   private async suspend(role: string, cause: Cause | undefined) {
@@ -608,6 +619,7 @@ export class Runner {
     const quietStop = (reason === "idle" || reason === "step_limit") && !progress
     const outcome = reason === "disabled" || reason === "stop_file" || reason === "demoted" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
       : reason === "permission_pending" || reason === "permission_denied" ? "failed"
+      : fromSession?.kind === "auth" ? "failed"
       : progress ? "advanced"
       : reason === "idle" ? "idle"
       : reason === "step_limit" ? "limit"
@@ -619,6 +631,10 @@ export class Runner {
       ...(card ? { card } : {}),
       ...(session.lastTool ? { last_tool: sanitizeProviderText(session.lastTool) } : {}),
       ...(reply ? { reply } : {}),
+    }
+    if (fromSession?.kind === "auth") {
+      const provider = session.provider ?? fromSession.provider
+      if (provider) fromSession.provider = provider
     }
     const cause = outcome === "failed"
       ? reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))

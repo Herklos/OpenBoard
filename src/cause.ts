@@ -69,6 +69,7 @@ export function classifyCause(status?: number, code?: string): CauseKind {
 export function sanitizeProviderText(raw: string, max = 300): string {
   const clean = stripVTControlCharacters(raw).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
   const redacted = clean
+    .replace(/(\b(?:refresh_token|access_token|id_token|client_secret)\b["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;}]+)/gi, "$1[redacted]")
     .replace(/(\bAuthorization["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|(?:Basic\s+|Bearer\s+)?[^\s"',;}]+)/gi, "$1[redacted]")
     .replace(/(\bBasic\s+)[A-Za-z0-9+/=]+/gi, "$1[redacted]")
     .replace(/(#t=)[^\s&"']+/g, "$1[redacted]")
@@ -130,7 +131,8 @@ export function extractCause(value: unknown): Cause | undefined {
   }
   let kind = classifyCause(found.status, found.code)
   if (typed) kind = typed.type === "provider.auth" ? "auth" : kind === "unknown" ? "provider_error" : kind
-  if (kind !== "auth" && /invalid_grant|refresh token|token (?:has )?expired|expired token/i.test(typed?.message ?? found.message ?? "")) kind = "auth"
+  const authText = /invalid_grant|invalid or unknown refresh token|(?:refresh )?token (?:has )?expired|expired (?:refresh )?token/i
+  if (kind !== "auth" && !(found.status !== undefined && found.status >= 500) && authText.test(typed?.message ?? found.message ?? "")) kind = "auth"
   if (found.named) {
     const { name } = found.named
     if (name === "ProviderAuthError") kind = "auth"

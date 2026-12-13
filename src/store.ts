@@ -299,6 +299,12 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
         const day = e.ts.slice(0, 10)
         setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
       }
+      if (isObject(d.cause) && d.cause.kind === "auth" && e.ts) {
+        const day = e.ts.slice(0, 10)
+        const left = countFor(runner.days, day) - 1
+        if (left > 0) setRunnerValue(runner.days, day, left)
+        else delete runner.days[day]
+      }
       delete runner.probe[d.role]
       break
     }

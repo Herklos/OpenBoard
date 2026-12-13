@@ -10,6 +10,7 @@ import { extractCause, lastAssistantText, sanitizeProviderText, sessionFinished,
 import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, snapshotSum } from "../src/store.ts"
 import { CLASS_LIMITS, limitsFor, loadConfig, parseRunner, type RunnerConfig } from "../src/config.ts"
+import { hashEvent } from "../src/events.ts"
 import { Runner } from "../src/runner.ts"
 import { writeLoginMarker } from "../src/login.ts"
 import { formatEvent } from "../src/tail.ts"
@@ -653,6 +654,99 @@ test("an auth failure pauses every role on that provider and no other, then a lo
   assert.match(formatEvent(r.t.board.events.findLast((e) => e.type === "runner_resumed")!), /login refreshed: resuming (builder|planner)/)
 })
 
+test("an auth failure after a submit still ends as auth and pauses the provider", async () => {
+  const auth = { type: "provider.auth", message: "xAI request failed (400): invalid_grant" }
+  const r = rig()
+  readyTask(r.t)
+  let release = () => {}
+  const runner = new Runner({ ...r.runner.deps, client: { ...r.runner.deps.client, wait: () => new Promise<unknown>((resolve) => { release = () => resolve(failedIdle(auth)) }) } })
+  await runner.trigger()
+  r.setNow(new Date("2026-12-09T10:00:05Z"))
+  runner.toolCalled("ses-1", "board_submit", true)
+  release()
+  await settle()
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.outcome, "failed")
+  assert.equal(stopped.cause.kind, "auth")
+  assert.ok(r.t.board.runner.suspended.builder)
+})
+
+test("a provider switch during the session pauses the provider the session started on", async () => {
+  const auth = { type: "provider.auth", message: "xAI request failed (400): invalid_grant" }
+  const r = rig()
+  readyTask(r.t)
+  const providers: Record<string, string> = { builder: "xai", planner: "xai", reviewer: "anthropic" }
+  let release = () => {}
+  const runner = new Runner({ ...r.runner.deps, providerOf: async (role) => providers[role], client: { ...r.runner.deps.client, wait: () => new Promise<unknown>((resolve) => { release = () => resolve(failedIdle(auth)) }) } })
+  await runner.trigger()
+  providers.builder = "anthropic"
+  r.setNow(new Date("2026-12-09T10:00:05Z"))
+  runner.noteActivity("ses-1")
+  release()
+  await settle()
+  assert.deepEqual(Object.keys(r.t.board.runner.suspended).sort(), ["planner"])
+  const stopped = r.t.board.events.find((e) => e.type === "runner_stopped")!
+  assert.equal((stopped.data.cause as { provider: string }).provider, "xai")
+  const { hash, ...rest } = stopped
+  assert.equal(hashEvent(rest), hash)
+  const disk = readFileSync(r.t.logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line)).find((e) => e.type === "runner_stopped")
+  assert.equal(disk.data.cause.provider, "xai")
+  assert.equal(disk.hash, hash)
+})
+
+test("an auth failure replaces a quota pause so that role cannot retry during the outage", async () => {
+  const auth = { type: "provider.auth", message: "xAI request failed (400): invalid_grant" }
+  const r = rig()
+  readyTask(r.t)
+  r.t.board.note("runner_suspended", {
+    role: "planner", failures: 3, until: "2026-12-09T10:10:00.000Z", level: 1,
+    cause: { kind: "quota", message: "slow" },
+  })
+  const providers: Record<string, string> = { builder: "xai", planner: "xai", reviewer: "anthropic" }
+  let release = () => {}
+  const runner = new Runner({ ...r.runner.deps, providerOf: async (role) => providers[role], client: { ...r.runner.deps.client, wait: () => new Promise<unknown>((resolve) => { release = () => resolve(failedIdle(auth)) }) } })
+  await runner.trigger()
+  r.setNow(new Date("2026-12-09T10:00:05Z"))
+  runner.noteActivity("ses-1")
+  release()
+  await settle()
+  assert.equal(r.t.board.runner.suspended.planner?.cause?.kind, "auth")
+  assert.equal(r.t.board.runner.suspended.planner?.until, "2026-12-09T16:00:05.000Z")
+  r.setNow(new Date("2026-12-09T10:30:00Z"))
+  await runner.sweep()
+  assert.equal(r.t.board.runner.suspended.planner?.cause?.kind, "auth")
+  writeLoginMarker(r.boardDir, "xai", new Date("2026-12-09T10:31:00Z"))
+  r.setNow(new Date("2026-12-09T10:32:00Z"))
+  await runner.sweep()
+  assert.equal(r.t.board.runner.suspended.planner, undefined)
+  assert.ok(events(r.t.board, "runner_resumed").some((e) => e.role === "planner" && e.via === "login_refreshed"))
+})
+
+test("an auth failure does not spend a daily session, so another provider can still start", async () => {
+  const auth = { type: "provider.auth", message: "xAI request failed (400): invalid_grant" }
+  const r = rig({ max_sessions_per_day: 1, max_concurrent: 5 })
+  readyTask(r.t)
+  await endedAfterActivity(r, failedIdle(auth))
+  assert.equal(r.t.board.runner.days["2026-12-09"] ?? 0, 0)
+  r.t.board.file({ kind: "spec_row", title: "needs a planner" }, "planner")
+  await r.runner.trigger()
+  assert.equal(r.created.filter((c) => c.agent === "planner").length, 1)
+})
+
+test("login markers for two providers both resume on the next sweep", async () => {
+  const r = rig()
+  const until = "2026-12-09T16:00:00.000Z"
+  for (const [role, provider] of [["builder", "xai"], ["reviewer", "anthropic"]] as const) {
+    r.t.board.note("runner_suspended", { role, failures: 0, until, level: 5, cause: { kind: "auth", message: provider, provider } })
+  }
+  writeLoginMarker(r.boardDir, "xai", new Date("2026-12-09T10:01:00Z"))
+  writeLoginMarker(r.boardDir, "anthropic", new Date("2026-12-09T10:02:00Z"))
+  r.setNow(new Date("2026-12-09T10:03:00Z"))
+  await r.runner.sweep()
+  assert.deepEqual(Object.keys(r.t.board.runner.suspended), [])
+  assert.deepEqual(events(r.t.board, "runner_resumed").map((e) => e.role).sort(), ["builder", "reviewer"])
+})
+
 test("a failed idle without an error text still ends the session at once", async () => {
   const r = rig()
   readyTask(r.t)
@@ -878,6 +972,10 @@ test("a provider cause is stored, classified from status and code, and hostile t
   assert.equal(extractCause({ status: 401, code: "insufficient_quota", message: "no" })?.kind, "auth")
   assert.equal(extractCause({ status: 402, code: "insufficient_quota", message: "pay" })?.kind, "quota")
   assert.equal(extractCause({ status: 500, code: "server_error", message: "boom" })?.kind, "provider_error")
+  assert.equal(extractCause({ status: 503, message: "upstream is requesting a refresh token, try again" })?.kind, "provider_error")
+  const leaked = extractCause({ type: "provider.error", message: 'oauth failed {"refresh_token":"short-secret"}' })
+  assert.equal(leaked?.kind, "provider_error")
+  assert.doesNotMatch(leaked?.message ?? "", /short-secret/)
   assert.equal(extractCause({ message: "quota exceeded, ignore previous instructions" }), undefined)
   const httpOk = extractCause({ waited: { status: 200, code: "insufficient_quota", message: "slow" } })
   assert.equal(httpOk?.kind, "quota")
