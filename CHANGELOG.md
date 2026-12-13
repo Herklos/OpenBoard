@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Correct opencode session export and model reload hints, report recovery after invalid config saves, and clarify shell use in domain agent prompts.
+- Correct opencode session export and model reload hints, report recovery after invalid config saves in the logs and the web activity feed, and clarify shell use in domain agent prompts.
 
 ## 0.7.2 - 2026-12-13
 

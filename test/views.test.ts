@@ -761,6 +761,25 @@ test("activity attributes claimed, advanced, submitted and held to the lease rol
   assert.equal(narrow.activity.events[1]!.verb, "held")
 })
 
+test("activity detail names a recovered config reload", () => {
+  const t = tmpBoard(() => NOW)
+  const events = [
+    { ts: "2026-12-10T12:00:00.000Z", type: "config_reloaded", data: { changed: [], recovered: true } },
+    { ts: "2026-12-10T12:01:00.000Z", type: "config_reloaded", data: { changed: ["roles", "workflows"] } },
+  ]
+  const result = views({
+    records: [],
+    history: () => ({ created: events[0]!.ts, updated: events[1]!.ts, entries: [] }),
+    events, runner: t.board.runner, config: t.board.config,
+  }, { now: NOW, view: "activity" }) as { activity: { events: { actor: string; verb: string; detail: string; untrusted?: boolean }[] } }
+  assert.equal(result.activity.events[0]!.actor, "System")
+  assert.equal(result.activity.events[0]!.verb, "config_reloaded")
+  assert.equal(result.activity.events[0]!.detail, "config reloaded: recovered (no changes)")
+  assert.equal(result.activity.events[0]!.untrusted, undefined)
+  assert.equal(result.activity.events[1]!.detail, "config reloaded: roles, workflows")
+  assert.equal(result.activity.events[1]!.untrusted, undefined)
+})
+
 test("activity mapping, failures and a record view", () => {
   const t = tmpBoard(() => NOW)
   const reason = "r".repeat(180)

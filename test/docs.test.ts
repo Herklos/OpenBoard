@@ -47,6 +47,14 @@ test("DESIGN states the snapshot rule and the CDP layout probe", () => {
   assert.match(t, /CDP/)
 })
 
+test("PLAN-STATUS dogfood row marks the lot pending merge", () => {
+  const row = read("docs/PLAN-STATUS.md").split("\n").find((line) => line.includes("Opencode session export"))
+  assert.ok(row)
+  const sha = row.split("|")[3]?.trim() ?? ""
+  assert.match(sha, /pending merge/i)
+  assert.doesNotMatch(sha, /v073-dogfood-hints/)
+})
+
 test("PLAN-STATUS verdict paths exist, and OB22 is this unmerged branch", () => {
   const t = read("docs/PLAN-STATUS.md")
   assert.match(t, /OB22 \| `ob22-release-prep` \| not merged/)
