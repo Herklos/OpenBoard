@@ -12,8 +12,8 @@ Each row is one piece of the plan. The SHA is the merge commit on `main`, or the
 | Runner enabled by default unless `runner.enabled: false` | — | `e9f9904` | verified by `test/runner.test.ts` and `test/doctor-fix.test.ts`. Merged (PR #77). |
 | Doctor warns about runner triggers and repairs the legacy default | — | `ebc22b8` | verified by `test/doctor-fix.test.ts`. Merged (PR #78). |
 | Live board config, workflow and domain reload with journal notices | — | `v072-config-hot-reload` | verified on this branch by `test/config-watch.test.ts`, `test/owner-plugin.test.ts` and `test/up-log.test.ts`. |
-| Runner enabled by default unless `runner.enabled: false` | — | `v071-runner-default-on` | verified on this branch by `test/runner.test.ts` and `test/doctor-fix.test.ts`. |
 | Actionable runner failures and live claim and session activity | — | `v072-activity-error-reporting` | verified on this branch by `test/runner.test.ts` and `test/up-log.test.ts`. |
+| Immediate runner completion with a short streaming grace for inconclusive waits | — | `v072-activity-error-reporting` | verified on this branch by `test/runner.test.ts`. |
 | Opt-in runner signals file an ops incident after repeated failures for the same role and cause | — | `cf85bfd` | verified by `test/runner.test.ts` and `test/ops.test.ts`. Merged (PR #68). |
 | `openboard stats --until` adds an inclusive upper bound and reports per-role `rejections` and median lease `cycleMs` | — | `2bee2c5` | verified by `test/stats.test.ts`. Merged (PR #69). |
 | `openboard stats` counts owner filings and approvals by owner or policy, grouped by record kind | E-3, P-4 | `6335564` | verified by `test/stats.test.ts`. Merged (PR #75). |

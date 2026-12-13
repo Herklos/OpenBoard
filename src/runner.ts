@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, unknownCause, type Cause, type RunnerDiag } from "./cause.ts"
+import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
 import { mergeWaits } from "./status.ts"
@@ -61,7 +61,7 @@ type ActiveSession = {
   denials: Map<string, number>
   lastDenial?: { action: string; resource: string }
   card?: string
-  waited?: { value: unknown }
+  waited?: { value: unknown; at: number }
 }
 
 type StartResult = { ok: true; session: string } | { ok: false; code: string; message: string; next: string }
@@ -349,17 +349,29 @@ export class Runner {
     if (this.active.get(id) === session && !session.stopping) {
       void this.enqueue(async () => {
         if (this.active.get(id) === session && !session.stopping) {
-          if (!rejected && !this.causeOf(value, rejected) && !session.progress && session.lastActivity > session.startedAt) {
-            const idle = limitsFor(this.config(), this.deps.board.config.roles[session.role]).idle_stop_seconds
-            if (this.deps.now().getTime() - session.lastActivity <= idle * 1000) {
-              session.waited = { value }
-              return
-            }
-          }
-          await this.finishEnded(id, session, value, rejected)
+          if (!this.causeOf(value, rejected) && !sessionFinished(value) && !session.progress && session.lastActivity > session.startedAt) {
+            session.waited = { value, at: this.deps.now().getTime() }
+            await this.checkWaited(id, session)
+          } else await this.finishEnded(id, session, value, rejected)
         }
       })
     }
+  }
+
+  private async checkWaited(id: string, session: ActiveSession, graceMs?: number) {
+    const waited = session.waited
+    if (!waited) return
+    const facts = await this.readSession(id)
+    if (session.stopping) return
+    const quiet = graceMs !== undefined
+      && this.deps.now().getTime() - Math.max(waited.at, session.lastActivity) >= graceMs
+    if (this.causeOf(facts, false) || sessionFinished(facts) || quiet) {
+      await this.finishEnded(id, session, facts ?? waited.value, false)
+    } else if (lastAssistantText(facts)) waited.value = facts
+  }
+
+  private async readSession(id: string): Promise<unknown> {
+    try { return await this.deps.client.read?.(id) } catch {}
   }
 
   private async finishEnded(id: string, session: ActiveSession, value: unknown, rejected: boolean) {
@@ -502,12 +514,11 @@ export class Runner {
       const now = this.deps.now().getTime()
       for (const [id, session] of this.active) {
         const idle = limitsFor(cfg, this.deps.board.config.roles[session.role]).idle_stop_seconds
-        if (!session.stopping && now - session.lastActivity > idle * 1000) {
-          if (session.waited) await this.finishEnded(id, session, session.waited.value, false)
-          else {
-            session.idleMs = now - session.lastActivity
-            await this.stop(id, session, "idle")
-          }
+        if (session.stopping) continue
+        if (session.waited) await this.checkWaited(id, session, Math.min(idle, 30) * 1000)
+        else if (now - session.lastActivity > idle * 1000) {
+          session.idleMs = now - session.lastActivity
+          await this.stop(id, session, "idle")
         }
       }
       await this.run(cfg)
@@ -518,10 +529,7 @@ export class Runner {
     if (this.active.get(id) !== session) return
     session.stopping = true
     try { await this.deps.client.interrupt(id) } catch {}
-    let facts = session.waited?.value
-    if (!cause && reason !== "permission_pending" && this.deps.client.read) {
-      try { facts = await this.deps.client.read(id) } catch {}
-    }
+    const facts = !cause && reason !== "permission_pending" ? await this.readSession(id) ?? session.waited?.value : session.waited?.value
     await this.finish(id, session, reason, cause ?? this.causeOf(facts, false), why, probe, facts)
   }
 

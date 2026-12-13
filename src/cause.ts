@@ -134,7 +134,7 @@ function objectOf(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" ? value as Record<string, unknown> : undefined
 }
 
-export function lastAssistantText(value: unknown): string | undefined {
+function* assistantMessages(value: unknown) {
   const facts = objectOf(value)
   if (!facts) return
   const context = objectOf(facts.context)
@@ -142,16 +142,30 @@ export function lastAssistantText(value: unknown): string | undefined {
     const messages = Array.isArray(source) ? source : [source]
     for (let i = messages.length - 1; i >= 0; i--) {
       const message = objectOf(messages[i])
-      if ((message?.type ?? objectOf(message?.info)?.role) !== "assistant") continue
-      const parts = message?.content ?? message?.parts
-      if (!Array.isArray(parts)) continue
-      const text = parts.flatMap((value) => {
-        const part = objectOf(value)
-        return part?.type === "text" && typeof part.text === "string" ? [part.text] : []
-      }).join(" ")
-      const reply = sanitizeProviderText(text, 160).trim()
-      if (reply) return reply
+      if (message && (message.type ?? objectOf(message.info)?.role ?? message.role) === "assistant") yield message
     }
+  }
+}
+
+export function sessionFinished(value: unknown): boolean {
+  const facts = objectOf(value)
+  if ([facts, objectOf(facts?.get), objectOf(facts?.waited)].some((session) =>
+    session?.status === "idle" || objectOf(session?.status)?.type === "idle")) return true
+  const message = assistantMessages(value).next().value
+  const info = objectOf(message?.info) ?? message
+  return typeof objectOf(info?.time)?.completed === "number" || (typeof info?.finish === "string" && info.finish !== "")
+}
+
+export function lastAssistantText(value: unknown): string | undefined {
+  for (const message of assistantMessages(value)) {
+    const parts = message.content ?? message.parts
+    if (!Array.isArray(parts)) continue
+    const text = parts.flatMap((value) => {
+      const part = objectOf(value)
+      return part?.type === "text" && typeof part.text === "string" ? [part.text] : []
+    }).join(" ")
+    const reply = sanitizeProviderText(text, 160).trim()
+    if (reply) return reply
   }
 }
 

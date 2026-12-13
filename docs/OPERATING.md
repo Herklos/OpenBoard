@@ -289,6 +289,8 @@ After a failed session the role waits 30 seconds, then 2 minutes. A third consec
 
 `runner_stopped` and `runner_refused` can carry `cause` (`kind`, `message`, and sometimes `status` and `code`). HTTP statuses, structured codes, and named opencode errors classify provider failures. The message is cut to 300 characters with keys and tokens redacted.
 
+When opencode's wait returns, a provider error, a completed assistant message, or an idle session status lets the runner finish immediately. If the result is inconclusive after recent activity, the runner checks again on each sweep. It finishes once the session stays quiet for 30 seconds or the configured idle limit if shorter. New activity restarts that grace period.
+
 Every non-neutral `runner_stopped` includes `diag`. Read `claimed` to see whether the runner picked up work and `card` for the held or last claimed record. `steps` counts tool calls, `last_tool` names the most recent one when present, and `duration_ms` is the elapsed session time. `reply` is the last available assistant text, sanitized and cut to 160 characters.
 
 For `no_progress`, `openboard status` shows where the session stopped and the reply when available. Run `opencode export <session>` for the session details. `openboard tail` and `openboard up` show stop diagnostics for failures, idle stops, and step limits. At the default log level, `openboard up` also shows runner claims with their workflow step and names active roles, held cards, and elapsed times in the pulse.

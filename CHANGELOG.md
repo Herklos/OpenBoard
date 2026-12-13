@@ -5,16 +5,14 @@
 ### Added
 
 - OpenBoard reloads board settings, workflows, and domains live and keeps the last good configuration after an invalid save.
-
-## 0.7.1 - 2026-12-13
-
-### Added
-
 - Runner stop diagnostics report claims, tool calls, elapsed time, and a sanitized assistant reply. `openboard up` shows runner claims and names running sessions in its pulse.
 
 ### Fixed
 
 - Runner failures recognize named opencode provider errors and explain where sessions stopped without progress.
+- Ended runner sessions report failures as soon as opencode confirms completion. An inconclusive wait gets a short grace for streaming activity.
+
+## 0.7.1 - 2026-12-13
 
 ### Changed
 

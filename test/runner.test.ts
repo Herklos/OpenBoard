@@ -502,6 +502,8 @@ test("a session whose wait resolved while it was still working is not a failure"
   assert.deepEqual(events(r.t.board, "runner_stopped"), [])
   r.setNow(new Date("2026-12-09T10:00:46Z"))
   r.runner.toolCalled("ses-1", "board_submit", true)
+  await r.runner.sweep()
+  assert.deepEqual(events(r.t.board, "runner_stopped"), [])
   r.setNow(new Date("2026-12-09T10:03:00Z"))
   await r.runner.sweep()
   const stopped = events(r.t.board, "runner_stopped")
@@ -510,23 +512,84 @@ test("a session whose wait resolved while it was still working is not a failure"
   assert.equal(r.t.board.runner.failures.builder ?? 0, 0)
 })
 
-test("a session that ended and stayed quiet for the idle window is no_progress", async () => {
-  const r = rig({ idle_stop_seconds: 120 })
-  readyTask(r.t)
-  await r.runner.trigger()
+test("an inconclusive wait gets a short grace and keeps the latest diagnostics", async () => {
+  const r = rig()
+  const card = r.t.board.file({ kind: "spec_row", title: "Draft" }, "planner").id
+  let reads = 0
+  const runner = new Runner({ ...r.runner.deps, client: {
+    ...r.runner.deps.client,
+    read: async () => { reads++; return { context: [{ type: "assistant", finish: "stop" }, assistant("Checking sk-abc123456")] } },
+  } })
+  await runner.trigger()
   r.setNow(new Date("2026-12-09T10:00:10Z"))
-  r.runner.toolCalled("ses-1", "board_claim", true, false)
+  r.t.board.claim("planner", { session: "ses-1", model: "anthropic/claude", agent: "planner" })
+  runner.toolCalled("ses-1", "board_claim", true)
+  runner.toolCalled("ses-1", "read", true)
   r.end("ses-1")
   await settle()
-  r.setNow(new Date("2026-12-09T10:01:00Z"))
-  await r.runner.sweep()
+  const readsAfterWait = reads
+  r.setNow(new Date("2026-12-09T10:00:39Z"))
+  await runner.sweep()
   assert.deepEqual(events(r.t.board, "runner_stopped"), [])
-  r.setNow(new Date("2026-12-09T10:02:11Z"))
-  await r.runner.sweep()
-  const stopped = events(r.t.board, "runner_stopped")
-  assert.equal(stopped.length, 1)
-  assert.equal(stopped[0].outcome, "failed")
-  assert.equal(stopped[0].cause.kind, "no_progress")
+  assert.equal(reads, readsAfterWait + 1)
+  r.setNow(new Date("2026-12-09T10:00:40Z"))
+  await runner.sweep()
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.outcome, "failed")
+  assert.equal(stopped.cause.kind, "no_progress")
+  assert.deepEqual(stopped.diag, { claimed: true, card, steps: 2, last_tool: "read", duration_ms: 40_000, reply: "Checking [redacted]" })
+  assert.match(stopped.cause.message, /claimed S-1, last tool read, ended without board_submit/)
+})
+
+test("terminal session facts finish an active session without waiting for the grace", async () => {
+  const reply = assistant("No changes")
+  const completed = { ...reply, info: { ...reply.info, time: { completed: 123 } } }
+  const finished = { type: "assistant", content: reply.parts, finish: "stop" }
+  const auth = { name: "ProviderAuthError", data: { message: "bad key sk-abc123456" } }
+  for (const [waited, read, kind, message] of [
+    [{ waited: completed }, undefined, "no_progress", "No changes"],
+    [{ context: [finished] }, undefined, "no_progress", "No changes"],
+    [{ waited: assistant("No changes", auth) }, undefined, "auth", "bad key [redacted]"],
+    [{ context: [reply] }, { get: { status: { type: "idle" } } }, "no_progress", "No changes"],
+  ] as const) {
+    const r = rig()
+    readyTask(r.t)
+    const runner = new Runner({ ...r.runner.deps, client: {
+      ...r.runner.deps.client,
+      wait: async () => waited,
+      read: async () => read,
+    } })
+    await runner.trigger()
+    r.setNow(new Date("2026-12-09T10:00:10Z"))
+    runner.toolCalled("ses-1", "read", true)
+    await settle()
+    const [stopped] = events(r.t.board, "runner_stopped")
+    assert.equal(stopped?.cause.kind, kind)
+    assert.ok(stopped.cause.message.includes(message))
+    assert.deepEqual(stopped.diag, { claimed: false, steps: 1, last_tool: "read", duration_ms: 10_000, reply: "No changes" })
+  }
+})
+
+test("the next sweep can find a provider error before the wait grace expires", async () => {
+  const r = rig()
+  readyTask(r.t)
+  let error: { status: number; message: string } | undefined
+  const runner = new Runner({ ...r.runner.deps, client: {
+    ...r.runner.deps.client,
+    read: async () => ({ context: [assistant("Latest reply", error)] }),
+  } })
+  await runner.trigger()
+  r.setNow(new Date("2026-12-09T10:00:10Z"))
+  runner.toolCalled("ses-1", "read", true)
+  r.end("ses-1")
+  await settle()
+  assert.deepEqual(events(r.t.board, "runner_stopped"), [])
+  error = { status: 429, message: "rate limited" }
+  r.setNow(new Date("2026-12-09T10:00:15Z"))
+  await runner.sweep()
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.deepEqual(stopped?.cause, { kind: "quota", status: 429, message: "rate limited" })
+  assert.equal(stopped.diag.reply, "Latest reply")
 })
 
 test("the unsafe sandbox override is refused for unattended sessions", async () => {
