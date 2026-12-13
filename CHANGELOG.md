@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `board_claim` and `board_get` return the last five validator rejections as `review_notes`, including loop exhaustion. The engineering build, plan, and verify skills read them alongside owner notes.
+
 ## 0.5.0 - 2026-12-13
 
 ### Added

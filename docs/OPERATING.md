@@ -150,6 +150,10 @@ Checklist for a person, in OpenCode Desktop (this lot did not open the app):
 7. Agents, Failures, Roadmap, Release and Activity are the other tabs, from the same render.
 8. The panel does not approve or reject. A decision is still the approval form or `openboard approve` / `openboard reject`.
 
+## Review loops
+
+`board_claim` and `board_get` include `review_notes` alongside `owner_notes`. The journal supplies up to five validator rejections, oldest first, with the time, loop number, rejecting role when known, and a sanitized reason capped at 500 characters. The rejection that exhausts the loop appears with the `loop_exhausted` reason, and a record held for loop exhaustion appears in Needs me. Before submitting again, read both lists and address each cited cause.
+
 ## A parked record
 
 A record is parked when it is `held`, or `awaiting_approval` (a mid-step check with no gate, or a door with `gate: true`), after `blocked`, `rejected`, `loop_exhausted`, or a builder with no green check.
