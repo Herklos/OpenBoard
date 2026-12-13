@@ -89,6 +89,12 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
     case "runner_resumed":
       return up ? entry("runner", `${role} resumed (${value(d.via) || "owner"})`)
         : `${t} runner ${d.role} resumed (${d.via ?? "owner"})`
+    case "runner_breaker_tripped":
+      return up ? entry("runner", `breaker tripped at ${value(d.count)} (${cause()}). Resume with openboard runner resume ${role}`, "error")
+        : `${t} runner breaker tripped at ${d.count}: openboard runner resume ${d.role}`
+    case "runner_breaker_reset":
+      return up ? entry("runner", `${role} breaker reset`)
+        : `${t} runner breaker reset ${d.role ?? ""}`.trim()
     case "runner_model":
       if (!up) return `${t} runner ${d.role} model ${d.kind ?? "unknown"}: ${d.message ?? ""}`.trim()
       return d.kind === "mismatch" ? entry("runner", `${role} model mismatch: ${value(d.message)}`.trimEnd(), "error") : undefined

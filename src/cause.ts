@@ -31,6 +31,10 @@ export function causeDetail(cause?: Pick<Cause, "kind" | "action" | "resource" |
   return action ? `${kind}: ${action}${resource ? ` «${resource}»` : ""}` : kind
 }
 
+export function breakerLine(role: string, count: number, cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
+  return `runner breaker: ${count} failures today (${causeDetail(cause)}). Resume with openboard runner resume ${role}.`
+}
+
 export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
   const clock = /T(\d{2}:\d{2})/.exec(until)
   const when = clock ? `${clock[1]} UTC` : until

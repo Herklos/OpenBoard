@@ -306,7 +306,7 @@ test("start ignores triggers, refuses a guard, a gate, a suspension and owner", 
   const t = tmpBoard(() => now)
   const boardDir = join(t.dir, "b")
   const cfg: RunnerConfig = {
-    enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120,
+    enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
     global_steps: true, global_idle: true, class_limits: CLASS_LIMITS, triggers: [{ kind: "task", step: "builder.not_a_step" }], require_configured_model: true,
   }
   const client = {

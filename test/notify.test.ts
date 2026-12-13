@@ -166,7 +166,7 @@ test("three idle stops suspend the builder and the title follows that suspension
     env: { OPENBOARD_RUNNER: "1" },
     familyOfAgent: async () => "openai",
     config: () => ({
-      enabled: true, max_concurrent: 2, max_per_role: 1, max_sessions_per_day: 3, max_steps_per_session: 30, idle_stop_seconds: 30,
+      enabled: true, max_concurrent: 2, max_per_role: 1, max_sessions_per_day: 3, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 30,
       global_steps: true, global_idle: true, class_limits: CLASS_LIMITS, triggers: [], require_configured_model: true,
     }),
     client: {

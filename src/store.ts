@@ -141,6 +141,13 @@ export type RunnerState = {
   resume: Record<string, { session: string; steps: number; summary?: string }>
   /** Card id to the worktree the runner created. Format 4. Older snapshots replay the events. */
   worktrees: Record<string, { path: string; branch: string; base: string; head: string }>
+  breaker: {
+    day: string
+    starts: number
+    exhausted: number
+    last?: { role: string; cause?: Cause }
+    tripped?: { day: string; role: string; count: number; ts: string; cause?: Cause }
+  }
 }
 export type SnapshotState = { records: BoardRecord[]; history: Record<string, History>; logged: Record<string, Lease>; runner: RunnerState }
 type State = {
@@ -150,7 +157,8 @@ type State = {
   logged: Map<string, Lease>
   runner: RunnerState
 }
-const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {}, quiet: {}, resume: {}, worktrees: {} })
+const emptyBreaker = (): RunnerState["breaker"] => ({ day: "", starts: 0, exhausted: 0 })
+const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {}, quiet: {}, resume: {}, worktrees: {}, breaker: emptyBreaker() })
 const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map(), runner: emptyRunner() })
 export const snapshotSum = (state: SnapshotState) => createHash("sha256").update(canonical(state)).digest("hex")
 export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entry.step : "gate" in entry ? entry.gate : undefined)
@@ -192,12 +200,66 @@ function validRunnerV3(value: unknown): value is RunnerState {
     && (value.worktrees === undefined || (isObject(value.worktrees) && Object.values(value.worktrees).every((entry) => isObject(entry) && typeof entry.path === "string" && typeof entry.branch === "string" && typeof entry.base === "string" && typeof entry.head === "string")))
     && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.until === "string" && isCount(entry.level) && validCause(entry.cause)
       && (entry.fingerprint === undefined || (isObject(entry.fingerprint) && typeof entry.fingerprint.config === "string" && typeof entry.fingerprint.model === "string")))
+    && validBreaker(value.breaker)
+}
+
+function validBreaker(value: unknown): boolean {
+  if (value === undefined) return true
+  if (!isObject(value) || typeof value.day !== "string" || !isCount(value.starts) || !isCount(value.exhausted)) return false
+  if (value.last !== undefined && (!isObject(value.last) || typeof value.last.role !== "string" || !validCause(value.last.cause))) return false
+  if (value.tripped === undefined) return true
+  const tripped = value.tripped
+  return isObject(tripped) && typeof tripped.day === "string" && typeof tripped.role === "string" && isCount(tripped.count) && typeof tripped.ts === "string" && validCause(tripped.cause)
 }
 
 const countFor = (counts: Record<string, number>, key: string) => Object.hasOwn(counts, key) ? counts[key]! : 0
 
+function rollBreaker(runner: RunnerState, ts: string | undefined) {
+  if (!runner.breaker) runner.breaker = emptyBreaker()
+  if (!ts) return
+  const day = ts.slice(0, 10)
+  if (runner.breaker.day === day) return
+  runner.breaker = { day, starts: 0, exhausted: 0 }
+}
+
+function applyBreaker(runner: RunnerState, e: BoardEvent) {
+  const d = e.data as Record<string, any>
+  if (e.type === "runner_stopped") {
+    rollBreaker(runner, e.ts)
+    const failedStart = d.reason === "start_failed" && d.outcome === "failed"
+    const exhausted = !failedStart && isObject(d.cause) && d.cause.code === "resource_exhausted"
+    if (!failedStart && !exhausted) return
+    if (failedStart) runner.breaker.starts++
+    else runner.breaker.exhausted++
+    const last: NonNullable<RunnerState["breaker"]["last"]> = { role: typeof d.role === "string" ? d.role : "" }
+    if (validCause(d.cause) && d.cause) last.cause = d.cause as Cause
+    runner.breaker.last = last
+    return
+  }
+  if (e.type === "runner_breaker_tripped") {
+    rollBreaker(runner, e.ts)
+    const tripped: NonNullable<RunnerState["breaker"]["tripped"]> = {
+      day: typeof d.day === "string" ? d.day : e.ts?.slice(0, 10) ?? runner.breaker.day,
+      role: typeof d.role === "string" ? d.role : "",
+      count: isCount(d.count) ? d.count : runner.breaker.starts + runner.breaker.exhausted,
+      ts: e.ts ?? "",
+    }
+    if (validCause(d.cause) && d.cause) tripped.cause = d.cause as Cause
+    runner.breaker.tripped = tripped
+    return
+  }
+  if (e.type === "runner_resumed" || e.type === "runner_breaker_reset") {
+    rollBreaker(runner, e.ts)
+    runner.breaker.starts = 0
+    runner.breaker.exhausted = 0
+    delete runner.breaker.tripped
+    delete runner.breaker.last
+  }
+}
+
 const TEN_MIN = 600_000
 function applyRunner(runner: RunnerState, e: BoardEvent) {
+  applyBreaker(runner, e)
   const d = e.data as Record<string, any>
   switch (e.type) {
     case "runner_started":
@@ -465,6 +527,10 @@ export class Board {
       state.runner = saved.runner
       if (!isObject(state.runner.quiet)) state.runner.quiet = {}
       if (!isObject(state.runner.resume)) state.runner.resume = {}
+      if (!isObject(state.runner.breaker)) {
+        state.runner.breaker = emptyBreaker()
+        for (const event of this.events.slice(0, seq)) applyBreaker(state.runner, event)
+      }
       if (!isObject(state.runner.worktrees) || format !== 4) {
         state.runner.worktrees = {}
         for (const event of this.events.slice(0, seq)) {
@@ -546,6 +612,8 @@ export class Board {
       case "runner_stopped":
       case "runner_suspended":
       case "runner_resumed":
+      case "runner_breaker_tripped":
+      case "runner_breaker_reset":
       case "worktree_created":
       case "worktree_reused":
       case "worktree_removed":

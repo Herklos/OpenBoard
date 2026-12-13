@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { extractCause, makeCause, unknownCause, type Cause } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
@@ -122,9 +122,45 @@ export class Runner {
     return runnerAvailability(cfg, this.deps.env, this.deps.sandbox, existsSync(join(this.deps.boardDir, "runner.stop")))
   }
 
+  private breakerStopPath(): string {
+    return join(this.deps.boardDir, "runner.stop")
+  }
+
+  /** A breaker stop is marked in the file. A new UTC day removes only that mark. */
+  private clearStaleBreakerStop() {
+    const path = this.breakerStopPath()
+    if (!existsSync(path)) return
+    let text = ""
+    try { text = readFileSync(path, "utf8") } catch { return }
+    if (text !== "breaker\n") return
+    const today = this.deps.now().toISOString().slice(0, 10)
+    const tripped = this.deps.board.runner.breaker?.tripped
+    if (tripped && tripped.day === today) return
+    try { rmSync(path) } catch { /* the next sweep tries again */ }
+  }
+
+  private armBreaker(cfg: RunnerConfig) {
+    const limit = cfg.breaker?.max_failures_per_day ?? 10
+    if (limit === 0) return
+    const day = this.deps.now().toISOString().slice(0, 10)
+    const tally = this.deps.board.runner.breaker
+    if (!tally || tally.day !== day) return
+    if (tally.starts + tally.exhausted < limit) return
+    const path = this.breakerStopPath()
+    if (!existsSync(path)) writeFileSync(path, "breaker\n")
+    if (tally.tripped?.day === day) return
+    const last = tally.last
+    this.deps.board.note("runner_breaker_tripped", {
+      count: tally.starts + tally.exhausted, role: last?.role ?? "", day,
+      ...(last?.cause ? { cause: last.cause } : {}),
+    })
+  }
+
   private async allowed(cfg: RunnerConfig): Promise<boolean> {
     const { board } = this.deps
     if (!board.writable) return false
+    this.clearStaleBreakerStop()
+    this.armBreaker(cfg)
     const gate = this.gate(cfg)
     if (gate.refused) this.refuse(gate.refused)
     if (gate.runner !== "on") {
@@ -566,6 +602,7 @@ export class Runner {
       ...(why ? { why } : {}), ...(cause ? { cause } : {}), ...(record ? { record } : {}),
       ...(resume && record ? { resume_for: record, resume } : {}),
     })
+    this.armBreaker(this.config())
     if (!Object.hasOwn(board.runner.suspended, role)) {
       if (outcome === "failed") {
         const failures = board.runner.failures[role] ?? 0
