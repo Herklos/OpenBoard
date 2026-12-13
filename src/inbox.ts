@@ -231,7 +231,20 @@ function applyFile(board: Board, args: Record<string, unknown>): { id: string } 
   return { id: record.id }
 }
 
-function applyDecision(board: Board, item: InboxItem, decision: "approve" | "reject"): { id: string } {
+function decisionState(record: BoardRecord): { id: string; phase: string; step: string } {
+  const phase = record.run.phase
+  const step = phase === "done" || record.run.pos >= record.flow.length ? "done" : (stepLabel(record.flow[record.run.pos]) ?? "")
+  return { id: record.id, phase, step }
+}
+
+function appliedResult(board: Board, itemId: string): Record<string, unknown> | undefined {
+  for (let i = board.events.length - 1; i >= 0; i--) {
+    const event = board.events[i]!
+    if (event.type === "inbox_applied" && event.data.item === itemId && isObject(event.data.result)) return event.data.result
+  }
+}
+
+function applyDecision(board: Board, item: InboxItem, decision: "approve" | "reject"): { id: string; phase: string; step: string } {
   const id = item.args.id
   if (typeof id !== "string" || !id) invalid("schema_invalid", "An id is required.", "Pass the record id.")
   const note = checkText(item.args.note, "note", Board.NOTE_MAX)
@@ -245,8 +258,7 @@ function applyDecision(board: Board, item: InboxItem, decision: "approve" | "rej
   const step = stepLabel(record.flow[record.run.pos]) ?? ""
   if (seen.phase !== record.run.phase || seen.step !== step || seen.pendingHash !== pendingHash(record))
     throw new BoardError("stale_approval", `${id} changed after it was shown.`, "Run the command again and read the new summary.")
-  board.decide(id, decision, note)
-  return { id }
+  return decisionState(board.decide(id, decision, note))
 }
 
 export type DrainHooks = {
@@ -278,8 +290,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         const id = item.args.id
         if (typeof id !== "string") throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
         const note = checkText(item.args.note, "note", Board.NOTE_MAX)
-        board.requeue(id, note)
-        result = { id }
+        result = decisionState(board.requeue(id, note))
         break
       }
       case "runner_resume": {
@@ -412,7 +423,8 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       item = parseItem(readFileSync(path, "utf8"), st.size)
       if (item.action === "chat" && hooks.deferChat) continue
       if (applied.has(item.id)) {
-        place(dir, name, { ...item, result: { already: true } }, "done")
+        const prior = appliedResult(board, item.id)
+        place(dir, name, { ...item, result: prior ? { ...prior, already: true } : { already: true } }, "done")
         moved = true
         continue
       }

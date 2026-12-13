@@ -57,6 +57,21 @@ test("a role in retry backoff names the time and the cause", () => {
   assert.match(suspended ?? "", /planner suspended until 18:50 UTC \(quota/)
 })
 
+test("retry backoff names the stop that set it, not an older cause", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const now = new Date("2026-12-12T10:05:00.000Z")
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => now)
+  board.file({ kind: "spec_row", title: "Queued" }, "planner")
+  board.note("runner_stopped", { role: "planner", session: "s", outcome: "failed", cause: { kind: "quota", message: "slow" } })
+  board.note("runner_stopped", { role: "planner", session: "s2", outcome: "idle" })
+  const retry = waitingLine(p.dir, p.log, now)
+  board.close()
+  rmSync(p.dir, { recursive: true, force: true })
+  assert.match(retry ?? "", /planner retry at 10:05 UTC \(unknown\)/)
+  assert.doesNotMatch(retry ?? "", /quota/)
+})
+
 for (const level of ["quiet", "info", "verbose"] as const) {
   test(`up journal output at ${level} level`, async (t) => {
     const root = tmp()

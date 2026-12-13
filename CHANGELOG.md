@@ -9,7 +9,7 @@
 - `openboard show` prints verification evidence stored on the last verdict or the submission it judged.
 - Doctor treats a gitignored journal as local. A journal that is neither tracked nor ignored still warns.
 - Tail and `openboard up` include a held reason, and they print a provider status only when it is an HTTP error.
-- The `openboard up` pulse names the retry time and cause, and a suspended role names its cause.
+- The `openboard up` pulse names the retry time and the cause of the stop that set that backoff. A stop with no cause says `unknown`. A suspended role names its cause.
 
 ## 0.7.2 - 2026-12-13
 

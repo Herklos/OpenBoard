@@ -194,7 +194,11 @@ function runningFromJournal(board: Board): { role: string; session: string; step
 function lastCause(board: Board, role: string): Cause | undefined {
   for (let i = board.events.length - 1; i >= 0; i--) {
     const event = board.events[i]!
-    if (event.type === "runner_stopped" && event.data.role === role && event.data.cause) return event.data.cause as Cause
+    const data = event.data
+    if (event.type !== "runner_stopped" || data.role !== role) continue
+    if (data.outcome === "advanced") return
+    if (data.outcome !== "failed" && data.outcome !== "idle" && data.outcome !== "limit") continue
+    return data.cause as Cause | undefined
   }
 }
 

@@ -177,6 +177,20 @@ test("doctor: a missing or altered install is reported, a broken journal fails",
   assert.match(broken.out, /FAIL {2}journal: hash chain broken at line 1\. See docs\/OPERATING\.md \(journal corrompu\)\./)
 })
 
+test("show evidence is the submission the last verifier judged", () => {
+  const p = project()
+  const b = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  b.decide(p.spec, "approve")
+  b.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }, p.spec)
+  b.file({ kind: "task", title: "Bound retries", cites: [p.spec] }, "planner")
+  b.submit("s-split", p.spec, { evidence: "unreviewed split", summary: "split now" })
+  b.close()
+  const shown = p.cli(["show", p.spec])
+  assert.equal(shown.code, 0, shown.out)
+  assert.match(shown.out, /last verify: accept by reviewer\n {2}evidence: draft/)
+  assert.doesNotMatch(shown.out, /evidence: unreviewed split/)
+})
+
 test("list rejects an unknown status and an unknown flag; show names the step, the last verdict and history", () => {
   const p = project()
   const bad = p.cli(["list", "--status", "nope"])
@@ -398,6 +412,10 @@ test("approve without a terminal refuses without --yes and queues the approval w
   assert.equal(waiting.code, 0, waiting.out)
   assert.match(waiting.out, /queued for the server \(not applied yet\); openboard inbox shows it/)
   assert.doesNotMatch(waiting.out, /approved /)
+  const expired = p.cli(["approve", p.spec, "--yes", "--wait", "1"])
+  assert.equal(expired.code, 0, expired.out)
+  assert.match(expired.out, /queued for the server \(not applied yet\); openboard inbox shows it/)
+  assert.doesNotMatch(expired.out, /timed out waiting/)
 })
 
 test("approve, reject and requeue print the new state", async () => {
@@ -439,6 +457,49 @@ test("approve, reject and requeue print the new state", async () => {
   assert.equal(requeued.code, 0, requeued.out)
   assert.match(requeued.out, new RegExp(`requeued ${other.id}`))
   assert.doesNotMatch(requeued.out, /\{"id"/)
+  const held = board.file({ kind: "spec_row", title: "Race" }, "planner")
+  board.claim("planner", { session: "s-plan-3", model: "anthropic/claude-opus-5-5", agent: "planner" }, held.id)
+  board.submit("s-plan-3", held.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-rev-3", model: "openai/gpt-6.2-sol", agent: "reviewer" }, held.id)
+  board.verify("s-rev-3", held.id, { verdict: "accept" })
+  const raced = run(["reject", held.id, "--note", "hold it", "--wait", "3"])
+  const inbox = join(boardDir, "inbox")
+  const deadline = Date.now() + 2000
+  let name = ""
+  while (!name && Date.now() < deadline) name = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
+  assert.ok(name, "reject item was not deposited")
+  const item = JSON.parse(readFileSync(join(inbox, name), "utf8"))
+  board.note("inbox_applied", { item: item.id, action: "reject", result: { id: held.id, phase: "held", step: "human.approve" } })
+  board.decide(held.id, "reject", "hold it")
+  board.requeue(held.id)
+  assert.equal(board.get(held.id).run.phase, "queued")
+  mkdirSync(join(inbox, "done"), { recursive: true })
+  writeFileSync(join(inbox, "done", name), JSON.stringify({ ...item, result: { id: held.id, phase: "held", step: "human.approve" } }) + "\n")
+  rmSync(join(inbox, name))
+  const racedCode = await new Promise<number>((resolve) => raced.child.once("exit", (code) => resolve(code ?? 1)))
+  assert.equal(racedCode, 0, raced.text())
+  assert.match(raced.text(), new RegExp(`rejected ${held.id} · back to held \\(human.approve\\)`))
+  assert.doesNotMatch(raced.text(), /back to queued/)
+  const again = board.file({ kind: "spec_row", title: "Recovered" }, "planner")
+  board.claim("planner", { session: "s-plan-4", model: "anthropic/claude-opus-5-5", agent: "planner" }, again.id)
+  board.submit("s-plan-4", again.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-rev-4", model: "openai/gpt-6.2-sol", agent: "reviewer" }, again.id)
+  board.verify("s-rev-4", again.id, { verdict: "accept" })
+  const recovered = run(["reject", again.id, "--note", "hold it", "--wait", "3"])
+  const until = Date.now() + 2000
+  let recoveredName = ""
+  while (!recoveredName && Date.now() < until) recoveredName = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
+  assert.ok(recoveredName)
+  const recoveredItem = JSON.parse(readFileSync(join(inbox, recoveredName), "utf8"))
+  board.note("inbox_applied", { item: recoveredItem.id, action: "reject", result: { id: again.id, phase: "held", step: "human.approve" } })
+  board.decide(again.id, "reject", "hold it")
+  board.requeue(again.id)
+  writeFileSync(join(inbox, "done", recoveredName), JSON.stringify({ ...recoveredItem, result: { already: true } }) + "\n")
+  rmSync(join(inbox, recoveredName))
+  const recoveredCode = await new Promise<number>((resolve) => recovered.child.once("exit", (code) => resolve(code ?? 1)))
+  assert.equal(recoveredCode, 0, recovered.text())
+  assert.match(recovered.text(), new RegExp(`rejected ${again.id} · back to held \\(human.approve\\)`))
+  assert.doesNotMatch(recovered.text(), /already/)
   board.close()
 })
 

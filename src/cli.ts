@@ -284,8 +284,8 @@ Next:
           const last = verdicts.at(-1)
           if (last) {
             out(`last verify: ${last.event === "accepted" ? "accept" : "reject"} by ${last.by?.role ?? "unknown"}${last.reason ? ` — ${last.reason}` : ""}`)
-            const stored = last.evidence ?? last.summary ?? [...hist.entries].reverse().find((entry) => entry.event === "submitted" && (entry.evidence !== undefined || entry.summary))?.evidence
-              ?? [...hist.entries].reverse().find((entry) => entry.event === "submitted")?.summary
+            const judged = hist.entries.slice(0, hist.entries.lastIndexOf(last)).reverse().find((entry) => entry.event === "submitted")
+            const stored = last.evidence ?? last.summary ?? judged?.evidence ?? judged?.summary
             const evidence = stored === undefined || stored === "" ? "" : cleanText(stored)
             if (evidence) out(`  evidence: ${evidence}`)
           }
@@ -746,31 +746,60 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
   const { name } = deposit(boardDir, cmd, { id, ...(note !== undefined ? { note } : {}) }, seen)
   return finish(boardDir, name, wait, out, err, cmd)
 }
-function decisionText(boardDir: string, cmd: string, text: string): string {
+const QUEUED_LINE = "queued for the server (not applied yet); openboard inbox shows it"
+function decisionText(boardDir: string, cmd: string, text: string, name = ""): string {
   if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue") return text
-  if (text.startsWith("queued ")) return "queued for the server (not applied yet); openboard inbox shows it"
-  let body: { id?: unknown }
+  if (text.startsWith("queued ")) return QUEUED_LINE
+  let body: { id?: unknown; phase?: unknown; step?: unknown; already?: unknown }
   try { body = JSON.parse(text) } catch { return text }
-  if (typeof body.id !== "string" || !body.id) return text
-  const id = body.id
-  let step = ""
-  let phase = ""
-  try {
-    const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+  if (body.already === true && typeof body.phase !== "string" && name) {
+    const stored = storedDecision(boardDir, name)
+    if (stored) body = { ...stored, ...body }
+  }
+  const id = typeof body.id === "string" ? body.id : ""
+  if (!id) return text
+  let phase = typeof body.phase === "string" ? body.phase : ""
+  let step = typeof body.step === "string" ? body.step : ""
+  if (typeof body.phase !== "string") {
     try {
-      const record = board.get(id)
-      phase = record.run.phase
-      step = record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : (stepLabel(record.flow[record.run.pos]) ?? "")
-    } finally { board.close() }
-  } catch { /* the id is still named */ }
+      const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+      try {
+        const record = board.get(id)
+        phase = record.run.phase
+        step = record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : (stepLabel(record.flow[record.run.pos]) ?? "")
+      } finally { board.close() }
+    } catch { /* the id is still named */ }
+  }
   if (cmd === "approve") return `approved ${id} · now ${step || phase} (${phase})`
   if (cmd === "reject") return `rejected ${id} · back to ${phase}${step ? ` (${step})` : ""}`
   return step ? `requeued ${id} · ${step} (${phase})` : `requeued ${id}`
 }
+function storedDecision(boardDir: string, name: string): { id?: unknown; phase?: unknown; step?: unknown } | undefined {
+  let itemId = ""
+  try {
+    const saved = JSON.parse(readFileSync(join(boardDir, "inbox", "done", name), "utf8")) as { id?: unknown }
+    if (typeof saved.id === "string") itemId = saved.id
+  } catch { return }
+  if (!itemId) return
+  const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+  try {
+    for (let i = board.events.length - 1; i >= 0; i--) {
+      const event = board.events[i]!
+      const result = event.data.result
+      if (event.type === "inbox_applied" && event.data.item === itemId && result && typeof result === "object")
+        return result as { id?: unknown; phase?: unknown; step?: unknown }
+    }
+  } finally { board.close() }
+}
 async function finish(boardDir: string, name: string, wait: number, out: (s: string) => void, err: (s: string) => void, cmd = ""): Promise<number> {
   const result = await waitForItem(boardDir, name, wait)
+  const decision = cmd === "approve" || cmd === "reject" || cmd === "requeue"
+  if (decision && result.text.startsWith("timed out waiting for ")) {
+    out(QUEUED_LINE)
+    return 0
+  }
   if (result.code === 2) err(NO_SERVER)
-  else if (result.code === 0) out(decisionText(boardDir, cmd, result.text))
+  else if (result.code === 0) out(decisionText(boardDir, cmd, result.text, name))
   else err(result.text)
   return result.code
 }
