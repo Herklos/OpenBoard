@@ -316,14 +316,17 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
         cleared = true
       }
       const role = item.args.role
+      const tally = board.runner.breaker
+      const breakerBusy = !!tally && (!!tally.tripped || tally.starts > 0 || tally.exhausted > 0)
       if (typeof role === "string" && role && Object.hasOwn(board.runner.suspended, role)) {
         board.runnerResume(role, item.via ?? "cli")
         const result = { resumed: role, ...(cleared ? { clearedStop: true } : {}) }
         board.note("inbox_applied", { item: item.id, action: item.action, result })
         return result
       }
-      if (cleared) {
-        const result = { clearedStop: true }
+      if (breakerBusy) board.note("runner_breaker_reset", { role: typeof role === "string" ? role : "" })
+      if (cleared || breakerBusy) {
+        const result = { ...(cleared ? { clearedStop: true } : {}), ...(breakerBusy ? { breaker: "reset" } : {}) }
         board.note("inbox_applied", { item: item.id, action: item.action, result })
         return result
       }

@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gitEnv } from "../src/root.ts"
@@ -13,10 +13,12 @@ import { CLASS_LIMITS, limitsFor, loadConfig, parseRunner, type RunnerConfig } f
 import { Runner } from "../src/runner.ts"
 import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
 import { Projections, compareProjections, projectionFiles, snapshotOf } from "../src/projections.ts"
+import { deposit, drainInbox } from "../src/inbox.ts"
+import { viewsFromBoard } from "../src/views.ts"
 
 type TB = ReturnType<typeof tmpBoard>
 const limits: RunnerConfig = {
-  enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120,
+  enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
   global_steps: true, global_idle: true, class_limits: CLASS_LIMITS, triggers: [], require_configured_model: true,
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)) }
@@ -52,7 +54,7 @@ function build(t: TB, clock: () => Date, setNow: (d: Date) => void, over: Partia
 
 test("the runner block of config.yaml is disabled by default and validated without breaking the board", () => {
   assert.deepEqual(parseRunner(undefined), {
-    enabled: false, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120,
+    enabled: false, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
     global_steps: false, global_idle: false, class_limits: CLASS_LIMITS, triggers: [], require_configured_model: true,
   })
   assert.equal(parseRunner({ enabled: true, max_concurrent: 3 }).max_concurrent, 3)
@@ -1255,6 +1257,155 @@ test("doctor warns when the stop file or the lock is tracked", () => {
   const out = p.cli(["doctor"]).out
   assert.match(out, /git rm --cached \.board\/runner\.stop/)
   assert.match(out, /git rm --cached \.board\/log\/\.lock/)
+})
+
+test("the daily failure breaker trips at N, stays quiet below N, clears on resume, and 0 disables it", async () => {
+  assert.equal(parseRunner(undefined).breaker.max_failures_per_day, 10)
+  assert.equal(parseRunner({ enabled: true, breaker: { max_failures_per_day: 0 } }).breaker.max_failures_per_day, 0)
+  assert.match(parseRunner({ breaker: { max_failures_per_day: -1 } }).error ?? "", /breaker/)
+  assert.match(parseRunner({ breaker: { extra: 1 } }).error ?? "", /breaker/)
+
+  const startClient = {
+    create: async () => { throw new Error("nope") },
+    prompt: async () => {},
+    wait: () => new Promise<void>(() => {}),
+    interrupt: async () => {},
+  }
+  const below = rig({ breaker: { max_failures_per_day: 2 } })
+  readyTask(below.t)
+  const once = new Runner({ ...(below.runner as any).deps, client: startClient })
+  await once.trigger()
+  await settle()
+  assert.equal(existsSync(join(below.boardDir, "runner.stop")), false)
+  assert.equal(events(below.t.board, "runner_breaker_tripped").length, 0)
+
+  below.setNow(new Date("2026-12-09T10:00:31Z"))
+  const twice = new Runner({ ...(below.runner as any).deps, client: startClient })
+  await twice.trigger()
+  await settle()
+  assert.equal(readFileSync(join(below.boardDir, "runner.stop"), "utf8"), "breaker\n")
+  const tripped = events(below.t.board, "runner_breaker_tripped")
+  assert.equal(tripped.length, 1)
+  assert.equal(tripped[0].count, 2)
+  assert.equal(tripped[0].role, "builder")
+  assert.equal(tripped[0].cause.kind, "start_failed")
+  const needs = JSON.parse(runTool(TOOLS.find((x) => x.name === "board_list")!, below.t.board, { session: "x", model: "", agent: "owner" }, { needs_you: true }).text)
+  assert.ok(needs.some((x: any) => x.kind === "runner" && /openboard runner resume builder/.test(x.title)))
+  const shown = viewsFromBoard(below.t.board, { now: below.clock(), view: "needs" }) as { needs: { items: { title: string }[] } }
+  assert.ok(shown.needs.items.some((item) => /openboard runner resume builder/.test(item.title)))
+  below.setNow(new Date("2026-12-09T10:01:02Z"))
+  await new Runner({ ...(below.runner as any).deps, client: startClient }).trigger()
+  await settle()
+  assert.equal(events(below.t.board, "runner_stopped").length, 2, "the stop file blocks another start")
+
+  deposit(below.boardDir, "runner_resume", { role: "builder" })
+  await drainInbox(below.t.board, below.boardDir)
+  assert.equal(existsSync(join(below.boardDir, "runner.stop")), false)
+  assert.equal(events(below.t.board, "runner_breaker_reset").length, 1)
+  below.setNow(new Date("2026-12-09T10:01:40Z"))
+  await new Runner({ ...(below.runner as any).deps, client: startClient }).trigger()
+  await settle()
+  assert.equal(existsSync(join(below.boardDir, "runner.stop")), false, "resume clears the day's count")
+  assert.equal(events(below.t.board, "runner_breaker_tripped").length, 1)
+
+  const off = rig({ breaker: { max_failures_per_day: 0 } })
+  readyTask(off.t)
+  await new Runner({ ...(off.runner as any).deps, client: startClient }).trigger()
+  await settle()
+  off.setNow(new Date("2026-12-09T10:00:31Z"))
+  await new Runner({ ...(off.runner as any).deps, client: startClient }).trigger()
+  await settle()
+  off.setNow(new Date("2026-12-09T10:02:32Z"))
+  await new Runner({ ...(off.runner as any).deps, client: startClient }).trigger()
+  await settle()
+  assert.equal(existsSync(join(off.boardDir, "runner.stop")), false)
+  assert.equal(events(off.t.board, "runner_breaker_tripped").length, 0)
+
+  const quota = rig({ breaker: { max_failures_per_day: 2 } })
+  readyTask(quota.t)
+  const exhausted = {
+    create: async () => "ses-q",
+    prompt: async () => {},
+    wait: async () => ({ error: { code: "resource_exhausted", message: "busy" } }),
+    interrupt: async () => {},
+  }
+  await new Runner({ ...(quota.runner as any).deps, client: exhausted }).trigger()
+  await settle()
+  assert.equal(existsSync(join(quota.boardDir, "runner.stop")), false)
+  quota.setNow(new Date("2026-12-09T10:00:31Z"))
+  await new Runner({ ...(quota.runner as any).deps, client: { ...exhausted, create: async () => "ses-r" } }).trigger()
+  await settle()
+  assert.equal(events(quota.t.board, "runner_breaker_tripped")[0].count, 2)
+  assert.equal(events(quota.t.board, "runner_breaker_tripped")[0].cause.code, "resource_exhausted")
+  quota.setNow(new Date("2026-12-10T00:00:01Z"))
+  const staleNeeds = JSON.parse(runTool(TOOLS.find((x) => x.name === "board_list")!, quota.t.board, { session: "x", model: "", agent: "owner" }, { needs_you: true }).text)
+  assert.equal(staleNeeds.some((x: { id: string }) => x.id.startsWith("breaker:")), false)
+  const staleMd = projectionFiles(quota.t.board)["BOARD.md"]!
+  assert.doesNotMatch(staleMd.slice(staleMd.indexOf("## Needs you"), staleMd.indexOf("## Leases")), /runner breaker/)
+  await new Runner({ ...(quota.runner as any).deps, client: { ...exhausted, create: async () => "ses-next" } }).trigger()
+  await settle()
+  assert.equal(existsSync(join(quota.boardDir, "runner.stop")), false, "a new UTC day drops the breaker stop")
+  assert.equal(events(quota.t.board, "runner_started").length, 3)
+  assert.equal(events(quota.t.board, "runner_breaker_reset").length, 1)
+  assert.equal(quota.t.board.runner.breaker.tripped, undefined)
+  assert.equal(quota.t.board.runner.breaker.starts + quota.t.board.runner.breaker.exhausted, 1)
+})
+
+test("breaker failures accumulate across a backoff resume and a manual resume still clears", async () => {
+  const r = rig({ breaker: { max_failures_per_day: 5 } })
+  readyTask(r.t)
+  const startClient = {
+    create: async () => { throw new Error("nope") },
+    prompt: async () => {},
+    wait: () => new Promise<void>(() => {}),
+    interrupt: async () => {},
+  }
+  const runner = new Runner({ ...(r.runner as any).deps, client: startClient })
+  for (const at of ["2026-12-09T10:00:00Z", "2026-12-09T10:00:31Z", "2026-12-09T10:02:32Z"]) {
+    r.setNow(new Date(at))
+    await runner.trigger()
+    await settle()
+  }
+  assert.equal(r.t.board.runner.breaker.starts, 3)
+  r.setNow(new Date("2026-12-09T10:12:32Z"))
+  await runner.sweep()
+  await settle()
+  assert.equal(events(r.t.board, "runner_resumed")[0].via, "backoff")
+  assert.equal(r.t.board.runner.breaker.starts, 4, "the backoff resume keeps the three earlier start failures")
+  r.setNow(new Date("2026-12-09T10:42:32Z"))
+  await runner.sweep()
+  await settle()
+  assert.equal(events(r.t.board, "runner_resumed").at(-1).via, "backoff")
+  assert.equal(readFileSync(join(r.boardDir, "runner.stop"), "utf8"), "breaker\n")
+  assert.equal(events(r.t.board, "runner_breaker_tripped")[0].count, 5)
+  assert.equal(r.t.board.runner.breaker.starts, 5)
+  deposit(r.boardDir, "runner_resume", { role: "builder" })
+  await drainInbox(r.t.board, r.boardDir)
+  assert.equal(existsSync(join(r.boardDir, "runner.stop")), false)
+  assert.equal(r.t.board.runner.breaker.starts, 0)
+  assert.equal(r.t.board.runner.breaker.tripped, undefined)
+  r.setNow(new Date("2026-12-09T10:43:00Z"))
+  await new Runner({ ...(r.runner as any).deps, client: startClient }).trigger()
+  await settle()
+  assert.equal(existsSync(join(r.boardDir, "runner.stop")), false, "a cli resume clears the day's count")
+  assert.equal(r.t.board.runner.breaker.starts, 1)
+})
+
+test("list --needs-you omits a breaker tripped on another UTC day and keeps today's", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const today = new Date().toISOString().slice(0, 10)
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+  const cause = { kind: "start_failed", message: "nope" }
+  const openAt = (day: string) => Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date(`${day}T12:00:00.000Z`))
+  const stale = openAt(yesterday)
+  stale.note("runner_breaker_tripped", { count: 2, role: "builder", day: yesterday, cause })
+  stale.close()
+  assert.doesNotMatch(p.cli(["list", "--needs-you"]).out, /runner breaker/)
+  const live = openAt(today)
+  live.note("runner_breaker_tripped", { count: 2, role: "builder", day: today, cause })
+  live.close()
+  assert.match(p.cli(["list", "--needs-you"]).out, /runner breaker: 2 failures today/)
 })
 
 test("worktree role does not start twice on one card", async () => {

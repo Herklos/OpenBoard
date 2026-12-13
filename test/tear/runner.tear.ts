@@ -5,7 +5,7 @@ import { readyTask } from "../helpers.ts"
 import { clockBoard } from "./clock.ts"
 
 const limits: RunnerConfig = {
-  enabled: true, max_concurrent: 2, max_per_role: 2, max_sessions_per_day: 50, max_steps_per_session: 30, idle_stop_seconds: 120,
+  enabled: true, max_concurrent: 2, max_per_role: 2, max_sessions_per_day: 50, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
   global_steps: true, global_idle: true, class_limits: CLASS_LIMITS, triggers: [], require_configured_model: true,
 }
 type Act = { op: "trigger" } | { op: "force"; role: "planner" | "builder"; id?: string } | { op: "end"; session: string } | { op: "tick" }

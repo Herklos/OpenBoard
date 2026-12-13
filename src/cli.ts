@@ -15,7 +15,7 @@ import { formatProcessStart, processCommand, processStart, readLock } from "./lo
 import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, PLUGIN_PATH, pluginDrift, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
-import { suspensionLine } from "./cause.ts"
+import { breakerLine, suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
@@ -243,8 +243,12 @@ Next:
                 if (parked) out(parked)
               }
             }
-            if (flag("--needs-you")) for (const { role, failures, until, cause } of board.suspendedRoles())
-              out(suspensionLine(role, failures, until, cause))
+            if (flag("--needs-you")) {
+              for (const { role, failures, until, cause } of board.suspendedRoles())
+                out(suspensionLine(role, failures, until, cause))
+              const tripped = board.runner.breaker?.tripped
+              if (tripped && tripped.day === board.utcDay()) out(breakerLine(tripped.role, tripped.count, tripped.cause))
+            }
             return 0
           }
           const id = rest[0]

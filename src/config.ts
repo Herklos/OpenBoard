@@ -59,6 +59,7 @@ export type RunnerConfig = {
   max_concurrent: number
   max_per_role: number
   max_sessions_per_day: number
+  breaker: { max_failures_per_day: number }
   max_steps_per_session: number
   idle_stop_seconds: number
   /** True when that global key is written. A written global key beats the class default. */
@@ -126,6 +127,19 @@ function parseLimits(raw: unknown, base: Record<RoleClass, RoleLimits>): { limit
   return { limits }
 }
 
+function parseBreaker(raw: unknown): { max_failures_per_day: number; error?: string } {
+  if (raw === undefined) return { max_failures_per_day: 10 }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { max_failures_per_day: 10, error: "runner.breaker must be an object" }
+  let max = 10
+  for (const [key, value] of Object.entries(raw)) {
+    if (key !== "max_failures_per_day") return { max_failures_per_day: 10, error: `runner.breaker.${key} must be a recognized key` }
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0)
+      return { max_failures_per_day: 10, error: "runner.breaker.max_failures_per_day must be a non-negative integer" }
+    max = value
+  }
+  return { max_failures_per_day: max }
+}
+
 function parseTriggers(raw: unknown): { triggers: Trigger[]; error?: string } {
   if (raw === undefined) return { triggers: [] }
   if (!Array.isArray(raw)) return { triggers: [], error: "runner.triggers must be a list" }
@@ -150,7 +164,7 @@ function parseTriggers(raw: unknown): { triggers: Trigger[]; error?: string } {
 export function parseRunner(raw: unknown): RunnerConfig {
   const defaults = {
     enabled: false, max_concurrent: 1, max_per_role: 1,
-    max_sessions_per_day: 20, max_steps_per_session: 30, idle_stop_seconds: 120,
+    max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
     require_configured_model: true, global_steps: false, global_idle: false,
     class_limits: {
       manager: { ...CLASS_LIMITS.manager }, executor: { ...CLASS_LIMITS.executor }, validator: { ...CLASS_LIMITS.validator },
@@ -161,7 +175,7 @@ export function parseRunner(raw: unknown): RunnerConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...defaults, error: "runner must be an object" }
   const body = raw as Record<string, unknown>
   for (const [key, value] of Object.entries(body)) {
-    if (key === "limits" || key === "triggers" || key === "worktrees_dir" || key === "base_branch") continue
+    if (key === "limits" || key === "triggers" || key === "worktrees_dir" || key === "base_branch" || key === "breaker") continue
     if (!Object.hasOwn(defaults, key) || key === "global_steps" || key === "global_idle" || key === "class_limits")
       return { ...defaults, error: `runner.${key} must be a recognized key` }
     if (key === "enabled" || key === "require_configured_model") {
@@ -174,9 +188,11 @@ export function parseRunner(raw: unknown): RunnerConfig {
   }
   const limits = parseLimits(body.limits, defaults.class_limits)
   if (limits.error) return { ...defaults, error: limits.error }
+  const breaker = parseBreaker(body.breaker)
+  if (breaker.error) return { ...defaults, error: breaker.error }
   const triggers = parseTriggers(body.triggers)
   if (triggers.error) return { ...defaults, error: triggers.error }
-  const out: RunnerConfig = { ...defaults, class_limits: limits.limits, triggers: triggers.triggers }
+  const out: RunnerConfig = { ...defaults, breaker: { max_failures_per_day: breaker.max_failures_per_day }, class_limits: limits.limits, triggers: triggers.triggers }
   if (typeof body.enabled === "boolean") out.enabled = body.enabled
   if (typeof body.require_configured_model === "boolean") out.require_configured_model = body.require_configured_model
   if (typeof body.max_concurrent === "number") out.max_concurrent = body.max_concurrent

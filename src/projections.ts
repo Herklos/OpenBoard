@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { dirname, join } from "node:path"
 import { canonical } from "./events.ts"
 import { writeAtomic, type Write } from "./install.ts"
-import { suspensionLine } from "./cause.ts"
+import { breakerLine, suspensionLine } from "./cause.ts"
 import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
@@ -50,7 +50,8 @@ function recordFile(r: BoardRecord, history: ReturnType<Board["history"]>, lease
 function boardFile(board: Board, seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>, suspended: ReturnType<Board["suspendedRoles"]>, runnerSection: string, attention: string[]): string {
   const lines = ["# Board", "", seq ? `Journal position: seq ${seq}, hash ${hash.slice(0, 12)}` : "empty journal", "", "## Needs you", ""]
   const waiting = records.filter(({ run }) => run.phase === "awaiting_approval" || run.phase === "held")
-  if (!waiting.length && !suspended.length) lines.push("Nothing waits for you.")
+  const tripped = board.runner.breaker?.tripped?.day === board.utcDay() ? board.runner.breaker.tripped : undefined
+  if (!waiting.length && !suspended.length && !tripped) lines.push("Nothing waits for you.")
   for (const record of waiting) {
     const { id, title, run } = record
     const raw = parkLine(board, record) ?? run.pending?.summary ?? run.reason
@@ -59,6 +60,7 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
   }
   for (const { role, failures, until, cause } of suspended)
     lines.push(`- ${suspensionLine(markdown(role), failures, until, cause)}`)
+  if (tripped) lines.push(`- ${breakerLine(markdown(tripped.role), tripped.count, tripped.cause)}`)
   const unrecorded = board.records().filter((record) => record.run.leaseExpired).map((record) => `${record.id} lease expired (not yet recorded)`)
   const noted = [...attention, ...unrecorded]
   if (noted.length) {

@@ -1,6 +1,7 @@
 // Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
 import { basename, dirname } from "node:path"
 import type { BoardEvent } from "./events.ts"
+import { breakerLine } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
 import { pendingHash } from "./inbox.ts"
@@ -451,6 +452,27 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         requeueable: record.run.phase === "held" || (record.run.phase === "awaiting_approval" && record.run.pending?.gate !== true),
         gate: parkGate(record),
         domain: domainOf(record, state.config),
+        untrusted: true,
+      })
+    }
+    const tripped = state.runner.breaker?.tripped
+    if (tripped && tripped.day === now.toISOString().slice(0, 10)) {
+      items.push({
+        id: `breaker:${tripped.role}`,
+        title: breakerLine(tripped.role, tripped.count, tripped.cause),
+        kind: "runner",
+        sinceUtc: tripped.ts,
+        ageSeconds: ageSeconds(tripped.ts, now),
+        decision: `openboard runner resume ${tripped.role}`,
+        summary: null,
+        evidence: null,
+        submitter: null,
+        reply: "",
+        commands: [`openboard runner resume ${tripped.role}`],
+        seen: null,
+        requeueable: false,
+        gate: false,
+        domain: null,
         untrusted: true,
       })
     }
