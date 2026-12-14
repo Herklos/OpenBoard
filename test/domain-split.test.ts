@@ -361,7 +361,8 @@ test("web helpers: multi-domain switcher, single-domain header chip and per-item
   const list = render.renderDomainScreen({ id: "epics", title: "Epics", layout: "list", kinds: ["epic"] }, [
     { id: "E-1", title: "One", kind: "epic", status: "open", column: "queued", role: "roadmapper", step: "draft" },
   ])
-  assert.match(list, /record-body[\s\S]*class="meta"/)
+  assert.match(list, /class="record-head"[\s\S]*href="#record=E-1"/)
+  assert.match(list, /class="record-status"[\s\S]*Planning[\s\S]*class="meta"><span class="bit">roadmapper</)
   const timeline = render.renderDomainScreen({ id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["epic"] }, [
     { id: "E-1", title: "One", kind: "epic", status: "open", column: "queued", fields: { date: "2026-01-01" } },
   ])
@@ -374,7 +375,7 @@ test("web helpers: multi-domain switcher, single-domain header chip and per-item
       domains: { items: domains },
     },
   }, "needs", 0, false, null, {}, new Set(), "all", "7d", "all", 0, { multiDomain: true })
-  assert.match(many, /domain-chip/)
+  assert.match(many, /data-domain-chip="engineering">Engineering</)
 })
 
 test("product install creates strategist, analyst and critic agent files", () => {
