@@ -69,8 +69,8 @@ test("renderApp moves filters into context and hides the screen title", () => {
   const homeCss = readFileSync(new URL("../src/web/css/home.css", import.meta.url), "utf8")
   assert.match(homeCss, /@media \(max-width: 600px\) \{[\s\S]*\.chat-stream \{[^}]*display:\s*block[^}]*overflow:\s*visible/)
   const homeUi = readFileSync(new URL("../src/web/ui/home.ts", import.meta.url), "utf8")
-  assert.match(homeUi, /h\("span", null, kindLabel\(String\(item\.kind\)\)\)/)
-  assert.match(homeUi, /h\("span", null, domainLabel\(String\(item\.domain \?\? ""\)\)\)/)
+  assert.match(homeUi, /class: "home-need"/)
+  assert.doesNotMatch(homeUi, /button\(String\(item\.title\)/)
 })
 
 test("standalone screen renders still expose filters for unit tests", () => {

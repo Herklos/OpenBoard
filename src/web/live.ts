@@ -1,12 +1,17 @@
 import type { ActivityLine } from "../activity.ts"
-import { formatTokenCount } from "../text.ts"
+import { formatCost, formatTokenCount } from "../text.ts"
 import { esc } from "./render.ts"
 import { HOME } from "./text.ts"
 
 function duration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000))
   const minutes = Math.floor(seconds / 60)
-  return `${minutes ? `${minutes}m` : ""}${seconds % 60}s`
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60)
+    const rest = minutes % 60
+    return rest ? `${hours}h${rest}m` : `${hours}h`
+  }
+  return minutes ? `${minutes}m` : `${seconds}s`
 }
 
 function compactCount(n: number): string {
@@ -14,9 +19,9 @@ function compactCount(n: number): string {
 }
 
 export type WorkWaiting = { role: string; reason: string }
-export type WorkModel =
-  | { kind: "running"; rows: { session: string; role: string; card?: string; title?: string; step?: string; model?: string; elapsedMs: number; elapsed: string; interrupted?: boolean; steps: number; tools: { label: string; running: boolean }[]; text?: string }[] }
-  | { kind: "idle"; shared: boolean; lines: WorkWaiting[] }
+export type WorkRow = { session: string; role: string; card?: string; title?: string; step?: string; model?: string; elapsedMs: number; elapsed: string; interrupted?: boolean; steps: number; tools: { label: string; running: boolean }[]; text?: string }
+export type WorkBlocked = { roles: string[]; reason: string; cards: string[] }
+export type WorkModel = { running: WorkRow[]; blocked: WorkBlocked[]; idle: WorkWaiting[] }
 
 export function workingNow(lines: ActivityLine[], opts: {
   now: number
@@ -55,29 +60,59 @@ export function workingNow(lines: ActivityLine[], opts: {
       text: opts.showText ? text?.text : undefined,
     }]
   }).sort((a, b) => a.session.localeCompare(b.session) || a.elapsed.localeCompare(b.elapsed))
-  if (rows.length) return { kind: "running", rows }
-  const reason = opts.waiting[0]?.reason ?? ""
-  const shared = opts.waiting.length === 0 || opts.waiting.every((line) => line.reason === reason)
-  return { kind: "idle", shared, lines: shared ? (reason ? [{ role: "", reason }] : []) : opts.waiting }
+  const runningRoles = new Set(rows.map((row) => row.role))
+  const waiting = opts.waiting.filter((line) => line.role && !runningRoles.has(line.role))
+  const blocked = new Map<string, WorkBlocked>()
+  const idle: WorkWaiting[] = []
+  for (const line of waiting) {
+    if (!needsPerson(line.reason)) { idle.push(line); continue }
+    const group = blocked.get(line.reason) ?? { roles: [], reason: "waiting for you", cards: cardsIn(line.reason) }
+    if (!group.roles.includes(line.role)) group.roles.push(line.role)
+    blocked.set(line.reason, group)
+  }
+  return { running: rows, blocked: [...blocked.values()], idle }
+}
+
+const CARD_ID = /\b[A-Z][A-Z0-9]*-\d+\b/g
+
+function needsPerson(reason: string): boolean {
+  return /needs you|waiting for you|need(?:s|ed)? a person|records need a person/i.test(reason)
+}
+
+function cardsIn(reason: string): string[] {
+  return [...new Set(reason.match(CARD_ID) ?? [])]
+}
+
+function idleReason(reason: string): string {
+  return reason.replace(/^waiting:\s*/i, "").trim()
+}
+
+function shortModel(model?: string): string {
+  if (!model) return ""
+  const slash = model.lastIndexOf("/")
+  return slash >= 0 ? model.slice(slash + 1) : model
 }
 
 export function renderWorking(model: WorkModel): string {
-  if (model.kind === "running") {
-    return model.rows.map((row) => {
-      const open = `<button type="button" class="home-link work-row" data-session="${esc(row.session)}"${row.card ? ` data-record="${esc(row.card)}"` : ""}>`
-      const close = "</button>"
-      const bits = [row.card ? `<b>${esc(row.card)}</b>` : "", row.title ? esc(row.title) : "", row.step ? esc(row.step) : "", row.model ? `<span class="mono">${esc(row.model)}</span>` : ""].filter(Boolean).join(" ")
-      const tools = row.tools.map((tool) => `<span class="tool${tool.running ? " now" : ""}">${esc(tool.label)}</span>`).join("")
-      const text = row.text ? `<span class="work-text">${esc(row.text)}</span>` : ""
-      if (row.interrupted) return `${open}<span>${esc(row.role)} · interrupted</span><span>${bits}</span>${close}`
-      return `${open}<span class="work-live">${esc(row.role)}</span><span>${bits}</span><span class="quiet" data-start="${row.elapsedMs}" data-steps="${row.steps}">${esc(row.elapsed)} · ${row.steps} ${HOME.stepCount}</span><span class="tools">${tools}</span>${text}${close}`
-    }).join("")
-  }
-  if (model.shared) {
-    const reason = model.lines[0]?.reason
-    return `<p class="work-idle">${esc(HOME.idle)}${reason ? ` · ${esc(reason)}` : ""}</p>`
-  }
-  return model.lines.map((line) => `<p class="work-idle">${esc(line.role)} — ${esc(line.reason)}</p>`).join("")
+  const running = model.running.map((row) => {
+    if (row.interrupted) return `<p class="work-run"><span>${esc(row.role)} · interrupted</span></p>`
+    const name = row.title || row.step || ""
+    const chip = row.card ? `<a class="chip" href="#${esc(row.card)}" data-record="${esc(row.card)}">${esc(row.card)}</a>` : ""
+    const card = [chip, name ? esc(name) : ""].filter(Boolean).join(" ")
+    const modelName = shortModel(row.model)
+    const bits = [card, modelName ? esc(modelName) : ""].filter(Boolean).map((bit) => ` · ${bit}`).join("")
+    const text = row.text ? `<span class="work-text">${esc(row.text)}</span>` : ""
+    return `<p class="work-run"><span class="work-live">${esc(row.role)}</span>${bits} · <span class="num" data-start="${row.elapsedMs}">${esc(row.elapsed)}</span>${text}</p>`
+  }).join("")
+  const blocked = model.blocked.map((group) => {
+    const cards = group.cards.length ? ` · ${esc(group.cards.join(", "))}` : ""
+    return `<a class="work-blocked" href="#screen=needs">${esc(group.roles.join(", "))} · ${esc(group.reason)}${cards} →</a>`
+  }).join("")
+  const idle = model.idle.length
+    ? `<details class="work-idle"><summary>${model.idle.length} idle: ${esc(model.idle.map((line) => line.role).join(", "))}</summary>${model.idle.map((line) => `<p>${esc(line.role)} — ${esc(idleReason(line.reason))}</p>`).join("")}</details>`
+    : ""
+  const empty = model.running.length ? "" : `<p class="work-empty">${esc(HOME.idle)}</p>`
+  return `${empty}${running}${blocked}${idle}`
 }
 
 export type TodayEvent = {
@@ -141,15 +176,15 @@ export function todayNumbers(input: TodayInput): { sessions: number; limit: numb
 
 export type TodayNumbers = ReturnType<typeof todayNumbers>
 
-function money(n: number): string {
-  return `$${n >= 100 ? String(Math.round(n)) : n.toFixed(2)}`
+function spend(numbers: TodayNumbers): string {
+  const bits = [numbers.tokens == null ? "" : compactCount(numbers.tokens), numbers.cost == null ? "" : formatCost(numbers.cost)].filter(Boolean)
+  return bits.length ? bits.join(" · ") : "—"
 }
 
 export function renderToday(numbers: TodayNumbers): string {
-  const cells = Array.from({ length: 20 }, (_, index) => `<i class="${index < numbers.cells ? "today-on" : ""}"></i>`).join("")
-  const tokens = numbers.tokens == null ? "" : `<div class="today-k"><b>${esc(compactCount(numbers.tokens))}</b><span class="quiet">${HOME.tokens}</span></div>`
-  const cost = numbers.cost == null ? "" : `<div class="today-k"><b>${esc(money(numbers.cost))}</b><span class="quiet">${HOME.cost}</span></div>`
-  return `<div class="today-strip"><div class="today-k"><b>${numbers.sessions}/${numbers.limit}</b><span class="quiet">${HOME.sessions}</span><span class="today-bar">${cells}</span></div><div class="today-k"><b>${numbers.done}</b><span class="quiet">${HOME.cardsDone}</span></div><div class="today-k"><b>${numbers.failures}</b><span class="quiet">${HOME.failed}</span></div>${tokens}${cost}</div>`
+  const pct = numbers.limit > 0 ? Math.max(0, Math.min(100, Math.round(numbers.sessions / numbers.limit * 100))) : 0
+  const failed = numbers.failures > 0 ? "is-hot" : "is-zero"
+  return `<a class="today-strip" href="#screen=stats"><span class="today-k today-sessions"><b class="num">${numbers.sessions}/${numbers.limit}</b><span class="quiet">${HOME.sessions}</span><span class="today-bar"><i style="width:${pct}%"></i></span></span><span class="today-k"><b class="num">${numbers.done}</b><span class="quiet">${HOME.cardsDone}</span></span><span class="today-k"><b class="num today-fail ${failed}">${numbers.failures}</b><span class="quiet">${HOME.failed}</span></span><span class="today-k"><b class="num">${esc(spend(numbers))}</b><span class="quiet">${HOME.spend}</span></span></a>`
 }
 
 export type AgentRole = {

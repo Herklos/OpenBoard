@@ -44,7 +44,15 @@ export function home(actions: {
   })
   const openAll = h("a", { href: "#screen=needs" }, HOME.openAll)
   openAll.addEventListener("click", (event) => { event.preventDefault(); actions.navigate("needs") })
-  const root = h("section", { class: "home" }, h("h1", null, HOME.title), pulse,
+  today.addEventListener("click", (event) => {
+    const link = (event.target as Element | null)?.closest("a")
+    if (!link || !link.getAttribute("href")?.includes("screen=stats")) return
+    event.preventDefault()
+    actions.navigate("stats")
+  })
+  const root = h("section", { class: "home" }, h("h1", null, HOME.title),
+    h("section", { class: "ui-card home-today" }, h("h2", null, HOME.today), today),
+    pulse,
     h("div", { class: "home-columns" },
       h("div", { class: "home-main" },
         h("section", { class: "ui-card home-work" }, h("h2", null, HOME.working), working),
@@ -52,8 +60,7 @@ export function home(actions: {
           h("header", null, h("div", { class: "home-primary" }, h("h2", null, HOME.primary), h("code", null, HOME.model)),
             h("p", { class: "quiet" }, HOME.promise)), stream, form)),
       h("div", { class: "home-side" },
-        h("section", { class: "ui-card home-needs" }, h("header", { class: "section-head" }, h("h2", null, HOME.needs), openAll), needs),
-        h("section", { class: "ui-card home-today" }, h("h2", null, HOME.today), today))))
+        h("section", { class: "ui-card home-needs" }, h("header", { class: "section-head" }, h("h2", null, HOME.needs), openAll), needs))))
 
   let writable = false
   let sending = false
@@ -139,7 +146,8 @@ export function home(actions: {
     for (const node of working.querySelectorAll<HTMLElement>("[data-start]")) {
       const seconds = Math.max(0, Math.floor((Date.now() - Number(node.dataset.start)) / 1000))
       const minutes = Math.floor(seconds / 60)
-      node.textContent = `${minutes ? `${minutes}m` : ""}${seconds % 60}s · ${node.dataset.steps ?? "0"} ${HOME.stepCount}`
+      const hours = Math.floor(minutes / 60)
+      node.textContent = hours ? `${hours}h${minutes % 60 ? `${minutes % 60}m` : ""}` : minutes ? `${minutes}m` : `${seconds}s`
     }
   }
   function update(data: { pulse?: Pulse; chat?: Chat; write: boolean; needs: Row[]; usageWarnings?: string[]; work?: string; today?: string }) {
@@ -176,13 +184,19 @@ export function home(actions: {
         button(text, { class: "starter", disabled: !writable }, () => fill(text)))))
       if (follow) stream.scrollTop = stream.scrollHeight
     }
-    const items = data.needs.slice(0, 3).map((item) => h("div", { class: "home-line" },
-      h("p", { class: "meta" }, h("code", null, String(item.id)),
-        h("span", null, kindLabel(String(item.kind))),
-        h("span", null, domainLabel(String(item.domain ?? ""))),
-        h("time", null, ago(Number(item.ageSeconds ?? 0)))),
-      button(String(item.title), { class: "home-link" }, () => actions.record(String(item.id))),
-      item.summary ? h("p", { class: "question summary" }, String(item.summary)) : null))
+    const items: HTMLElement[] = data.needs.slice(0, 3).map((item) => {
+      const row = h("a", { class: "home-need", href: `#${String(item.id)}` },
+        h("span", { class: "home-need-line" },
+          h("code", { class: "chip" }, String(item.id)),
+          h("span", { class: "home-need-title" }, String(item.title)),
+          h("time", null, ago(Number(item.ageSeconds ?? 0)))),
+        item.summary ? h("p", { class: "home-need-summary" }, String(item.summary)) : null)
+      row.addEventListener("click", (event) => {
+        event.preventDefault()
+        actions.record(String(item.id))
+      })
+      return row
+    })
     items.push(...(data.usageWarnings ?? []).map((text) => h("p", { class: "home-line" }, text)))
     needs.replaceChildren(...(items.length ? items : [h("p", { class: "quiet" }, HOME.noneWaiting)]))
     if (data.work !== undefined) working.innerHTML = data.work

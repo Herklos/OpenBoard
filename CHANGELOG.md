@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Home leads with a Today strip of four cells (sessions with a full-width bar, done, failed, and spend as tokens and cost). The strip links to Stats. On a narrow screen it is two columns and sessions span both.
+- Home Working now is one card: a running line with the record chip, roles blocked for the same reason on one row that opens Needs me, and idle roles behind one collapsed line. Per-role idle lines are gone.
+- A Home Needs you row is the record chip, the title, the age, and a two-line summary. It has no buttons. Choosing the row opens the record.
+
 ## 0.8.3 - 2026-12-14
 
 ### Added
