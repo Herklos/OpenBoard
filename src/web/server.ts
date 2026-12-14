@@ -6,6 +6,7 @@ import { actionFrom, isChatText } from "../actions.ts"
 import { ChatStore, targetChanged, type Proposal } from "../chat.ts"
 import { basename, dirname, join, resolve, sep } from "node:path"
 import { readAgentModels } from "../agent-models.ts"
+import { resolveAuthProviders } from "../credentials.ts"
 import { watchConfig } from "../config-watch.ts"
 import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
@@ -187,6 +188,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const opts = {
         now: new Date(),
         models: readAgentModels(root, Object.keys(board.config.roles)),
+        credentialNames: resolveAuthProviders(process.env).names,
         stopFile: existsSync(join(boardDir, "runner.stop")),
         kind: filters?.kind,
         tag: filters?.tag,

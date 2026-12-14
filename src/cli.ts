@@ -30,7 +30,7 @@ import { cleanText, clearRejected, deposit, isSignalSignature, listInbox, NO_SER
 import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
-import { credentialWarnings, readCredentialIndex, type CredentialIndex } from "./credentials.ts"
+import { credentialState, credentialWarnings, doctorOpencodeEnv, providerGuidance, readCredentialIndex, resolveAuthProviders, type CredentialIndex } from "./credentials.ts"
 import { missingModels } from "./models.ts"
 import { auditGit } from "./gitaudit.ts"
 import { startWeb } from "./web/server.ts"
@@ -571,11 +571,6 @@ function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
   for (const d of (env.PATH ?? "").split(delimiter)) {
     try { accessSync(join(d, name), constants.X_OK); return join(d, name) } catch {}
   }
-}
-
-function doctorOpencodeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR } = env
-  return { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR }
 }
 
 function gitRead(cwd: string, args: string[]): { status: number; stdout: string } {
@@ -1277,63 +1272,39 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     const warned = providers.catalogTried ? credentialWarnings(readAgentModels(root, agents), providers.catalog) : credentialWarnings(readAgentModels(root, agents), readCredentialIndex(modelBin, modelEnv))
     for (const problem of warned) line("warn", "credentials", logText(problem))
   }
+  try {
+    const board = Board.openReadOnly(join(root, ".board/log/events.ndjson"), loadConfig(join(root, ".board")))
+    const agents = readdirNames(join(root, ".opencode", "agents")).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
+    const roles = Object.entries(readAgentModels(root, agents)).map(([role, model]) => ({ role, model }))
+    for (const text of providerGuidance(roles, board.events, providers.names, process.env)) {
+      const warn = text.includes("credentials missing") || text.includes("last failure")
+      line(warn ? "warn" : "ok", "guidance", text)
+    }
+    board.close()
+  } catch { /* an unreadable journal skips guidance */ }
   return failed ? 1 : 0
 }
 
-const PROVIDER_ENV: Record<string, readonly string[]> = {
-  anthropic: ["ANTHROPIC_API_KEY"],
-  openai: ["OPENAI_API_KEY"],
-  google: ["GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
-  xai: ["XAI_API_KEY"],
-  groq: ["GROQ_API_KEY"],
-  mistral: ["MISTRAL_API_KEY"],
-  openrouter: ["OPENROUTER_API_KEY"],
-  cohere: ["COHERE_API_KEY"],
-  deepseek: ["DEEPSEEK_API_KEY"],
-  perplexity: ["PERPLEXITY_API_KEY"],
-}
-
-function authProviderNames(env: NodeJS.ProcessEnv): { names: Set<string> | undefined; catalog?: CredentialIndex; tried: boolean } {
-  const file = join(opencodeDirs(env)[1]!, "auth.json")
-  if (!existsSync(file)) {
-    const oc = onPath("opencode", env)
-    if (!oc) return { names: undefined, tried: false }
-    // OpenCode loads project plugins during auth listing. A plugin can write to the board.
-    const catalog = readCredentialIndex(resolve(oc), doctorOpencodeEnv(env))
-    return { names: catalog?.names, catalog, tried: true }
-  }
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"))
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { names: new Set(), tried: false }
-    const names = new Set<string>()
-    for (const [name, value] of Object.entries(parsed)) {
-      if (value === null || value === undefined || value === "") continue
-      names.add(name.toLowerCase())
-    }
-    return { names, tried: false }
-  } catch { return { names: new Set(), tried: false } }
-}
-
 function providerPresent(provider: string, names: Set<string>, env: NodeJS.ProcessEnv): boolean {
-  const id = provider.toLowerCase()
-  return names.has(id) || (PROVIDER_ENV[id]?.some((key) => Boolean(env[key])) ?? false)
+  return credentialState(provider, names, env) === "present"
 }
 
-export function providerLine(root: string, env: NodeJS.ProcessEnv): { level: "ok" | "warn"; detail: string; catalog?: CredentialIndex; catalogTried: boolean } {
+export function providerLine(root: string, env: NodeJS.ProcessEnv): { level: "ok" | "warn"; detail: string; names?: Set<string>; catalog?: CredentialIndex; catalogTried: boolean } {
   const note = "presence only, validity and quota are not checked"
   const agents = readdirNames(join(root, ".opencode", "agents"))
     .filter((file) => file.endsWith(".md"))
     .map((file) => file.slice(0, -3))
   const models = Object.entries(readAgentModels(root, agents)).filter(([, model]) => model !== undefined)
   if (models.length === 0) return { level: "ok", detail: `no agent model to check (${note})`, catalogTried: false }
-  const found = authProviderNames(env)
+  // OpenCode loads project plugins during auth listing. A plugin can write to the board.
+  const found = resolveAuthProviders(env)
   if (!found.names) return { level: "warn", detail: "unknown (credentials are not in auth.json)", catalog: found.catalog, catalogTried: found.tried }
   const rows = models.map(([agent, model]) => {
     const provider = model!.split("/")[0]!
     return { agent, provider, present: providerPresent(provider, found.names!, env) }
   })
   const parts = rows.map((row) => `${row.agent} ${row.provider} ${row.present ? "present" : "absent"}`)
-  return { level: rows.some((row) => !row.present) ? "warn" : "ok", detail: `${parts.join(", ")} (${note})`, catalog: found.catalog, catalogTried: found.tried }
+  return { level: rows.some((row) => !row.present) ? "warn" : "ok", detail: `${parts.join(", ")} (${note})`, names: found.names, catalog: found.catalog, catalogTried: found.tried }
 }
 
 function readdirNames(dir: string): string[] {

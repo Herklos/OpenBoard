@@ -181,7 +181,8 @@ export function home(actions: {
         h("span", null, kindLabel(String(item.kind))),
         h("span", null, domainLabel(String(item.domain ?? ""))),
         h("time", null, ago(Number(item.ageSeconds ?? 0)))),
-      button(String(item.title), { class: "home-link" }, () => actions.record(String(item.id)))))
+      button(String(item.title), { class: "home-link" }, () => actions.record(String(item.id))),
+      item.summary ? h("p", { class: "question summary" }, String(item.summary)) : null))
     items.push(...(data.usageWarnings ?? []).map((text) => h("p", { class: "home-line" }, text)))
     needs.replaceChildren(...(items.length ? items : [h("p", { class: "quiet" }, HOME.noneWaiting)]))
     if (data.work !== undefined) working.innerHTML = data.work

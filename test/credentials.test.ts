@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { createHash } from "node:crypto"
-import { credentialFingerprint, missingCredentials, parseAuthList, readCredentialIndex } from "../src/credentials.ts"
+import { credentialFingerprint, missingCredentials, parseAuthList, readCredentialIndex, resolveAuthProviders } from "../src/credentials.ts"
 import { Runner } from "../src/runner.ts"
 import { Board } from "../src/store.ts"
 import { tmpProject } from "./helpers.ts"
@@ -26,6 +26,47 @@ test("parseAuthList fingerprints sorted connection ids and names providers with 
   assert.equal(JSON.stringify(parsed).includes(secret), false)
   assert.equal(parseAuthList("not json"), undefined)
   assert.equal(parseAuthList("[]")?.present.size, 0)
+})
+
+test("resolveAuthProviders uses OPENBOARD_OPENCODE_BIN or PATH opencode with a stripped environment", () => {
+  const dir = mkdtempSync(join(tmpdir(), "oc-resolve-"))
+  const pathBin = join(dir, "path")
+  const configured = join(dir, "configured")
+  const data = join(dir, "data")
+  const write = (folder: string, id: string) => {
+    writeFileSync(join(folder, "opencode"), `#!/bin/sh
+if [ -n "$ANTHROPIC_API_KEY" ]; then exit 1; fi
+case "$*" in
+  'auth list --format json') printf '%s\\n' '[{"id":"${id}","connections":[{"id":"kept"}]}]' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  }
+  mkdirSync(pathBin)
+  mkdirSync(configured)
+  mkdirSync(data)
+  write(pathBin, "openai")
+  writeFileSync(join(configured, "oc"), `#!/bin/sh
+if [ -n "$ANTHROPIC_API_KEY" ]; then exit 1; fi
+case "$*" in
+  'auth list --format json') printf '%s\\n' '[{"id":"xai","connections":[{"id":"kept"}]}]' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  const env = {
+    ...process.env,
+    PATH: pathBin,
+    OPENBOARD_OPENCODE_BIN: join(configured, "oc"),
+    XDG_DATA_HOME: data,
+    ANTHROPIC_API_KEY: "sentinel",
+  }
+  assert.equal(resolveAuthProviders(env).names?.has("xai"), true)
+  assert.equal(resolveAuthProviders(env).names?.has("openai"), false)
+  const { OPENBOARD_OPENCODE_BIN: _bin, ...without } = env
+  const fromPath = resolveAuthProviders(without)
+  assert.equal(fromPath.names?.has("openai"), true)
+  assert.equal(fromPath.tried, true)
+  rmSync(dir, { recursive: true, force: true })
 })
 
 test("readCredentialIndex uses OPENBOARD_OPENCODE_BIN and ignores a failed catalog", () => {

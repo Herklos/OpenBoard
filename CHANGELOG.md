@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+### Added
+
 - The runner can try an ordered list of provider models after provider failures. Roles can override the list, verification keeps its family independence, and switches appear in the terminal and Activity.
+- `openboard doctor` prints one `guidance` line per provider a configured role uses: whether the credential is present, the last provider failure in the journal (kind, local time, roles), and one next step. The same line is the summary on Home and Needs you when that provider has paused a role. An auth failure says `run openboard login <provider>`. A rate limit or quota failure says `wait until <reset local time> or switch the role's model`, or `wait and retry` when the error has no reset time. A missing model says `pick a model opencode lists for <provider>`.
 
 ## 0.8.1 - 2026-12-14
 
