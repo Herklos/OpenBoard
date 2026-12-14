@@ -696,6 +696,10 @@ export default {
           try { pruneActivity(boardDir, next.observability.keep_days, new Date()) } catch {}
         }
         noteConfig("config_reloaded", recovered ? { changed, recovered } : { changed })
+        const board = presence.board
+        const owner = board.lockOwner
+        if (presence.mode === "writer" && board.writable && owner && readLock(dirname(logPath))?.id === owner.id)
+          for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
       },
       onError: (error) => noteConfig("config_reload_failed", { error }),
       onAgents(files, modelChanges) {
