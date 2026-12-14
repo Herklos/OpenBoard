@@ -1,6 +1,6 @@
 // The `openboard` command: init, read-only views (list, show, stats, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
-import { accessSync, closeSync, constants, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync, writeSync } from "node:fs"
+import { accessSync, closeSync, constants, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
@@ -11,8 +11,8 @@ import { runnerAvailability } from "./runner.ts"
 import { localTime } from "./clock.ts"
 import { projectionFacts, runnerStop, statusData, statusText } from "./status.ts"
 import { readActivity } from "./activity.ts"
-import { renderTail, logText, tailState } from "./tail.ts"
-import { upLine } from "./up-log.ts"
+import { renderTail, logText } from "./tail.ts"
+import { startUpLog, upLine } from "./up-log.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
@@ -105,7 +105,7 @@ function warnPluginDrift(root: string, currentVersion: string, plugin: Buffer, e
   err(`warning: this project's OpenBoard plugin is ${drift.installed}, the CLI is ${drift.current}. Run openboard doctor --fix, then restart openboard up.`)
 }
 
-export async function run(argv: string[], cwd: string, out: (s: string) => void = (s) => process.stdout.write(s + "\n"), err: (s: string) => void = (s) => process.stderr.write(s + "\n")): Promise<number> {
+export async function run(argv: string[], cwd: string, out: (s: string) => void = (s) => process.stdout.write(s + "\n"), err: (s: string) => void = (s) => process.stderr.write(s + "\n"), now: () => Date = () => new Date(), signal?: AbortSignal): Promise<number> {
   const [cmd, ...rest] = argv
   const flag = (n: string) => rest.includes(n)
   const value = (n: string) => (rest.includes(n) ? rest[rest.indexOf(n) + 1] : undefined)
@@ -233,36 +233,25 @@ Next:
           const activity = readActivity(boardDir)
           return [...events, ...activity].sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0))
         }
-        const seen = new Set<string>()
-        const follow = tailState()
         const paint = (at: Date, tag: string, message: string) => upLine(at, tag, message)
-        const emit = (items: ReturnType<typeof readItems>) => {
-          const fresh = items.filter((item) => {
-            const key = JSON.stringify(item)
-            if (seen.has(key)) return false
-            seen.add(key)
-            return true
-          })
-          const tailOpts = { ...filter, state: once ? undefined : follow, now: once ? undefined : Date.now(), paint }
-          for (const line of renderTail(fresh, tailOpts)) out(line)
-        }
-        emit(readItems())
+        for (const line of renderTail(readItems(), { ...filter, paint })) out(line)
         if (once) return 0
         return await new Promise((resolve) => {
-          let closed = false
-          const paths = [logPath, join(boardDir, "state", "activity")]
-          const watchers = paths.flatMap((path) => {
-            try {
-              const watcher = watch(path, () => emit(readItems()))
-              watcher.on("error", () => watcher.close())
-              return [watcher]
-            } catch { return [] }
+          const log = startUpLog({
+            root, logPath, level, pinned, out, now, secrets: [],
+            filter: { role: filter.role, card: filter.card, session: filter.session },
+            json: filter.json,
           })
-          const tick = setInterval(() => {
-            for (const line of renderTail([], { ...filter, state: follow, now: Date.now(), paint })) out(line)
-          }, 1000)
-          const stop = () => { if (closed) return; closed = true; clearInterval(tick); for (const watcher of watchers) watcher.close(); resolve(0) }
+          let closed = false
+          const stop = () => {
+            if (closed) return
+            closed = true
+            log.stop()
+            process.off("SIGINT", stop)
+            resolve(0)
+          }
           process.once("SIGINT", stop)
+          signal?.addEventListener("abort", stop, { once: true })
         })
       }
       case "stats": {

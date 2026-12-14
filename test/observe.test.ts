@@ -228,6 +228,51 @@ test("log_file appends one ndjson object per shown line", async (t) => {
   assert.match(row.message, /T-1/)
 })
 
+test("tail follow prints the same idle status line as up", async () => {
+  const p = tmpProject()
+  const ac = new AbortController()
+  const lines: string[] = []
+  let clock = Date.parse("2026-12-12T10:00:00.000Z")
+  try {
+    assert.equal(p.cli(["init", p.dir]).code, 0)
+    mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
+    writeFileSync(p.log, "")
+    const done = run(["tail"], p.dir, (s) => lines.push(s), () => {}, () => new Date(clock), ac.signal)
+    clock += 60_000
+    appendFileSync(p.log, JSON.stringify({ ts: "2026-12-12T10:01:00.000Z", type: "heartbeat", data: {} }) + "\n")
+    await waitFor(lines, "0 running · 0 need you · 0 queued · 0 sessions today")
+    assert.equal(lines.some((s) => s.includes("pulse")), false)
+    ac.abort()
+    assert.equal(await done, 0)
+  } finally { ac.abort(); rmSync(p.dir, { recursive: true, force: true }) }
+})
+
+test("tail follow dedups by position and still prints a later copy of the same line", async () => {
+  const p = tmpProject()
+  const ac = new AbortController()
+  const lines: string[] = []
+  const clock = Date.parse("2026-12-12T10:00:00.000Z")
+  const row = JSON.stringify({ ts, type: "filed", data: { id: "T-9", kind: "task", title: "Same" } }) + "\n"
+  const copies = () => lines.filter((s) => s.includes("T-9")).length
+  try {
+    assert.equal(p.cli(["init", p.dir]).code, 0)
+    mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
+    writeFileSync(p.log, "")
+    const done = run(["tail"], p.dir, (s) => lines.push(s), () => {}, () => new Date(clock), ac.signal)
+    appendFileSync(p.log, row)
+    await waitFor(lines, "T-9")
+    assert.equal(copies(), 1)
+    appendFileSync(p.log, row)
+    for (let i = 0; i < 80 && copies() < 2; i++) await delay(25)
+    assert.equal(copies(), 2)
+    appendFileSync(p.log, JSON.stringify({ ts, type: "heartbeat", data: { n: 1 } }) + "\n")
+    await delay(80)
+    assert.equal(copies(), 2)
+    ac.abort()
+    assert.equal(await done, 0)
+  } finally { ac.abort(); rmSync(p.dir, { recursive: true, force: true }) }
+})
+
 test("openboard tail --once --json and --card", async () => {
   const p = tmpProject()
   try {

@@ -6,7 +6,7 @@ import { loadConfig } from "./config.ts"
 import { ownershipMap } from "./domain.ts"
 import type { BoardEvent } from "./events.ts"
 import { waitingLine } from "./status.ts"
-import { formatEvent, formatStatus, formatToolGroup, groupAuthSuspensions, logText, repeatedAgentChange } from "./tail.ts"
+import { formatEvent, formatStatus, formatToolGroup, groupAuthSuspensions, logText, repeatedAgentChange, tailMatch, type TailFilter } from "./tail.ts"
 import { clip } from "./text.ts"
 
 export type UpLogLevel = "quiet" | "info" | "normal" | "verbose"
@@ -36,12 +36,14 @@ type Options = {
   domainTitles?: ReadonlyMap<string, string>
   secrets?: readonly string[]
   reloadModels?: (roles: string[]) => boolean
+  filter?: TailFilter
+  json?: boolean
 }
 
 type Run = { role: string; at: number; card?: string; step?: string; model?: string; steps: number; lastTool?: string; lastToolAt?: number }
 type ToolBuf = { role: string; calls: { tool?: string; target?: string }[]; last: number }
 
-export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOption, out, now, domainTitles, secrets = [], reloadModels }: Options): { stop(): void } {
+export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOption, out, now, domainTitles, secrets = [], reloadModels, filter, json }: Options): { stop(): void } {
   const pinned = pinnedOption ?? levelOption !== undefined
   let level: UpLogLevel = levelOption ?? "normal"
   let show = ["sessions", "tools", "flow", "config"]
@@ -117,8 +119,14 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
       if (role && stack.at(-1) !== role) stack.push(role)
       cardRoles.set(id, stack)
     }
-    if (live && session && type !== "runner_tool") flushTools(session, Number.isFinite(at) ? at : now().getTime(), true)
-    if (live) {
+    const matched = !filter || tailMatch(event, filter)
+    if (live && json && matched) {
+      out(JSON.stringify(event))
+      lastOut = now().getTime()
+    }
+    const showLive = live && !json && matched
+    if (showLive && session && type !== "runner_tool") flushTools(session, Number.isFinite(at) ? at : now().getTime(), true)
+    if (showLive) {
       const from = (d.handoff as { from?: string } | undefined)?.from
       const stack = cardRoles.get(id)
       let entry = formatEvent(event, {
@@ -239,8 +247,11 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
         }
         pending = Buffer.from(bytes.subarray(start))
       }
+      if (json) {
+        for (const row of batch) consume(row.event, row.live)
+      }
       let i = 0
-      while (i < batch.length) {
+      while (!json && i < batch.length) {
         const row = batch[i]!
         const provider = row.live && row.event.type === "runner_suspended"
           && (row.event.data.cause as { kind?: string; provider?: string } | undefined)?.kind === "auth"
@@ -269,7 +280,13 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
   function onActivity(line: ActivityLine, live: boolean) {
     const at = Date.parse(line.ts)
     const when = Number.isFinite(at) ? at : now().getTime()
-    if (line.type !== "tool") flushTools(line.session, when, true)
+    const matched = !filter || tailMatch(line, filter)
+    if (live && json && matched) {
+      out(JSON.stringify(line))
+      lastOut = now().getTime()
+    }
+    const showLive = live && !json && matched
+    if (showLive && line.type !== "tool") flushTools(line.session, when, true)
     let run = running.get(line.session)
     if (line.type === "start") {
       run = { role: line.role, at: when, model: line.model, steps: run?.steps ?? 0, card: run?.card, step: run?.step, lastTool: run?.lastTool, lastToolAt: run?.lastToolAt }
@@ -294,7 +311,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
       run.role = line.role || run.role
       running.set(line.session, run)
       engaged.add(line.session)
-      if (!live || level === "quiet") return
+      if (!showLive || level === "quiet") return
       if (level === "verbose") {
         const entry = formatEvent(line, { level, show, domainTitle, secrets })
         if (entry && typeof entry !== "string") emit(new Date(when), entry.tag, entry.message)
@@ -310,14 +327,14 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
       return
     } else if (line.type === "end") {
       const card = run?.card ?? held.get(line.session)
-      if (live) {
+      if (showLive) {
         const entry = formatEvent(line, { level, show, domainTitle, secrets, card, model: run?.model })
         if (entry && typeof entry !== "string") emit(new Date(when), entry.tag, entry.message)
       }
       running.delete(line.session)
       return
     }
-    if (!live || !run) return
+    if (!showLive || !run) return
     const card = run.card ?? held.get(line.session)
     const entry = formatEvent(line, { level, show, domainTitle, secrets, card, title: card ? records.get(card)?.title : undefined, model: run.model, step: run.step })
     if (entry && typeof entry !== "string") emit(new Date(when), entry.tag, entry.message)

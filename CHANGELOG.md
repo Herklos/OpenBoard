@@ -2,16 +2,14 @@
 
 ## Unreleased
 
-<<<<<<< HEAD
+### Added
+
+- `openboard up` and `openboard tail` share one live stream: session, tool, flow and status lines at `quiet`, `normal` or `verbose`. Optional `.board/config.yaml` `observability` sets the level, the groups (add `text` to record and show model text), activity retention and an NDJSON copy of the lines. `tail` adds `--role`, `--card`, `--session` and `--json`.
+
 ### Fixed
 
 - `openboard init` in a linked git worktree stops and writes nothing, in that worktree or in the main checkout. `domain install`, `remove` and `upgrade` do the same from a linked worktree. Run them in the main checkout or in a separate clone.
 - `openboard domain install <name> --force` replaces a file that is already there but that OpenBoard did not install. Without `--force` that file stays, and the reason tells you to use `--force`.
-=======
-### Added
-
-- `openboard up` and `openboard tail` share one live stream: session, tool, flow and status lines at `quiet`, `normal` or `verbose`. Optional `.board/config.yaml` `observability` sets the level, the groups (add `text` to record and show model text), activity retention and an NDJSON copy of the lines. `tail` adds `--role`, `--card`, `--session` and `--json`.
->>>>>>> b4e2dc1 (Show readable live runner activity in up and tail)
 
 ## 0.7.4 - 2026-12-14
 
