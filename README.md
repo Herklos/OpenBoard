@@ -161,21 +161,26 @@ Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-rol
 
 ## Domains
 
-A domain is a folder of workflows, skills, roles and optional screens. `openboard init` installs `engineering` and `general`. General provides the read-only primary agent, which answers board questions and proposes actions for the owner to confirm through the web API. On an existing board, run `openboard domain install general` and restart opencode. The bearer-authenticated `/api/pulse` and `/api/chat` endpoints are described in [Operating OpenBoard](docs/OPERATING.md#pulse-and-primary-chat). Full record domains also ship as `projects` (roadmap, epics, releases), `product` (ideas, feedback, briefs) and `ops` (deployments, incidents, audits, reports). Growth and security are skeletons. Existing `code` and `pm` installations and commands still work. Run `openboard doctor --fix` to migrate installed descriptors.
+A domain bundles roles (agents), skills, workflows, optional screens, and the record kinds it owns. `openboard init` installs `engineering` and `general`. Add `projects` (roadmaps, epics, releases), `product` (ideas, feedback, briefs), or `ops` (deployments, incidents, audits, reports) as needed. These are full domains; `growth` and `security` are skeletons.
 
-`domain.yaml` may declare `owns` (kinds this domain writes), `screens` (board / list / timeline layouts for the web UI) and `handoffs` (when a source kind is approved or done, file a target kind with `refs: [sourceId]`). One installed domain may own a given kind. Installing a second owner is refused.
+| Command | Effect |
+| --- | --- |
+| `openboard domain list` | List domains and installation status. |
+| `openboard domain show <name>` | Show a domain and its files. |
+| `openboard domain install <name> [--force]` | Install a domain. Safe to rerun. |
+| `openboard domain remove <name>` | Remove an installed domain. |
 
-```sh
-openboard domain list
-openboard domain show projects
-openboard domain install projects
-openboard domain install product
-openboard domain remove ops
-```
+Install writes the files the domain ships: `.opencode/agents/*.md`, `.opencode/skills/*`, `.board/workflows/*.yaml`, and `.board/domains/<name>.yaml` (`screens`, `roles`, `owns`). It tracks the installation in `.board/domains/installed.json`. One installed domain may own a given kind. Installing a second owner is refused.
 
-Install checks the result, then writes files and `.board/domains/installed.json`. It does not replace a file you changed. `remove` keeps a file another domain still lists, and refuses while an unfinished record uses one of the domain's workflows. The CLI does not write the journal; the plugin records the install or removal at its next start.
+On an existing or upgraded project, `openboard doctor` lists missing full domains and the command to install each one. Run `openboard domain install <name>` for the domain you want, set each new agent's `model` line in `.opencode/agents`, then commit `.board` and `.opencode`. A running `openboard up` picks up the new roles, workflows, and screens without a restart.
 
-A v0.3.4 board that still embeds roadmapper / releaser / challenger in `config.yaml` keeps working. `openboard doctor` warns; `openboard doctor --fix` moves matching roles into the `projects` domain and reports customised roles instead of overwriting them.
+Rerunning install leaves unchanged files alone. If you edited a file OpenBoard tracks, install reports it as left alone, even with `--force`. `--force` can replace only unmodified OpenBoard originals with a newer template, or files OpenBoard did not install.
+
+`remove` keeps files another domain still lists and refuses while an unfinished record uses one of the domain's workflows. The domain commands do not write the journal.
+
+Existing `code` and `pm` installations and commands still work. `openboard doctor --fix` can migrate installed descriptors. On a v0.3.4 board with roadmapper / releaser / challenger in `config.yaml`, it moves matching roles into `projects` and reports customised roles instead of overwriting them.
+
+`general` provides the read-only primary agent, which answers board questions and proposes actions for the owner to confirm. See [Operating OpenBoard](docs/OPERATING.md#pulse-and-primary-chat) for `/api/pulse` and `/api/chat`.
 
 With two or more domains installed, the web UI shows a domain switcher and per-item domain chips. Needs me and Activity stay global. A single-domain board looks the same as v0.3.4.
 

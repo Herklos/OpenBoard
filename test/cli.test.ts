@@ -83,6 +83,9 @@ test("a command outside an initialised project, an unknown command and --help", 
   const h = p.cli(["--help"])
   assert.equal(h.code, 0)
   for (const c of ["init", "list", "show", "verify", "doctor"]) assert.match(h.out, new RegExp(c))
+  assert.match(h.out, /openboard domain install <name> \[--force\]\s+install a domain; safe to rerun/)
+  assert.match(h.out, /--force can replace only unmodified OpenBoard originals with a newer template, or files OpenBoard did not install\./)
+  assert.match(h.out, /Modified OpenBoard-tracked files are reported as left alone, even with --force\./)
 })
 
 test("--version, -v and version print the package version and exit 0 outside a project", () => {
