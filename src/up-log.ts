@@ -36,6 +36,27 @@ type Options = {
 
 type Run = { role: string; at: number; card?: string; step?: string; model?: string; steps: number; lastTool?: string; lastToolAt?: number }
 type ToolBuf = { role: string; calls: { tool?: string; target?: string }[]; last: number }
+type JournalRow = { event: BoardEvent; live: boolean }
+type ActivityRow = { line: ActivityLine; live: boolean }
+
+/** Journal before activity on an equal timestamp; journal ties by seq; otherwise input order. */
+function compareTailOrder(
+  a: { ts: string; seq?: number; kind: "journal" | "activity"; index: number },
+  b: { ts: string; seq?: number; kind: "journal" | "activity"; index: number },
+): number {
+  const ta = Date.parse(a.ts)
+  const tb = Date.parse(b.ts)
+  const na = Number.isFinite(ta) ? ta : 0
+  const nb = Number.isFinite(tb) ? tb : 0
+  if (na !== nb) return na - nb
+  if (a.kind !== b.kind) return a.kind === "journal" ? -1 : 1
+  if (a.kind === "journal") {
+    const sa = typeof a.seq === "number" ? a.seq : null
+    const sb = typeof b.seq === "number" ? b.seq : null
+    if (sa !== null && sb !== null && sa !== sb) return sa - sb
+  }
+  return a.index - b.index
+}
 
 export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOption, out, now, domainTitles, secrets = [], reloadModels, filter, json }: Options): { stop(): void } {
   const pinned = pinnedOption ?? levelOption !== undefined
@@ -48,6 +69,11 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
   const engaged = new Set<string>()
   const running = new Map<string, Run>()
   const tools = new Map<string, ToolBuf>()
+  const endedSessions = new Set<string>()
+  const outcomePrinted = new Set<string>()
+  const advancedSessions = new Set<string>()
+  let batchStops = new Map<string, BoardEvent>()
+  let batchAdvanced = new Set<string>()
   const daily = new Map<string, number>()
   let usageEvents: BoardEvent[] = []
   const warned = new Set<keyof UsageWarn>()
@@ -93,6 +119,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
     const buf = tools.get(session)
     if (!buf || (!force && at - buf.last < 5_000)) return
     tools.delete(session)
+    if (endedSessions.has(session)) return
     if (level !== "verbose" && !show.includes("tools")) return
     if (level === "quiet") return
     emit(new Date(buf.last), buf.role, formatToolGroup(buf.calls))
@@ -160,8 +187,22 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
           }
         }
       }
-      if (entry && (entry.level !== "verbose" || level === "verbose"))
+      if (type === "runner_stopped" && d.retrying !== true && entry) {
+        const knownAdvanced = !!session && (advancedSessions.has(session) || batchAdvanced.has(session))
+        if (d.reason === "step_limit" && d.outcome === "advanced") {
+          entry = !session || !outcomePrinted.has(session)
+            ? { tag: "runner", level: "warn", message: `${logText(d.role, 300, secrets) || "runner"} advanced, then hit the ${typeof d.limit === "number" ? `${logText(d.limit, 40, secrets)} ` : ""}step limit` }
+            : undefined
+          if (entry && session) outcomePrinted.add(session)
+        } else if ((d.reason === "step_limit" && session && outcomePrinted.has(session)) || (knownAdvanced && d.outcome !== "advanced")) {
+          entry = undefined
+        }
+      }
+      if (entry && (entry.level !== "verbose" || level === "verbose")) {
         emit(Number.isFinite(at) ? new Date(at) : now(), entry.tag, entry.message)
+        if (type === "runner_stopped" && session && (d.reason === "step_limit" || d.outcome === "failed" || d.outcome === "idle"))
+          outcomePrinted.add(session)
+      }
     }
 
     if ((type === "runner_started" && d.retry !== true) || (type === "runner_stopped" && d.counted !== true && d.reason === "start_failed" && !session && d.outcome === "failed")) {
@@ -173,6 +214,10 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
     if (type === "runner_started" && session && !running.has(session)) running.set(session, { role: typeof d.role === "string" ? d.role : "?", at: Number.isFinite(at) ? at : now().getTime(), card: held.get(session), steps: 0 })
     if (type === "runner_stopped") {
       running.delete(session)
+      if (d.retrying !== true && session) {
+        endedSessions.add(session)
+        if (d.outcome === "advanced") advancedSessions.add(session)
+      }
       if (warnUsage && at >= usageDay) usageEvents.push(event)
     }
     if (type === "server_started") { running.clear(); engaged.clear() }
@@ -209,12 +254,12 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
   let startupTail: Buffer | undefined
   const buffer = Buffer.alloc(64 * 1024)
 
-  function read(live: boolean) {
+  function read(live: boolean): JournalRow[] {
     let fd: number
-    try { fd = openSync(logPath, "r") } catch { return }
+    try { fd = openSync(logPath, "r") } catch { return [] }
     try {
       const stat = fstatSync(fd)
-      if (!stat.isFile()) return
+      if (!stat.isFile()) return []
       const key = `${stat.dev}:${stat.ino}`
       if (identity !== key || stat.size < offset) {
         offset = 0
@@ -226,6 +271,9 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
         engaged.clear()
         running.clear()
         tools.clear()
+        endedSessions.clear()
+        outcomePrinted.clear()
+        advancedSessions.clear()
         daily.clear()
         usageEvents.length = 0
       }
@@ -251,31 +299,34 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
         }
         pending = Buffer.from(bytes.subarray(start))
       }
-      if (json) {
-        for (const row of batch) consume(row.event, row.live)
-      }
-      let i = 0
-      while (!json && i < batch.length) {
-        const row = batch[i]!
-        const provider = row.live && row.event.type === "runner_suspended" && !String(row.event.data.reason ?? "").startsWith("Needs you:")
-          && (row.event.data.cause as { kind?: string; provider?: string } | undefined)?.kind === "auth"
-          ? (row.event.data.cause as { provider?: string }).provider : undefined
-        if (!provider) { consume(row.event, row.live); i++; continue }
-        let j = i + 1
-        while (j < batch.length) {
-          const next = batch[j]!
-          const nextProvider = next.live && next.event.type === "runner_suspended" && !String(next.event.data.reason ?? "").startsWith("Needs you:")
-            ? (next.event.data.cause as { kind?: string; provider?: string } | undefined)?.provider : undefined
-          if (nextProvider?.toLowerCase() !== provider.toLowerCase()) break
-          j++
-        }
-        const shown = groupAuthSuspensions(batch.slice(i, j).map((item) => item.event))[0]!
-        consume(shown, true)
-        for (let k = i + 1; k < j; k++) consume(batch[k]!.event, false)
-        i = j
-      }
       if (!live && pending.length) startupTail = pending
+      return batch
     } finally { closeSync(fd) }
+  }
+
+  function groupJournal(batch: JournalRow[]): JournalRow[] {
+    const out: JournalRow[] = []
+    let i = 0
+    while (i < batch.length) {
+      const row = batch[i]!
+      const provider = row.live && row.event.type === "runner_suspended" && !String(row.event.data.reason ?? "").startsWith("Needs you:")
+        && (row.event.data.cause as { kind?: string; provider?: string } | undefined)?.kind === "auth"
+        ? (row.event.data.cause as { provider?: string }).provider : undefined
+      if (!provider) { out.push(row); i++; continue }
+      let j = i + 1
+      while (j < batch.length) {
+        const next = batch[j]!
+        const nextProvider = next.live && next.event.type === "runner_suspended" && !String(next.event.data.reason ?? "").startsWith("Needs you:")
+          ? (next.event.data.cause as { kind?: string; provider?: string } | undefined)?.provider : undefined
+        if (nextProvider?.toLowerCase() !== provider.toLowerCase()) break
+        j++
+      }
+      const shown = groupAuthSuspensions(batch.slice(i, j).map((item) => item.event))[0]!
+      out.push({ event: shown, live: true })
+      for (let k = i + 1; k < j; k++) out.push({ event: batch[k]!.event, live: false })
+      i = j
+    }
+    return out
   }
 
   const activityDir = join(root, ".board", "state", "activity")
@@ -308,6 +359,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
         cardRoles.set(line.card, stack)
       }
     } else if (line.type === "tool") {
+      if (endedSessions.has(line.session)) return
       run = run ?? { role: line.role, at: when, steps: 0 }
       run.steps++
       run.lastTool = line.tool
@@ -331,10 +383,17 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
       return
     } else if (line.type === "end") {
       const card = run?.card ?? held.get(line.session)
-      if (showLive) {
+      const stop = batchStops.get(line.session)
+      const skipOutcome = outcomePrinted.has(line.session) || stop?.data.reason === "step_limit"
+      if (showLive && !skipOutcome) {
         const entry = formatEvent(line, { level, show, domainTitle, secrets, card, model: run?.model })
-        if (entry && typeof entry !== "string") emit(new Date(when), entry.tag, entry.message)
+        if (entry && typeof entry !== "string") {
+          emit(new Date(when), entry.tag, entry.message)
+          outcomePrinted.add(line.session)
+        }
       }
+      if (line.outcome === "advanced") advancedSessions.add(line.session)
+      endedSessions.add(line.session)
       running.delete(line.session)
       return
     }
@@ -344,10 +403,11 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
     if (entry && typeof entry !== "string") emit(new Date(when), entry.tag, entry.message)
   }
 
-  function readActivity(live: boolean) {
+  function readActivity(live: boolean): ActivityRow[] {
+    const found: ActivityRow[] = []
     let names: string[] = []
     try { names = readdirSync(activityDir).filter((name) => /^\d{4}-\d{2}-\d{2}\.ndjson$/.test(name)).sort() }
-    catch { return }
+    catch { return found }
     for (const name of names) {
       const path = join(activityDir, name)
       let fd: number
@@ -371,11 +431,52 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
           start = end + 1
           let row: ActivityLine
           try { row = JSON.parse(text) as ActivityLine } catch { continue }
-          if (row && typeof row.ts === "string" && typeof row.session === "string" && typeof row.type === "string") onActivity(row, live)
+          if (row && typeof row.ts === "string" && typeof row.session === "string" && typeof row.type === "string")
+            found.push({ line: row, live })
         }
         actOffsets.set(path, origin + start)
       } finally { closeSync(fd) }
     }
+    return found
+  }
+
+  function applyMerged(journal: JournalRow[], activity: ActivityRow[]) {
+    const rows = [
+      ...journal.map((row, index) => ({ kind: "journal" as const, ts: row.event.ts, seq: row.event.seq, index, row })),
+      ...activity.map((row, index) => ({ kind: "activity" as const, ts: row.line.ts, index, row })),
+    ]
+    rows.sort((a, b) => compareTailOrder(
+      { ts: a.ts, seq: a.kind === "journal" ? a.seq : undefined, kind: a.kind, index: a.index },
+      { ts: b.ts, seq: b.kind === "journal" ? b.seq : undefined, kind: b.kind, index: b.index },
+    ))
+    batchStops = new Map()
+    batchAdvanced = new Set()
+    for (const item of rows) {
+      if (item.kind === "activity") {
+        if (item.row.live && item.row.line.type === "end" && item.row.line.outcome === "advanced") batchAdvanced.add(item.row.line.session)
+        continue
+      }
+      if (!item.row.live || item.row.event.type !== "runner_stopped" || item.row.event.data.retrying === true) continue
+      const session = typeof item.row.event.data.session === "string" ? item.row.event.data.session : ""
+      if (!session) continue
+      batchStops.set(session, item.row.event)
+      if (item.row.event.data.outcome === "advanced") batchAdvanced.add(session)
+    }
+    for (const item of rows) {
+      if (item.kind === "journal") consume(item.row.event, item.row.live)
+      else onActivity(item.row.line, item.row.live)
+    }
+  }
+
+  function drain(live: boolean) {
+    const journal = read(live)
+    const activity = readActivity(live)
+    if (json) {
+      for (const row of journal) consume(row.event, row.live)
+      for (const row of activity) onActivity(row.line, row.live)
+      return
+    }
+    applyMerged(groupJournal(journal), activity)
   }
 
   let waiting: string | undefined
@@ -411,8 +512,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
     return logText(formatStatus({ running: rows, needs, queued, sessions, waiting: rows.length ? undefined : reason }), 500, secrets)
   }
 
-  read(false)
-  readActivity(false)
+  drain(false)
   function refresh() {
     if (warnUsage) {
       const day = localDayStart(now())
@@ -422,8 +522,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
         usageEvents = usageEvents.filter((event) => Date.parse(event.ts) >= day)
       }
     }
-    read(true)
-    readActivity(true)
+    drain(true)
     const at = now()
     if (warnUsage && ((warn?.tokens !== undefined && !warned.has("tokens")) || (warn?.cost !== undefined && !warned.has("cost")))) {
       for (const { key, text } of usageWarnings(usageEvents, warn, at)) {
