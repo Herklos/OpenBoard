@@ -61,7 +61,7 @@ const domains = ["engineering", "projects", "product", "general", "ops"].map((na
 for (const [domain, screen, kind, openKind, child, parent] of [
   ["engineering", "board", "task", "spec_row", "task", "S-1"],
   ["engineering", "tasks", "task", "task", "task", "S-2"],
-  ["engineering", "reviews", "spec_row", "task", "task", "S-2"],
+  ["engineering", "reviews", "spec_row"],
   ["projects", "roadmap", "epic", "epic", "spec_row", "E-1"],
   ["projects", "epics", "epic", "epic", "spec_row", "E-1"],
   ["projects", "milestones", "milestone"],
@@ -85,6 +85,13 @@ for (const [domain, screen, kind, openKind, child, parent] of [
     }
   })
 }
+
+test("New from Reviews presets a spec without inheriting the open task's parent", () => {
+  const task = { id: "T-1", kind: "task", parent: "S-2" }
+  const result = resolveNew(domains, "engineering", "reviews", undefined, task)
+  assert.equal(result.kind, "spec_row")
+  assert.equal(result.parent, undefined)
+})
 
 test("New uses a single filter, then valid saved and installed kinds on global screens", () => {
   assert.equal(resolveNew(domains, "engineering", "board", "decision").kind, "decision")

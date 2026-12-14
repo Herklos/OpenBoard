@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -542,27 +542,54 @@ test("a 401 from /api/action or inbox DELETE kills auth and schedules no further
   }
 })
 
-test("offline then online returns the header to Live", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("Needs me only shows a count while the stream is live", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
-  mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
-  const lock = acquireLock(join(p.dir, ".board", "log"))
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  const { id } = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
+  board.submit("s-plan", id, { summary: "draft" })
+  board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
+  board.verify("s-rev", id, { verdict: "accept" })
+  board.close()
+  const lock = acquireLock(join(boardDir, "log"))
   const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
   const page = await openChrome(browser)
   const { send, read, until } = page
   const statusText = `document.querySelector("#status")?.innerText || ""`
+  const badgeText = `document.querySelector(".needs-badge")?.textContent`
+  const mutedBadge = `document.querySelector(".needs-badge").classList.contains("offline")`
   try {
     await send("Network.enable")
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      const fetchFromPage = window.fetch
+      const streamReady = new Promise((resolve) => { window.connectStream = resolve })
+      window.fetch = async (url, init) => {
+        if (String(url).startsWith("/api/stream")) await streamReady
+        return fetchFromPage(url, init)
+      }
+    ` })
     await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector("h1")`), "loaded")
+    assert.equal(await read(badgeText), "–", "waiting for stream")
+    assert.equal(await read(mutedBadge), true)
+    await read("window.connectStream()")
     assert.ok(await until(`/Live/.test(${statusText})`), `live first: ${await read(statusText)}`)
+    assert.ok(await until(`${badgeText} === "1"`), "live count")
     await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     assert.ok(await until(`/Offline/.test(${statusText})`), `offline: ${await read(statusText)}`)
-    assert.equal(await read('document.querySelector(".needs-badge").textContent'), "–")
+    assert.equal(await read(badgeText), "–")
+    assert.equal(await read(mutedBadge), true)
     await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
     assert.ok(await until(`/Live/.test(${statusText})`), `live again: ${await read(statusText)}`)
+    assert.ok(await until(`${badgeText} === "1"`), "reconnected count")
+    lock.release()
+    assert.ok(await until(`/Runner stopped/.test(${statusText})`), `stopped: ${await read(statusText)}`)
+    assert.equal(await read(badgeText), "–")
+    assert.equal(await read(mutedBadge), true)
   } finally {
     await page.close()
     await web.close()

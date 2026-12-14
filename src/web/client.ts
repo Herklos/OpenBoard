@@ -490,11 +490,10 @@ function paintStatus(html: string) {
   bindCopy(statusEl)
 }
 
-let needsOffline = false
-
 function paintNeeds(): void {
   if (!needsSlot || !needsBadge) return
   needsSlot.hidden = !lastViews || authDead
+  const needsOffline = !streamLive || stopped || offlineNow()
   const view = lastViews?.needs as { items?: { id: string }[]; ids?: string[] } | undefined
   const { active } = needsCounts(view?.items ?? [], overlayForPaint(), view?.ids)
   needsBadge.textContent = needsOffline ? "–" : active > 99 ? "99+" : active ? String(active) : ""
@@ -512,7 +511,6 @@ function setStatus(text: string) {
     text = "reconnecting"
   }
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
-  needsOffline = text === "reconnecting"
   paintNeeds()
   if (!statusEl) return
   if (text === "token missing" || text === "token invalid") {
@@ -1746,6 +1744,7 @@ async function stream() {
   }
   if (!res.ok || !res.body) { setStatus("reconnecting"); return }
   streamLive = true
+  paintNeeds()
   reconnectDelay = 1000
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -1810,6 +1809,8 @@ async function loop() {
   const gen = ++loopGen
   loopAbort?.abort()
   loopAbort = new AbortController()
+  streamLive = false
+  paintNeeds()
   for (;;) {
     if (authDead || gen !== loopGen) return
     try {
