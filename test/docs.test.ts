@@ -96,7 +96,7 @@ test("the JSX note ends the build skill", () => {
 test("the repo skills are the engineering domain skills", async (t) => {
   for (const skill of ["plan", "build", "verify"]) {
     await t.test(skill, () => {
-      assert.equal(read(`.opencode/skills/${skill}/SKILL.md`), read(`templates/domains/engineering/skills/${skill}/SKILL.md`))
+      assert.equal(read(`.opencode/skills/${skill}/SKILL.md`), read(`templates/domains/engineering/skills/${skill}/SKILL.md`), `${skill}: run npm run sync:skills`)
     })
   }
 })

@@ -9,6 +9,20 @@ import { boardRoot, isLinkedWorktree } from "./root.ts"
 export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
 const DEV_ENTRY = ".opencode/plugins/board.ts"
+
+export function devPluginEntry(root: string): boolean {
+  const file = join(root, DEV_ENTRY)
+  let text: string
+  try { text = readFileSync(file, "utf8") } catch { return false }
+  const local = resolve(root, "src/plugin.ts")
+  for (const match of text.matchAll(/from\s+["'](\.[^"']+)["']/g))
+    if (resolve(dirname(file), match[1]) === local) return true
+  return false
+}
+
+export function devPluginWarning(version: string): string {
+  return `plugin loads from this checkout's src/plugin.ts (dev entry), not the installed openboard ${version}`
+}
 const INSTALL = ".board/install.json"
 export const ignoreLines = (commitJournal: boolean) => [
   ".board/state/", ".board/records/", ".board/BOARD.md",
