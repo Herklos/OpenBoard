@@ -60,18 +60,7 @@ export function acceptanceText(value: unknown): string[] {
 
 export function checkFieldTypes(fields: Record<string, unknown>, id: string): Refusal | null {
   for (const [field, valid, expected] of [
-    ["goal", (value: unknown) => shortText(value, 280), "text of 280 characters or fewer"],
-    ["acceptance", (value: unknown) => typeof value === "string" || shortList(value, 12, (item) =>
-      onlyFields(item, ["id", "text", "state"]) && shortText(item.id, 64) && shortText(item.text, 140)
-      && (item.state === undefined || ["todo", "pass", "fail", "na"].includes(String(item.state)))),
-    "a list of 12 items or fewer with id, text of up to 140 characters and optional todo, pass, fail or na state"],
-    ["scope", (value: unknown) => onlyFields(value, ["in", "out"]) &&
-      [value.in, value.out].every((items) => items === undefined || shortList(items, 8, (text) => shortText(text, 100))),
-    "in and out lists of up to 8 entries of 100 characters each"],
-    ["risks", (value: unknown) => shortList(value, 5, (item) =>
-      onlyFields(item, ["text", "level"]) && shortText(item.text, 140) &&
-      (item.level === undefined || ["low", "med", "high"].includes(String(item.level)))),
-    "a list of up to 5 risks with text of up to 140 characters and optional low, med or high level"],
+    ["acceptance", (value: unknown) => typeof value === "string" || Array.isArray(value), "a string or a list"],
     ["date", validDate, "a real YYYY-MM-DD date"],
   ] as const) {
     if (Object.hasOwn(fields, field) && !valid(fields[field]))
@@ -154,7 +143,7 @@ export const EVALUATORS: Record<GuardName, { at: "claim" | "submit"; evaluate(ct
     at: "submit",
     evaluate({ record }) {
       const acceptance = record.fields.acceptance
-      if (record.kind !== "epic" || acceptanceText(acceptance).length) return null
+      if (record.kind !== "epic" || acceptanceText(acceptance).some((text) => text.trim())) return null
       return { code: "epic_acceptance_missing", message: `${record.id} needs acceptance criteria.`, next: "Submit a non-blank acceptance field." }
     },
   },

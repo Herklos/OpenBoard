@@ -27,6 +27,55 @@ const str = (description: string) => ({ type: "string", description })
 
 const strings = { type: "array", items: { type: "string" } }
 const fields = { type: "object" }
+const bounded = (max: number) => ({ type: "string", maxLength: max })
+const textList = (maxItems: number, maxLength: number) => ({ type: "array", maxItems, items: bounded(maxLength) })
+const recordFields = {
+  type: "object",
+  description: "Optional record fields. Other keys are kept. Unknown keys inside these objects are refused.",
+  properties: {
+    goal: bounded(280),
+    acceptance: {
+      description: "Legacy string, or a list of at most 12 items",
+      oneOf: [
+        { type: "string" },
+        { type: "array", maxItems: 12, items: obj({
+          id: { type: "string", minLength: 1, maxLength: 16 },
+          text: bounded(140),
+          state: { type: "string", enum: ["todo", "pass", "fail", "na"] },
+        }, ["id", "text"]) },
+      ],
+    },
+    scope: obj({
+      in: textList(8, 100),
+      out: textList(8, 100),
+    }),
+    risks: { type: "array", maxItems: 5, items: obj({
+      text: bounded(140),
+      level: { type: "string", enum: ["low", "med", "high"] },
+    }, ["text"]) },
+    evidence: obj({
+      checks: { type: "array", maxItems: 10, items: obj({
+        name: { type: "string" },
+        result: { type: "string", enum: ["pass", "fail", "skipped"] },
+        summary: bounded(140),
+        at: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$", description: "ISO-8601 timestamp" },
+      }, ["name", "result"]) },
+      tests: obj({
+        passed: { type: "integer", minimum: 0 },
+        failed: { type: "integer", minimum: 0 },
+        total: { type: "integer", minimum: 0 },
+      }, ["passed", "failed", "total"]),
+      files: { type: "array", maxItems: 200, items: obj({
+        path: { type: "string" },
+        change: { type: "string", enum: ["add", "mod", "del"] },
+      }, ["path", "change"]) },
+      links: { type: "array", maxItems: 10, items: { oneOf: [
+        obj({ label: bounded(40), url: { type: "string", pattern: "^https?://\\S+$", description: "http or https url" } }, ["label", "url"]),
+        obj({ label: bounded(40), record: str("Existing record id") }, ["label", "record"]),
+      ] } },
+    }),
+  },
+}
 
 const needs = {
   description: "Required when the next step is an owner gate (human.approve). summary is one line up to 200 characters; blockers is an array and may be empty; options is 2 or 3 items with id and label and exactly one recommended true; groupKey when other cards share the decision.",
@@ -103,7 +152,7 @@ export const TOOLS: ToolDef[] = [
     description: "File a new record. Your role decides which kinds you may file.",
     input: obj({
       kind: str(KINDS.join(" | ")), title: str("One line"), body: str("Details and acceptance criteria"),
-      cites: strings, refs: strings, depends_on: strings, fields, workflow: str("Workflow name"), domain: str("Optional: an installed domain or legacy alias; its workflows are used"),
+      cites: strings, refs: strings, depends_on: strings, fields: recordFields, workflow: str("Workflow name"), domain: str("Optional: an installed domain or legacy alias; its workflows are used"),
       links: { type: "array", items: obj({
         type: str("Link type"), target: str("Existing record id"),
         new: obj({ title: str("New record title"), kind: str(KINDS.join(" | ")), criterion: str("New record criterion") }, ["title"]),
@@ -140,7 +189,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "board_submit",
     description: "Submit your work on the claimed record. Evidence is a JSON object {check, exit_code} when the step requires passing tests.",
-    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields, needs }, ["id"]),
+    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields: recordFields, needs }, ["id"]),
     run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary, fields: i.fields, needs: i.needs })),
   },
   {
