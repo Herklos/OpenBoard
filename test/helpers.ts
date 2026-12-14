@@ -1,6 +1,6 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, cpSync, readdirSync, readFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, cpSync } from "node:fs"
 import { execFileSync, spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -117,13 +117,14 @@ export function toGate(t: TB, id: string, who: typeof RM | typeof REL = RM, fiel
 export const approveAll = (t: TB, id: string, who: typeof RM | typeof REL = RM) => { toGate(t, id, who); t.board.decide(id, "approve") }
 
 export function fixturePids(...args: string[]): number[] {
+  if (args.length === 0) return []
+  const text = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })
   const pids: number[] = []
-  for (const entry of readdirSync("/proc")) {
-    if (!/^\d+$/.test(entry)) continue
-    try {
-      const argv = readFileSync(join("/proc", entry, "cmdline"), "utf8").split("\0")
-      if (args.some((arg) => argv.includes(arg))) pids.push(Number(entry))
-    } catch {}
+  for (const line of text.split("\n")) {
+    const match = /^\s*(\d+)\s+\d+\s+(.*)$/.exec(line)
+    if (!match) continue
+    const tokens = match[2].split(/\s+/)
+    if (args.some((arg) => tokens.includes(arg))) pids.push(Number(match[1]))
   }
   return pids
 }
