@@ -2,12 +2,18 @@
 
 ## Unreleased
 
+### Breaking
+
+- The agent shell environment is now stripped to an allowlist by default (`sandbox.env_allow`). Variables such as tokens or API keys that builders relied on must be added to `sandbox.env_allow`.
+
 ### Added
 
 - `sandbox.network` (`allow` or `deny`) and `sandbox.env_allow`. `deny` drops the network, including loopback. `openboard doctor` says `network denied` on the sandbox line when that holds, and that same line fails when the deny cannot be applied. `env_allow` is an ok `sandbox env allowlist` line, or a warning when the list contains `*`.
 - `general` is always installed. `openboard init` installs it, `openboard domain list` shows it as `always`, `openboard domain remove general` is refused, `openboard doctor` reports it missing, and `openboard doctor --fix` or `openboard up` installs it when an existing board does not have it.
+
 ### Fixed
 
+- Read confinement resolves a directory through symlinks before listing it, so a symlinked temp or project path is the same path as its real path.
 - Test fixtures clean up fake opencode processes and HTTP sockets. SSE and config watcher tests wait for the expected updates.
 
 ### Changed
