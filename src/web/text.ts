@@ -490,6 +490,8 @@ export function schemeFromHash(hash: string): "" | "light" | "dark" {
   return scheme === "light" || scheme === "dark" ? scheme : ""
 }
 
+export const openSessionLabel = "Open session"
+
 export const HOME = {
   title: "Home",
   pulse: "Pulse",

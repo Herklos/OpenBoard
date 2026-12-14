@@ -187,20 +187,23 @@ test("Activity shows submissions and sends back only rejected advances or holds"
   assert.match(sentences["T-5"]!, /held: blocked: wait/)
 })
 
-test("Activity claim rows show the record and role once and include the claimed step", () => {
+test("Activity projects the claim session onto later journal events", () => {
   const { board } = tmpBoard()
   const ts = "2026-12-11T12:00:00.000Z"
   const { activity } = views({
     records: [], history: () => undefined, runner: board.runner, config: board.config,
     events: [
-      { ts, type: "claimed", data: { id: "T-1", lease: { role: "reviewer" }, step: "reviewer.verify" } },
+      { ts, type: "claimed", data: { id: "T-1", lease: { role: "reviewer", session: "review-run" }, step: "reviewer.verify" } },
       { ts, type: "claimed", data: { id: "T-2" } },
+      { ts, type: "held", data: { id: "T-1", reason: "waiting" } },
     ],
   }, { now: new Date(ts), view: "activity" }) as { activity: { events: Record<string, unknown>[] } }
   const html = renderActivity(activity, Date.parse(ts))
   assert.match(html, /data-feed-role="reviewer"/)
   assert.match(html, /data-feed-card="T-1"/)
-  assert.match(html, /class="sum"[^>]*>claimed \(reviewer\.verify\)</)
+  assert.match(html, /data-event="session\|review-run"[\s\S]*class="out">held</)
+  assert.match(html, /data-verb="claimed"[\s\S]*claimed \(reviewer\.verify\)/)
+  assert.equal(html.match(/class="act-group"/g)?.length, 2)
   assert.match(html, /data-feed-card="T-2"/)
   assert.match(html, /class="out">running</)
 })
@@ -285,4 +288,21 @@ test("the default activity feed omits system events", () => {
   assert.doesNotMatch(html, /inbox_applied/)
   assert.doesNotMatch(html, /data-activity-system/)
   assert.match(html, /T-1/)
+})
+
+test("Activity folds journal steps into the matching run and keeps later claims separate", () => {
+  const events = [
+    { verb: "claimed", session: "s1" }, { verb: "running" }, { verb: "advanced", action: "submitted", session: "s1", detail: "first result" },
+    { verb: "claimed" }, { verb: "running" }, { verb: "held", detail: "second result" },
+  ].map((event, i) => ({ ts: `2026-12-14T11:00:0${i}.000Z`, actor: "builder", record: "T-1", title: "Build it", ...event }))
+  const lines = [
+    { ts: events[0]!.ts, session: "s1", type: "claim" as const, role: "builder", card: "T-1" },
+    { ts: events[3]!.ts, session: "s1", type: "end" as const, role: "builder", card: "T-1", outcome: "done" },
+  ]
+  const html = renderActivity({ events, lines }, Date.parse("2026-12-14T12:00:00Z"))
+  assert.equal(html.match(/class="act-group"/g)?.length, 2)
+  assert.match(html, /class="out">held<.*second result/)
+  assert.match(html, /class="out">done<.*first result/)
+  assert.match(html, /data-verb="claimed".*data-verb="running".*data-verb="advanced"/)
+  assert.match(html, /<span class="ttl">Build it<\/span>/)
 })

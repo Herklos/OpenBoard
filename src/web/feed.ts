@@ -41,8 +41,9 @@ export function visibleActivity(lines: ActivityLine[], showText: boolean): Activ
 
 export function journalSentence(row: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; action?: string; step?: string }): string {
   if (row.verb === "runner_fallback" || (row.verb === "runner_suspended" && row.detail?.startsWith("Needs you:"))) return row.detail ?? ""
+  if (row.verb === "running") return "running"
+  if (row.verb === "submitted" || row.action === "submitted") return `submitted${row.detail ? `: ${logText(row.detail, 160)}` : ""}`
   if (row.verb === "claimed") return row.step ? `claimed (${logText(row.step)})` : "claimed"
-  if (row.action === "submitted") return `submitted: ${logText(row.detail, 160)}`
   const type = row.verb === "lease_released" || row.verb === "lease_expired" ? "released"
     : row.action === "rejected" ? "advanced" : row.verb
   const reason = row.action === "rejected" && row.verb === "held"
@@ -100,6 +101,7 @@ export type FeedStep = {
   ts: string
   role: string
   sentence: string
+  verb?: string
   model?: string
   tokens?: string
   duration?: string
@@ -173,6 +175,54 @@ function collapseToolCalls(lines: ActivityLine[]): ActivityLine[] {
   return drop.size ? lines.filter((_, index) => !drop.has(index)) : lines
 }
 
+const RUN_START = new Set(["claimed", "running"])
+const RUN_END = new Set(["advanced", "submitted", "verified", "held", "blocked", "failed", "error", "released", "lease_expired", "lease_released"])
+
+function foldRuns(journal: FeedItem[], sessions: FeedItem[]): FeedItem[] {
+  const items: FeedItem[] = []
+  const bySession = new Map<string, FeedItem>()
+  const active = new Map<string, FeedItem>()
+  for (const event of journal.sort((a, b) => a.ts.localeCompare(b.ts))) {
+    const verb = event.verb ?? ""
+    const run = event.card && event.role ? `${event.card}\0${event.role}` : ""
+    const lifecycle = RUN_START.has(verb) || RUN_END.has(verb)
+    const previous = lifecycle && run ? active.get(run) : undefined
+    const match = (event.session ? bySession.get(event.session) : undefined)
+      ?? (verb !== "claimed" && previous && (!event.session || !previous.session) ? previous : undefined)
+    if (!match) items.push(event)
+    else {
+      match.steps!.push(...event.steps!)
+      Object.assign(match, { ts: event.ts, verb, sentence: event.sentence, problem: event.problem,
+        session: match.session ?? event.session, card: event.card ?? match.card, title: event.title ?? match.title })
+    }
+    const group = match ?? event
+    if (group.session) {
+      group.key = `session|${group.session}`
+      bySession.set(group.session, group)
+    }
+    if (run && RUN_START.has(verb)) active.set(run, group)
+    if (run && RUN_END.has(verb) && previous === group) active.delete(run)
+  }
+  for (const session of sessions) {
+    const start = session.steps?.[0]?.ts ?? session.ts
+    const match = bySession.get(session.session!) ?? items.findLast((item) =>
+      !item.session && item.card && item.card === session.card && item.role === session.role
+      && (RUN_START.has(item.steps?.[0]?.verb ?? "") || RUN_END.has(item.verb ?? ""))
+      && start <= item.ts && (item.steps?.[0]?.ts ?? item.ts) <= session.ts)
+    if (!match) { items.push(session); continue }
+    const terminal = RUN_END.has(match.verb ?? "")
+    const outcome = terminal && !(session.problem && session.ts >= match.ts) ? match
+      : session.verb === "end" || session.ts >= match.ts ? session : match
+    Object.assign(match, {
+      ts: session.ts > match.ts ? session.ts : match.ts, verb: outcome.verb, sentence: outcome.sentence,
+      problem: outcome.problem, session: session.session, key: session.key, card: match.card ?? session.card,
+      title: match.title ?? session.title,
+      steps: [...match.steps!, ...session.steps!].sort((a, b) => a.ts.localeCompare(b.ts)),
+    })
+  }
+  return items
+}
+
 export function mergeFeed(
   events: Record<string, unknown>[],
   lines: ActivityLine[],
@@ -223,6 +273,7 @@ export function mergeFeed(
       sentence: `${cardBit}running in ${duration(Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0)} · ${stepPhrase(steps)}`,
     })
   }
+  const journal: FeedItem[] = []
   for (const event of events) {
     const verb = String(event.verb ?? "")
     const session = typeof event.session === "string" ? event.session : ""
@@ -242,23 +293,25 @@ export function mergeFeed(
       step: typeof event.step === "string" ? event.step : undefined,
       title: typeof event.title === "string" ? event.title : undefined,
     })
-    if (!sentence || (sentence === verb && verb !== "claimed")) continue
+    if (!sentence || (sentence === verb && !RUN_START.has(verb))) continue
     const problem = verb === "runner_refused" || verb === "runner_suspended" || BAD.has(String(event.outcome ?? "")) || BAD.has(String(event.detail ?? ""))
       || ["blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error"].includes(verb)
     const title = typeof event.title === "string" && event.title ? event.title : undefined
-    items.push({
-      ts: String(event.ts ?? ""),
-      role: String(event.actor ?? ""),
+    const ts = String(event.ts ?? "")
+    const role = String(event.actor ?? "")
+    journal.push({
+      ts, role,
       sentence,
       session: session || undefined,
       card: card || undefined,
       ...(title ? { title } : {}),
       verb,
       problem,
+      steps: [{ ts, role, sentence, verb, ...(typeof event.model === "string" ? { model: event.model } : {}) }],
       key: `${event.ts ?? ""}|${verb}|${verb === "runner_fallback" ? event.eventIndex : card}`,
     })
   }
-  return items.sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)
+  return foldRuns(journal, items).sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)
 }
 
 export function sessionView(lines: ActivityLine[], opts?: { showText?: boolean; now?: number; parts?: { type: string; name?: string; text: string }[] }): {

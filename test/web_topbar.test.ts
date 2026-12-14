@@ -159,3 +159,10 @@ test("auth screen clears hoisted nav and context chrome", () => {
   assert.match(client, /function hoistNav\([\s\S]*?navHost\?\.replaceChildren\(\.\.\.\(nav \? \[nav\] : \[\]\)\)/)
   assert.match(client, /function hoistChrome\([\s\S]*?contextHost\.replaceChildren\(\.\.\.\(filters \? \[filters\] : \[\]\)\)[\s\S]*?contextHost\.hidden = !filters/)
 })
+
+test("phone navigation includes Home and Needs me and gives the header identity room", () => {
+  const nav = renderNav("needs")
+  assert.match(nav, /class="utility-links"[^>]*>.*data-screen="home".*data-screen="needs".*data-screen="activity".*data-screen="stats"/)
+  assert.match(css, /width\s*<\s*480px[\s\S]*\.identity\s*\{[^}]*flex:\s*1/)
+  assert.match(css, /width\s*<\s*480px[\s\S]*\.utility\s*\{[^}]*repeat\(5,/)
+})

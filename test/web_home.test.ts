@@ -117,7 +117,7 @@ test("home update paints working now and a today strip with no activity", () => 
 
 test("home puts Today first and a Needs you row has no button", (t) => {
   const css = readFileSync(new URL("../src/web/css/home.css", import.meta.url), "utf8")
-  assert.match(css, /\.today-strip\s*\{[^}]*repeat\(auto-fit,\s*minmax\(120px,\s*1fr\)\)/)
+  assert.match(css, /\.today-strip\s*\{[^}]*repeat\(4,\s*minmax\(0,\s*1fr\)\)/)
   assert.match(css, /\.today-k b\s*\{[^}]*nowrap/)
   assert.match(css, /\.today-bar\s*\{[^}]*height:\s*4px/)
   assert.match(css, /max-width:\s*600px\)[\s\S]*\.today-sessions\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/)
@@ -157,4 +157,11 @@ test("Home shows a usage warning as one Needs you item", (t) => {
   page.update({ write: false, needs: [], usageWarnings: [warning] })
   const needs = page.root.querySelector(".home-needs")!
   assert.deepEqual(needs.querySelectorAll(".home-line").map((row) => row.text()), [warning])
+})
+
+test("Today aligns all four cells from the top and Needs you uses the Chromium line clamp", () => {
+  const css = readFileSync(new URL("../src/web/css/home.css", import.meta.url), "utf8")
+  assert.match(css, /\.today-strip\s*\{[^}]*repeat\(4,/)
+  assert.match(css, /\.today-k\s*\{[^}]*align-content:\s*start/)
+  assert.match(css, /\.home-need-summary\s*\{[^}]*-webkit-line-clamp:\s*2/)
 })

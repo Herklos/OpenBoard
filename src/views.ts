@@ -807,7 +807,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const requested = opts.n === undefined ? BOUNDS.activityDefault : Math.min(Math.max(0, Math.floor(opts.n)), BOUNDS.activityMax)
     let detailCut = false
     const rows = []
-    const leases = new Map<string, HistoryBy>()
+    const leases = new Map<string, HistoryBy & { session?: string }>()
     const loginAt = new Map<number, string[]>()
     const loginSkip = new Set<number>()
     for (let i = 0; i < index.events.length;) {
@@ -839,9 +839,13 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const lease = id ? leases.get(id) : undefined
       const hist = historyActorOf(event.type, data, lease)
       const actor = actorOf(event.type, data, hist)
+      const session = typeof data.session === "string" ? data.session
+        : event.type === "claimed" && isObject(data.lease) && typeof data.lease.session === "string" ? data.lease.session
+        : event.type === "advanced" && isObject(data.last) && typeof data.last.session === "string" ? data.last.session
+        : hist?.role === lease?.role ? lease?.session : undefined
       if (id && event.type === "claimed") {
         const next = historyActorOf("claimed", data, undefined)
-        if (next) leases.set(id, next)
+        if (next) leases.set(id, { ...next, session })
       } else if (id && (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released"
         || event.type === "advanced" || event.type === "held")) {
         leases.delete(id)
@@ -875,6 +879,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         ts: event.ts,
         actor,
         verb: event.type,
+        ...(session ? { session } : {}),
+        ...(hist?.model ? { model: hist.model } : {}),
         ...(event.type === "runner_fallback" ? { eventIndex: indexOf } : {}),
         ...(rejected ? { action: "rejected" } : submitted ? { action: "submitted" } : {}),
         ...(event.type === "claimed" && typeof data.step === "string" ? { step: data.step } : {}),

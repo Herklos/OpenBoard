@@ -428,34 +428,17 @@ function offlineNow(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false
 }
 
+let statusMarkup = ""
+
 function paintStatus(html: string) {
-  if (!statusEl) return
-  const template = document.createElement("template")
-  template.innerHTML = html
-  for (const next of template.content.children) {
-    const current = [...statusEl.children].find((item) => item.getAttribute("data-status") === next.getAttribute("data-status"))
-    if (current) {
-      current.className = next.className
-      const summary = next.firstElementChild!
-      if (!current.firstElementChild?.isEqualNode(summary)) {
-        const focused = document.activeElement === current.firstElementChild
-        current.firstElementChild?.replaceWith(summary)
-        if (focused && summary instanceof HTMLElement) summary.focus()
-      }
-      const menu = next.lastElementChild!
-      if (!current.lastElementChild?.isEqualNode(menu)) {
-        current.lastElementChild?.replaceWith(menu)
-        bindCopy(menu)
-      }
-    } else {
-      const added = next.cloneNode(true) as Element
-      statusEl.append(added)
-      bindCopy(added)
-    }
-  }
-  for (const current of [...statusEl.children]) {
-    if (![...template.content.children].some((item) => item.getAttribute("data-status") === current.getAttribute("data-status"))) current.remove()
-  }
+  if (!statusEl || html === statusMarkup) return
+  statusMarkup = html
+  const open = new Set<string>()
+  statusEl.querySelectorAll<HTMLElement>("details[data-status][open]").forEach((node) => {
+    if (node.dataset.status) open.add(node.dataset.status)
+  })
+  statusEl.innerHTML = html.replace(/data-status="([^"]+)"/g, (attr, key: string) => open.has(key) ? `${attr} open` : attr)
+  bindCopy(statusEl)
 }
 
 function setStatus(text: string) {
@@ -784,6 +767,11 @@ function bind(root: ParentNode | null) {
     if (!name) return
     node.closest("details.more")?.removeAttribute("open")
     const [domain, sid] = node.dataset.domainScreen?.split(":") ?? []
+    if (name === "home" && !domain) {
+      const home = globalHome(lastDomains)
+      navigate(home?.id ?? "needs", home?.name, home?.id)
+      return
+    }
     navigate(name, domain, sid)
   })
   onClick(root, "[data-kind], [data-since]", (el) => {

@@ -471,31 +471,20 @@ test("spacing polish: detail drawer outline/tabs/padding, needs approve/reject g
     await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav")
 
-    // Needs me: Approve/Reject gap --space-2; .actions gap not zero
     await setWidth(send, 1440)
     await read(`document.querySelector('[data-screen="needs"]')?.click()`)
-    assert.ok(await until(`!!document.querySelector(".card.is-needs_you.is-open .decide-segment")`), "needs decide")
+    assert.ok(await until(`!!document.querySelector(".card.is-needs_you.is-open .actions")`), "needs actions")
     const decideGaps = await read(`(() => {
-      const seg = document.querySelector(".card.is-needs_you.is-open .decide-segment")
       const actions = document.querySelector(".card.is-needs_you.is-open .actions")
-      if (!seg || !actions) return null
-      const items = [...seg.querySelectorAll(".segment-item")].map((n) => n.getBoundingClientRect())
       const btns = [...actions.querySelectorAll("button")].map((n) => n.getBoundingClientRect())
-      const segGap = items.length >= 2 ? items[1].left - items[0].right : null
-      const actGap = btns.length >= 2 ? btns[1].left - btns[0].right : null
       return {
-        segGapCss: getComputedStyle(seg).gap || getComputedStyle(seg).columnGap,
-        actionsGapCss: getComputedStyle(actions).gap || getComputedStyle(actions).columnGap,
-        segGap,
-        actGap,
-        space2: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-2")) || 8,
+        gap: parseFloat(getComputedStyle(actions).columnGap),
+        actual: btns[1].left - btns[0].right,
+        space2: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-2")),
       }
-    })()`) as { segGapCss: string; actionsGapCss: string; segGap: number | null; actGap: number | null; space2: number } | null
-    assert.ok(decideGaps, "decide gaps missing")
-    assert.ok(Math.abs(parseFloat(decideGaps!.segGapCss) - decideGaps!.space2) <= 0.5, `decide-segment gap css ${decideGaps!.segGapCss}`)
-    assert.ok(decideGaps!.segGap != null && Math.abs(decideGaps!.segGap - decideGaps!.space2) <= 1, `decide-segment visual gap ${decideGaps!.segGap}`)
-    assert.ok(Math.abs(parseFloat(decideGaps!.actionsGapCss) - decideGaps!.space2) <= 0.5, `actions gap css ${decideGaps!.actionsGapCss}`)
-    assert.ok(decideGaps!.actGap != null && Math.abs(decideGaps!.actGap - decideGaps!.space2) <= 1, `actions visual gap ${decideGaps!.actGap}`)
+    })()`) as { gap: number; actual: number; space2: number }
+    assert.ok(Math.abs(decideGaps.gap - decideGaps.space2) <= 0.5, `actions gap css ${decideGaps.gap}`)
+    assert.ok(Math.abs(decideGaps.actual - decideGaps.space2) <= 1, `actions visual gap ${decideGaps.actual}`)
 
     // Open detail drawer from Board
     await read(`document.querySelector('[data-screen="board"]')?.click()`)

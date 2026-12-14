@@ -12,6 +12,7 @@ html:has(#context:not([hidden])) { --stick: calc(var(--top-h) + 52px); }
 .nav-queued { color: var(--ink-3); font-weight: 450; }
 .utility { display: flex; flex: none; align-items: center; gap: 0; }
 .utility-links { display: flex; align-items: center; }
+.utility .phone-nav { display: none; }
 .utility :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .utility button[aria-current="page"], .brand-home[aria-current="page"] { background: var(--surface-2); color: var(--ink); }
 #compose-slot, #status, [data-theme-toggle] { flex: none; }
@@ -150,9 +151,20 @@ article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 
 @media (width < 480px) {
   :root { --bottom-h: 56px; }
-  .utility { position: fixed; z-index: 4; inset: auto 0 0; width: auto; height: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0px)); justify-content: space-around; padding-bottom: env(safe-area-inset-bottom, 0); background: var(--surface-1); border-top: 1px solid var(--border); }
+  html:has(#nav-host button:not([data-screen="needs"])) { --stick: calc(var(--top-h) + var(--control-h) + var(--space-2)); }
+  html:has(#nav-host button:not([data-screen="needs"])):has(#context:not([hidden])) { --stick: calc(var(--top-h) + var(--control-h) + var(--space-2) + 52px); }
+  .brand-home { display: none; }
+  .top { flex-wrap: wrap; height: auto; min-height: var(--top-h); }
+  .identity { flex: 1 1 0; }
+  #nav-host { order: 1; flex: 0 0 100%; }
+  #nav-host [data-screen="needs"] { display: none; }
+  #nav-host:not(:has(button:not([data-screen="needs"]))) { display: none; }
+  .utility { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; z-index: 4; inset: auto 0 0; width: auto; height: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0); background: var(--surface-1); border-top: 1px solid var(--border); }
   body:has(#detail:not([hidden]), #help:not([hidden]), #jump:not([hidden])) .utility { z-index: 1; }
-  .utility button { flex: 1 1 0; }
+  .utility-links { display: contents; }
+  .utility button, .utility .phone-nav { display: inline-flex; flex-direction: column; gap: var(--space-1); width: 100%; }
+  .utility button::after { content: attr(aria-label); font: 500 var(--t-micro) var(--font-sans); }
+  .utility button[hidden] { display: none; }
   body { padding-bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0)); }
   #toast, #help:not([hidden]), #jump:not([hidden]) { bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0) + var(--gutter)); }
   #help:not([hidden]), #jump:not([hidden]) { top: auto; transform: none; left: var(--gutter); right: var(--gutter); width: auto; }

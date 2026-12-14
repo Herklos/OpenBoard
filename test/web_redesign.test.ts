@@ -517,7 +517,7 @@ test("re-auth screen and token banner share copyBlock and bindCopy for openboard
   assert.doesNotMatch(client, /auth-screen[\s\S]*?<span class="copy"><code class="cmd">openboard web<\/code><\/span>/)
   assert.match(client, /function bindCopy\(/)
   assert.match(client, /function paintStatus\(/)
-  assert.match(client, /paintStatus\([\s\S]*?\)[\s\S]*?bindCopy\(menu\)/)
+  assert.match(client, /paintStatus\([\s\S]*?\)[\s\S]*?bindCopy\(statusEl\)/)
   assert.match(client, /renderAuthScreen[\s\S]*?bindCopy\(appEl\)/)
   assert.match(client, /function bind\([^)]*\)[\s\S]*?bindCopy\(root\)/)
 })
@@ -679,4 +679,14 @@ test("status severity menu lists rejected reasons and offers doctor --fix for dr
   })
   assert.match(drift, /data-copy="openboard doctor --fix"|openboard doctor --fix/)
   assert.match(client, /reasons:\s*|refusedItems\.map/)
+})
+
+test("status painting uses the minimal document and Needs me has one set of decision controls", () => {
+  const paint = client.slice(client.indexOf("function paintStatus("), client.indexOf("function setStatus("))
+  assert.doesNotMatch(paint, /document\.createElement/)
+  assert.match(paint, /statusEl\.innerHTML\s*=/)
+  const html = renderNeeds({ items: [need] }, true)
+  assert.doesNotMatch(html, /decide-segment/)
+  assert.equal(html.match(/>Approve</g)?.length, 1)
+  assert.equal(html.match(/>Reject</g)?.length, 1)
 })

@@ -1,7 +1,7 @@
 import {
-  ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_MORE, SCREEN_LABEL, ago, actionVerb, allLabel, approvalType, blockedType,
+  ACTION_TEXT, COLUMN_LABEL, EMPTY, HOME, KIND_KEYS, NAV_MORE, SCREEN_LABEL, ago, actionVerb, allLabel, approvalType, blockedType,
   blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, fullSummaryLabel, historyTitle, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, loadOlderLabel, moreLabel, newEventsLabel, newLabel, needsApplies, needsMore, needsRecommended, needsSameCause, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
+  ACTIVITY_LIMIT, loadOlderLabel, moreLabel, newEventsLabel, newLabel, needsApplies, needsMore, needsRecommended, needsSameCause, noDetail, noteRequired, nothingHereYet, openSessionLabel, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
   stalledNoWriter, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 import type { FeedItem, FeedStep } from "./feed.ts"
@@ -460,19 +460,16 @@ function decisionForm(item: Record<string, unknown>): string {
   const radios: string[] = []
   const buttons: string[] = []
   if (gate && seen) {
-    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="approve" data-decide-action="approve"> ${ACTION_TEXT.approve}</label>`)
-    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="reject" data-decide-action="reject"> ${ACTION_TEXT.reject}</label>`)
+    radios.push(`<input type="radio" name="${radioName}" value="approve">`)
+    radios.push(`<input type="radio" name="${radioName}" value="reject">`)
     buttons.push(`<button type="button" class="primary" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button>`)
     buttons.push(`<button type="button" class="ghost danger" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button>`)
   }
   if (item.requeueable === true) {
-    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="requeue" data-decide-action="requeue"> ${ACTION_TEXT.requeue}</label>`)
+    radios.push(`<input type="radio" name="${radioName}" value="requeue">`)
     buttons.push(`<button type="button" class="ghost" data-act="requeue" ${target}>${ACTION_TEXT.requeue}</button>`)
   }
-  const segment = radios.length
-    ? `<fieldset class="segment decide-segment" aria-label="${esc(decideHint)}"><legend class="sr">${esc(decideHint)}</legend>${radios.join("")}</fieldset>`
-    : ""
-  return `<form data-decide><div class="field"><div class="note-head"><span class="note-label">${ACTION_TEXT.note}</span>${segment}</div><textarea data-note data-draft="note:${esc(item.id)}" rows="3" aria-label="${esc(ACTION_TEXT.note)}" aria-describedby="${noteId}"></textarea></div><p class="field-error" id="${noteId}" data-note-error hidden></p><p class="field-error" data-decide-hint hidden>${esc(decideHint)}</p><div class="actions">${buttons.join("")}</div></form>`
+  return `<form data-decide><div hidden>${radios.join("")}</div><div class="field"><div class="note-head"><span class="note-label">${ACTION_TEXT.note}</span></div><textarea data-note data-draft="note:${esc(item.id)}" rows="3" aria-label="${esc(ACTION_TEXT.note)}" aria-describedby="${noteId}"></textarea></div><p class="field-error" id="${noteId}" data-note-error hidden></p><p class="field-error" data-decide-hint hidden>${esc(decideHint)}</p><div class="actions">${buttons.join("")}</div></form>`
 }
 
 function queuedRow(item: OverlayItem, id: string, writerAlive: boolean, now: number): string {
@@ -1005,7 +1002,7 @@ function summaryText(item: FeedItem): string {
   return text.replace(/^(held|failed|done|running|claimed|limit|idle)\s*:\s*/i, "")
 }
 
-function stepHtml(step: FeedStep, verb = ""): string {
+function stepHtml(step: FeedStep, verb = step.verb ?? ""): string {
   const parsed = Date.parse(step.ts)
   const d = new Date(parsed)
   const p = (n: number) => String(n).padStart(2, "0")
@@ -1022,11 +1019,9 @@ function groupRow(item: FeedItem, now: number): string {
   const title = item.title || summary
   const role = item.role ? `<button type="button" class="chip" data-feed-role="${esc(item.role)}">${esc(item.role)}</button>` : ""
   const card = item.card ? `<button type="button" class="chip" data-feed-card="${esc(item.card)}">${esc(item.card)}</button>` : ""
-  const label = item.session
-    ? `<button type="button" class="ttl" data-session="${esc(item.session)}">${esc(title)}</button>`
-    : `<span class="ttl">${esc(title)}</span>`
+  const session = item.session ? `<button type="button" data-session="${esc(item.session)}">${openSessionLabel}</button>` : ""
   const steps = (item.steps?.length ? item.steps : [{ ts: item.ts, role: item.role, sentence: summary || item.sentence }]).map((step) => stepHtml(step)).join("")
-  return `<details class="act-group" data-event="${esc(item.key)}"><summary><span class="ic is-${kind}" style="color:var(--${OUTCOME_COLOR[kind]})">${iconMarkup(OUTCOME_ICON[kind])}</span><span class="mid">${card}${role}${label}<span class="out">${esc(outcomeWord(item))}</span></span><time class="t">${esc(activityClock(item.ts, now))}</time><span class="sum">${esc(summary)}</span></summary><ol class="act-steps" style="grid-column:1/-1">${steps}</ol></details>`
+  return `<details class="act-group" data-event="${esc(item.key)}"><summary><span class="ic is-${kind}" style="color:var(--${OUTCOME_COLOR[kind]})">${iconMarkup(OUTCOME_ICON[kind])}</span><span class="mid">${card}${role}<span class="ttl">${esc(title)}</span><span class="out">${esc(outcomeWord(item))}</span></span><time class="t">${esc(activityClock(item.ts, now))}</time><span class="sum">${esc(summary)}</span></summary><div class="act-detail">${session}<ol class="act-steps">${steps}</ol></div></details>`
 }
 
 function chipOk(item: FeedItem, chip?: FeedChip | null): boolean {
@@ -1184,10 +1179,11 @@ export function renderNav(
     const currentAttr = name === current ? ' aria-current="page"' : ""
     return `<button type="button" data-screen="${esc(name)}"${domainAttr}${currentAttr}>${esc(label)}${name === "needs" ? badge : ""}${queuedMark}</button>`
   }
-  const iconBtn = (name: "activity" | "stats") => {
-    const label = SCREEN_LABEL[name]
+  const iconBtn = (name: "home" | "needs" | "activity" | "stats") => {
+    const label = name === "home" ? HOME.title : SCREEN_LABEL[name]
     const currentAttr = name === current ? ' aria-current="page"' : ""
-    return `<button type="button" data-screen="${name}" aria-label="${esc(label)}" title="${esc(label)}"${currentAttr}>${iconMarkup(NAV_ICON[name])}</button>`
+    const phone = name === "home" || name === "needs" ? ' class="phone-nav"' : ""
+    return `<button type="button"${phone} data-screen="${name}" aria-label="${esc(label)}" title="${esc(label)}"${currentAttr}>${iconMarkup(NAV_ICON[name])}</button>`
   }
   const more = NAV_MORE.filter((name) => !opts?.hideProjects && !domainScreens.some((item) => item.id === name))
   const overflow = more.length > 1
@@ -1196,7 +1192,7 @@ export function renderNav(
   const tabs = domainScreens.length
     ? domainScreens.map(({ id, title }) => btn(id, title, opts?.domain)).join("")
     : btn("board", SCREEN_LABEL.board)
-  const utility = (["activity", "stats"] as const).map((name) => iconBtn(name)).join("")
+  const utility = (["home", "needs", "activity", "stats"] as const).map((name) => iconBtn(name)).join("")
   return `<nav aria-label="${esc(screensLabel)}">${tabs}${btn("needs", SCREEN_LABEL.needs)}${overflow}<div class="utility-links">${utility}</div></nav>`
 }
 
