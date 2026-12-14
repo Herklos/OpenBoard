@@ -117,9 +117,10 @@ test("needs, board and agents match the fixture", () => {
   assert.equal(result.version, 1)
   assert.equal(result.now, fx.viewedAt.toISOString())
 
-  assert.deepEqual(result.needs.items.map((item: { id: string }) => item.id), [fx.waiting.id, fx.held.id])
+  assert.deepEqual(result.needs.items.map((item: { id: string }) => item.id), [fx.waiting.id, fx.held.id, "provider:openai"])
   const waiting = result.needs.items[0]
   const held = result.needs.items[1]
+  const guidance = result.needs.items[2]
   assert.equal(waiting.title, "Needs a person")
   assert.equal(waiting.kind, "task")
   assert.equal(waiting.decision, "please decide")
@@ -141,6 +142,11 @@ test("needs, board and agents match the fixture", () => {
   assert.equal(held.reply, `Requeue with /requeue ${fx.held.id} "…" or openboard requeue ${fx.held.id}`)
   assert.deepEqual(held.commands, [`/requeue ${fx.held.id} "…"`, `openboard requeue ${fx.held.id}`])
   assert.ok([...held.reply].length <= BOUNDS.detail, held.reply)
+  assert.equal(guidance.kind, "runner")
+  assert.match(guidance.title, /^openai: credentials unknown; last failure quota at .+ \(roles roadmapper\); wait and retry$/)
+  assert.equal(guidance.summary, guidance.title)
+  assert.equal(guidance.decision, guidance.title)
+  assert.deepEqual(guidance.commands, [])
 
   const column = (id: string) => result.board.columns.find((item: { id: string }) => item.id === id)
   assert.deepEqual(result.board.columns.map((item: { id: string }) => item.id), [...NAME_LOCK.columns])
@@ -1276,6 +1282,7 @@ test("shared render of the rich board fits 60, 80 and 120", () => {
   const needs = sharedRender(viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "needs" }), 120)
   assert.match(needs, new RegExp(`  ${fx.waiting.id}  task  \\d+s  Needs a person`))
   assert.match(needs, new RegExp(`  ${fx.held.id}  task  \\d+s  Held work`))
+  assert.match(needs, /provider:openai  runner  \d+s  openai: credentials unknown; last failure quota at .+ \(roles roadmapper\); wait a…/)
   const board = sharedRender(viewsFromBoard(fx.t.board, { now: fx.viewedAt, models: fx.models, view: "board" }), 120)
   assert.match(board, /Queued/)
   assert.match(board, /Needs you/)
