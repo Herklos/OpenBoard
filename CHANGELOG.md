@@ -1,16 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 - 2026-12-14
 
 ### Added
 
-- Optional daily token and cost warnings appear in `openboard status`, Home’s Needs you list, and `openboard up` without interrupting work.
-
+- Optional `usage.warn` (`tokens`, `cost`) in `.board/config.yaml`, off by default: when today's usage crosses it, `openboard status`, Home's Needs you list and `openboard up` say so once. Work never stops.
 - `openboard stats` totals token use and cost by role, model and provider. The Stats screen shows the same table. A session with no reported usage is `n/a (not reported)`, not zero. `runner_stopped` records the session model as `provider/model` when it is known.
 
 ### Fixed
 
-- `runner_stopped` records `data.model` from session usage when that reports a model, and otherwise from the model the runner started the session with. `openboard stats` groups that session under the model and its provider.
+- Each session records the model it ran on, also when opencode does not report one, so usage by model and by provider is filled in.
 - `openboard stats` text and the Stats usage table print cost as dollars with two decimals (`$0.14`, or `<$0.01` when a non-zero cost is under one cent). `--json` keeps the raw number.
 - A session line says `1 step` for one step and `N steps` otherwise, in the terminal, the Activity feed and the session drawer header.
 - The Stats screen and `openboard stats` text show the window in local time with the zone (`since 2026-12-07 07:14 CET (06:14 UTC)`). `--json` keeps ISO timestamps.
