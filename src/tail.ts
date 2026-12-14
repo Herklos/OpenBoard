@@ -2,7 +2,7 @@ import type { ActivityLine } from "./activity.ts"
 import { loginNeededLine, runnerDiagDetail, sanitizeProviderText, stripVTControlCharacters, suspensionLine, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { localTime } from "./clock.ts"
 import type { BoardEvent } from "./events.ts"
-import { clip, oneLine } from "./text.ts"
+import { clip, formatTokenCount, oneLine } from "./text.ts"
 
 const timeOf = (ts: string) => /^(\d{4}-\d{2}-\d{2}T)?(\d{2}:\d{2}:\d{2})/.exec(ts)?.[2] ?? ts
 
@@ -117,10 +117,7 @@ function compactTokens(tokens?: TokenUse): string | undefined {
   if (!tokens) return
   const n = (tokens.input ?? 0) + (tokens.output ?? 0) + (tokens.reasoning ?? 0) + (tokens.cache_read ?? 0) + (tokens.cache_write ?? 0)
   if (!n) return
-  if (n < 1000) return String(n)
-  const k = n / 1000
-  const text = k >= 10 || Number.isInteger(k) ? String(Math.round(k)) : String(Math.round(k * 10) / 10)
-  return `${text}k`
+  return formatTokenCount(n)
 }
 
 function formatActivity(line: ActivityLine, up?: UpContext): string | LogEntry | undefined {

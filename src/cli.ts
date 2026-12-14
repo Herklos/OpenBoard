@@ -688,10 +688,10 @@ function waitSeconds(rest: string[]): number {
   if (!raw || !/^\d+$/.test(raw)) throw new InitError("usage", `Usage: --wait <seconds>\n\n${HELP}`)
   return Number(raw)
 }
-async function confirmApprove(yes: boolean, preview: string, out: (s: string) => void): Promise<boolean> {
+async function confirmApprove(yes: boolean, id: string, preview: string, out: (s: string) => void): Promise<boolean> {
+  if (!yes && !process.stdin.isTTY) throw new InitError("usage", `approve needs --yes when there is no terminal. Run: openboard approve ${id} --yes`)
   out(preview)
   if (yes) return true
-  if (!process.stdin.isTTY) throw new InitError("usage", "approve needs --yes when there is no terminal.")
   const rl = createInterface({ input: process.stdin, output: process.stderr })
   const answer = await new Promise<string>((resolve) => rl.question("[y/N] ", resolve))
   rl.close()
@@ -700,12 +700,14 @@ async function confirmApprove(yes: boolean, preview: string, out: (s: string) =>
 function previewOf(record: BoardRecord): string {
   const step = stepLabel(record.flow[record.run.pos]) ?? ""
   const last = record.run.last
-  return [
+  const lines = [
     record.title,
     `step: ${step}`,
-    `summary: ${cleanText(record.run.pending?.summary ?? last?.summary ?? "")}`,
-    `evidence: ${cleanText(last?.evidence)}`,
-  ].join("\n")
+    `summary: ${cleanText(record.run.pending?.summary ?? last?.summary ?? "", Number.POSITIVE_INFINITY)}`,
+  ]
+  const evidence = cleanText(last?.evidence)
+  if (evidence) lines.push(`evidence: ${evidence}`)
+  return lines.join("\n")
 }
 async function gesture(cmd: string, rest: string[], root: string, boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {
   const logPath = join(boardDir, "log", "events.ndjson")
@@ -819,7 +821,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
       board.sweep()
       const record = board.get(id)
       const preview = previewOf(record)
-      if (cmd === "approve" && !await confirmApprove(rest.includes("--yes"), preview, out)) {
+      if (cmd === "approve" && !await confirmApprove(rest.includes("--yes"), id, preview, out)) {
         err("not approved")
         return 1
       }

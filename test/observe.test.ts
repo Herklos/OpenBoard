@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { loadConfig } from "../src/config.ts"
 import type { BoardEvent } from "../src/events.ts"
 import { formatEvent, formatStatus, formatToolGroup, renderTail, tailState } from "../src/tail.ts"
+import { formatTokenCount } from "../src/text.ts"
 import { startUpLog } from "../src/up-log.ts"
 import { run } from "../src/cli.ts"
 import { tmp, tmpProject } from "./helpers.ts"
@@ -18,6 +19,16 @@ async function waitFor(lines: string[], text: string) {
   for (let i = 0; i < 80 && !lines.some((s) => s.includes(text)); i++) await delay(25)
   assert.ok(lines.some((s) => s.includes(text)), lines.join("\n") || `missing ${text}`)
 }
+
+test("token totals stay under one decimal and use M from a million", () => {
+  assert.equal(formatTokenCount(725), "725")
+  assert.equal(formatTokenCount(725_000), "725k")
+  assert.equal(formatTokenCount(12_300), "12.3k")
+  assert.equal(formatTokenCount(12_000), "12k")
+  assert.equal(formatTokenCount(1_000_000), "1M")
+  assert.equal(formatTokenCount(1_280_000), "1.3M")
+  assert.equal(formatEvent(act("end", { outcome: "advanced", steps: 1, duration_ms: 1000, tokens: { input: 1_280_000 } }) as never, ctx)?.message, "✓ advanced in 1s · 1 steps · 1.3M tokens")
+})
 
 test("formatEvent renders each activity line, groups tools, and stays quiet", () => {
   assert.equal(formatEvent(act("start", { model: "openai/gpt" }) as never, ctx)?.message, "▶ started · openai/gpt")
