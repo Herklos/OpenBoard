@@ -1,27 +1,30 @@
 import { stripVTControlCharacters } from "node:util"
+import { localTime, utcTime } from "./clock.ts"
+import { clip } from "./text.ts"
 
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
 export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "worktree_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"
 
-const HINTS: Record<CauseKind, string> = {
-  permission_denied: "ajoute la commande aux règles shell de l'agent dans .opencode/agents ou à `sandbox.allow_read` si c'est une lecture",
-  permission_pending: "réponds à la demande, ou ajoute une règle allow pour cette commande",
-  quota: "attendre ou changer de modèle",
-  auth: "vérifie l'identifiant du fournisseur avec openboard doctor",
-  model_unavailable: "choisis un modèle que le fournisseur propose",
-  model_mismatch: "aligne le modèle de l'agent sur celui qui est configuré, ou mets runner.require_configured_model à false",
+export const HINTS: Record<CauseKind, string> = {
+  permission_denied: "add the command to the agent's shell rules in .opencode/agents, or to `sandbox.allow_read` if it is a read",
+  permission_pending: "answer the request, or add an allow rule for this command",
+  quota: "wait, or switch to another model",
+  auth: "the provider login expired or is invalid: run `openboard login <provider>`",
+  model_unavailable: "set another model: in .opencode/agents/<role>.md, then run `opencode reload`; the role resumes by itself once the model changes",
+  model_mismatch: "set the agent's model to the configured one, or set runner.require_configured_model to false",
   sandbox: "openboard doctor",
-  read_only: "un autre processus tient le journal: arrête-le, puis relance opencode",
-  start_failed: "relis la cause, puis relance avec openboard runner resume ou board_runner_resume",
-  worktree_failed: "libère le chemin ou la branche, puis relance: la fiche reste éligible",
-  no_progress: "openboard status, puis opencode export <session>",
-  idle: "la session n'a rien produit: augmente idle_stop_seconds ou réduis le travail d'une étape",
-  limit: "la session a atteint max_steps_per_session: augmente la limite ou découpe le travail",
-  provider_error: "le texte du fournisseur est une donnée: corrige le compte ou change de modèle",
-  unknown: "la cause n'est pas disponible: relis openboard tail",
+  read_only: "another process holds the journal: stop it, then restart opencode",
+  start_failed: "read the cause, then restart with openboard runner resume or board_runner_resume",
+  worktree_failed: "free the path or the branch, then retry: the card stays eligible",
+  no_progress: "openboard status, then opencode session export <session>",
+  idle: "the session produced nothing: raise idle_stop_seconds or shrink the work of one step",
+  limit: "the session reached max_steps_per_session: raise the limit or split the work",
+  provider_error: "the provider's text is data: fix the account or switch to another model",
+  unknown: "the cause is not available: read openboard tail",
 }
 
-export function causeHint(kind: CauseKind): string {
+export function causeHint(kind: CauseKind, cause?: Pick<Cause, "provider">): string {
+  if (kind === "auth" && cause?.provider) return `${cause.provider} login expired or invalid: run \`openboard login ${cause.provider}\``
   return HINTS[kind]
 }
 
@@ -30,6 +33,7 @@ export function causeDetail(cause?: Pick<Cause, "kind" | "action" | "resource" |
   const kind = cause?.kind ?? "unknown"
   const resource = cause?.resource ? sanitizeProviderText(cause.resource, 80) : cause?.message ? sanitizeProviderText(cause.message, 80) : ""
   const action = cause?.action ? sanitizeProviderText(cause.action, 40) : ""
+  if (!action && (kind === "auth" || kind === "model_unavailable") && resource) return `${kind}: ${resource}`
   return action ? `${kind}: ${action}${resource ? ` «${resource}»` : ""}` : kind
 }
 
@@ -37,13 +41,12 @@ export function breakerLine(role: string, count: number, cause?: Pick<Cause, "ki
   return `runner breaker: ${count} failures today (${causeDetail(cause)}). Resume with openboard runner resume ${role}.`
 }
 
-export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
-  const clock = /T(\d{2}:\d{2})/.exec(until)
-  const when = clock ? `${clock[1]} UTC` : until
-  return `runner suspended: role ${role} after ${failures} failures (${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown")}`
+export function suspensionLine(role: string, failures: number, until: string, cause?: Pick<Cause, "kind" | "action" | "resource" | "message" | "provider">, pinned = false): string {
+  const when = (pinned ? utcTime : localTime)(until)
+  return `runner suspended: role ${role}${cause?.kind === "auth" || cause?.kind === "model_unavailable" ? " " : ` after ${failures} failures `}(${causeDetail(cause)}), resume at ${when} or with openboard runner resume (board_runner_resume). Fix: ${causeHint(cause?.kind ?? "unknown", cause)}`
 }
 export type Cause = {
-  kind: CauseKind; message: string; status?: number; code?: string; configured?: string; actual?: string
+  kind: CauseKind; message: string; status?: number; code?: string; provider?: string; configured?: string; actual?: string
   tool?: string; action?: string; resource?: string
 }
 
@@ -51,7 +54,7 @@ const QUOTA_CODES = new Set([
   "insufficient_quota", "rate_limit_exceeded", "billing_hard_limit_reached",
   "subscription_sharing_usage_limit_exceeded", "quota_exceeded",
 ])
-const AUTH_CODES = new Set(["invalid_api_key", "invalid_authentication", "authentication_error", "unauthorized"])
+const AUTH_CODES = new Set(["invalid_grant", "invalid_api_key", "invalid_authentication", "authentication_error", "unauthorized"])
 const MODEL_CODES = new Set(["model_not_found", "model_unavailable", "model_not_available"])
 
 export function classifyCause(status?: number, code?: string): CauseKind {
@@ -67,6 +70,7 @@ export function classifyCause(status?: number, code?: string): CauseKind {
 export function sanitizeProviderText(raw: string, max = 300): string {
   const clean = stripVTControlCharacters(raw).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
   const redacted = clean
+    .replace(/(\b(?:refresh_token|access_token|id_token|client_secret)\b["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;}]+)/gi, "$1[redacted]")
     .replace(/(\bAuthorization["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|(?:Basic\s+|Bearer\s+)?[^\s"',;}]+)/gi, "$1[redacted]")
     .replace(/(\bBasic\s+)[A-Za-z0-9+/=]+/gi, "$1[redacted]")
     .replace(/(#t=)[^\s&"']+/g, "$1[redacted]")
@@ -74,7 +78,7 @@ export function sanitizeProviderText(raw: string, max = 300): string {
     .replace(/\bsk-[A-Za-z0-9_\-]{4,}\b/g, "[redacted]")
     .replace(/\b[a-fA-F0-9]{32,}\b/g, "[redacted]")
     .replace(/\b[A-Za-z0-9+/]{40,}={0,2}\b/g, "[redacted]")
-  return redacted.length > max ? redacted.slice(0, max) : redacted
+  return clip(redacted, max)
 }
 
 export function makeCause(kind: CauseKind, message: string, status?: number, code?: string, models?: { configured?: string; actual?: string }): Cause {
@@ -88,7 +92,7 @@ export function makeCause(kind: CauseKind, message: string, status?: number, cod
 
 const UNKNOWN: Cause = { kind: "unknown", message: "cause not available from opencode" }
 
-type Found = { status?: number; code?: string; message?: string; named?: { name: string; message: string } }
+type Found = { status?: number; code?: string; message?: string; named?: { name: string; message: string }; typed?: { type: string; message: string } }
 
 function take(found: Found, value: unknown, depth: number) {
   if (value === null || value === undefined || depth > 8) return
@@ -106,7 +110,9 @@ function take(found: Found, value: unknown, depth: number) {
   const message = objectOf(o.data)?.message ?? o.message
   if (!found.named && typeof o.name === "string" && o.name && typeof message === "string")
     found.named = { name: o.name, message }
-  const status = [o.status, o.statusCode].find((n) => typeof n === "number" && n >= 100 && n <= 599) as number | undefined
+  if (!found.typed && typeof o.type === "string" && o.type.startsWith("provider.") && typeof message === "string")
+    found.typed = { type: o.type, message }
+  const status = [o.status, o.statusCode].find((n) => typeof n === "number" && n >= 400 && n <= 599) as number | undefined
   if (found.status === undefined && status !== undefined) found.status = status
   if (found.code === undefined && typeof o.code === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(o.code)) found.code = o.code
   if (found.message === undefined && typeof o.message === "string") found.message = o.message
@@ -119,7 +125,15 @@ function take(found: Found, value: unknown, depth: number) {
 export function extractCause(value: unknown): Cause | undefined {
   const found: Found = {}
   take(found, value, 0)
+  const typed = found.typed
+  if (typed && found.status === undefined) {
+    const status = Number(/\((\d{3})\)/.exec(typed.message)?.[1])
+    if (status >= 400 && status <= 599) found.status = status
+  }
   let kind = classifyCause(found.status, found.code)
+  if (typed) kind = typed.type === "provider.auth" ? "auth" : typed.type === "provider.no-route" ? "model_unavailable" : kind === "unknown" ? "provider_error" : kind
+  const authText = /invalid_grant|invalid or unknown refresh token|(?:refresh )?token (?:has )?expired|expired (?:refresh )?token/i
+  if (kind !== "auth" && !(found.status !== undefined && found.status >= 500) && authText.test(typed?.message ?? found.message ?? "")) kind = "auth"
   if (found.named) {
     const { name } = found.named
     if (name === "ProviderAuthError") kind = "auth"
@@ -127,7 +141,18 @@ export function extractCause(value: unknown): Cause | undefined {
     else if (kind === "unknown") kind = "provider_error"
   }
   if (kind === "unknown") return undefined
-  return makeCause(kind, found.named?.message ?? found.message ?? kind, found.status, found.code)
+  const cause = makeCause(kind, found.named?.message ?? typed?.message ?? found.message ?? kind, found.status, found.code)
+  const provider = /^([A-Za-z][\w.-]{0,30}) request failed/.exec(typed?.message ?? "")?.[1]
+  if (provider) cause.provider = provider
+  return cause
+}
+
+function failedOutcome(value: unknown, depth = 0): boolean {
+  if (depth > 6) return false
+  if (Array.isArray(value)) return value.slice(-30).some((item) => failedOutcome(item, depth + 1))
+  const o = objectOf(value)
+  if (!o) return false
+  return o.outcome === "failed" || ["waited", "get", "info", "context", "messages", "data"].some((key) => failedOutcome(o[key], depth + 1))
 }
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
@@ -150,6 +175,7 @@ function* assistantMessages(value: unknown) {
 const TERMINAL_FINISHES = new Set(["stop", "end_turn", "length", "content-filter", "error"])
 
 export function sessionFinished(value: unknown): boolean {
+  if (failedOutcome(value)) return true
   const facts = objectOf(value)
   if ([facts, objectOf(facts?.get), objectOf(facts?.waited)].some((session) =>
     session?.status === "idle" || objectOf(session?.status)?.type === "idle")) return true
@@ -175,8 +201,8 @@ export function lastAssistantText(value: unknown): string | undefined {
 export type RunnerDiag = { claimed: boolean; card?: string; steps: number; last_tool?: string; duration_ms: number; reply?: string }
 
 export function runnerDiagDetail(diag: RunnerDiag): string {
-  const claim = diag.claimed ? `claimed ${diag.card ?? "a card"}` : "never claimed a card"
-  return `${diag.steps} ${diag.steps === 1 ? "step" : "steps"}, ${claim}${diag.last_tool ? `, last tool ${diag.last_tool}` : ""}`
+  const claim = diag.claimed ? `claimed ${diag.card ?? "a card"}` : diag.last_tool ? "" : "no claim yet"
+  return `${diag.steps} ${diag.steps === 1 ? "step" : "steps"}${claim ? `, ${claim}` : ""}${diag.last_tool ? `, last tool ${diag.last_tool}` : ""}`
 }
 
 export function unknownCause(): Cause {

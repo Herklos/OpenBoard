@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.7.3 - 2026-12-14
+
+### Added
+
+- `openboard doctor` audits git: it names a shared `.board` or `.opencode` path that a `.gitignore` rule hides and a local path that git tracks.
+- `max_children` per role caps the linked records one call may create (strategist 0, others 10 by default), and the product domain has its own `draft` skill, so one brief gives one record.
+- `openboard backup <dir>` copies the verified journal to a directory.
+- `journal: { commit: true }` in `.board/config.yaml` opts in to committing the journal.
+- `openboard login <provider>` runs `opencode auth login` and resumes the roles paused on that provider.
+- `openboard stop [--force]` stops the running `openboard up` (including one started from a subdirectory or linked worktree of the board) or an opencode serve it left behind, and names any other holder. It still stops `up` when that holder is left alone. `--force` stops the holder as well, and only after the holder's start time matches at the moment of the signal. `doctor --fix` names the holder (pid, command, start) and points at it.
+
+### Fixed
+
+- Every runner hint and the running line is in English.
+- `doctor --fix` drops every root `.gitignore` line that hides a shared path, including duplicates and overlapping patterns, and keeps local rules when `journal.commit` rewrites that file. `doctor` reports a local path still in the index after it is deleted, and it suggests `--fix` only for the root `.gitignore`.
+- Correct opencode session export and model reload hints, report recovery after invalid config saves in the logs and the web activity feed, and clarify shell use in domain agent prompts.
+- `openboard backup` writes the verified prefix (a torn last line is left out) and does not replace an earlier copy in the same directory.
+- A role whose model opencode does not list is paused before a session starts, with a hint to set another model; `doctor` and `up` warn about it only while `runner.require_configured_model` is on. A `provider.no-route` error, including one while the prompt is sent, pauses only that role, keeps the daily session and the breaker clear, and other roles still start. Saving the corrected agent file resumes the role. A relative `OPENBOARD_OPENCODE_BIN` is the path you started from. A nested `provider` field does not skip the catalog check; a top-level key does, including one written with a JSON escape.
+- Truncated text no longer ends in half of an emoji (a `�` in summaries, logs and status).
+- `status` names a waiting record only on the roles that can write its kind, and no longer shows a session left open before a restart as running.
+- `file` prints a sentence, and a record sent back by a verify reject prints the reason and the round.
+- `init` and `doctor --fix` ignore `.board/log/` by default, plus staging directories and `.bak-*` backups. `doctor` warns when the journal is tracked and names `git rm --cached`; it never untracks it.
+- A tool call clears `no claim yet` on the live `up` pulse.
+- Times in `up`, `tail`, `status` and `doctor` use your local zone with its abbreviation, and UTC when the two differ (`retry at 21:01 CET (20:01 UTC)`).
+- The startup banner no longer says a role is "waiting to start", the pulse says when a running session has not claimed a card yet, and the approval preview omits an empty evidence line.
+- A provider login failure (opencode 2.5 failed idle with `provider.auth`, `invalid_grant`, expired token) ends the session at once with the provider named and pauses only the roles on that provider, with no retry or daily-session use, instead of a vague `no_progress` after 60 s.
+- `openboard up` stops its opencode on SIGHUP, crashes, and startup errors after the serve is spawned. It records the serve in `.board/state/up-serve.json`, and the next `up` stops a serve left by a killed `up`, waiting until the process that still holds the journal has exited. A serve record another `up` writes during that wait is kept.
+- `openboard approve`, `reject` and `requeue` print the new state, or say the item is still queued when the server has not applied it.
+- `openboard show` prints verification evidence stored on the last verdict or the submission it judged.
+- Doctor treats a gitignored journal as local. A journal that is neither tracked nor ignored still warns.
+- Tail and `openboard up` include a held reason, and they print a provider status only when it is an HTTP error.
+- The `openboard up` pulse names the retry time and the cause of the stop that set that backoff. A stop with no cause says `unknown`. A suspended role names its cause.
+
 ## 0.7.2 - 2026-12-13
 
 ### Added

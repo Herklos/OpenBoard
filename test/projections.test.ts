@@ -7,7 +7,7 @@ import { A, B, PASS, ROOT, approvedSpecAndTask, doneTask, tmp, tmpBoard, tmpProj
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { writeAtomic } from "../src/install.ts"
-import { Projections, projectionFiles, snapshotOf } from "../src/projections.ts"
+import { Projections, compareProjections, projectionFiles, snapshotOf } from "../src/projections.ts"
 
 const tree = (dir: string) => {
   const out: Record<string, string> = {}
@@ -49,6 +49,26 @@ test("deleting every projection and rebuilding gives the same bytes", () => {
   assert.equal(r.code, 0, r.out)
   assert.deepEqual(tree(b), before)
   assert.deepEqual(readFileSync(p.log), log)
+})
+
+test("an unchanged journal verifies in another time zone", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date("2026-12-12T10:00:00.000Z"))
+  new Projections(join(p.dir, ".board"), board).attach()
+  board.note("runner_suspended", { role: "planner", until: "2026-12-12T18:50:00.000Z", failures: 3, cause: { kind: "quota", message: "slow" } })
+  board.file({ kind: "spec_row", title: "Queued" }, "planner")
+  board.close()
+  const zone = process.env.TZ
+  process.env.TZ = "Europe/Paris"
+  try {
+    const replay = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    assert.deepEqual(compareProjections(join(p.dir, ".board"), replay), [])
+    replay.close()
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
 })
 
 test("a filed history line names only the role; a claim keeps family and model", () => {

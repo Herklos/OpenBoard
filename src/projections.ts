@@ -6,6 +6,7 @@ import { breakerLine, suspensionLine } from "./cause.ts"
 import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
+import { clip } from "./text.ts"
 
 const SNAPSHOT = "state/snapshot.json"
 const breaks = /\r\n|[\r\n\u0085\u2028\u2029]/g
@@ -14,7 +15,7 @@ const flow = (value: unknown) => canonical(value).replace(/[\u0085\u2028\u2029]/
 const markdown = (text: string) => oneLine(text).replace(/[\\`*_{}\[\]<>#!|~&]/g, "\\$&")
 const bound = (text: string) => {
   const flat = text.replace(/\s+/g, " ").trim()
-  return flat.length > 240 ? `${flat.slice(0, 239)}…` : flat
+  return flat.length > 240 ? `${clip(flat, 239)}…` : flat
 }
 const cell = (text: string) => oneLine(text).replace(/[\\|\[\]<>`]/g, "\\$&")
 const recordPath = (id: string) => `records/${id.replace(/[^A-Za-z0-9_-]/g, "_")}.md`
@@ -54,12 +55,12 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
   if (!waiting.length && !suspended.length && !tripped) lines.push("Nothing waits for you.")
   for (const record of waiting) {
     const { id, title, run } = record
-    const raw = parkLine(board, record) ?? run.pending?.summary ?? run.reason
+    const raw = parkLine(board, record, true) ?? run.pending?.summary ?? run.reason
     const detail = raw ? bound(raw) : undefined
     lines.push(`- ${recordLink(id)} ${run.phase}: ${markdown(title)}${detail ? ` — ${markdown(detail)}` : ""}`)
   }
   for (const { role, failures, until, cause } of suspended)
-    lines.push(`- ${suspensionLine(markdown(role), failures, until, cause)}`)
+    lines.push(`- ${suspensionLine(markdown(role), failures, until, cause, true)}`)
   if (tripped) lines.push(`- ${breakerLine(markdown(tripped.role), tripped.count, tripped.cause)}`)
   const unrecorded = board.records().filter((record) => record.run.leaseExpired).map((record) => `${record.id} lease expired (not yet recorded)`)
   const noted = [...attention, ...unrecorded]
@@ -92,7 +93,7 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
 
 function boardProjection(board: Board, seq: number, hash: string, records: BoardRecord[], logged: Record<string, Lease>): string {
   const inbox = inboxSummary(board)
-  const data = statusData(board, { ...projectionFacts(board), inbox })
+  const data = statusData(board, { ...projectionFacts(board), inbox, pinnedClock: true })
   const rejected = inbox.rejected.map((item) => `rejected inbox ${item.name}: ${item.message}`)
   return boardFile(board, seq, hash, records, logged, board.suspendedRoles(), statusText({ ...data, attention: [] }), [...specsWithoutTasks(board), ...rejected])
 }

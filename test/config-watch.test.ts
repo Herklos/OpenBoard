@@ -18,11 +18,16 @@ test("config watcher debounces edits, keeps the last good config and watches age
   mkdirSync(agentsDir, { recursive: true })
   let current = loadConfig(boardDir)
   const reloads: string[][] = []
+  const recoveries: boolean[] = []
   const errors: string[] = []
   const agents: string[][] = []
   const watcher = watchConfig(boardDir, current, {
     debounceMs: 15, agentsDir,
-    onConfig(config, changed) { current = config; reloads.push(changed) },
+    onConfig(config, changed, recovered) {
+      current = config
+      reloads.push(changed)
+      recoveries.push(recovered)
+    },
     onError(error) { errors.push(error) },
     onAgents(files) { agents.push(files) },
   })
@@ -46,10 +51,12 @@ test("config watcher debounces edits, keeps the last good config and watches age
   assert.deepEqual(agents, [["builder.md"]])
   assert.equal(errors.length, 1)
 
-  writeFileSync(path, original)
+  writeFileSync(path, original.replace("lease_minutes: 40", "lease_minutes: 42"))
   await wait(() => reloads.length > 1)
-  assert.equal(current.leaseMinutes, 40)
-  writeFileSync(path, original + "\n# comment only\n")
+  assert.equal(current.leaseMinutes, 42)
+  assert.deepEqual(reloads, [["lease_minutes"], []])
+  assert.deepEqual(recoveries, [false, true])
+  writeFileSync(path, readFileSync(path, "utf8") + "\n# comment only\n")
   writeFileSync(join(agentsDir, "builder.md"), "builder")
   await delay(45)
   assert.equal(reloads.length, 2)
@@ -73,4 +80,47 @@ test("config watcher debounces edits, keeps the last good config and watches age
   watcher.close()
   await delay(45)
   assert.equal(reloads.length, 3)
+})
+
+test("the first valid repair emits recovery when invalid bytes land after the hash", async (t) => {
+  const { watchConfig } = await import("../src/config-watch.ts")
+  const { dir, board } = tmpBoard()
+  board.close()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const boardDir = join(dir, "b")
+  const path = join(boardDir, "config.yaml")
+  const original = readFileSync(path, "utf8")
+  const good = original.replace("lease_minutes: 40", "lease_minutes: 44")
+  const hashed = good.replace("lease_minutes: 44", "lease_minutes: 45")
+  let current = loadConfig(boardDir)
+  const recoveries: boolean[] = []
+  const errors: string[] = []
+  let corrupt = false
+  const watcher = watchConfig(boardDir, current, {
+    debounceMs: 15,
+    beforeLoad() {
+      if (!corrupt) return
+      corrupt = false
+      writeFileSync(path, "roles: [\n")
+    },
+    onConfig(config, _changed, recovered) {
+      current = config
+      recoveries.push(recovered)
+    },
+    onError(error) {
+      errors.push(error)
+      writeFileSync(path, hashed)
+    },
+  })
+  t.after(() => watcher.close())
+  const wait = async (ready: () => boolean) => {
+    for (let i = 0; i < 100 && !ready(); i++) await delay(10)
+    assert.ok(ready())
+  }
+  writeFileSync(path, good)
+  await wait(() => current.leaseMinutes === 44)
+  corrupt = true
+  writeFileSync(path, hashed)
+  await wait(() => errors.length === 1 && recoveries.includes(true))
+  assert.equal(current.leaseMinutes, 45)
 })

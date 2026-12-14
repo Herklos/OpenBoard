@@ -125,7 +125,7 @@ test("doctor: no bwrap is a blocking failure; opencode checks use PATH and omit 
   assert.equal(r.code, 1)
   assert.match(r.out, /FAIL.*sandbox/i)
   assert.match(r.out, /v9\.9\.9/)
-  assert.equal(readFileSync(trace, "utf8"), "--version \nauth list --format json \n")
+  assert.equal(readFileSync(trace, "utf8"), "--version \nauth list --format json \nmodels \n")
   const none = p.cli(["doctor"], { ...env(tmp()), PATH: "/nonexistent" })
   assert.match(none.out, /warn.*opencode/i)
 })
@@ -177,6 +177,42 @@ test("doctor: a missing or altered install is reported, a broken journal fails",
   assert.match(broken.out, /FAIL {2}journal: hash chain broken at line 1\. See docs\/OPERATING\.md \(journal corrompu\)\./)
 })
 
+test("show last verify is the rejection that exhausted the review loop", () => {
+  const p = project()
+  const b = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  b.decide(p.spec, "approve")
+  b.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }, p.spec)
+  const task = b.file({ kind: "task", title: "Bound retries", cites: [p.spec] }, "planner")
+  b.submit("s-split", p.spec, { summary: "split" })
+  for (let i = 1; i <= 3; i++) {
+    b.claim("builder", { session: `b${i}`, model: "openai/gpt-6.2-sol", agent: "builder" }, task.id)
+    b.submit(`b${i}`, task.id, { evidence: { ...PASS, note: `round-${i}` }, summary: `round-${i}` })
+    b.claim("reviewer", { session: `r${i}`, model: "anthropic/claude-opus-5-5", agent: "reviewer" }, task.id)
+    b.verify(`r${i}`, task.id, { verdict: "reject", reason: `miss ${i}` })
+  }
+  b.close()
+  const shown = p.cli(["show", task.id])
+  assert.equal(shown.code, 0, shown.out)
+  assert.match(shown.out, /last verify: reject by reviewer — loop_exhausted: miss 3/)
+  assert.match(shown.out, /evidence:.*round-3/)
+  assert.doesNotMatch(shown.out, /last verify:.*miss 2/)
+  assert.doesNotMatch(shown.out, /evidence:.*round-2/)
+})
+
+test("show evidence is the submission the last verifier judged", () => {
+  const p = project()
+  const b = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  b.decide(p.spec, "approve")
+  b.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }, p.spec)
+  b.file({ kind: "task", title: "Bound retries", cites: [p.spec] }, "planner")
+  b.submit("s-split", p.spec, { evidence: "unreviewed split", summary: "split now" })
+  b.close()
+  const shown = p.cli(["show", p.spec])
+  assert.equal(shown.code, 0, shown.out)
+  assert.match(shown.out, /last verify: accept by reviewer\n {2}evidence: draft/)
+  assert.doesNotMatch(shown.out, /evidence: unreviewed split/)
+})
+
 test("list rejects an unknown status and an unknown flag; show names the step, the last verdict and history", () => {
   const p = project()
   const bad = p.cli(["list", "--status", "nope"])
@@ -191,6 +227,7 @@ test("list rejects an unknown status and an unknown flag; show names the step, t
   const show = p.cli(["show", "S-1"])
   assert.match(show.out, /step: 3\/4/)
   assert.match(show.out, /last verify: accept by reviewer/)
+  assert.match(show.out, / {2}evidence: draft/)
   assert.match(show.out, /history:/)
   assert.match(show.out, /filed planner/)
   assert.doesNotMatch(show.out, /undefined/)
@@ -370,6 +407,39 @@ exit 1
   }
 })
 
+test("doctor warns about a role whose model opencode does not offer", () => {
+  const p = project()
+  const planner = join(p.dir, ".opencode/agents/planner.md")
+  writeFileSync(planner, readFileSync(planner, "utf8").replace(/^model:.*$/m, "model: xai/grok-0-missing"))
+  const bin = tmp()
+  writeFileSync(join(bin, "opencode"), `#!/bin/sh
+case "$*" in
+  --version) echo 2.5.1 ;;
+  models) printf 'xai/grok-4.5\\nxai/grok-4.7\\nopenai/gpt-6.2-sol\\n' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  const out = p.cli(["doctor"], { ...env(tmp()), PATH: bin }).out
+  assert.match(out, /warn\s+models: role planner: xai\/grok-0-missing is not offered by opencode; set another model: in \.opencode\/agents\/planner\.md, then run `opencode reload`/)
+  assert.doesNotMatch(out, /role builder: .* is not offered/)
+
+  const configured = tmp()
+  writeFileSync(join(configured, "oc"), `#!/bin/sh
+case "$*" in
+  --version) echo 2.5.1 ;;
+  models) printf 'xai/grok-0-missing\\n' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  const usingBin = p.cli(["doctor"], { ...env(tmp()), PATH: bin, OPENBOARD_OPENCODE_BIN: join(configured, "oc") }).out
+  assert.doesNotMatch(usingBin, /role planner: .* is not offered/)
+
+  const config = join(p.dir, ".board/config.yaml")
+  writeFileSync(config, readFileSync(config, "utf8").replace(/require_configured_model:\s*\S+/, "require_configured_model: false"))
+  const off = p.cli(["doctor"], { ...env(tmp()), PATH: bin }).out
+  assert.doesNotMatch(off, /role planner: .* is not offered/)
+})
+
 test("bin/openboard runs the bundle", () => {
   const p = project()
   const r = spawnSync(join(ROOT, "bin/openboard"), ["list"], { cwd: p.dir, encoding: "utf8" })
@@ -385,10 +455,148 @@ test("approve without a terminal refuses without --yes and queues the approval w
   assert.equal(existsSync(join(p.dir, ".board/inbox")) ? readdirSync(join(p.dir, ".board/inbox")).filter((f) => f.endsWith(".json")).length : 0, 0)
   const queued = p.cli(["approve", p.spec, "--yes", "--wait", "0"])
   assert.match(queued.out, /Retries are bounded/)
+  assert.match(queued.out, /^evidence: $/m)
+  assert.match(queued.out, /not applied yet/)
+  assert.doesNotMatch(queued.out, /approved /)
   assert.doesNotMatch(queued.out, /needs --yes/)
   const files = readdirSync(join(p.dir, ".board/inbox")).filter((f) => f.endsWith(".json"))
   assert.equal(files.length, 1)
   assert.equal(JSON.parse(readFileSync(join(p.dir, ".board/inbox", files[0]!), "utf8")).action, "approve")
+  mkdirSync(join(p.dir, ".board/state"), { recursive: true })
+  writeFileSync(join(p.dir, ".board/state/reader.json"), "{\"seconds\":5}\n")
+  const waiting = p.cli(["approve", p.spec, "--yes", "--wait", "0"])
+  assert.equal(waiting.code, 0, waiting.out)
+  assert.match(waiting.out, /queued for the server \(not applied yet\); openboard inbox shows it/)
+  assert.doesNotMatch(waiting.out, /approved /)
+  const expired = p.cli(["approve", p.spec, "--yes", "--wait", "1"])
+  assert.equal(expired.code, 0, expired.out)
+  assert.match(expired.out, /queued for the server \(not applied yet\); openboard inbox shows it/)
+  assert.doesNotMatch(expired.out, /timed out waiting/)
+})
+
+test("approve, reject and requeue print the new state", async () => {
+  const p = project()
+  const boardDir = join(p.dir, ".board")
+  mkdirSync(join(boardDir, "state"), { recursive: true })
+  writeFileSync(join(boardDir, "state/reader.json"), "{\"seconds\":5}\n")
+  const board = Board.open(p.log, loadConfig(boardDir))
+  const run = (args: string[]) => {
+    const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), ...args], { cwd: p.dir })
+    let out = ""
+    child.stdout?.setEncoding("utf8")
+    child.stderr?.setEncoding("utf8")
+    child.stdout?.on("data", (chunk) => { out += chunk })
+    child.stderr?.on("data", (chunk) => { out += chunk })
+    return { child, text: () => out }
+  }
+  const finish = async (args: string[]) => {
+    const started = run(args)
+    for (let i = 0; i < 50 && !readdirSync(join(boardDir, "inbox")).some((name) => name.endsWith(".json")); i++)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    await drainInbox(board, boardDir)
+    const code = await new Promise<number>((resolve) => started.child.once("exit", (code) => resolve(code ?? 1)))
+    return { code, out: started.text() }
+  }
+  const approved = await finish(["approve", p.spec, "--yes", "--wait", "3"])
+  assert.equal(approved.code, 0, approved.out)
+  assert.match(approved.out, /approved S-1 · now planner\.split_tasks \(queued\)/)
+  assert.doesNotMatch(approved.out, /\{"id"/)
+  const other = board.file({ kind: "spec_row", title: "Second gate" }, "planner")
+  board.claim("planner", { session: "s-plan-2", model: "anthropic/claude-opus-5-5", agent: "planner" }, other.id)
+  board.submit("s-plan-2", other.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-rev-2", model: "openai/gpt-6.2-sol", agent: "reviewer" }, other.id)
+  board.verify("s-rev-2", other.id, { verdict: "accept" })
+  const rejected = await finish(["reject", other.id, "--note", "hold it", "--wait", "3"])
+  assert.equal(rejected.code, 0, rejected.out)
+  assert.match(rejected.out, new RegExp(`rejected ${other.id} · back to held`))
+  const filed = await finish(["file", "--kind", "spec_row", "--title", "Plain output", "--wait", "3"])
+  assert.equal(filed.code, 0, filed.out)
+  assert.match(filed.out, /filed S-\d+ · spec_row “Plain output” · next planner\.draft_spec \(queued\)/)
+  assert.doesNotMatch(filed.out, /\{"id"/)
+  const moved = run(["file", "--kind", "spec_row", "--title", "Moved before read", "--wait", "3"])
+  const movedInbox = join(boardDir, "inbox")
+  const movedUntil = Date.now() + 2000
+  let movedName = ""
+  while (!movedName && Date.now() < movedUntil) movedName = readdirSync(movedInbox).find((entry) => entry.endsWith(".json")) ?? ""
+  assert.ok(movedName, "file item was not deposited")
+  await drainInbox(board, boardDir)
+  const movedId = board.records().find((record) => record.title === "Moved before read")!.id
+  board.claim("planner", { session: "s-move", model: "anthropic/claude-opus-5-5", agent: "planner" }, movedId)
+  board.submit("s-move", movedId, { summary: "draft" })
+  const movedCode = await new Promise<number>((resolve) => moved.child.once("exit", (code) => resolve(code ?? 1)))
+  assert.equal(movedCode, 0, moved.text())
+  assert.match(moved.text(), new RegExp(`filed ${movedId} · spec_row “Moved before read” · next planner\\.draft_spec \\(queued\\)`))
+  assert.doesNotMatch(moved.text(), /reviewer/)
+  const requeued = await finish(["requeue", other.id, "--wait", "3"])
+  assert.equal(requeued.code, 0, requeued.out)
+  assert.match(requeued.out, new RegExp(`requeued ${other.id}`))
+  assert.doesNotMatch(requeued.out, /\{"id"/)
+  const held = board.file({ kind: "spec_row", title: "Race" }, "planner")
+  board.claim("planner", { session: "s-plan-3", model: "anthropic/claude-opus-5-5", agent: "planner" }, held.id)
+  board.submit("s-plan-3", held.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-rev-3", model: "openai/gpt-6.2-sol", agent: "reviewer" }, held.id)
+  board.verify("s-rev-3", held.id, { verdict: "accept" })
+  const raced = run(["reject", held.id, "--note", "hold it", "--wait", "3"])
+  const inbox = join(boardDir, "inbox")
+  const deadline = Date.now() + 2000
+  let name = ""
+  while (!name && Date.now() < deadline) name = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
+  assert.ok(name, "reject item was not deposited")
+  const item = JSON.parse(readFileSync(join(inbox, name), "utf8"))
+  board.note("inbox_applied", { item: item.id, action: "reject", result: { id: held.id, phase: "held", step: "human.approve" } })
+  board.decide(held.id, "reject", "hold it")
+  board.requeue(held.id)
+  assert.equal(board.get(held.id).run.phase, "queued")
+  mkdirSync(join(inbox, "done"), { recursive: true })
+  writeFileSync(join(inbox, "done", name), JSON.stringify({ ...item, result: { id: held.id, phase: "held", step: "human.approve" } }) + "\n")
+  rmSync(join(inbox, name))
+  const racedCode = await new Promise<number>((resolve) => raced.child.once("exit", (code) => resolve(code ?? 1)))
+  assert.equal(racedCode, 0, raced.text())
+  assert.match(raced.text(), new RegExp(`rejected ${held.id} · back to held \\(human.approve\\)`))
+  assert.doesNotMatch(raced.text(), /back to queued/)
+  const again = board.file({ kind: "spec_row", title: "Recovered" }, "planner")
+  board.claim("planner", { session: "s-plan-4", model: "anthropic/claude-opus-5-5", agent: "planner" }, again.id)
+  board.submit("s-plan-4", again.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-rev-4", model: "openai/gpt-6.2-sol", agent: "reviewer" }, again.id)
+  board.verify("s-rev-4", again.id, { verdict: "accept" })
+  const recovered = run(["reject", again.id, "--note", "hold it", "--wait", "3"])
+  const until = Date.now() + 2000
+  let recoveredName = ""
+  while (!recoveredName && Date.now() < until) recoveredName = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
+  assert.ok(recoveredName)
+  const recoveredItem = JSON.parse(readFileSync(join(inbox, recoveredName), "utf8"))
+  board.note("inbox_applied", { item: recoveredItem.id, action: "reject", result: { id: again.id, phase: "held", step: "human.approve" } })
+  board.decide(again.id, "reject", "hold it")
+  board.requeue(again.id)
+  writeFileSync(join(inbox, "done", recoveredName), JSON.stringify({ ...recoveredItem, result: { already: true } }) + "\n")
+  rmSync(join(inbox, recoveredName))
+  const recoveredCode = await new Promise<number>((resolve) => recovered.child.once("exit", (code) => resolve(code ?? 1)))
+  assert.equal(recoveredCode, 0, recovered.text())
+  assert.match(recovered.text(), new RegExp(`rejected ${again.id} · back to held \\(human.approve\\)`))
+  assert.doesNotMatch(recovered.text(), /already/)
+  const crashed = board.file({ kind: "spec_row", title: "Crashed" }, "planner")
+  board.claim("planner", { session: "s-plan-5", model: "anthropic/claude-opus-5-5", agent: "planner" }, crashed.id)
+  board.submit("s-plan-5", crashed.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-rev-5", model: "openai/gpt-6.2-sol", agent: "reviewer" }, crashed.id)
+  board.verify("s-rev-5", crashed.id, { verdict: "accept" })
+  const stopped = run(["reject", crashed.id, "--note", "hold it", "--wait", "3"])
+  const crashUntil = Date.now() + 2000
+  let crashName = ""
+  while (!crashName && Date.now() < crashUntil) crashName = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
+  assert.ok(crashName)
+  const crashItem = JSON.parse(readFileSync(join(inbox, crashName), "utf8"))
+  board.runStamped({ via: "cli", item: crashItem.id, by: { role: "owner" } }, () => {
+    board.decide(crashed.id, "reject", "hold it")
+  })
+  board.requeue(crashed.id)
+  assert.equal(board.get(crashed.id).run.phase, "queued")
+  writeFileSync(join(inbox, "done", crashName), JSON.stringify({ ...crashItem, result: { already: true } }) + "\n")
+  rmSync(join(inbox, crashName))
+  const stoppedCode = await new Promise<number>((resolve) => stopped.child.once("exit", (code) => resolve(code ?? 1)))
+  assert.equal(stoppedCode, 0, stopped.text())
+  assert.match(stopped.text(), new RegExp(`rejected ${crashed.id} · back to held \\(human.approve\\)`))
+  assert.doesNotMatch(stopped.text(), /\{"already":true\}/)
+  board.close()
 })
 
 test("doctor reports plugin version drift with doctor --fix remedy", { skip: !withSandbox && "sandbox not usable" }, () => {

@@ -66,6 +66,28 @@ test("expect.result fails when the tool JSON disagrees and passes when it matche
   assert.match(bad.failure ?? "", /does not include/)
 })
 
+test("final.count fails when a second record of another kind exists", () => {
+  const strategist = { agent: "strategist", session: "s-strat", model: "xai/grok-4.5" }
+  const owner = { agent: "owner", session: "s-owner", model: "" }
+  const extra: Scenario = {
+    name: "extra record", description: "probe", tags: ["probe"], domains: ["product"],
+    steps: [
+      { as: strategist, tool: "board_file", input: { kind: "brief", title: "Weekly digest" }, expect: { ok: true } },
+      { as: owner, tool: "board_file", input: { kind: "idea", title: "Digest layout" }, expect: { ok: true } },
+    ],
+    final: { count: 1, records: { "B-1": { status: "open" } } },
+  }
+  const bad = runScenario(extra)
+  assert.equal(bad.ok, false)
+  assert.match(bad.failure ?? "", /2 records/)
+  const one: Scenario = {
+    name: "one record", description: "probe", tags: ["probe"], domains: ["product"],
+    steps: [{ as: strategist, tool: "board_file", input: { kind: "brief", title: "Weekly digest" }, expect: { ok: true } }],
+    final: { count: 1, records: { "B-1": { status: "open" } } },
+  }
+  assert.equal(runScenario(one).ok, true)
+})
+
 test("owner-only tools refuse any other agent with owner_only, as the plugin does", () => {
   const s: Scenario = {
     name: "owner gate", description: "d", tags: ["probe"],

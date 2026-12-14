@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT } from "./helpers.ts"
 import { VERIFIED_OPENCODE } from "../src/versions.ts"
@@ -47,6 +47,13 @@ test("DESIGN states the snapshot rule and the CDP layout probe", () => {
   assert.match(t, /CDP/)
 })
 
+test("PLAN-STATUS dogfood row accepts a recorded merge SHA", () => {
+  const row = read("docs/PLAN-STATUS.md").split("\n").find((line) => line.includes("Opencode session export"))
+  assert.ok(row)
+  const sha = row.split("|")[3]?.trim() ?? ""
+  assert.match(sha, /^(?:pending merge|`[0-9a-f]{7,40}`)$/i)
+})
+
 test("PLAN-STATUS verdict paths exist, and OB22 is this unmerged branch", () => {
   const t = read("docs/PLAN-STATUS.md")
   assert.match(t, /OB22 \| `ob22-release-prep` \| not merged/)
@@ -59,6 +66,17 @@ test("PLAN-STATUS verdict paths exist, and OB22 is this unmerged branch", () => 
     for (const [, p] of verdict.matchAll(/`((?:src|test|spikes\/tests|spikes\/lib|docs|conformance|scripts|templates|clients)\/[A-Za-z0-9_./-]+)`/g))
       assert.ok(existsSync(join(ROOT, p!.replace(/\/$/, ""))), p)
   }
+})
+
+test("the changelog describes local time and UTC when they differ", () => {
+  assert.match(read("CHANGELOG.md"), /retry at 21:01 CET \(20:01 UTC\)/)
+})
+
+test("OPERATING keeps the stop guidance about no-opencode, wrappers and process exit", () => {
+  const t = read("docs/OPERATING.md")
+  assert.match(t, /up --no-opencode/)
+  assert.match(t, /wrapper's child/)
+  assert.match(t, /waits until the process has exited/)
 })
 
 test("the reviewer prompt permits git and test commands while denying edits", () => {
@@ -91,4 +109,12 @@ test("README names the known limit from D26-OB16-1", () => {
   const t = read("README.md")
   assert.match(t, /^## Known limits$/m)
   assert.match(t, /owner agent goes through a model/)
+})
+
+test("agent templates allow shell commands within the agent's permissions", () => {
+  for (const path of readdirSync(join(ROOT, "templates"), { recursive: true })) {
+    if (!path.endsWith(".md") || !path.split(/[/\\]/).includes("agents")) continue
+    const template = read(join("templates", path))
+    assert.doesNotMatch(template, /Work only through the `board_\*` tools/, path)
+  }
 })

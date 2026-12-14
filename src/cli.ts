@@ -1,6 +1,6 @@
 // The `openboard` command: init, read-only views (list, show, stats, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
-import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, watch } from "node:fs"
+import { accessSync, closeSync, constants, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync, writeSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
@@ -8,12 +8,15 @@ import { fileURLToPath } from "node:url"
 import { isLegacyRunnerTrigger, LEGACY_RUNNER_LIMITS, loadConfig, splitsTasks } from "./config.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
-import { projectionFacts, runnerStop, statusData, statusText, utcTime } from "./status.ts"
+import { localTime } from "./clock.ts"
+import { projectionFacts, runnerStop, statusData, statusText } from "./status.ts"
 import { formatEvent, logText } from "./tail.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
-import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
+import { loginCommand } from "./login.ts"
+import { holderMessage, stopBoard } from "./stop.ts"
+import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
@@ -25,6 +28,8 @@ import { cleanText, clearRejected, deposit, isSignalSignature, listInbox, NO_SER
 import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
+import { missingModels } from "./models.ts"
+import { auditGit } from "./gitaudit.ts"
 import { startWeb } from "./web/server.ts"
 import { runUp } from "./up.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
@@ -61,6 +66,9 @@ const HELP = `openboard ${version}
   openboard export <dir>                    export readable projections
   openboard verify                          check the journal's hash chain and projections
   openboard doctor [--fix [--dry-run]]      check the install, the sandbox and the journal
+  openboard login <provider>                run opencode auth login for the provider, then resume the roles paused on it
+  openboard backup <dir>                    copy the verified journal to <dir>/events-<time>.ndjson (the journal is not committed by default)
+  openboard stop [--force]                  stop what holds the board: openboard up, or an opencode serve it left behind. --force also stops an opencode that up did not start
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
   openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID] [--field key=value]... [--ref ID]...
@@ -202,7 +210,10 @@ Next:
         const read = () => EventLog.openReadOnly(logPath).events
         const emit = (events: ReturnType<typeof read>) => {
           const slice = limit === undefined ? events : events.slice(-limit)
-          for (const event of slice) out(paint(formatEvent(event)))
+          for (const event of slice) {
+            const text = formatEvent(event)
+            if (text) out(paint(text))
+          }
           return events.length
         }
         let seen = emit(read())
@@ -211,7 +222,10 @@ Next:
           let closed = false
           const watcher = watch(logPath, () => {
             const events = read()
-            for (const event of events.slice(seen)) out(paint(formatEvent(event)))
+            for (const event of events.slice(seen)) {
+              const text = formatEvent(event)
+              if (text) out(paint(text))
+            }
             seen = events.length
           })
           const stop = () => { if (closed) return; closed = true; watcher.close(); resolve(0) }
@@ -280,9 +294,15 @@ Next:
           if (r.run.last) out(`last submission: ${r.run.last.role} (${r.run.last.model})${r.run.last.commit ? ` commit ${r.run.last.commit}` : ""}${r.run.last.summary ? `\n  ${r.run.last.summary}` : ""}`)
           if (r.body) out(`\n${r.body}`)
           const hist = board.history(id)
-          const verdicts = hist.entries.filter((e) => e.event === "accepted" || e.event === "rejected")
+          const verdicts = hist.entries.filter((e) => e.event === "accepted" || e.event === "rejected" || ((e.event === "held" || e.event === "failed") && e.reason?.startsWith("loop_exhausted:")))
           const last = verdicts.at(-1)
-          if (last) out(`last verify: ${last.event === "accepted" ? "accept" : "reject"} by ${last.by?.role ?? "unknown"}${last.reason ? ` — ${last.reason}` : ""}`)
+          if (last) {
+            out(`last verify: ${last.event === "accepted" ? "accept" : "reject"} by ${last.by?.role ?? "unknown"}${last.reason ? ` — ${last.reason}` : ""}`)
+            const judged = hist.entries.slice(0, hist.entries.lastIndexOf(last)).reverse().find((entry) => entry.event === "submitted")
+            const stored = last.evidence ?? last.summary ?? judged?.evidence ?? judged?.summary
+            const evidence = stored === undefined || stored === "" ? "" : cleanText(stored)
+            if (evidence) out(`  evidence: ${evidence}`)
+          }
           if (hist.entries.length) {
             out("history:")
             for (const e of hist.entries) out(`  ${historyText(e)}`)
@@ -329,11 +349,55 @@ Next:
       }
       case "worktree":
         return worktreeCommand(root, rest, out, err)
+      case "backup": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const dest = rest[0]
+        if (!dest) { err("Usage: openboard backup <dir>"); return 1 }
+        if (!existsSync(logPath)) { err("no journal yet; nothing to back up"); return 1 }
+        const v = EventLog.verifiedBytes(logPath)
+        if (!v.ok) { err(`journal BROKEN at line ${v.line}: ${v.reason}; nothing copied.`); return 1 }
+        const directory = resolve(cwd, dest)
+        mkdirSync(directory, { recursive: true })
+        const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(".", "")
+        const mode = statSync(logPath).mode & 0o777
+        let name = ""
+        for (let n = 0; ; n++) {
+          name = `events-${stamp}${n ? `-${n}` : ""}.ndjson`
+          const finalPath = join(directory, name)
+          const tmpPath = `${finalPath}.${process.pid}.tmp`
+          let fd: number | undefined
+          try {
+            fd = openSync(tmpPath, "wx", mode)
+            writeSync(fd, v.bytes)
+            fchmodSync(fd, mode)
+            fsyncSync(fd)
+            closeSync(fd)
+            fd = undefined
+            linkSync(tmpPath, finalPath)
+          } catch (e) {
+            if (fd !== undefined) closeSync(fd)
+            rmSync(tmpPath, { force: true })
+            if ((e as NodeJS.ErrnoException).code === "EEXIST" && existsSync(finalPath)) continue
+            throw e
+          }
+          rmSync(tmpPath, { force: true })
+          break
+        }
+        out(`backed up ${v.events} events to ${join(dest, name)}`)
+        return 0
+      }
+      case "login":
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        return await loginCommand(boardDir, rest[0], out, err)
+      case "stop":
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        return await stopBoard(boardDir, flag("--force"), out, err)
       case "doctor": {
         if (flag("--dry-run") && !flag("--fix")) throw new InitError("usage", "`--dry-run` requires `--fix`.")
         if (flag("--fix")) {
           if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-          if (!flag("--dry-run") && readLock(logDir)) throw new InitError("server_running", "stop openboard up, then retry")
+          const holder = flag("--dry-run") ? undefined : holderMessage(boardDir)
+          if (holder) throw new InitError("server_running", `the journal is held by ${holder}. Run \`openboard stop\` to stop it.`)
           const fix = planFix(root, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, dryRun: flag("--dry-run") })
           for (const line of fix.lines) out(line)
           if (!flag("--dry-run")) {
@@ -706,7 +770,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
       ...(fields.size ? { fields: Object.fromEntries(fields) } : {}),
       ...(refs.length ? { refs } : {}),
     })
-    return finish(boardDir, name, wait, out, err)
+    return finish(boardDir, name, wait, out, err, cmd)
   }
   if (cmd === "start") {
     knownFlags(rest, new Set(["--wait"]))
@@ -714,7 +778,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     const role = positional[0]
     if (!role) throw new InitError("usage", `Usage: openboard start <role> [<id>]\n\n${HELP}`)
     const { name } = deposit(boardDir, "start", { role, ...(positional[1] ? { id: positional[1] } : {}) })
-    return finish(boardDir, name, wait, out, err)
+    return finish(boardDir, name, wait, out, err, cmd)
   }
   knownFlags(rest, new Set(["--note", "--yes", "--wait"]))
   const positional = rest.filter((arg) => !arg.startsWith("-") && arg !== flagValue(rest, "--note") && arg !== flagValue(rest, "--wait"))
@@ -738,12 +802,84 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     } finally { board.close() }
   }
   const { name } = deposit(boardDir, cmd, { id, ...(note !== undefined ? { note } : {}) }, seen)
-  return finish(boardDir, name, wait, out, err)
+  return finish(boardDir, name, wait, out, err, cmd)
 }
-async function finish(boardDir: string, name: string, wait: number, out: (s: string) => void, err: (s: string) => void): Promise<number> {
+const QUEUED_LINE = "queued for the server (not applied yet); openboard inbox shows it"
+function decisionText(boardDir: string, cmd: string, text: string, name = ""): string {
+  if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue" && cmd !== "file") return text
+  if (text.startsWith("queued ")) return QUEUED_LINE
+  let body: { id?: unknown; phase?: unknown; step?: unknown; already?: unknown; kind?: unknown; title?: unknown }
+  try { body = JSON.parse(text) } catch { return text }
+  if (body.already === true && typeof body.phase !== "string" && name) {
+    const stored = storedDecision(boardDir, name)
+    if (stored) body = { ...stored, ...body }
+  }
+  const id = typeof body.id === "string" ? body.id : ""
+  if (!id) return text
+  let phase = typeof body.phase === "string" ? body.phase : ""
+  let step = typeof body.step === "string" ? body.step : ""
+  let filed = ""
+  if (cmd === "file" && typeof body.kind === "string" && typeof body.title === "string")
+    filed = `${body.kind} “${logText(body.title, 60)}”`
+  if (typeof body.phase !== "string") {
+    try {
+      const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+      try {
+        const record = board.get(id)
+        filed = `${record.kind} “${logText(record.title, 60)}”`
+        phase = record.run.phase
+        step = record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : (stepLabel(record.flow[record.run.pos]) ?? "")
+      } finally { board.close() }
+    } catch { /* the id is still named */ }
+  }
+  if (cmd === "file") return `filed ${id}${filed ? ` · ${filed}` : ""}${step ? ` · next ${step} (${phase})` : ""}`
+  if (cmd === "approve") return `approved ${id} · now ${step || phase} (${phase})`
+  if (cmd === "reject") return `rejected ${id} · back to ${phase}${step ? ` (${step})` : ""}`
+  return step ? `requeued ${id} · ${step} (${phase})` : `requeued ${id}`
+}
+function storedDecision(boardDir: string, name: string): { id?: unknown; phase?: unknown; step?: unknown } | undefined {
+  let itemId = ""
+  try {
+    const saved = JSON.parse(readFileSync(join(boardDir, "inbox", "done", name), "utf8")) as { id?: unknown }
+    if (typeof saved.id === "string") itemId = saved.id
+  } catch { return }
+  if (!itemId) return
+  const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+  try {
+    const pos = new Map<string, number>()
+    let applied: { id?: unknown; phase?: unknown; step?: unknown } | undefined
+    let effect: { id?: unknown; phase?: unknown; step?: unknown } | undefined
+    for (const event of board.events) {
+      const data = event.data
+      const id = typeof data.id === "string" ? data.id : undefined
+      if (event.type === "filed" && id) pos.set(id, 0)
+      if (id && typeof data.pos === "number") pos.set(id, data.pos)
+      const result = data.result
+      if (event.type === "inbox_applied" && data.item === itemId && result && typeof result === "object")
+        applied = result as { id?: unknown; phase?: unknown; step?: unknown }
+      if (data.item !== itemId || !id || (event.type !== "held" && event.type !== "advanced" && event.type !== "requeued")) continue
+      const phase = typeof data.phase === "string" ? data.phase : event.type === "requeued" ? "queued" : ""
+      if (!phase) continue
+      const at = pos.get(id) ?? 0
+      let step = ""
+      try {
+        const record = board.get(id)
+        step = phase === "done" || at >= record.flow.length ? "done" : (stepLabel(record.flow[at]) ?? "")
+      } catch { /* the id is still named */ }
+      effect = { id, phase, step }
+    }
+    return applied ?? effect
+  } finally { board.close() }
+}
+async function finish(boardDir: string, name: string, wait: number, out: (s: string) => void, err: (s: string) => void, cmd = ""): Promise<number> {
   const result = await waitForItem(boardDir, name, wait)
+  const decision = cmd === "approve" || cmd === "reject" || cmd === "requeue"
+  if (decision && result.text.startsWith("timed out waiting for ")) {
+    out(QUEUED_LINE)
+    return 0
+  }
   if (result.code === 2) err(NO_SERVER)
-  else if (result.code === 0) out(result.text)
+  else if (result.code === 0) out(decisionText(boardDir, cmd, result.text, name))
   else err(result.text)
   return result.code
 }
@@ -864,7 +1000,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     const ignore = !stat || stat.isFile() ? (stat ? readFileSync(path, "utf8") : "") : undefined
     if (ignore === undefined) line("warn", "gitignore", ".gitignore is not a regular file. Add the runtime entries by hand.")
     else {
-      const missing = missingIgnoreLines(ignore)
+      const missing = missingIgnoreLines(ignore, journalCommit(root))
       if (missing.length) line("warn", "gitignore", `missing ${missing.join(", ")}; run openboard doctor --fix`)
       else line("ok", "gitignore", "board runtime files ignored")
     }
@@ -972,7 +1108,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       line("warn", "runner", logText(`${when} (.board/runner.stop); openboard runner resume ${role}`))
     }
     for (const [role, suspension] of Object.entries(board.runner.suspended))
-      line("warn", "runner", logText(`${role} suspended until ${utcTime(suspension.until, true)} (${suspension.cause?.kind ?? "unknown"}); openboard runner resume ${role}`))
+      line("warn", "runner", logText(`${role} suspended until ${localTime(suspension.until, true)} (${suspension.cause?.kind ?? "unknown"}); openboard runner resume ${role}`))
     const trees = board.worktreeList()
     const pending = board.pendingHandoffs()
     for (const p of pending) line("warn", "handoff", `${p.id} → ${p.to} pending`)
@@ -1022,9 +1158,35 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     for (const tree of extras) warnCopy(tree.id, tree.path, false)
   } catch { line("ok", "worktrees", "none") }
   try {
-    const tracked = gitRead(root, ["ls-files", "--", ".board/log/events.ndjson"]).stdout.trim()
-    line(tracked ? "ok" : "warn", "journal tracked by git", tracked ? "events.ndjson is tracked" : "events.ndjson is not tracked")
+    const listed = gitRead(root, ["ls-files", "--", ".board/log/events.ndjson"])
+    const commit = journalCommit(root)
+    const tracked = listed.status === 0 && !!listed.stdout.trim()
+    const present = existsSync(join(root, ".board", "log", "events.ndjson"))
+    if (listed.status !== 0) line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson")
+    else if (tracked && commit) line("ok", "journal tracked by git", "events.ndjson is tracked")
+    else if (tracked) line("warn", "journal tracked by git", "events.ndjson is tracked; run git rm --cached .board/log/events.ndjson to stop committing it, or set journal.commit: true")
+    else if (!present) line("ok", "journal tracked by git", "no journal yet")
+    else if (commit) {
+      if (gitRead(root, ["check-ignore", "-q", "--", ".board/log/events.ndjson"]).status === 0) line("warn", "journal tracked by git", "journal.commit is on but git ignores events.ndjson; remove the .board/log/ line from .gitignore")
+      else line("warn", "journal tracked by git", "events.ndjson is not tracked; commit .board/log/events.ndjson to keep the board history")
+    } else if (gitRead(root, ["check-ignore", "-q", "--", ".board/log/events.ndjson"]).status !== 0) line("warn", "journal tracked by git", "events.ndjson can be staged; it should stay local. Run openboard doctor --fix")
+    else line("ok", "journal tracked by git", "events.ndjson stays local; keep history with openboard backup")
   } catch { line("warn", "journal tracked by git", "git could not list .board/log/events.ndjson") }
+  try {
+    const audit = auditGit(root)
+    if (audit?.length === 0) line("ok", "git audit", "shared files can be committed and local files stay out of git")
+    const groups = new Map<string, string[]>()
+    for (const row of audit ?? []) groups.set(row.problem === "shared_ignored" ? `shared:${row.rule}` : "local", [...(groups.get(row.problem === "shared_ignored" ? `shared:${row.rule}` : "local") ?? []), row.path])
+    for (const [key, paths] of [...groups].slice(0, 6)) {
+      const more = paths.length > 1 ? ` and ${paths.length - 1} more` : ""
+      const rule = key.slice(7)
+      const source = rule.slice(0, rule.lastIndexOf(":"))
+      const repair = source === ".gitignore" ? "run openboard doctor --fix" : `remove the rule from ${source}`
+      line("warn", "git audit", logText(key === "local"
+        ? `local path ${paths[0]}${more} is tracked; run git rm --cached on ${paths.length > 1 ? "them" : "it"}`
+        : `shared path ${paths[0]}${more} ${paths.length > 1 ? "are" : "is"} ignored by ${rule}; ${repair}`))
+    }
+  } catch { line("warn", "git audit", "git could not list the shared and local paths") }
 
   try {
     const { failures, healthy, last } = JSON.parse(readFileSync(join(root, ".board", "state", "status.json"), "utf8"))
@@ -1075,6 +1237,13 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
 
   const providers = providerLine(root, process.env)
   line(providers.level, "providers", providers.detail)
+  const modelsBin = process.env.OPENBOARD_OPENCODE_BIN || onPath("opencode", process.env)
+  let modelCheck = true
+  try { modelCheck = loadConfig(join(root, ".board")).runner.require_configured_model !== false } catch { /* an unreadable config still reports the catalog */ }
+  if (modelsBin && modelCheck) {
+    const agents = readdirNames(join(root, ".opencode", "agents")).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
+    for (const problem of missingModels(root, readAgentModels(root, agents), process.env.OPENBOARD_OPENCODE_BIN || resolve(modelsBin), doctorOpencodeEnv(process.env))) line("warn", "models", logText(problem))
+  }
   return failed ? 1 : 0
 }
 

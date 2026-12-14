@@ -12,6 +12,7 @@ export { KINDS }
 import { canonicalDomain } from "./domain-alias.ts"
 
 import { checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
+import { clip } from "./text.ts"
 
 export class BoardError extends Error {
   readonly code: string
@@ -175,7 +176,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => !!value &
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
 const boundText = (value: unknown, max: number): string | undefined => {
   if (typeof value !== "string") return
-  const text = value.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, max)
+  const text = clip(value.replace(/[\u0000-\u001F\u007F]/g, ""), max)
   return text || undefined
 }
 function validRunnerV2(value: unknown): boolean {
@@ -260,16 +261,59 @@ function applyBreaker(runner: RunnerState, e: BoardEvent) {
   }
 }
 
+const sessionStarts = new WeakMap<RunnerState, Map<string, string>>()
+const startsOf = (runner: RunnerState) => {
+  let starts = sessionStarts.get(runner)
+  if (!starts) sessionStarts.set(runner, starts = new Map())
+  return starts
+}
+
+function accountDays(runner: RunnerState, e: BoardEvent) {
+  const d = e.data as Record<string, any>
+  if (e.type === "runner_started") {
+    if (!e.ts) return
+    const day = e.ts.slice(0, 10)
+    setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
+    if (typeof d.session === "string") startsOf(runner).set(d.session, day)
+    return
+  }
+  if (e.type !== "runner_stopped") return
+  if (d.reason === "start_failed" && d.outcome === "failed" && (d.session === null || d.session === undefined) && e.ts) {
+    const day = e.ts.slice(0, 10)
+    setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
+  }
+  if (isObject(d.cause) && (d.cause.kind === "auth" || d.cause.kind === "model_unavailable") && e.ts) {
+    const started = typeof d.session === "string" ? startsOf(runner).get(d.session) : undefined
+    const day = started ?? e.ts.slice(0, 10)
+    const left = countFor(runner.days, day) - 1
+    if (left > 0) setRunnerValue(runner.days, day, left)
+    else delete runner.days[day]
+  }
+  if (typeof d.session === "string") startsOf(runner).delete(d.session)
+}
+
+function replayDays(runner: RunnerState, events: readonly BoardEvent[]) {
+  runner.days = {}
+  sessionStarts.set(runner, new Map())
+  for (const event of events) accountDays(runner, event)
+}
+
 const TEN_MIN = 600_000
+/** A snapshot written before character-boundary cuts can keep the first half of an emoji. Replay drops it. */
+function repairSnapshotCuts(runner: RunnerState) {
+  for (const note of Object.values(runner.resume ?? {})) {
+    const summary = note?.summary
+    if (typeof summary !== "string" || summary.length === 0) continue
+    const end = summary.charCodeAt(summary.length - 1)
+    if (end >= 0xD800 && end <= 0xDBFF) note.summary = summary.slice(0, -1)
+  }
+}
 function applyRunner(runner: RunnerState, e: BoardEvent) {
   applyBreaker(runner, e)
   const d = e.data as Record<string, any>
   switch (e.type) {
     case "runner_started":
-      if (e.ts) {
-        const day = e.ts.slice(0, 10)
-        setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
-      }
+      accountDays(runner, e)
       if (typeof d.probe === "string") setRunnerValue(runner.probe, d.role, d.probe)
       break
     case "runner_stopped": {
@@ -295,10 +339,7 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
         if (typeof d.resume.summary === "string") note.summary = sanitizeProviderText(d.resume.summary, 500)
         setRunnerValue(runner.resume, d.resume_for, note)
       }
-      if (d.reason === "start_failed" && d.outcome === "failed" && (d.session === null || d.session === undefined) && e.ts) {
-        const day = e.ts.slice(0, 10)
-        setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
-      }
+      accountDays(runner, e)
       delete runner.probe[d.role]
       break
     }
@@ -552,6 +593,7 @@ export class Board {
       saved.runner = state.runner
     } else {
       state.runner = saved.runner
+      repairSnapshotCuts(state.runner)
       if (!isObject(state.runner.quiet)) state.runner.quiet = {}
       if (!isObject(state.runner.resume)) state.runner.resume = {}
       if (!isObject(state.runner.breaker)) {
@@ -565,6 +607,7 @@ export class Board {
             applyRunner(state.runner, event)
         }
       }
+      replayDays(state.runner, this.events.slice(0, seq))
     }
     return { seq, state, saved }
   }
@@ -1013,6 +1056,10 @@ export class Board {
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
     if (inputs.length > 30 || inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length > 10)
       throw new BoardError("too_large", "A record can be filed with up to 30 links and 10 new linked records.", parent.kind === "task" ? "Call board_file again with the remaining tasks, each citing the spec; do not redraft the spec." : "File linked records separately.")
+    const allowed = actorRole ? this.config.roles[actorRole]?.max_children : undefined
+    const created = inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length
+    if (allowed !== undefined && created > allowed)
+      throw new BoardError("too_many_children", `${actorRole} may create ${allowed} new linked record(s) per call; this call creates ${created}.`, `File only the record that was asked for. The owner raises roles.${actorRole}.max_children to allow more.`)
     const counts = new Map<string, number>()
     for (const r of this.state.records.values()) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1)
     const nextId = (kind: string) => {

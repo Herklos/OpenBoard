@@ -19,7 +19,7 @@ export type Scenario = {
   /** Optional approvals block written into the scenario board before the first step. */
   approvals?: unknown
   steps: Step[]
-  final?: { records: Record<string, Partial<{ status: string; phase: string; step: string; tags: string[]; reason: string }>> }
+  final?: { count?: number; records: Record<string, Partial<{ status: string; phase: string; step: string; tags: string[]; reason: string }>> }
   /** Extra domain folders copied onto the fresh board, besides engineering and projects. */
   domains?: string[]
 }
@@ -118,6 +118,8 @@ export function runScenario(scenario: Scenario): ScenarioResult {
         return fail(`${where}: ${step.tool} expected error ${step.expect.error}, got ${ok ? "ok" : error ?? "an error"}`)
       }
     }
+    if (scenario.final?.count !== undefined && board.records().length !== scenario.final.count)
+      return fail(`final: ${board.records().length} records, expected ${scenario.final.count}`)
     for (const [id, want] of Object.entries(scenario.final?.records ?? {})) {
       let record: BoardRecord
       try { record = board.get(id) } catch { return fail(`final: record ${id} is missing`) }

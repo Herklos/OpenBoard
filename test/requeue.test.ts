@@ -196,6 +196,26 @@ test("a gate names the role that reached it, never the owner", () => {
   t.board.close()
 })
 
+test("a pre-upgrade snapshot of a split emoji still matches journal replay", () => {
+  const { t, task } = heldTask()
+  const summary = "é".repeat(499) + "😀" + "tail"
+  t.board.note("requeued", { id: task.id, resume: { session: "owner", steps: 0, summary } })
+  writeProjections(t.dir, t.board)
+  t.board.close()
+  const path = join(t.dir, "state/snapshot.json")
+  const snap = JSON.parse(readFileSync(path, "utf8"))
+  const kept = sanitizeProviderText(summary, 10_000).slice(0, 500)
+  assert.equal(kept.isWellFormed(), false)
+  snap.state.runner.resume[task.id].summary = kept
+  snap.sum = snapshotSum(snap.state)
+  writeFileSync(path, canonical(snap) + "\n")
+  const opened = t.reopen()
+  assert.equal(opened.matchesSnapshot(path), true)
+  assert.equal(opened.runner.resume[task.id]!.summary!.isWellFormed(), true)
+  assert.equal(opened.runner.resume[task.id]!.summary, sanitizeProviderText(summary, 500))
+  opened.close()
+})
+
 test("applying requeued sanitizes resume.summary", () => {
   const { t, task } = heldTask()
   const raw = "Bearer super-secret-token sk-abc1234567890\u0001" + "z".repeat(600)

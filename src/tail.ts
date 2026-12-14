@@ -1,6 +1,8 @@
 import { stripVTControlCharacters } from "node:util"
 import { runnerDiagDetail, sanitizeProviderText, suspensionLine, type RunnerDiag } from "./cause.ts"
+import { localTime } from "./clock.ts"
 import type { BoardEvent } from "./events.ts"
+import { clip } from "./text.ts"
 
 const timeOf = (ts: string) => /^(\d{4}-\d{2}-\d{2}T)?(\d{2}:\d{2}:\d{2})/.exec(ts)?.[2] ?? ts
 
@@ -48,12 +50,14 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
     up ? entry("config", message, level) : `${t} ${message}`
   const list = (raw: unknown) => Array.isArray(raw) ? raw.map((item) => logText(item, 100, up?.secrets)).join(", ") : ""
   switch (event.type) {
-    case "config_reloaded":
-      return configEntry(`config reloaded: ${list(d.changed)}`)
+    case "config_reloaded": {
+      const changed = list(d.changed)
+      return configEntry(`config reloaded: ${d.recovered === true && !changed ? "recovered (no changes)" : changed}`)
+    }
     case "config_reload_failed":
       return configEntry(`config reload failed: ${logText(d.error, 300, up?.secrets)} (last good config kept)`, "warn")
     case "agents_changed":
-      return configEntry(`agent files changed: ${list(d.files)} (restart openboard up if a model changed)`)
+      return configEntry(`agent files changed: ${list(d.files)} (run opencode reload or restart openboard up if a model changed)`)
     case "filed":
       if (!up) return `${t} ${d.by?.role ?? "owner"} filed ${d.id}`
       if (typeof d.handoff?.from === "string")
@@ -67,9 +71,16 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
     case "released":
       return up ? entry("flow", `released ${id}`, "verbose") : `${t} released ${d.id}`
     case "advanced":
-    case "held":
-      if (!up) return `${t} ${d.id} ${event.type}`
-      return entry("flow", `${id} · ${d.phase === "awaiting_approval" ? "approval needed from you" : value(d.phase ?? d.status ?? event.type)}`)
+    case "held": {
+      if (event.type === "advanced" && typeof d.reason === "string" && d.reason) {
+        const sent = `sent back${typeof d.loops === "number" ? ` (round ${d.loops})` : ""}: ${value(d.reason, 160)}`
+        return up ? entry("flow", `${id} · ${sent}`) : `${t} ${d.id} · ${sent}`
+      }
+      const reason = event.type === "held" && d.reason ? value(d.reason, 160) : ""
+      const phase = d.phase === "awaiting_approval" ? "approval needed from you" : value(d.phase ?? d.status ?? event.type)
+      if (!up) return reason ? `${t} ${value(d.id)} held: ${reason}` : `${t} ${d.id} ${event.type}`
+      return entry("flow", `${id} · ${phase}${reason ? `: ${reason}` : ""}`)
+    }
     case "decided":
       return up ? entry("flow", `${id} decided${d.via ? ` via ${value(d.via)}` : ""}`) : `${t} decided`
     case "requeued":
@@ -83,20 +94,23 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
         const failed = d.outcome === "failed"
         const action = failed ? "failed" : d.outcome === "idle" ? "timed out" : "hit the step limit"
         const kind = value(d.cause?.kind) || (failed ? "unknown" : d.outcome)
-        const status = typeof d.cause?.status === "number" ? ` (${d.cause.status})` : ""
+        const status = typeof d.cause?.status === "number" && d.cause.status >= 400 ? ` (${d.cause.status})` : ""
         const detail = value(runnerDiagDetail(diag))
         const reason = kind === "no_progress" ? "" : value(d.cause?.message, up ? 48 : 300)
         const session = value(d.session)
-        const next = kind === "no_progress" ? ` · next: ${session ? `opencode export ${session}` : "openboard status"}` : ""
-        const start = `${role} ${action} after ${duration(diag.duration_ms)}: ${kind}${status} (${detail})${reason ? ` · ${reason}` : ""}`
-        const reply = value(diag.reply, up ? Math.max(0, 159 - start.length - next.length - " · reply «»".length) : 160)
+        const next = kind === "no_progress" ? ` · next: ${session ? `opencode session export ${session}` : "openboard status"}` : ""
+        let start = `${role} ${action} after ${duration(diag.duration_ms)}: ${kind}${status} (${detail})${reason ? ` · ${reason}` : ""}`
+        const room = 159
+        const replyMark = " · reply «»"
+        if (up && start.length + next.length > room) start = clip(start, Math.max(0, room - next.length))
+        const reply = value(diag.reply, up ? Math.max(0, room - start.length - next.length - replyMark.length) : 160)
         const message = `${start}${reply ? ` · reply «${reply}»` : ""}${next}`
         return up ? entry("runner", message, failed ? "error" : "warn") : `${t} runner ${message}`
       }
       if (!up) {
         const c = d.cause
         if (d.outcome === "failed")
-          return `${t} runner ${role} failed: ${value(c?.kind) || "unknown"}${c?.status ? ` (${value(c.status)})` : ""} ${value(c?.message)}`.trim()
+          return `${t} runner ${role} failed: ${value(c?.kind) || "unknown"}${typeof c?.status === "number" && c.status >= 400 ? ` (${value(c.status)})` : ""} ${value(c?.message)}`.trim()
         return `${t} runner ${d.role} stopped: ${d.reason} (${d.outcome})`
       }
       if (d.reason === "idle") return entry("runner", `${role} timed out: no activity${typeof d.idle_seconds === "number" ? ` for ${value(d.idle_seconds)}s` : ""}`, "warn")
@@ -108,9 +122,12 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       return entry("runner", [`${role} done${card ? ` ${card}` : ""}`, ...details.filter(Boolean)].join(" · "))
     }
     case "runner_suspended":
-      return up ? entry("runner", `${role} suspended until ${value(d.until)}: ${cause()}`, "error")
+      return up ? entry("runner", `${role} suspended until ${value(localTime(String(d.until ?? "")))}: ${cause()}`, "error")
         : `${t} ${suspensionLine(String(d.role ?? ""), Number(d.failures ?? 0), String(d.until ?? ""), d.cause)}`
+    case "runner_tool":
+      return up ? undefined : ""
     case "runner_resumed":
+      if (d.via === "login_refreshed") return up ? entry("runner", `login refreshed: resuming ${role}`) : `${t} login refreshed: resuming ${d.role}`
       return up ? entry("runner", `${role} resumed (${value(d.via) || "owner"})`)
         : `${t} runner ${d.role} resumed (${d.via ?? "owner"})`
     case "runner_breaker_tripped":

@@ -6,7 +6,7 @@ import { once } from "node:events"
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { acquireLock, formatProcessStart, lockedMessage, processStart, readLock, LockHeld } from "../src/lock.ts"
+import { acquireLock, formatProcessStart, lockedMessage, processCommand, processStart, readLock, LockHeld } from "../src/lock.ts"
 import { EventLog } from "../src/events.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
@@ -68,6 +68,46 @@ test("take and release preserve the free file, and a live owner cannot be displa
   held.release()
   assert.deepEqual(readLock(dir), next.owner)
   next.release()
+})
+
+function isZombie(pid: number): boolean {
+  if (process.platform === "linux") {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8")
+      return stat.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[0] === "Z"
+    } catch { return false }
+  }
+  const ps = spawnSync("/bin/ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 1000 })
+  return ps.status === 0 && ps.stdout.trim().startsWith("Z")
+}
+
+test("a zombie pid does not keep the lock", async (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const parent = spawn("/bin/sh", ["-c", "sleep 0 & echo $!; exec sleep 30"], { stdio: ["ignore", "pipe", "ignore"] })
+  t.after(() => parent.kill("SIGKILL"))
+  const text = await new Promise<string>((resolve, reject) => {
+    let buf = ""
+    parent.stdout!.setEncoding("utf8")
+    parent.stdout!.on("data", (c) => { buf += c; if (buf.includes("\n")) resolve(buf) })
+    parent.once("error", reject)
+    parent.once("exit", () => reject(new Error("zombie parent exited")))
+  })
+  const pid = Number(text.trim())
+  let zombie = false
+  const confirmed = Date.now() + 2000
+  while (Date.now() < confirmed) {
+    zombie = isZombie(pid)
+    if (zombie) break
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  assert.equal(zombie, true)
+  const start = processStart(pid)
+  assert.ok(start)
+  writeFileSync(join(dir, ".lock"), JSON.stringify({ pid, start, id: "zombie" }))
+  assert.equal(readLock(dir), undefined)
+  const held = acquireLock(dir)
+  held.release()
 })
 
 test("a live holder whose start is unknown keeps the lock", (t) => {
@@ -387,4 +427,15 @@ test("a live opencode holder is never told to be stopped; any other holder is", 
     return true
   })
   assert.match(lockedMessage({ pid: 1, start: "x" }, "node scripts/other.js", 5), /Stop that process/)
+})
+
+test("a holder command is cut on a character boundary", (t) => {
+  const head = `${process.execPath} -e setInterval(() => {}, 1e9) `
+  assert.ok(head.length < 200)
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)", `${"y".repeat(199 - head.length)}😀`])
+  t.after(() => child.kill())
+  const command = processCommand(child.pid!)
+  assert.ok(command)
+  assert.equal(command.isWellFormed(), true)
+  assert.ok(command.length <= 200)
 })

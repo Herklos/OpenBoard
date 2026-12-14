@@ -167,8 +167,8 @@ test("a domain cannot be removed while an unfinished record uses one of its work
 test("a skeleton domain installs on a project without engineering and uses its template skills", () => {
   const dir = tmp()
   const r = installDomain(dir, "product", { templates: T })
-  assert.ok(r.created.includes(".opencode/skills/plan/SKILL.md") && r.created.includes(".opencode/skills/verify/SKILL.md"))
-  assert.ok(installed(dir).domains.product.files[".opencode/skills/plan/SKILL.md"])
+  assert.ok(r.created.includes(".opencode/skills/draft/SKILL.md") && r.created.includes(".opencode/skills/verify/SKILL.md"))
+  assert.ok(installed(dir).domains.product.files[".opencode/skills/draft/SKILL.md"])
 })
 
 test("the engine loads installed domains and board_file carries the domain on the record", () => {

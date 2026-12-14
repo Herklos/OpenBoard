@@ -1,5 +1,6 @@
 // One OpenBoard session title, updated from status(). No journal write. Session errors are logged and swallowed.
 import type { StatusData } from "./status.ts"
+import { clip } from "./text.ts"
 
 const WINDOW_MS = 10 * 60 * 1000
 const WRITER = "OpenBoard:"
@@ -23,15 +24,15 @@ export function sessionTitle(data: StatusData, counts: { records: number; needsY
     else text = `OpenBoard: ${counts.records} records, ${counts.needsYou} need you, runner on`
   }
   text = text.replace(/[\u0000-\u001F\u007F]/g, "")
-  return text.length > 120 ? text.slice(0, 120) : text
+  return clip(text, 120)
 }
 
 function suspensionTitle(role: string, line: string): string | undefined {
-  const match = /suspended until (?:\d{4}-\d{2}-\d{2} )?(\d{2}:\d{2}) UTC \(level \d+\): ([^;(.]+)/.exec(line)
+  const match = /suspended until (?:\d{4}-\d{2}-\d{2} )?(\d{2}:\d{2}) (\S+)(?: \(\d{2}:\d{2} UTC\))? \(level \d+\): ([^;(.]+)/.exec(line)
   if (!match) return `OpenBoard: ${role} suspended`
-  const kind = match[2].trim()
+  const kind = match[3].trim()
   const what = kind === "idle" || kind === "limit" ? `${kind} ×3` : kind
-  return `OpenBoard: ${role} suspended: ${what}, resumes ${match[1]} UTC`
+  return `OpenBoard: ${role} suspended: ${what}, resumes ${match[1]} ${match[2]}`
 }
 
 type Row = { id: string; title?: string }

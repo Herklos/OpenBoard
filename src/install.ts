@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto"
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
+import { parse } from "yaml"
 import { planDomain } from "./domain.ts"
 import { boardRoot } from "./root.ts"
 
@@ -9,13 +10,55 @@ export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
 const DEV_ENTRY = ".opencode/plugins/board.ts"
 const INSTALL = ".board/install.json"
-const IGNORE = [".board/state/", ".board/records/", ".board/BOARD.md", ".board/log/*.tmp", ".board/runner.stop", ".board/log/.lock", ".board/inbox/", ".board/chat/"]
+export const ignoreLines = (commitJournal: boolean) => [
+  ".board/state/", ".board/records/", ".board/BOARD.md",
+  ...(commitJournal ? [".board/log/*.tmp"] : [".board/log/"]),
+  ".board/runner.stop",
+  ...(commitJournal ? [".board/log/.lock"] : []),
+  ".board/inbox/", ".board/chat/", ".board/.domain-*/", ".board/**/*.bak-*", ".gitignore.bak-*",
+]
+
+/** `journal.commit: true` in .board/config.yaml keeps the journal in git. The default keeps it local. */
+export function journalCommit(root: string): boolean {
+  try { return parse(readFileSync(join(root, ".board", "config.yaml"), "utf8"))?.journal?.commit === true }
+  catch { return false }
+}
 
 export const RUNTIME_DIRS = [".board/inbox", ".board/state"]
 
-export function missingIgnoreLines(text: string): string[] {
+export function missingIgnoreLines(text: string, commitJournal = false): string[] {
   const have = text.split("\n").map((line) => line.trim())
-  return IGNORE.filter((line) => !have.includes(line) && !have.includes(line.replace(/\/$/, "")) && !have.includes(line.replace(/\/?$/, "/")))
+  return ignoreLines(commitJournal).filter((line) => !have.includes(line) && !have.includes(line.replace(/\/$/, "")) && !have.includes(line.replace(/\/?$/, "/")))
+}
+
+const covers = (have: string, line: string) => have === line || have === line.replace(/\/$/, "") || have === line.replace(/\/?$/, "/")
+
+/** Ignore text after this install. With `journal.commit`, the directory rule is dropped so `events.ndjson` can be added. */
+export function gitignoreText(text: string, commitJournal = false): string {
+  const drop = commitJournal ? new Set([".board/log/", ".board/log", "/.board/log/", "/.board/log"]) : new Set<string>()
+  const lines = text.length ? text.split("\n") : []
+  if (lines.at(-1) === "") lines.pop()
+  const kept = lines.filter((line) => !drop.has(line.trim()))
+  for (const line of ignoreLines(commitJournal))
+    if (!kept.some((have) => covers(have.trim(), line))) kept.push(line)
+  if (!commitJournal) {
+    const bare = (line: string) => line.trim().replace(/^\//, "")
+    const ignoresDir = (line: string) => !line.trim().startsWith("!") && covers(bare(line), ".board/log/")
+    const unignores = (line: string) => {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith("!")) return false
+      const body = trimmed.slice(1).replace(/^\//, "")
+      return body === ".board/log" || body === ".board/log/" || body.startsWith(".board/log/")
+    }
+    let lastIgnore = -1
+    let lastUnignore = -1
+    kept.forEach((line, i) => {
+      if (ignoresDir(line)) lastIgnore = i
+      if (unignores(line)) lastUnignore = i
+    })
+    if (lastUnignore > lastIgnore) kept.push(".board/log/")
+  }
+  return kept.length ? kept.join("\n") + "\n" : ""
 }
 
 export class InitError extends Error {
@@ -134,11 +177,10 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
   const ig = join(dir, ".gitignore")
   const ignoreStat = lstatSync(ig, { throwIfNoEntry: false })
   if (!ignoreStat || ignoreStat.isFile()) {
-    const old = ignoreStat ? readFileSync(ig) : Buffer.alloc(0)
-    const missing = missingIgnoreLines(old.toString("utf8"))
-    if (missing.length) {
-      const suffix = (old.length && old.at(-1) !== 10 ? "\n" : "") + missing.join("\n") + "\n"
-      plan.push({ path: ".gitignore", data: Buffer.concat([old, Buffer.from(suffix)]) })
+    const old = ignoreStat ? readFileSync(ig, "utf8") : ""
+    const next = gitignoreText(old, journalCommit(dir))
+    if (next !== old) {
+      plan.push({ path: ".gitignore", data: next })
       r.gitignore = ignoreStat ? "appended" : "created"
     }
   }

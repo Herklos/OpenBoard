@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSyn
 import { join } from "node:path"
 import { A, approvedSpecAndTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
-import { clearRejected, deposit, drainInbox, inboxOverlay, pendingHash, summaryOf, watchInbox, MAX_ITEM_BYTES } from "../src/inbox.ts"
+import { cleanText, clearRejected, deposit, drainInbox, inboxOverlay, pendingHash, summaryOf, watchInbox, MAX_ITEM_BYTES } from "../src/inbox.ts"
 import { Presence } from "../src/presence.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { Runner } from "../src/runner.ts"
@@ -15,6 +15,14 @@ import { loadConfig } from "../src/config.ts"
 import { viewsFromBoard } from "../src/views.ts"
 
 const NO_SERVER = "queued in .board/inbox/ but not applied yet: no opencode server is running here, and OpenBoard runs inside opencode as a plugin, not as a standalone daemon.\nStart opencode here (opencode --standalone or opencode serve) to apply it."
+
+test("an approval summary truncates before a split emoji", () => {
+  const text = `${"a".repeat(398)}😀z`
+  const out = cleanText(text, 400)
+  assert.equal(out.isWellFormed(), true)
+  assert.equal(out.endsWith("…"), true)
+  assert.equal(out.includes("😀"), false)
+})
 
 test("file, approve, reject and requeue are applied once with via cli and a complete owner", async () => {
   const t = tmpBoard()

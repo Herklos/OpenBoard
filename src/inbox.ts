@@ -9,6 +9,7 @@ import { canonical } from "./events.ts"
 import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
+import { clip } from "./text.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
@@ -210,7 +211,7 @@ function applySignal(board: Board, args: Record<string, unknown>) {
   return board.fileSignal({ source, signature, title, body })
 }
 
-function applyFile(board: Board, args: Record<string, unknown>): { id: string } {
+function applyFile(board: Board, args: Record<string, unknown>): { id: string; phase: string; step: string; kind: string; title: string } {
   const title = checkText(args.title, "title")
   const body = checkBody(args.body, "body")
   if (!title || !title.trim()) invalid("schema_invalid", "A title is required.", "Pass --title.")
@@ -228,10 +229,23 @@ function applyFile(board: Board, args: Record<string, unknown>): { id: string } 
   }, "owner")
   const tags = Array.isArray(args.tags) ? args.tags.filter((tag): tag is string => typeof tag === "string") : []
   if (tags.length) board.tag(record.id, { add: tags }, "owner")
-  return { id: record.id }
+  return { ...decisionState(record), kind: record.kind, title: record.title }
 }
 
-function applyDecision(board: Board, item: InboxItem, decision: "approve" | "reject"): { id: string } {
+function decisionState(record: BoardRecord): { id: string; phase: string; step: string } {
+  const phase = record.run.phase
+  const step = phase === "done" || record.run.pos >= record.flow.length ? "done" : (stepLabel(record.flow[record.run.pos]) ?? "")
+  return { id: record.id, phase, step }
+}
+
+function appliedResult(board: Board, itemId: string): Record<string, unknown> | undefined {
+  for (let i = board.events.length - 1; i >= 0; i--) {
+    const event = board.events[i]!
+    if (event.type === "inbox_applied" && event.data.item === itemId && isObject(event.data.result)) return event.data.result
+  }
+}
+
+function applyDecision(board: Board, item: InboxItem, decision: "approve" | "reject"): { id: string; phase: string; step: string } {
   const id = item.args.id
   if (typeof id !== "string" || !id) invalid("schema_invalid", "An id is required.", "Pass the record id.")
   const note = checkText(item.args.note, "note", Board.NOTE_MAX)
@@ -245,8 +259,7 @@ function applyDecision(board: Board, item: InboxItem, decision: "approve" | "rej
   const step = stepLabel(record.flow[record.run.pos]) ?? ""
   if (seen.phase !== record.run.phase || seen.step !== step || seen.pendingHash !== pendingHash(record))
     throw new BoardError("stale_approval", `${id} changed after it was shown.`, "Run the command again and read the new summary.")
-  board.decide(id, decision, note)
-  return { id }
+  return decisionState(board.decide(id, decision, note))
 }
 
 export type DrainHooks = {
@@ -278,8 +291,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         const id = item.args.id
         if (typeof id !== "string") throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
         const note = checkText(item.args.note, "note", Board.NOTE_MAX)
-        board.requeue(id, note)
-        result = { id }
+        result = decisionState(board.requeue(id, note))
         break
       }
       case "runner_resume": {
@@ -412,7 +424,8 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       item = parseItem(readFileSync(path, "utf8"), st.size)
       if (item.action === "chat" && hooks.deferChat) continue
       if (applied.has(item.id)) {
-        place(dir, name, { ...item, result: { already: true } }, "done")
+        const prior = appliedResult(board, item.id)
+        place(dir, name, { ...item, result: prior ? { ...prior, already: true } : { already: true } }, "done")
         moved = true
         continue
       }
@@ -546,7 +559,7 @@ export function clearRejected(boardDir: string): number {
 export function cleanText(value: unknown, max = 400): string {
   const text = typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value)
   const flat = text.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim()
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+  return flat.length > max ? `${clip(flat, max - 1)}…` : flat
 }
 
 export type OverlayItem = {
