@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.ts"
 import { deposit, pendingHash } from "../src/inbox.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board, stepLabel } from "../src/store.ts"
-import { SHOT_NEED_STATES, SHOT_OVERLAYS, SHOT_SCREENS, SHOT_SIZES, SHOT_THEMES } from "../src/web/shot-plan.ts"
+import { SHOT_HOME, SHOT_HOME_SIZES, SHOT_NEED_STATES, SHOT_OVERLAYS, SHOT_SCREENS, SHOT_SIZES, SHOT_THEMES } from "../src/web/shot-plan.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const shots = process.env.SHOTS || mkdtempSync(join(tmpdir(), "ob-web-shots-"))
@@ -470,6 +470,70 @@ for (const scheme of schemes) {
       results.push({ file, width, scheme, heading: state, verdict, probe })
       console.log(`${file} ${verdict} ${state}`)
     }
+  }
+}
+
+const homeStates = [...SHOT_HOME]
+for (const scheme of schemes) {
+  for (const [width, height] of SHOT_HOME_SIZES) {
+    const at = new Date()
+    const day = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`
+    const activityFile = join(boardDir, "state", "activity", `${day}.ndjson`)
+    rmSync(activityFile, { force: true })
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
+    await read(`location.hash = ${JSON.stringify(`debug=layout&scheme=${scheme}`)}`)
+    await send("Page.reload", {})
+    await waitTheme(width, scheme)
+    const openHome = async () => {
+      const until = Date.now() + 8000
+      let heading = ""
+      while (Date.now() < until) {
+        const inner = Number(await read("window.innerWidth") ?? 0)
+        await read(`document.querySelector('[data-screen="home"]')?.click()`)
+        heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
+        if (heading.includes("Home") && inner === width) break
+        await new Promise((resolve) => setTimeout(resolve, 150))
+      }
+      return heading
+    }
+    if (!(await openHome()).includes("Home")) shotFailed = true
+    await refreshProbe()
+    const idleProbeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
+    let idleProbe = null
+    try { idleProbe = idleProbeText ? JSON.parse(idleProbeText) : null } catch { idleProbe = null }
+    const idleVerdict = verdictOf(idleProbe, width)
+    if (idleVerdict !== "ok") shotFailed = true
+    const idleFile = await capturePng(`home-${homeStates[0]}`, width, height, scheme)
+    results.push({ file: idleFile, width, scheme, heading: "Home", verdict: idleVerdict, probe: idleProbe })
+    console.log(`${idleFile} home ${homeStates[0]} ${idleVerdict}`)
+    mkdirSync(join(boardDir, "state", "activity"), { recursive: true })
+    const stamp = new Date().toISOString()
+    writeFileSync(activityFile, [
+      { ts: stamp, session: "s-shot", role: "builder", type: "start", model: "xai/grok-4.7" },
+      { ts: stamp, session: "s-shot", role: "builder", type: "claim", card: "T-1", step: "implement" },
+      { ts: stamp, session: "s-shot", role: "builder", type: "tool", tool: "bash", target: "npm test" },
+    ].map((line) => JSON.stringify(line)).join("\n") + "\n")
+    await send("Page.reload", {})
+    await waitTheme(width, scheme)
+    await openHome()
+    const readyUntil = Date.now() + 8000
+    let ready = false
+    while (Date.now() < readyUntil) {
+      ready = Boolean(await read(`!!document.querySelector(".work-live")`))
+      if (ready) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    if (!ready) shotFailed = true
+    await refreshProbe()
+    const runningProbeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
+    let runningProbe = null
+    try { runningProbe = runningProbeText ? JSON.parse(runningProbeText) : null } catch { runningProbe = null }
+    const runningVerdict = !ready ? "fail" : verdictOf(runningProbe, width)
+    if (runningVerdict !== "ok") shotFailed = true
+    const runningFile = await capturePng(`home-${homeStates[1]}`, width, height, scheme)
+    results.push({ file: runningFile, width, scheme, heading: "Home", verdict: runningVerdict, probe: runningProbe })
+    console.log(`${runningFile} home ${homeStates[1]} ${runningVerdict}`)
+    rmSync(activityFile, { force: true })
   }
 }
 

@@ -25,7 +25,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
 }
 export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate", "domain"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
-export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit"] as const
+export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit", "roleSessions"] as const
 export const DOMAIN_FIELDS = ["name", "title", "icon", "owns", "screens", "badge"] as const
 export const RECORD_ROW_FIELDS = ["id", "title", "kind", "status", "column", "step", "role", "refs", "domain", "untrusted", "fields"] as const
 export const BOUNDS = {
@@ -561,6 +561,12 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const day = now.toISOString().slice(0, 10)
     const startsToday = state.runner.days[day] ?? 0
     const dailyLimit = state.config.runner.max_sessions_per_day
+    const roleSessions = new Map<string, number>()
+    for (const event of state.events) {
+      if (event.type !== "runner_started" || !event.ts.startsWith(day)) continue
+      const role = event.data.role
+      if (typeof role === "string" && role) roleSessions.set(role, (roleSessions.get(role) ?? 0) + 1)
+    }
     const running = index.running
     const queuedFor = (role: string) => phaseOf(index, "queued").some((record) => expectedRole(record) === role)
     const agents = Object.keys(state.config.roles).sort().map((role) => {
@@ -597,6 +603,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         consecutiveFailures: failures,
         startsToday,
         dailyLimit,
+        roleSessions: roleSessions.get(role) ?? 0,
         ...(lined?.claimMs === undefined ? {} : { claimMs: lined.claimMs }),
       }
     })

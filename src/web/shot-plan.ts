@@ -6,6 +6,13 @@ export const SHOT_SIZES = [
 
 export const SHOT_THEMES = ["light", "dark"] as const
 
+export const SHOT_HOME = ["idle", "running"] as const
+
+export const SHOT_HOME_SIZES = [
+  [390, 844],
+  [1280, 800],
+] as const
+
 export const SHOT_SCREENS = [
   ["needs", "Needs me"],
   ["board", "Board"],

@@ -18,6 +18,9 @@ import { runnerAvailability } from "../runner.ts"
 import { sandboxUsable } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
+import { readActivity, type ActivityLine } from "../activity.ts"
+import { journalSentence, visibleActivity } from "./feed.ts"
+import { renderToday, renderWorking, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
 import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./render.ts"
 import { openUrl } from "./open.ts"
@@ -163,6 +166,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const pingMs = options.pingMs ?? PING_MS
   let streams = 0
   let previous = ""
+  let workTitles: Record<string, string> = {}
+  let workWaiting: WorkWaiting[] = []
   let lastSeq = 0
   let lastJournal: "live" | "stopped" = "stopped"
   let seenSeq = -1
@@ -219,6 +224,41 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         }
         const part = viewsFromBoard(board, { ...opts, view: name })
         views[name] = part[name]
+        if (name === "activity") {
+          const activity = part[name] as { events?: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; sentence?: string }[] }
+          for (const event of activity.events ?? []) event.sentence = journalSentence(event)
+        }
+      }
+      if (!filters?.view) {
+        const now = new Date()
+        const showText = config.observability.show.includes("text")
+        const activity = readActivity(boardDir)
+        const roles = (views.agents as { roles?: { role: string; state?: { kind?: string; detail?: string } }[] } | undefined)?.roles ?? []
+        workWaiting = roles.filter((role) => role.state?.kind !== "running" && role.state?.kind !== "interactive").map((role) => ({
+          role: role.role,
+          reason: (role.state?.detail ?? "").replace(/\s*\(claimMs \d+\)/g, "").trim(),
+        }))
+        workTitles = {}
+        for (const event of (views.activity as { events?: { record?: string; title?: string }[] } | undefined)?.events ?? []) {
+          if (event.record && event.title) workTitles[event.record] = event.title
+        }
+        views.today = renderToday(todayNumbers({
+          now,
+          sessions: board.runner.days[now.toISOString().slice(0, 10)] ?? 0,
+          limit: board.config.runner.max_sessions_per_day,
+          events: board.events.map((event) => ({
+            ts: event.ts,
+            type: event.type,
+            id: typeof event.data.id === "string" ? event.data.id : undefined,
+            phase: typeof event.data.phase === "string" ? event.data.phase : undefined,
+            status: typeof event.data.status === "string" ? event.data.status : undefined,
+            outcome: typeof event.data.outcome === "string" ? event.data.outcome : undefined,
+          })),
+          activity,
+        }))
+        views.work = renderWorking(workingNow(visibleActivity(activity, showText), {
+          now: now.getTime(), showText, titles: workTitles, waiting: workWaiting,
+        }))
       }
       return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views }
     } finally { board.close() }
@@ -572,6 +612,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if ("missing" in snap || "broken" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
         return send(res, 200, JSON.stringify(snap.views.record), "application/json; charset=utf-8")
       }
+      if (path === "/api/activity") {
+        try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }
+        const sinceRaw = search.get("since")
+        const since = sinceRaw && Number.isFinite(Date.parse(sinceRaw)) ? new Date(sinceRaw) : undefined
+        const session = search.get("session") || undefined
+        const showText = config.observability.show.includes("text")
+        return json(res, 200, { lines: visibleActivity(readActivity(boardDir, { since, session }), showText), text: showText })
+      }
       if (path === "/api/stream") {
         if (method === "HEAD") {
           res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream; charset=utf-8", "Connection": "keep-alive", "Content-Length": "0" })
@@ -621,6 +669,51 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     seenHash = boot.hash
   }
   try { watcher = watch(logDir, () => schedule()); watcher.unref() } catch { /* poll covers a missing watch */ }
+  const activityDir = join(boardDir, "state", "activity")
+  const actOffsets = new Map<string, number>()
+  let actWatch: FSWatcher | undefined
+  const takeActivity = (): ActivityLine[] => {
+    let names: string[] = []
+    try { names = readdirSync(activityDir).filter((name) => /^\d{4}-\d{2}-\d{2}\.ndjson$/.test(name)) }
+    catch { return [] }
+    const found: ActivityLine[] = []
+    for (const name of names) {
+      const path = join(activityDir, name)
+      let text = ""
+      try { text = readFileSync(path, "utf8") } catch { continue }
+      const prev = actOffsets.get(path) ?? 0
+      const start = text.length < prev ? 0 : prev
+      const chunk = text.slice(start)
+      const end = chunk.lastIndexOf("\n")
+      if (end < 0) continue
+      actOffsets.set(path, start + end + 1)
+      for (const raw of chunk.slice(0, end).split("\n")) {
+        if (!raw) continue
+        try {
+          const row = JSON.parse(raw) as ActivityLine
+          if (row && typeof row.ts === "string" && typeof row.session === "string" && typeof row.type === "string") found.push(row)
+        } catch { /* skip a torn line */ }
+      }
+    }
+    return found
+  }
+  const publishActivity = () => {
+    const showText = config.observability.show.includes("text")
+    const lines = visibleActivity(takeActivity(), showText)
+    if (!lines.length) return
+    const html = renderWorking(workingNow(visibleActivity(readActivity(boardDir), showText), {
+      now: Date.now(), showText, titles: workTitles, waiting: workWaiting,
+    }))
+    for (const res of clients) {
+      try { writeEvent(res, "activity", { lines, html }) } catch { clients.delete(res) }
+    }
+  }
+  takeActivity()
+  const armActivity = () => {
+    if (actWatch) return
+    try { actWatch = watch(activityDir, () => publishActivity()); actWatch.unref() } catch { /* the poll reads the directory once it exists */ }
+  }
+  armActivity()
   const stamp = (): string => {
     let names: string[] = []
     try { names = readdirSync(logDir) } catch { names = [] }
@@ -643,6 +736,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try {
       const key = stamp()
       if (key !== pollState.key) { pollState.key = key; schedule() }
+      armActivity()
+      publishActivity()
       const chatKey = chatStamp()
       if (chatKey !== pollState.chat) {
         pollState.chat = chatKey
@@ -701,6 +796,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (debounce) clearTimeout(debounce)
       if (inboxDebounce) clearTimeout(inboxDebounce)
       watcher?.close()
+      actWatch?.close()
       inboxWatcher?.close()
       for (const res of clients) res.end()
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()))

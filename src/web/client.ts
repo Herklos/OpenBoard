@@ -1184,12 +1184,6 @@ async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<str
 let lastModel: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } } | undefined
 let lastBoard: unknown
 
-function recentActivity(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
-  const events = [...((views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? [])]
-  events.sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
-  return events.slice(0, 5)
-}
-
 function activityEventsOf(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
   const base = (views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? []
   const refused = (overlayForPaint()?.items ?? []).filter((item) => item.state === "refused")
@@ -1285,7 +1279,12 @@ function paintHome() {
   if (!homePage.root.isConnected) appEl?.replaceChildren(homePage.root)
   const needs = (lastViews?.needs as { items?: Record<string, unknown>[] } | undefined)?.items ?? []
   const queued = new Set(overlayForPaint()?.items.filter((item) => item.state === "queued").map((item) => item.targetId))
-  homePage.update({ pulse, chat, write: writeMode, needs: needs.filter((item) => !queued.has(String(item.id))), activity: recentActivity(lastViews) })
+  homePage.update({
+    pulse, chat, write: writeMode,
+    needs: needs.filter((item) => !queued.has(String(item.id))),
+    work: typeof lastViews?.work === "string" ? lastViews.work : undefined,
+    today: typeof lastViews?.today === "string" ? lastViews.today : undefined,
+  })
 }
 
 let agentsKey = ""
@@ -1524,6 +1523,15 @@ async function stream() {
         } else {
           await loadInbox().catch(() => {})
           paintLast()
+        }
+      } else if (part.includes("event: activity")) {
+        const dataLine = part.split("\n").find((line) => line.startsWith("data: "))
+        if (dataLine) {
+          try {
+            const body = JSON.parse(dataLine.slice(6)) as { html?: string }
+            if (lastViews && typeof body.html === "string") lastViews.work = body.html
+            if (homePage) paintHome()
+          } catch { /* the next snapshot replaces the rows */ }
         }
       } else if (part.includes("event: reset") || part.includes("event: changed")) {
         const data = part.split("\n").find((line) => line.startsWith("data: "))

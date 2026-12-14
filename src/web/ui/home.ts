@@ -33,13 +33,21 @@ export function home(actions: {
   const form = h("form", { class: "chat-compose" }, composer, send, readonly)
   const needs = h("div", null)
   const today = h("div", null)
+  const working = h("div", null)
+  working.addEventListener("click", (event) => {
+    const row = (event.target as Element | null)?.closest<HTMLElement>("[data-record]")
+    const id = row?.dataset.record
+    if (id) actions.record(id)
+  })
   const openAll = h("a", { href: "#screen=needs" }, HOME.openAll)
   openAll.addEventListener("click", (event) => { event.preventDefault(); actions.navigate("needs") })
   const root = h("section", { class: "home" }, h("h1", null, HOME.title), pulse,
     h("div", { class: "home-columns" },
-      h("section", { class: "ui-card home-chat" },
-        h("header", null, h("div", { class: "home-primary" }, h("h2", null, HOME.primary), h("code", null, HOME.model)),
-          h("p", { class: "quiet" }, HOME.promise)), stream, form),
+      h("div", { class: "home-main" },
+        h("section", { class: "ui-card home-work" }, h("h2", null, HOME.working), working),
+        h("section", { class: "ui-card home-chat" },
+          h("header", null, h("div", { class: "home-primary" }, h("h2", null, HOME.primary), h("code", null, HOME.model)),
+            h("p", { class: "quiet" }, HOME.promise)), stream, form)),
       h("div", { class: "home-side" },
         h("section", { class: "ui-card home-needs" }, h("header", { class: "section-head" }, h("h2", null, HOME.needs), openAll), needs),
         h("section", { class: "ui-card home-today" }, h("h2", null, HOME.today), today))))
@@ -124,7 +132,14 @@ export function home(actions: {
 
   let chatKey = ""
   let pulseData: Pulse | undefined
-  function update(data: { pulse?: Pulse; chat?: Chat; write: boolean; needs: Row[]; activity: Row[] }) {
+  function tickWork() {
+    for (const node of working.querySelectorAll<HTMLElement>("[data-start]")) {
+      const seconds = Math.max(0, Math.floor((Date.now() - Number(node.dataset.start)) / 1000))
+      const minutes = Math.floor(seconds / 60)
+      node.textContent = `${minutes ? `${minutes}m` : ""}${seconds % 60}s · ${node.dataset.steps ?? "0"} ${HOME.stepCount}`
+    }
+  }
+  function update(data: { pulse?: Pulse; chat?: Chat; write: boolean; needs: Row[]; work?: string; today?: string }) {
     writable = Boolean(data.write && data.chat?.write)
     syncForm()
     if (data.pulse !== pulseData) {
@@ -165,9 +180,11 @@ export function home(actions: {
         h("time", null, ago(Number(item.ageSeconds ?? 0)))),
       button(String(item.title), { class: "home-link" }, () => actions.record(String(item.id)))))
       : [h("p", { class: "quiet" }, HOME.noneWaiting)]))
-    today.replaceChildren(...(data.activity.length ? data.activity.map((event) => h("p", { class: "home-line" },
-      h("time", { class: "quiet" }, ago((Date.now() - Date.parse(String(event.ts))) / 1000)), " ",
-      [event.record, event.actor, event.verb].filter(Boolean).join(" · "))) : [h("p", { class: "quiet" }, HOME.noActivity)]))
+    if (data.work !== undefined) working.innerHTML = data.work
+    if (data.today !== undefined) today.innerHTML = data.today
+    tickWork()
   }
-  return { root, update }
+  const tick = setInterval(tickWork, 1000)
+  tick.unref?.()
+  return { root, update, stop() { clearInterval(tick) } }
 }

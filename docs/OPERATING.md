@@ -123,6 +123,7 @@ Send the web token as an `Authorization: Bearer …` header. Both GET endpoints 
 | Endpoint | JSON response |
 | --- | --- |
 | `GET /api/pulse` | `{domains: [{name, title, metric: {value, label}, context, state, waiting, screen}]}` for installed record domains. State is `Blocked`, `Needs you`, `On track`, or `Healthy`, in that order of precedence. |
+| `GET /api/activity` | `{lines, text}`. Recent `.board/state/activity/` lines, at most 200. `since` is an ISO timestamp and `session` filters one session. `text` is true when assistant text is included (`observability.show` contains `text`). The same lines arrive as an `activity` event on `/api/stream`. Read-only links can call it. |
 | `GET /api/chat` | `{session, messages, proposals, write}`. A message has `type: "message"`, `id`, `role`, `text`, `at`, and optional `refs`. Queued user messages have `pending: true`. Each proposal includes `state` and an optional `reason`. |
 | `POST /api/chat` | Send `{"text":"…"}` with 1–2000 characters and get HTTP 202 with `{queued, requestId}`. |
 
