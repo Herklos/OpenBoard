@@ -798,3 +798,48 @@ test("saving a corrected agent model resumes that role without an opencode reloa
     rmSync(p.dir, { recursive: true, force: true })
   }
 })
+
+const denyUsable = sandboxUsable(process.platform, { network: "deny" })
+
+test("the shell hook reads sandbox.network and sandbox.env_allow on every command, not at startup", { skip: !denyUsable && "sandbox not usable" }, async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state") }
+  delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
+  const hooks = new Map<string, (e: any) => void>()
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform() {}, hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+    shell: { hook: async (name: string, fn: (e: any) => void) => { hooks.set(name, fn) } },
+    permission: { hook() {} },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: { list: async () => [], update: async () => {}, create: async () => ({ id: "s" }), get: async () => ({}), context: async () => [], form: { create: async () => ({ id: "f" }), cancel: async () => {} } },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: {} }) },
+  }
+  const shellOnce = () => {
+    const e = { env: {} as Record<string, string | undefined>, command: "true", shell: "/bin/sh", sessionID: "s" }
+    hooks.get("create.before")!(e)
+    return { box: e.env.OB_SB_PROFILE ?? e.env.OB_SB_ARGS ?? "", command: e.command }
+  }
+  let close: (() => Promise<void>) | undefined
+  try {
+    close = await plugin.setup(ctx)
+    const before = shellOnce()
+    assert.doesNotMatch(before.box, /network\*|unshare-net/)
+    assert.doesNotMatch(before.command, /MY_TOOL_/)
+    const cfgPath = join(p.dir, ".board/config.yaml")
+    writeFileSync(cfgPath, readFileSync(cfgPath, "utf8") + "sandbox:\n  network: deny\n  env_allow:\n    - MY_TOOL_*\n")
+    let after = before
+    for (let i = 0; i < 100 && !/network\*|unshare-net/.test(after.box); i++) { await delay(20); after = shellOnce() }
+    assert.match(after.box, /network\*|unshare-net/)
+    assert.match(after.command, /MY_TOOL_/)
+  } finally {
+    await close?.()
+    process.env = original
+    rmSync(p.dir, { recursive: true, force: true })
+  }
+})

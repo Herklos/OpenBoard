@@ -20,7 +20,7 @@ import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
-import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
 import { gitWriteRoots } from "./worktree.ts"
@@ -183,7 +183,7 @@ export default {
     const readRules = () => readDenies(process.env, config().sandbox.deny_read, config().sandbox.allow_read)
 
     // Tier 3 is mandatory: without a usable sandbox no work agent starts, unless the owner opts out.
-    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+    const sandbox = sandboxStatus(config().sandbox)
     const readModel = async (id: string) => (await ctx.agent.get({ agentID: id }))?.data?.model
     let families = await independentFamilies(initialConfig.roles, initialConfig.families, readModel)
     let familyRevision = 0
@@ -274,7 +274,7 @@ export default {
     const sandboxProblem = process.platform === "linux" ? "bubblewrap (bwrap) is not usable"
       : process.platform === "darwin" ? "macOS Seatbelt (/usr/bin/sandbox-exec) is not usable"
       : `no sandbox is built for ${process.platform}`
-    const noSandbox = () => refusal("sandbox_unavailable", `Shell commands and claims are refused because ${sandboxProblem}.`, "Use a host with a working sandbox, or start the server with OPENBOARD_UNSAFE_NO_SANDBOX=1.")
+    const noSandbox = () => refusal("sandbox_unavailable", `Shell commands and claims are refused because ${sandboxProblem}${config().sandbox.network === "deny" ? " with sandbox.network: deny" : ""}.`, "Use a host with a working sandbox, or start the server with OPENBOARD_UNSAFE_NO_SANDBOX=1.")
 
     // ---- changed events and approval forms -------------------------------------------------------------------------
     let reg: any
@@ -335,6 +335,8 @@ export default {
         require_configured_model: config().runner.require_configured_model,
         ...(command ? { command } : {}),
         ...(reads.removed.length ? { allow_read: reads.removed } : {}),
+        ...(config().sandbox.network === "deny" ? { network: "deny" as const } : {}),
+        ...(config().sandbox.env_allow.length ? { env_allow: config().sandbox.env_allow } : {}),
         lock_start: processStart(process.pid) ?? "unknown",
         ...(info.takeover ? { takeover: true, ...(info.previous ? { previous: info.previous } : {}) } : {}),
       })
@@ -602,7 +604,8 @@ export default {
       try { runner.toolCalled(sid, e.tool, ok, undefined, { target: started?.target ?? toolTarget(e.input, [fileRoot(sid), root]), ...(started ? { ms: Date.now() - started.at } : {}) }) } catch {}
     })
     await ctx.shell.hook("create.before", (e: any) => {
-      if (sandbox === "unavailable") throw noSandbox()
+      const sb = config().sandbox
+      if (sandbox === "unavailable" || (sandbox === "on" && sandboxStatus(sb) === "unavailable")) throw noSandbox()
       if (sandbox === "off") return
       for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
@@ -610,10 +613,10 @@ export default {
       const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
       const reads = readRules()
       const boxed = tree
-        ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree))
-        : sandboxEnv(guarded, process.platform, reads.active)
+        ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree), sb)
+        : sandboxEnv(guarded, process.platform, reads.active, sb)
       for (const [k, v] of Object.entries(boxed)) e.env[k] = v
-      e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active)
+      e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active, sb)
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)
     })

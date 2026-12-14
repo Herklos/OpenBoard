@@ -20,7 +20,7 @@ import { loginCommand } from "./login.ts"
 import { foreignOpencodeHold, holderMessage, stopBoard } from "./stop.ts"
 import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
-import { readConfinementLine, readDenies, readToolAllow, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
+import { readConfinementLine, readDenies, readToolAllow, sandboxReadsCheck, sandboxStatus, opencodeDirs } from "./sandbox.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
@@ -171,7 +171,7 @@ Next:
         try {
           const holder = readLock(logDir)
           const cfg = board.config.runner
-          const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+          const sandbox = sandboxStatus(board.config.sandbox)
           const gate = runnerAvailability(cfg, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
           const facts = projectionFacts(board)
           facts.now = new Date()
@@ -966,19 +966,24 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   const runnerFrom = selfHostRunner(root)
   if (runnerFrom) line("warn", "self-hosting", `runner from ${runnerFrom}`)
 
-  const sandboxState = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" as const : sandboxUsable() ? "on" as const : "unavailable" as const
+  let sandboxOpts: { network: "allow" | "deny"; env_allow: string[] } = { network: "allow", env_allow: [] }
+  try { const loaded = loadConfig(join(root, ".board")).sandbox; sandboxOpts = { network: loaded.network, env_allow: loaded.env_allow } } catch { /* the sandbox-reads line reports a missing config */ }
+  const sandboxState = sandboxStatus(sandboxOpts)
+  const net = sandboxOpts.network === "deny" ? ", network denied" : ""
   if (sandboxState === "off") line("warn", "sandbox", "disabled by OPENBOARD_UNSAFE_NO_SANDBOX=1; agent shells run unconfined")
   else if (process.platform === "linux") {
-    if (sandboxState === "on") line("ok", "sandbox", "bubblewrap (bwrap) works")
+    if (sandboxState === "on") line("ok", "sandbox", `bubblewrap (bwrap) works${net}`)
     else line("FAIL", "sandbox", "bubblewrap (bwrap) is missing or not usable; claims and agent shell commands would be refused")
   } else if (process.platform === "darwin") {
-    if (sandboxState === "on") line("ok", "sandbox", "macOS Seatbelt (sandbox-exec) works")
+    if (sandboxState === "on") line("ok", "sandbox", `macOS Seatbelt (sandbox-exec) works${net}`)
     else {
       const probe = spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], { encoding: "utf8" })
       if (`${probe.stderr ?? ""}`.includes("sandbox_apply")) line("warn", "sandbox", "already confined; nested sandbox-exec is refused")
       else line("FAIL", "sandbox", "sandbox-exec is not usable")
     }
   } else line("FAIL", "sandbox", `${process.platform}: no sandbox is built`)
+  if (sandboxOpts.env_allow.includes("*")) line("warn", "sandbox env", "env_allow * keeps every variable except OPENCODE*")
+  else line("ok", "sandbox env", `allowlist${sandboxOpts.env_allow.length ? ` plus ${sandboxOpts.env_allow.join(", ")}` : ""}`)
   line(sandboxState === "on" ? "ok" : "warn", "read tools", readConfinementLine(sandboxState, root, readToolAllow()))
 
   try {
