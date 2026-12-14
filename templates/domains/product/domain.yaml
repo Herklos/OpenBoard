@@ -9,11 +9,12 @@ done: The approved document records the decision and evidence.
 skills: {manager: draft, executor: build, validator: verify}
 grants: {tools: [read, write, test], reads: [idea, feedback, persona, vision, experience, goal, brief, epic, decision], writes: [idea, feedback, persona, vision, experience, goal, brief]}
 owns: [idea, feedback, persona, vision, experience, goal, brief]
+default_new: idea
 screens:
-  - { id: ideas, title: Ideas, layout: list, kinds: [idea] }
-  - { id: feedback, title: Feedback, layout: list, kinds: [feedback] }
-  - { id: briefs, title: Briefs, layout: board, kinds: [brief] }
-  - { id: decisions, title: Decisions, layout: list, kinds: [decision] }
+  - { id: ideas, title: Ideas, layout: list, kinds: [idea], new: {kind: idea, child_of: {idea: brief}} }
+  - { id: feedback, title: Feedback, layout: list, kinds: [feedback], new: {kind: feedback} }
+  - { id: briefs, title: Briefs, layout: board, kinds: [brief], new: {kind: brief} }
+  - { id: decisions, title: Decisions, layout: list, kinds: [decision], new: {kind: decision} }
 handoffs:
   - { kind: brief, on: approved, to: epic }
 roles:

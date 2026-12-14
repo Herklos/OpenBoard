@@ -302,9 +302,10 @@ async function refreshProbe() {
       const rect = el.getBoundingClientRect()
       if (rect.width > 0 && (rect.left < -1 || rect.right > window.innerWidth + 1) && !insideScroll(el) && overflowing.length < 20) overflowing.push(selectorOf(el))
     })
+    const minTarget = matchMedia('(pointer: coarse)').matches ? 44 : 40
     document.querySelectorAll('nav button, button, summary, .chip').forEach((el) => {
       if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return
-      if ((el.offsetWidth > 0 && el.offsetWidth < 44) || (el.offsetHeight > 0 && el.offsetHeight < 44)) {
+      if ((el.offsetWidth > 0 && el.offsetWidth < minTarget) || (el.offsetHeight > 0 && el.offsetHeight < minTarget)) {
         if (smallTargets.length < 20) smallTargets.push(selectorOf(el))
       }
     })

@@ -1,8 +1,8 @@
-import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, navOverflowOrder, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRecord, renderSessionDrawer, renderStatusPill, renderToast, resolveBoardKind, SCREENS, screenAlias, selectDecide, type DomainInfo, type DomainScreen, type FeedChip, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, navOverflowOrder, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRecord, renderSessionDrawer, renderStatusPill, renderToast, resolveBoardKind, SCREENS, needsCounts, screenAlias, selectDecide, type DomainInfo, type DomainScreen, type FeedChip, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
-import { ACTIVITY_LIMIT, SCHEME_KEY, canonicalDomain, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
+import { ACTIVITY_LIMIT, SCHEME_KEY, canonicalDomain, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerHeading, composerKindLabel, composerOpenId, composerParentLine, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
-import { domainLabel, globalHome, homeHref } from "./domains.ts"
+import { domainLabel, globalHome, homeHref, resolveNew } from "./domains.ts"
 import { agentsBody, type AgentsView } from "./ui/agents.ts"
 import { h } from "./ui/dom.ts"
 import { drawer } from "./ui/drawer.ts"
@@ -20,6 +20,10 @@ const jumpEl = document.querySelector("#jump")
 const probeEl = document.querySelector("#layout-probe")
 const toastEl = document.querySelector("#toast")
 const composeSlot = document.querySelector("#compose-slot")
+const needsSlot = document.querySelector<HTMLElement>("#needs-slot")
+const needsButton = needsSlot?.querySelector("button")
+const needsBadge = needsButton?.querySelector(".needs-badge")
+needsButton?.addEventListener("click", () => { if (screen !== "needs") navigate("needs") })
 const composerHost = document.querySelector("#composer-host")
 const utilityLinks = document.querySelector("#utility .utility-links")
 const brandHome = document.querySelector(".brand-home")
@@ -186,9 +190,8 @@ function hoistNav(nav: Element | null | undefined): void {
   }))
   const overflowable = navOverflowOrder(described).map((tab) => tab.button)
   const pinned = described.filter((tab) => !overflowable.includes(tab.button)).map((tab) => tab.button)
-  const existing = nav.querySelector<HTMLDetailsElement>(":scope > .more")
-  const panel = existing?.querySelector(".more-panel") ?? h("div", { class: "more-panel" })
-  const more = existing ?? h("details", { class: "more" }, h("summary", null, moreLabel), panel)
+  const panel = h("div", { class: "more-panel" })
+  const more = h("details", { class: "more" }, h("summary", null, moreLabel), panel)
   nav.append(more)
   fitNav = () => {
     let next: Element = more
@@ -199,10 +202,10 @@ function hoistNav(nav: Element | null | undefined): void {
     more.hidden = false
     const gap = parseFloat(getComputedStyle(nav).columnGap)
     const pinnedWidth = pinned.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0)
-    const minimum = pinnedWidth + (overflowable.length || existing ? more.getBoundingClientRect().width + gap : 0)
+    const minimum = pinnedWidth + (overflowable.length ? more.getBoundingClientRect().width + gap : 0)
     navHost.style.minWidth = `${Math.ceil(minimum)}px`
     const right = nav.getBoundingClientRect().right
-    more.hidden = !existing && buttons.every((button) => button.getBoundingClientRect().right <= right)
+    more.hidden = buttons.every((button) => button.getBoundingClientRect().right <= right)
     for (const tab of overflowable.slice().reverse()) {
       if (more.hidden || more.getBoundingClientRect().right <= right) break
       panel.prepend(tab)
@@ -487,6 +490,20 @@ function paintStatus(html: string) {
   bindCopy(statusEl)
 }
 
+let needsOffline = false
+
+function paintNeeds(): void {
+  if (!needsSlot || !needsBadge) return
+  needsSlot.hidden = !lastViews || authDead
+  const view = lastViews?.needs as { items?: { id: string }[]; ids?: string[] } | undefined
+  const { active } = needsCounts(view?.items ?? [], overlayForPaint(), view?.ids)
+  needsBadge.textContent = needsOffline ? "–" : active > 99 ? "99+" : active ? String(active) : ""
+  needsBadge.classList.toggle("offline", needsOffline)
+  if (screen === "needs") needsButton?.setAttribute("aria-current", "page")
+  else needsButton?.removeAttribute("aria-current")
+  needsButton?.setAttribute("aria-label", active && !needsOffline ? `${SCREEN_LABEL.needs} · ${needsBadge.textContent}` : SCREEN_LABEL.needs)
+}
+
 function setStatus(text: string) {
   if (authDead && text !== "token missing" && text !== "token invalid") return
   if (text === "reconnecting") streamLive = false
@@ -495,6 +512,8 @@ function setStatus(text: string) {
     text = "reconnecting"
   }
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
+  needsOffline = text === "reconnecting"
+  paintNeeds()
   if (!statusEl) return
   if (text === "token missing" || text === "token invalid") {
     paintStatus(renderBanner(text, bannerWhen))
@@ -564,8 +583,6 @@ function setComposerMode(form: HTMLFormElement, mode: "edit" | "success"): void 
 let editedRefs: unknown
 
 function resetComposer(form: HTMLFormElement): void {
-  editedRefs = undefined
-  clearDraft("file:kind")
   clearDraft("file:title")
   clearDraft("file:body")
   const { title, body } = composeFields(form)
@@ -577,7 +594,15 @@ function resetComposer(form: HTMLFormElement): void {
   }
   if (body) body.value = ""
   const kindInput = form.querySelector<HTMLSelectElement>('select[name="kind"]')
-  if (kindInput) kindInput.value = "spec_row"
+  const preset = newPreset()
+  composerParent = preset.parent
+  parentKind = composerParent ? preset.kind : undefined
+  proposalDomain = undefined
+  editedRefs = undefined
+  if (kindInput) {
+    setComposerOptions(form, preset.kind)
+    paintComposerContext(form, preset.kind)
+  }
   if (err instanceof HTMLElement) { err.hidden = true; err.textContent = "" }
   if (titleErr instanceof HTMLElement) titleErr.hidden = true
   const openBtn = form.querySelector("[data-compose-open-id]")
@@ -593,6 +618,63 @@ function resetComposer(form: HTMLFormElement): void {
   pendingOpen = null
 }
 
+const LAST_KIND = "ob-new-kind"
+type OpenRecord = { id: string; kind: string; domain?: string; parent?: string }
+let openForNew: OpenRecord | undefined
+let composerParent: string | undefined
+let parentKind: string | undefined
+let proposalDomain: string | undefined
+
+function newPreset() {
+  let last: string | undefined
+  try { last = localStorage.getItem(LAST_KIND) ?? undefined } catch { void 0 }
+  const current = document.querySelector("#agents-drawer[open]") ? "agents" : screen
+  const domainScreen = currentDomainScreen()
+  const filter = domainScreen?.kinds?.length === 1 ? domainScreen.kinds[0]
+    : (current === "board" || domainScreen?.builtin === "board") && kind !== "all" ? kind : undefined
+  return resolveNew(lastDomains, selectedDomain, current, filter, openForNew, last)
+}
+
+function refreshNewLabel(): void {
+  if (writeMode) {
+    const { kind, parent } = newPreset()
+    composeSlot?.firstElementChild?.setAttribute("aria-label", composerHeading(kind, parent))
+  }
+}
+
+function rememberKind(kind: string): void {
+  try { localStorage.setItem(LAST_KIND, kind) } catch { void 0 }
+  refreshNewLabel()
+}
+
+function paintComposerContext(form: ParentNode, kind: string, note = false): void {
+  const box = form.querySelector<HTMLElement>("[data-compose-parent]")!
+  const parentDomain = lastDomains.find((domain) => domain.name === openForNew?.domain)
+  const target = lastDomains.find((domain) => domain.owns?.includes(kind))
+  box.hidden = !composerParent
+  box.firstElementChild!.textContent = composerParent ? composerParentLine(composerParent, parentDomain?.title) : ""
+  form.querySelector<HTMLElement>("[data-parent-note]")!.hidden = !note
+  form.querySelector("[data-compose-title]")!.textContent = composerHeading(kind, composerParent,
+    composerParent && target !== parentDomain ? target?.title : undefined)
+}
+
+function setComposerOptions(form: ParentNode, current: string): void {
+  const select = form.querySelector<HTMLSelectElement>('select[name="kind"]')!
+  const installed = lastDomains.flatMap(({ owns }) => owns ?? [])
+  const option = (kind: string) => new Option(composerKindLabel(kind), kind)
+  const groups = lastDomains.filter(({ owns }) => owns?.length).map(({ title, owns }) => {
+    const group = document.createElement("optgroup")
+    group.label = title
+    group.append(...[...owns!].sort((a, b) => Number(b === current) - Number(a === current)).map(option))
+    return group
+  })
+  const first = groups.findIndex((group) => group.querySelector("option")?.value === current)
+  if (first > 0) groups.unshift(...groups.splice(first, 1))
+  select.replaceChildren(...(installed.length
+    ? [...(first < 0 ? [option(current)] : []), ...groups] : FILE_KINDS.map(option)))
+  select.value = current
+}
+
 function openComposer(proposal?: ListedProposal): void {
   if (!writeMode) return
   ensureComposer(true)
@@ -600,20 +682,19 @@ function openComposer(proposal?: ListedProposal): void {
   const form = dialog?.querySelector("form[data-file]")
   if (!(dialog && form instanceof HTMLFormElement) || dialog.open) return
   setComposerMode(form, "edit")
-  const domainInput = form.querySelector<HTMLSelectElement>('select[name="domain"]')
-  if (domainInput) {
-    const domains = lastDomains.filter((domain) => domain.scope !== "global")
-    domainInput.replaceChildren(new Option("Automatic", ""), ...domains.map((domain) => new Option(domain.title, domain.name)))
-    const requested = proposal?.fields.domain ?? proposal?.domain ?? selectedDomain
-    domainInput.value = domains.some((domain) => domain.name === requested) ? String(requested) : ""
-  }
+  const preset = newPreset()
+  const chosen = String(proposal?.fields.kind ?? proposal?.kind ?? preset.kind)
+  const explicitDomain = proposal?.fields.domain ?? proposal?.domain
+  proposalDomain = lastDomains.find((domain) => domain.scope !== "global" && domain.name === explicitDomain)?.name
+  editedRefs = proposal?.fields.refs
+  composerParent = proposal ? undefined : preset.parent
+  parentKind = composerParent ? preset.kind : undefined
+  setComposerOptions(form, chosen)
+  paintComposerContext(form, chosen)
   if (proposal) {
-    const kind = form.querySelector<HTMLSelectElement>('select[name="kind"]')
     const { title, body } = composeFields(form)
-    if (kind) kind.value = String(proposal.fields.kind ?? proposal.kind ?? "spec_row")
     if (title) title.value = String(proposal.fields.title ?? proposal.title)
     if (body) body.value = String(proposal.fields.body ?? "")
-    editedRefs = proposal.fields.refs
     updateCounts(form)
   }
   setBackdrop(true)
@@ -633,7 +714,7 @@ function closeComposer(): void {
 function ensureComposer(write = writeMode): void {
   if (!composerHost) return
   if (composerHost.querySelector("#composer") && Boolean(composerHost.querySelector("[data-compose-readonly]")) === !write) return
-  composerHost.innerHTML = renderComposer(write, FILE_KINDS)
+  composerHost.innerHTML = renderComposer(write)
   if (write) bindComposer(composerHost)
 }
 
@@ -651,6 +732,19 @@ function bindComposer(root: ParentNode): void {
     }
   })
   fields.body?.addEventListener("input", () => updateCounts(form))
+  const kindInput = form.querySelector<HTMLSelectElement>('select[name="kind"]')!
+  kindInput.addEventListener("change", () => {
+    proposalDomain = undefined
+    const removed = Boolean(composerParent && kindInput.value !== parentKind)
+    if (removed) composerParent = undefined
+    rememberKind(kindInput.value)
+    paintComposerContext(form, kindInput.value, removed)
+  })
+  root.querySelector("[data-parent-remove]")?.addEventListener("click", () => {
+    composerParent = undefined
+    paintComposerContext(form, kindInput.value)
+    kindInput.focus()
+  })
   root.querySelectorAll("[data-compose-close]").forEach((node) => {
     node.addEventListener("click", () => closeComposer())
   })
@@ -693,14 +787,15 @@ async function submitComposer(form: HTMLFormElement): Promise<void> {
   if (err instanceof HTMLElement) { err.hidden = true; err.textContent = "" }
   if (submit instanceof HTMLButtonElement) { submit.disabled = true; submit.textContent = composerQueuing }
   const kindValue = form.querySelector<HTMLSelectElement>('select[name="kind"]')?.value ?? "spec_row"
-  const domain = form.querySelector<HTMLSelectElement>('select[name="domain"]')?.value
+  const domain = proposalDomain ?? lastDomains.find((item) => item.owns?.includes(kindValue))?.name
   const titleValue = title.value
   const before = new Set(listedRecords(lastViews).map((item) => item.id ?? ""))
   filing = true
-  const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value, ...(domain ? { domain } : {}), ...(editedRefs ? { refs: editedRefs } : {}) }, { toast: false })
+  const res = await postAction({ action: "file", kind: kindValue, title: titleValue, body: body.value, ...(domain ? { domain } : {}), ...(editedRefs ? { refs: editedRefs } : {}), ...(composerParent ? { parent: composerParent } : {}) }, { toast: false })
     .catch(() => ({ status: 0, outcome: "network error", queued: "" }))
     .finally(() => { filing = false })
   if (res.status === 202) {
+    rememberKind(kindValue)
     const queued = res.queued ?? ""
     const cleanTitle = titleValue.replace(/\p{Cc}+/gu, " ").trim()
     const queuedName = form.querySelector("[data-compose-queued-name]")
@@ -742,6 +837,7 @@ function paintCompose(write: boolean): void {
     composeSlot.innerHTML = renderNewButton(write)
     composeSlot.querySelector("[data-compose-open]")?.addEventListener("click", () => openComposer())
   }
+  refreshNewLabel()
   ensureComposer(write)
   if (!write) closeComposer()
 }
@@ -1063,7 +1159,6 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
   }
   if (res.status === 202 || (res.status === 200 && body.duplicate === true)) {
     if (action === "file") {
-      clearDraft("file:kind")
       clearDraft("file:title")
       clearDraft("file:body")
     }
@@ -1149,6 +1244,8 @@ function clearDetailUi() {
   detailReturn?.focus()
   detailReturn = null
   pendingRecord = null
+  openForNew = undefined
+  refreshNewLabel()
 }
 
 function closeDetail() {
@@ -1412,7 +1509,11 @@ function openAgents(): void {
   agentsKey = ""
   const dialog = drawer("agents-drawer", SCREEN_LABEL.agents, agentsOpener, agentsPanel)
   agentsOpener.setAttribute("aria-current", "page")
-  dialog.addEventListener("close", () => agentsOpener.removeAttribute("aria-current"))
+  refreshNewLabel()
+  dialog.addEventListener("close", () => {
+    agentsOpener.removeAttribute("aria-current")
+    refreshNewLabel()
+  })
   paintAgents()
 }
 
@@ -1443,7 +1544,6 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     ? { ...(model.views.activity as Record<string, unknown>), events: activityEventsOf(model.views) }
     : model.views?.activity
   const views = model.views ? { ...model.views, ...(activity ? { activity } : {}) } : model.views
-  const multi = lastDomains.filter((domain) => domain.scope !== "global").length >= 2
   if (domainHost) {
     const html = renderDomainSwitcher(lastDomains, selectedDomain)
     if (domainHost.innerHTML !== html && (html || domainHost.firstChild)) {
@@ -1459,11 +1559,11 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     showText: activityText,
     chip: activityChip,
     runnerOn,
-    multiDomain: multi,
     domain: selectedDomain,
     ...(dscreen && screen === dscreen.id ? { domainScreen: dscreen, domainRecords } : {}),
   }
   paintCompose(write)
+  paintNeeds()
   const modelForScreen = { ...model, views: board ? { ...views, board } : views, runner: model.runner ?? lastRunner }
   const homeScreen = dscreen?.builtin === "home" && screen === dscreen.id
   show(renderApp(modelForScreen, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, appOpts), homeScreen ? navHost : appEl)
@@ -1581,6 +1681,8 @@ async function openSession(id: string) {
   const res = await api(`/api/session/${encodeURIComponent(id)}`)
   const body = res.ok ? await res.json() as { drawer?: Parameters<typeof renderSessionDrawer>[0]; text?: boolean } : {}
   if (!detailEl || !body.drawer) return
+  openForNew = undefined
+  refreshNewLabel()
   if (document.activeElement instanceof HTMLElement) detailReturn = document.activeElement
   detailEl.removeAttribute("hidden")
   detailEl.setAttribute("role", "dialog")
@@ -1602,7 +1704,13 @@ async function openRecord(id: string) {
   detailEl.setAttribute("role", "dialog")
   detailEl.setAttribute("aria-modal", "true")
   setBackdrop(true)
-  const record = await res.json() as Record<string, unknown>
+  const record = await res.json() as OpenRecord & Record<string, unknown> & {
+    links?: { type: string; target: string }[]; cites?: string[]; refs?: string[]; options?: unknown
+  }
+  openForNew = { ...record, parent: record.links?.find((link) => link.type === "part_of")?.target ??
+    [...(record.cites ?? []), ...(record.refs ?? [])].find((id) => id.startsWith("S-")) ??
+    record.links?.find((link) => link.type === "depends_on" && link.target.startsWith("S-"))?.target }
+  refreshNewLabel()
   const needs = lastViews?.needs as { items?: { id: string; sameAs?: string[]; sameAsHash?: string }[] } | undefined
   const group = needs?.items?.find((item) => item.sameAs?.length && (item.id === id || item.sameAs.includes(id)))
   if (group?.id === id) Object.assign(record, { sameAs: group.sameAs, sameAsHash: group.sameAsHash })
@@ -1886,8 +1994,14 @@ function runSelectedDecide(form: HTMLFormElement): void {
 }
 
 document.addEventListener("keydown", (event) => {
-  if (document.querySelector("#agents-drawer[open]")) return
-  if (detailEl && !detailEl.hasAttribute("hidden")) trapFocus(detailEl as HTMLElement, event)
+  if (!composerDialog()?.open && !typingTarget(event.target) && !event.metaKey && !event.ctrlKey && !event.altKey &&
+    event.key.toLowerCase() === "n" && (openForNew || document.querySelector("#agents-drawer[open]"))) {
+    event.preventDefault()
+    openComposer()
+    return
+  }
+  if (document.querySelector("#agents-drawer[open]") && !composerDialog()?.open) return
+  if (!composerDialog()?.open && detailEl && !detailEl.hasAttribute("hidden")) trapFocus(detailEl as HTMLElement, event)
   if (jumpEl && !jumpEl.hasAttribute("hidden")) {
     if (event.key === "Escape") { event.preventDefault(); closeJump(); return }
     if (event.key === "ArrowDown") { event.preventDefault(); jumpIndex++; paintJumpList(); return }

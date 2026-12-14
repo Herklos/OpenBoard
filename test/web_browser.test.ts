@@ -560,6 +560,7 @@ test("offline then online returns the header to Live", { skip: chromeBrowserSkip
     assert.ok(await until(`/Live/.test(${statusText})`), `live first: ${await read(statusText)}`)
     await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     assert.ok(await until(`/Offline/.test(${statusText})`), `offline: ${await read(statusText)}`)
+    assert.equal(await read('document.querySelector(".needs-badge").textContent'), "–")
     await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
     assert.ok(await until(`/Live/.test(${statusText})`), `live again: ${await read(statusText)}`)
   } finally {
@@ -646,15 +647,17 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
           viewport: document.documentElement.clientWidth,
           contextHidden: document.querySelector("#context").hidden,
           fits: visible.every((el) => el.getBoundingClientRect().right <= bounds.right && el.offsetTop === visible[0].offsetTop),
-          needsVisible: visible.some((el) => el.matches('[data-screen="needs"]')),
+          needsVisible: !!document.querySelector('.top [data-screen="needs"]').getClientRects().length,
+          needsInTabs: !!nav.querySelector('[data-screen="needs"]'),
           moreVisible: visible.includes(more),
           moreItems: more.querySelector(".more-panel").childElementCount,
         }
-      })()`) as { scrollWidth: number; viewport: number; contextHidden: boolean; fits: boolean; needsVisible: boolean; moreVisible: boolean; moreItems: number }
+      })()`) as { scrollWidth: number; viewport: number; contextHidden: boolean; fits: boolean; needsVisible: boolean; needsInTabs: boolean; moreVisible: boolean; moreItems: number }
       assert.equal(box.scrollWidth, box.viewport, `overflow at ${width}: ${JSON.stringify(box)}`)
       assert.equal(box.contextHidden, false, `context at ${width}`)
       assert.equal(box.fits, true, `nav fits at ${width}`)
-      assert.equal(box.needsVisible, width >= 480, `Needs me in the top nav at ${width}`)
+      assert.equal(box.needsVisible, true, `Needs me in the top bar at ${width}`)
+      assert.equal(box.needsInTabs, false)
       assert.equal(box.moreVisible, box.moreItems > 0, `More at ${width}`)
     }
   } finally {

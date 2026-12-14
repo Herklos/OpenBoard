@@ -230,7 +230,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           views.stats = { ...shaped, html: renderStats(shaped, raw === "30d" ? "30d" : "7d") }
           continue
         }
-        const part = viewsFromBoard(board, { ...opts, view: name })
+        const part = viewsFromBoard(board, { ...opts, view: name, needsIds: !filters?.view })
         views[name] = part[name]
         if (name === "needs") {
           const warnings = usageWarnings(board.events, board.config.usage?.warn, new Date())

@@ -9,6 +9,7 @@ done: The record is approved and any handoff is filed.
 skills: {manager: plan, executor: build, validator: verify}
 grants: {tools: [read, write, shell, test], reads: [release, task, spec_row, deployment, incident, audit, report], writes: [deployment, incident, audit, report]}
 owns: [deployment, incident, audit, report]
+default_new: deployment
 screens:
   - { id: deployments, title: Deployments, layout: list, kinds: [deployment] }
   - { id: incidents, title: Incidents, layout: board, kinds: [incident] }

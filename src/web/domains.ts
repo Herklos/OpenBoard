@@ -1,18 +1,11 @@
 import { cardArticle } from "./render.ts"
+import type { DomainScreen } from "../config.ts"
 import { canonicalDomain, COLUMN_LABEL, kindLabel } from "./text.ts"
 
 const esc = (value: unknown) => String(value ?? "")
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
-export type DomainScreen = {
-  id: string
-  title: string
-  layout: "board" | "list" | "timeline" | "home"
-  kinds?: string[]
-  statuses?: string[]
-  columns?: string[]
-  builtin?: string
-}
+export type { DomainScreen }
 
 export type DomainInfo = {
   name: string
@@ -21,7 +14,23 @@ export type DomainInfo = {
   icon?: string
   owns?: string[]
   screens?: DomainScreen[]
+  default_new?: string
   badge: number
+}
+
+export function resolveNew(
+  domains: DomainInfo[], name: string, screen?: string, filter?: string,
+  open?: { id: string; kind: string; parent?: string }, last?: string,
+) {
+  const domain = domains.find((item) => item.name === name)
+  const preset = domain?.screens?.find((item) => item.id === screen)
+  const global = domain?.scope === "global" || ["needs", "activity", "stats", "agents"].includes(screen ?? "")
+  const owner = (kind?: string) => domains.find((item) => kind && item.owns?.includes(kind))
+  const child = !global && open ? preset?.new?.child_of?.[open.kind] : undefined
+  const parent = open && child && owner(child) ? child === open.kind ? open.parent : open.id : undefined
+  const kind = [child, ...(global ? [] : [filter, preset?.new?.kind, domain?.default_new]), last, global ? "spec_row" : undefined]
+    .find((kind) => owner(kind)) ?? domains.find((item) => item.owns?.length)?.owns?.[0] ?? "spec_row"
+  return { kind, domain: owner(kind)?.name, parent }
 }
 
 export type RecordRow = {
@@ -71,7 +80,7 @@ export function renderDomainSwitcher(domains: DomainInfo[], current: string): st
   }).join("")
   const label = esc(domainLabel(active.name, active.title))
   return `<details class="domain-switch" data-domain-switch>
-  <summary aria-haspopup="menu" aria-label="${label}"><span class="domain-switch-label">${label}</span>${badge(active.badge)}<span class="caret" aria-hidden="true">▾</span></summary>
+  <summary aria-haspopup="menu" aria-label="${label}"><span class="domain-switch-label">${label}</span><span class="caret" aria-hidden="true">▾</span></summary>
   <div class="domain-menu" role="menu">${options}</div>
 </details>`
 }

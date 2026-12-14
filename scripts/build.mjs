@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, 
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { KINDS } from "../src/store.ts"
+import { renderNeedsButton } from "../src/web/render.ts"
 import { iconMarkup, iconSymbols } from "../src/web/icons.ts"
 import { closeLabel, HELP_ROWS, helpTitle, jumpInputLabel, jumpTitle, schemeToLight, shellLang, skipLabel } from "../src/web/text.ts"
 
@@ -49,7 +50,7 @@ const html = `<!DOCTYPE html>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">${iconSymbols()}</svg>
 <a class="skip" href="#content">${skipLabel}</a>
-<div class="chrome"><header class="top"><a class="brand-home" href="#screen=home" aria-label="Home" title="Home">${iconMarkup("board")}<span class="nav-label">Home</span></a><div class="identity"><span id="domain-host"></span><span id="project"></span></div><div id="nav-host"></div><span id="compose-slot"></span><div id="status"></div><div id="utility" class="utility"><div class="utility-links"></div><button type="button" data-agents-open aria-haspopup="dialog" aria-label="Agents" title="Agents" hidden>${iconMarkup("agents")}</button></div><button type="button" data-theme-toggle aria-label="${schemeToLight}">${iconMarkup("moon")}<span class="nav-label">${schemeToLight}</span></button><button type="button" id="search-open" class="ghost" aria-label="Quick jump (/)" hidden>${iconMarkup("search")}</button></header><div id="context" class="context" hidden></div></div>
+<div class="chrome"><header class="top"><a class="brand-home" href="#screen=home" aria-label="Home" title="Home">${iconMarkup("board")}<span class="nav-label">Home</span></a><div class="identity"><span id="domain-host"></span><span id="project"></span></div><div id="nav-host"></div><span id="compose-slot"></span><span id="needs-slot" hidden>${renderNeedsButton()}</span><div id="status"></div><div id="utility" class="utility"><div class="utility-links"></div><button type="button" data-agents-open aria-haspopup="dialog" aria-label="Agents" title="Agents" hidden>${iconMarkup("agents")}</button></div><button type="button" data-theme-toggle aria-label="${schemeToLight}">${iconMarkup("moon")}<span class="nav-label">${schemeToLight}</span></button><button type="button" id="search-open" class="ghost" aria-label="Quick jump (/)" hidden>${iconMarkup("search")}</button></header><div id="context" class="context" hidden></div></div>
 <div class="stage"><main id="content"><div id="app"></div></main></div>
 <aside id="detail" hidden></aside>
 <div id="composer-host"></div>
