@@ -1,17 +1,27 @@
-import { closeSync, fstatSync, openSync, readSync, watch, type FSWatcher } from "node:fs"
-import { basename, dirname, join } from "node:path"
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, watch, type FSWatcher } from "node:fs"
+import { basename, dirname, isAbsolute, join } from "node:path"
+import type { ActivityLine } from "./activity.ts"
+import { watchConfig } from "./config-watch.ts"
 import { loadConfig } from "./config.ts"
 import { ownershipMap } from "./domain.ts"
 import type { BoardEvent } from "./events.ts"
 import { waitingLine } from "./status.ts"
-import { duration, formatEvent, groupAuthSuspensions, logText, repeatedAgentChange } from "./tail.ts"
+import { formatEvent, formatStatus, formatToolGroup, groupAuthSuspensions, logText, repeatedAgentChange, tailMatch, type TailFilter } from "./tail.ts"
 import { clip } from "./text.ts"
 
-export type UpLogLevel = "quiet" | "info" | "verbose"
+export type UpLogLevel = "quiet" | "info" | "normal" | "verbose"
+
+const isoLocal = (at: Date) => {
+  const pad = (n: number, width = 2) => String(Math.trunc(Math.abs(n))).padStart(width, "0")
+  const off = -at.getTimezoneOffset()
+  const sign = off >= 0 ? "+" : "-"
+  const abs = Math.abs(off)
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}.${pad(at.getMilliseconds(), 3)}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+}
 
 export function upLine(at: Date, tag: string, message: string, max = 200): string {
   const tty = process.stdout.isTTY
-  const time = tty ? at.toTimeString().slice(0, 8) : at.toISOString().replace(/Z$/, "+00:00")
+  const time = tty ? at.toTimeString().slice(0, 8) : isoLocal(at)
   const line = clip(`${time}  ${tag.padEnd(8)}  ${message}`, max)
   return tty ? `\x1b[2m${time}\x1b[0m${clip(line.slice(time.length), max - 8 - time.length)}` : line
 }
@@ -19,21 +29,31 @@ export function upLine(at: Date, tag: string, message: string, max = 200): strin
 type Options = {
   root: string
   logPath: string
-  level: UpLogLevel
+  level?: UpLogLevel
+  pinned?: boolean
   out: (line: string) => void
   now: () => Date
   domainTitles?: ReadonlyMap<string, string>
   secrets?: readonly string[]
   reloadModels?: (roles: string[]) => boolean
+  filter?: TailFilter
+  json?: boolean
 }
 
-export function startUpLog({ root, logPath, level, out, now, domainTitles, secrets = [], reloadModels }: Options): { stop(): void } {
-  if (level === "quiet") return { stop() {} }
+type Run = { role: string; at: number; card?: string; step?: string; model?: string; steps: number; lastTool?: string; lastToolAt?: number }
+type ToolBuf = { role: string; calls: { tool?: string; target?: string }[]; last: number }
 
-  const records = new Map<string, { kind: string; domain: string; phase: string }>()
+export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOption, out, now, domainTitles, secrets = [], reloadModels, filter, json }: Options): { stop(): void } {
+  const pinned = pinnedOption ?? levelOption !== undefined
+  let level: UpLogLevel = levelOption ?? "normal"
+  let show = ["sessions", "tools", "flow", "config"]
+  let logFile = ""
+  const records = new Map<string, { kind: string; domain: string; phase: string; title?: string }>()
   const held = new Map<string, string>()
+  const cardRoles = new Map<string, string[]>()
   const engaged = new Set<string>()
-  const running = new Map<string, { role: string; at: number; card?: string }>()
+  const running = new Map<string, Run>()
+  const tools = new Map<string, ToolBuf>()
   const daily = new Map<string, number>()
   const domainTitle = (name: string) => domainTitles?.get(name) ?? name
   let agentMark: { files: string; at: number } | undefined
@@ -41,11 +61,42 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
   let reloadedOk = false
   let limit: number | undefined
   let owners: ReadonlyMap<string, string> | undefined
-  try {
-    const config = loadConfig(join(root, ".board"))
+  const applyConfig = (config: ReturnType<typeof loadConfig>) => {
     limit = config.runner.max_sessions_per_day
     owners = ownershipMap(Object.values(config.domains))
+    if (!pinned && config.observability) level = config.observability.terminal
+    if (config.observability) {
+      show = [...config.observability.show]
+      logFile = config.observability.log_file
+    }
+  }
+  let initial: ReturnType<typeof loadConfig> | undefined
+  try {
+    initial = loadConfig(join(root, ".board"))
+    applyConfig(initial)
   } catch { /* a missing config leaves names and limits unavailable */ }
+
+  let lastOut = now().getTime()
+  let lastStatus = ""
+  const emit = (at: Date, tag: string, message: string, max = 200) => {
+    out(upLine(at, tag, message, max))
+    lastOut = now().getTime()
+    if (!logFile) return
+    try {
+      const path = isAbsolute(logFile) ? logFile : join(root, logFile)
+      mkdirSync(dirname(path), { recursive: true })
+      appendFileSync(path, JSON.stringify({ ts: at.toISOString(), tag, message }) + "\n")
+    } catch { /* a log file must not stop the stream */ }
+  }
+
+  const flushTools = (session: string, at: number, force: boolean) => {
+    const buf = tools.get(session)
+    if (!buf || (!force && at - buf.last < 5_000)) return
+    tools.delete(session)
+    if (level !== "verbose" && !show.includes("tools")) return
+    if (level === "quiet") return
+    emit(new Date(buf.last), buf.role, formatToolGroup(buf.calls))
+  }
 
   function consume(event: BoardEvent, live: boolean) {
     const { type, data: d, ts } = event
@@ -58,16 +109,34 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
       const kind = typeof d.kind === "string" ? d.kind : ""
       records.set(id, { kind, domain: typeof d.domain === "string" ? d.domain : owners?.get(kind) ?? "", phase: "queued" })
     }
-    if (live) {
+    if (type === "filed" && id && typeof d.title === "string") {
+      const known = records.get(id)
+      if (known) known.title = d.title
+    }
+    if (type === "claimed" && id) {
+      const role = (d.lease as { role?: string } | undefined)?.role
+      const stack = cardRoles.get(id) ?? []
+      if (role && stack.at(-1) !== role) stack.push(role)
+      cardRoles.set(id, stack)
+    }
+    const matched = !filter || tailMatch(event, filter)
+    if (live && json && matched) {
+      out(JSON.stringify(event))
+      lastOut = now().getTime()
+    }
+    const showLive = live && !json && matched
+    if (showLive && session && type !== "runner_tool") flushTools(session, Number.isFinite(at) ? at : now().getTime(), true)
+    if (showLive) {
       const from = (d.handoff as { from?: string } | undefined)?.from
+      const stack = cardRoles.get(id)
       let entry = formatEvent(event, {
         card: type === "runner_stopped" && typeof d.record === "string" ? d.record : held.get(session) ?? active?.card,
         runnerClaim: !!leaseSession && running.has(leaseSession),
         elapsed: active && Number.isFinite(at) ? at - active.at : undefined,
         source: from ? records.get(from) : undefined,
         target: records.get(id),
-        domainTitle,
-        secrets,
+        sentTo: type === "advanced" && stack ? (stack.length >= 2 ? stack.at(-2) : stack.at(-1)) : undefined,
+        level, show, domainTitle, secrets,
       })
       if (type === "agents_changed" && entry) {
         const when = Number.isFinite(at) ? at : now().getTime()
@@ -92,7 +161,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
         }
       }
       if (entry && (entry.level !== "verbose" || level === "verbose"))
-        out(upLine(Number.isFinite(at) ? new Date(at) : now(), entry.tag, entry.message))
+        emit(Number.isFinite(at) ? new Date(at) : now(), entry.tag, entry.message)
     }
 
     if (type === "runner_started" || (type === "runner_stopped" && d.reason === "start_failed" && !session && d.outcome === "failed")) {
@@ -101,19 +170,29 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
         daily.set(day, (daily.get(day) ?? 0) + 1)
       }
     }
-    if (type === "runner_started" && session) running.set(session, { role: typeof d.role === "string" ? d.role : "?", at: Number.isFinite(at) ? at : now().getTime(), card: held.get(session) })
+    if (type === "runner_started" && session && !running.has(session)) running.set(session, { role: typeof d.role === "string" ? d.role : "?", at: Number.isFinite(at) ? at : now().getTime(), card: held.get(session), steps: 0 })
     if (type === "runner_stopped") running.delete(session)
     if (type === "server_started") { running.clear(); engaged.clear() }
     const tool = typeof d.tool === "string" ? d.tool : typeof d.last_tool === "string" ? d.last_tool : ""
     const actor = session || leaseSession
-    if (tool && actor) engaged.add(actor)
+    if (tool && actor) {
+      engaged.add(actor)
+      const run = running.get(actor)
+      if (run && type === "runner_tool") {
+        run.lastTool = tool
+        run.lastToolAt = Number.isFinite(at) ? at : now().getTime()
+      }
+    }
     const record = records.get(id)
     if (type === "claimed") {
       if (leaseSession) {
         held.set(leaseSession, id)
         engaged.add(leaseSession)
         const run = running.get(leaseSession)
-        if (run) run.card = id
+        if (run) {
+          run.card = id
+          if (typeof d.step === "string") run.step = d.step
+        }
       }
       if (record) record.phase = "leased"
     } else if (["advanced", "held", "released", "lease_expired", "lease_released", "requeued"].includes(type)) {
@@ -140,8 +219,10 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
         startupTail = undefined
         records.clear()
         held.clear()
+        cardRoles.clear()
         engaged.clear()
         running.clear()
+        tools.clear()
         daily.clear()
       }
       const batch: { event: BoardEvent; live: boolean }[] = []
@@ -166,8 +247,11 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
         }
         pending = Buffer.from(bytes.subarray(start))
       }
+      if (json) {
+        for (const row of batch) consume(row.event, row.live)
+      }
       let i = 0
-      while (i < batch.length) {
+      while (!json && i < batch.length) {
         const row = batch[i]!
         const provider = row.live && row.event.type === "runner_suspended"
           && (row.event.data.cause as { kind?: string; provider?: string } | undefined)?.kind === "auth"
@@ -190,12 +274,110 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
     } finally { closeSync(fd) }
   }
 
-  let lastPulse = -Infinity
-  let lastTick = now().getTime()
+  const activityDir = join(root, ".board", "state", "activity")
+  const actOffsets = new Map<string, number>()
+
+  function onActivity(line: ActivityLine, live: boolean) {
+    const at = Date.parse(line.ts)
+    const when = Number.isFinite(at) ? at : now().getTime()
+    const matched = !filter || tailMatch(line, filter)
+    if (live && json && matched) {
+      out(JSON.stringify(line))
+      lastOut = now().getTime()
+    }
+    const showLive = live && !json && matched
+    if (showLive && line.type !== "tool") flushTools(line.session, when, true)
+    let run = running.get(line.session)
+    if (line.type === "start") {
+      run = { role: line.role, at: when, model: line.model, steps: run?.steps ?? 0, card: run?.card, step: run?.step, lastTool: run?.lastTool, lastToolAt: run?.lastToolAt }
+      running.set(line.session, run)
+    } else if (line.type === "claim") {
+      run = run ?? { role: line.role, at: when, steps: 0 }
+      if (line.card) run.card = line.card
+      if (line.step) run.step = line.step
+      run.role = line.role || run.role
+      running.set(line.session, run)
+      if (line.card) {
+        held.set(line.session, line.card)
+        const stack = cardRoles.get(line.card) ?? []
+        if (stack.at(-1) !== line.role) stack.push(line.role)
+        cardRoles.set(line.card, stack)
+      }
+    } else if (line.type === "tool") {
+      run = run ?? { role: line.role, at: when, steps: 0 }
+      run.steps++
+      run.lastTool = line.tool
+      run.lastToolAt = when
+      run.role = line.role || run.role
+      running.set(line.session, run)
+      engaged.add(line.session)
+      if (!showLive || level === "quiet") return
+      if (level === "verbose") {
+        const entry = formatEvent(line, { level, show, domainTitle, secrets })
+        if (entry && typeof entry !== "string") emit(new Date(when), entry.tag, entry.message)
+        return
+      }
+      const buf = tools.get(line.session)
+      if (buf && when - buf.last > 5_000) flushTools(line.session, when, true)
+      const next = tools.get(line.session) ?? { role: line.role, calls: [], last: when }
+      next.calls.push({ tool: line.tool, target: line.target })
+      next.last = when
+      next.role = line.role
+      tools.set(line.session, next)
+      return
+    } else if (line.type === "end") {
+      const card = run?.card ?? held.get(line.session)
+      if (showLive) {
+        const entry = formatEvent(line, { level, show, domainTitle, secrets, card, model: run?.model })
+        if (entry && typeof entry !== "string") emit(new Date(when), entry.tag, entry.message)
+      }
+      running.delete(line.session)
+      return
+    }
+    if (!showLive || !run) return
+    const card = run.card ?? held.get(line.session)
+    const entry = formatEvent(line, { level, show, domainTitle, secrets, card, title: card ? records.get(card)?.title : undefined, model: run.model, step: run.step })
+    if (entry && typeof entry !== "string") emit(new Date(when), entry.tag, entry.message)
+  }
+
+  function readActivity(live: boolean) {
+    let names: string[] = []
+    try { names = readdirSync(activityDir).filter((name) => /^\d{4}-\d{2}-\d{2}\.ndjson$/.test(name)).sort() }
+    catch { return }
+    for (const name of names) {
+      const path = join(activityDir, name)
+      let fd: number
+      try { fd = openSync(path, "r") } catch { continue }
+      try {
+        const stat = fstatSync(fd)
+        let origin = actOffsets.get(path) ?? 0
+        if (stat.size < origin) origin = 0
+        let cursor = origin
+        const chunks: Buffer[] = []
+        while (cursor < stat.size) {
+          const count = readSync(fd, buffer, 0, Math.min(buffer.length, stat.size - cursor), cursor)
+          if (!count) break
+          chunks.push(Buffer.from(buffer.subarray(0, count)))
+          cursor += count
+        }
+        const bytes = chunks.length ? Buffer.concat(chunks) : Buffer.alloc(0)
+        let start = 0
+        for (let end = bytes.indexOf(10); end !== -1; end = bytes.indexOf(10, start)) {
+          const text = bytes.subarray(start, end).toString("utf8")
+          start = end + 1
+          let row: ActivityLine
+          try { row = JSON.parse(text) as ActivityLine } catch { continue }
+          if (row && typeof row.ts === "string" && typeof row.session === "string" && typeof row.type === "string") onActivity(row, live)
+        }
+        actOffsets.set(path, origin + start)
+      } finally { closeSync(fd) }
+    }
+  }
+
   let waiting: string | undefined
   let waitingCheckedAt = -Infinity
   let waitingPosition = ""
-  const counts = (at: Date) => {
+  const statusText = (at: Date) => {
     let needs = 0
     let queued = 0
     for (const { phase } of records.values()) {
@@ -203,11 +385,6 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
       if (phase === "awaiting_approval" || phase === "held") needs++
     }
     const sessions = daily.get(at.toISOString().slice(0, 10)) ?? 0
-    const activity = [...running].map(([session, run]) => {
-      const card = held.get(session)
-      const fresh = !card && !engaged.has(session)
-      return `${logText(run.role, 40, secrets)}${card ? ` on ${logText(card, 32, secrets)}` : ""}, ${duration(at.getTime() - run.at)}${fresh ? ", no claim yet" : ""}`
-    }).join("; ")
     let reason: string | undefined
     if (queued && !running.size) {
       const position = `${identity}:${offset}`
@@ -218,35 +395,49 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
       }
       reason = waiting
     }
-    return { queued, pulse: logText(`pulse · ${running.size} running${activity ? ` (${activity})` : ""} · ${needs} need you · ${queued} queued · ${sessions}${limit === undefined ? "" : `/${limit}`} sessions today${reason ? ` · ${reason}` : ""}`, 500, secrets) }
+    const rows = [...running.entries()].map(([session, run]) => ({
+      role: logText(run.role, 40, secrets),
+      card: logText(held.get(session) ?? run.card, 40, secrets) || undefined,
+      step: logText(run.step, 80, secrets) || undefined,
+      elapsedMs: Math.max(0, at.getTime() - run.at),
+      steps: run.steps,
+      lastTool: logText(run.lastTool, 40, secrets) || undefined,
+      lastToolMs: run.lastToolAt === undefined ? undefined : Math.max(0, at.getTime() - run.lastToolAt),
+    }))
+    return logText(formatStatus({ running: rows, needs, queued, sessions, waiting: rows.length ? undefined : reason }), 500, secrets)
   }
 
   read(false)
-  let previousPulse = counts(now()).pulse
+  readActivity(false)
   function refresh() {
     read(true)
+    readActivity(true)
     const at = now()
-    const time = at.getTime()
-    const tickDue = level === "verbose" && time - lastTick >= 30_000
-    if (!tickDue && time - lastPulse < 60_000) return
-    const { queued, pulse } = counts(at)
-    if (tickDue) {
-      lastTick = time
-      out(upLine(at, "runner", logText(`tick: ${running.size} running, ${queued} queued`)))
-    }
-    if (pulse !== previousPulse && time - lastPulse >= 60_000) {
-      previousPulse = pulse
-      lastPulse = time
-      out(upLine(at, "up", pulse, 540))
-    }
+    for (const session of [...tools.keys()]) flushTools(session, at.getTime(), false)
+    if (at.getTime() - lastOut < 60_000) return
+    const text = statusText(at)
+    if (!text || (level === "quiet" && text === lastStatus)) return
+    lastStatus = text
+    emit(at, "status", text, 540)
   }
 
   let watcher: FSWatcher | undefined
+  let actWatch: FSWatcher | undefined
   try {
     const name = basename(logPath)
     watcher = watch(dirname(logPath), (_, changed) => { if (!changed || changed === name) refresh() })
     watcher.on("error", () => watcher?.close())
   } catch { /* poll also handles a missing directory */ }
+  try {
+    actWatch = watch(activityDir, () => refresh())
+    actWatch.on("error", () => actWatch?.close())
+  } catch { /* the poll reads the directory once it exists */ }
+  let configWatch: { close(): void } | undefined
+  if (initial) {
+    try {
+      configWatch = watchConfig(join(root, ".board"), initial, { debounceMs: 30, onConfig: applyConfig })
+    } catch { /* config is optional for a bare log */ }
+  }
   const poll = setInterval(refresh, 1000)
-  return { stop() { clearInterval(poll); watcher?.close() } }
+  return { stop() { clearInterval(poll); watcher?.close(); actWatch?.close(); configWatch?.close() } }
 }

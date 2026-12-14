@@ -341,11 +341,12 @@ export default {
       for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
       projections = new Projections(boardDir, board)
       projections.attach()
-      try { pruneActivity(boardDir, 14, new Date()) } catch {}
+      try { pruneActivity(boardDir, config().observability?.keep_days ?? 14, new Date()) } catch {}
       try {
         runner = new Runner({
           board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
           config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, credentialFingerprint, providerOf, modelOf, modelProblem: modelProblemOf,
+          activityText: () => board.config.observability?.show.includes("text") === true,
         })
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())
@@ -664,6 +665,7 @@ export default {
         if (changed.length) {
           presence.reconfigure(next)
           void refreshFamilies()
+          try { pruneActivity(boardDir, next.observability.keep_days, new Date()) } catch {}
         }
         noteConfig("config_reloaded", recovered ? { changed, recovered } : { changed })
       },

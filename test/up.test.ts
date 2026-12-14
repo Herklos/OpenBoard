@@ -284,7 +284,7 @@ test("openboard up streams journal events and reports SIGINT shutdown", async (t
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
   const bin = fakeOpencode(p.dir)
-  const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_LOG: "info" })
+  const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_LOG: "verbose" })
   t.after(async () => {
     child.kill("SIGTERM")
     await waitFor(() => child.exitCode !== null || child.signalCode !== null)

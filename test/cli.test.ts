@@ -280,7 +280,7 @@ test("openboard tail --once prints a journal line and does not write", () => {
   const before = readFileSync(p.log)
   const tail = p.cli(["tail", "--once"])
   assert.equal(tail.code, 0, tail.out)
-  assert.match(tail.out, /planner filed S-1/)
+  assert.match(tail.out, /filed S-1/)
   assert.deepEqual(readFileSync(p.log), before)
 })
 

@@ -57,3 +57,10 @@ runner:
 #   delegate: [task, spec_row, decision, roadmap_phase, release, milestone, risk, idea, feedback, persona, vision, experience, goal, brief]
 #   keep:
 #     - { kind: decision, field: impact, equals: architecture }
+# observability.terminal: quiet | normal | verbose. show lists groups printed by openboard up (add text to record model text).
+# keep_days prunes .board/state/activity/. log_file appends every up line as NDJSON. Flags and OPENBOARD_LOG win over terminal.
+# observability:
+#   terminal: normal
+#   show: [sessions, tools, flow, config]
+#   keep_days: 14
+#   log_file: ""

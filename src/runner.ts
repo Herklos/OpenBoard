@@ -34,7 +34,7 @@ export type RunnerDeps = {
   /** Why the role's model cannot run, or undefined when it can or nothing is known. */
   modelProblem?: (role: string) => Promise<string | undefined>
   modelOf?: (role: string) => Promise<string | undefined>
-  activityText?: boolean
+  activityText?: boolean | (() => boolean)
   /** Main checkout. Required for isolation: worktree. */
   project?: string
 }
@@ -483,7 +483,8 @@ export class Runner {
   }
 
   noteText(id: string, text: string, final = false): void {
-    if (!this.deps.activityText) return
+    const recordText = typeof this.deps.activityText === "function" ? this.deps.activityText() : this.deps.activityText
+    if (!recordText) return
     const session = this.active.get(id)
     if (!session || session.stopping) return
     const body = text.trim()

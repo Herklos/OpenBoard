@@ -87,7 +87,7 @@ Then set the model of each agent in `.opencode/agents` (builder and reviewer fro
 
 ## One command
 
-After `openboard init`, `openboard up` starts `opencode serve` in this directory and the web page together. Ctrl+C stops both when this command started opencode. `openboard stop` stops it from another terminal, or an opencode left behind by a killed `up`. If another opencode already holds the board, `up` stops and names that process and the fix (`openboard stop --force`, or `opencode service stop` when the installed opencode has that command). Saving an agent file whose `model:` line changed makes `up` run `opencode reload`. Startup shows the project, domains, configured models, and runner settings. The command then streams new journal events to stdout. Use `--quiet` for the connection and Ctrl+C lines alone, or `--verbose` to include claims, releases, and runner activity counts. Set `OPENBOARD_LOG=quiet|info|verbose` to choose the default level.
+After `openboard init`, `openboard up` starts `opencode serve` in this directory and the web page together. Ctrl+C stops both when this command started opencode. `openboard stop` stops it from another terminal, or an opencode left behind by a killed `up`. If another opencode already holds the board, `up` stops and names that process and the fix (`openboard stop --force`, or `opencode service stop` when the installed opencode has that command). Saving an agent file whose `model:` line changed makes `up` run `opencode reload`. Startup shows the project, domains, configured models, and runner settings. The command then streams the journal and the activity log; levels and the optional `observability` block are in [Operating OpenBoard](docs/OPERATING.md#monitoring).
 
 ## Your first board in 10 minutes
 

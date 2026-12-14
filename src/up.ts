@@ -38,6 +38,7 @@ export type UpOptions = UpWebOptions & {
   root: string
   logDir: string
   logLevel?: UpLogLevel
+  logPinned?: boolean
   noOpencode?: boolean
   opencodePort?: number
   out: (s: string) => void
@@ -106,14 +107,18 @@ function loopbackHost(host: string): boolean {
 }
 
 export async function runUp(opts: UpOptions): Promise<number> {
-  const { root, logDir, out, warn, logLevel = "info" } = opts
+  const { root, logDir, out, warn } = opts
+  const boardDir = join(root, ".board")
+  let logLevel: UpLogLevel = opts.logLevel ?? "normal"
+  if (!opts.logPinned) {
+    try { logLevel = loadConfig(boardDir).observability.terminal } catch { /* banner still starts */ }
+  }
   const secrets = [process.env.OPENCODE_SERVER_PASSWORD ?? ""]
   const clean = (value: unknown) => logText(value, undefined, secrets)
   const err = (line: string) => opts.err(clean(line))
   const status = (message: string) => {
     if (logLevel !== "quiet") out(upLine(new Date(), "up", clean(message)))
   }
-  const boardDir = join(root, ".board")
   let child: ChildProcess | undefined
   let spawned = false
   let web: WebHandle | undefined
@@ -328,7 +333,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
   }
   startup()
   if (opencodeLine) out(opencodeLine())
-  journal = startUpLog({ root, logPath: join(logDir, "events.ndjson"), level: logLevel, out, now: () => new Date(), domainTitles, secrets, reloadModels: () => runOpencodeReload(process.env) })
+  journal = startUpLog({ root, logPath: join(logDir, "events.ndjson"), level: logLevel, pinned: opts.logPinned === true, out, now: () => new Date(), domainTitles, secrets, reloadModels: () => runOpencodeReload(process.env) })
   out(`web: ${web.url}`)
   out(spawned
     ? "Ctrl+C stops both"
