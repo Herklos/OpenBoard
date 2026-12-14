@@ -143,7 +143,7 @@ test("one token authorizes reads and writes; bad tokens, origins, hosts, types, 
       [400, w.post({ action: "file", kind: "spec_row" })],
       [400, w.post({ action: "file", kind: "unknown", title: "x" })],
       [400, w.post({ action: "start" })],
-      [400, w.post({ ...ok, note: "x".repeat(501) })],
+      [400, w.post({ ...ok, note: "x".repeat(2001) })],
       [409, w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
     ]
     const query = (path: string) => { const body = JSON.stringify(ok); return call(w.web.port, "POST", path, { authorization: `Bearer ${w.web.token}`, origin: w.origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) }, body) }
