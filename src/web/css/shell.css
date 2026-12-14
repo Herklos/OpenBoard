@@ -156,20 +156,34 @@ article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
   .status-pill { padding-inline: var(--space-2); }
 }
 
-@media (width < 720px) {
+@media (480px <= width < 900px) {
+  #domain-host { max-width: 100%; }
+  .domain-switch, .domain-switch > summary, .domain-chip { max-width: 100%; }
+  .domain-switch-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .domain-chip { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .status-pill > summary > .banner-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+@media (480px <= width < 760px) {
+  .top { --action-width: var(--space-7); gap: var(--space-1); padding-inline: var(--space-2); }
+  #project { display: none; }
+  .brand-home, .utility button, [data-compose-open], [data-theme-toggle], #search-open, .status-pill, .status-pill.is-live > summary { width: var(--action-width); min-width: 0; }
+  .status-pill { padding-inline: 0; }
+  .status-menu { position: fixed; top: var(--top-h); right: var(--space-2); }
+}
+
+@media (480px <= width < 600px) {
+  .top { --action-width: calc(var(--space-7) - var(--space-1)); gap: 0; }
+  .domain-switch-label, .domain-chip { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .domain-switch > summary { justify-content: center; padding-inline: var(--space-1); }
+}
+
+@media (width < 480px) {
   :root { --bottom-h: 56px; --bottom-inset: env(safe-area-inset-bottom, 0px); }
   .brand-home { display: none; }
   .utility [data-screen="home"] { display: inline-flex; }
   .utility { position: fixed; z-index: 4; inset: auto 0 0; justify-content: center; height: calc(var(--bottom-h) + var(--bottom-inset)); padding-bottom: var(--bottom-inset); background: var(--surface-1); border-top: 1px solid var(--border); }
   body:has(#detail:not([hidden]), #help:not([hidden]), #jump:not([hidden])) .utility { z-index: 1; }
-  body { padding-bottom: calc(var(--bottom-h) + var(--bottom-inset)); }
-}
-
-@media (480px <= width < 720px) {
-  .top { gap: var(--space-1); }
-}
-
-@media (width < 480px) {
   html:has(#nav-host button:not([data-screen="needs"])) { --stick: calc(var(--top-h) + var(--control-h) + var(--space-2)); }
   html:has(#nav-host button:not([data-screen="needs"])):has(#context:not([hidden])) { --stick: calc(var(--top-h) + var(--control-h) + var(--space-2) + 52px); }
   .top { flex-wrap: wrap; height: auto; min-height: var(--top-h); }
