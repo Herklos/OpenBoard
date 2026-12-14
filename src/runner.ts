@@ -137,16 +137,14 @@ export class Runner {
 
   /** Stop sessions. `write` records `runner_stopped` while this process still owns the journal. */
   halt(write: boolean): Promise<void> {
+    const live = [...this.active]
+    for (const [, session] of live) session.stopping = true
+    if (write) for (const [id, session] of live) void this.finish(id, session, "demoted")
+    else this.active.clear()
     return this.enqueue(async () => {
-      if (!write) {
-        for (const [id, session] of [...this.active]) {
-          session.stopping = true
-          try { await this.deps.client.interrupt(id) } catch {}
-        }
-        this.active.clear()
-        return
+      for (const [id] of live) {
+        try { await this.deps.client.interrupt(id) } catch {}
       }
-      for (const [id, session] of [...this.active]) await this.stop(id, session, "demoted")
     })
   }
 
@@ -841,6 +839,7 @@ export class Runner {
   }
 
   private async finish(id: string | null, session: ActiveSession, reason: string, fromSession?: Cause, why?: string, probeAttempt = false, facts?: unknown, retrying = false) {
+    if (id !== null && this.active.get(id) !== session) return
     const { board } = this.deps
     const { role, steps, progress, claimedAny } = session
     const probe = probeAttempt || typeof board.runner.probe[role] === "string"

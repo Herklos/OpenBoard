@@ -136,9 +136,9 @@ export default {
     let presence!: Presence
     let configWatch!: ReturnType<typeof watchConfig>
     let inboxWatch!: { close(): void }
+    let runner: Runner | undefined
     try {
     const forms = new Map<string, { sessionID: string; formID: string }>()
-    let runner: Runner | undefined
     const locationRunner = () => isPrincipal ? runner : writerFor(principal)?.runner
     let projections: Projections | undefined
     const facts = () => {
@@ -732,14 +732,18 @@ export default {
       stop.abort()
       writerStop.abort()
       inboxWatch.close()
+      const stopping = runner?.halt(presence.mode === "writer" && presence.board.writable)
       await presence.close()
+      await stopping
     }
     } catch (e) {
       configWatch?.close()
       stop.abort()
       writerStop.abort()
       inboxWatch?.close()
+      const stopping = runner?.halt(!!presence && presence.mode === "writer" && presence.board.writable)
       await presence?.close()
+      await stopping
       throw e
     }
   },
