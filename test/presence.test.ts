@@ -5,7 +5,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, wri
 import { join } from "node:path"
 import { EventLog, canonical } from "../src/events.ts"
 import { reconcileForms } from "../src/forms.ts"
-import { processStart } from "../src/lock.ts"
+import { parsePsLstart, processStart, sameProcessStart } from "../src/lock.ts"
 import { snapshotOf, writeProjections } from "../src/projections.ts"
 import { Presence, type Timer, type Timers } from "../src/presence.ts"
 import { loadConfig } from "../src/config.ts"
@@ -466,6 +466,61 @@ test("a lease claimed after this process server_started is kept", (t) => {
     board.releaseOrphanLeases()
     assert.equal(board.get(filed.id).run.phase, "leased")
     assert.equal(board.events.some((e) => e.type === "lease_released"), false)
+  } finally { board.close() }
+})
+
+test("the same pid keeps the lease when the start is the same instant in either format", (t) => {
+  const zone = process.env.TZ
+  process.env.TZ = "Europe/Paris"
+  const p = tmpProject()
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+    rmSync(p.dir, { recursive: true, force: true })
+  })
+  assert.equal(sameProcessStart("Mon Dec 14 01:09:05 2026", "2026-12-14T00:09:05.000Z"), true)
+  assert.equal(sameProcessStart("Mon Dec 14 01:09:05 2026", "Dec 14 01:09:05 2026"), true)
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  try {
+    const observed = processStart(process.pid)
+    assert.equal(typeof observed, "string")
+    const parsed = parsePsLstart(observed!)
+    const recorded = parsed ? parsed.toISOString() : observed!
+    const other = parsed ? observed!.replace(/^[A-Za-z]{3}\s+/, "") : recorded
+    board.note("server_started", { pid: process.pid, lock_start: recorded })
+    const filed = board.file({ kind: "spec_row", title: "live" })
+    board.claim("planner", planner)
+    board.note("server_started", { pid: process.pid, lock_start: other })
+    board.releaseOrphanLeases()
+    assert.equal(board.get(filed.id).run.phase, "leased")
+    assert.equal(board.events.some((e) => e.type === "lease_released"), false)
+  } finally { board.close() }
+  const reused = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  try {
+    const filed = reused.file({ kind: "spec_row", title: "reused pid" })
+    reused.note("server_started", { pid: process.pid, lock_start: "1999-01-01T00:00:00.000Z" })
+    reused.claim("planner", { ...planner, session: "ses-old-2" })
+    reused.note("server_started", { pid: process.pid, lock_start: processStart(process.pid) ?? "now" })
+    reused.releaseOrphanLeases()
+    assert.equal(reused.get(filed.id).run.phase, "queued")
+    assert.equal(reused.events.filter((e) => e.type === "lease_released").at(-1)?.data.reason, "server_restart")
+  } finally { reused.close() }
+})
+
+test("a dead pid releases the lease as server_restart", (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  try {
+    board.note("server_started", { pid: 111, lock_start: "Mon Dec 14 17:45:16 2026" })
+    const filed = board.file({ kind: "spec_row", title: "gone" })
+    board.claim("planner", planner)
+    board.note("server_started", { pid: process.pid, lock_start: processStart(process.pid) ?? "now" })
+    board.releaseOrphanLeases()
+    assert.equal(board.get(filed.id).run.phase, "queued")
+    assert.equal(board.events.filter((e) => e.type === "lease_released")[0]?.data.reason, "server_restart")
   } finally { board.close() }
 })
 

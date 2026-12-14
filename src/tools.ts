@@ -111,7 +111,7 @@ export const TOOLS: ToolDef[] = [
     }, ["kind", "title"]),
     run: (b, who, i) => view(b.file({
       kind: i.kind, title: i.title, body: i.body, cites: i.cites, refs: i.refs, dependsOn: i.depends_on, links: i.links, fields: i.fields, workflow: i.workflow, domain: i.domain,
-    }, who.agent)),
+    }, who.agent, undefined, who.session)),
   },
   {
     name: "board_link",

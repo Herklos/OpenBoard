@@ -110,12 +110,29 @@ test("a zombie pid does not keep the lock", async (t) => {
   held.release()
 })
 
-test("a live holder whose start is unknown keeps the lock", (t) => {
+test("a live unrelated pid with a different or unparseable start is not the holder", (t) => {
+  const dir = tmp()
+  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
+  t.after(() => { holder.kill(); rmSync(dir, { recursive: true, force: true }) })
+  assert.ok(holder.pid)
+  const observed = processStart(holder.pid!)
+  assert.ok(observed && observed !== "unknown")
+  for (const start of ["not-a-start", "unknown", "Mon Jan 1 00:00:00 1999"]) {
+    writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: holder.pid, start, id: "stale" }))
+    assert.equal(readLock(dir), undefined, start)
+  }
+})
+
+test("a recorded start of unknown does not keep the lock when this process start can be read", (t) => {
   const dir = tmp()
   t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const start = processStart(process.pid)
+  assert.ok(start && start !== "unknown")
   writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: process.pid, start: "unknown", id: "abcdef" }))
-  assert.equal(readLock(dir)?.id, "abcdef")
-  assert.throws(() => acquireLock(dir), LockHeld)
+  assert.equal(readLock(dir), undefined)
+  const held = acquireLock(dir)
+  assert.equal(held.owner.start, start)
+  held.release()
 })
 
 const psDenied = () => {
@@ -231,7 +248,7 @@ test("read-only board and CLI can read while the journal is locked", (t) => {
   assert.match(p.cli(["doctor"], env).out, /ok +lock: free; takeover every \d+ s/)
 })
 
-test("an unknown holder start is named without breaking the lock lines", (t) => {
+test("an unknown holder start is not a live lock when the process start can be read", (t) => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   t.after(() => rmSync(p.dir, { recursive: true, force: true }))
@@ -243,16 +260,13 @@ test("an unknown holder start is named without breaking the lock lines", (t) => 
   const last = "2026-12-10T12:00:01.000Z"
   const next = "2026-12-10T12:00:06.000Z"
   writeFileSync(join(p.dir, ".board/state/reader.json"), JSON.stringify({ seconds: 5, last, next }) + "\n")
-  let thrown: { code?: string; message: string } | undefined
-  try { Board.open(p.log, loadConfig(join(p.dir, ".board"))) } catch (e) { thrown = e as { code?: string; message: string } }
-  assert.equal(thrown?.code, "board_locked")
-  assert.match(thrown!.message, new RegExp(`pid ${process.pid} \\(.*started unknown\\)`))
-  assert.match(thrown!.message, /retries every 5 s and takes over when the holder exits/)
+  const opened = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  opened.close()
+  assert.equal(readLock(logDir), undefined)
   const status = p.cli(["status"], env).out
-  assert.match(status, new RegExp(`Server: read-only \\(held by pid ${process.pid}, started unknown\\)\\. Retrying every 5 s, last try 12:00:01 UTC, next 12:00:06 UTC\\.`))
+  assert.match(status, /Server: none/)
   const doctor = p.cli(["doctor"], env).out
-  assert.match(doctor, new RegExp(`warn +lock: held by live pid ${process.pid}.*started unknown; takeover every 5 s`))
-  assert.equal(readLock(logDir)?.id, "unknown-holder")
+  assert.match(doctor, /ok +lock: free; takeover every 5 s/)
 })
 
 test("status does not claim a first write when a live holder has no reader state", (t) => {

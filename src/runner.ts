@@ -5,7 +5,7 @@ import { appendActivity, shortenTarget } from "./activity.ts"
 import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { familyOf, limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
-import { mergeWaits } from "./status.ts"
+import { mergeWaits, openRunnerSessions } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
 import type { Board, BoardRecord } from "./store.ts"
 
@@ -42,6 +42,10 @@ export type RunnerDeps = {
 }
 
 const SUSPEND_MS = [600_000, 1_800_000, 3_600_000, 10_800_000, 21_600_000]
+
+type Slot = { dir: string; key: string; role: string }
+const slots: Slot[] = []
+let slotSeq = 0
 
 export type RunnerGate = { runner: "on" | "off"; why: string; stop?: "disabled" | "stop_file"; refused?: string }
 
@@ -133,16 +137,14 @@ export class Runner {
 
   /** Stop sessions. `write` records `runner_stopped` while this process still owns the journal. */
   halt(write: boolean): Promise<void> {
+    const live = [...this.active]
+    for (const [, session] of live) session.stopping = true
+    if (write) for (const [id, session] of live) void this.finish(id, session, "demoted")
+    else this.active.clear()
     return this.enqueue(async () => {
-      if (!write) {
-        for (const [id, session] of [...this.active]) {
-          session.stopping = true
-          try { await this.deps.client.interrupt(id) } catch {}
-        }
-        this.active.clear()
-        return
+      for (const [id] of live) {
+        try { await this.deps.client.interrupt(id) } catch {}
       }
-      for (const [id, session] of [...this.active]) await this.stop(id, session, "demoted")
     })
   }
 
@@ -304,7 +306,44 @@ export class Runner {
     return { ok: true, session }
   }
 
+  private roleCap(role: string, cfg: RunnerConfig): number {
+    const def = this.deps.board.config.roles[role]
+    return def?.class === "executor" && def.isolation !== "worktree" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
+  }
+
+  private occupied(): { total: number; role: (role: string) => number } {
+    const sessions = new Map<string, string>()
+    for (const item of openRunnerSessions(this.deps.board.events)) sessions.set(item.session, item.role)
+    for (const [id, session] of this.active) if (!session.stopping) sessions.set(id, session.role)
+    for (const slot of slots) if (slot.dir === this.deps.boardDir) sessions.set(slot.key, slot.role)
+    return { total: sessions.size, role: (role) => [...sessions.values()].filter((name) => name === role).length }
+  }
+
+  private takeSlot(role: string): string | false {
+    const cfg = this.config()
+    const occ = this.occupied()
+    if (occ.total >= cfg.max_concurrent || occ.role(role) >= this.roleCap(role, cfg)) return false
+    const key = `slot:${++slotSeq}`
+    slots.push({ dir: this.deps.boardDir, key, role })
+    return key
+  }
+
+  private dropSlot(key: string) {
+    const at = slots.findIndex((slot) => slot.key === key)
+    if (at >= 0) slots.splice(at, 1)
+  }
+
   private async start(role: string, skill?: string, probe?: string, preferId?: string, fallback?: Fallback, previous?: Cause): Promise<string | false> {
+    const slot = this.takeSlot(role)
+    if (!slot) return false
+    try {
+      return await this.startBody(role, skill, probe, preferId, fallback, previous)
+    } finally {
+      this.dropSlot(slot)
+    }
+  }
+
+  private async startBody(role: string, skill?: string, probe?: string, preferId?: string, fallback?: Fallback, previous?: Cause): Promise<string | false> {
     const { board, client, now } = this.deps
     const roleDef = board.config.roles[role]
     const providers = this.providersFor(role)
@@ -453,7 +492,7 @@ export class Runner {
     await this.finish(id ?? null, session, "ended", cause, undefined, false, facts, true)
     if (cause.kind === "auth") await this.pauseProvider(role, cause, true)
     if (this.gate().runner === "on" && this.deps.board.writable)
-      return this.start(role, fallback.skill, fallback.probe, fallback.preferId, fallback, cause)
+      return this.startBody(role, fallback.skill, fallback.probe, fallback.preferId, fallback, cause)
     return false
   }
 
@@ -800,6 +839,7 @@ export class Runner {
   }
 
   private async finish(id: string | null, session: ActiveSession, reason: string, fromSession?: Cause, why?: string, probeAttempt = false, facts?: unknown, retrying = false) {
+    if (id !== null && this.active.get(id) !== session) return
     const { board } = this.deps
     const { role, steps, progress, claimedAny } = session
     const probe = probeAttempt || typeof board.runner.probe[role] === "string"
@@ -895,7 +935,7 @@ export class Runner {
     if (outcome === "failed" && cause && !cfg.error && threshold) {
       this.fileFailureSignal(role, cause, stopped.ts.slice(0, 10), threshold)
     }
-    void this.trigger()
+    if (reason !== "demoted" && reason !== "disabled" && reason !== "stop_file") void this.trigger()
   }
 
   private fileFailureSignal(role: string, cause: Cause, day: string, threshold: number) {

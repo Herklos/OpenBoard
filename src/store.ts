@@ -5,9 +5,9 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
-import { holderAdvice, lockedMessage, LockHeld, processCommand } from "./lock.ts"
+import { holderAdvice, lockedMessage, LockHeld, processAlive, processCommand, processStart, sameProcessStart } from "./lock.ts"
 import { sanitizeProviderText, type Cause } from "./cause.ts"
-import { familyOf, KINDS, type Config, type FlowEntry, type Role } from "./config.ts"
+import { familyOf, KINDS, triggerMatches, type Config, type FlowEntry, type Role } from "./config.ts"
 export { KINDS }
 import { canonicalDomain } from "./domain-alias.ts"
 
@@ -957,10 +957,14 @@ export class Board {
         continue
       }
       if (start === mine) continue
-      const session = boundText(r.run.lease.session, 200)
-      if (!session) continue
       const pid = start.data.pid
       const rawStart = typeof start.data.lock_start === "string" ? start.data.lock_start : typeof start.data.start === "string" ? start.data.start : undefined
+      if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && rawStart && processAlive(pid)) {
+        const observed = processStart(pid)
+        if (observed && sameProcessStart(rawStart, observed)) continue
+      }
+      const session = boundText(r.run.lease.session, 200)
+      if (!session) continue
       const startText = rawStart ? boundText(rawStart, 80) : undefined
       const previous = typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && startText ? { pid, start: startText } : undefined
       this.commit("lease_released", { id: r.id, reason: "server_restart", session, ...(previous ? { previous } : {}) })
@@ -1161,7 +1165,36 @@ export class Board {
     return { id: record.id }
   }
 
-  file(input: FileInput, actorRole?: string, metadata?: { handoff: { from: string } } | { signal: { source: string; signature: string } }): BoardRecord {
+  private runnerOpen(session: string): boolean {
+    let open = false
+    for (const event of this.events) {
+      if (event.type === "runner_started" && event.data.session === session) open = true
+      else if (event.type === "runner_stopped" && event.data.session === session) open = false
+    }
+    return open
+  }
+
+  private refuseForeignChild(input: FileInput, session?: string) {
+    if (!session) return
+    const targets = new Set<string>()
+    for (const id of [...(input.refs ?? []), ...(input.cites ?? []), ...(input.dependsOn ?? [])]) if (id) targets.add(id)
+    for (const item of input.links ?? []) if (isObject(item) && "target" in item && typeof item.target === "string" && item.target) targets.add(item.target)
+    for (const id of targets) {
+      const record = this.state.records.get(id)
+      const lease = record?.run.lease
+      if (!record || record.run.phase !== "leased" || !lease || lease.session === session) continue
+      const linked = (input.refs ?? []).includes(id) || (input.dependsOn ?? []).includes(id)
+        || (input.links ?? []).some((item) => isObject(item) && "target" in item && item.target === id)
+      const entry = record.flow[record.run.pos]
+      const step = entry && "step" in entry ? entry.step : undefined
+      const split = input.kind === "task" && step === "planner.split_tasks" && (input.cites ?? []).includes(id)
+      if (!linked && !split) continue
+      throw new BoardError("lease_required", `${id} is leased by ${lease.role}. File its children from that session.`, `Use the ${lease.role} session that holds ${id}.`)
+    }
+  }
+
+  file(input: FileInput, actorRole?: string, metadata?: { handoff: { from: string } } | { signal: { source: string; signature: string } }, session?: string): BoardRecord {
+    this.refuseForeignChild(input, session)
     const parent = this.prepareFile(input, actorRole)
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
@@ -1356,7 +1389,9 @@ export class Board {
     this.role(roleName)
     if (this.state.sessions.has(who.session))
       throw new BoardError("already_leased", `Session already holds ${this.state.sessions.get(who.session)}.`, "Submit, verify or release it first.")
-    const waiting = [...this.claimable(roleName)]
+    let waiting = [...this.claimable(roleName)]
+    if (this.config.runner.triggers.length && this.runnerOpen(who.session))
+      waiting = waiting.filter((record) => triggerMatches(record, this.config.runner.triggers))
     const wanted = who.card ?? prefer
     const r = who.card && prefer && prefer !== who.card
       ? undefined

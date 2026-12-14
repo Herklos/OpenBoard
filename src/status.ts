@@ -8,7 +8,7 @@ import { localTime, utcTime } from "./clock.ts"
 import { causeDetail, causeHint, loginGroups, loginNeededLine, type Cause } from "./cause.ts"
 import { familyOf, loadConfig, triggerMatches } from "./config.ts"
 import { modelFix } from "./models.ts"
-import { formatProcessStart, holderAdvice, processCommand } from "./lock.ts"
+import { formatProcessStart, holderAdvice, processCommand, sameProcessStart } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { Board, type BoardRecord } from "./store.ts"
 import { clip } from "./text.ts"
@@ -157,14 +157,14 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   const roleCap = spec?.class === "executor" && spec.isolation !== "worktree" ? Math.min(board.config.runner.max_per_role, 1) : board.config.runner.max_per_role
   const roleRunning = running.filter((item) => item.role === role).length
   const globalFull = running.length >= board.config.runner.max_concurrent
-  if (queued.length && (globalFull || roleRunning >= roleCap)) {
+  const eligible = board.eligible(role, { readonly: true })
+  const matching = eligible.filter((record) => triggerMatches(record, board.config.runner.triggers))
+  if (matching.length && (globalFull || roleRunning >= roleCap)) {
     const used = globalFull ? running.length : roleRunning
     const cap = globalFull ? board.config.runner.max_concurrent : roleCap
     return `waiting for a free session (${used}/${cap} running)`
   }
-  const eligible = short ? board.eligible(role, { readonly: true }) : []
-  const matching = eligible.filter((record) => triggerMatches(record, board.config.runner.triggers))
-  if (eligible.length && !matching.length) return "has no trigger matches"
+  if (short && eligible.length && !matching.length) return "has no trigger matches"
   if (spec?.independent_of && facts.families && queued.length) {
     const family = facts.families[role]
     const candidates = short ? matching : queued
@@ -208,16 +208,28 @@ function claimMsOf(board: Board, role: string, facts: StatusFacts): number | und
   }
 }
 
-function runningFromJournal(board: Board): { role: string; session: string; steps?: number }[] {
+export function openRunnerSessions(events: readonly { type: string; data: Record<string, unknown> }[]): { role: string; session: string }[] {
   const open = new Map<string, { role: string; session: string }>()
-  for (const event of board.events) {
+  let writer: { pid: number; start: string } | undefined
+  for (const event of events) {
     const data = event.data
-    if (event.type === "server_started") open.clear()
+    if (event.type === "server_started") {
+      const pid = data.pid
+      const start = typeof data.lock_start === "string" ? data.lock_start : undefined
+      const same = writer !== undefined && typeof pid === "number" && writer.pid === pid && start !== undefined && sameProcessStart(writer.start, start)
+      if (!same) open.clear()
+      writer = typeof pid === "number" && start ? { pid, start } : undefined
+      continue
+    }
     if (event.type === "runner_started" && typeof data.session === "string" && typeof data.role === "string")
       open.set(data.session, { role: data.role, session: data.session })
     if (event.type === "runner_stopped" && typeof data.session === "string") open.delete(data.session)
   }
   return [...open.values()]
+}
+
+function runningFromJournal(board: Board): { role: string; session: string; steps?: number }[] {
+  return openRunnerSessions(board.events)
 }
 
 function lastCause(board: Board, role: string): Cause | undefined {

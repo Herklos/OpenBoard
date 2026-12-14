@@ -11,6 +11,7 @@ import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, snapshotSum } from "../src/store.ts"
 import { CLASS_LIMITS, limitsFor, loadConfig, parseRunner, type RunnerConfig } from "../src/config.ts"
 import { hashEvent } from "../src/events.ts"
+import { processStart } from "../src/lock.ts"
 import { Runner } from "../src/runner.ts"
 import { boardStats } from "../src/stats.ts"
 import { readActivity } from "../src/activity.ts"
@@ -475,6 +476,45 @@ test("a slow create with overlapping triggers still respects max_concurrent and 
   await runner.trigger()
   assert.equal(r.created.length, 1)
   assert.equal(events(r.t.board, "runner_started").length, 1)
+})
+
+test("many simultaneous wake-ups stay within max_concurrent and max_per_role", async () => {
+  const r = rig({ max_concurrent: 2, max_per_role: 1 })
+  readyTask(r.t, "one")
+  readyTask(r.t, "two")
+  r.t.board.file({ kind: "spec_row", title: "still a draft" }, "planner")
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const client = {
+    create: async (agent: string, title: string) => { await gate; r.created.push({ agent, title }); return `race-${r.created.length}` },
+    prompt: async () => {},
+    wait: () => new Promise<void>(() => {}),
+    interrupt: async () => {},
+  }
+  const deps = { ...(r.runner as any).deps, client }
+  const runners = [new Runner(deps), new Runner(deps)]
+  const storm = runners.flatMap((runner) => [runner.trigger(), runner.trigger(), runner.sweep()])
+  release()
+  await Promise.all(storm)
+  await Promise.all(runners.map((runner) => runner.trigger()))
+  const builders = r.created.filter((item) => item.agent === "builder").length
+  const planners = r.created.filter((item) => item.agent === "planner").length
+  assert.ok(r.created.length <= 2, `started ${r.created.length}`)
+  assert.ok(builders <= 1, `builders ${builders}`)
+  assert.ok(planners <= 1, `planners ${planners}`)
+})
+
+test("a same-process server_started still counts a running session against the cap", async () => {
+  const r = rig({ max_concurrent: 1, max_per_role: 1 })
+  readyTask(r.t, "held")
+  r.t.board.file({ kind: "spec_row", title: "another draft" }, "planner")
+  const start = processStart(process.pid) ?? "Mon Dec 14 17:45:16 2026"
+  r.t.board.note("server_started", { pid: process.pid, lock_start: start })
+  r.t.board.note("runner_started", { role: "builder", session: "ses-live", agent: "builder" })
+  r.t.board.note("server_started", { pid: process.pid, lock_start: start.replace(/^[A-Za-z]{3}\s+/, "") })
+  await r.runner.trigger()
+  await r.runner.trigger()
+  assert.equal(r.created.length, 0)
 })
 
 test("overlapping forceStart calls respect the executor cap and max_concurrent", async () => {
@@ -1616,6 +1656,21 @@ test("triggers choose which eligible steps start, and a gate still waits for a p
   assert.match(text, new RegExp(`ready, not started automatically \\(no trigger matches\\): ${spec.id} planner.draft_spec`))
   assert.match(text, /^planner: waiting: 1 ready, not started automatically \(no trigger matches\)$/m)
   assert.doesNotMatch(text, /^planner: .*no eligible records/m)
+
+  const parked = rig({ max_concurrent: 1, max_per_role: 1, triggers: [{ kind: "spec_row" }, { kind: "task" }] })
+  parked.t.board.config.runner = parked.cfg
+  parked.t.board.file({ kind: "decision", title: "A choice" }, "planner")
+  parked.t.board.note("runner_started", { role: "builder", session: "ses-busy", agent: "builder" })
+  const full = statusText(statusData(parked.t.board, { ...projectionFacts(parked.t.board), now: parked.clock() }))
+  assert.match(full, /^planner: waiting: 1 ready, not started automatically \(no trigger matches\)$/m)
+  assert.doesNotMatch(full, /planner: waiting for a free session/)
+  const decision = parked.t.board.file({ kind: "decision", title: "Ship it" }, "planner")
+  parked.t.board.claim("planner", { session: "s-plan", model: "anthropic/claude", agent: "planner" }, decision.id)
+  parked.t.board.submit("s-plan", decision.id, { summary: "draft" })
+  parked.t.board.note("runner_started", { role: "reviewer", session: "ses-rev", agent: "reviewer" })
+  assert.deepEqual(parked.t.board.claim("reviewer", { session: "ses-rev", model: "mistral/m", agent: "reviewer" }), { none: true })
+  const byHand = parked.t.board.claim("reviewer", { session: "by-hand", model: "mistral/m", agent: "reviewer" })
+  assert.equal("record" in byHand && byHand.record.id, decision.id)
 
   const approved = rig({ max_concurrent: 5, triggers: [{ status: "approved", step: "planner.split_tasks" }] })
   readyTask(approved.t)
