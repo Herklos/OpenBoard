@@ -4,10 +4,9 @@
 
 .feed-line { display: grid; grid-template-columns: 4.75rem auto minmax(0, 1fr); gap: var(--space-2); align-items: baseline; padding: var(--space-1) 0; border-bottom: 1px solid var(--border); font: 450 var(--t-meta) var(--font-sans); }
 .feed-line time { font-family: var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.feed-line button { min-height: 0; min-width: 0; padding: 0; border: 0; background: transparent; border-radius: 0; font: inherit; color: inherit; text-align: left; }
+.feed-line button { min-height: 0; min-width: 0; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; }
 .feed-role { color: var(--ink-2); }
 .feed-card { color: var(--accent); }
-.feed-sentence { color: var(--ink); }
 .feed-line.is-warn { box-shadow: inset 2px 0 0 var(--warn); }
 .feed-line.is-err { box-shadow: inset 2px 0 0 var(--danger); }
 

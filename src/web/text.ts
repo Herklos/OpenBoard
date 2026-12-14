@@ -46,8 +46,10 @@ export const STATE_TEXT: Record<string, { text: string; command: string; after?:
   },
 }
 
+const needsWorking = "Nothing needs you. The runner is working. New approvals appear here the moment an agent asks."
+
 export const EMPTY: Record<ScreenName, string> = {
-  needs: "Nothing needs you. The runner is working. New approvals appear here the moment an agent asks.",
+  needs: needsWorking,
   board: "No cards on this board.",
   agents: "No roles configured.",
   failures: "No failures recorded.",
@@ -59,7 +61,7 @@ export const EMPTY: Record<ScreenName, string> = {
 
 export function emptyNeeds(runnerOn: boolean): string {
   return runnerOn
-    ? "Nothing needs you. The runner is working. New approvals appear here the moment an agent asks."
+    ? needsWorking
     : "Nothing needs you. The runner is off. Start or resume it from the Agents screen when you want agents to work."
 }
 

@@ -4,8 +4,8 @@ import {
   ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
   stalledNoWriter, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
-import type { ActivityLine } from "../activity.ts"
-import { mergeFeed, type FeedItem } from "./feed.ts"
+import { oneLine } from "../text.ts"
+import type { FeedItem } from "./feed.ts"
 import { iconMarkup } from "./icons.ts"
 import { domainLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
 
@@ -213,9 +213,9 @@ function asText(value: unknown): string {
 }
 
 function neutralize(raw: string, prose: boolean): string {
-  const text = prose ? raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n") : raw
+  const text = prose ? raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n") : oneLine(raw)
   const marked = text.replace(ANSI, "\uFFFD")
-  return prose ? marked.replace(/[\u0000-\u0009\u000B-\u001F\u007F\u0080-\u009F]/g, "\uFFFD") : marked.replace(/[\u0000-\u001F\u007F\u0080-\u009F]/g, "\uFFFD")
+  return prose ? marked.replace(/[\u0000-\u0009\u000B-\u001F\u007F\u0080-\u009F]/g, "\uFFFD") : marked.replace(/[\u0000-\u0009\u000B-\u001F\u007F\u0080-\u009F]/g, "\uFFFD")
 }
 
 function htmlEscape(value: string): string {
@@ -921,6 +921,15 @@ function clock(ts: string): string {
 
 
 
+function feedSentence(item: FeedItem): string {
+  const card = item.card ?? ""
+  if (!card) return item.sentence
+  if (item.sentence === card) return ""
+  if (item.sentence.startsWith(`${card} `) || item.sentence.startsWith(`${card}·`) || item.sentence.startsWith(`${card} ·`))
+    return item.sentence.slice(card.length).replace(/^[\s·]+/, "")
+  return item.sentence
+}
+
 function feedRow(item: FeedItem): string {
   const parsed = Date.parse(item.ts)
   const tip = Number.isFinite(parsed) ? formatUtc(parsed) : ""
@@ -933,20 +942,18 @@ function feedRow(item: FeedItem): string {
     ? `<button type="button" class="feed-card" data-feed-card="${esc(item.card)}">${esc(item.card)}</button> `
     : ""
   const sentence = item.session
-    ? `<button type="button" class="feed-sentence" data-session="${esc(item.session)}">${esc(item.sentence)}</button>`
-    : `<span class="feed-sentence">${esc(item.sentence)}</span>`
+    ? `<button type="button" class="feed-sentence" data-session="${esc(item.session)}">${esc(feedSentence(item))}</button>`
+    : `<span class="feed-sentence">${esc(feedSentence(item))}</span>`
   return `<div class="feed-line${tone}" data-event="${esc(item.key)}"><time${dataTs} title="${esc(tip)}">${esc(clock(item.ts))}</time>${role}<span class="feed-body">${card}${sentence}</span></div>`
 }
 
-export function renderActivity(
-  view: { events?: Record<string, unknown>[]; lines?: ActivityLine[]; truncated?: boolean } | undefined,
-  now = 0,
-  filter = "all",
-  opts?: { newCount?: number; showSystem?: boolean; showText?: boolean; chip?: FeedChip | null; multiDomain?: boolean; domainTitles?: Record<string, string> },
+export function activityBody(
+  merged: FeedItem[],
+  view: { truncated?: boolean } | undefined,
+  now: number,
+  filter: string,
+  opts?: { newCount?: number; chip?: FeedChip | null },
 ): string {
-  const merged = Array.isArray((view as { feed?: FeedItem[] } | undefined)?.feed)
-    ? (view as { feed: FeedItem[] }).feed
-    : mergeFeed(view?.events ?? [], (view?.lines ?? []) as ActivityLine[], { showText: opts?.showText === true })
   const problemCount = merged.filter((item) => feedMatches(item, "problems")).length
   const events = merged.filter((item) => feedMatches(item, filter, opts?.chip))
   const limited = events.length > ACTIVITY_LIMIT
@@ -1191,7 +1198,7 @@ export function renderApp(
   if (opts?.domainScreen) {
     body = renderDomainScreen(opts.domainScreen, opts.domainRecords ?? [], builtins)
   } else if (name === "agents") body = empty("agents")
-  else if (name === "activity") body = renderActivity(view, now, activityFilter, { newCount: activityNewCount, showText: opts?.showText, chip: opts?.chip, multiDomain: isMulti, domainTitles })
+  else if (name === "activity") body = activityBody(Array.isArray((view as { feed?: FeedItem[] } | undefined)?.feed) ? (view as { feed: FeedItem[] }).feed : [], view, now, activityFilter, { newCount: activityNewCount, chip: opts?.chip })
   else if (name === "needs") body = renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter, runnerOn, isMulti, domainTitles)
   else if (name === "stats") body = renderStats(view as Record<string, unknown> | undefined, since)
   else if (name === "board") body = renderBoard(view, now)

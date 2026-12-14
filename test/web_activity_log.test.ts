@@ -5,7 +5,8 @@ import { BoardRpc } from "../src/rpc.ts"
 import { sessionParts, SESSION_PART_BYTES, SESSION_PART_LIMIT } from "../src/session_view.ts"
 import { mergeFeed, sessionView } from "../src/web/feed.ts"
 import { renderSessionDrawer } from "../src/web/render.ts"
-import { activityMatchesFilter, feedMatches, keyAction, renderActivity, renderNav, screenAlias } from "../src/web/render.ts"
+import { renderActivity } from "../src/web/activity-screen.ts"
+import { activityMatchesFilter, feedMatches, keyAction, renderNav, screenAlias } from "../src/web/render.ts"
 
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 
@@ -150,6 +151,32 @@ test("BoardRpc session is read-only and parts stay within the bounds", () => {
   assert.ok(Buffer.byteLength(bounded[0]!.text) <= SESSION_PART_BYTES)
   const withText = sessionParts([{ parts: [{ type: "text", text: "hello" }, { type: "tool", tool: "read", text: "a.ts" }] }], { showText: true })
   assert.deepEqual(withText.map((part) => part.type), ["text", "tool"])
+})
+
+test("activity rows use one card id, no unknown claim mark, and keep sent-back text whole", () => {
+  const smile = "\uD83D\uDE42"
+  const reason = `index.js.\r\n${"word ".repeat(30)}${smile}1.`
+  const html = renderActivity({
+    events: [
+      { ts: "2026-12-11T12:00:00.000Z", verb: "claimed", record: "S-5" },
+      { ts: "2026-12-11T12:01:00.000Z", actor: "builder", verb: "claimed", record: "S-6" },
+      { ts: "2026-12-11T12:02:00.000Z", verb: "advanced", record: "S-5" },
+      { ts: "2026-12-11T12:03:00.000Z", verb: "advanced", record: "S-8", detail: reason },
+    ],
+  }, Date.parse("2026-12-11T12:04:00.000Z"))
+  const row = (needle: string) => html.split('class="feed-line').find((part) => part.includes(needle)) ?? ""
+  const claim = row("claimed S-5")
+  assert.match(claim, /claimed S-5/)
+  assert.doesNotMatch(claim, /\?/)
+  assert.match(row("S-6"), /builder claimed S-6/)
+  const advanced = html.split('class="feed-line').find((part) => part.includes('data-feed-card="S-5"') && !part.includes("claimed")) ?? ""
+  const visible = advanced.replace(/data-[\w-]+="[^"]*"/g, "")
+  assert.match(visible, />advanced</)
+  assert.equal((visible.match(/S-5/g) ?? []).length, 1)
+  const sent = row("index.js")
+  assert.match(sent, /index\.js\. word/)
+  assert.doesNotMatch(sent, /\uFFFD|\uD83D(?![\uDC00-\uDFFF])/)
+  assert.doesNotMatch(sent, /\r|\n/)
 })
 
 test("the default activity feed omits system events", () => {

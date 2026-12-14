@@ -2,7 +2,7 @@ import type { ActivityLine } from "./activity.ts"
 import { loginNeededLine, runnerDiagDetail, sanitizeProviderText, stripVTControlCharacters, suspensionLine, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { localTime } from "./clock.ts"
 import type { BoardEvent } from "./events.ts"
-import { clip } from "./text.ts"
+import { clip, oneLine } from "./text.ts"
 
 const timeOf = (ts: string) => /^(\d{4}-\d{2}-\d{2}T)?(\d{2}:\d{2}:\d{2})/.exec(ts)?.[2] ?? ts
 
@@ -41,7 +41,7 @@ export function groupAuthSuspensions(events: BoardEvent[]): BoardEvent[] {
 
 export function logText(value: unknown, max = 300, secrets: readonly string[] = []): string {
   let text = typeof value === "string" || typeof value === "number" ? String(value) : ""
-  text = stripVTControlCharacters(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
+  text = oneLine(stripVTControlCharacters(text)).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
   for (const secret of secrets) if (secret) text = text.replaceAll(secret, "[redacted]")
   return sanitizeProviderText(text, max)
 }
@@ -339,9 +339,10 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
       return entry("flow", `filed ${id} ${value(d.kind)} “${value(d.title, 60)}” by ${value(d.by?.role) || "owner"}`)
     case "claimed": {
       const step = value(d.step)
+      const who = value(d.lease?.role || d.role)
       if (up && rank(up.level) !== "verbose") return undefined
-      return up ? entry("flow", `${value(d.lease?.role) || "?"} claimed ${id}${step ? ` (${step})` : ""}`, "verbose")
-        : `${t} ${d.lease?.role ?? "?"} claimed ${d.id}`
+      const claim = `${who ? `${who} ` : ""}claimed ${id}${step ? ` (${step})` : ""}`
+      return up ? entry("flow", claim, "verbose") : `${t} ${who || "?"} claimed ${d.id}`
     }
     case "released":
       if (up && !shown("flow", up) && rank(up.level) !== "verbose") return undefined

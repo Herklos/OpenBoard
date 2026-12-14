@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
 import { ago, formatUtc, schemeFromHash } from "../src/web/text.ts"
-import { renderActivity, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+import { renderActivity } from "../src/web/activity-screen.ts"
+import { renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 
 const css = pageAssets["/app.css"]!.body
 const render = readFileSync(new URL("../src/web/render.ts", import.meta.url), "utf8")

@@ -716,11 +716,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const showText = config.observability.show.includes("text")
     const lines = visibleActivity(takeActivity(), showText)
     if (!lines.length) return
-    const html = renderWorking(workingNow(visibleActivity(readActivity(boardDir), showText), {
+    const all = visibleActivity(readActivity(boardDir), showText)
+    const html = renderWorking(workingNow(all, {
       now: Date.now(), showText, titles: workTitles, waiting: workWaiting,
     }))
+    const feed = mergeFeed([], all, { showText })
     for (const res of clients) {
-      try { writeEvent(res, "activity", { lines, html, text: showText }) } catch { clients.delete(res) }
+      try { writeEvent(res, "activity", { lines, html, text: showText, feed }) } catch { clients.delete(res) }
     }
   }
   takeActivity()

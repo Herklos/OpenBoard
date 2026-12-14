@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
-import { resolveBoardKind, renderActivity, renderApp, renderBoard, renderNav, renderNeeds } from "../src/web/render.ts"
+import { renderActivity } from "../src/web/activity-screen.ts"
+import { resolveBoardKind, renderApp, renderBoard, renderNav, renderNeeds } from "../src/web/render.ts"
 
 const css = pageAssets["/app.css"]!.body
 const shell = pageAssets["/"]!.body

@@ -6,7 +6,8 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { doctorBuild, staleWarning, warnIfStale } from "../src/stamp.ts"
 import { pageAssets } from "../src/web/generated.ts"
-import { STATE_TEXT, esc, kindLabel, mergeBoardColumns, renderActivity, renderApp, renderBanner, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+import { renderActivity } from "../src/web/activity-screen.ts"
+import { STATE_TEXT, esc, kindLabel, mergeBoardColumns, renderApp, renderBanner, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 
 const css = pageAssets["/app.css"]!.body
 const shell = readFileSync(new URL("../scripts/build.mjs", import.meta.url), "utf8")

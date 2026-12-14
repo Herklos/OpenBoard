@@ -65,7 +65,8 @@ export function journalSentence(row: { ts: string; verb: string; actor?: string;
   })
   const message = formatted && typeof formatted !== "string" ? formatted.message.replace(/\s+\((?:undefined)?\)/g, "") : ""
   if (message && message !== row.verb) {
-    if (row.detail && !message.includes(row.detail) && row.detail.length <= 160) return `${message} · ${row.detail}`
+    const detail = row.detail ? logText(row.detail, 160) : ""
+    if (detail && !message.includes(detail)) return `${message} · ${detail}`
     return message
   }
   return [row.record, row.actor, row.detail].filter(Boolean).join(" ")
@@ -80,9 +81,7 @@ const upFor = (showText: boolean) => ({
 
 export function activityLineSentence(line: ActivityLine, showText: boolean): string {
   const formatted = formatEvent(line, upFor(showText))
-  let message = ""
-  if (formatted && typeof formatted !== "string") message = formatted.message
-  else if (typeof formatted === "string") message = formatted.replace(/^\d{2}:\d{2}:\d{2}\s*/, "")
+  let message = formatted ? formatted.message : ""
   if (line.type === "tool" && typeof line.ms === "number") {
     const bit = line.ms < 1000 ? `${line.ms}ms` : duration(line.ms)
     if (bit && !message.includes(bit)) message = `${message} · ${bit}`

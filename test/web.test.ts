@@ -12,7 +12,8 @@ import { startUpLog } from "../src/up-log.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { esc, renderActivity, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+import { renderActivity } from "../src/web/activity-screen.ts"
+import { esc, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 import { A, approvedSpecAndTask, built, tmp, tmpBoard, tmpProject, ROOT } from "./helpers.ts"
 
 built()
