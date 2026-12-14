@@ -103,6 +103,7 @@ export function ensureWorktree(opts: {
     if (held) return held
     if (opts.existing) {
       linkOpencode(project, path)
+      linkNodeModules(project, path)
       copyAgentFiles(project, path)
       return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
     }
@@ -118,6 +119,7 @@ export function ensureWorktree(opts: {
     const bad = pathHeld(project, dir, opts.id, path)
     if (bad) return bad
     linkOpencode(project, path)
+    linkNodeModules(project, path)
     copyAgentFiles(project, path)
     return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
   }
@@ -133,6 +135,7 @@ export function ensureWorktree(opts: {
   const bad = pathHeld(project, dir, opts.id, path)
   if (bad) return bad
   linkOpencode(project, path)
+  linkNodeModules(project, path)
   copyAgentFiles(project, path)
   const head = headOf(path) ?? ""
   return { ok: true, created: true, tree: { path, branch, base, head } }
@@ -177,6 +180,18 @@ function pathHeld(project: string, dir: string, id: string, path: string): Ensur
     return { ok: false, message: "worktree path resolves outside the worktrees directory", remedy }
   if (insideCheckout(project, real))
     return { ok: false, message: "worktree path resolves inside the main checkout", remedy }
+}
+
+function linkNodeModules(project: string, worktree: string): void {
+  const target = join(project, "node_modules")
+  try {
+    if (!lstatSync(target).isDirectory()) return
+  } catch { return }
+  if (git(project, ["check-ignore", "-q", "--", "node_modules"]).status !== 0) return
+  if (git(project, ["ls-files", "--", "node_modules"]).stdout.trim()) return
+  const link = join(worktree, "node_modules")
+  try { lstatSync(link); return } catch { /* missing */ }
+  try { symlinkSync(target, link) } catch { return }
 }
 
 /**

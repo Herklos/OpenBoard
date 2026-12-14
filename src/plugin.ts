@@ -20,7 +20,7 @@ import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
-import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeReadPermissions, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
 import { gitWriteRoots } from "./worktree.ts"
@@ -201,7 +201,7 @@ export default {
     }
     const runnerClient = {
       create: async (agent: string, title: string, directory?: string, model?: ModelOverride) =>
-        (await ctx.session.create({ agent, title, ...(directory ? { location: { directory } } : {}), ...(model ? { model } : {}) })).id as string,
+        (await ctx.session.create({ agent, title, ...(directory ? { location: { directory }, permissions: worktreeReadPermissions(directory) } : {}), ...(model ? { model } : {}) })).id as string,
       prompt: (sessionID: string, text: string) => ctx.session.prompt({ sessionID, text }),
       wait: async (sessionID: string) => {
         const bag: Record<string, unknown> = {}

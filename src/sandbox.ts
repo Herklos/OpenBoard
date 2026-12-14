@@ -282,6 +282,14 @@ export function readToolAllow(): string[] {
   return []
 }
 
+export function worktreeReadPermissions(directory: string): Rule[] {
+  const dir = directory.replace(/[\\/]+$/, "")
+  const resources = [dir, `${dir}/*`, `${dir}/**`]
+  return ["read", "grep", "glob", "external_directory"].flatMap((action) =>
+    resources.map((resource) => ({ action, resource, effect: "allow" as const })),
+  )
+}
+
 export type ReadProbe = {
   lstat(path: string): { isSymbolicLink(): boolean; isDirectory(): boolean; isFile(): boolean }
   readdir(path: string): string[]
@@ -319,13 +327,32 @@ export function readConfinementLine(sandbox: "on" | "off" | "unavailable", root:
   if (sandbox !== "on") return `read, grep and glob are not confined (sandbox ${sandbox})`
   const base = canonicalWith(root, fs)
   const extras = allow.map((entry) => canonicalWith(entry, fs))
-  return extras.length ? `read, grep and glob are confined to ${base} and ${extras.join(", ")}` : `read, grep and glob are confined to ${base}`
+  const scope = extras.length ? `${base} and ${extras.join(", ")}` : base
+  return `read, grep and glob are confined to ${scope}, and may also open opencode's saved shell output files (shell/<id>/*.out under opencode's data directory)`
+}
+
+function opencodeShellOutput(real: string, fs: ReadProbe): boolean {
+  const data = opencodeDirs(process.env)[1]
+  if (!data) return false
+  const shell = join(canonicalWith(data, fs), "shell")
+  if (!contained(real, shell)) return false
+  const parts = real.slice(shell.length + 1).split(sep).filter((p) => p.length > 0)
+  if (parts.length < 2 || parts.some((p) => p === "." || p === "..")) return false
+  if (!parts[parts.length - 1]!.endsWith(".out")) return false
+  try {
+    const st = fs.lstat(real)
+    if (st.isSymbolicLink() || st.isDirectory()) return false
+  } catch {
+    return true
+  }
+  return true
 }
 
 export function pathAllowed(root: string, path: string, allow: readonly string[] = readToolAllow(), fs: ReadProbe = nodeReadProbe): boolean {
   const base = canonicalWith(root, fs)
   const real = canonicalWith(resolve(root, path), fs)
   if (contained(real, base)) return true
+  if (opencodeShellOutput(real, fs)) return true
   return allow.some((entry) => contained(real, canonicalWith(entry, fs)))
 }
 
