@@ -121,8 +121,8 @@ test("owner filings and approval closures are counted by kind within inclusive b
   assert.deepEqual(stats.gates, { decision: { owner: 1, policy: 0 }, task: { owner: 1, policy: 1 } })
   assert.deepEqual(Object.keys(stats.ownerFiled), ["spec_row", "task"])
   assert.deepEqual(Object.keys(stats.gates), ["decision", "task"])
-  assert.deepEqual(Object.keys(stats).slice(-3), ["roles", "ownerFiled", "gates"])
-  assert.match(formatStats(stats), /ownerFiled:\n  spec_row: 1\n  task: 2\ngates:\n  decision: owner 1, policy 0\n  task: owner 1, policy 1$/)
+  assert.deepEqual(Object.keys(stats).slice(-4), ["roles", "ownerFiled", "gates", "usage"])
+  assert.match(formatStats(stats), /ownerFiled:\n  spec_row: 1\n  task: 2\ngates:\n  decision: owner 1, policy 0\n  task: owner 1, policy 1\nusage:\n  n\/a \(no runner_stopped\)/)
 })
 
 test("a journal with no claim reports n/a and does not invent runner parallelism", () => {
@@ -143,7 +143,7 @@ test("a journal with no claim reports n/a and does not invent runner parallelism
   const empty = boardStats([], { verifiers })
   assert.deepEqual(empty.ownerFiled, {})
   assert.deepEqual(empty.gates, {})
-  assert.match(formatStats(empty), /ownerFiled:\n  none\ngates:\n  none$/)
+  assert.match(formatStats(empty), /ownerFiled:\n  none\ngates:\n  none\nusage:\n  n\/a \(no events\)/)
 })
 
 test("a session that never stops is n/a, and idle and limit are not failures", () => {
@@ -260,6 +260,57 @@ test("--until includes the upper endpoint and cuts later events", () => {
   const point = p.cli(["stats", "--json", "--since", at(32), "--until", at(32)])
   assert.equal(point.code, 0, point.out)
   assert.equal(JSON.parse(point.out).roles.reviewer.cycleMs, 4 * MIN)
+})
+
+test("usage totals by role, model and provider, and a session without usage is not zero", () => {
+  const tokens = (input: number, output: number, reasoning: number, cache_read: number) => ({ input, output, reasoning, cache_read })
+  const events = [
+    ev(1, 1, "runner_started", { role: "builder", session: "s1" }),
+    ev(2, 2, "runner_stopped", { role: "builder", session: "s1", outcome: "advanced", model: "anthropic/claude", diag: { model: "anthropic/claude", tokens: tokens(700_000, 20_000, 5_000, 0), cost: 1.25 } }),
+    ev(3, 3, "runner_started", { role: "builder", session: "s2" }),
+    ev(4, 4, "runner_stopped", { role: "builder", session: "s2", outcome: "advanced", model: "openai/gpt-5", diag: { model: "openai/gpt-5", tokens: tokens(25_000, 0, 0, 0), cost: 0.25 } }),
+    ev(5, 5, "runner_started", { role: "reviewer", session: "s3" }),
+    ev(6, 6, "runner_stopped", { role: "reviewer", session: "s3", outcome: "idle" }),
+    ev(7, 7, "runner_started", { role: "builder", session: "late" }),
+    ev(8, 50, "runner_stopped", { role: "builder", session: "late", outcome: "advanced", model: "anthropic/haiku", diag: { tokens: tokens(9_000_000, 0, 0, 0), cost: 9 } }),
+    ev(9, 0, "runner_started", { role: "planner", session: "early" }),
+    ev(10, 0, "runner_stopped", { role: "planner", session: "early", outcome: "advanced", model: "anthropic/old", diag: { tokens: tokens(9, 0, 0, 0), cost: 9 } }),
+  ]
+  const stats = boardStats(events, { since: at(1), until: at(10), verifiers })
+  assert.equal(typeof stats.usage, "object")
+  const usage = stats.usage as { byRole: Record<string, Record<string, unknown>>; byModel: Record<string, Record<string, unknown>>; byProvider: Record<string, Record<string, unknown>> }
+  assert.deepEqual(Object.keys(usage).sort(), ["byModel", "byProvider", "byRole"])
+  assert.deepEqual(usage.byRole.builder, { sessions: 2, input: 725_000, output: 20_000, reasoning: 5_000, cacheRead: 0, total: 750_000, cost: 1.5 })
+  assert.deepEqual(usage.byRole.reviewer, { sessions: 1, input: "n/a (not reported)", output: "n/a (not reported)", reasoning: "n/a (not reported)", cacheRead: "n/a (not reported)", total: "n/a (not reported)", cost: "n/a (not reported)" })
+  assert.equal(usage.byRole.planner, undefined)
+  assert.equal(usage.byModel["anthropic/claude"]!.input, 700_000)
+  assert.equal(usage.byModel["openai/gpt-5"]!.sessions, 1)
+  assert.equal(usage.byModel["n/a (not reported)"]!.input, "n/a (not reported)")
+  assert.equal(usage.byProvider.anthropic!.sessions, 1)
+  assert.equal(usage.byProvider.anthropic!.input, 700_000)
+  assert.equal(usage.byProvider.openai!.input, 25_000)
+  assert.equal(usage.byProvider["n/a (not reported)"]!.sessions, 1)
+  const text = formatStats(stats)
+  assert.match(text, /builder: sessions 2, input 725k, output 20k, reasoning 5k, cache read 0, total 750k, cost 1\.5/)
+  assert.match(text, /reviewer: sessions 1, input n\/a \(not reported\)/)
+  assert.match(text, /anthropic\/claude: sessions 1/)
+  assert.match(text, /provider:\n    anthropic: sessions 1/)
+  const json = JSON.parse(JSON.stringify(stats)) as typeof usage & { usage: typeof usage }
+  assert.equal(json.usage.byRole.builder!.input, 725_000)
+  assert.equal(json.usage.byRole.builder!.cost, 1.5)
+  assert.equal(json.usage.byRole.reviewer!.input, "n/a (not reported)")
+  const none = boardStats([
+    ev(1, 0, "filed", { id: "T-1", kind: "task" }),
+    ev(2, 10, "advanced", { id: "T-1", phase: "done", status: "done" }),
+  ], { verifiers })
+  assert.equal(none.usage, "n/a (no runner_stopped)")
+  assert.match(formatStats(none), /usage:\n  n\/a \(no runner_stopped\)/)
+  const operating = readFileSync(new URL("../docs/OPERATING.md", import.meta.url), "utf8")
+  assert.match(operating, /cache\.read/)
+  assert.match(operating, /n\/a \(not reported\)/)
+  const doc = readFileSync(new URL("../docs/STATS.md", import.meta.url), "utf8")
+  assert.match(doc, /byRole/)
+  assert.match(doc, /not reported/)
 })
 
 test("--until rejects missing, invalid, and reversed bounds even with no events", () => {

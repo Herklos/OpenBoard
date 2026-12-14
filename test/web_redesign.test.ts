@@ -6,6 +6,8 @@ import { actionFrom } from "../src/actions.ts"
 import { pageAssets } from "../src/web/generated.ts"
 import { renderActivity } from "../src/web/activity-screen.ts"
 import { activityEventKey, activityMatchesFilter, countNewActivity, isProblemActivity, mergeRefusedIntoActivity, needTypeOf, renderApp, renderBanner, renderNeeds, renderStatusPill, renderToast, SCREENS } from "../src/web/render.ts"
+import { boardStats } from "../src/stats.ts"
+import { renderStats } from "../src/web/stats-html.ts"
 import { duration, emptyNeeds, loadOlderLabel, newEventsLabel, nextThemeMode, SCHEME_KEY, schemeChoice, statusOffline, statusStopped, themeMode, tokenFromPastedUrl } from "../src/web/text.ts"
 import { tmpProject } from "./helpers.ts"
 
@@ -177,7 +179,7 @@ test("unused banner mark CSS is gone", () => {
 test("stats is a screen with throughput, parallelism, occupancy and task durations", () => {
   assert.ok(SCREENS.includes("stats" as never))
   assert.equal(SCREENS.indexOf("stats" as never), SCREENS.length - 1)
-  const html = renderApp({ views: { stats } }, "stats")
+  const html = renderApp({ views: { stats: { html: renderStats(stats) } } }, "stats")
   assert.match(html, /<h1 class="sr">Stats<\/h1>/)
   assert.match(html, /2\.5/)
   assert.match(html, /<progress[^>]*value="0\.75"/)
@@ -186,11 +188,30 @@ test("stats is a screen with throughput, parallelism, occupancy and task duratio
   assert.match(html, /n\/a \(no runner_stopped\)/)
   assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/)
   assert.doesNotMatch(html, /<b>x/)
-  assert.match(renderApp({ views: { stats: { ...stats, tasks: [], roles: "n/a (empty window)", parallelism: "n/a (empty window)", tasksPerHour: "n/a (empty window)" } } }, "stats"), /n\/a \(empty window\)/)
+  assert.match(renderApp({ views: { stats: { html: renderStats({ ...stats, tasks: [], roles: "n/a (empty window)", parallelism: "n/a (empty window)", tasksPerHour: "n/a (empty window)" }) } } }, "stats"), /n\/a \(empty window\)/)
   assert.equal(duration(45_000), "45 s")
   assert.equal(duration(125_000), "2 min")
   assert.equal(duration(7_500_000), "2 h 5 min")
   assert.equal(duration("n/a (x)"), "n/a (x)")
+})
+
+test("the stats screen shows one usage table from boardStats", () => {
+  const at = (min: number) => new Date(Date.parse("2026-06-01T00:00:00.000Z") + min * 60_000).toISOString()
+  const ev = (seq: number, min: number, type: string, data: Record<string, unknown>) => ({ seq, ts: at(min), type, data, prev: "", hash: "" })
+  const tokens = (input: number, output: number, reasoning: number, cache_read: number) => ({ input, output, reasoning, cache_read })
+  const view = boardStats([
+    ev(1, 1, "runner_stopped", { role: "builder", session: "s1", outcome: "advanced", model: "anthropic/claude", diag: { tokens: tokens(700_000, 20_000, 5_000, 0), cost: 1.25 } }),
+    ev(2, 2, "runner_stopped", { role: "builder", session: "s2", outcome: "advanced", model: "openai/gpt-5", diag: { tokens: tokens(25_000, 0, 0, 0), cost: 0.25 } }),
+    ev(3, 3, "runner_stopped", { role: "reviewer", session: "s3", outcome: "idle" }),
+  ], { verifiers: new Set(["reviewer"]) })
+  const html = renderApp({ views: { stats: { html: renderStats(view) } } }, "stats")
+  assert.match(html, /<caption>Usage<\/caption>/)
+  assert.equal(html.match(/<table/g)?.length, 1)
+  assert.match(html, /725k/)
+  assert.match(html, /anthropic/)
+  assert.match(html, /openai/)
+  assert.match(html, /n\/a \(not reported\)/)
+  assert.doesNotMatch(html, /data-since="usage"|data-screen="usage"/)
 })
 
 test("the nav keeps four screens plus More on the phone bar; Stats is desktop-main and mobile-More", () => {
@@ -220,7 +241,10 @@ test("the server serves the stats view", async () => {
     assert.ok("tasksPerHour" in snap.views.stats!)
     const one = await get("/api/view/stats")
     assert.equal(one.status, 200)
-    assert.ok("roles" in JSON.parse(one.body))
+    const body = JSON.parse(one.body) as { roles?: unknown; html?: string }
+    assert.ok("roles" in body)
+    assert.match(body.html ?? "", /data-since="7d"/)
+    assert.match(body.html ?? "", /Usage/)
   } finally { await web.close() }
 })
 
@@ -638,11 +662,13 @@ test("stats parallelism bars mark builder with accent class and leave others neu
   const html = renderApp({
     views: {
       stats: {
-        ...stats,
-        parallelism: {
-          builder: { max: 2, average: 1.25 },
-          reviewer: { max: 1, average: 0.5 },
-        },
+        html: renderStats({
+          ...stats,
+          parallelism: {
+            builder: { max: 2, average: 1.25 },
+            reviewer: { max: 1, average: 0.5 },
+          },
+        }),
       },
     },
   }, "stats")

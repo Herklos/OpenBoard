@@ -732,6 +732,7 @@ export class Runner {
       ? { session: id, steps, ...(summary ? { summary } : {}) } : undefined
     const stopped = board.note("runner_stopped", {
       role, session: id, reason, steps, outcome,
+      ...(usage.model ? { model: usage.model } : {}),
       ...(outcome === "neutral" ? {} : { diag }),
       ...(reason === "step_limit" ? { limit: session.stepLimit } : {}),
       ...(reason === "idle" ? { idle_seconds: Math.round((session.idleMs ?? 0) / 1000), last_tool: session.lastTool ?? null } : {}),

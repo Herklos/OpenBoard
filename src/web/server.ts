@@ -21,6 +21,7 @@ import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { journalSentence, mergeFeed, sessionView, visibleActivity } from "./feed.ts"
 import { renderToday, renderWorking, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
+import { renderStats } from "./stats-html.ts"
 import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./render.ts"
 import { openUrl } from "./open.ts"
@@ -222,7 +223,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             ? new Date(Date.now() - (raw === "30d" ? 30 : 7) * 864e5).toISOString()
             : raw && Number.isFinite(Date.parse(raw)) ? raw : undefined
           const stats = boardStats(board.events, { since, verifiers: verifierRoles(board.config.roles) })
-          views.stats = { ...stats, tasks: stats.tasks.slice(-50) }
+          const shaped = { ...stats, tasks: stats.tasks.slice(-50) }
+          views.stats = { ...shaped, html: renderStats(shaped, raw === "30d" ? "30d" : "7d") }
           continue
         }
         const part = viewsFromBoard(board, { ...opts, view: name })

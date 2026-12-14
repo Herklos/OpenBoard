@@ -2149,6 +2149,7 @@ test("a runner session records activity and usage, and a failed activity write s
   assert.deepEqual(lines[4]!.tokens, { input: 3, output: 4, reasoning: 1, cache_read: 5, cache_write: 6 })
   assert.equal(lines[4]!.cost, 0.02)
   const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.model, "openai/gpt-test")
   assert.equal(stopped.diag.model, "openai/gpt-test")
   assert.deepEqual(stopped.diag.tokens, lines[4]!.tokens)
   assert.equal(stopped.diag.cost, 0.02)

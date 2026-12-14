@@ -207,6 +207,7 @@ export function composerOpenId(id: string): string {
 }
 export const parallelTitle = "Parallelism"
 export const occupancyTitle = "Occupancy"
+export const usageTitle = "Usage"
 export const latestTitle = "Latest tasks"
 export const taskIdLabel = "Task"
 export const toastExpired = "session expired: open the URL printed by openboard web again"

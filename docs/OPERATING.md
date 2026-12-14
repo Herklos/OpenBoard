@@ -57,7 +57,7 @@ openboard board --kind spec_row --json
 
 `openboard board nope` exits non-zero and names the valid views. An unknown flag is refused, same as `openboard list`. Width follows the terminal, 80 when stdout is not a terminal. There is no color when stdout is not a terminal. A cell that does not fit ends with `…`.
 
-Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections, median lease cycle time, owner filings, and approvals by owner or policy for an inclusive date range. [Stats reference](STATS.md)
+Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections, median lease cycle time, owner filings, approvals by owner or policy, and token use by role, model and provider for an inclusive date range. [Stats reference](STATS.md)
 
 ## Starting the server and web page
 
@@ -233,6 +233,10 @@ opencode unloads an idle project after about 60 minutes. That unload was not mea
 The runner is on by default. Set `runner.enabled: false` in `.board/config.yaml`, set `OPENBOARD_RUNNER=0`, or create `.board/runner.stop` to stop it. `OPENBOARD_RUNNER=1` is ignored.
 
 Each runner session appends a local line to `.board/state/activity/<date>.ndjson` when it starts, claims a card, finishes a tool call, and stops. A tool target inside the project or the card worktree is stored relative to that root (`read .board/records/S-1.md`). A path outside stays absolute. A shell command is unchanged except that the first absolute project or worktree root in it is shortened the same way. The target is then cut at 80 characters. Assistant text is off unless the recorder is created with it enabled. The directory sits under `.board/state/`, so it is gitignored with the rest of `state/`, and the writer drops day files older than 14 days. It is not the journal. When the session info includes them, the stop line and `runner_stopped` `diag` also carry `model`, `tokens` (`input`, `output`, `reasoning`, `cache_read`, `cache_write`) and `cost`. A missing value is left out.
+
+### Usage
+
+opencode 2.5.x session info exposes per-message tokens `{input, output, reasoning, cache.read, cache.write}`, a `cost`, and the model as a provider id plus a model id. OpenBoard records the model as `provider/model` on every `runner_stopped` (`model`) when the session info has it, and the same string on `diag.model` when the stop carries diagnostics. Tokens and cost are `diag.tokens` and `diag.cost` on that event, and the same fields on the activity stop line. A value opencode does not send is left out. `openboard stats` adds those stops up by role, by model and by provider (the text before the first `/`). A session with no usage is counted in that group as `n/a (not reported)`, not as 0. The Stats screen shows the same table.
 
 With `opencode serve`, the plugin loads when a client first touches the project directory. Before that, the first RPC returns `rpc.unavailable` (HTTP 400) and the runner does not start. Open the directory from a client first (`location.get`, or a TUI pointed at the folder), then the RPC answers. `spikes/lib/h.mjs` `warm` does that. Checked on opencode 2.5.0: `spikes/tests/t17_runner.mjs` passed (`spikes/evidence/t17_runner-2.5.0.json`), and a serve started before any client touch returned HTTP 400 `rpc.unavailable`.
 

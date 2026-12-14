@@ -1,8 +1,8 @@
 import {
-  ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
-  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, countText, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, duration, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
-  stalledNoWriter, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
+  ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
+  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
+  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
+  stalledNoWriter, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 import type { FeedItem } from "./feed.ts"
 import { iconMarkup } from "./icons.ts"
@@ -1057,68 +1057,6 @@ export function renderRecord(record: Record<string, unknown> | undefined): strin
   return `<article class="panel card" role="dialog" aria-modal="true"><div class="drawer-head"><p class="idline"><span class="id">${esc(record.id)}</span>${record.kind ? pill("queued", "", kindLabel(String(record.kind))) : ""}${record.status ? pill("in_progress", "", String(record.status)) : ""}</p><button type="button" class="ghost" data-back aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><h2 class="title" title="${titleAttr(record.title)}">${esc(record.title)}</h2><div class="tabs" role="tablist">${tabButton("summary", tabSummary, true)}${tabButton("spec", tabSpec, false)}${tabButton("tasks", tabTasks, false)}${tabButton("evidence", tabEvidence, false)}${tabButton("worktree", tabWorktree, false)}${tabButton("history", tabHistory, false)}</div>${tabPanel("summary", summary, true)}${tabPanel("spec", spec, false)}${tabPanel("tasks", tasks, false)}${tabPanel("evidence", evidence, false)}${tabPanel("worktree", worktree, false)}${tabPanel("history", `<section><h2 class="sr">${esc(historyTitle)}</h2>${hist}</section>`, false)}${replyBlock(commandList(record))}${record.truncated ? `<p class="cut">${esc(listCut)}</p>` : ""}</article>`
 }
 
-function shownAmount(value: unknown): string {
-  return typeof value === "number" ? countText(value) : asText(value)
-}
-
-function kpiTile(label: string, value: string): string {
-  return `<div class="kpi"><span class="quiet">${esc(label)}</span><span class="kpi-value">${esc(value)}</span></div>`
-}
-
-function renderStats(view: Record<string, unknown> | undefined, since = "7d"): string {
-  const rate = shownAmount(view?.tasksPerHour)
-  const held = shownAmount(view?.held)
-  const requeued = shownAmount(view?.requeued)
-  const window = view?.window
-  const span = window && typeof window === "object"
-    ? statsSpan(formatUtc(Date.parse(String((window as { since?: unknown }).since))), formatUtc(Date.parse(String((window as { until?: unknown }).until))))
-    : asText(window)
-  const chip = (id: string, label: string) => `<button type="button" data-since="${id}" aria-pressed="${since === id ? "true" : "false"}">${esc(label)}</button>`
-  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("7d", stats7d)}${chip("30d", stats30d)}</div>`
-  const tiles = `<div class="kpi-grid">${kpiTile(kpiRate, rate)}${kpiTile(kpiHeld, held)}${kpiTile(kpiRequeued, requeued)}${kpiTile(kpiWindow, span || "—")}</div>`
-  const parallel = view?.parallelism
-  let parallelBody = ""
-  if (typeof parallel === "string") parallelBody = `<p>${esc(parallel)}</p>`
-  else if (parallel && typeof parallel === "object") {
-    parallelBody = Object.entries(parallel as Record<string, unknown>).map(([role, value]) => {
-      if (typeof value === "string") return `<p class="stat-line"><span>${esc(role)}</span> <span class="num">${esc(value)}</span></p>`
-      const row = value && typeof value === "object" ? value as { max?: unknown; average?: unknown } : {}
-      const avg = Number(row.average) || 0
-      const max = Number(row.max) || 1
-      const accent = role === "builder" ? " is-builder" : ""
-      return `<div class="hbar${accent}"><span>${esc(role)}</span><progress max="${max}" value="${avg}"></progress><span class="num">${esc(shownAmount(row.average))}</span></div>`
-    }).join("")
-  }
-  const roles = view?.roles
-  let roleBody = ""
-  if (typeof roles === "string") roleBody = `<p>${esc(roles)}</p>`
-  else if (roles && typeof roles === "object") {
-    roleBody = Object.entries(roles as Record<string, unknown>).map(([role, value]) => {
-      const row = value && typeof value === "object" ? value as { sessions?: unknown; occupied?: unknown; idle?: unknown; limit?: unknown; failures?: unknown } : {}
-      const occupied = row.occupied
-      const meter = typeof occupied === "number"
-        ? `<span class="occ-name">${esc(role)}</span><progress max="1" value="${occupied}"></progress><span class="num">${esc(percentText(occupied))}</span>`
-        : `<span class="occ-name">${esc(role)}</span><span class="num">${esc(occupied)}</span>`
-      const failures = row.failures && typeof row.failures === "object"
-        ? Object.entries(row.failures as Record<string, unknown>).map(([key, count]) => `${key} ${shownAmount(count)}`).join(", ")
-        : ""
-      return `<div class="occ">${meter}</div><p class="quiet">${esc(statsRoleMeta(shownAmount(row.sessions), shownAmount(row.idle), shownAmount(row.limit), failures))}</p>`
-    }).join("")
-  }
-  const tasks = Array.isArray(view?.tasks) ? view.tasks as Record<string, unknown>[] : []
-  const newest = tasks.slice(-10).reverse()
-  const head = [taskIdLabel, ...Object.values(STAT_COL)].map((label, index) => `<th${index ? ` class="num"` : ""}>${esc(label)}</th>`).join("")
-  const body = newest.map((task) => {
-    const values = [task.waitMs, task.buildMs, task.reviewWaitMs, task.reviewMs, task.totalMs, task.humanMs]
-    const cells = values.map((value) => `<td class="num">${typeof value === "number" || typeof value === "string" ? esc(duration(value)) : ""}</td>`).join("")
-    return `<tr><th>${esc(task.id)}</th>${cells}</tr>`
-  }).join("")
-  const table = newest.length
-    ? `<div class="ledger-wrap sr"><table class="ledger"><caption>${esc(latestTitle)}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
-    : empty("stats")
-  return `${filters}${tiles}<section><h2>${esc(parallelTitle)}</h2>${parallelBody}</section><section><h2>${esc(occupancyTitle)}</h2>${roleBody}</section><section>${table}</section>`
-}
-
 const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: number) => string>> = {
   board: renderBoard,
   failures: renderFailures,
@@ -1203,7 +1141,7 @@ export function renderApp(
   } else if (name === "agents") body = empty("agents")
   else if (name === "activity") body = activityBody(Array.isArray((view as { feed?: FeedItem[] } | undefined)?.feed) ? (view as { feed: FeedItem[] }).feed : [], view, now, activityFilter, { newCount: activityNewCount, chip: opts?.chip })
   else if (name === "needs") body = renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter, runnerOn, isMulti, domainTitles)
-  else if (name === "stats") body = renderStats(view as Record<string, unknown> | undefined, since)
+  else if (name === "stats") body = view && typeof view === "object" && typeof (view as { html?: unknown }).html === "string" ? (view as { html: string }).html : empty("stats")
   else if (name === "board") body = renderBoard(view, now)
   else if (RENDER[name as (typeof SCREENS)[number]]) body = RENDER[name as (typeof SCREENS)[number]]!(view, now)
   else body = empty("needs", runnerOn)
