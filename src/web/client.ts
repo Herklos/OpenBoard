@@ -7,6 +7,8 @@ import { agentsBody, type AgentsView } from "./ui/agents.ts"
 import { h } from "./ui/dom.ts"
 import { drawer } from "./ui/drawer.ts"
 import { home, type Chat, type ListedProposal, type Pulse } from "./ui/home.ts"
+import type { ActivityLine } from "../activity.ts"
+import type { TodayNumbers } from "./live.ts"
 import { HOME, SCREEN_LABEL } from "./text.ts"
 
 declare const FILE_KINDS: readonly string[]
@@ -1183,6 +1185,27 @@ async function kindBoards(): Promise<{ unauthorized: boolean; counts: Record<str
 
 let lastModel: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } } | undefined
 let lastBoard: unknown
+let liveLines: ActivityLine[] = []
+let showLiveText = false
+
+function mergeLive(lines: ActivityLine[]): void {
+  const seen = new Set(liveLines.map((line) => JSON.stringify([line.ts, line.session, line.type, line.tool, line.text])))
+  for (const line of lines) {
+    const key = JSON.stringify([line.ts, line.session, line.type, line.tool, line.text])
+    if (seen.has(key)) continue
+    seen.add(key)
+    liveLines.push(line)
+  }
+  if (liveLines.length > 400) liveLines = liveLines.slice(-400)
+}
+
+async function loadLive(): Promise<void> {
+  const res = await api("/api/activity")
+  if (!res.ok) return
+  const body = await res.json() as { lines?: ActivityLine[]; text?: boolean }
+  showLiveText = body.text === true
+  mergeLive(body.lines ?? [])
+}
 
 function recentActivity(views: Record<string, unknown> | undefined): Record<string, unknown>[] {
   const events = [...((views?.activity as { events?: Record<string, unknown>[] } | undefined)?.events ?? [])]
@@ -1285,7 +1308,22 @@ function paintHome() {
   if (!homePage.root.isConnected) appEl?.replaceChildren(homePage.root)
   const needs = (lastViews?.needs as { items?: Record<string, unknown>[] } | undefined)?.items ?? []
   const queued = new Set(overlayForPaint()?.items.filter((item) => item.state === "queued").map((item) => item.targetId))
-  homePage.update({ pulse, chat, write: writeMode, needs: needs.filter((item) => !queued.has(String(item.id))), activity: recentActivity(lastViews) })
+  const roles = (lastViews?.agents as { roles?: { role: string; state?: { kind?: string; detail?: string } }[] } | undefined)?.roles ?? []
+  const waiting = roles.filter((role) => role.state?.kind !== "running" && role.state?.kind !== "interactive").map((role) => ({
+    role: role.role,
+    reason: (role.state?.detail ?? "").replace(/\s*\(claimMs \d+\)/g, "").trim(),
+  }))
+  const titles: Record<string, string> = {}
+  for (const event of (lastViews?.activity as { events?: { record?: string; title?: string }[] } | undefined)?.events ?? []) {
+    if (event.record && event.title) titles[event.record] = event.title
+  }
+  homePage.update({
+    pulse, chat, write: writeMode,
+    needs: needs.filter((item) => !queued.has(String(item.id))),
+    activity: recentActivity(lastViews),
+    live: { lines: liveLines, showText: showLiveText, titles, waiting },
+    today: lastViews?.today as TodayNumbers | undefined,
+  })
 }
 
 let agentsKey = ""
@@ -1439,6 +1477,7 @@ async function reload(chatChanged = true) {
   if (screen === "board" && !domainScreenId) selectedDomain = lastDomains.find((domain) => domain.scope !== "global")?.name ?? selectedDomain
   const dscreen = currentDomainScreen()
   if (general) await loadHome(chatChanged)
+  await loadLive()
   if (dscreen && screen === dscreen.id && !dscreen.builtin) {
     const kinds = (dscreen.kinds ?? []).join(",")
     const statuses = (dscreen.statuses ?? []).join(",")
@@ -1524,6 +1563,15 @@ async function stream() {
         } else {
           await loadInbox().catch(() => {})
           paintLast()
+        }
+      } else if (part.includes("event: activity")) {
+        const dataLine = part.split("\n").find((line) => line.startsWith("data: "))
+        if (dataLine) {
+          try {
+            const body = JSON.parse(dataLine.slice(6)) as { lines?: ActivityLine[] }
+            mergeLive(body.lines ?? [])
+            if (homePage) paintHome()
+          } catch { /* the next snapshot replaces the rows */ }
         }
       } else if (part.includes("event: reset") || part.includes("event: changed")) {
         const data = part.split("\n").find((line) => line.startsWith("data: "))

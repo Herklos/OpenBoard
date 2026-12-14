@@ -4,6 +4,8 @@
 
 ### Added
 
+- The web Home page shows a Working now panel (one row per running session, or each role's waiting reason) and a Today strip (sessions, cards done, failures, tokens). The agents drawer lists running roles first, with that role's sessions today. `GET /api/activity` and an `activity` event on `/api/stream` follow `.board/state/activity/`. Assistant text is included only when `observability.show` contains `text`.
+
 - `openboard up` and `openboard tail` share one live stream: session, tool, flow and status lines at `quiet`, `normal` or `verbose`. Optional `.board/config.yaml` `observability` sets the level, the groups (add `text` to record and show model text), activity retention and an NDJSON copy of the lines. `tail` adds `--role`, `--card`, `--session` and `--json`.
 
 ### Fixed

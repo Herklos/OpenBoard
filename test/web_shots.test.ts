@@ -6,6 +6,8 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { ROOT } from "./helpers.ts"
 import {
+  SHOT_HOME,
+  SHOT_HOME_SIZES,
   SHOT_NEED_STATES,
   SHOT_OVERLAYS,
   SHOT_SCREENS,
@@ -41,4 +43,5 @@ test("shot plan covers 8 screens, drawer, composer, sizes, themes and Needs me s
   assert.deepEqual([...SHOT_NEED_STATES], ["queued", "stalled", "refused", "reject-validation"])
   const matrix = SHOT_SCREENS.length + SHOT_OVERLAYS.length
   assert.equal(matrix * SHOT_SIZES.length * SHOT_THEMES.length, 60)
+  assert.equal(SHOT_HOME.length * SHOT_HOME_SIZES.length * SHOT_THEMES.length, 8)
 })

@@ -494,4 +494,12 @@ export const HOME = {
   openAll: "Open all",
   today: "Today",
   noActivity: "No activity yet.",
+  working: "Working now",
+  idle: "Idle",
+  sessions: "sessions",
+  cardsDone: "cards done",
+  failed: "failed",
+  tokens: "tokens",
+  unavailable: "n/a",
+  stepCount: "steps",
 } as const
