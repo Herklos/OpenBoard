@@ -55,6 +55,31 @@ test("legacy text is marked and rendered with a safe markdown subset", () => {
   assert.doesNotMatch(html, /<img|href="javascript:|>Goal<|>Acceptance</)
 })
 
+test("blockers accept legacy strings and omit objects without a cause", () => {
+  const item = { id: "S-9", title: "Decide", ageSeconds: 120, blockers: [{ kind: "merge" }, "Waiting for merge", { cause: "Check conflicts" }] }
+  const now = Date.parse("2026-12-14T12:02:00Z")
+  for (const html of [renderNeeds({ items: [item] }, false, null, now), renderRecord(item, false, now)]) {
+    assert.equal((html.match(/class="record-blocker"/g) ?? []).length, 2)
+    assert.match(html, /Waiting for merge<\/span><time[^>]*>2 min ago<\/time>[\s\S]*Check conflicts/)
+    assert.doesNotMatch(html, /&quot;kind&quot;/)
+  }
+})
+
+test("a drawer can show a file count without paths", () => {
+  assert.match(renderRecord({ id: "T-1", title: "Update", evidence: { file_count: 12 } }), /<h3>Files<\/h3><p>12 files<\/p>/)
+})
+
+test("drawer markdown keeps deep list items with their surrounding list", () => {
+  const html = renderRecord({ id: "T-1", title: "Notes", notes: "- One\n  - Two\n    - Three\n- Four" })
+  assert.match(html, /<ul><li>One<ul><li>Two<\/li><li>Three<\/li><\/ul><\/li><li>Four<\/li><\/ul>/)
+})
+
+test("drawer notes retain text past the preview limit", () => {
+  const notes = `${"Start ".repeat(400)}End of notes`
+  const html = renderRecord({ id: "T-1", title: "Notes", notes })
+  assert.match(html, /End of notes/)
+})
+
 test("the web record endpoint projects structured fields and keeps legacy bodies", async () => {
   const { tmpProject } = await import("./helpers.ts")
   const { Board } = await import("../src/store.ts")

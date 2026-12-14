@@ -17,10 +17,10 @@ export function markdown(text: string): string {
     const tag = lines[i]!.trimStart().startsWith("-") ? "ul" : "ol"
     let items = ""
     for (let match; (match = bullet.exec(lines[i] ?? ""));) {
-      if (match[1]!.length !== indent || (match[2] === "-") !== (tag === "ul")) break
+      if (!(nested && match[1]!.length > indent) && (match[1]!.length !== indent || (match[2] === "-") !== (tag === "ul"))) break
       i++
       const next = bullet.exec(lines[i] ?? "")
-      const sub = next && next[1]!.length > indent ? nested ? "" : list(next[1]!.length, true) : ""
+      const sub = !nested && next && next[1]!.length > indent ? list(next[1]!.length, true) : ""
       items += `<li>${inlineMarkdown(match[3]!)}${sub}</li>`
     }
     return `<${tag}>${items}</${tag}>`

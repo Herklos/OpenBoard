@@ -532,6 +532,13 @@ test("spacing polish: structured cards and drawer fit at desktop, tablet and pho
         assert.ok(contrast >= 4.5, `contrast ${width} ${theme} ${contrast}`)
       }
     }
+    await read(`document.querySelector(".record-details").open = true`)
+    assert.equal(await read(`(() => {
+      const notes = document.querySelector(".record-details .record-notes")
+      return notes.clientHeight === 6 * parseFloat(getComputedStyle(notes).lineHeight)
+        && notes.scrollHeight > notes.clientHeight
+    })()`), true, "notes preview shows six lines")
+    await read(`document.querySelector(".record-details").open = false`)
     assert.equal(await read(`document.querySelector("textarea[data-note]").getClientRects().length`), 0)
     await read(`document.querySelector('[data-act="reject"]').click()`)
     assert.equal(await read(`document.activeElement.matches("textarea[data-note]")`), true)
@@ -540,6 +547,10 @@ test("spacing polish: structured cards and drawer fit at desktop, tablet and pho
     assert.ok(await until(`!!document.querySelector("#detail:not([hidden]) .panel.card")`), "detail open")
     assert.equal(await read(`getComputedStyle(document.querySelector(".record-actions")).position`), "sticky")
     assert.equal(await read(`getComputedStyle(document.querySelector(".long-notes")).maxHeight`), "320px")
+    assert.equal(await read(`(() => {
+      const notes = document.querySelector(".long-notes")
+      return notes.scrollHeight > notes.clientHeight
+    })()`), true, "long notes keep their line breaks and scroll")
     for (const width of [1440, 820, 390]) {
       await setWidth(send, width)
       assert.equal(await read(`(() => {

@@ -174,7 +174,8 @@
 .record-summary, .record-criterion { -webkit-line-clamp: 2; }
 .record-goal { -webkit-line-clamp: 3; }
 .record-goal.task-goal { -webkit-line-clamp: 1; }
-.record-notes { -webkit-line-clamp: 6; max-height: 8.4em; }
+.record-notes { -webkit-line-clamp: 6; max-height: 6lh; }
+.record-notes p { white-space: pre-line; }
 .record-notes pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .record-notes a, .record-details a { position: relative; z-index: 1; }
 .record-details { position: relative; z-index: 1; }

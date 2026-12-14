@@ -427,6 +427,7 @@ function recordBody(record: Record<string, unknown>, drawer = false): string {
   const evidence = cardObject(record.evidence ?? cardObject(record.last).evidence)
   const progress = cardObject(record.progress)
   const files = cardList(evidence.files)
+  const fileCount = Number(evidence.file_count ?? files.length)
   const branch = cardObject(record.branch).name
   const notes = [record.body || record.spec, record.legacyAcceptance, record.notes]
     .filter((text): text is string => typeof text === "string" && Boolean(text.trim())).join("\n\n")
@@ -448,13 +449,14 @@ function recordBody(record: Record<string, unknown>, drawer = false): string {
       const { id, title, status, state } = cardObject(item)
       return id ? `${recordLink(id)} ${esc(title)} ${esc(status ?? state)}` : ""
     })),
-    section(RECORD.files, files.length ? `<p>${counted(Number(evidence.file_count ?? files.length), "file")}</p>${cardItems(files.slice(0, 10), (file) => esc(cardObject(file).path))}` : ""),
+    section(RECORD.files, fileCount > 0 ? `<p>${counted(fileCount, "file")}</p>${cardItems(files.slice(0, 10), (file) => esc(cardObject(file).path))}` : ""),
     section(RECORD.branch, branch ? `<p><code>${esc(branch)}</code></p>` : ""),
   ].join("")
   if (!notes) return fields
   const legacy = !fields ? `<span class="chip">${RECORD.unstructured}</span>` : ""
   const scroll = drawer && notes.split(/\r?\n/).length > 40 ? " long-notes" : ""
-  return fields + section(RECORD.notes, `${legacy}<div class="record-notes${scroll}"${scroll ? ' tabindex="0"' : ""}>${markdown(escapeProse(notes))}</div>`)
+  const escapedNotes = drawer ? htmlEscape(neutralize(notes, true)) : escapeProse(notes)
+  return fields + section(RECORD.notes, `${legacy}<div class="record-notes${scroll}"${scroll ? ' tabindex="0"' : ""}>${markdown(escapedNotes)}</div>`)
 }
 
 function recordLink(id: unknown): string {
@@ -586,11 +588,13 @@ export function needsCounts(items: Record<string, unknown>[], overlay?: InboxOve
 
 function blockerList(blockers: unknown[], item: Record<string, unknown>, now: number, full = false): string {
   const lines = blockers.map((blocker) => {
-    const { kind, cause, since, ref, unblock } = cardObject(blocker)
+    const { kind, cause = blocker, since, ref, unblock } = cardObject(blocker)
+    if (typeof cause !== "string" || !cause.trim()) return ""
     const stamp = Date.parse(String(since ?? item.sinceUtc ?? ""))
-    const age = Number.isFinite(stamp) && now ? ageTime(Math.max(0, (now - stamp) / 1000), now) : ""
+    const seconds = Number.isFinite(stamp) && now ? Math.max(0, (now - stamp) / 1000) : item.ageSeconds
+    const age = typeof seconds === "number" ? ageTime(seconds, now) : ""
     const hint = cardObject(unblock).hint
-    return `<li class="record-blocker"><span class="chip">${esc(kind ?? "other")}</span><span class="blocker-cause">${inlineMarkdown(escapeProse(cause ?? blocker))}</span>${age}${full && ref ? recordLink(ref) : ""}${full && hint ? `<span>${esc(hint)}</span>` : ""}</li>`
+    return `<li class="record-blocker"><span class="chip">${esc(kind ?? "other")}</span><span class="blocker-cause">${inlineMarkdown(escapeProse(cause))}</span>${age}${full && ref ? recordLink(ref) : ""}${full && hint ? `<span>${esc(hint)}</span>` : ""}</li>`
   }).join("")
   return lines ? `<ul class="need-blockers">${lines}</ul>` : ""
 }
