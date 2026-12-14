@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The Stats screen shows a 7 d or 30 d range, four headlines (cards done, median cycle, tokens, spend), throughput, where the time goes, usage by model, and an occupancy strip. With fewer than three finished cards it shows the headlines and `Not enough data for charts yet.` `openboard stats` text is unchanged. `--json` includes `chart`.
+
 ## 0.8.3 - 2026-12-14
 
 ### Added

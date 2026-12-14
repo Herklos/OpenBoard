@@ -42,17 +42,19 @@
 .actor { display: inline-flex; align-items: center; justify-content: center; width: var(--space-5); height: var(--space-5); border-radius: var(--r-pill); background: var(--surface-3); color: var(--ink-2); font: 600 var(--t-micro) var(--font-sans); flex: none; }
 .actor.is-you { background: var(--accent-soft); color: var(--accent); }
 
-.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-3); margin: 0 0 var(--space-4); }
-
-.kpi-value { font: 700 var(--t-kpi) var(--font-sans); letter-spacing: -0.02em; }
-
-.hbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; margin: 0 0 var(--space-2); }
-.hbar:not(.is-builder) progress { color: var(--ink-3); }
-.hbar:not(.is-builder) progress::-webkit-progress-value { background: var(--ink-3); }
-.hbar:not(.is-builder) progress::-moz-progress-bar { background: var(--ink-3); }
-.hbar.is-builder progress { color: var(--accent); }
-.hbar.is-builder progress::-webkit-progress-value { background: var(--accent); }
-.hbar.is-builder progress::-moz-progress-bar { background: var(--accent); }
+.stats-head{display:flex;justify-content:space-between;gap:var(--space-3)}
+.stats-caption{margin:0;white-space:nowrap;color:var(--ink-3)}
+.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3)}
+.kpi-value { font: 700 var(--t-kpi) var(--font-sans); white-space: nowrap; }
+.stats-row { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--space-4); }
+.daybars,.daybar,.time-rows p{display:flex}
+.daybars{align-items:end;height:96px;gap:4px}
+.daybar{flex:1;flex-direction:column;justify-content:end}
+.time-rows p{margin:0;justify-content:space-between;white-space:nowrap}
+@media (max-width: 720px) {
+.stats-row { grid-template-columns: 1fr; }
+.kpi-grid{grid-template-columns:1fr}
+}
 
 .activity-new { display: inline-flex; align-items: center; margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); font: 600 var(--t-meta) var(--font-sans); cursor: pointer; }
 .activity-older { margin: var(--space-3) 0; }

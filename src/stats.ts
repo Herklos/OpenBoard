@@ -5,7 +5,7 @@ import type { UsageWarn } from "./config.ts"
 import type { TokenUse } from "./cause.ts"
 import { countPhrase, formatCost, formatTokenCount } from "./text.ts"
 
-export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "roles", "ownerFiled", "gates", "usage"] as const
+export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "chart", "roles", "ownerFiled", "gates", "usage"] as const
 export const USAGE_KEYS = ["sessions", "input", "output", "reasoning", "cacheRead", "total", "cost"] as const
 export const TASK_KEYS = ["id", "waitMs", "buildMs", "reviewWaitMs", "reviewMs", "totalMs", "humanMs"] as const
 export const ROLE_KEYS = ["sessions", "occupied", "idle", "limit", "failures", "rejections", "cycleMs"] as const
@@ -42,6 +42,12 @@ export type UsageRow = {
   cost: StatValue
 }
 export type UsageStats = { byRole: Record<string, UsageRow>; byModel: Record<string, UsageRow>; byProvider: Record<string, UsageRow> }
+export type StatsChart = {
+  days: number[]
+  timeMs: { working: number; you: number; merge: number; held: number }
+  occupancy: number[]
+  maxParallel: number
+}
 export type BoardStats = {
   window: { since: string; until: string } | string
   tasksPerHour: StatValue
@@ -49,6 +55,7 @@ export type BoardStats = {
   held: StatValue
   requeued: StatValue
   tasks: TaskStats[]
+  chart: StatsChart
   roles: Record<string, RoleStats> | string
   ownerFiled: Record<string, number>
   gates: Record<string, GateStats>
@@ -77,8 +84,9 @@ function median(values: number[]): StatValue {
   return values.length % 2 ? values[middle]! : (values[middle - 1]! + values[middle]!) / 2
 }
 
+const emptyChart = (): StatsChart => ({ days: [], timeMs: { working: 0, you: 0, merge: 0, held: 0 }, occupancy: [], maxParallel: 0 })
 const empty = (reason: string): BoardStats => ({
-  window: na(reason), tasksPerHour: na(reason), parallelism: na(reason), held: na(reason), requeued: na(reason), tasks: [], roles: na(reason),
+  window: na(reason), tasksPerHour: na(reason), parallelism: na(reason), held: na(reason), requeued: na(reason), tasks: [], chart: emptyChart(), roles: na(reason),
   ownerFiled: {}, gates: {}, usage: na(reason),
 })
 
@@ -246,6 +254,22 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
   const ownerFiled = new Map<string, number>()
   const gates = new Map<string, GateStats>()
   const requeued = new Set<string>()
+  const heldOpen = new Map<string, number>()
+  let heldMs = 0
+  const closeHeld = (id: string, next: string, t: number) => {
+    const prev = phase.get(id)
+    if (prev === "held" && next !== "held") {
+      const start = heldOpen.get(id)
+      if (start !== undefined) {
+        const s = Math.max(start, sinceMs)
+        const e = Math.min(t, last)
+        if (e > s) heldMs += e - s
+      }
+      heldOpen.delete(id)
+    }
+    if (next === "held" && prev !== "held") heldOpen.set(id, t)
+    phase.set(id, next)
+  }
   const sessions: Session[] = []
   const usageSamples: UsageSample[] = []
   const openSession = new Map<string, Session>()
@@ -298,7 +322,7 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     }
     if (t > last || !id) continue
     if (event.type === "filed" && typeof data.kind === "string") {
-      phase.set(id, "queued")
+      closeHeld(id, "queued", t)
       kinds.set(id, data.kind)
       if (inWindow(t) && isObject(data.by) && data.by.role === "owner") {
         ownerFiled.set(data.kind, (ownerFiled.get(data.kind) ?? 0) + 1)
@@ -307,7 +331,7 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     }
     const task = tasks.get(id)
     if (event.type === "claimed") {
-      phase.set(id, "leased")
+      closeHeld(id, "leased", t)
       const lease = data.lease
       const role = isObject(lease) && typeof lease.role === "string" ? lease.role : undefined
       if (role) {
@@ -319,10 +343,10 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
         if (task.submit !== undefined && task.reviewClaim === undefined && opts.verifiers.has(role)) task.reviewClaim = t
       }
     } else if (event.type === "requeued") {
-      phase.set(id, "queued")
+      closeHeld(id, "queued", t)
       if (inWindow(t)) requeued.add(id)
     } else if (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released") {
-      phase.set(id, "queued")
+      closeHeld(id, "queued", t)
     } else if (event.type === "advanced" || event.type === "held") {
       if (event.type === "advanced" && phase.get(id) === "awaiting_approval" && leaveApproval(event) && inWindow(t)) {
         const kind = kinds.get(id)
@@ -332,7 +356,7 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
           gates.set(kind, row)
         }
       }
-      if (typeof data.phase === "string") phase.set(id, data.phase)
+      if (typeof data.phase === "string") closeHeld(id, data.phase, t)
       if (task && event.type === "advanced" && isObject(data.last) && task.submit === undefined) task.submit = t
       if (task && (data.phase === "done" || data.status === "done")) task.done = t
     }
@@ -355,6 +379,12 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     if (task && (event.type === "advanced" || event.type === "held") && data.phase === "awaiting_approval") task.humanOpen = t
   }
   for (const session of openSession.values()) sessions.push(session)
+  for (const [id, start] of heldOpen) {
+    if (phase.get(id) === "held") {
+      const s = Math.max(start, sinceMs)
+      if (last > s) heldMs += last - s
+    }
+  }
 
   const finished = [...tasks.values()].filter((task) => task.done !== undefined && inWindow(task.done))
   finished.sort((a, b) => a.done! - b.done! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -460,13 +490,78 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     : na(emptyWindow ? "empty window" : "no runner_stopped")
 
   const window = emptyWindow && !(until !== undefined && windowMs === 0) ? na("empty window") : { since: new Date(sinceMs).toISOString(), until: new Date(last).toISOString() }
+  const taskRows = finished.map(finishTask)
+  const num = (value: StatValue) => typeof value === "number" ? value : 0
+  let working = 0
+  let you = 0
+  let merge = 0
+  for (const row of taskRows) {
+    working += num(row.buildMs) + num(row.reviewMs)
+    you += num(row.humanMs)
+    merge += num(row.reviewWaitMs)
+  }
+  const dayStart = new Date(sinceMs)
+  dayStart.setHours(0, 0, 0, 0)
+  const days: number[] = []
+  const mids: number[] = []
+  for (let t = dayStart.getTime(); t <= last && days.length < 62;) {
+    days.push(0)
+    mids.push(t)
+    const next = new Date(t)
+    next.setDate(next.getDate() + 1)
+    next.setHours(0, 0, 0, 0)
+    t = next.getTime()
+  }
+  if (!days.length) { days.push(0); mids.push(dayStart.getTime()) }
+  for (const task of finished) {
+    let index = 0
+    while (index + 1 < mids.length && task.done! >= mids[index + 1]!) index++
+    days[index] = (days[index] ?? 0) + 1
+  }
+  const intervals: [number, number][] = []
+  for (const session of sessions) {
+    const end = Math.min(session.end ?? last, last)
+    const start = Math.max(session.start, sinceMs)
+    if (end > start) intervals.push([start, end])
+  }
+  const hourly = windowMs <= 36 * 3_600_000
+  const bucketCount = hourly ? 24 : days.length
+  const origin = hourly ? last - 24 * 3_600_000 : mids[0]!
+  const peak = (a: number, b: number) => {
+    let cur = 0
+    const points: { t: number; d: number }[] = []
+    for (const [s, e] of intervals) {
+      if (e <= a || s >= b) continue
+      if (s < a) cur++
+      else points.push({ t: s, d: 1 })
+      if (e < b) points.push({ t: e, d: -1 })
+    }
+    let max = cur
+    points.sort((x, y) => x.t - y.t || y.d - x.d)
+    for (const point of points) {
+      cur += point.d
+      if (cur > max) max = cur
+    }
+    return max
+  }
+  const occupancy: number[] = []
+  let maxParallel = 0
+  for (let i = 0; i < bucketCount; i++) {
+    const a = hourly ? origin + i * 3_600_000 : mids[i]!
+    const b = hourly ? a + 3_600_000 : (mids[i + 1] ?? last + 1)
+    const n = peak(a, Math.max(b, a + 1))
+    occupancy.push(n)
+    if (n > maxParallel) maxParallel = n
+  }
+  const chart: StatsChart = { days, timeMs: { working, you, merge, held: heldMs }, occupancy, maxParallel }
   return {
     window,
     tasksPerHour: emptyWindow ? na("empty window") : round6(finished.length * 3_600_000 / windowMs),
     parallelism: sawRunner && !emptyWindow ? parallelism : na(emptyWindow ? "empty window" : "no runner_started"),
     held,
     requeued: requeued.size,
-    tasks: finished.map(finishTask),
+    tasks: taskRows,
+    chart,
     roles: leaseStats.size || (sawRunner && !emptyWindow) ? roles : na(emptyWindow ? "empty window" : "no runner_started"),
     ownerFiled: Object.fromEntries([...ownerFiled.keys()].sort().map((kind) => [kind, ownerFiled.get(kind)!])),
     gates: Object.fromEntries([...gates.keys()].sort().map((kind) => [kind, gates.get(kind)!])),
