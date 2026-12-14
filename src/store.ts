@@ -25,7 +25,7 @@ export class BoardError extends Error {
   }
 }
 
-export type Phase = "queued" | "leased" | "awaiting_approval" | "done" | "held" | "failed"
+export type Phase = "queued" | "leased" | "awaiting_approval" | "done" | "held" | "failed" | "cancelled"
 export type Actor = { session: string; model: string; agent?: string; card?: string }
 export type Lease = { session: string; role: string; agent?: string; model: string; family: string; expiresAt: string }
 export type Submission = { commit?: string; evidence?: unknown; summary?: string; session: string; role: string; model: string; family: string }
@@ -105,6 +105,7 @@ export function historyActorOf(
     case "held":
       break
     case "requeued":
+    case "cancelled":
       actor = { role: "owner" }
       break
     default:
@@ -417,9 +418,11 @@ const roleOfEntry = (e: FlowEntry): string | undefined => ("step" in e ? e.step.
 
 const OWNER_VIAS = new Set(["owner_agent", "form", "cli", "web"])
 /** Approve notes are stored on the transition. Empty and control-only text is omitted. */
-function approveNote(note?: string): string | undefined {
+function decisionNote(note?: string): string | undefined {
   if (typeof note !== "string" || note.length === 0) return
-  const text = sanitizeProviderText(note, Board.NOTE_MAX)
+  if (note.length > Board.DECISION_NOTE_MAX)
+    throw new BoardError("too_large", `A decision note is at most ${Board.DECISION_NOTE_MAX} characters.`, "Shorten the note.")
+  const text = sanitizeProviderText(note, Board.DECISION_NOTE_MAX)
   return text.length > 0 ? text : undefined
 }
 
@@ -475,6 +478,7 @@ export class Board {
   get writable(): boolean { return this.log.writable }
   get logPath(): string { return this.log.path }
   static readonly NOTE_MAX = 500
+  static readonly DECISION_NOTE_MAX = 2000
   get lockOwner(): { pid: number; start: string; id: string } | undefined { return this.log.owner }
   get runner(): Readonly<RunnerState> { return this.state.runner }
   utcDay(): string { return this.now().toISOString().slice(0, 10) }
@@ -522,7 +526,7 @@ export class Board {
         raw = data.note
       }
       if (!decision || raw === undefined) continue
-      const note = sanitizeProviderText(raw, Board.NOTE_MAX)
+      const note = sanitizeProviderText(raw, decision === "requeue" ? Board.NOTE_MAX : Board.DECISION_NOTE_MAX)
       if (!note) continue
       const via = typeof data.via === "string" && OWNER_VIAS.has(data.via) ? data.via as OwnerNote["via"] : undefined
       notes.push({ at: event.ts, ...(via ? { via } : {}), decision, note })
@@ -661,6 +665,10 @@ export class Board {
         entry.event = "requeued"
         entry.reason = typeof d.note === "string" ? d.note : undefined
         break
+      case "cancelled":
+        entry.event = "cancelled"
+        entry.reason = typeof d.note === "string" ? d.note : undefined
+        break
       default: return
     }
     const by = historyActorOf(e.type, d, historyByOf(lease))
@@ -680,7 +688,7 @@ export class Board {
       this.recordHistory(e)
       this.applied = e.seq
       if (e.type === "claimed") s.logged.set(d.id, d.lease)
-      else if (["released", "lease_expired", "lease_released", "advanced", "held"].includes(e.type)) s.logged.delete(d.id)
+      else if (["released", "lease_expired", "lease_released", "advanced", "held", "cancelled"].includes(e.type)) s.logged.delete(d.id)
     }
     switch (e.type) {
       case "runner_started":
@@ -757,6 +765,16 @@ export class Board {
         if (d.last) r.run.last = d.last
         if (d.status) r.status = d.status
         if (d.fields) r.fields = d.fields
+        break
+      }
+      case "cancelled": {
+        const r = s.records.get(d.id)!
+        if (r.run.lease) s.sessions.delete(r.run.lease.session)
+        r.run.lease = undefined
+        r.run.phase = "cancelled"
+        r.run.pending = undefined
+        r.status = "cancelled"
+        r.run.reason = typeof d.note === "string" ? d.note : undefined
         break
       }
     }
@@ -1345,10 +1363,11 @@ export class Board {
     if (r.run.phase !== "awaiting_approval" || !r.run.pending)
       throw new BoardError("not_awaiting_approval", `${id} is not waiting for a decision.`)
     if (decision === "reject") {
-      this.commit("held", { id, phase: "held", reason: `rejected: ${note ?? ""}` })
+      const kept = decisionNote(note)
+      this.commit("held", { id, phase: "held", reason: `rejected: ${kept ?? ""}` })
       return this.rec(id)
     }
-    const kept = approveNote(note)
+    const kept = decisionNote(note)
     if (!r.run.pending.gate) {
       this.commit("advanced", { id, phase: "queued", ...(kept ? { note: kept } : {}) }) // approved mid-step: a worker may claim it again
       return this.rec(id)
@@ -1379,6 +1398,17 @@ export class Board {
       id, ...(r.run.reason?.startsWith("loop_exhausted") ? { loops: 0 } : {}),
       ...(text ? { note: text } : {}), ...(resume ? { resume } : {}),
     })
+    return this.rec(id)
+  }
+
+  /** Owner only. A record that is not done becomes cancelled and is never claimed. */
+  cancel(id: string, note?: string): BoardRecord {
+    this.sweep()
+    const r = this.rec(id)
+    if (r.status === "done" || r.run.phase === "done" || r.status === "cancelled" || r.run.phase === "cancelled")
+      throw new BoardError("not_cancellable", r.run.phase === "cancelled" || r.status === "cancelled" ? `${id} is already cancelled.` : `${id} is done.`, "A done record stays done.")
+    const kept = decisionNote(note)
+    this.commit("cancelled", { id, ...(kept ? { note: kept } : {}) })
     return this.rec(id)
   }
 

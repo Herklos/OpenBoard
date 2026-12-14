@@ -143,15 +143,25 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   const retryAt = runner.retryUntil[role]
   const failures = runner.failures[role] ?? 0
   const quiet = runner.quiet[role] ?? 0
-  if (retryAt && (short ? Date.parse(retryAt) > facts.now.getTime() : failures > 0 || quiet > 0)) {
-    if (short) return `retry at ${clock(retryAt)} (${lastCause(board, role)?.kind ?? "unknown"})`
+  const retryPending = !!(retryAt && Date.parse(retryAt) > facts.now.getTime())
+  if (retryPending && (short || failures > 0 || quiet > 0)) {
+    if (short) return `retry at ${clock(retryAt!)} (${lastCause(board, role)?.kind ?? "unknown"})`
     const cause = lastCause(board, role)
     const detail = cause ? `${cause.kind}, ${quote(cause.message)}` : "unknown, « cause not available from opencode »"
     const which = failures > 0 ? `failure ${failures}/3` : `quiet ${quiet}/3`
-    return `waiting: retry at ${clock(retryAt, true)} (${which}: ${detail})`
+    return `waiting: retry at ${clock(retryAt!, true)} (${which}: ${detail})`
   }
   const queued = board.records().filter((record) => record.run.phase === "queued" && stepRole(record) === role)
   const spec = board.config.roles[role]
+  const running = facts.live ?? runningFromJournal(board)
+  const roleCap = spec?.class === "executor" && spec.isolation !== "worktree" ? Math.min(board.config.runner.max_per_role, 1) : board.config.runner.max_per_role
+  const roleRunning = running.filter((item) => item.role === role).length
+  const globalFull = running.length >= board.config.runner.max_concurrent
+  if (queued.length && (globalFull || roleRunning >= roleCap)) {
+    const used = globalFull ? running.length : roleRunning
+    const cap = globalFull ? board.config.runner.max_concurrent : roleCap
+    return `waiting for a free session (${used}/${cap} running)`
+  }
   const eligible = short ? board.eligible(role, { readonly: true }) : []
   const matching = eligible.filter((record) => triggerMatches(record, board.config.runner.triggers))
   if (eligible.length && !matching.length) return "has no trigger matches"

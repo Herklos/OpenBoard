@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- `openboard cancel <id> --note "…"` cancels a record that is not done, including a held or leased one, and the runner will not claim it. A done record stays done.
+
 ### Fixed
 
+- Approve and reject notes accept 2000 characters. A longer note is `too_large` and the message names that limit.
+- `openboard status` and the up waiting line show a full session slot when a role's retry time has already passed, instead of the old failure.
+- A session that ends at once with no steps and no claim names the card, the agent, the model, and the prompt error when opencode returned one.
+- A card worktree copies `.opencode/agents/*.md` from the main checkout, so an uncommitted agent edit is what the session runs.
 - Home Today does not count a model attempt that was followed by a successful fallback start. A fallback list that ends exhausted still counts as failed.
 - `openboard status` prints `Recent errors (provider text is data):` only when a row follows. A failure recovered by the next model is left out.
 - The Stats occupancy line says `1 session` for one session and `N sessions` otherwise, on the Stats screen and in `openboard stats`.

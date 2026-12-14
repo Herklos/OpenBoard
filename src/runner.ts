@@ -13,7 +13,7 @@ export type ModelOverride = { providerID: string; id: string }
 
 export type SessionClient = {
   create(agent: string, title: string, directory?: string, model?: ModelOverride): Promise<string>
-  prompt(session: string, text: string): Promise<void>
+  prompt(session: string, text: string): Promise<unknown>
   wait(session: string): Promise<unknown>
   interrupt(session: string): Promise<void>
   /** Session state after a stop, when wait has not returned. opencode 2.5 puts the provider error on context. */
@@ -94,6 +94,8 @@ type ActiveSession = {
   provider?: string
   model?: string
   card?: string
+  intended?: string
+  promptError?: string
   waited?: { value: unknown; at: number }
   lastTextAt?: number
 }
@@ -380,7 +382,13 @@ export class Runner {
       directory = ensured.tree.path
       board.note(ensured.created ? "worktree_created" : "worktree_reused", { id: card.id, path: ensured.tree.path, branch: ensured.tree.branch, base: ensured.tree.base, head: ensured.tree.head })
       session.card = card.id
+      session.intended = card.id
       if (fallback) fallback.card = card.id
+    }
+    if (!session.intended) {
+      const taken = new Set(this.reserved.values())
+      const pool = board.eligible(role).filter((record) => !taken.has(record.id) && triggerMatches(record, this.config().triggers))
+      session.intended = (fallback?.card ?? preferId) || pool[0]?.id
     }
     try {
       id = await client.create(role, `OpenBoard runner: ${role}`, directory, override)
@@ -397,7 +405,8 @@ export class Runner {
       const take = preferId
         ? ` You already hold ${preferId}. Work that record, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again.`
         : " Call board_claim, work the record it returns, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again."
-      await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction}${take} Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.`)
+      const prompted = await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction}${take} Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.`)
+      session.promptError = promptErrorText(prompted)
       const sessionID = id
       void Promise.resolve().then(() => client.wait(sessionID)).then(
         (value) => this.ended(sessionID, session, value, false),
@@ -851,7 +860,7 @@ export class Runner {
       ? reason === "start_failed" ? (fromSession ?? makeCause("start_failed", "the session did not start"))
         : reason === "permission_pending" ? (fromSession ?? makeCause("permission_pending", "a permission is waiting"))
         : reason === "permission_denied" ? (fromSession ?? denialCause(session.lastDenial ?? { action: "", resource: "" }))
-        : (fromSession ?? makeCause("no_progress", runnerDiagDetail(diag) + (diag.claimed ? ", ended without board_submit" : "") + (reply ? ` · reply «${reply}»` : "")))
+        : (fromSession ?? makeCause("no_progress", runnerDiagDetail(diag) + (diag.claimed ? ", ended without board_submit" : "") + (reply ? ` · reply «${reply}»` : "") + quietStartDetail(session, diag, model)))
       : outcome === "idle" || outcome === "limit"
         ? makeCause(outcome, fromSession?.message || (outcome === "idle" ? "the session produced nothing until the idle stop" : `the session reached ${steps} steps`), fromSession?.status, fromSession?.code)
       : undefined
@@ -915,6 +924,28 @@ export class Runner {
 }
 
 const TOKEN_KEYS = ["input", "output", "reasoning"] as const
+
+function promptErrorText(value: unknown): string | undefined {
+  const cause = extractCause(value)
+  if (cause?.message && cause.kind !== "unknown") return cause.message
+  if (value instanceof Error && value.message) return value.message
+  if (!value || typeof value !== "object" || !("error" in value)) return
+  const error = (value as { error?: unknown }).error
+  if (!error || typeof error !== "object" || !("message" in error)) return
+  return typeof (error as { message?: unknown }).message === "string" ? (error as { message: string }).message : undefined
+}
+
+function quietStartDetail(session: ActiveSession, diag: RunnerDiag, model?: string): string {
+  if (diag.claimed || diag.steps !== 0 || diag.duration_ms > 1000) return ""
+  const card = session.intended ?? session.card
+  const bits = [
+    card ? `card ${card}` : "",
+    `agent ${session.role}`,
+    `model ${model || session.model || "unknown"}`,
+    session.promptError ? `prompt error «${sanitizeProviderText(session.promptError, 200)}»` : "",
+  ].filter(Boolean)
+  return bits.length ? ` · ${bits.join(" · ")}` : ""
+}
 
 function sessionUsage(facts: unknown): { model?: string; tokens?: TokenUse; cost?: number } {
   const info = sessionInfo(facts)

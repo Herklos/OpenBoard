@@ -68,7 +68,7 @@ test("approve and reject notes are on board_get and the next claim", () => {
   t.board.close()
 })
 
-test("owner_notes keeps the last five, cuts a note at 500, and strips control text", () => {
+test("owner_notes keeps the last five, keeps a decision note up to 2000 characters, and strips control text", () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)
   for (let i = 1; i <= 6; i++) {
@@ -82,12 +82,12 @@ test("owner_notes keeps the last five, cuts a note at 500, and strips control te
   assert.deepEqual(notes.map((item) => item.decision), ["approve", "approve", "approve", "approve", "approve"])
   assert.deepEqual(notes.slice(0, 4).map((item) => item.note), ["n2", "n3", "n4", "n5"])
   const long = `ok\u0001 Bearer secret ${"keep this note. ".repeat(40)}`
-  assert.equal(notes[4]!.note, sanitizeProviderText(long, 500))
-  assert.equal(notes[4]!.note.length, 500)
+  assert.equal(notes[4]!.note, sanitizeProviderText(long, 2000))
+  assert.ok(notes[4]!.note.length > 500)
   assert.equal(notes[4]!.note.includes("\u0001"), false)
   assert.match(notes[4]!.note, /Bearer \[redacted\]/)
   const stored = [...t.board.events].reverse().find((event) => event.data.note)
-  assert.equal(String(stored?.data.note).length, 500)
+  assert.equal(String(stored?.data.note), sanitizeProviderText(long, 2000))
   t.board.close()
 })
 

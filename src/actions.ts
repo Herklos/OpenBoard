@@ -14,7 +14,7 @@ function bodyText(value: string): string | null {
   return normalized
 }
 
-export function actionFrom(body: unknown): WebAction | { error: string } {
+export function actionFrom(body: unknown): WebAction | { error: string; message?: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "invalid" }
   const raw = body as Record<string, unknown>
   if (typeof raw.action !== "string") return { error: "invalid" }
@@ -47,7 +47,8 @@ export function actionFrom(body: unknown): WebAction | { error: string } {
     if (seen === null) return { error: "invalid" }
     if ((action === "approve" || action === "reject") && !seen) return { error: "invalid" }
     if (action === "reject" && !note) return { error: "note_required" }
-    if (note && note.length > Board.NOTE_MAX) return { error: "too_large" }
+    const limit = action === "requeue" ? Board.NOTE_MAX : Board.DECISION_NOTE_MAX
+    if (note && note.length > limit) return { error: "too_large", message: `A ${action === "requeue" ? "requeue" : "decision"} note is at most ${limit} characters.` }
     const args: Record<string, unknown> = { id }
     if (note) args.note = note
     return { action, args, ...(seen ? { seen } : {}) }

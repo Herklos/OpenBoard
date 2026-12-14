@@ -13,7 +13,7 @@ import { clip } from "./text.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "start", "runner_stop", "runner_resume", "chat"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -248,7 +248,7 @@ function appliedResult(board: Board, itemId: string): Record<string, unknown> | 
 function applyDecision(board: Board, item: InboxItem, decision: "approve" | "reject"): { id: string; phase: string; step: string } {
   const id = item.args.id
   if (typeof id !== "string" || !id) invalid("schema_invalid", "An id is required.", "Pass the record id.")
-  const note = checkText(item.args.note, "note", Board.NOTE_MAX)
+  const note = checkText(item.args.note, "note", Board.DECISION_NOTE_MAX)
   if (decision === "reject" && (!note || !note.trim()))
     throw new BoardError("reason_required", "A reject needs a note.", "Pass --note.")
   const record = board.get(id)
@@ -292,6 +292,14 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         if (typeof id !== "string") throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
         const note = checkText(item.args.note, "note", Board.NOTE_MAX)
         result = decisionState(board.requeue(id, note))
+        break
+      }
+      case "cancel": {
+        const id = item.args.id
+        if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
+        const note = checkText(item.args.note, "note", Board.DECISION_NOTE_MAX)
+        if (!note || !note.trim()) throw new BoardError("reason_required", "cancel needs a note.", "Pass --note.")
+        result = decisionState(board.cancel(id, note))
         break
       }
       case "runner_resume": {
