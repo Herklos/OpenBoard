@@ -5,8 +5,9 @@ import { basename, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "../src/config.ts"
-import { acquireLock, readLock } from "../src/lock.ts"
+import { acquireLock, processStart, readLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
+import { runOpencodeReload } from "../src/up.ts"
 import { ROOT, tmp, tmpProject } from "./helpers.ts"
 
 const main = join(ROOT, "src/main.ts")
@@ -114,6 +115,55 @@ test("openboard up with an existing lock holder does not spawn and does not sign
   await waitFor(() => child.exitCode !== null || child.signalCode !== null)
   assert.equal(child.exitCode, 0)
   assert.equal(readLock(join(p.dir, ".board/log"))?.id, held.owner.id)
+})
+
+test("opencode reload uses OPENBOARD_OPENCODE_BIN, times out, and does not throw", () => {
+  const dir = tmp()
+  const bin = join(dir, "opencode")
+  const log = join(dir, "ran")
+  writeFileSync(bin, `#!/bin/sh\necho "$@" >> ${JSON.stringify(log)}\nexit 0\n`)
+  chmodSync(bin, 0o755)
+  assert.equal(runOpencodeReload({ ...process.env, OPENBOARD_OPENCODE_BIN: bin }), true)
+  assert.equal(readFileSync(log, "utf8").trim(), "reload")
+  writeFileSync(bin, "#!/bin/sh\nexit 1\n")
+  assert.equal(runOpencodeReload({ ...process.env, OPENBOARD_OPENCODE_BIN: bin }), false)
+  assert.equal(runOpencodeReload({ ...process.env, OPENBOARD_OPENCODE_BIN: join(dir, "missing") }), false)
+  writeFileSync(bin, "#!/bin/sh\nsleep 30\n")
+  assert.equal(runOpencodeReload({ ...process.env, OPENBOARD_OPENCODE_BIN: bin }, 200), false)
+})
+
+test("openboard up refuses a foreign opencode that holds the journal", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const help = join(p.dir, "opencode-help")
+  writeFileSync(help, "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then echo 'service stop'; exit 0; fi\nexit 1\n")
+  chmodSync(help, 0o755)
+  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)", "opencode", "serve", "--service"], { stdio: "ignore" })
+  t.after(() => holder.kill("SIGKILL"))
+  const start = processStart(holder.pid!)
+  assert.ok(start)
+  mkdirSync(join(p.dir, ".board/log"), { recursive: true })
+  writeFileSync(join(p.dir, ".board/log/.lock"), JSON.stringify({ pid: holder.pid, start, id: "service" }))
+  const { child, out } = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: help, OPENBOARD_RUNNER: "0" })
+  await waitFor(() => child.exitCode !== null || child.signalCode !== null)
+  assert.equal(child.exitCode, 1)
+  const text = out()
+  assert.match(text, new RegExp(`pid ${holder.pid}`))
+  assert.match(text, /opencode serve --service/)
+  assert.match(text, /openboard stop --force stops it/)
+  assert.match(text, /opencode service stop/)
+  assert.doesNotMatch(text, /web: http/)
+  const lines = text.trim().split("\n").filter((l) => l && !l.startsWith("warning:") && !/NO_COLOR|trace-warnings/.test(l))
+  assert.equal(lines.length, 1, text)
+  assert.equal(readLock(join(p.dir, ".board/log"))?.id, "service")
+  const generic = join(p.dir, "opencode-missing")
+  const doctor = p.cli(["doctor"], { OPENBOARD_OPENCODE_BIN: generic })
+  assert.match(doctor.out, new RegExp(`pid ${holder.pid}`))
+  assert.match(doctor.out, /opencode serve --service/)
+  assert.match(doctor.out, /openboard stop --force/)
+  assert.match(doctor.out, /stop the opencode service/)
+  assert.doesNotMatch(doctor.out, /opencode service stop/)
 })
 
 test("openboard up with a missing binary exits 1", async (t) => {

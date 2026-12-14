@@ -6,6 +6,7 @@ import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
 import { pendingHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
+import { loginGroups, loginNeededLine } from "./cause.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type RunnerState } from "./store.ts"
 import { clip } from "./text.ts"
@@ -90,7 +91,7 @@ export type ViewsOpts = {
   /** Live sessions, when the caller has them (the RPC). */
   live?: StatusFacts["live"]
   /** Role lines from statusData. viewsFromBoard fills this. */
-  roleLines?: { role: string; line: string }[]
+  roleLines?: { role: string; line: string; claimMs?: number }[]
 }
 
 type LeaseView = { role: string; session: string; expiresAt: string }
@@ -486,6 +487,27 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         untrusted: true,
       })
     }
+    for (const group of loginGroups(Object.entries(state.runner.suspended).map(([role, held]) => ({ role, cause: held.cause })))) {
+      const sinceUtc = state.runner.suspended[group.roles[0]!]?.ts ?? now.toISOString()
+      items.push({
+        id: `login:${group.provider.toLowerCase()}`,
+        title: loginNeededLine(group.provider, group.roles),
+        kind: "runner",
+        sinceUtc,
+        ageSeconds: ageSeconds(sinceUtc, now),
+        decision: `openboard login ${group.provider}`,
+        summary: null,
+        evidence: null,
+        submitter: null,
+        reply: "",
+        commands: [`openboard login ${group.provider}`],
+        seen: null,
+        requeueable: false,
+        gate: false,
+        domain: null,
+        untrusted: true,
+      })
+    }
     items.sort((a, b) => a.sinceUtc < b.sinceUtc ? -1 : a.sinceUtc > b.sinceUtc ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     const capped = capList(items, BOUNDS.needs)
     noteCut(capped.truncated)
@@ -575,6 +597,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         consecutiveFailures: failures,
         startsToday,
         dailyLimit,
+        ...(lined?.claimMs === undefined ? {} : { claimMs: lined.claimMs }),
       }
     })
     out.agents = { roles: agents }
@@ -721,7 +744,29 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     let detailCut = false
     const rows = []
     const leases = new Map<string, HistoryBy>()
-    for (const event of index.events) {
+    const loginAt = new Map<number, string[]>()
+    const loginSkip = new Set<number>()
+    for (let i = 0; i < index.events.length;) {
+      const event = index.events[i]!
+      const cause = isObject(event.data.cause) ? event.data.cause : undefined
+      const provider = event.type === "runner_suspended" && cause?.kind === "auth" && typeof cause.provider === "string" ? cause.provider : ""
+      if (!provider) { i++; continue }
+      const roles: string[] = []
+      let j = i
+      while (j < index.events.length) {
+        const next = index.events[j]!
+        const nextCause = isObject(next.data.cause) ? next.data.cause : undefined
+        const nextProvider = next.type === "runner_suspended" && nextCause?.kind === "auth" && typeof nextCause.provider === "string" ? nextCause.provider : ""
+        if (nextProvider.toLowerCase() !== provider.toLowerCase()) break
+        if (typeof next.data.role === "string") roles.push(next.data.role)
+        j++
+      }
+      loginAt.set(i, roles)
+      for (let k = i + 1; k < j; k++) loginSkip.add(k)
+      i = j
+    }
+    for (let indexOf = 0; indexOf < index.events.length; indexOf++) {
+      const event = index.events[indexOf]!
       const data = event.data
       const record = recordOf(data)
       const resultId = isObject(data.result) && typeof data.result.id === "string" ? data.result.id : null
@@ -738,16 +783,20 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         leases.delete(id)
       }
       if (opts.id && recordId !== opts.id) continue
+      const loginRoles = loginAt.get(indexOf)
+      if (loginSkip.has(indexOf)) continue
       if (opts.role) {
         const filterRole = hist?.role
           ?? roleFrom(data.by) ?? roleFrom(data.lease) ?? roleFrom(data.last)
           ?? (typeof data.role === "string" && data.role ? data.role : undefined)
-        if (actor !== opts.role && filterRole !== opts.role) continue
+        if (actor !== opts.role && filterRole !== opts.role && !loginRoles?.includes(opts.role)) continue
       }
       if (opts.type && event.type !== opts.type) continue
       const reload = event.type === "config_reloaded" ? configReloadDetail(data) : undefined
-      const found = reload === undefined ? providerText(data) : undefined
-      const cutText = cutDetail(reload ?? found?.text ?? "")
+      const loginDetail = loginRoles && isObject(data.cause) && typeof data.cause.provider === "string"
+        ? loginNeededLine(data.cause.provider, loginRoles) : undefined
+      const found = reload === undefined && loginDetail === undefined ? providerText(data) : undefined
+      const cutText = cutDetail(reload ?? loginDetail ?? found?.text ?? "")
       if (cutText.cut) detailCut = true
       const live = recordId ? byId.get(recordId) : undefined
       const title = typeof data.title === "string" && data.title ? data.title : live?.title
@@ -992,7 +1041,7 @@ function projectOf(board: Board): string {
 
 /** Read-only projection of a board. Does not call list(), sweep() or touch(). */
 export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, unknown> {
-  const roleLines = statusData(board, viewsStatusFacts(board, opts)).roles.map((role) => ({ role: role.role, line: role.line }))
+  const roleLines = statusData(board, viewsStatusFacts(board, opts)).roles.map((role) => ({ role: role.role, line: role.line, ...(role.claimMs === undefined ? {} : { claimMs: role.claimMs }) }))
   return views({
     records: board.records(),
     history: (id) => {

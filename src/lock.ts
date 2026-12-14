@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process"
+import { localTime } from "./clock.ts"
 import { clip } from "./text.ts"
 import { createHash, randomBytes } from "node:crypto"
 import { closeSync, fstatSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
@@ -64,13 +65,10 @@ export function formatProcessStart(start: string, procStat?: string, clk = 100):
     const btime = stat ? Number(/^btime (\d+)/m.exec(stat)?.[1]) : NaN
     if (Number.isFinite(btime) && btime > 0 && clk > 0) {
       const d = new Date((btime + Number(start) / clk) * 1000)
-      if (!Number.isNaN(d.getTime())) {
-        const hh = String(d.getUTCHours()).padStart(2, "0")
-        const mm = String(d.getUTCMinutes()).padStart(2, "0")
-        return `${hh}:${mm} UTC`
-      }
+      if (!Number.isNaN(d.getTime())) return localTime(d.toISOString())
     }
   }
+  if (/^\d{4}-\d{2}-\d{2}T/.test(start)) return localTime(start)
   const clock = /\b(\d{2}:\d{2}):\d{2}\b/.exec(start)
   return clock ? `${clock[1]} UTC` : start.slice(0, 40)
 }

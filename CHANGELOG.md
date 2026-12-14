@@ -1,10 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.7.4 - 2026-12-14
 
 ### Added
 
+- Several roles paused for the same provider login are one line in status, tail, the web Needs you and activity views, and the session title. Each role line in status still names that role.
+- A login done outside OpenBoard resumes those roles on the next sweep when the stored credentials change. `openboard up` and `openboard doctor` warn once when a configured provider has no stored credential.
 - Runner sessions append a local activity log at `.board/state/activity/` (start, claim, tool, optional assistant text, and stop). The writer prunes day files older than 14 days. Stop lines and `runner_stopped` diagnostics include model, token counts and cost when the session info has them.
+
+### Fixed
+
+- `openboard status` shows when the writer started in local time with the zone, and UTC when that differs (`started 01:09 CET (00:09 UTC)`).
+- One save of an agent file logs `agent files changed` once.
+- When an agent `model:` line changes, `openboard up` runs `opencode reload` and logs `reloaded opencode: <role> model changed`. If reload fails, or opencode is not available, the log tells you to run `opencode reload` or restart `openboard up`.
+- `openboard up` refuses to start when an opencode process it did not start holds the journal. The message names the pid and command. `openboard stop --force` stops it, or `opencode service stop` when that command is in `opencode --help`. `openboard doctor` names the same holder.
+- `openboard status` no longer prints `claimMs` on a role line. The number stays on `board_status`, the agents view, and `runner_stopped`.
+- The engineering planner files one spec for what was asked. Tests stay in that spec. A second spec, or a spec attached as a child, is refused. `planner.split_tasks` still files tasks.
 
 ## 0.7.3 - 2026-12-14
 

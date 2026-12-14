@@ -3,7 +3,7 @@ import { appendFileSync, rmSync, writeFileSync } from "node:fs"
 import { setTimeout as delay } from "node:timers/promises"
 import { join } from "node:path"
 import { test } from "node:test"
-import { formatEvent } from "../src/tail.ts"
+import { formatEvent, repeatedAgentChange } from "../src/tail.ts"
 import { waitingLine } from "../src/status.ts"
 import { localTime } from "../src/clock.ts"
 import { suspensionLine } from "../src/cause.ts"
@@ -212,13 +212,63 @@ test("up samples verbose ticks and changed pulses at their respective intervals"
 })
 
 
+test("tail skips an identical agent change inside one save burst", () => {
+  const first = repeatedAgentChange(undefined, ["builder.md"], 1_000)
+  assert.equal(first.skip, false)
+  const second = repeatedAgentChange(first.mark, ["builder.md"], 1_400)
+  assert.equal(second.skip, true)
+  const later = repeatedAgentChange(second.mark, ["builder.md"], 4_000)
+  assert.equal(later.skip, false)
+})
+
+test("one agent-file save prints once, and a model change reloads opencode once", async (t) => {
+  const root = tmp()
+  const logPath = join(root, "events.ndjson")
+  const lines: string[] = []
+  const roles: string[][] = []
+  const log = startUpLog({
+    root, logPath, level: "info", out: (s) => lines.push(s), now: () => new Date(ts),
+    reloadModels(changed) { roles.push(changed); return true },
+  })
+  t.after(() => { log.stop(); rmSync(root, { recursive: true, force: true }) })
+  const event = (at: string, data: Record<string, unknown>) => line("agents_changed", data, at)
+  appendFileSync(logPath, event("2026-12-12T10:00:00.000Z", { files: ["builder.md"] }))
+  appendFileSync(logPath, event("2026-12-12T10:00:00.200Z", { files: ["builder.md"] }))
+  await waitForLine(lines, "agent files changed: builder.md")
+  await delay(50)
+  assert.equal(lines.filter((s) => s.includes("agent files changed")).length, 1)
+  assert.equal(roles.length, 0)
+  lines.length = 0
+  appendFileSync(logPath, event("2026-12-12T10:00:02.000Z", { files: ["builder.md"], models: ["builder"] }))
+  appendFileSync(logPath, event("2026-12-12T10:00:02.300Z", { files: ["builder.md"], models: ["builder"] }))
+  await waitForLine(lines, "reloaded opencode: builder model changed")
+  await delay(50)
+  assert.equal(roles.length, 1)
+  assert.deepEqual(roles[0], ["builder"])
+  assert.equal(lines.filter((s) => s.includes("agent files changed")).length, 1)
+  assert.doesNotMatch(lines.find((s) => s.includes("agent files changed"))!, /opencode reload/)
+  lines.length = 0
+  const failed: string[][] = []
+  log.stop()
+  const again = startUpLog({
+    root, logPath, level: "info", out: (s) => lines.push(s), now: () => new Date("2026-12-12T10:05:00.000Z"),
+    reloadModels(changed) { failed.push(changed); return false },
+  })
+  t.after(() => again.stop())
+  appendFileSync(logPath, event("2026-12-12T10:05:00.000Z", { files: ["reviewer.md"], models: ["reviewer"] }))
+  await waitForLine(lines, "run opencode reload or restart openboard up if a model changed")
+  assert.equal(failed.length, 1)
+  assert.equal(lines.filter((s) => s.includes("reloaded opencode")).length, 0)
+})
+
 test("config events have matching tail and up messages", () => {
   const context = { domainTitle: (name: string) => name, secrets: [] }
   for (const [type, data, level, message] of [
     ["config_reloaded", { changed: ["roles", "workflows"] }, "info", "config reloaded: roles, workflows"],
     ["config_reloaded", { changed: [], recovered: true }, "info", "config reloaded: recovered (no changes)"],
     ["config_reload_failed", { error: "Bearer secret" }, "warn", "config reload failed: Bearer [redacted] (last good config kept)"],
-    ["agents_changed", { files: ["builder.md"] }, "info", "agent files changed: builder.md (run opencode reload or restart openboard up if a model changed)"],
+    ["agents_changed", { files: ["builder.md"] }, "info", "agent files changed: builder.md"],
+    ["agents_changed", { files: ["builder.md"], models: ["builder"] }, "info", "agent files changed: builder.md (run opencode reload or restart openboard up if a model changed)"],
   ] as const) {
     const event = { ts, type, data } as BoardEvent
     assert.equal(formatEvent(event), `10:00:00 ${message}`)
@@ -380,7 +430,7 @@ test("a paused login says what to run in the pulse and the needs-you line", () =
   const pulse = waitingLine(p.dir, p.log, now)
   board.close()
   rmSync(p.dir, { recursive: true, force: true })
-  assert.match(pulse ?? "", /planner suspended until .*\(auth; openboard login xai\)/)
+  assert.match(pulse ?? "", /xai login expired or invalid: run `openboard login xai` \(planner\)/)
   const line = suspensionLine("planner", 0, "2026-12-12T18:50:00.000Z", cause)
   assert.doesNotMatch(line, /after 0 failures/)
   assert.match(line, /login expired or invalid: run `openboard login xai`/)

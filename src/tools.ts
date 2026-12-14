@@ -3,7 +3,7 @@
 import { dirname } from "node:path"
 import { ChatStore } from "./chat.ts"
 import type { Role } from "./config.ts"
-import { breakerLine, suspensionLine } from "./cause.ts"
+import { breakerLine, loginGroups, loginNeededLine, suspensionLine } from "./cause.ts"
 import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, statusData, statusText, type StatusFacts } from "./status.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
@@ -139,7 +139,12 @@ export const TOOLS: ToolDef[] = [
         return parked ? { ...view(r), parked } : view(r)
       }),
       ...(i.needs_you === true ? [
-        ...b.suspendedRoles().map(({ role, failures, until, cause, reason }) => ({
+        ...loginGroups(b.suspendedRoles()).map((group) => ({
+          id: `login:${group.provider.toLowerCase()}`, kind: "runner",
+          title: loginNeededLine(group.provider, group.roles),
+          phase: "suspended", status: "held", resume: `openboard login ${group.provider}`,
+        })),
+        ...b.suspendedRoles().filter(({ role, cause }) => !(cause?.kind === "auth" && cause.provider)).map(({ role, failures, until, cause, reason }) => ({
           id: `runner:${role}`, kind: "runner", title: suspensionLine(role, failures, until, cause),
           phase: "suspended", status: "held", reason, resume: "board_runner_resume",
         })),

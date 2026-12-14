@@ -1,17 +1,18 @@
-import { spawn, type ChildProcess } from "node:child_process"
+import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { existsSync } from "node:fs"
 import { createServer } from "node:net"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { readAgentModels } from "./agent-models.ts"
+import { missingCredentials } from "./credentials.ts"
 import { missingModels } from "./models.ts"
 import { loadConfig } from "./config.ts"
 import { listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { sandboxUsable } from "./sandbox.ts"
-import { clearServeRecord, reapOrphanedServe, writeServeRecord } from "./stop.ts"
+import { clearServeRecord, foreignOpencodeHold, reapOrphanedServe, writeServeRecord } from "./stop.ts"
 import { waitingLine } from "./status.ts"
 import { logText } from "./tail.ts"
 import { startUpLog, upLine, type UpLogLevel } from "./up-log.ts"
@@ -23,6 +24,14 @@ export type UpWebOptions = {
   allowLan: boolean
   tokenFile?: string
   write: boolean
+}
+
+export function runOpencodeReload(env: NodeJS.ProcessEnv = process.env, timeoutMs = 3000): boolean {
+  const bin = env.OPENBOARD_OPENCODE_BIN || "opencode"
+  try {
+    const result = spawnSync(bin, ["reload"], { timeout: timeoutMs, env, stdio: "ignore" })
+    return !result.error && result.status === 0
+  } catch { return false }
 }
 
 export type UpOptions = UpWebOptions & {
@@ -188,7 +197,11 @@ export async function runUp(opts: UpOptions): Promise<number> {
     out(`OpenBoard ${clean(opts.version ?? "dev")} · ${clean(basename(root))}`)
     out(`  domains   ${installed || "none"}${available ? `   (available: ${available})` : ""}`)
     out(`  models    ${modelList.join(" · ") || "none configured"}`)
-    if (!opts.noOpencode && config.runner.require_configured_model !== false) for (const problem of missingModels(root, models, process.env.OPENBOARD_OPENCODE_BIN || "opencode", process.env)) out(`  warn      ${clean(problem)}`)
+    if (!opts.noOpencode && config.runner.require_configured_model !== false) {
+      const bin = process.env.OPENBOARD_OPENCODE_BIN || "opencode"
+      for (const problem of missingModels(root, models, bin, process.env)) out(`  warn      ${clean(problem)}`)
+      for (const problem of missingCredentials(root, models, bin, process.env)) out(`  warn      ${clean(problem)}`)
+    }
     out(`  runner    ${clean(gate.runner)}${gate.runner === "off" ? ` (${clean(gate.why)})` : ""} · ${clean(max_concurrent)} concurrent · ${clean(max_per_role)} per role · ${clean(max_sessions_per_day)} sessions/day · sandbox ${clean(sandbox)}`)
     try {
       const waiting = waitingLine(root, join(logDir, "events.ndjson"), new Date(), { state: gate.runner, why: gate.why })
@@ -201,6 +214,11 @@ export async function runUp(opts: UpOptions): Promise<number> {
     if (orphan) status(`stopped orphaned opencode serve (pid ${orphan.pid}) left by an earlier openboard up`)
     const holder = readLock(logDir)
     if (holder) {
+      const blocked = foreignOpencodeHold(boardDir, holder, process.env)
+      if (blocked) {
+        err(blocked)
+        return 1
+      }
       const cmd = processCommand(holder.pid)
       opencodeLine = () => `opencode: already running here (pid ${clean(holder.pid)}${cmd ? `, ${clean(cmd)}` : ""}); not starting another`
     } else {
@@ -310,7 +328,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
   }
   startup()
   if (opencodeLine) out(opencodeLine())
-  journal = startUpLog({ root, logPath: join(logDir, "events.ndjson"), level: logLevel, out, now: () => new Date(), domainTitles, secrets })
+  journal = startUpLog({ root, logPath: join(logDir, "events.ndjson"), level: logLevel, out, now: () => new Date(), domainTitles, secrets, reloadModels: () => runOpencodeReload(process.env) })
   out(`web: ${web.url}`)
   out(spawned
     ? "Ctrl+C stops both"

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { dirname, join } from "node:path"
 import { canonical } from "./events.ts"
 import { writeAtomic, type Write } from "./install.ts"
-import { breakerLine, suspensionLine } from "./cause.ts"
+import { breakerLine, loginGroups, loginNeededLine, suspensionLine } from "./cause.ts"
 import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
@@ -59,8 +59,13 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
     const detail = raw ? bound(raw) : undefined
     lines.push(`- ${recordLink(id)} ${run.phase}: ${markdown(title)}${detail ? ` — ${markdown(detail)}` : ""}`)
   }
-  for (const { role, failures, until, cause } of suspended)
+  const groups = loginGroups(suspended.map(({ role, cause }) => ({ role, cause })))
+  const grouped = new Set(groups.flatMap((group) => group.roles))
+  for (const group of groups) lines.push(`- ${loginNeededLine(group.provider, group.roles)}`)
+  for (const { role, failures, until, cause } of suspended) {
+    if (grouped.has(role)) continue
     lines.push(`- ${suspensionLine(markdown(role), failures, until, cause, true)}`)
+  }
   if (tripped) lines.push(`- ${breakerLine(markdown(tripped.role), tripped.count, tripped.cause)}`)
   const unrecorded = board.records().filter((record) => record.run.leaseExpired).map((record) => `${record.id} lease expired (not yet recorded)`)
   const noted = [...attention, ...unrecorded]

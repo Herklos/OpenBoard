@@ -17,6 +17,8 @@ export type Role = {
   check?: string
   /** New linked records one board_file call may create. Unset means the board limit (10). */
   max_children?: number
+  /** Per-kind cap on new linked records in one call. A cap of 0 also refuses another record of that kind while this role holds one. */
+  children?: Record<string, number>
   /** Wins over the global keys and the class defaults. */
   runner?: Partial<RoleLimits>
   /** Executor sessions get a git worktree. Other classes refuse it. */
@@ -262,6 +264,17 @@ export function parseRole(name: string, r: any): Role & { error?: string } {
     return { class: r.class, writes: [], error: `invalid role ${name}` }
   if (r.max_children !== undefined && !(Number.isInteger(r.max_children) && r.max_children >= 0 && r.max_children <= 10))
     return { class: r.class, writes: [], error: `roles.${name}.max_children must be an integer from 0 to 10` }
+  let children: Record<string, number> | undefined
+  if (r.children !== undefined) {
+    if (!r.children || typeof r.children !== "object" || Array.isArray(r.children))
+      return { class: r.class, writes: [], error: `roles.${name}.children must be an object` }
+    children = {}
+    for (const [kind, value] of Object.entries(r.children)) {
+      if (!(Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 10))
+        return { class: r.class, writes: [], error: `roles.${name}.children.${kind} must be an integer from 0 to 10` }
+      children[kind] = value as number
+    }
+  }
   let runner: Partial<RoleLimits> | undefined
   if (r.runner !== undefined) {
     if (!r.runner || typeof r.runner !== "object" || Array.isArray(r.runner))
@@ -278,6 +291,7 @@ export function parseRole(name: string, r: any): Role & { error?: string } {
   return {
     class: r.class, description: r.description, skill: r.skill, writes: r.writes ?? [], independent_of: r.independent_of, check: r.check,
     ...(r.max_children !== undefined ? { max_children: r.max_children as number } : {}),
+    ...(children ? { children } : {}),
     ...(r.mode ? { mode: "interactive" as const } : {}), ...(runner ? { runner } : {}), ...(r.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
   }
 }

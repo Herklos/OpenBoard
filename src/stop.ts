@@ -98,6 +98,34 @@ export function holderMessage(boardDir: string): string | undefined {
   return holder && describe(holder)
 }
 
+function opencodeArg(command: string | undefined): boolean {
+  if (!command) return false
+  return command.split(/\s+/).some((word) => {
+    const base = word.slice(word.lastIndexOf("/") + 1)
+    return base === "opencode" || base.startsWith("opencode.")
+  })
+}
+
+function serviceStopHint(env: NodeJS.ProcessEnv): string | undefined {
+  const bin = env.OPENBOARD_OPENCODE_BIN || "opencode"
+  try {
+    const result = spawnSync(bin, ["--help"], { encoding: "utf8", timeout: 2000, env })
+    if (result.error) return "stop the opencode service"
+    const help = `${result.stdout ?? ""}\n${result.stderr ?? ""}`
+    return /service stop/.test(help) ? "run `opencode service stop`" : undefined
+  } catch { return "stop the opencode service" }
+}
+
+export function foreignOpencodeHold(boardDir: string, holder: { pid: number; start: string }, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const command = processCommand(holder.pid)
+  if (!opencodeArg(command)) return
+  if (readServeRecords(boardDir).some((record) => record.pid === holder.pid || descendant(holder.pid, record.pid))) return
+  const who = `pid ${holder.pid} (${command ? `${command}, ` : ""}started ${formatProcessStart(holder.start)})`
+  const hint = serviceStopHint(env)
+  const fix = hint ? `openboard stop --force stops it, or ${hint}` : "openboard stop --force stops it"
+  return `The journal is held by ${who}. ${fix}.`
+}
+
 function parentPid(pid: number): number | undefined {
   if (process.platform === "linux") {
     try {

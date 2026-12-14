@@ -28,6 +28,23 @@ export function causeHint(kind: CauseKind, cause?: Pick<Cause, "provider">): str
   return HINTS[kind]
 }
 
+export function loginNeededLine(provider: string, roles: string[]): string {
+  const names = [...new Set(roles)].sort().join(", ")
+  return `${provider} login expired or invalid: run \`openboard login ${provider}\` (${names})`
+}
+
+export function loginGroups(entries: { role: string; cause?: { kind?: string; provider?: string } }[]): { provider: string; roles: string[] }[] {
+  const map = new Map<string, { provider: string; roles: string[] }>()
+  for (const { role, cause } of entries) {
+    if (cause?.kind !== "auth" || !cause.provider || !role) continue
+    const key = cause.provider.toLowerCase()
+    const row = map.get(key) ?? { provider: cause.provider, roles: [] }
+    row.roles.push(role)
+    map.set(key, row)
+  }
+  return [...map.values()].map((group) => ({ provider: group.provider, roles: [...new Set(group.roles)].sort() }))
+}
+
 /** One sentence for Needs you, status, board_status and tail. */
 export function causeDetail(cause?: Pick<Cause, "kind" | "action" | "resource" | "message">): string {
   const kind = cause?.kind ?? "unknown"

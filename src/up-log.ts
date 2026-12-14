@@ -4,7 +4,7 @@ import { loadConfig } from "./config.ts"
 import { ownershipMap } from "./domain.ts"
 import type { BoardEvent } from "./events.ts"
 import { waitingLine } from "./status.ts"
-import { duration, formatEvent, logText } from "./tail.ts"
+import { duration, formatEvent, groupAuthSuspensions, logText, repeatedAgentChange } from "./tail.ts"
 import { clip } from "./text.ts"
 
 export type UpLogLevel = "quiet" | "info" | "verbose"
@@ -24,9 +24,10 @@ type Options = {
   now: () => Date
   domainTitles?: ReadonlyMap<string, string>
   secrets?: readonly string[]
+  reloadModels?: (roles: string[]) => boolean
 }
 
-export function startUpLog({ root, logPath, level, out, now, domainTitles, secrets = [] }: Options): { stop(): void } {
+export function startUpLog({ root, logPath, level, out, now, domainTitles, secrets = [], reloadModels }: Options): { stop(): void } {
   if (level === "quiet") return { stop() {} }
 
   const records = new Map<string, { kind: string; domain: string; phase: string }>()
@@ -35,6 +36,9 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
   const running = new Map<string, { role: string; at: number; card?: string }>()
   const daily = new Map<string, number>()
   const domainTitle = (name: string) => domainTitles?.get(name) ?? name
+  let agentMark: { files: string; at: number } | undefined
+  let reloadedAt = -Infinity
+  let reloadedOk = false
   let limit: number | undefined
   let owners: ReadonlyMap<string, string> | undefined
   try {
@@ -56,7 +60,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
     }
     if (live) {
       const from = (d.handoff as { from?: string } | undefined)?.from
-      const entry = formatEvent(event, {
+      let entry = formatEvent(event, {
         card: type === "runner_stopped" && typeof d.record === "string" ? d.record : held.get(session) ?? active?.card,
         runnerClaim: !!leaseSession && running.has(leaseSession),
         elapsed: active && Number.isFinite(at) ? at - active.at : undefined,
@@ -65,6 +69,28 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
         domainTitle,
         secrets,
       })
+      if (type === "agents_changed" && entry) {
+        const when = Number.isFinite(at) ? at : now().getTime()
+        const repeat = repeatedAgentChange(agentMark, d.files, when)
+        agentMark = repeat.mark
+        if (repeat.skip) entry = undefined
+        else {
+          const models = Array.isArray(d.models) ? d.models.filter((item): item is string => typeof item === "string" && item.length > 0) : []
+          if (models.length && reloadModels) {
+            let ok = reloadedOk
+            if (when - reloadedAt >= 1500) {
+              reloadedAt = when
+              try { ok = reloadModels(models) } catch { ok = false }
+              reloadedOk = ok
+            }
+            if (ok) {
+              out(upLine(Number.isFinite(at) ? new Date(at) : now(), entry.tag, entry.message.replace(/ \(run opencode reload[\s\S]*$/, "")))
+              out(upLine(Number.isFinite(at) ? new Date(at) : now(), entry.tag, `reloaded opencode: ${models.join(", ")} model changed`))
+              entry = undefined
+            }
+          }
+        }
+      }
       if (entry && (entry.level !== "verbose" || level === "verbose"))
         out(upLine(Number.isFinite(at) ? new Date(at) : now(), entry.tag, entry.message))
     }
@@ -118,6 +144,7 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
         running.clear()
         daily.clear()
       }
+      const batch: { event: BoardEvent; live: boolean }[] = []
       let pending: Buffer = Buffer.alloc(0)
       let cursor = offset
       while (cursor < stat.size) {
@@ -135,9 +162,29 @@ export function startUpLog({ root, logPath, level, out, now, domainTitles, secre
           let event: BoardEvent
           try { event = JSON.parse(line.toString("utf8")) as BoardEvent } catch { continue }
           if (typeof event?.type === "string" && typeof event.ts === "string" && event.data && typeof event.data === "object")
-            consume(event, live && !historical)
+            batch.push({ event, live: live && !historical })
         }
         pending = Buffer.from(bytes.subarray(start))
+      }
+      let i = 0
+      while (i < batch.length) {
+        const row = batch[i]!
+        const provider = row.live && row.event.type === "runner_suspended"
+          && (row.event.data.cause as { kind?: string; provider?: string } | undefined)?.kind === "auth"
+          ? (row.event.data.cause as { provider?: string }).provider : undefined
+        if (!provider) { consume(row.event, row.live); i++; continue }
+        let j = i + 1
+        while (j < batch.length) {
+          const next = batch[j]!
+          const nextProvider = next.live && next.event.type === "runner_suspended"
+            ? (next.event.data.cause as { kind?: string; provider?: string } | undefined)?.provider : undefined
+          if (nextProvider?.toLowerCase() !== provider.toLowerCase()) break
+          j++
+        }
+        const shown = groupAuthSuspensions(batch.slice(i, j).map((item) => item.event))[0]!
+        consume(shown, true)
+        for (let k = i + 1; k < j; k++) consume(batch[k]!.event, false)
+        i = j
       }
       if (!live && pending.length) startupTail = pending
     } finally { closeSync(fd) }

@@ -8,6 +8,7 @@ import { statusData } from "./status.ts"
 import { Board, BoardError, type Actor } from "./store.ts"
 import { viewsFromBoard } from "./views.ts"
 import { watchConfig } from "./config-watch.ts"
+import { repeatedAgentChange } from "./tail.ts"
 import { familyOf, loadConfig, type Config } from "./config.ts"
 import { installedDomains, reconcileAudit } from "./domain.ts"
 import { modelOfMessage } from "./agents.ts"
@@ -29,6 +30,7 @@ import { drainInbox, summaryOf, watchInbox } from "./inbox.ts"
 import { checkToolRole, OWNER_ONLY, OWNER_TOOLS, READ_TOOLS, TOOLS, bindStatus, currentStatus, runTool, view } from "./tools.ts"
 import { createSessionNotice } from "./notify.ts"
 import { readAgentModels } from "./agent-models.ts"
+import { providerFingerprint, readCredentialIndex, type CredentialIndex } from "./credentials.ts"
 import { modelProblem, modelsOffered, projectDefinesProviders } from "./models.ts"
 
 function writeResource(input: unknown): string {
@@ -237,6 +239,13 @@ export default {
       } catch {}
       return { config: configHash, model }
     }
+    let creds: { at: number; index?: CredentialIndex } | undefined
+    const credentialFingerprint = async (provider: string) => {
+      if (!creds || Date.now() - creds.at > 30_000) {
+        creds = { at: Date.now(), index: readCredentialIndex(process.env.OPENBOARD_OPENCODE_BIN || "opencode", process.env) }
+      }
+      return creds.index ? providerFingerprint(creds.index, provider) : undefined
+    }
     const providerOf = async (role: string) => {
       const got = (await ctx.agent.get({ agentID: role }))?.data?.model
       return typeof got?.providerID === "string" ? got.providerID : undefined
@@ -336,7 +345,7 @@ export default {
       try {
         runner = new Runner({
           board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
-          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, providerOf, modelOf, modelProblem: modelProblemOf,
+          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, credentialFingerprint, providerOf, modelOf, modelProblem: modelProblemOf,
         })
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())
@@ -648,6 +657,7 @@ export default {
       const owner = board.lockOwner
       if (presence.mode === "writer" && board.writable && owner && readLock(dirname(logPath))?.id === owner.id) board.note(type, data)
     }
+    let agentBurst: { files: string; at: number } | undefined
     configWatch = watchConfig(boardDir, initialConfig, {
       agentsDir: join(root, ".opencode", "agents"),
       onConfig(next, changed, recovered) {
@@ -658,9 +668,12 @@ export default {
         noteConfig("config_reloaded", recovered ? { changed, recovered } : { changed })
       },
       onError: (error) => noteConfig("config_reload_failed", { error }),
-      onAgents(files) {
+      onAgents(files, modelChanges) {
+        const repeat = repeatedAgentChange(agentBurst, files, Date.now())
+        agentBurst = repeat.mark
+        if (repeat.skip) return
         void refreshFamilies()
-        noteConfig("agents_changed", { files })
+        noteConfig("agents_changed", modelChanges.length ? { files, models: modelChanges } : { files })
         const board = presence.board
         if (presence.mode !== "writer" || !board.writable) return
         let resumed = false

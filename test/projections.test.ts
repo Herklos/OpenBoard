@@ -132,7 +132,7 @@ test("projections are the same after a full replay and after a start from a snap
   const { p } = busy(t)
   t.board.close()
   const b2 = t.reopen()
-  b2.file({ kind: "spec_row", title: "after the snapshot" }, "planner")
+  b2.file({ kind: "spec_row", title: "after the snapshot" }, "owner")
   b2.close()
   const snap = Board.openReadOnly(t.logPath, t.board.config, undefined, true)
   const full = Board.openReadOnly(t.logPath, t.board.config, undefined, false)

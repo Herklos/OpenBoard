@@ -28,6 +28,8 @@ export type RunnerDeps = {
   familyOfAgent: (agent: string) => Promise<string | undefined>
   config?: () => RunnerConfig
   fingerprint?: (role: string) => Promise<{ config: string; model: string }>
+  /** Truncated fingerprint of provider P's stored connection ids, or undefined when the catalog cannot be read. */
+  credentialFingerprint?: (provider: string) => Promise<string | undefined>
   providerOf?: (role: string) => Promise<string | undefined>
   /** Why the role's model cannot run, or undefined when it can or nothing is known. */
   modelProblem?: (role: string) => Promise<string | undefined>
@@ -601,6 +603,14 @@ export class Runner {
       }
       const refreshed = suspended.cause?.kind === "auth" && suspended.cause.provider ? loginRefreshedAt(this.deps.boardDir, suspended.cause.provider) : undefined
       if (!via && refreshed && Date.parse(refreshed) > Date.parse(suspended.ts)) via = "login_refreshed"
+      const cred = this.deps.credentialFingerprint
+      const stored = suspended.fingerprint?.credentials
+      if (!via && cred && stored && suspended.cause?.kind === "auth" && suspended.cause.provider) {
+        try {
+          const next = await cred(suspended.cause.provider)
+          if (next && next !== stored) via = "credentials_changed"
+        } catch { /* the next sweep tries again */ }
+      }
       if (!via && Date.parse(suspended.until) <= now().getTime()) via = "backoff"
       if (via) {
         board.note("runner_resumed", { role, via })
@@ -637,8 +647,14 @@ export class Runner {
     const auth = cause?.kind === "auth" || cause?.kind === "model_unavailable"
     const level = auth ? Math.max(board.runner.level[role] ?? 0, 0) : Math.min((board.runner.level[role] ?? -1) + 1, SUSPEND_MS.length - 1)
     const until = new Date(now().getTime() + SUSPEND_MS[auth ? SUSPEND_MS.length - 1 : level]!).toISOString()
-    let fp = { config: "", model: "" }
+    let fp: { config: string; model: string; credentials?: string } = { config: "", model: "" }
     try { if (fingerprint) fp = await fingerprint(role) } catch { fp = { config: "unreadable", model: "unread" } }
+    if (cause?.kind === "auth" && cause.provider && this.deps.credentialFingerprint) {
+      try {
+        const credentials = await this.deps.credentialFingerprint(cause.provider)
+        if (credentials) fp = { ...fp, credentials }
+      } catch { /* leave the login marker as the way back */ }
+    }
     const failures = board.runner.failures[role] ?? 0
     board.note("runner_suspended", {
       role, failures, until, level, cause: cause ?? unknownCause(), fingerprint: fp,

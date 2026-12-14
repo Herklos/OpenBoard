@@ -22,6 +22,30 @@ function toApproved(t: ReturnType<typeof tmpBoard>, title = "Retries are bounded
   return s.id
 }
 
+test("a planner on draft_spec cannot file another spec_row, and split_tasks can still file a task", () => {
+  const t = tmpBoard(() => new Date("2026-06-01T00:00:00Z"))
+  const s = t.board.file({ kind: "spec_row", title: "Add a two function" }, "planner")
+  t.board.claim("planner", PLAN)
+  const step = t.board.get(s.id).flow[t.board.get(s.id).run.pos]
+  assert.equal(step && "step" in step && step.step, "planner.draft_spec")
+  const refused = (fn: () => unknown) => {
+    try { fn(); return "no_error" } catch (e) { const err = e as { code?: string; message?: string; next?: string }; return `${err.code}:${err.message} ${err.next}` }
+  }
+  const side = refused(() => t.board.file({ kind: "spec_row", title: "node:test covers two()" }, "planner"))
+  const child = refused(() => t.board.file({ kind: "spec_row", title: "Add a two function", links: [{ type: "related_to", new: { title: "node:test covers two()", kind: "spec_row" } }] }, "planner"))
+  assert.match(side, /^too_many_children:.*[Kk]eep tests inside the same spec/)
+  assert.match(child, /^too_many_children:.*[Kk]eep tests inside the same spec/)
+  assert.equal(t.board.list().filter((r) => r.kind === "spec_row").length, 1)
+  t.board.submit(PLAN.session, s.id, { summary: "draft" })
+  t.board.claim("reviewer", CRIT)
+  t.board.verify(CRIT.session, s.id, { verdict: "accept" })
+  t.board.decide(s.id, "approve")
+  t.board.claim("planner", SPLIT)
+  const task = t.board.file({ kind: "task", title: "Implement two", body: "two() returns 2.", cites: [s.id] }, "planner")
+  assert.equal(task.kind, "task")
+  assert.equal(t.board.list().filter((r) => r.kind === "spec_row").length, 1)
+})
+
 test("after approval the planner files the tasks, the spec stays approved, and a builder can claim", () => {
   const t = tmpBoard(() => new Date("2026-06-01T00:00:00Z"))
   const id = toApproved(t)

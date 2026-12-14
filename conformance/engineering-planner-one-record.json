@@ -1,0 +1,57 @@
+{
+  "name": "a planner spec files one record",
+  "description": "The engineering planner files the spec it was asked for. A linked spec for the test is refused, so one request gives one record.",
+  "tags": ["engineering", "filing"],
+  "steps": [
+    {
+      "as": {
+        "agent": "planner",
+        "session": "s-plan",
+        "model": "anthropic/claude-opus-5-5"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "spec_row",
+        "title": "Add a two function",
+        "links": [
+          {
+            "type": "related_to",
+            "new": {
+              "title": "node:test covers two()",
+              "kind": "spec_row"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "error": "too_many_children"
+      }
+    },
+    {
+      "as": {
+        "agent": "planner",
+        "session": "s-plan",
+        "model": "anthropic/claude-opus-5-5"
+      },
+      "tool": "board_file",
+      "input": {
+        "kind": "spec_row",
+        "title": "Add a two function"
+      },
+      "expect": {
+        "ok": true,
+        "result": {
+          "id": "S-1"
+        }
+      }
+    }
+  ],
+  "final": {
+    "count": 1,
+    "records": {
+      "S-1": {
+        "status": "open"
+      }
+    }
+  }
+}

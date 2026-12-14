@@ -1297,7 +1297,14 @@ test("claimMs is the delay until the first claim and is absent when nothing was 
   await settle()
   assert.equal(events(r.t.board, "runner_stopped")[0].claimMs, 120_000)
   const shown = statusData(r.t.board, { ...projectionFacts(r.t.board), now: r.clock() })
-  assert.equal(shown.roles.find((role) => role.role === "builder")!.claimMs, 120_000)
+  const builder = shown.roles.find((role) => role.role === "builder")!
+  assert.equal(builder.claimMs, 120_000)
+  assert.doesNotMatch(builder.line, /claimMs/)
+  assert.doesNotMatch(statusText(shown), /claimMs/)
+  const agents = viewsFromBoard(r.t.board, { now: r.clock(), view: "agents" }) as { agents: { roles: { role: string; claimMs?: number; state: { detail: string } }[] } }
+  const viewed = agents.agents.roles.find((role) => role.role === "builder")!
+  assert.equal(viewed.claimMs, 120_000)
+  assert.doesNotMatch(viewed.state.detail, /claimMs/)
 
   const none = rig()
   readyTask(none.t)
