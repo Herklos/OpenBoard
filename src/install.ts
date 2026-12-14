@@ -4,7 +4,7 @@ import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readF
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { parse } from "yaml"
 import { planDomain } from "./domain.ts"
-import { boardRoot } from "./root.ts"
+import { boardRoot, isLinkedWorktree } from "./root.ts"
 
 export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
@@ -63,10 +63,23 @@ export function gitignoreText(text: string, commitJournal = false): string {
 
 export class InitError extends Error {
   readonly code: string
-  constructor(code: string, message: string) {
+  readonly next?: string
+  constructor(code: string, message: string, next?: string) {
     super(message)
     this.code = code
+    this.next = next
   }
+}
+
+/** Refuse before writing when `dir` is a linked worktree of another checkout. */
+export function assertNotLinkedWorktree(dir: string): void {
+  const requested = resolve(dir)
+  if (!isLinkedWorktree(requested)) return
+  const rooted = boardRoot(requested)
+  const realRequested = realpathSync(requested)
+  const realRoot = existsSync(rooted) ? realpathSync(rooted) : rooted
+  if (realRequested === realRoot) return
+  throw new InitError("linked_worktree", `${realRequested} is a linked git worktree of ${realRoot}. init did not write anything.`, `Run openboard init in ${realRoot}, or in a separate clone.`)
 }
 
 export function planBackup(root: string, path: string, version: string | undefined, data: string | Buffer): Plan[number] {
@@ -191,6 +204,7 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
 }
 
 export function init(target: string, o: InitOptions): InitReport {
+  assertNotLinkedWorktree(target)
   const rooted = boardRoot(resolve(target))
   if (existsSync(rooted) && !statSync(rooted).isDirectory()) throw new InitError("not_a_directory", `${rooted} exists and is not a directory.`)
   if (!existsSync(rooted)) mkdirSync(rooted, { recursive: true })
@@ -217,7 +231,10 @@ export function planFiles(dir: string, wanted: Record<string, Buffer>, previous:
     }
     if (have === want) { files[path] = want; r.unchanged.push(path); continue }
     if (other) { r.skipped.push({ path, reason: "modified since install" }); continue }
-    if (files[path] === undefined) r.skipped.push({ path, reason: "exists and was not installed by OpenBoard" })
+    if (files[path] === undefined) {
+      if (!force) r.skipped.push({ path, reason: "exists and was not installed by OpenBoard; use --force to replace" })
+      else { plan.push({ path, data }); r.updated.push(path) }
+    }
     else if (files[path] !== have) r.skipped.push({ path, reason: "modified since install" })
     else if (!force && path !== upgradePath) r.skipped.push({ path, reason: "a newer version is available, use --force to replace" })
     else { plan.push({ path, data }); r.updated.push(path) }

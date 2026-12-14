@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -445,38 +445,43 @@ test("list and show report a recorded worktree that is gone from disk", async ()
   after.close()
 })
 
-test("init from a worktree writes the board in the main checkout", () => {
+const namesIn = (dir: string) => readdirSync(dir, { recursive: true }).map(String).sort()
+
+test("init from a linked worktree writes nothing", async () => {
+  built()
   const root = mkdtempSync(join(tmpdir(), "ob19-init-"))
   gitInit(root)
   const wt = join(tmpdir(), `ob19-initwt-${Date.now()}`)
   spawnSync("git", ["worktree", "add", "-b", "board/T-1-card", wt, "HEAD"], { cwd: root, env: gitEnv() })
+  const beforeRoot = namesIn(root)
+  const beforeWt = namesIn(wt)
   writeFileSync(join(root, "plugin.js"), "export {}\n")
-  init(wt, { templates: new URL("../templates", import.meta.url).pathname, plugin: join(root, "plugin.js"), version: "0.0.0" })
-  assert.equal(existsSync(join(wt, ".board/install.json")), false)
-  assert.equal(existsSync(join(root, ".board/install.json")), true)
-  spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: root, env: gitEnv() })
-  rmSync(root, { recursive: true, force: true })
-})
-
-test("openboard init in a worktree says it installs into the main checkout and does so", async () => {
-  built()
-  const root = mkdtempSync(join(tmpdir(), "ob27-init-"))
-  gitInit(root)
-  const wt = join(tmpdir(), `ob27-initwt-${Date.now()}`)
-  spawnSync("git", ["worktree", "add", "-b", "board/T-1-card", wt, "HEAD"], { cwd: root, env: gitEnv() })
+  assert.throws(() => init(wt, { templates: new URL("../templates", import.meta.url).pathname, plugin: join(root, "plugin.js"), version: "0.0.0" }), (e: unknown) => (e as { code?: string }).code === "linked_worktree")
   const lines: string[] = []
-  const code = await run(["init"], wt, (s) => lines.push(s))
+  const code = await run(["init"], wt, (s) => lines.push(s), (s) => lines.push(s))
   const text = lines.join("\n")
-  assert.equal(code, 0, text)
-  assert.ok(text.includes(`installing into the main checkout ${realpathSync(root)}`), text)
+  assert.notEqual(code, 0, text)
+  assert.match(text, /linked_worktree/)
+  assert.doesNotMatch(text, /installing into the main checkout/)
+  const explicit: string[] = []
+  const explicitCode = await run(["init", wt], root, (s) => explicit.push(s), (s) => explicit.push(s))
+  assert.notEqual(explicitCode, 0, explicit.join("\n"))
+  assert.match(explicit.join("\n"), /linked_worktree/)
+  assert.deepEqual(namesIn(root).filter((n) => n !== "plugin.js"), beforeRoot)
+  assert.deepEqual(namesIn(wt), beforeWt)
+  const main = await run(["init"], root, (s) => lines.push(s), (s) => lines.push(s))
+  assert.equal(main, 0)
   assert.equal(existsSync(join(root, ".board/install.json")), true)
-  assert.equal(existsSync(join(wt, ".board")), false)
-  const plain: string[] = []
-  await run(["init"], root, (s) => plain.push(s))
-  const other = mkdtempSync(join(tmpdir(), "ob27-other-"))
-  await run(["init", other], wt, (s) => plain.push(s))
-  assert.doesNotMatch(plain.join("\n"), /installing into the main checkout/)
-  rmSync(other, { recursive: true, force: true })
+  const domainBefore = namesIn(root)
+  const domainWt = namesIn(wt)
+  const domainLines: string[] = []
+  const domain = await run(["domain", "install", "engineering"], wt, (s) => domainLines.push(s), (s) => domainLines.push(s))
+  assert.notEqual(domain, 0, domainLines.join("\n"))
+  assert.match(domainLines.join("\n"), /linked_worktree/)
+  assert.deepEqual(namesIn(root), domainBefore)
+  assert.deepEqual(namesIn(wt), domainWt)
+  const status = await run(["status"], wt, (s) => domainLines.push(s), (s) => domainLines.push(s))
+  assert.equal(status, 0)
   spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: root, env: gitEnv() })
   rmSync(root, { recursive: true, force: true })
 })

@@ -39,6 +39,24 @@ export function boardRoot(dir: string): string {
   return dirname(realCommon)
 }
 
+/** True when `dir` is inside a linked git worktree, not the main checkout. */
+export function isLinkedWorktree(dir: string): boolean {
+  const cwd = resolve(dir)
+  if (!existsSync(cwd)) return false
+  const run = (flag: string) => spawnSync(gitBin(), ["rev-parse", "--path-format=absolute", flag], {
+    cwd, encoding: "utf8", timeout: 2000, env: gitEnv(),
+  })
+  const gitDir = run("--git-dir")
+  const common = run("--git-common-dir")
+  if (gitDir.status !== 0 || common.status !== 0) return false
+  try {
+    const realGit = realpathSync(gitDir.stdout.trim())
+    const realCommon = realpathSync(common.stdout.trim())
+    const worktrees = realCommon + sep + "worktrees"
+    return realGit !== realCommon && (realGit === worktrees || realGit.startsWith(worktrees + sep))
+  } catch { return false }
+}
+
 export function gitCommonDir(dir: string): string | undefined {
   const run = spawnSync(gitBin(), ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
     cwd: resolve(dir), encoding: "utf8", timeout: 2000, env: gitEnv(),

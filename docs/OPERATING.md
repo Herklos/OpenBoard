@@ -18,7 +18,9 @@ The shell permission prompt shows the wrapper, `sandbox-exec -p "$OB_SB_PROFILE"
 
 A record keeps the flow it was filed with. Installing a new `spec-change` does not move a spec that is already `approved`.
 
-`openboard domain install engineering` copies workflows, the domain file and skills. A file that still matches the hash in `.board/domains/installed.json` and differs from the new template is left alone, with the reason `a newer version is available, use --force to replace`. A file you edited is left alone even with `--force` (`modified since install`). `.board/config.yaml` is not a domain file. Roles in it replace the domain's roles of the same name, so `planner.writes` is the list in `config.yaml`.
+`openboard domain install engineering` copies workflows, the domain file and skills. A file that still matches the hash in `.board/domains/installed.json` and differs from the new template is left alone, with the reason `a newer version is available, use --force to replace`. A file that is already there but is not in that manifest is left alone, with the reason `exists and was not installed by OpenBoard; use --force to replace`. `--force` replaces that file. A file you edited is left alone even with `--force` (`modified since install`). A file shared with another domain stays with that domain. `.board/config.yaml` is not a domain file. Roles in it replace the domain's roles of the same name, so `planner.writes` is the list in `config.yaml`.
+
+`openboard init` and `openboard domain install`, `remove` and `upgrade` refuse when the target (for init) or the current directory (for domain) is a linked git worktree of another checkout. They write nothing. The error is `linked_worktree`. Run them in the main checkout, or in a separate clone. `status`, `list`, `show`, `tail`, `doctor` and `stats` still read the main checkout's board from a worktree.
 
 ```fish
 openboard domain install engineering --force

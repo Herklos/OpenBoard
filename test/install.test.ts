@@ -57,10 +57,12 @@ test("a file the person changed is never overwritten, not even with force; a fil
   const dir2 = tmp()
   mkdirSync(join(dir2, ".board"), { recursive: true })
   writeFileSync(join(dir2, ".board/config.yaml"), "lease_minutes: 1\n")
-  const r2 = init(dir2, { ...opts(), force: true })
+  const kept = init(dir2, opts())
   assert.equal(readFileSync(join(dir2, ".board/config.yaml"), "utf8"), "lease_minutes: 1\n")
-  assert.ok(r2.skipped.some((s) => s.path === ".board/config.yaml"))
-  assert.ok(!(".board/config.yaml" in JSON.parse(readFileSync(join(dir2, ".board/install.json"), "utf8")).files))
+  assert.ok(kept.skipped.some((s) => s.path === ".board/config.yaml" && /--force/.test(s.reason)))
+  const r2 = init(dir2, { ...opts(), force: true })
+  assert.ok(r2.updated.includes(".board/config.yaml"))
+  assert.equal(readFileSync(join(dir2, ".board/config.yaml"), "utf8"), readFileSync(join(ROOT, "templates/board/config.yaml"), "utf8"))
 })
 
 test("a newer template replaces an untouched original only with force", () => {

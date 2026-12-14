@@ -16,7 +16,7 @@ import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { loginCommand } from "./login.ts"
 import { foreignOpencodeHold, holderMessage, stopBoard } from "./stop.ts"
-import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
+import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
@@ -119,8 +119,11 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
       case "version": case "--version": case "-v":
         out(`openboard ${version}`)
         return 0
-      case "domain":
+      case "domain": {
+        const sub = rest[0]
+        if (sub === "install" || sub === "remove" || sub === "upgrade") assertNotLinkedWorktree(cwd)
         return domainCommand(rest, root, here("../templates"), out)
+      }
       case "init": {
         if (flag("--clients")) {
           const dir = value("--client-config")
@@ -135,8 +138,9 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
           out("OpenBoard does not edit that file. After you add the line, start opencode. A view answer means the client loaded the plugin.")
           return 0
         }
-        const target = resolve(root, rest.find((a) => !a.startsWith("--")) ?? ".")
-        if (target === root && root !== realpathSync(cwd)) out(`installing into the main checkout ${root}`)
+        const arg = rest.find((a) => !a.startsWith("--"))
+        assertNotLinkedWorktree(resolve(cwd, arg ?? "."))
+        const target = resolve(root, arg ?? ".")
         const existed = existsSync(target)
         const r = init(target, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, force: flag("--force") })
         if (!existed) out(`created ${target}`)
@@ -530,7 +534,7 @@ Next:
     }
   } catch (e) {
     const x = e as { message: string; code?: string; next?: string }
-    const prefix = x.code === "server_running" || x.code === "backup_exists" ? `${x.code}: ` : ""
+    const prefix = x.code === "server_running" || x.code === "backup_exists" || x.code === "linked_worktree" ? `${x.code}: ` : ""
     err(`${prefix}${x.message}${x.next ? ` ${x.next}` : ""}`)
     return 1
   }
