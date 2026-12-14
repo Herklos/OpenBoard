@@ -28,6 +28,7 @@ chrome_available() {
 step chrome chrome_available
 step typecheck npm run typecheck
 step test npm test
+step prerelease sh scripts/prerelease-check.sh
 step tear npm run test:tear
 step conformance npm run conformance
 step node-check find . -name '*.mjs' -not -path './node_modules/*' -not -path './spikes/oc/*' -exec node --check {} \;
