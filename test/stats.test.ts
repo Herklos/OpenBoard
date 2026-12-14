@@ -341,6 +341,17 @@ test("stats text and the usage table print cost as dollars and keep the raw numb
   assert.equal(JSON.parse(JSON.stringify(stats)).usage.byModel["xai/grok"].cost, 0.1405216)
 })
 
+test("web Stats role line ends with failures none when the failure map is empty", () => {
+  const html = renderStats({
+    roles: {
+      builder: { sessions: 1, idle: 0, limit: 0, failures: {} },
+      planner: { sessions: 1, idle: 0, limit: 0, failures: { quota: 1 } },
+    },
+  })
+  assert.match(html, /1 session, 0 idle, limit 0, failures none<\/p>/)
+  assert.match(html, /1 session, 0 idle, limit 0, failures quota 1<\/p>/)
+})
+
 test("stats text and the stats screen show the window in local time", () => {
   const stats = boardStats(journal(), { since: at(2), until: at(5), verifiers })
   const since = localTime(at(2), true)
