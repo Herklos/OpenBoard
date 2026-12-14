@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
 import { loadConfig } from "../src/config.ts"
 import type { BoardEvent } from "../src/events.ts"
-import { formatEvent, formatStatus, formatToolGroup, renderTail } from "../src/tail.ts"
+import { formatEvent, formatStatus, formatToolGroup, renderTail, tailState } from "../src/tail.ts"
 import { startUpLog } from "../src/up-log.ts"
 import { run } from "../src/cli.ts"
 import { tmp, tmpProject } from "./helpers.ts"
@@ -143,6 +143,27 @@ test("tail groups tool activity within 5s and keeps one stop line", () => {
   assert.equal(lines.length, 1)
   assert.match(lines[0]!, /✗ builder failed: auth nope/)
   assert.equal(lines[0]!.includes("✓"), false)
+})
+
+test("tail follow keeps grouping and claim titles across batches", () => {
+  const tool = (at: string, name: string, target: string) =>
+    ({ ts: at, session: "ses_1", role: "builder", type: "tool", tool: name, target, card: "T-1" })
+  const filed = { ts: "2026-12-12T10:00:00.000Z", type: "filed", data: { id: "T-1", kind: "task", title: "Retry", by: { role: "owner" } } } as BoardEvent
+  const claim = { ts: "2026-12-12T10:00:04.000Z", session: "ses_1", role: "builder", type: "claim", card: "T-1", step: "builder.build" }
+  const all = [
+    filed,
+    tool("2026-12-12T10:00:01.000Z", "read", "a.ts"),
+    tool("2026-12-12T10:00:02.000Z", "edit", "a.ts"),
+    tool("2026-12-12T10:00:03.000Z", "edit", "a.ts"),
+    claim,
+  ]
+  const once = renderTail(all, { level: "normal" })
+  const state = tailState()
+  const split = [
+    ...renderTail(all.slice(0, 2), { level: "normal", state }),
+    ...renderTail(all.slice(2), { level: "normal", state }),
+  ]
+  assert.deepEqual(split, once)
 })
 
 test("observability config is validated and hot-reloaded", async (t) => {

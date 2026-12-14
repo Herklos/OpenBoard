@@ -176,17 +176,32 @@ export function tailMatch(item: BoardEvent | ActivityLine, filter: TailFilter): 
   return true
 }
 
+export type TailState = {
+  titles: Map<string, string>
+  roles: Map<string, string[]>
+  held: Map<string, string>
+  models: Map<string, string>
+  agentMark?: { files: string; at: number }
+  toolBuf: Map<string, { role: string; calls: { tool?: string; target?: string }[]; lastAt: number; lastTs: string }>
+}
+
+export function tailState(): TailState {
+  return { titles: new Map(), roles: new Map(), held: new Map(), models: new Map(), toolBuf: new Map() }
+}
+
 export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilter & {
   level?: UpContext["level"]
   show?: readonly string[]
   json?: boolean
   limit?: number
   paint?: (at: Date, tag: string, message: string) => string
+  state?: TailState
+  now?: number
 }): string[] {
-  const titles = new Map<string, string>()
-  const roles = new Map<string, string[]>()
-  const held = new Map<string, string>()
-  const models = new Map<string, string>()
+  const titles = opts.state?.titles ?? new Map<string, string>()
+  const roles = opts.state?.roles ?? new Map<string, string[]>()
+  const held = opts.state?.held ?? new Map<string, string>()
+  const models = opts.state?.models ?? new Map<string, string>()
   const matched = items.filter((item) => tailMatch(item, opts))
   const limited = opts.limit === undefined ? matched : matched.slice(-opts.limit)
   const slice: (BoardEvent | ActivityLine)[] = []
@@ -202,8 +217,8 @@ export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilte
     }
   }
   const out: string[] = []
-  let agentMark: { files: string; at: number } | undefined
-  const toolBuf = new Map<string, { role: string; calls: { tool?: string; target?: string }[]; lastAt: number; lastTs: string }>()
+  let agentMark: { files: string; at: number } | undefined = opts.state?.agentMark
+  const toolBuf = opts.state?.toolBuf ?? new Map<string, { role: string; calls: { tool?: string; target?: string }[]; lastAt: number; lastTs: string }>()
   const paint = (ts: string, tag: string, message: string) =>
     opts.paint ? opts.paint(new Date(ts), tag, message) : `${timeOf(ts)}  ${tag}  ${message}`
   const toolsShown = rank(opts.level) !== "quiet" && (rank(opts.level) === "verbose" || (opts.show ?? DEFAULT_SHOW).includes("tools"))
@@ -219,6 +234,7 @@ export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilte
       const at = Date.parse(item.ts)
       const repeat = repeatedAgentChange(agentMark, (item.data as { files?: unknown }).files, Number.isFinite(at) ? at : 0)
       agentMark = repeat.mark
+      if (opts.state) opts.state.agentMark = agentMark
       if (repeat.skip) continue
     }
     if (opts.json) { out.push(JSON.stringify(item)); continue }
@@ -271,7 +287,12 @@ export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilte
     if (!entry || typeof entry === "string") continue
     out.push(paint(item.ts, entry.tag, entry.message))
   }
-  for (const session of [...toolBuf.keys()]) flushTools(session)
+  const now = opts.state ? opts.now : undefined
+  for (const session of [...toolBuf.keys()]) {
+    if (now !== undefined && now - toolBuf.get(session)!.lastAt <= 5_000) continue
+    if (opts.state && now === undefined) continue
+    flushTools(session)
+  }
   return out
 }
 

@@ -11,7 +11,7 @@ import { runnerAvailability } from "./runner.ts"
 import { localTime } from "./clock.ts"
 import { projectionFacts, runnerStop, statusData, statusText } from "./status.ts"
 import { readActivity } from "./activity.ts"
-import { renderTail, logText } from "./tail.ts"
+import { renderTail, logText, tailState } from "./tail.ts"
 import { upLine } from "./up-log.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
@@ -234,6 +234,8 @@ Next:
           return [...events, ...activity].sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0))
         }
         const seen = new Set<string>()
+        const follow = tailState()
+        const paint = (at: Date, tag: string, message: string) => upLine(at, tag, message)
         const emit = (items: ReturnType<typeof readItems>) => {
           const fresh = items.filter((item) => {
             const key = JSON.stringify(item)
@@ -241,7 +243,8 @@ Next:
             seen.add(key)
             return true
           })
-          for (const line of renderTail(fresh, { ...filter, paint: (at, tag, message) => upLine(at, tag, message) })) out(line)
+          const tailOpts = { ...filter, state: once ? undefined : follow, now: once ? undefined : Date.now(), paint }
+          for (const line of renderTail(fresh, tailOpts)) out(line)
         }
         emit(readItems())
         if (once) return 0
@@ -255,7 +258,10 @@ Next:
               return [watcher]
             } catch { return [] }
           })
-          const stop = () => { if (closed) return; closed = true; for (const watcher of watchers) watcher.close(); resolve(0) }
+          const tick = setInterval(() => {
+            for (const line of renderTail([], { ...filter, state: follow, now: Date.now(), paint })) out(line)
+          }, 1000)
+          const stop = () => { if (closed) return; closed = true; clearInterval(tick); for (const watcher of watchers) watcher.close(); resolve(0) }
           process.once("SIGINT", stop)
         })
       }
