@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+<<<<<<< HEAD
 ### Fixed
 
 - `openboard init` in a linked git worktree stops and writes nothing, in that worktree or in the main checkout. `domain install`, `remove` and `upgrade` do the same from a linked worktree. Run them in the main checkout or in a separate clone.
 - `openboard domain install <name> --force` replaces a file that is already there but that OpenBoard did not install. Without `--force` that file stays, and the reason tells you to use `--force`.
+=======
+### Added
+
+- `openboard up` and `openboard tail` share one live stream: session, tool, flow and status lines at `quiet`, `normal` or `verbose`. Optional `.board/config.yaml` `observability` sets the level, the groups (add `text` to record and show model text), activity retention and an NDJSON copy of the lines. `tail` adds `--role`, `--card`, `--session` and `--json`.
+>>>>>>> b4e2dc1 (Show readable live runner activity in up and tail)
 
 ## 0.7.4 - 2026-12-14
 
@@ -14,6 +20,8 @@
 - Several roles paused for the same provider login are one line in status, tail, the web Needs you and activity views, and the session title. Each role line in status still names that role.
 - A login done outside OpenBoard resumes those roles on the next sweep when the stored credentials change. `openboard up` and `openboard doctor` warn once when a configured provider has no stored credential.
 - Runner sessions append a local activity log at `.board/state/activity/` (start, claim, tool, optional assistant text, and stop). The writer prunes day files older than 14 days. Stop lines and `runner_stopped` diagnostics include model, token counts and cost when the session info has them.
+
+
 
 ### Fixed
 

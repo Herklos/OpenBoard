@@ -10,7 +10,9 @@ import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { localTime } from "./clock.ts"
 import { projectionFacts, runnerStop, statusData, statusText } from "./status.ts"
-import { formatEvent, groupAuthSuspensions, logText, repeatedAgentChange } from "./tail.ts"
+import { readActivity } from "./activity.ts"
+import { renderTail, logText } from "./tail.ts"
+import { upLine } from "./up-log.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
@@ -62,7 +64,8 @@ const HELP = `openboard ${version}
   openboard board [view] [id] [--kind k] [--tag t] [--role r] [--json]
                                         needs, board, agents, failures, roadmap, release, activity, or record <id>
   openboard status                          runner and server status, read-only
-  openboard tail [-n N] [--once]            follow the journal; --once prints and exits
+  openboard tail [-n N] [--once] [--json] [-v] [--role r] [--card id] [--session id]
+                                        follow the journal and the activity log; --once prints and exits; --json prints raw ndjson
   openboard rebuild                         regenerate projections and the snapshot
   openboard export <dir>                    export readable projections
   openboard verify                          check the journal's hash chain and projections
@@ -83,8 +86,8 @@ const HELP = `openboard ${version}
   openboard inbox [--clear-rejected]
   openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--open]
                                         board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; --open opens the printed URL in the default browser; default port 0, host 127.0.0.1
-  openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose]
-                                        start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|verbose sets the default (info)
+  openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose | -v]
+                                        start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|normal|verbose overrides .board/config.yaml observability.terminal (default normal)
 
 file, signal, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
 list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
@@ -206,40 +209,53 @@ Next:
       }
       case "tail": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-        const known = new Set(["-n", "--once"])
+        const known = new Set(["-n", "--once", "--json", "--quiet", "--verbose", "-v", "--role", "--card", "--session"])
         for (const a of rest) if (a.startsWith("-") && !known.has(a)) throw new InitError("usage", `Unknown flag ${a}.\n\n${HELP}`)
         const nRaw = value("-n")
         if (rest.includes("-n") && (!nRaw || !/^\d+$/.test(nRaw))) throw new InitError("usage", `Usage: openboard tail [-n N] [--once]\n\n${HELP}`)
+        for (const name of ["--role", "--card", "--session"]) {
+          const arg = value(name)
+          if (rest.includes(name) && (!arg || arg.startsWith("-"))) throw new InitError("usage", `Missing value for ${name}.\n\n${HELP}`)
+        }
+        if (flag("--quiet") && (flag("--verbose") || flag("-v"))) throw new InitError("usage", "--quiet and --verbose cannot be combined.\n\n" + HELP)
         const limit = nRaw === undefined ? undefined : Number(nRaw)
         const once = flag("--once")
-        const paint = (line: string) => process.stdout.isTTY ? `\x1b[2m${line.slice(0, 8)}\x1b[0m${line.slice(8)}` : line
-        const read = () => EventLog.openReadOnly(logPath).events
-        let agentMark: { files: string; at: number } | undefined
-        const emitOne = (event: ReturnType<typeof read>[number]) => {
-          if (event.type === "agents_changed") {
-            const at = Date.parse(event.ts)
-            const repeat = repeatedAgentChange(agentMark, (event.data as { files?: unknown }).files, Number.isFinite(at) ? at : 0)
-            agentMark = repeat.mark
-            if (repeat.skip) return
-          }
-          const text = formatEvent(event)
-          if (text) out(paint(text))
+        const envLevel = process.env.OPENBOARD_LOG
+        const pinned = flag("--quiet") || flag("--verbose") || flag("-v") || envLevel === "quiet" || envLevel === "verbose" || envLevel === "info" || envLevel === "normal"
+        let level: "quiet" | "normal" | "verbose" = flag("--quiet") ? "quiet" : flag("--verbose") || flag("-v") ? "verbose" : envLevel === "quiet" || envLevel === "verbose" ? envLevel : "normal"
+        if (!pinned) {
+          try { level = loadConfig(boardDir).observability.terminal } catch { /* keep normal */ }
+        } else if (envLevel === "info" && !flag("--quiet") && !flag("--verbose") && !flag("-v")) level = "normal"
+        const filter = { role: value("--role"), card: value("--card"), session: value("--session"), level, json: flag("--json"), limit, show: undefined as string[] | undefined }
+        try { filter.show = loadConfig(boardDir).observability.show } catch { /* default groups */ }
+        const readItems = () => {
+          const events = EventLog.openReadOnly(logPath).events
+          const activity = readActivity(boardDir)
+          return [...events, ...activity].sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0))
         }
-        const emit = (events: ReturnType<typeof read>) => {
-          const slice = groupAuthSuspensions(limit === undefined ? events : events.slice(-limit))
-          for (const event of slice) emitOne(event)
-          return events.length
+        const seen = new Set<string>()
+        const emit = (items: ReturnType<typeof readItems>) => {
+          const fresh = items.filter((item) => {
+            const key = JSON.stringify(item)
+            if (seen.has(key)) return false
+            seen.add(key)
+            return true
+          })
+          for (const line of renderTail(fresh, { ...filter, paint: (at, tag, message) => upLine(at, tag, message) })) out(line)
         }
-        let seen = emit(read())
+        emit(readItems())
         if (once) return 0
         return await new Promise((resolve) => {
           let closed = false
-          const watcher = watch(logPath, () => {
-            const events = read()
-            for (const event of groupAuthSuspensions(events.slice(seen))) emitOne(event)
-            seen = events.length
+          const paths = [logPath, join(boardDir, "state", "activity")]
+          const watchers = paths.flatMap((path) => {
+            try {
+              const watcher = watch(path, () => emit(readItems()))
+              watcher.on("error", () => watcher.close())
+              return [watcher]
+            } catch { return [] }
           })
-          const stop = () => { if (closed) return; closed = true; watcher.close(); resolve(0) }
+          const stop = () => { if (closed) return; closed = true; for (const watcher of watchers) watcher.close(); resolve(0) }
           process.once("SIGINT", stop)
         })
       }
@@ -456,11 +472,14 @@ Next:
       }
       case "up": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
-        const webFlags = parseWebFlags(rest, flag, value, ["--opencode-port", "--no-opencode", "--quiet", "--verbose"])
-        if (flag("--quiet") && flag("--verbose")) throw new InitError("usage", "--quiet and --verbose cannot be combined.\n\n" + HELP)
+        const webFlags = parseWebFlags(rest, flag, value, ["--opencode-port", "--no-opencode", "--quiet", "--verbose", "-v"])
+        const verbose = flag("--verbose") || flag("-v")
+        if (flag("--quiet") && verbose) throw new InitError("usage", "--quiet and --verbose cannot be combined.\n\n" + HELP)
         const logDefault = process.env.OPENBOARD_LOG
-        const logLevel = flag("--quiet") ? "quiet" : flag("--verbose") ? "verbose"
-          : logDefault === "quiet" || logDefault === "verbose" ? logDefault : "info"
+        const fromEnv = logDefault === "quiet" || logDefault === "verbose" || logDefault === "normal" || logDefault === "info"
+        const logPinned = flag("--quiet") || verbose || fromEnv
+        const logLevel = flag("--quiet") ? "quiet" : verbose ? "verbose"
+          : logDefault === "quiet" || logDefault === "verbose" ? logDefault : logDefault === "info" || logDefault === "normal" ? "normal" : undefined
         const ocPortText = value("--opencode-port")
         if (rest.includes("--opencode-port") && (!ocPortText || ocPortText.startsWith("-") || !/^\d+$/.test(ocPortText)))
           throw new InitError("usage", `Missing value for --opencode-port.\n\n${HELP}`)
@@ -478,6 +497,7 @@ Next:
           write: webFlags.write,
           noOpencode: flag("--no-opencode"),
           logLevel,
+          logPinned,
           opencodePort,
           out,
           err,

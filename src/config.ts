@@ -359,12 +359,46 @@ export function parseApprovals(raw: unknown): ApprovalsConfig {
   return { delegate: delegate as string[], keep }
 }
 
+export type ObservabilityShow = "sessions" | "tools" | "flow" | "config" | "text"
+export type ObservabilityConfig = {
+  terminal: "quiet" | "normal" | "verbose"
+  show: ObservabilityShow[]
+  keep_days: number
+  log_file: string
+}
+
+const SHOW_GROUPS: ObservabilityShow[] = ["sessions", "tools", "flow", "config", "text"]
+
+export function parseObservability(raw: unknown): ObservabilityConfig {
+  const defaults: ObservabilityConfig = { terminal: "normal", show: ["sessions", "tools", "flow", "config"], keep_days: 14, log_file: "" }
+  if (raw === undefined) return defaults
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("observability must be an object.")
+  const row = raw as Record<string, unknown>
+  for (const key of Object.keys(row)) {
+    if (!["terminal", "show", "keep_days", "log_file"].includes(key)) throw new Error(`observability.${key} is unknown.`)
+  }
+  const terminal = row.terminal === undefined ? defaults.terminal : row.terminal
+  if (terminal !== "quiet" && terminal !== "normal" && terminal !== "verbose")
+    throw new Error("observability.terminal must be quiet, normal or verbose.")
+  let show = defaults.show
+  if (row.show !== undefined) {
+    if (!Array.isArray(row.show) || !row.show.every((item) => typeof item === "string" && SHOW_GROUPS.includes(item as ObservabilityShow)))
+      throw new Error("observability.show must be a list of sessions, tools, flow, config or text.")
+    show = [...new Set(row.show)] as ObservabilityShow[]
+  }
+  const keep = row.keep_days === undefined ? defaults.keep_days : row.keep_days
+  if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0) throw new Error("observability.keep_days must be a non-negative integer.")
+  if (row.log_file !== undefined && typeof row.log_file !== "string") throw new Error("observability.log_file must be a string.")
+  return { terminal, show, keep_days: keep, log_file: typeof row.log_file === "string" ? row.log_file : "" }
+}
+
 export type Config = {
   push: { enabled: boolean }
   sandbox: SandboxConfig
   domains: Record<string, Domain>
   runner: RunnerConfig
   approvals: ApprovalsConfig
+  observability: ObservabilityConfig
   lockRetrySeconds: number
   leaseMinutes: number
   roles: Record<string, Role>
@@ -631,7 +665,8 @@ export function loadConfig(boardDir: string): Config {
   const { error: _sandboxError, ...sandboxConfig } = sandbox
   const server = raw.server
   const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
-  return { push: { enabled }, sandbox: sandboxConfig, approvals, leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
+  const observability = parseObservability(raw.observability)
+  return { push: { enabled }, sandbox: sandboxConfig, approvals, observability, leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util"
-import { loginNeededLine, runnerDiagDetail, sanitizeProviderText, suspensionLine, type RunnerDiag } from "./cause.ts"
+import type { ActivityLine } from "./activity.ts"
+import { loginNeededLine, runnerDiagDetail, sanitizeProviderText, suspensionLine, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { localTime } from "./clock.ts"
 import type { BoardEvent } from "./events.ts"
 import { clip } from "./text.ts"
@@ -10,31 +11,6 @@ export function repeatedAgentChange(mark: { files: string; at: number } | undefi
   const key = Array.isArray(files) ? files.map((item) => String(item)).sort().join("\0") : ""
   const skip = !!mark && mark.files === key && at >= mark.at && at - mark.at < windowMs
   return { skip, mark: skip && mark ? mark : { files: key, at } }
-}
-
-export function logText(value: unknown, max = 300, secrets: readonly string[] = []): string {
-  let text = typeof value === "string" || typeof value === "number" ? String(value) : ""
-  text = stripVTControlCharacters(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
-  for (const secret of secrets) if (secret) text = text.replaceAll(secret, "[redacted]")
-  return sanitizeProviderText(text, max)
-}
-
-export function duration(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  const minutes = Math.floor(seconds / 60)
-  return `${minutes ? `${minutes}m` : ""}${seconds % 60}s`
-}
-
-type LogEntry = { tag: string; level: "info" | "warn" | "error" | "verbose"; message: string }
-type RecordLabel = { kind: string; domain: string }
-type UpContext = {
-  target?: RecordLabel
-  card?: string
-  elapsed?: number
-  runnerClaim?: boolean
-  source?: RecordLabel
-  domainTitle: (name: string) => string
-  secrets: readonly string[]
 }
 
 function authProvider(event: BoardEvent): string | undefined {
@@ -64,9 +40,216 @@ export function groupAuthSuspensions(events: BoardEvent[]): BoardEvent[] {
   return out
 }
 
-export function formatEvent(event: BoardEvent): string
-export function formatEvent(event: BoardEvent, up: UpContext): LogEntry | undefined
-export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntry | undefined {
+export function logText(value: unknown, max = 300, secrets: readonly string[] = []): string {
+  let text = typeof value === "string" || typeof value === "number" ? String(value) : ""
+  text = stripVTControlCharacters(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
+  for (const secret of secrets) if (secret) text = text.replaceAll(secret, "[redacted]")
+  return sanitizeProviderText(text, max)
+}
+
+export function duration(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes ? `${minutes}m` : ""}${seconds % 60}s`
+}
+
+type LogEntry = { tag: string; level: "info" | "warn" | "error" | "verbose"; message: string }
+type RecordLabel = { kind: string; domain: string }
+type UpContext = {
+  target?: RecordLabel
+  card?: string
+  title?: string
+  model?: string
+  elapsed?: number
+  runnerClaim?: boolean
+  source?: RecordLabel
+  sentTo?: string
+  level?: "quiet" | "info" | "normal" | "verbose"
+  show?: readonly string[]
+  domainTitle: (name: string) => string
+  secrets: readonly string[]
+}
+
+const DEFAULT_SHOW = ["sessions", "tools", "flow", "config"]
+
+export function formatToolGroup(calls: { tool?: string; target?: string }[]): string {
+  const runs: { label: string; n: number }[] = []
+  for (const call of calls) {
+    const label = [call.tool, call.target].filter(Boolean).join(" ") || "tool"
+    const last = runs.at(-1)
+    if (last?.label === label) last.n++
+    else runs.push({ label, n: 1 })
+  }
+  return runs.map((run) => run.n > 1 ? `${run.label} (${run.n})` : run.label).join(" · ")
+}
+
+export function formatStatus(input: {
+  running: { role: string; card?: string; step?: string; elapsedMs: number; steps: number; lastTool?: string; lastToolMs?: number }[]
+  needs: number
+  queued: number
+  sessions: number
+  waiting?: string
+}): string {
+  if (input.running.length) {
+    return input.running.map((run) => {
+      const bits = [run.role, run.card, run.step, duration(run.elapsedMs), `${run.steps} steps`]
+      if (run.lastTool) bits.push(`${run.lastTool} ${duration(run.lastToolMs ?? 0)} ago`)
+      return bits.filter((bit) => bit !== undefined && bit !== "").join(" · ")
+    }).join("; ")
+  }
+  const base = `0 running · ${input.needs} need you · ${input.queued} queued · ${input.sessions} sessions today`
+  return input.waiting ? `${base} · ${input.waiting}` : base
+}
+
+const rank = (level?: string) => level === "verbose" ? "verbose" : level === "quiet" ? "quiet" : "normal"
+
+function shown(group: string, up?: UpContext): boolean {
+  const level = rank(up?.level)
+  const show = up?.show ?? DEFAULT_SHOW
+  if (group === "text") return show.includes("text") && level !== "quiet"
+  if (group === "failure" || group === "needs") return true
+  if (level === "quiet") return false
+  if (level === "verbose") return true
+  return show.includes(group)
+}
+
+function compactTokens(tokens?: TokenUse): string | undefined {
+  if (!tokens) return
+  const n = (tokens.input ?? 0) + (tokens.output ?? 0) + (tokens.reasoning ?? 0) + (tokens.cache_read ?? 0) + (tokens.cache_write ?? 0)
+  if (!n) return
+  if (n < 1000) return String(n)
+  const k = n / 1000
+  const text = k >= 10 || Number.isInteger(k) ? String(Math.round(k)) : String(Math.round(k * 10) / 10)
+  return `${text}k`
+}
+
+function formatActivity(line: ActivityLine, up?: UpContext): string | LogEntry | undefined {
+  const value = (raw: unknown, max = 300) => logText(raw, max, up?.secrets)
+  let message = ""
+  let group = "sessions"
+  if (line.type === "start") message = line.model ? `▶ started · ${value(line.model)}` : "▶ started"
+  else if (line.type === "claim") {
+    const card = value(line.card ?? up?.card)
+    if (!card) return undefined
+    const title = value(up?.title, 60)
+    const step = value(line.step)
+    const model = value(up?.model ?? line.model)
+    message = `▶ ${card}${title ? ` “${title}”` : ""}${step ? ` · ${step}` : ""}${model ? ` · ${model}` : ""}`
+  } else if (line.type === "tool") {
+    group = "tools"
+    message = [value(line.tool, 80), value(line.target, 80)].filter(Boolean).join(" ") || "tool"
+  } else if (line.type === "text") {
+    group = "text"
+    message = `“${value(line.text, 200)}”`
+  } else if (line.type === "end") {
+    const card = value(up?.card ?? line.card)
+    const tokens = compactTokens(line.tokens)
+    message = `✓${card ? ` ${card}` : ""} ${value(line.outcome) || "done"} in ${duration(line.duration_ms ?? 0)} · ${line.steps ?? 0} steps${tokens ? ` · ${tokens} tokens` : ""}`
+  } else return undefined
+  if (up && !shown(group, up)) return undefined
+  if (!up) return `${timeOf(line.ts)} ${message}`
+  return { tag: value(line.role) || "runner", level: "info", message }
+}
+
+export type TailFilter = { role?: string; card?: string; session?: string }
+
+function tailKeys(item: BoardEvent | ActivityLine): { role?: string; card?: string; session?: string } {
+  if (!("data" in item)) return { role: item.role, card: item.card, session: item.session }
+  const data = item.data as Record<string, any>
+  const lease = data.lease as { role?: string; session?: string } | undefined
+  const by = data.by as { role?: string } | undefined
+  const card = ["filed", "claimed", "released", "advanced", "held", "decided", "requeued"].includes(item.type)
+    ? data.id
+    : data.record ?? data.diag?.card
+  return { role: data.role ?? lease?.role ?? by?.role, card: typeof card === "string" ? card : undefined, session: data.session ?? lease?.session }
+}
+
+export function tailMatch(item: BoardEvent | ActivityLine, filter: TailFilter): boolean {
+  const keys = tailKeys(item)
+  if (filter.role && keys.role !== filter.role) return false
+  if (filter.card && keys.card !== filter.card) return false
+  if (filter.session && keys.session !== filter.session) return false
+  return true
+}
+
+export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilter & {
+  level?: UpContext["level"]
+  show?: readonly string[]
+  json?: boolean
+  limit?: number
+  paint?: (at: Date, tag: string, message: string) => string
+}): string[] {
+  const titles = new Map<string, string>()
+  const roles = new Map<string, string[]>()
+  const held = new Map<string, string>()
+  const models = new Map<string, string>()
+  const matched = items.filter((item) => tailMatch(item, opts))
+  const limited = opts.limit === undefined ? matched : matched.slice(-opts.limit)
+  const slice: (BoardEvent | ActivityLine)[] = []
+  if (opts.json) slice.push(...limited)
+  else {
+    let cursor = 0
+    while (cursor < limited.length) {
+      if (!("data" in limited[cursor]!)) { slice.push(limited[cursor]!); cursor++; continue }
+      let end = cursor
+      while (end < limited.length && "data" in limited[end]!) end++
+      slice.push(...groupAuthSuspensions(limited.slice(cursor, end) as BoardEvent[]))
+      cursor = end
+    }
+  }
+  const out: string[] = []
+  let agentMark: { files: string; at: number } | undefined
+  for (const item of slice) {
+    if ("data" in item && item.type === "agents_changed") {
+      const at = Date.parse(item.ts)
+      const repeat = repeatedAgentChange(agentMark, (item.data as { files?: unknown }).files, Number.isFinite(at) ? at : 0)
+      agentMark = repeat.mark
+      if (repeat.skip) continue
+    }
+    if (opts.json) { out.push(JSON.stringify(item)); continue }
+    if (!("data" in item)) {
+      if (item.type === "start" && item.model) models.set(item.session, item.model)
+      if (item.type === "claim" && item.card) {
+        held.set(item.session, item.card)
+        const stack = roles.get(item.card) ?? []
+        if (stack.at(-1) !== item.role) stack.push(item.role)
+        roles.set(item.card, stack)
+      }
+    } else if (item.type === "filed" && typeof item.data.id === "string" && typeof item.data.title === "string") titles.set(item.data.id, item.data.title)
+    else if (item.type === "claimed") {
+      const data = item.data as { id?: string; lease?: { role?: string; session?: string } }
+      const session = data.lease?.session
+      if (typeof data.id === "string" && session) held.set(session, data.id)
+      if (typeof data.id === "string" && data.lease?.role) {
+        const stack = roles.get(data.id) ?? []
+        if (stack.at(-1) !== data.lease.role) stack.push(data.lease.role)
+        roles.set(data.id, stack)
+      }
+    }
+    const session = "data" in item ? String((item.data as { session?: string }).session ?? "") : item.session
+    const card = "data" in item ? tailKeys(item).card : item.card ?? held.get(item.session)
+    const stack = card ? roles.get(card) : undefined
+    const entry = formatEvent(item, {
+      domainTitle: () => "",
+      secrets: [],
+      level: opts.level,
+      show: opts.show,
+      card,
+      title: card ? titles.get(card) : undefined,
+      model: session ? models.get(session) : undefined,
+      sentTo: stack && stack.length >= 2 ? stack.at(-2) : stack?.at(-1),
+    })
+    if (!entry || typeof entry === "string") continue
+    const at = new Date(item.ts)
+    out.push(opts.paint ? opts.paint(at, entry.tag, entry.message) : `${timeOf(item.ts)}  ${entry.tag}  ${entry.message}`)
+  }
+  return out
+}
+
+export function formatEvent(event: BoardEvent | ActivityLine): string
+export function formatEvent(event: BoardEvent | ActivityLine, up: UpContext): LogEntry | undefined
+export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): string | LogEntry | undefined {
+  if (!("data" in event)) return formatActivity(event, up)
   const t = timeOf(event.ts)
   const d = event.data as Record<string, any>
   const value = (raw: unknown, max?: number) => logText(raw, max, up?.secrets)
@@ -85,44 +268,59 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
   switch (event.type) {
     case "config_reloaded": {
       const changed = list(d.changed)
-      return configEntry(`config reloaded: ${d.recovered === true && !changed ? "recovered (no changes)" : changed}`)
+      const row = configEntry(`config reloaded: ${d.recovered === true && !changed ? "recovered (no changes)" : changed}`)
+      return up && !shown("config", up) ? undefined : row
     }
-    case "config_reload_failed":
-      return configEntry(`config reload failed: ${logText(d.error, 300, up?.secrets)} (last good config kept)`, "warn")
+    case "config_reload_failed": {
+      const row = configEntry(`config reload failed: ${logText(d.error, 300, up?.secrets)} (last good config kept)`, "warn")
+      return up && !shown("config", up) ? undefined : row
+    }
     case "agents_changed": {
       const models = Array.isArray(d.models) ? d.models.filter((item) => typeof item === "string" && item) : []
       const hint = models.length ? " (run opencode reload or restart openboard up if a model changed)" : ""
-      return configEntry(`agent files changed: ${list(d.files)}${hint}`)
+      const row = configEntry(`agent files changed: ${list(d.files)}${hint}`)
+      return up && !shown("config", up) ? undefined : row
     }
     case "filed":
+      if (up && !shown("flow", up)) return undefined
       if (!up) return `${t} ${d.by?.role ?? "owner"} filed ${d.id}`
       if (typeof d.handoff?.from === "string")
         return entry("handoff", `${label(value(d.handoff.from), up.source?.kind ?? "", up.source?.domain ?? "")} → ${label(id, up.target?.kind ?? "", up.target?.domain ?? "")}`)
       return entry("flow", `filed ${id} ${value(d.kind)} “${value(d.title, 60)}” by ${value(d.by?.role) || "owner"}`)
     case "claimed": {
       const step = value(d.step)
-      return up ? entry("flow", `${value(d.lease?.role) || "?"} claimed ${id}${step ? ` (${step})` : ""}`, up.runnerClaim ? "info" : "verbose")
+      if (up && rank(up.level) !== "verbose") return undefined
+      return up ? entry("flow", `${value(d.lease?.role) || "?"} claimed ${id}${step ? ` (${step})` : ""}`, "verbose")
         : `${t} ${d.lease?.role ?? "?"} claimed ${d.id}`
     }
     case "released":
+      if (up && !shown("flow", up) && rank(up.level) !== "verbose") return undefined
       return up ? entry("flow", `released ${id}`, "verbose") : `${t} released ${d.id}`
     case "advanced":
     case "held": {
       if (event.type === "advanced" && typeof d.reason === "string" && d.reason) {
-        const sent = `sent back${typeof d.loops === "number" ? ` (round ${d.loops})` : ""}: ${value(d.reason, 160)}`
-        return up ? entry("flow", `${id} · ${sent}`) : `${t} ${d.id} · ${sent}`
+        if (up && !shown("flow", up)) return undefined
+        const who = value(up?.sentTo)
+        const sent = `↩ ${id} sent back${who ? ` to ${who}` : ""}: “${value(d.reason, 160)}”`
+        return up ? entry("flow", sent) : `${t} ${sent}`
       }
       const reason = event.type === "held" && d.reason ? value(d.reason, 160) : ""
+      const needs = event.type === "held" || d.phase === "awaiting_approval" || d.phase === "held"
       const phase = d.phase === "awaiting_approval" ? "approval needed from you" : value(d.phase ?? d.status ?? event.type)
       if (!up) return reason ? `${t} ${value(d.id)} held: ${reason}` : `${t} ${d.id} ${event.type}`
-      return entry("flow", `${id} · ${phase}${reason ? `: ${reason}` : ""}`)
+      if (event.type === "advanced" && d.phase === "queued" && rank(up.level) !== "verbose") return undefined
+      if (!needs && !shown("flow", up)) return undefined
+      return entry("flow", `${id} · ${phase}${reason ? `: ${reason}` : ""}`, needs ? "info" : "info")
     }
     case "decided":
+      if (up && !shown("flow", up)) return undefined
       return up ? entry("flow", `${id} decided${d.via ? ` via ${value(d.via)}` : ""}`) : `${t} decided`
     case "requeued":
+      if (up && !shown("flow", up)) return undefined
       return up ? entry("flow", `${id} requeued by owner`) : `${t} ${d.id} requeued by owner`
     case "runner_started":
-      return up ? entry("runner", `${role} started${card ? ` ${card}` : ""} (${value(d.session)})`)
+      if (up && rank(up.level) !== "verbose") return undefined
+      return up ? entry("runner", `${role} started${card ? ` ${card}` : ""} (${value(d.session)})`, "verbose")
         : `${t} runner ${d.role} started (${d.session})`
     case "runner_stopped": {
       const diag = d.diag as RunnerDiag | undefined
@@ -132,30 +330,31 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
         const kind = value(d.cause?.kind) || (failed ? "unknown" : d.outcome)
         const status = typeof d.cause?.status === "number" && d.cause.status >= 400 ? ` (${d.cause.status})` : ""
         const detail = value(runnerDiagDetail(diag))
-        const reason = kind === "no_progress" ? "" : value(d.cause?.message, up ? 48 : 300)
+        const reason = kind === "no_progress" ? "" : value(d.cause?.message, !up || rank(up.level) === "verbose" ? 300 : 48)
         const session = value(d.session)
         const next = kind === "no_progress" ? ` · next: ${session ? `opencode session export ${session}` : "openboard status"}` : ""
         let start = `${role} ${action} after ${duration(diag.duration_ms)}: ${kind}${status} (${detail})${reason ? ` · ${reason}` : ""}`
-        const room = 159
+        const room = 157
         const replyMark = " · reply «»"
-        if (up && start.length + next.length > room) start = clip(start, Math.max(0, room - next.length))
+        if (up && rank(up.level) !== "verbose" && start.length + next.length > room) start = clip(start, Math.max(0, room - next.length))
         const reply = value(diag.reply, up ? Math.max(0, room - start.length - next.length - replyMark.length) : 160)
-        const message = `${start}${reply ? ` · reply «${reply}»` : ""}${next}`
-        return up ? entry("runner", message, failed ? "error" : "warn") : `${t} runner ${message}`
+        const message = `✗ ${start}${reply ? ` · reply «${reply}»` : ""}${next}`
+        return up ? entry("runner", message, failed ? "error" : "warn") : `${t} ${message}`
       }
       if (!up) {
         const c = d.cause
         if (d.outcome === "failed")
-          return `${t} runner ${role} failed: ${value(c?.kind) || "unknown"}${typeof c?.status === "number" && c.status >= 400 ? ` (${value(c.status)})` : ""} ${value(c?.message)}`.trim()
+          return `${t} ✗ ${role} failed: ${value(c?.kind) || "unknown"}${typeof c?.status === "number" && c.status >= 400 ? ` (${value(c.status)})` : ""} ${value(c?.message)}`.trim()
         return `${t} runner ${d.role} stopped: ${d.reason} (${d.outcome})`
       }
-      if (d.reason === "idle") return entry("runner", `${role} timed out: no activity${typeof d.idle_seconds === "number" ? ` for ${value(d.idle_seconds)}s` : ""}`, "warn")
-      if (d.reason === "step_limit") return entry("runner", `${role} hit the ${typeof d.limit === "number" ? `${value(d.limit)} ` : ""}step limit`, "warn")
-      if (d.outcome === "failed") return entry("runner", `${role} failed: ${cause()}`, "error")
+      if (d.reason === "idle") return entry("runner", `✗ ${role} timed out: no activity${typeof d.idle_seconds === "number" ? ` for ${value(d.idle_seconds)}s` : ""}`, "warn")
+      if (d.reason === "step_limit") return entry("runner", `✗ ${role} hit the ${typeof d.limit === "number" ? `${value(d.limit)} ` : ""}step limit`, "warn")
+      if (d.outcome === "failed") return entry("runner", `✗ ${role} failed: ${cause()}`, "error")
       const details = [value(d.outcome)]
       if (typeof d.steps === "number") details.push(`${value(d.steps)} steps`)
       if (up.elapsed !== undefined) details.push(value(duration(up.elapsed)))
-      return entry("runner", [`${role} done${card ? ` ${card}` : ""}`, ...details.filter(Boolean)].join(" · "))
+      if (rank(up.level) !== "verbose") return undefined
+      return entry("runner", [`${role} done${card ? ` ${card}` : ""}`, ...details.filter(Boolean)].join(" · "), "verbose")
     }
     case "runner_suspended":
       if (d.cause?.kind === "auth" && d.cause?.provider && Array.isArray(d.loginRoles)) {
@@ -168,6 +367,7 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
     case "runner_tool":
       return up ? undefined : ""
     case "runner_resumed":
+      if (up && !shown("flow", up)) return undefined
       if (d.via === "login_refreshed") return up ? entry("runner", `login refreshed: resuming ${role}`) : `${t} login refreshed: resuming ${d.role}`
       return up ? entry("runner", `${role} resumed (${value(d.via) || "owner"})`)
         : `${t} runner ${d.role} resumed (${d.via ?? "owner"})`
@@ -184,13 +384,16 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       return up ? entry("runner", `runner refused: ${cause()}`, "error")
         : `${t} runner refused: ${d.cause?.kind ?? "unknown"} ${d.reason ?? ""}`.trim()
     case "server_started":
+      if (up && !shown("flow", up)) return undefined
       return up ? entry("up", `server ready · runner ${value(d.runner)}${d.why ? ` (${value(d.why)})` : ""}`)
         : `${t} server started pid ${d.pid} runner ${d.runner} (${d.why})`
     case "inbox_applied":
       if (up && d.action === "chat") return
+      if (up && !shown("flow", up)) return undefined
       return up ? entry("inbox", [value(d.action), value(d.result?.id), d.via ? `via ${value(d.via)}` : ""].filter(Boolean).join(" ")) : `${t} inbox_applied`
     case "inbox_refused":
       if (up && d.action === "chat") return
+      if (up && !shown("flow", up)) return undefined
       return up ? entry("inbox", `rejected: ${value(d.error?.code) || "unknown"}`, "warn") : `${t} inbox_refused`
     default:
       return up ? undefined : `${t} ${event.type}`

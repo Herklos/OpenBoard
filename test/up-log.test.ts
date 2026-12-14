@@ -44,7 +44,7 @@ test("a tty log line keeps a whole emoji when the second cut lands on it", () =>
 })
 
 test("plain tail includes runner diagnostics", () => {
-  assert.equal(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent), `10:00:00 runner ${failedLine}`)
+  assert.equal(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent), `10:00:00 ✗ ${failedLine}`)
 })
 
 test("a redirected up line keeps the full session id in the export hint", () => {
@@ -70,9 +70,9 @@ test("a redirected up line keeps the full session id in the export hint", () => 
 
 test("a verify reject that sends a record back names the reason and the round", () => {
   const sent = { ts, type: "advanced", data: { id: "S-1", pos: 1, phase: "queued", loops: 1, reason: "clause 2 is untestable" } } as BoardEvent
-  assert.equal(formatEvent(sent), "10:00:00 S-1 · sent back (round 1): clause 2 is untestable")
-  const up = formatEvent(sent, { domainTitle: () => "", secrets: [] })
-  assert.equal(up && "message" in up ? up.message : "", "S-1 · sent back (round 1): clause 2 is untestable")
+  assert.equal(formatEvent(sent), "10:00:00 ↩ S-1 sent back: “clause 2 is untestable”")
+  const up = formatEvent(sent, { domainTitle: () => "", secrets: [], sentTo: "planner" })
+  assert.equal(up && "message" in up ? up.message : "", "↩ S-1 sent back to planner: “clause 2 is untestable”")
 })
 
 test("held names its reason and a quota cause on HTTP 200 has no status", () => {
@@ -152,31 +152,46 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       line("filed", { id: "T-5", kind: "task", title: "long ".repeat(20) }),
       line("filed", { id: "T-6", kind: "task", title: "torn" }).trimEnd(),
     ].join(""))
-    if (level !== "quiet") await waitForLine(lines, "T-5")
-    const expected = [
+    await waitForLine(lines, level === "quiet" ? "builder failed: auth" : "T-5")
+    const flow = [
       ["up", "server ready · runner on (enabled)"],
       ["handoff", "B-3 (brief, Product) → E-1 (epic, Projects)"],
       ["flow", "filed T-4 task “Add retry” by owner"],
+    ]
+    const verboseOnly = [
       ["runner", "builder started (ses_ab12)"],
       ["flow", "builder claimed E-1 (builder.build)"],
-      ...(level === "verbose" ? [["flow", "released E-1"]] : []),
+      ["flow", "released E-1"],
       ["runner", "builder done E-1 · advanced · 14 steps · 3m12s"],
-      ["runner", "builder timed out: no activity for 120s"],
-      ["runner", "builder hit the 30 step limit"],
-      ["runner", "builder failed: auth Authorization: [redacted]"],
-      ["runner", failedLine],
+    ]
+    const failures = [
+      ["runner", "✗ builder timed out: no activity for 120s"],
+      ["runner", "✗ builder hit the 30 step limit"],
+      ["runner", "✗ builder failed: auth Authorization: [redacted]"],
+      ["runner", `✗ ${failedLine}`],
       ["runner", "builder suspended until 10:00 UTC: quota slow down"],
       ["runner", "runner refused: auth Bearer [redacted]"],
       ["runner", "builder model mismatch: configured model differs"],
       ["flow", "E-1 · approval needed from you"],
       ["flow", "T-4 · held: needs review"],
+    ]
+    const rest = [
       ["flow", "E-1 decided via form"],
       ["inbox", "approve E-1 via web"],
       ["inbox", "rejected: stale_approval"],
       ["flow", `filed T-5 task “${"long ".repeat(12)}” by owner`],
     ]
-    assert.deepEqual(lines.filter((s) => !/  (pulse ·|tick:)/.test(s)), level === "quiet" ? [] : expected.map(([tag, message]) =>
-      `2026-12-12T${message!.includes("3m12s") ? "10:03:12" : "10:00:00"}.000+00:00  ${tag!.padEnd(8)}  ${message}`))
+    const expected = level === "quiet" ? failures : [...flow, ...(level === "verbose" ? verboseOnly : []), ...failures, ...rest]
+    const stamp = (iso: string) => {
+      const at = new Date(iso)
+      const pad = (n: number, w = 2) => String(Math.trunc(Math.abs(n))).padStart(w, "0")
+      const off = -at.getTimezoneOffset()
+      const sign = off >= 0 ? "+" : "-"
+      const abs = Math.abs(off)
+      return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}.${pad(at.getMilliseconds(), 3)}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+    }
+    assert.deepEqual(lines.filter((s) => !/  (status|tick:)/.test(s)), expected.map(([tag, message]) =>
+      `${stamp(message!.includes("3m12s") ? "2026-12-12T10:03:12.000Z" : ts)}  ${tag!.padEnd(8)}  ${message}`))
     assert.ok(lines.every((s) => s.length <= 200 && !/secret|[\x00-\x1f]/.test(s)))
     if (level !== "quiet") {
       appendFileSync(logPath, "\n")
@@ -186,7 +201,7 @@ for (const level of ["quiet", "info", "verbose"] as const) {
   })
 }
 
-test("up samples verbose ticks and changed pulses at their respective intervals", async (t) => {
+test("status prints after a minute of silence and never says pulse", async (t) => {
   const root = tmp()
   const logPath = join(root, "events.ndjson")
   let clock = Date.parse(ts)
@@ -195,20 +210,19 @@ test("up samples verbose ticks and changed pulses at their respective intervals"
   t.after(() => { log.stop(); rmSync(root, { recursive: true, force: true }) })
 
   appendFileSync(logPath, line("filed", { id: "T-1", kind: "task", title: "Work" }))
-  await waitForLine(lines, "pulse · 0 running · 0 need you · 1 queued")
-  clock += 30_000
-  appendFileSync(logPath, line("held", { id: "T-1", phase: "awaiting_approval" }))
-  await waitForLine(lines, "tick: 0 running, 0 queued")
-  assert.equal(lines.filter((s) => s.includes("pulse")).length, 1)
-  appendFileSync(logPath, line("claimed", { id: "T-2", lease: { role: "builder" } }))
-  await waitForLine(lines, "claimed T-2")
-  assert.equal(lines.filter((s) => s.includes("tick:")).length, 1)
-  clock += 30_000
-  appendFileSync(logPath, line("runner_started", { role: "builder", session: "ses_1" }, "2026-12-12T09:58:50.000Z") +
-    line("claimed", { id: "T-2", lease: { role: "builder", session: "ses_1" } }))
-  await waitForLine(lines, "pulse · 1 running (builder on T-2, 2m10s) · 1 need you · 0 queued · 1")
-  assert.equal(lines.filter((s) => s.includes("tick:")).length, 2)
-  assert.equal(lines.filter((s) => s.includes("pulse")).length, 2)
+  await waitForLine(lines, "filed T-1")
+  clock += 60_000
+  appendFileSync(logPath, line("heartbeat", {}))
+  await waitForLine(lines, "0 running · 0 need you · 1 queued · 0 sessions today")
+  assert.equal(lines.some((s) => s.includes("pulse")), false)
+  clock += 60_000
+  appendFileSync(logPath, line("runner_started", { role: "builder", session: "ses_1" }, "2026-12-12T09:59:00.000Z") +
+    line("claimed", { id: "T-2", step: "builder.build", lease: { role: "builder", session: "ses_1" } }))
+  await waitForLine(lines, "builder started")
+  clock += 60_000
+  appendFileSync(logPath, line("heartbeat", { n: 2 }))
+  await waitForLine(lines, "builder · T-2 · builder.build")
+  assert.equal(lines.some((s) => s.includes("pulse")), false)
 })
 
 
@@ -276,27 +290,28 @@ test("config events have matching tail and up messages", () => {
   }
 })
 
-test("up explains changed idle pulses while queued roles are suspended", async (t) => {
+test("status names a suspended role while queued and omits that reason while a session runs", async (t) => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date(ts))
   board.note("server_started", { runner: "on" })
   let clock = Date.parse(ts)
   const lines: string[] = []
-  const log = startUpLog({ root: p.dir, logPath: p.log, level: "info", out: (s) => lines.push(s), now: () => new Date(clock) })
+  const log = startUpLog({ root: p.dir, logPath: p.log, level: "info", pinned: true, out: (s) => lines.push(s), now: () => new Date(clock) })
   t.after(() => { log.stop(); board.close(); rmSync(p.dir, { recursive: true, force: true }) })
 
   board.note("runner_suspended", { role: "planner", until: "2026-12-12T18:50:00.000Z" })
   board.file({ kind: "spec_row", title: "Queued work" }, "planner")
-  await waitForLine(lines, "waiting: planner suspended until 18:50 UTC (openboard runner resume planner)")
+  await waitForLine(lines, "filed")
   clock += 60_000
-  board.note("server_started", { runner: "on" })
-  await waitForLine(lines, "server ready")
-  assert.equal(lines.filter((s) => s.includes("pulse")).length, 1)
-
+  board.note("heartbeat", {})
+  await waitForLine(lines, "waiting: planner suspended until 18:50 UTC (openboard runner resume planner)")
+  assert.equal(lines.some((s) => s.includes("pulse")), false)
   board.note("runner_started", { role: "builder", session: "ses_1" })
-  await waitForLine(lines, "pulse · 1 running (builder, 1m0s, no claim yet) · 0 need you · 1 queued")
-  assert.doesNotMatch(lines.find((s) => s.includes("pulse · 1 running"))!, /waiting:/)
+  clock += 60_000
+  board.note("heartbeat", { n: 2 })
+  await waitForLine(lines, "builder ·")
+  assert.doesNotMatch(lines.find((s) => s.includes("builder ·"))!, /waiting:/)
 })
 
 test("times show in the local zone with its abbreviation", () => {
@@ -319,16 +334,18 @@ test("a released claim is not 'no claim yet', and the stop log says so", async (
   const log = startUpLog({ root, logPath, level: "info", out: (s) => lines.push(s), now: () => new Date(clock) })
   t.after(() => { log.stop(); rmSync(root, { recursive: true, force: true }) })
   appendFileSync(logPath, line("filed", { id: "T-1", kind: "task" }))
-  await waitForLine(lines, "pulse")
+  await waitForLine(lines, "filed")
   clock += 60_000
   appendFileSync(logPath, line("runner_started", { role: "builder", session: "ses_1" }, ts)
     + line("claimed", { id: "T-1", lease: { role: "builder", session: "ses_1" } })
     + line("released", { id: "T-1", session: "ses_1" }))
-  await waitForLine(lines, "pulse · 1 running (builder, 1m0s)")
-  assert.doesNotMatch(lines.find((s) => s.includes("builder, 1m0s"))!, /no claim yet/)
   clock += 60_000
-  appendFileSync(logPath, line("runner_started", { role: "reviewer", session: "ses_2" }, "2026-12-12T10:01:00.000Z"))
-  await waitForLine(lines, "reviewer, 1m0s, no claim yet")
+  appendFileSync(logPath, line("heartbeat", {}))
+  await waitForLine(lines, "builder ·")
+  assert.doesNotMatch(lines.find((s) => s.includes("builder ·"))!, /no claim yet/)
+  clock += 60_000
+  appendFileSync(logPath, line("runner_started", { role: "reviewer", session: "ses_2" }, "2026-12-12T10:02:00.000Z") + line("heartbeat", { n: 2 }))
+  await waitForLine(lines, "reviewer ·")
   const idle = formatEvent({ ts, type: "runner_stopped", data: { ...failed, diag: { ...failed.diag, last_tool: "bash" } } } as BoardEvent)
   assert.match(String(idle), /last tool bash/)
   assert.doesNotMatch(String(idle), /no claim yet|never claimed a card/)
@@ -363,15 +380,17 @@ test("a real tool call clears no claim yet on the live pulse", async (t) => {
     },
   })
   await runner.trigger()
+  await delay(100)
   now = new Date(now.getTime() + 60_000)
   board.board.note("heartbeat", {})
-  await waitForLine(lines, "builder, 1m0s, no claim yet")
+  await waitForLine(lines, "builder ·")
+  assert.match(lines.find((s) => s.includes("builder ·"))!, /0 steps/)
   runner.toolCalled("ses-tool", "bash", true)
   assert.ok(board.board.events.some((event) => event.type === "runner_tool" && event.data.session === "ses-tool" && event.data.tool === "bash"))
   now = new Date(now.getTime() + 60_000)
   board.board.note("heartbeat", { n: 2 })
-  await waitForLine(lines, "builder, 2m0s")
-  assert.doesNotMatch(lines.find((s) => s.includes("builder, 2m0s"))!, /no claim yet/)
+  await waitForLine(lines, "bash")
+  assert.match(lines.find((s) => s.includes("bash"))!, /builder ·/)
 })
 
 test("up redacts a suspension time it cannot parse", () => {

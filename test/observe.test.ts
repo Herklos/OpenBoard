@@ -1,0 +1,183 @@
+import assert from "node:assert/strict"
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { test } from "node:test"
+import { setTimeout as delay } from "node:timers/promises"
+import { loadConfig } from "../src/config.ts"
+import type { BoardEvent } from "../src/events.ts"
+import { formatEvent, formatStatus, formatToolGroup, renderTail } from "../src/tail.ts"
+import { startUpLog } from "../src/up-log.ts"
+import { run } from "../src/cli.ts"
+import { tmp, tmpProject } from "./helpers.ts"
+
+const ts = "2026-12-12T10:00:00.000Z"
+const ctx = { domainTitle: () => "", secrets: [] as string[], level: "normal" as const }
+const act = (type: string, extra: Record<string, unknown> = {}) => ({ ts, session: "ses_1", role: "builder", type, ...extra })
+
+async function waitFor(lines: string[], text: string) {
+  for (let i = 0; i < 80 && !lines.some((s) => s.includes(text)); i++) await delay(25)
+  assert.ok(lines.some((s) => s.includes(text)), lines.join("\n") || `missing ${text}`)
+}
+
+test("formatEvent renders each activity line, groups tools, and stays quiet", () => {
+  assert.equal(formatEvent(act("start", { model: "openai/gpt" }) as never, ctx)?.message, "▶ started · openai/gpt")
+  assert.equal(formatEvent(act("claim", { card: "T-1", step: "builder.build" }) as never, { ...ctx, title: "Retry", model: "openai/gpt" })?.message, "▶ T-1 “Retry” · builder.build · openai/gpt")
+  assert.equal(formatEvent(act("tool", { tool: "read", target: "src/x.ts" }) as never, ctx)?.message, "read src/x.ts")
+  assert.equal(formatEvent(act("tool", { tool: "bash", target: "npm test" }) as never, ctx)?.message, "bash npm test")
+  assert.equal(formatToolGroup([{ tool: "read", target: "a.ts" }, { tool: "edit", target: "a.ts" }, { tool: "edit", target: "a.ts" }]), "read a.ts · edit a.ts (2)")
+  assert.equal(formatEvent(act("text", { text: "looking" }) as never, ctx), undefined)
+  assert.equal(formatEvent(act("text", { text: "looking" }) as never, { ...ctx, show: ["text"] })?.message, "“looking”")
+  assert.equal(formatEvent(act("end", { outcome: "advanced", steps: 4, duration_ms: 90_000, tokens: { input: 30_000, output: 1_000 } }) as never, { ...ctx, card: "T-1" })?.message, "✓ T-1 advanced in 1m30s · 4 steps · 31k tokens")
+  assert.equal(formatEvent(act("end", { outcome: "advanced", steps: 1, duration_ms: 1000 }) as never, ctx)?.message, "✓ advanced in 1s · 1 steps")
+  assert.equal(formatEvent(act("start", { model: "m" }) as never, { ...ctx, level: "quiet" }), undefined)
+  assert.equal(formatEvent(act("tool", { tool: "read", target: "a.ts" }) as never, { ...ctx, level: "verbose" })?.message, "read a.ts")
+  const reject = { ts, type: "advanced", data: { id: "T-1", phase: "queued", loops: 1, reason: "clause 2" } } as BoardEvent
+  assert.equal(formatEvent(reject, { ...ctx, sentTo: "builder" })?.message, "↩ T-1 sent back to builder: “clause 2”")
+  assert.equal(formatEvent({ ts, type: "advanced", data: { id: "T-1", phase: "queued" } } as BoardEvent, ctx), undefined)
+  assert.equal(formatEvent({ ts, type: "advanced", data: { id: "T-1", phase: "queued" } } as BoardEvent, { ...ctx, level: "verbose" })?.message, "T-1 · queued")
+  const running = formatStatus({ running: [{ role: "builder", card: "T-1", step: "builder.build", elapsedMs: 130_000, steps: 4, lastTool: "read", lastToolMs: 12_000 }], needs: 1, queued: 2, sessions: 3 })
+  assert.equal(running, "builder · T-1 · builder.build · 2m10s · 4 steps · read 12s ago")
+  assert.equal(running.includes("pulse"), false)
+  const idle = formatStatus({ running: [], needs: 1, queued: 2, sessions: 3, waiting: "waiting: planner suspended until 18:50 UTC" })
+  assert.match(idle, /0 running · 1 need you · 2 queued · 3 sessions today · waiting: planner suspended/)
+  assert.equal(idle.includes("pulse"), false)
+})
+
+test("up prints activity and journal lines at normal and stays quiet", async (t) => {
+  const root = tmp()
+  const logPath = join(root, "events.ndjson")
+  writeFileSync(logPath, "")
+  const day = join(root, ".board", "state", "activity")
+  mkdirSync(day, { recursive: true })
+  const activity = join(day, "2026-12-12.ndjson")
+  writeFileSync(activity, "")
+  const lines: string[] = []
+  let clock = Date.parse(ts)
+  const log = startUpLog({ root, logPath, level: "normal", pinned: true, out: (s) => lines.push(s), now: () => new Date(clock) })
+  t.after(() => { log.stop(); rmSync(root, { recursive: true, force: true }) })
+  const ev = (type: string, data: Record<string, unknown>, at = ts) => JSON.stringify({ ts: at, type, data }) + "\n"
+  const row = (extra: Record<string, unknown>, at = ts) => JSON.stringify({ ts: at, session: "ses_1", role: "builder", ...extra }) + "\n"
+  appendFileSync(logPath, ev("filed", { id: "T-1", kind: "task", title: "Retry" }))
+  appendFileSync(activity, row({ type: "start", model: "openai/gpt" }))
+  await waitFor(lines, "▶ started · openai/gpt")
+  appendFileSync(activity, row({ type: "claim", card: "T-1", step: "builder.build" }))
+  await waitFor(lines, "▶ T-1 “Retry” · builder.build · openai/gpt")
+  appendFileSync(activity, row({ type: "tool", tool: "read", target: "a.ts" }, "2026-12-12T10:00:01.000Z") + row({ type: "tool", tool: "edit", target: "a.ts" }, "2026-12-12T10:00:02.000Z") + row({ type: "tool", tool: "edit", target: "a.ts" }, "2026-12-12T10:00:03.000Z"))
+  clock = Date.parse("2026-12-12T10:00:09.000Z")
+  appendFileSync(logPath, ev("heartbeat", {}))
+  await waitFor(lines, "read a.ts · edit a.ts (2)")
+  appendFileSync(activity, row({ type: "end", outcome: "advanced", steps: 2, duration_ms: 5000 }))
+  await waitFor(lines, "✓ T-1 advanced in 5s · 2 steps")
+  appendFileSync(logPath, ev("advanced", { id: "T-1", phase: "queued", reason: "again", loops: 1 }))
+  await waitFor(lines, "↩ T-1 sent back to builder")
+  appendFileSync(logPath, ev("advanced", { id: "T-2", phase: "queued" }))
+  await delay(50)
+  assert.equal(lines.some((s) => s.includes("T-2")), false)
+  assert.equal(lines.some((s) => /\bpulse\b/.test(s)), false)
+  clock += 60_000
+  appendFileSync(logPath, ev("heartbeat", { n: 1 }, "2026-12-12T10:01:09.000Z"))
+  await waitFor(lines, "0 running · 0 need you · 1 queued · 0 sessions today")
+  assert.equal(lines.some((s) => /\bpulse\b/.test(s)), false)
+
+  const quiet: string[] = []
+  const q = startUpLog({ root, logPath, level: "quiet", pinned: true, out: (s) => quiet.push(s), now: () => new Date(clock) })
+  t.after(() => q.stop())
+  appendFileSync(logPath, ev("filed", { id: "T-9", kind: "task", title: "Hidden" }))
+  appendFileSync(logPath, ev("runner_stopped", { role: "builder", outcome: "failed", cause: { kind: "auth", message: "nope" } }))
+  await waitFor(quiet, "✗ builder failed: auth nope")
+  assert.equal(quiet.some((s) => s.includes("T-9")), false)
+})
+
+test("tail filters by role, card and session and prints raw ndjson", () => {
+  const journal = { ts, type: "filed", data: { id: "T-1", kind: "task", title: "Retry", role: "planner" } } as BoardEvent
+  const other = { ts, type: "claimed", data: { id: "T-2", lease: { role: "builder", session: "ses_2" } } } as BoardEvent
+  const tool = { ts, session: "ses_1", role: "builder", type: "tool", tool: "read", target: "a.ts", card: "T-1" }
+  const items = [journal, other, tool]
+  const card = renderTail(items, { level: "normal", card: "T-1" })
+  assert.equal(card.length, 2)
+  assert.match(card[0]!, /T-1/)
+  assert.match(card[1]!, /read a.ts/)
+  assert.deepEqual(renderTail(items, { level: "verbose", role: "builder" }).map((s) => s.includes("builder") || s.includes("read")), [true, true])
+  const json = renderTail(items, { level: "quiet", json: true, session: "ses_1" })
+  assert.equal(json.length, 1)
+  assert.equal(JSON.parse(json[0]!).tool, "read")
+  assert.equal(renderTail(items, { level: "normal", session: "ses_2" }).some((s) => s.includes("pulse")), false)
+})
+
+test("observability config is validated and hot-reloaded", async (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, "config.yaml"), "lease_minutes: 40\n")
+  assert.deepEqual(loadConfig(dir).observability, { terminal: "normal", show: ["sessions", "tools", "flow", "config"], keep_days: 14, log_file: "" })
+  writeFileSync(join(dir, "config.yaml"), "observability:\n  terminal: quiet\n  show: [text]\n  keep_days: 3\n  log_file: up.ndjson\n")
+  assert.deepEqual(loadConfig(dir).observability, { terminal: "quiet", show: ["text"], keep_days: 3, log_file: "up.ndjson" })
+  for (const body of ["observability: []\n", "observability:\n  terminal: loud\n", "observability:\n  show: [nope]\n", "observability:\n  keep_days: -1\n", "observability:\n  extra: 1\n"]) {
+    writeFileSync(join(dir, "config.yaml"), body)
+    assert.throws(() => loadConfig(dir), /observability/)
+  }
+
+  const root = tmp()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const board = join(root, ".board")
+  mkdirSync(board, { recursive: true })
+  const cfg = join(board, "config.yaml")
+  writeFileSync(cfg, "observability:\n  terminal: normal\n  show: [sessions, tools, flow, config]\n")
+  const logPath = join(root, "events.ndjson")
+  writeFileSync(logPath, "")
+  const lines: string[] = []
+  const log = startUpLog({ root, logPath, out: (s) => lines.push(s), now: () => new Date(ts) })
+  t.after(() => log.stop())
+  const ev = (id: string) => JSON.stringify({ ts, type: "filed", data: { id, kind: "task", title: id } }) + "\n"
+  appendFileSync(logPath, ev("T-1"))
+  await waitFor(lines, "T-1")
+  writeFileSync(cfg, "observability:\n  terminal: quiet\n  show: [sessions]\n")
+  await delay(400)
+  appendFileSync(logPath, ev("T-2"))
+  await delay(80)
+  assert.equal(lines.some((s) => s.includes("T-2")), false)
+  writeFileSync(cfg, "observability:\n  terminal: normal\n  show: [sessions]\n")
+  await delay(400)
+  appendFileSync(logPath, ev("T-3"))
+  await delay(80)
+  assert.equal(lines.some((s) => s.includes("T-3")), false)
+  writeFileSync(cfg, "observability:\n  terminal: normal\n  show: [flow]\n")
+  await delay(400)
+  appendFileSync(logPath, ev("T-4"))
+  await waitFor(lines, "T-4")
+})
+
+test("log_file appends one ndjson object per shown line", async (t) => {
+  const root = tmp()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const board = join(root, ".board")
+  mkdirSync(board, { recursive: true })
+  writeFileSync(join(board, "config.yaml"), "observability:\n  log_file: logs/up.ndjson\n")
+  const logPath = join(root, "events.ndjson")
+  writeFileSync(logPath, "")
+  const lines: string[] = []
+  const log = startUpLog({ root, logPath, level: "normal", pinned: true, out: (s) => lines.push(s), now: () => new Date(ts) })
+  t.after(() => log.stop())
+  appendFileSync(logPath, JSON.stringify({ ts, type: "filed", data: { id: "T-1", kind: "task", title: "Retry" } }) + "\n")
+  await waitFor(lines, "T-1")
+  const raw = readFileSync(join(root, "logs", "up.ndjson"), "utf8").trim().split("\n")
+  const row = JSON.parse(raw.at(-1)!)
+  assert.equal(row.tag, "flow")
+  assert.match(row.message, /T-1/)
+})
+
+test("openboard tail --once --json and --card", async () => {
+  const p = tmpProject()
+  try {
+    assert.equal(p.cli(["init", p.dir]).code, 0)
+    const board = join(p.dir, ".board")
+    mkdirSync(join(board, "state", "activity"), { recursive: true })
+    appendFileSync(join(board, "state", "activity", "2026-12-12.ndjson"), JSON.stringify({ ts, session: "ses_9", role: "builder", type: "tool", tool: "read", target: "a.ts", card: "T-1" }) + "\n")
+    const out: string[] = []
+    const code = await run(["tail", "--once", "--json", "--card", "T-1"], p.dir, (s) => out.push(s))
+    assert.equal(code, 0)
+    const rows = out.map((s) => JSON.parse(s))
+    assert.ok(rows.some((row) => row.type === "tool" && row.card === "T-1"))
+    assert.equal(rows.some((row) => row.type === "filed" && row.data?.id && row.data.id !== "T-1"), false)
+  } finally { rmSync(p.dir, { recursive: true, force: true }) }
+})
