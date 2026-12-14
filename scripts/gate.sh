@@ -15,6 +15,17 @@ step() {
   fi
 }
 
+chrome_available() {
+  [ "${GATE_ALLOW_NO_CHROME:-}" = 1 ] && return 0
+  for candidate in "${CHROME:-}" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+    "/Applications/Chromium.app/Contents/MacOS/Chromium" /usr/bin/google-chrome /usr/bin/chromium /usr/bin/chromium-browser; do
+    [ -x "$candidate" ] && [ -f "$candidate" ] && return 0
+  done
+  echo 'gate: Chrome-driven tests need Chrome: set CHROME (or GATE_ALLOW_NO_CHROME=1 to skip them knowingly)'
+  return 1
+}
+
+step chrome chrome_available
 step typecheck npm run typecheck
 step test npm test
 step tear npm run test:tear

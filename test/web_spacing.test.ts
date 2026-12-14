@@ -85,9 +85,17 @@ async function setWidth(send: (method: string, params?: object) => Promise<unkno
   await new Promise((resolve) => setTimeout(resolve, 140))
 }
 
+const clickScreen = (screen: string) => `(() => {
+  const buttons = [...document.querySelectorAll('button[data-screen="${screen}"]')]
+  const button = buttons.find(node => node.getClientRects().length) ?? buttons.find(node => node.closest("details.more"))
+  const more = button.closest("details.more")
+  if (more) more.open = true
+  button.click()
+})()`
+
 const measureScript = `(() => {
   const gutter = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gutter")) || 16
-  const brand = document.querySelector(".brand")?.getBoundingClientRect()
+  const leading = document.querySelector(innerWidth < 480 ? ".identity" : ".brand-home")?.getBoundingClientRect()
   const screen = document.querySelector(".screen")?.getBoundingClientRect()
   const top = document.querySelector(".top")?.getBoundingClientRect()
   const stageEl = document.querySelector(".stage")
@@ -97,17 +105,20 @@ const measureScript = `(() => {
   const contentLeft = screen?.left ?? (stageEl ? stageEl.getBoundingClientRect().left + stagePad : null)
   const contextLeft = contextEl ? contextEl.getBoundingClientRect().left + contextPad : null
   const pill = document.querySelector("#status .status-pill")
-  if (pill && !pill.classList.contains("is-stopped")) {
-    pill.classList.add("is-stopped")
-    pill.classList.remove("is-live", "is-reconnecting", "is-missing")
-  }
   const pr = pill?.getBoundingClientRect()
-  const text = pill?.querySelector(".banner-text")?.getBoundingClientRect() || pill?.querySelector("summary")?.getBoundingClientRect()
+  const label = pill?.querySelector(".banner-text")
+  const text = label && getComputedStyle(label).position !== "absolute" ? label.getBoundingClientRect()
+    : (pill?.querySelector(".live-dot") ?? pill?.querySelector("summary"))?.getBoundingClientRect()
   const cs = pill ? getComputedStyle(pill) : null
-  const theme = document.querySelector("[data-theme-toggle]")?.getBoundingClientRect()
+  const trailing = document.querySelector(".top > :last-child")?.getBoundingClientRect()
   const status = document.querySelector("#status")?.getBoundingClientRect()
-  const navBtns = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")].map((n) => n.getBoundingClientRect())
+  const navBtns = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")].filter(node => node.getClientRects().length).map(node => node.getBoundingClientRect())
   const filters = [...document.querySelectorAll("#context .filters > button")].map((n) => n.getBoundingClientRect())
+  const controls = [...document.querySelectorAll(".top > :not(#nav-host, #utility)")]
+    .map(node => node.getBoundingClientRect()).filter(box => box.width > 0)
+  const topGap = parseFloat(getComputedStyle(document.querySelector(".top")).columnGap)
+  const controlsFitOneRow = controls.reduce((width, box) => width + box.width, 0) +
+    Math.max(0, controls.length - 1) * topGap <= innerWidth - 2 * gutter + 1
   const filterHeights = filters.map((b) => b.height)
   let filterGapOk = true
   for (let i = 0; i < filters.length - 1; i++) {
@@ -120,31 +131,28 @@ const measureScript = `(() => {
   return {
     gutter,
     overflow,
-    brandLeft: brand?.left ?? null,
+    leadingLeft: leading?.left ?? null,
     stageLeft: contentLeft,
     contextLeft,
-    stagePad, contextPad,
+    controlsFitOneRow,
     topH: top?.height ?? 0,
     topMid: top ? top.top + top.height / 2 : null,
     pill: pr ? {
       display: cs?.display,
       radius: cs?.borderRadius,
       width: pr.width,
-      height: pr.height,
       midY: pr.top + pr.height / 2,
       textMidY: text ? text.top + text.height / 2 : null,
-      left: pr.left,
       contentWidth: (() => {
         if (!pill) return null
         const s = pill.querySelector("summary")
         if (!s) return null
         const pad = parseFloat(cs?.paddingLeft || "0") + parseFloat(cs?.paddingRight || "0")
-        return s.scrollWidth + pad
+        return s.scrollWidth + pad + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)
       })(),
     } : null,
-    themeRight: theme?.right ?? null,
-    statusLeft: status?.left ?? null,
-    navTops: navBtns.map((b) => b.top),
+    trailingRight: trailing?.right ?? null,
+    statusRight: status?.right ?? null,
     navSameRow: navBtns.length > 1 && Math.max(...navBtns.map((b) => b.top)) - Math.min(...navBtns.map((b) => b.top)) < 2,
     filterGapOk,
     filterOneLine,
@@ -195,14 +203,15 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
         const m = await read(measureScript) as {
           gutter: number
           overflow: number
-          brandLeft: number | null
+          leadingLeft: number | null
           stageLeft: number | null
           contextLeft: number | null
+          controlsFitOneRow: boolean
           topH: number
           topMid: number | null
-          pill: { display: string; radius: string; width: number; height: number; midY: number; textMidY: number | null; left: number; contentWidth: number | null } | null
-          themeRight: number | null
-          statusLeft: number | null
+          pill: { display: string; radius: string; width: number; midY: number; textMidY: number | null; contentWidth: number | null } | null
+          trailingRight: number | null
+          statusRight: number | null
           navSameRow: boolean
           filterGapOk: boolean
           filterOneLine: boolean
@@ -211,13 +220,13 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
         }
         const tag = `${kind}@${width}`
         assert.ok(m.overflow <= 1, `${tag} overflow ${m.overflow}`)
-        assert.ok(m.brandLeft != null && m.stageLeft != null, `${tag} missing brand/stage`)
-        assert.ok(Math.abs(m.brandLeft! - m.stageLeft!) <= 1, `${tag} brand/stage ${m.brandLeft} vs ${m.stageLeft}`)
+        assert.ok(m.leadingLeft != null && m.stageLeft != null, `${tag} missing header/stage`)
+        assert.ok(Math.abs(m.leadingLeft! - m.stageLeft!) <= 1, `${tag} header/stage ${m.leadingLeft} vs ${m.stageLeft}`)
         if (m.contextLeft != null) {
-          assert.ok(Math.abs(m.brandLeft! - m.contextLeft) <= 1, `${tag} brand/context ${m.brandLeft} vs ${m.contextLeft}`)
+          assert.ok(Math.abs(m.leadingLeft! - m.contextLeft) <= 1, `${tag} header/context ${m.leadingLeft} vs ${m.contextLeft}`)
         }
         assert.ok(m.pill, `${tag} no pill`)
-        assert.match(m.pill!.display, /inline-flex/, `${tag} pill display ${m.pill!.display}`)
+        assert.match(m.pill!.display, /^(inline-)?flex$/, `${tag} pill display ${m.pill!.display}`)
         assert.ok(parseFloat(m.pill!.radius) >= 16 || m.pill!.radius.includes("%") || m.pill!.radius === "999px", `${tag} pill radius ${m.pill!.radius}`)
         if (m.pill!.textMidY != null) {
           assert.ok(Math.abs(m.pill!.textMidY - m.pill!.midY) <= 1, `${tag} text vs pill centre ${m.pill!.textMidY} ${m.pill!.midY}`)
@@ -234,12 +243,12 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
         }
         if (width === 390) {
           assert.ok(m.pill!.contentWidth != null && m.pill!.width <= m.pill!.contentWidth! + 4, `${tag} pill width ${m.pill!.width} content ${m.pill!.contentWidth}`)
-          assert.ok(m.topH <= 2 * 44 + 16, `${tag} top height ${m.topH}`)
-          assert.ok(m.statusLeft != null && Math.abs(m.statusLeft - m.gutter) <= 1, `${tag} status left ${m.statusLeft} gutter ${m.gutter}`)
+          assert.ok(m.topH <= (m.controlsFitOneRow ? 2 * 44 + 16 : 3 * 44 + 8), `${tag} top height ${m.topH}`)
+          assert.ok(m.statusRight != null && m.statusRight <= m.viewport - m.gutter, `${tag} status right ${m.statusRight} gutter ${m.gutter}`)
         }
         if (width === 820) {
           assert.equal(m.navSameRow, true, `${tag} nav one row`)
-          assert.ok(m.themeRight != null && Math.abs(m.themeRight - (m.viewport - m.gutter)) <= 1, `${tag} theme right ${m.themeRight} expected ${m.viewport - m.gutter}`)
+          assert.ok(m.trailingRight != null && Math.abs(m.trailingRight - (m.viewport - m.gutter)) <= 1, `${tag} header right ${m.trailingRight} expected ${m.viewport - m.gutter}`)
           const navGaps = await read(`(() => {
             const items = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")]
               .map((n) => n.getBoundingClientRect())
@@ -255,21 +264,20 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
           })()`) as { ok: boolean; sameRow: boolean; gapOk: boolean; gaps: number[]; overflow: number }
           assert.equal(navGaps.ok, true, `${tag} nav gaps ${JSON.stringify(navGaps)}`)
         }
-        if (m.filterCount >= 2) {
-          assert.equal(m.filterGapOk, true, `${tag} filter gap`)
-          assert.equal(m.filterOneLine, true, `${tag} filter one line`)
-        }
+        assert.ok(m.filterCount >= 2, `${tag} filters missing`)
+        assert.equal(m.filterGapOk, true, `${tag} filter gap`)
+        assert.equal(m.filterOneLine, true, `${tag} filter one line`)
       }
 
       // Needs me card block gaps
       await setWidth(send, 1440)
-      await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+      await read(clickScreen("needs"))
       assert.ok(await until(`!!document.querySelector(".card.is-needs_you.is-open .card-body")`), `${kind}: needs card`)
       const needsGaps = await read(`(() => {
         const card = document.querySelector(".card.is-needs_you.is-open")
         if (!card) return null
         const blocks = []
-        const idline = card.querySelector(".idline")
+        const idline = card.querySelector(".need-head")
         const body = card.querySelector(".card-body")
         if (idline) blocks.push(idline)
         if (body) {
@@ -296,10 +304,10 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
       }
 
       // Activity: icon and time share one row
-      await read(`document.querySelector('[data-screen="activity"]')?.click()`)
-      assert.ok(await until(`!!document.querySelector(".card[data-event]")`), `${kind}: activity event`)
+      await read(clickScreen("activity"))
+      assert.ok(await until(`!!document.querySelector(".act-group[data-event]")`), `${kind}: activity event`)
       const activityRow = await read(`(() => {
-        const card = document.querySelector(".card[data-event]")
+        const card = document.querySelector(".act-group[data-event]")
         if (!card) return null
         const icon = card.querySelector(".icon, svg")?.getBoundingClientRect()
         const time = card.querySelector("time")?.getBoundingClientRect()
@@ -309,58 +317,44 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
       assert.ok(Math.abs(activityRow!.iconTop! - activityRow!.timeTop!) <= 4, `${kind}: activity icon/time ${JSON.stringify(activityRow)}`)
 
       if (kind === "multi") {
-        // A5: equal sides of #project divider; domain-pill-to-divider == brand-to-name
-        // Desktop: --space-2; phone (<=720): --space-1 matching .identity gap
         for (const width of [1440, 390] as const) {
           await setWidth(send, width)
           const projectGaps = await read(`(() => {
-            const brand = document.querySelector(".brand")?.getBoundingClientRect()
-            const name = document.querySelector(".name")?.getBoundingClientRect()
-            const domain = document.querySelector("[data-domain-switch] > summary, #domain-host .domain-switch > summary")?.getBoundingClientRect()
-              || document.querySelector("#domain-host")?.getBoundingClientRect()
-            const project = document.querySelector("#project")
-            if (!brand || !name || !domain || !project || !project.textContent?.trim()) return null
-            const pr = project.getBoundingClientRect()
-            const cs = getComputedStyle(project)
-            const borderW = parseFloat(cs.borderLeftWidth) || 0
-            const dividerX = pr.left
-            const textLeft = pr.left + borderW + (parseFloat(cs.paddingLeft) || 0)
-            const left = dividerX - domain.right
-            const right = textLeft - dividerX - borderW
-            const brandGap = name.left - brand.right
-            return { left, right, brandGap, dividerX, textLeft, domainRight: domain.right }
-          })()`) as { left: number; right: number; brandGap: number } | null
-          assert.ok(projectGaps, `multi@${width} project divider geom`)
-          assert.ok(Math.abs(projectGaps!.left - projectGaps!.right) <= 1, `multi@${width} divider sides ${JSON.stringify(projectGaps)}`)
-          assert.ok(Math.abs(projectGaps!.left - projectGaps!.brandGap) <= 1, `multi@${width} divider vs brand gap ${JSON.stringify(projectGaps)}`)
-          assert.ok(Math.abs(projectGaps!.right - projectGaps!.brandGap) <= 1, `multi@${width} right vs brand gap ${JSON.stringify(projectGaps)}`)
+            const identity = document.querySelector(".identity")
+            const domain = identity.querySelector("#domain-host").getBoundingClientRect()
+            const project = identity.querySelector("#project")
+            if (!project.textContent.trim()) return null
+            const divider = getComputedStyle(project, "::before")
+            return {
+              left: project.getBoundingClientRect().left - domain.right,
+              right: parseFloat(divider.marginRight),
+              gap: parseFloat(getComputedStyle(identity).columnGap),
+              slash: divider.content === '"/"',
+            }
+          })()`) as { left: number; right: number; gap: number; slash: boolean } | null
+          assert.ok(projectGaps?.slash, `multi@${width} project divider`)
+          assert.ok(Math.abs(projectGaps.left - projectGaps.gap) <= 1, `multi@${width} divider left gap ${JSON.stringify(projectGaps)}`)
+          assert.ok(Math.abs(projectGaps.right - projectGaps.gap) <= 1, `multi@${width} divider right gap ${JSON.stringify(projectGaps)}`)
         }
 
-        // E2: domain-chip height matches type .pill on Needs me cards at 1440 and 390
-        await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+        await read(clickScreen("needs"))
         assert.ok(await until(`!!document.querySelector(".card.is-needs_you .domain-chip")`), "multi: needs domain chip")
         for (const width of [1440, 390] as const) {
           await setWidth(send, width)
-          const chipPill = await read(`(() => {
+          const chip = await read(`(() => {
             const card = document.querySelector(".card.is-needs_you")
-            if (!card) return null
-            const chipEl = card.querySelector(".domain-chip")
-            const pillEl = card.querySelector(".pill")
-            if (!chipEl || !pillEl) return { chipH: null, pillH: null, chipPadY: null, pillPadY: null }
-            const chip = chipEl.getBoundingClientRect()
-            const pill = pillEl.getBoundingClientRect()
-            const chipCs = getComputedStyle(chipEl)
-            const pillCs = getComputedStyle(pillEl)
+            const chip = card.querySelector(".domain-chip")
+            const style = getComputedStyle(chip)
+            const box = chip.getBoundingClientRect()
+            const body = card.querySelector(".card-body").getBoundingClientRect()
             return {
-              chipH: chip.height,
-              pillH: pill.height,
-              chipPadY: parseFloat(chipCs.paddingTop) + parseFloat(chipCs.paddingBottom),
-              pillPadY: parseFloat(pillCs.paddingTop) + parseFloat(pillCs.paddingBottom),
+              fits: chip.scrollWidth <= chip.clientWidth && box.right <= body.right,
+              aligned: Math.abs(box.left - body.left) <= 1,
+              compact: box.height < card.querySelector(".need-head").getBoundingClientRect().height,
+              evenPadding: style.paddingTop === style.paddingBottom && parseFloat(style.paddingTop) > 0,
             }
-          })()`) as { chipH: number | null; pillH: number | null; chipPadY: number | null; pillPadY: number | null } | null
-          assert.ok(chipPill?.chipH != null && chipPill.pillH != null, `multi@${width} chip/pill missing ${JSON.stringify(chipPill)}`)
-          assert.ok(Math.abs(chipPill!.chipH! - chipPill!.pillH!) <= 1, `multi@${width} chip vs pill height ${JSON.stringify(chipPill)}`)
-          assert.ok(chipPill!.chipPadY != null && chipPill!.pillPadY != null && Math.abs(chipPill!.chipPadY - chipPill!.pillPadY) <= 1, `multi@${width} chip vs pill padY ${JSON.stringify(chipPill)}`)
+          })()`)
+          assert.deepEqual(chip, { fits: true, aligned: true, compact: true, evenPadding: true }, `multi@${width} needs chip`)
         }
 
         // Domain compact labels must stay whole at 390 (project truncates first)
@@ -382,7 +376,9 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
         assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "Projects"`), "Projects for nav gaps")
         await setWidth(send, 820)
         const pmNav = await read(`(() => {
-          const items = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")]
+          const nav = document.querySelector("#nav-host nav")
+          const more = nav.querySelector(".more")
+          const items = [...nav.querySelectorAll(":scope > button, :scope > .more")]
             .map((n) => n.getBoundingClientRect())
             .filter((b) => b.width > 0)
           const tops = items.map((b) => b.top)
@@ -390,14 +386,18 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
           const gaps = []
           for (let i = 0; i < items.length - 1; i++) gaps.push(items[i + 1].left - items[i].right)
           return {
-            n: items.length,
+            screens: [...nav.querySelectorAll("button[data-screen]")].map(node => node.dataset.screen).sort(),
+            needsPinned: !!nav.querySelector(':scope > [data-screen="needs"]')?.getClientRects().length,
+            homeVisible: !!document.querySelector(".brand-home").getClientRects().length,
+            moreMatchesOverflow: !more.hidden === !!more.querySelector("button"),
             sameRow,
             gapOk: gaps.every((g) => g >= 4),
             gaps,
             overflow: document.documentElement.scrollWidth - window.innerWidth,
           }
-        })()`) as { n: number; sameRow: boolean; gapOk: boolean; gaps: number[]; overflow: number }
-        assert.ok(pmNav.n >= 4, `pm@820 nav count ${pmNav.n}`)
+        })()`) as { screens: string[]; needsPinned: boolean; homeVisible: boolean; moreMatchesOverflow: boolean; sameRow: boolean; gapOk: boolean; gaps: number[]; overflow: number }
+        assert.deepEqual(pmNav.screens, ["epics", "milestones", "needs", "releases", "risks", "roadmap"])
+        assert.ok(pmNav.needsPinned && pmNav.homeVisible && pmNav.moreMatchesOverflow, `pm@820 nav ${JSON.stringify(pmNav)}`)
         assert.equal(pmNav.sameRow, true, `pm@820 nav one row ${JSON.stringify(pmNav)}`)
         assert.equal(pmNav.gapOk, true, `pm@820 nav gaps ${JSON.stringify(pmNav)}`)
         assert.ok(pmNav.overflow <= 1, `pm@820 overflow ${pmNav.overflow}`)
@@ -405,7 +405,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
         // List: Ideas (product)
         await read(`document.querySelector('[data-domain="product"]')?.click()`)
         assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "Product"`), "product domain")
-        await read(`document.querySelector('[data-screen="ideas"]')?.click()`)
+        await read(clickScreen("ideas"))
         assert.ok(await until(`!!document.querySelector(".record-list .record-row")`), "ideas list")
         await setWidth(send, 390)
         const listAlign = await read(`(() => {
@@ -425,7 +425,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
         // Timeline: Roadmap (pm)
         await read(`document.querySelector('[data-domain="projects"]')?.click()`)
         assert.ok(await until(`document.querySelector("[data-domain-switch] .domain-switch-label")?.textContent === "Projects"`), "Projects domain")
-        await read(`document.querySelector('[data-screen="roadmap"]')?.click()`)
+        await read(clickScreen("roadmap"))
         assert.ok(await until(`!!document.querySelector(".timeline-item")`), "roadmap timeline")
         await setWidth(send, 390)
         const tlAlign = await read(`(() => {
@@ -472,7 +472,7 @@ test("spacing polish: detail drawer outline/tabs/padding, needs approve/reject g
     assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav")
 
     await setWidth(send, 1440)
-    await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+    await read(clickScreen("needs"))
     assert.ok(await until(`!!document.querySelector(".card.is-needs_you.is-open .actions")`), "needs actions")
     const decideGaps = await read(`(() => {
       const actions = document.querySelector(".card.is-needs_you.is-open .actions")
@@ -612,14 +612,22 @@ test("spacing polish: detail drawer outline/tabs/padding, needs approve/reject g
 const headerControlsScript = `(() => {
   const selectors = [
     ".identity", "#status .status-pill", "[data-compose-open]", "[data-agents-open]", "[data-theme-toggle]",
-    "nav > button", "nav > .more > summary",
+    "#nav-host nav > button", "nav > .more > summary", "#utility button[data-screen]",
   ]
   const controls = selectors.flatMap(selector => [...document.querySelectorAll(selector)]
     .filter(node => node.getClientRects().length)
     .map(node => ({ selector, node, rect: node.getBoundingClientRect() })))
   const failures = []
-  for (const selector of selectors.filter(selector => selector !== "nav > button")) {
+  for (const selector of selectors.slice(0, 5)) {
     if (!controls.some(control => control.selector === selector)) failures.push("missing " + selector)
+  }
+  for (const screen of ["activity", "stats", "needs"]) {
+    if (!controls.some(({ node }) => node.dataset.screen === screen)) failures.push("missing " + screen)
+  }
+  const utility = document.querySelector("#utility")
+  const utilityBox = utility.getBoundingClientRect()
+  if (innerWidth < 480 ? Math.abs(utilityBox.bottom - innerHeight) > 1 : !utility.closest(".top")) {
+    failures.push("utility placement")
   }
   for (const [index, { selector, node, rect }] of controls.entries()) {
     if (getComputedStyle(node).visibility !== "visible" || rect.width <= 0 || rect.height <= 0 ||
@@ -632,7 +640,7 @@ const headerControlsScript = `(() => {
       }
     }
   }
-  const nav = controls.filter(({ selector }) => selector.startsWith("nav"))
+  const nav = controls.filter(({ selector }) => selector.includes("nav") || selector.startsWith("#utility"))
   const currentBackground = getComputedStyle(document.querySelector(".domain-switch > summary")).backgroundColor
   const selected = nav.filter(({ node }) => node.matches('[aria-current="page"]') ||
     getComputedStyle(node).backgroundColor === currentBackground)
@@ -671,7 +679,7 @@ test("full domain labels fit and runner controls stay in the Agents drawer", { s
     const headerFailures: string[] = []
     for (const width of WIDTHS) {
       await setWidth(send, width)
-      await read(`document.querySelector('#nav-host [data-screen="needs"]').click()`)
+      await read(clickScreen("needs"))
       assert.ok(await until(`document.body.dataset.screen === "needs"`))
       const layout = await read(`(() => {
         const stage = document.querySelector(".stage")
@@ -687,7 +695,7 @@ test("full domain labels fit and runner controls stay in the Agents drawer", { s
         for (const [name, title] of [["engineering", "Engineering"], ["projects", "Projects"], ["product", "Product"], ["ops", "Ops"]]) {
           await read(`document.querySelector('[data-domain="${name}"]')?.click()`)
           assert.ok(await until(`document.querySelector(".domain-switch-label")?.textContent === "${title}"`), title)
-          await read(`document.querySelector('#nav-host [data-screen="needs"]').click()`)
+          await read(clickScreen("needs"))
           assert.ok(await until(`document.querySelector('[data-domain-chip="${name}"]')?.textContent === "${title}"`))
           const sizes = await read(`(() => {
             const header = document.querySelector("header")
@@ -705,20 +713,14 @@ test("full domain labels fit and runner controls stay in the Agents drawer", { s
           const failures = await read(headerControlsScript) as string[]
           headerFailures.push(...failures.map(failure => `${name}@${width} ${theme} needs: ${failure}`))
           if (name === "projects") {
-            await read(`(() => {
-              const direct = document.querySelector('nav > [data-screen="roadmap"]')
-              if (direct.getClientRects().length) direct.click()
-              else {
-                document.querySelector("nav .more").open = true
-                document.querySelector('nav .more [data-screen="roadmap"]').click()
-              }
-            })()`)
+            await read(clickScreen("roadmap"))
             assert.ok(await until(`document.body.dataset.screen === "roadmap"`))
             const failures = await read(headerControlsScript) as string[]
             headerFailures.push(...failures.map(failure => `${name}@${width} ${theme} roadmap: ${failure}`))
           }
         }
       }
+      assert.equal(await read(`!!document.querySelector("[data-act^=runner_]")`), false)
       await read(`document.querySelector("[data-agents-open]").click()`)
       assert.ok(await until(`document.querySelector("#agents-drawer[open] [data-act^=runner_]")?.getBoundingClientRect().height > 0`))
       assert.ok(await read(`document.querySelector("#agents-drawer").contains(document.activeElement)`))

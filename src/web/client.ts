@@ -161,6 +161,13 @@ const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
 let fitNav: (() => void) | undefined
 if (navHost && typeof ResizeObserver !== "undefined") new ResizeObserver(() => fitNav?.()).observe(navHost)
 
+const chrome = document.querySelector(".chrome")
+if (chrome && typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty("--stick", `${chrome.getBoundingClientRect().height}px`)
+  }).observe(chrome, { box: "border-box" })
+}
+
 function hoistNav(nav: Element | null | undefined): void {
   const source = nav?.querySelector(".utility-links")
   utilityLinks?.replaceChildren(...(source?.childNodes ?? []))
@@ -1525,7 +1532,7 @@ async function reload(chatChanged = true) {
   lastDomains = (snap.views.domains as { items?: DomainInfo[] } | undefined)?.items ?? []
   const home = globalHome(lastDomains)
   const hash = hashParamsOf(location.hash)
-  const named = agentsRequested || Boolean(pendingRecord) || ["screen", "domain", "dscreen", "record", "agents"].some((key) => hash.has(key))
+  const named = Boolean(pendingRecord) || ["screen", "domain", "dscreen", "record", "agents"].some((key) => hash.has(key))
   if (home && ((screen === "home" && (!selectedDomain || selectedDomain === home.name)) || (!named && !screen && !selectedDomain))) {
     selectedDomain = home.name
     domainScreenId = home.id
