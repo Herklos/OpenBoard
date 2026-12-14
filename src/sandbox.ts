@@ -363,7 +363,7 @@ function walkRead(root: string, start: string, allow: readonly string[], fs: Rea
   if (st?.isSymbolicLink() && linkTargetOutside(root, abs, allow, fs)) throw new Error(line)
   if (!pathAllowed(root, abs, allow, fs)) throw new Error(line)
   if (!st) return
-  const real = st.isSymbolicLink() ? fs.realpath(abs) : abs
+  const real = fs.realpath(abs)
   if (!pathAllowed(root, real, allow, fs)) throw new Error(line)
   if (seen.has(real)) return
   let dir = st.isDirectory()
