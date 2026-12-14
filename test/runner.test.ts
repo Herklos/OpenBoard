@@ -2236,6 +2236,7 @@ function fallbackRig(providers: string[], errors: unknown[], rejectPrompt = fals
   const id = readyTask(r.t)
   r.t.board.config.providers = providers
   const tried: string[] = []
+  const prompts: unknown[] = []
   const pending = new Map<string, unknown>()
   let credentials = "old"
   const make = (board = r.t.board) => new Runner({
@@ -2243,8 +2244,9 @@ function fallbackRig(providers: string[], errors: unknown[], rejectPrompt = fals
     credentialFingerprint: async () => credentials,
     client: {
       ...r.runner.deps.client,
-      async prompt(session: string, _text: string, model?: { providerID: string; modelID: string }) {
-        tried.push(model ? `${model.providerID}/${model.modelID}` : primary)
+      async prompt(session: string, _text: string, model?: { providerID: string; id: string }) {
+        prompts.push(model)
+        tried.push(model ? `${model.providerID}/${model.id}` : primary)
         const failure = errors.shift()
         if (failure && rejectPrompt) throw failure
         pending.set(session, failure)
@@ -2257,7 +2259,7 @@ function fallbackRig(providers: string[], errors: unknown[], rejectPrompt = fals
       },
     },
   })
-  return { ...r, id, make, tried, refresh: () => { credentials = "new" } }
+  return { ...r, id, make, tried, prompts, refresh: () => { credentials = "new" } }
 }
 
 for (const [label, error, kind] of [
@@ -2287,6 +2289,13 @@ for (const [label, error, kind] of [
     assert.equal(events(r.t.board, "runner_stopped").at(-1).model, alternate)
   })
 }
+
+test("provider fallback passes { providerID, id } to prompt", async () => {
+  const r = fallbackRig([alternate], [{ type: "provider.no-route", message: "Model unavailable" }], true)
+  await r.make().trigger()
+  await settle()
+  assert.deepEqual(r.prompts[1], { providerID: "openai", id: "gpt-6.2-sol" })
+})
 
 test("provider fallback does not advance on task failure", async () => {
   for (const error of [new Error("task failed"), { type: "permission.denied", status: 403 }, { code: "sandbox_unavailable", status: 503 }]) {

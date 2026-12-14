@@ -9,7 +9,7 @@ import { mergeWaits } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
 import type { Board, BoardRecord } from "./store.ts"
 
-export type ModelOverride = { providerID: string; modelID: string }
+export type ModelOverride = { providerID: string; id: string }
 
 export type SessionClient = {
   create(agent: string, title: string, directory?: string): Promise<string>
@@ -69,7 +69,7 @@ const isProviderFailure = (cause?: Cause): cause is Cause =>
 
 function modelOverride(model: string): ModelOverride {
   const slash = model.indexOf("/")
-  return { providerID: model.slice(0, slash), modelID: model.slice(slash + 1) }
+  return { providerID: model.slice(0, slash), id: model.slice(slash + 1) }
 }
 
 type ActiveSession = {
