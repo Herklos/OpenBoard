@@ -9,7 +9,9 @@ const css = pageAssets["/app.css"]!.body
 
 test("intermediate headers hide the project name and other widths retain its full label", () => {
   for (const source of [shell, css]) {
-    assert.match(source, /@media\s*\(480px\s*<=\s*width\s*<=\s*820px\)\s*\{\s*#project\s*\{\s*display:\s*none/)
+    assert.match(source, /@media\s*\(width\s*<=\s*820px\)\s*\{[^}]*#project\s*\{\s*display:\s*none/)
+    assert.doesNotMatch(source, /480px\s*<=\s*width\s*<=\s*820px/)
+    assert.doesNotMatch(source, /10ch|minmax\(10/)
   }
   const assign = client.slice(client.indexOf("if (snap.project)"), client.indexOf("if (snap.runner)"))
   assert.match(assign, /textContent = snap\.project/)

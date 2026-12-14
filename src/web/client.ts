@@ -1,4 +1,4 @@
-import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, navOverflowOrder, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRecord, renderSessionDrawer, renderStatusPill, renderToast, resolveBoardKind, SCREENS, needsCounts, screenAlias, selectDecide, type DomainInfo, type DomainScreen, type FeedChip, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, navOverflowOrder, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRecord, renderSessionDrawer, renderToast, resolveBoardKind, SCREENS, needsCounts, screenAlias, selectDecide, type DomainInfo, type DomainScreen, type FeedChip, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
 import { ACTIVITY_LIMIT, SCHEME_KEY, canonicalDomain, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerHeading, composerKindLabel, composerOpenId, composerParentLine, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
@@ -541,30 +541,18 @@ function setStatus(text: string) {
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
   paintNeeds()
   if (!statusEl) return
-  if (text === "token missing" || text === "token invalid") {
-    paintStatus(renderBanner(text, bannerWhen))
-    return
-  }
-  const overlay = overlayForPaint()
+  const overlay = text === "token missing" || text === "token invalid" ? undefined : overlayForPaint()
   const refusedItems = (overlay?.items ?? []).filter((item) => item.state === "refused")
-  const banner = renderBanner(stopped && text === "live" ? "journal stopped" : text, bannerWhen)
-  const warning = refusedItems.length > 0 ? renderStatusPill({
-    severity: "rejected",
-    label: `${refusedItems.length} rejected`,
-    command: "openboard inbox --clear-rejected",
-    rejected: refusedItems.map((item) => ({
+  const banner = renderBanner(stopped && text === "live" ? "journal stopped" : text, bannerWhen, {
+    refused: refusedItems.map((item) => ({
       id: item.targetId ?? item.requestId,
       reason: item.error?.message ?? item.error?.code ?? "Rejected",
       target: item.targetId,
     })),
     write: writeMode,
-  }) : overlay?.drift ? renderStatusPill({
-    severity: "drift",
-    label: "Plugin drift",
-    detail: `Installed ${overlay.drift.installed}, CLI ${overlay.drift.current}.`,
-    command: "openboard doctor --fix",
-  }) : ""
-  paintStatus(banner + warning)
+    drift: overlay?.drift,
+  })
+  paintStatus(banner)
 }
 
 function show(html: string, target: Element | null = appEl) {

@@ -48,6 +48,9 @@ html:has(#context:not([hidden])) { --stick: calc(var(--top-h) + 52px); }
 #domain-host { display: flex; align-items: center; flex: none; }
 #domain-host:empty { display: none; }
 #status { display: flex; gap: var(--space-1); flex: none; }
+#status .status-pill { width: var(--control-h); min-width: var(--control-h); max-width: var(--control-h); padding-inline: 0; gap: 0; }
+#status .status-pill > summary { flex: none; width: var(--control-h); min-width: var(--control-h); max-width: var(--control-h); justify-content: center; }
+#status .status-pill > summary > .banner-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #compose-slot { display: flex; align-items: center; }
 
 .domain-switch { position: relative; flex: none; }
@@ -145,20 +148,11 @@ nav .more-panel { position: absolute; z-index: 5; top: calc(100% + var(--space-1
 .card.is-cursor,
 article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 
-@media (480px <= width <= 820px) {
-  #project { display: none; }
-}
-
 @media (width <= 820px) {
+  #project { display: none; }
   .needs-label { display: none; }
   #needs-slot { position: relative; }
   #needs-slot button:focus-visible::after { content: attr(title); position: absolute; z-index: 5; top: 100%; right: 0; padding: var(--space-1) var(--space-2); background: var(--surface-2); color: var(--ink-2); border-radius: var(--r-sm); }
-}
-
-@media (width < 900px) {
-  .top .status-pill { padding-inline: 0; }
-  .top .status-pill > summary { width: var(--control-h); justify-content: center; }
-  .top .status-pill > summary > .banner-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 @media (width < 600px) {

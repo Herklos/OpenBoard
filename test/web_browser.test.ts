@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -693,7 +693,7 @@ test("top chrome hosts nav and context filters without page overflow across the 
       assert.equal(box.moreVisible, box.moreItems > 0, `More at ${width}`)
     }
     assert.equal(new Set(needsWidths).size, 1, `Needs me widths: ${needsWidths.join(", ")}`)
-    assert.deepEqual(labels, [[true, true], [true, true], [false, false], [true, false]])
+    assert.deepEqual(labels, [[true, true], [true, true], [false, false], [false, false]])
   } finally {
     await page.close()
     await web.close()
@@ -736,7 +736,7 @@ test("Home and Needs me fit their phone header on one row", { skip: chromeBrowse
           }
         })()`)
         assert.deepEqual(layout, {
-          short: true, row: true, fits: true, overflow: false, project: true,
+            short: true, row: true, fits: true, overflow: false, project: false,
           newButton: [44, 44, true], needs: 1, utility: ["Home", "Activity", "Stats", "Agents"], menu: true,
         }, `${screen} at ${width}x${height}`)
       }
@@ -940,5 +940,154 @@ test("Home renders text safely, confirms once, and adapts with the Agents drawer
     await page.close()
     await web.close()
     rmSync(p.dir, { recursive: true, force: true })
+  }
+})
+
+function contrastRatio(fg: string, bg: string): number {
+  const channels = (color: string) => {
+    const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(color)
+    if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255]
+    return (color.match(/[\d.]+/g)?.map(Number) ?? []).slice(0, 3)
+  }
+  const lin = (channel: number) => {
+    const s = channel / 255
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  const lum = (color: string) => channels(color).reduce((sum, channel, i) => sum + lin(channel) * [0.2126, 0.7152, 0.0722][i]!, 0)
+  const a = lum(fg)
+  const b = lum(bg)
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}
+
+function refuseInbox(root: string) {
+  const dir = join(root, ".board", "inbox", "rejected")
+  mkdirSync(dir, { recursive: true })
+  const item = (id: string, target: string, message: string) => JSON.stringify({
+    id, action: "approve", args: { id: target }, error: { code: "stale_approval", message },
+  })
+  writeFileSync(join(dir, "a.json"), item("0123456789abcdef", "T-1", "stale decision"))
+  writeFileSync(join(dir, "b.json"), item("fedcba9876543210", "T-2", "locked record"))
+}
+
+test("Needs me keeps the same edges when the status pill warns, and that pill stays one square", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  const edges = new Map<string, { left: number; right: number }>()
+  const measure = `(() => {
+    const button = document.querySelector("#needs-slot button").getBoundingClientRect()
+    const pill = document.querySelector("#status .status-pill")
+    const box = pill.getBoundingClientRect()
+    const summary = pill.querySelector("summary")
+    const project = document.querySelector("#project")
+    return {
+      left: button.left, right: button.right,
+      pills: document.querySelectorAll("#status .status-pill").length,
+      pillW: box.width, pillH: box.height,
+      topH: document.querySelector(".top").getBoundingClientRect().height,
+      label: summary.getAttribute("aria-label"),
+      fg: getComputedStyle(summary).color,
+      bg: getComputedStyle(pill).backgroundColor,
+      project: getComputedStyle(project).display,
+      title: project.getAttribute("title"),
+      named: project.getAttribute("aria-label"),
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }
+  })()`
+  try {
+    const modes: { name: string; start: () => Promise<{ url: string; close: () => Promise<void> }> }[] = [
+      { name: "clear", start: async () => {
+        const p = tmpProject()
+        assert.equal(p.cli(["init"]).code, 0)
+        return startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+      } },
+      { name: "refused", start: async () => {
+        const p = tmpProject()
+        assert.equal(p.cli(["init"]).code, 0)
+        refuseInbox(p.dir)
+        return startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+      } },
+      { name: "drift", start: async () => {
+        const p = tmpProject()
+        assert.equal(p.cli(["init"]).code, 0)
+        return startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: "9.9.9", plugin: Buffer.from("drift") })
+      } },
+    ]
+    for (const mode of modes) {
+      const web = await mode.start()
+      try {
+        await send("Page.navigate", { url: web.url })
+        const menu = mode.name === "refused" ? "stale decision" : mode.name === "drift" ? "openboard doctor --fix" : "Runner stopped"
+        assert.ok(await until(`(document.querySelector("#status")?.textContent ?? "").includes(${JSON.stringify(menu)})`), mode.name)
+        for (const theme of ["dark", "light"]) {
+          await read(`document.documentElement.dataset.theme = "${theme}"`)
+          for (const width of [1440, 820, 390]) {
+            await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 })
+            await new Promise((resolve) => setTimeout(resolve, 140))
+            const box = await read(measure) as {
+              left: number; right: number; pills: number; pillW: number; pillH: number; topH: number
+              label: string; fg: string; bg: string; project: string; title: string; named: string; overflow: number
+            }
+            assert.equal(box.pills, 1, `${mode.name} ${theme} ${width}`)
+            assert.equal(box.label, "Runner stopped")
+            assert.ok(Math.abs(box.pillW - box.pillH) <= 1, `pill ${box.pillW}x${box.pillH}`)
+            assert.ok(box.topH <= 64, `header ${box.topH}`)
+            assert.equal(box.overflow, 0)
+            assert.ok(contrastRatio(box.fg, box.bg) >= 4.5, `${mode.name} ${theme} ${box.fg} on ${box.bg}`)
+            assert.equal(box.project === "none", width <= 820, `${width} project ${box.project}`)
+            if (width <= 820) assert.equal(box.title, box.named)
+            const key = `${theme}:${width}`
+            const prev = edges.get(key)
+            if (prev) {
+              assert.ok(Math.abs(prev.left - box.left) <= 0.5 && Math.abs(prev.right - box.right) <= 0.5, `${key} ${mode.name} ${box.left},${box.right} vs ${prev.left},${prev.right}`)
+            } else edges.set(key, { left: box.left, right: box.right })
+          }
+        }
+      } finally {
+        await web.close()
+      }
+    }
+  } finally {
+    await page.close()
+  }
+})
+
+test("the rejected notice keeps Copy on one row at 820 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  refuseInbox(p.dir)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
+    assert.ok(await until(`!!document.querySelector(".notice .copy button")`))
+    for (const width of [820, 390]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 })
+      await new Promise((resolve) => setTimeout(resolve, 140))
+      const row = await read(`(() => {
+        const button = document.querySelector(".notice .copy button")
+        const icon = button.querySelector("svg").getBoundingClientRect()
+        const text = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+        const range = document.createRange()
+        range.selectNodeContents(text)
+        const label = range.getBoundingClientRect()
+        const box = button.getBoundingClientRect()
+        return {
+          sameRow: Math.abs((icon.top + icon.bottom) / 2 - (label.top + label.bottom) / 2) < 2 && label.left > icon.left,
+          oneLine: label.height <= 24 && box.height <= 48,
+          height: box.height,
+          labelH: label.height,
+        }
+      })()`) as { sameRow: boolean; oneLine: boolean; height: number; labelH: number }
+      assert.equal(row.sameRow, true, `${width} ${JSON.stringify(row)}`)
+      assert.equal(row.oneLine, true, `${width} ${JSON.stringify(row)}`)
+    }
+  } finally {
+    await page.close()
+    await web.close()
   }
 })
