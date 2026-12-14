@@ -7,6 +7,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
+import { runTool, TOOLS } from "../src/tools.ts"
 import { A, B, tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -80,8 +81,8 @@ function seedNeeds(board: Board) {
   return id
 }
 
-async function setWidth(send: (method: string, params?: object) => Promise<unknown>, width: number) {
-  await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width <= 720 })
+async function setWidth(send: (method: string, params?: object) => Promise<unknown>, width: number, height = 900) {
+  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 720 })
   await new Promise((resolve) => setTimeout(resolve, 140))
 }
 
@@ -444,6 +445,75 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
 
   await runBoard("single")
   await runBoard("multi")
+})
+
+test("long Needs me cards keep their summaries and actions visible", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  const planner = { ...A, agent: "planner" }
+  const run = (name: string, who: typeof A, input: object = {}) => {
+    const result = runTool(TOOLS.find(tool => tool.name === name)!, board, who, input)
+    assert.ok(result.ok, result.text)
+    return JSON.parse(result.text)
+  }
+  for (const subject of ["deployment", "migration"]) {
+    const { id } = run("board_file", planner, { kind: "spec_row", title: `Review the ${subject}` })
+    run("board_claim", planner)
+    run("board_submit", planner, { id })
+    run("board_claim", B)
+    run("board_verify", B, { id, verdict: "accept", needs: {
+      summary: `Before approving the ${subject}, review the outstanding dependency, confirm that the recovery plan covers all affected records, and check the remaining risks with the release owner.`,
+      blockers: [{ kind: "dependency", cause: "Confirm the remaining dependency with the release owner." }],
+      options: ["Approve with the current plan", "Reject and request more detail", "Requeue for another review"].map((label, index) => ({
+        id: ["approve", "reject", "requeue"][index], label, recommended: index === 0,
+      })),
+    } })
+  }
+
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(findChrome()!)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: `${web.url}&screen=needs` })
+    assert.ok(await until(`document.querySelectorAll("article[data-need] .actions button").length === 6`))
+    for (const width of [390, 820]) {
+      await setWidth(send, width, 844)
+      const failures = await read(`[...document.querySelectorAll("article[data-need]")].flatMap(card => {
+        const bounds = card.getBoundingClientRect()
+        const summary = card.querySelector(".record-summary")
+        const box = summary.getBoundingClientRect()
+        const failures = []
+        if (!box.height || box.top < bounds.top || box.bottom > bounds.bottom ||
+            box.left < bounds.left || box.right > bounds.right ||
+            summary.scrollHeight > summary.clientHeight || summary.scrollWidth > summary.clientWidth) {
+          failures.push("summary is clipped")
+        }
+        const parts = [...card.querySelectorAll("*")].map(node => ({
+          node, rect: node.getBoundingClientRect(),
+        })).filter(({ rect }) => rect.width && rect.height)
+        for (const [index, { node, rect }] of parts.entries()) {
+          for (const { node: other, rect: next } of parts.slice(index + 1)) {
+            if (node.contains(other) || other.contains(node)) continue
+            if (Math.min(rect.right, next.right) > Math.max(rect.left, next.left) &&
+                Math.min(rect.bottom, next.bottom) > Math.max(rect.top, next.top)) {
+              failures.push(node.className + " overlaps " + other.className)
+            }
+          }
+        }
+        if (innerWidth === 390 && [...card.querySelectorAll(".actions button")].some(button =>
+          button.offsetWidth !== button.parentElement.clientWidth)) {
+          failures.push("actions do not fill the row")
+        }
+        return failures.map(failure => card.dataset.need + ": " + failure)
+      })`)
+      assert.deepEqual(failures, [], `Needs me at ${width} × 844`)
+    }
+  } finally {
+    await page.close()
+    await web.close()
+    board.close()
+  }
 })
 
 test("spacing polish: structured cards and drawer fit at desktop, tablet and phone widths", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {

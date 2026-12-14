@@ -199,6 +199,20 @@
   .record-card-end { align-items: end; justify-content: space-between; }
 }
 
+@media (width < 1000px) {
+  .card[data-need] :is(.record-summary, .record-head .card-open, .record-reason, .record-status .meta, .blocker-cause) {
+    display: block;
+    overflow: visible;
+    white-space: normal;
+  }
+  .card[data-need] .record-status { flex-wrap: wrap; }
+  .card[data-need] .actions button { max-width: 100%; overflow-wrap: anywhere; }
+}
+
+@media (max-width: 720px) {
+  .card[data-need] .actions button { width: 100%; }
+}
+
 .record-drawer .chip { white-space: normal; min-width: 0; min-height: 0; }
 .evidence .chip { max-width: 100%; white-space: normal; }
 .record-summary, .record-drawer-summary { white-space: pre-line; }
