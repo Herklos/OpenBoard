@@ -2,8 +2,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
+import { globalHome, homeHref } from "../src/web/domains.ts"
 import { renderActivity } from "../src/web/activity-screen.ts"
-import { resolveBoardKind, renderApp, renderBoard, renderNav, renderNeeds } from "../src/web/render.ts"
+import { resolveBoardKind, renderApp, renderBoard, renderNav, renderNeeds, renderStatusPill } from "../src/web/render.ts"
 import { renderStats } from "../src/web/stats-html.ts"
 
 const css = pageAssets["/app.css"]!.body
@@ -56,27 +57,17 @@ test("renderApp moves filters into context and hides the screen title", () => {
     domainScreen: { id: "home", title: "Home", layout: "home", builtin: "home" },
   })
   assert.doesNotMatch(home, /class="context"|class="filters"/)
-  const general = renderNav("home", 0, 0, { domainScreens: [{ id: "home", title: "Home" }], domain: "general" })
-  const visible = general.replace(/<details[\s\S]*<\/details>/, "")
-  const desk = visible.replace(/<button[^>]*class="nav-phone"[^>]*>[\s\S]*?<\/button>/g, "")
-  assert.deepEqual([...desk.matchAll(/data-screen="([^"]+)"/g)].map((match) => match[1]), ["home", "needs", "activity", "stats"])
-  const phone = [...visible.matchAll(/<button\b([^>]*)>/g)].filter((match) => !match[1]!.includes("nav-desk")).map((match) => match[1]!.match(/data-screen="([^"]+)"/)?.[1])
-  assert.deepEqual(phone, ["home", "needs", "activity"])
-  assert.match(visible, /class="nav-phone"[^>]*data-screen="home"[^>]*>[\s\S]*?<span class="nav-ic"><svg class="icon"[^>]*><use href="#i-home"><\/use><\/svg><\/span><span class="nav-label">/)
-  assert.equal(phone.length + 1 <= 5, true)
-  const sheet = general.match(/<details[\s\S]*<\/details>/)?.[0] ?? ""
-  assert.doesNotMatch(sheet, /data-screen="home"/)
   const homeCss = readFileSync(new URL("../src/web/css/home.css", import.meta.url), "utf8")
   assert.match(homeCss, /@media \(max-width: 600px\) \{[\s\S]*\.chat-stream \{[^}]*display:\s*block[^}]*overflow:\s*visible/)
   const homeUi = readFileSync(new URL("../src/web/ui/home.ts", import.meta.url), "utf8")
-  assert.match(homeUi, /h\("span", null, kindLabel\(String\(item\.kind\)\)\)/)
-  assert.match(homeUi, /h\("span", null, domainLabel\(String\(item\.domain \?\? ""\)\)\)/)
+  assert.match(homeUi, /class: "home-need"/)
+  assert.doesNotMatch(homeUi, /button\(String\(item\.title\)/)
 })
 
 test("standalone screen renders still expose filters for unit tests", () => {
   assert.match(renderBoard({ kind: "task", counts: { task: 1 }, columns: [{ id: "queued", cards: [{ id: "T-1", title: "One" }] }] }), /class="filters"/)
   assert.match(renderNeeds({ items: [{ id: "T-1", title: "Wait", reply: "openboard status" }] }), /data-needs-filter/)
-  assert.match(renderActivity({ events: [] }), /data-activity-filter/)
+  assert.match(renderActivity({ events: [] }), /placeholder="Filter by role or card"/)
   assert.match(renderApp({ views: { stats: { html: renderStats({ tasksPerHour: 1, parallelism: {}, roles: {}, tasks: [], held: 0, requeued: 0 }) } } }, "stats"), /data-since/)
 })
 
@@ -96,18 +87,62 @@ test("old stacked screen-head styles are gone", () => {
 })
 
 test("in-page sticky elements clear the sticky chrome", () => {
-  assert.match(css, /--stick:\s*\d+px/)
+  assert.match(css, /--stick:\s*var\(--top-h\)/)
   assert.match(css, /\.screen\s*>\s*section\s*>\s*h2\s*\{[^}]*top:\s*var\(--stick\)/)
   assert.match(css, /\.col\s*>\s*summary\s*\{[\s\S]*?top:\s*var\(--stick\)/)
   assert.doesNotMatch(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s*300px/)
-  assert.doesNotMatch(css, /#rail\b/)
   assert.match(css, /@media\s*\(min-width:\s*1100px\)\s*\{[\s\S]*\.col\s*>\s*summary\s*\{[^}]*top:\s*0/)
 })
 
-test("narrow desktop header keeps actions on the first row and keeps nav on one row", () => {
-  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*order:\s*1[^}]*flex:\s*1\s+1\s+100%/)
-  assert.match(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s+nav\s*\{[^}]*flex-wrap:\s*nowrap/)
-  assert.doesNotMatch(css, /@media\s*\(min-width:\s*721px\)\s*and\s*\(max-width:\s*1099px\)\s*\{[\s\S]*#nav-host\s*\{[^}]*overflow-x:\s*auto/)
+test("the shell separates domain tabs from the five primary rail actions", () => {
+  const nav = renderNav("list", 3, 0, { domainScreens: [{ id: "list", title: "List" }], domain: "product" })
+  assert.match(nav, /data-domain-screen="product:list" aria-current="page">List/)
+  assert.match(nav, /data-screen="needs"[^>]*>Needs me<span class="badge"[^>]*>3/)
+  assert.doesNotMatch(nav, />Activity<|>Stats<|>Agents</)
+  assert.match(nav, /class="utility-links"[\s\S]*data-screen="activity"[^>]*aria-label="Activity"[^>]*title="Activity"[\s\S]*data-screen="stats"[^>]*aria-label="Stats"[^>]*title="Stats"/)
+  const activity = renderNav("activity", 0, 0, { domainScreens: [{ id: "list", title: "List" }] })
+  assert.match(activity, /data-screen="activity"[^>]*aria-current="page"/)
+  assert.doesNotMatch(activity, /data-screen="stats"[^>]*aria-current/)
+  assert.doesNotMatch(shell, /id="rail"|--rail-w|margin-left:\s*var\(--rail/)
+  assert.doesNotMatch(css, /#rail\b|--rail-w|margin-left:\s*var\(--rail/)
+  assert.match(shell, /class="brand-home"[^>]*aria-label="Home"[^>]*title="Home"/)
+  assert.match(shell, /id="utility"[\s\S]*class="utility-links"[\s\S]*data-agents-open[^>]*aria-label="Agents"[^>]*title="Agents"[\s\S]*id="compose-slot"[\s\S]*id="status"/)
+  assert.match(shell, /<header class="top">[\s\S]*data-theme-toggle/)
+  assert.doesNotMatch(shell, /class="name">OpenBoard/)
+  assert.match(css, /\.top\s*\{[^}]*flex-wrap:\s*nowrap/)
+  assert.match(css, /#nav-host nav\s*\{\s*flex-wrap:\s*nowrap;?\s*\}/)
+  assert.match(css, /#nav-host nav\s*>\s*\*\s*\{[^}]*flex:\s*none/)
+  assert.match(css, /#project\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/)
+  assert.match(css, /\.utility\s+:is\(button,\s*a\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/)
+  assert.match(css, /@media\s*\(width\s*<\s*600px\)/)
+  assert.match(css, /@media\s*\(width\s*<\s*480px\)\s*\{[^}]*--bottom-h:\s*56px/)
+  assert.match(css, /@media\s*\(width\s*<\s*480px\)\s*\{(?:(?!@media)[\s\S])*?\.utility\s*\{[^}]*position:\s*fixed/)
+  assert.match(client, /utility-links/)
+  assert.match(client, /agentsOpener\.setAttribute\("aria-current", "page"\)/)
+})
+
+test("the Home link uses the global domain and its configured Home screen", () => {
+  const local = { name: "product", title: "Product", badge: 0 }
+  const global = { name: "general", title: "General", scope: "global" as const, badge: 0,
+    screens: [{ id: "overview", title: "Home", layout: "home" as const, builtin: "home" }] }
+  assert.equal(globalHome([local]), undefined)
+  assert.equal(homeHref(globalHome([local, global])!), "#domain=general&dscreen=overview")
+})
+
+test("overflow shows zero, one or multiple destinations without redundant More controls", () => {
+  const roadmap = { id: "roadmap", title: "Roadmap" }
+  const release = { id: "release", title: "Release" }
+  assert.doesNotMatch(renderNav("needs", 0, 0, { domainScreens: [roadmap, release] }), /class="more"/)
+  const single = renderNav("needs", 0, 0, { domainScreens: [roadmap] })
+  assert.doesNotMatch(single, /class="more"/)
+  assert.match(single, /data-screen="release" aria-label="Release"/)
+  assert.match(renderNav("needs"), /class="more"/)
+})
+
+test("rejected status lists escaped ids and reasons with a requeue action when writable", () => {
+  const opts = { severity: "rejected", label: "1 rejected", rejected: [{ id: "T-1", reason: "<stale>", target: "T-1" }] }
+  assert.match(renderStatusPill({ ...opts, write: true }), /T-1[\s\S]*&lt;stale&gt;[\s\S]*data-status-requeue="T-1"/)
+  assert.doesNotMatch(renderStatusPill(opts), /data-status-requeue/)
 })
 
 test("domain switcher and chips keep labels on one line; list meta stays in the row body", () => {
@@ -123,6 +158,13 @@ test("domain switcher and chips keep labels on one line; list meta stays in the 
 
 test("auth screen clears hoisted nav and context chrome", () => {
   assert.match(client, /function renderAuthScreen\([\s\S]*?hoistChrome\(\)/)
-  assert.match(client, /function hoistChrome\([\s\S]*?navHost\?\.replaceChildren\(\.\.\.\(nav \? \[nav\] : \[\]\)\)/)
+  assert.match(client, /function hoistNav\([\s\S]*?navHost\?\.replaceChildren\(\.\.\.\(nav \? \[nav\] : \[\]\)\)/)
   assert.match(client, /function hoistChrome\([\s\S]*?contextHost\.replaceChildren\(\.\.\.\(filters \? \[filters\] : \[\]\)\)[\s\S]*?contextHost\.hidden = !filters/)
+})
+
+test("phone navigation includes Home and Needs me and gives the header identity room", () => {
+  const nav = renderNav("needs")
+  assert.match(nav, /class="utility-links"[^>]*>.*data-screen="home".*data-screen="needs".*data-screen="activity".*data-screen="stats"/)
+  assert.match(css, /width\s*<\s*480px[\s\S]*\.identity\s*\{[^}]*flex:\s*1/)
+  assert.match(css, /width\s*<\s*480px[\s\S]*\.utility\s*\{[^}]*repeat\(5,/)
 })

@@ -335,7 +335,7 @@ test("default web snapshot keeps domains and omits records; /api/view/records st
   }
 })
 
-test("web helpers: multi-domain switcher and chips; single-domain render stays without them", () => {
+test("web helpers: multi-domain switcher, single-domain header chip and per-item chips", () => {
   const switcher = (render as { renderDomainSwitcher?: Function }).renderDomainSwitcher
   const chip = (render as { renderDomainChip?: Function }).renderDomainChip
   const { domainLabel } = render
@@ -353,6 +353,7 @@ test("web helpers: multi-domain switcher and chips; single-domain render stays w
   assert.match(pmSwitch, /aria-label="Projects"/)
   assert.match(pmSwitch, /menuitemradio[^>]*>Projects/)
   assert.match(pmSwitch, /class="caret"/)
+  assert.match(switcher!([domains[0]], "engineering"), /data-domain-chip="engineering"/)
   const pmChip = chip!("projects", "Projects")
   assert.match(pmChip, /domain-chip/)
   assert.match(pmChip, />Projects</)
@@ -448,8 +449,8 @@ test("manifest screens: three layouts render, Projects Roadmap/Releases leave Mo
     { id: "releases", title: "Releases" },
   ]
   const nav = render.renderNav("roadmap", 0, 0, { domainScreens: pmScreens, hideProjects: true, domain: "projects" })
-  assert.match(nav, /nav-desk domain-tab[^>]*data-screen="roadmap"/)
-  assert.match(nav, /nav-desk domain-tab[^>]*data-screen="releases"/)
+  assert.match(nav, /data-domain-screen="projects:roadmap" aria-current="page">Roadmap/)
+  assert.match(nav, /data-domain-screen="projects:releases">Releases/)
   const more = nav.match(/<div class="more-panel">([\s\S]*?)<\/div>/)?.[1] ?? ""
   assert.doesNotMatch(more, /data-screen="failures"/)
   assert.doesNotMatch(more, /data-screen="release"/)

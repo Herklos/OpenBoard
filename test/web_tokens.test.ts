@@ -60,7 +60,9 @@ function parseThemeBlocks(source: string): Record<string, Record<string, string>
 
 test("theme token hex values meet WCAG contrast in dark and light", () => {
   const themes = parseThemeBlocks(css)
-  assert.ok(themes.dark, "dark theme tokens")
+  const dark = { ...themes.root, ...themes.dark }
+  assert.deepEqual(["bg", "surface-1", "surface-2", "border", "ink", "ink-2", "ink-3", "accent", "ok", "warn", "danger", "info"].map((key) => dark[key]),
+    ["#0d1117", "#151b23", "#1d2631", "#27303b", "#e6edf3", "#b4c0cc", "#8d9aa8", "#7aa2ff", "#4cc38a", "#e3b341", "#ff7b72", "#6cc4e8"])
   assert.ok(themes.light, "light theme tokens")
   const textOnSurface = ["ink", "ink-2", "ink-3", "accent", "ok", "warn", "danger", "info"] as const
   for (const name of ["dark", "light"] as const) {
@@ -69,7 +71,7 @@ test("theme token hex values meet WCAG contrast in dark and light", () => {
       assert.ok(vars[key], `${name} missing --${key}`)
     }
     for (const fg of textOnSurface) {
-      for (const bg of ["surface-1", "surface-2"] as const) {
+      for (const bg of ["bg", "surface-1", "surface-2", "surface-3", "accent-soft"] as const) {
         const score = ratio(vars[fg]!, vars[bg]!)
         assert.ok(score >= 4.5, `${name} --${fg} on --${bg}: ${score.toFixed(2)}`)
       }

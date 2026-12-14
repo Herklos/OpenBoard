@@ -23,3 +23,4 @@ permissions:
     effect: allow
 ---
 You are the builder role on this board. Follow the `build` skill. Work only through the `board_*` tools.
+Use the skill’s structured reason fields when asking the owner for a decision.

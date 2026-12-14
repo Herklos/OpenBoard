@@ -1,10 +1,10 @@
 import {
-  ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
-  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
+  ACTION_TEXT, COLUMN_LABEL, EMPTY, HOME, KIND_KEYS, NAV_MORE, SCREEN_LABEL, ago, actionVerb, allLabel, approvalType, blockedType,
+  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, fullSummaryLabel, historyTitle, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
+  ACTIVITY_LIMIT, loadOlderLabel, moreLabel, newEventsLabel, newLabel, needsApplies, needsMore, needsRecommended, needsSameCause, noDetail, noteRequired, nothingHereYet, openSessionLabel, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
   stalledNoWriter, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
-import type { FeedItem } from "./feed.ts"
+import type { FeedItem, FeedStep } from "./feed.ts"
 import { iconMarkup } from "./icons.ts"
 import { domainLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
 
@@ -165,7 +165,9 @@ export function paintListCursor(items: readonly CursorEl[], cursor: number): voi
 }
 
 export function openListItem(item: { querySelector(sel: string): { click(): void } | null } | undefined): void {
-  item?.querySelector("[data-id]")?.click()
+  const card = item?.querySelector("[data-id]")
+  if (card) { card.click(); return }
+  item?.querySelector("[data-session]")?.click()
 }
 
 export function selectDecide(
@@ -299,17 +301,10 @@ function leadQuestion(summary: unknown): { lead: string; rest: string } {
 
 export function needTypeOf(item: Record<string, unknown>): "approval" | "question" | "blocked" {
   if (item.gate === true) return "approval"
-  if (item.seen && item.requeueable === true) return "question"
+  if (item.seen && (item.seen as { phase?: unknown }).phase !== "held" && item.requeueable === true) return "question"
   if (item.requeueable === true || (typeof item.blocked === "string" && item.blocked)) return "blocked"
   if (item.seen) return "approval"
   return "question"
-}
-
-function needTypePill(item: Record<string, unknown>): string {
-  const type = needTypeOf(item)
-  if (type === "approval") return pill("needs_you", "alert", approvalType)
-  if (type === "blocked") return pill("held", "stop", blockedType)
-  return pill("in_review", "search", questionType)
 }
 
 function statusIcon(cls: string): string {
@@ -323,37 +318,31 @@ function statusLabel(state: string): string {
   if (state === "live") return statusLive
   if (state === "reconnecting") return statusOffline
   if (state === "journal stopped") return statusStopped
-  if (state === "token missing") return STATE_TEXT["token missing"]!.text.replace(/\s+$/, "")
+  if (state === "token missing") return "No token"
   if (state === "token invalid") return "Link expired"
   return state
 }
 
-export function renderStatusPill(opts: { severity: string; label: string; detail?: string; command?: string; reasons?: string[] }): string {
+export function renderStatusPill(opts: { severity: string; label: string; key?: string; detail?: string; command?: string; rejected?: { id: string; reason: string; target?: string }[]; write?: boolean }): string {
   const cls = opts.severity === "live" ? "live"
     : opts.severity === "reconnecting" || opts.severity === "offline" ? "reconnecting"
     : opts.severity === "stopped" || opts.severity === "drift" ? "stopped"
     : "missing"
   const detail = opts.detail ? `<p class="banner-text">${esc(opts.detail)}</p>` : ""
-  const reasons = opts.reasons?.length
-    ? `<ul class="status-reasons">${opts.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>`
+  const reasons = opts.rejected?.length
+    ? `<ul class="status-reasons">${opts.rejected.map(({ id, reason, target }) =>
+        `<li><strong>${esc(id)}</strong><span>${esc(reason)}</span>${opts.write && target ? `<button type="button" class="ghost" data-status-requeue="${esc(target)}">${esc(actionVerb("requeue"))}</button>` : ""}</li>`).join("")}</ul>`
     : ""
   const command = opts.command ? copyBlock(opts.command) : ""
-  return `<details class="status-pill banner is-${cls}"><summary role="status" aria-live="polite">${statusIcon(cls)} <span class="banner-text">${esc(opts.label)}</span></summary><div class="status-menu">${detail}${reasons}${command}</div></details>`
+  const icon = cls === "live" ? '<span class="live-dot" aria-hidden="true"></span>' : statusIcon(cls)
+  return `<details class="status-pill banner is-${cls}" data-status="${esc(opts.key ?? opts.severity)}"><summary aria-label="${esc(opts.label)}">${icon}<span class="banner-text${cls === "live" ? " sr" : ""}" role="status" aria-live="polite">${esc(opts.label)}</span></summary><div class="status-menu">${detail}${reasons}${command}</div></details>`
 }
 
 export function renderBanner(state: string, when = ""): string {
-  const known = STATE_TEXT[state]
-  const entry = known ?? { text: esc(state), command: "" }
-  const shown = esc(when || unknownWhen)
-  const text = known ? entry.text.replaceAll("{when}", shown) : entry.text
-  const after = entry.after ? ` ${esc(entry.after)}` : ""
-  const cls = state === "journal stopped" ? "stopped"
-    : state === "token missing" || state === "token invalid" ? "missing"
-    : state === "reconnecting" ? "reconnecting"
-    : "live"
-  const label = statusLabel(state)
-  const detail = state === "live" ? text : `${text}${after}`
-  return `<details class="status-pill banner is-${cls}"><summary role="status" aria-live="polite">${statusIcon(cls)} <span class="banner-text">${esc(label)}</span></summary><div class="status-menu"><p class="banner-text">${detail}</p>${copyBlock(entry.command)}</div></details>`
+  const entry = STATE_TEXT[state] ?? { text: state, command: "" }
+  const text = entry.text.replaceAll("{when}", when || unknownWhen)
+  const severity = state === "journal stopped" ? "stopped" : state === "live" || state === "reconnecting" ? state : "auth"
+  return renderStatusPill({ severity, key: "connection", label: statusLabel(state), detail: text + (entry.after ? ` ${entry.after}` : ""), command: entry.command })
 }
 
 function pill(cls: string, icon: string, label: string): string {
@@ -471,19 +460,16 @@ function decisionForm(item: Record<string, unknown>): string {
   const radios: string[] = []
   const buttons: string[] = []
   if (gate && seen) {
-    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="approve" data-decide-action="approve"> ${ACTION_TEXT.approve}</label>`)
-    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="reject" data-decide-action="reject"> ${ACTION_TEXT.reject}</label>`)
+    radios.push(`<input type="radio" name="${radioName}" value="approve">`)
+    radios.push(`<input type="radio" name="${radioName}" value="reject">`)
     buttons.push(`<button type="button" class="primary" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button>`)
     buttons.push(`<button type="button" class="ghost danger" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button>`)
   }
   if (item.requeueable === true) {
-    radios.push(`<label class="segment-item"><input type="radio" name="${radioName}" value="requeue" data-decide-action="requeue"> ${ACTION_TEXT.requeue}</label>`)
+    radios.push(`<input type="radio" name="${radioName}" value="requeue">`)
     buttons.push(`<button type="button" class="ghost" data-act="requeue" ${target}>${ACTION_TEXT.requeue}</button>`)
   }
-  const segment = radios.length
-    ? `<fieldset class="segment decide-segment" aria-label="${esc(decideHint)}"><legend class="sr">${esc(decideHint)}</legend>${radios.join("")}</fieldset>`
-    : ""
-  return `<form data-decide><div class="field"><div class="note-head"><span class="note-label">${ACTION_TEXT.note}</span>${segment}</div><textarea data-note data-draft="note:${esc(item.id)}" rows="3" aria-label="${esc(ACTION_TEXT.note)}" aria-describedby="${noteId}"></textarea></div><p class="field-error" id="${noteId}" data-note-error hidden></p><p class="field-error" data-decide-hint hidden>${esc(decideHint)}</p><div class="actions">${buttons.join("")}</div></form>`
+  return `<form data-decide><div hidden>${radios.join("")}</div><div class="field"><div class="note-head"><span class="note-label">${ACTION_TEXT.note}</span></div><textarea data-note data-draft="note:${esc(item.id)}" rows="3" aria-label="${esc(ACTION_TEXT.note)}" aria-describedby="${noteId}"></textarea></div><p class="field-error" id="${noteId}" data-note-error hidden></p><p class="field-error" data-decide-hint hidden>${esc(decideHint)}</p><div class="actions">${buttons.join("")}</div></form>`
 }
 
 function queuedRow(item: OverlayItem, id: string, writerAlive: boolean, now: number): string {
@@ -545,8 +531,37 @@ function questionBlock(summary: unknown): string {
   if (summary === null || summary === undefined || summary === "") return ""
   const { lead, rest } = leadQuestion(summary)
   const head = `<p class="question summary">${escapeProse(lead)}</p>`
-  if (!rest) return head
-  return `${head}<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>`
+  const more = rest ? `<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>` : ""
+  const full = lead.length > 40 || lead.split("\n").length > 2
+    ? `<details class="question-more"><summary>${fullSummaryLabel}</summary><p class="summary">${escapeProse(summary)}</p></details>`
+    : ""
+  return head + more + full
+}
+
+function blockerList(blockers: unknown[]): string {
+  return blockers.length
+    ? `<ul class="need-blockers">${blockers.map((text) => `<li class="need-line" tabindex="0">${escapeProse(text)}</li>`).join("")}</ul>`
+    : ""
+}
+
+function structuredReply(item: Record<string, unknown>, ids: string[], write: boolean) {
+  const options = item.options as { id: string; label: string; recommended?: boolean }[] | undefined
+  const actions = options?.length ? options.slice(0, 3) : [
+    ...(item.gate ? [{ id: "approve", label: ACTION_TEXT.approve }, { id: "reject", label: ACTION_TEXT.reject }] : []),
+    ...(item.requeueable ? [{ id: "requeue", label: ACTION_TEXT.requeue }] : []),
+  ]
+  if (!write) return replyBlock(options?.length
+    ? actions.map(({ id }) => `openboard choose ${item.id} ${id}`)
+    : commandList(item))
+  const hash = item.sameAsHash ?? (item.seen as { pendingHash?: string } | null)?.pendingHash
+  const applies = ids.length > 1 ? needsApplies(ids) : ""
+  const buttons = actions.map(({ id, label, recommended }) =>
+    `<button type="button" class="${recommended ? "primary" : "ghost"}" data-act="choose" data-option="${esc(id)}" data-target="${esc(item.id)}" data-hash="${esc(hash)}"${recommended ? ` aria-label="${esc(needsRecommended(label))}"` : ""}>${esc(label)}</button>`,
+  ).join("")
+  const note = actions.some(({ id }) => id === "reject") && !options?.length
+    ? `<textarea data-note data-draft="note:${esc(item.id)}" rows="2" aria-label="${esc(ACTION_TEXT.note)}" required></textarea>`
+    : ""
+  return `${note}${applies ? `<p class="need-line" data-applies tabindex="0">${esc(applies)}</p>` : ""}<div class="actions">${buttons}</div>`
 }
 
 function needsTypeFilters(items: Record<string, unknown>[], active: string): string {
@@ -598,7 +613,9 @@ export function renderNeeds(
   const writerAlive = overlay?.writer.alive !== false
   const cards = [...visible].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => {
     const id = String(item.id ?? "")
-    const queued = byTarget.get(id)?.state === "queued" ? byTarget.get(id)! : undefined
+    const ids = [id, ...(Array.isArray(item.sameAs) ? item.sameAs.map(String) : [])]
+    const queued = ids.map((member) => byTarget.get(member)).find((row) => row?.state === "queued")
+    const blockers = Array.isArray(item.blockers) ? item.blockers : undefined
     const overlayRefused = byTarget.get(id)?.state === "refused" ? byTarget.get(id)! : undefined
     const localReason = refused[id]
     const reason = localReason
@@ -609,17 +626,30 @@ export function renderNeeds(
     const classes = ["card", "is-needs_you", queued ? "is-queued" : "", stalled ? "is-stalled" : "", "is-open"].filter(Boolean).join(" ")
     const age = typeof item.ageSeconds === "number" ? ageTime(item.ageSeconds, now) : ""
     const reply = queued
-      ? queuedRow(queued, id, writerAlive, now)
+      ? queuedRow(queued, queued.targetId ?? id, writerAlive, now)
+      : blockers ? structuredReply(item, ids, write)
       : write && (item.seen || item.requeueable === true) ? writeReply(item) : replyBlock(commandList(item))
     const banner = !queued && reason ? refusedBanner(reason, id) : ""
     const domain = typeof item.domain === "string" ? item.domain : ""
-    const chip = multiDomain && domain ? ` ${renderDomainChip(domain, domainTitles[domain])}` : ""
+    const chip = multiDomain && domain ? renderDomainChip(domain, domainTitles[domain]) : ""
+    const more = blockers?.slice(3) ?? []
+    const summary = blockers
+      ? `<p class="need-line" tabindex="0">${escapeProse(item.summary)}</p>${blockerList(blockers.slice(0, 3))}${more.length
+        ? `<details class="question-more"><summary>${needsMore(more.length)}</summary>${blockerList(more)}</details>`
+        : ""}`
+      : questionBlock(item.summary || item.decision)
+    const group = ids.length > 1 ? `<p class="need-line" tabindex="0">${esc(needsSameCause(ids))}</p>` : ""
     return `<article class="${classes}" data-need="${esc(id)}">
 ${banner}
-<button type="button" class="idline" data-need-toggle aria-expanded="true"><span class="id">${esc(item.id)}</span>${needTypePill(item)}${chip}<span class="age">${age}</span></button>
+<div class="need-head">
+<button type="button" class="chip" data-need-toggle aria-expanded="true" aria-label="Toggle ${esc(item.id)}">${esc(item.id)}</button>
+<h3 class="title">${openButton(item.id, item.title)}</h3>
+<span class="age">${age}</span>
+</div>
 <div class="card-body">
-<h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>
-${questionBlock(item.summary)}
+${chip}
+${group}
+${summary}
 ${evidenceLine(item.evidence, id)}
 ${reply}
 </div>
@@ -913,10 +943,46 @@ export function mergeRefusedIntoActivity(
   return extra.length ? [...events, ...extra] : events
 }
 
-function clock(ts: string): string {
+const RUNNER_FOLD = new Set(["runner_suspended", "runner_resumed", "runner_fallback"])
+
+function activityClock(ts: string, now: number): string {
   const parsed = Date.parse(ts)
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString().slice(11, 19) : ts
+  if (!Number.isFinite(parsed)) return ""
+  if (now > parsed && now - parsed < 60 * 60 * 1000) return `${Math.floor((now - parsed) / 60000)}m`
+  const d = new Date(parsed)
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `${p(d.getHours())}:${p(d.getMinutes())}`
 }
+
+function plainTimes(ts: string): string {
+  const parsed = Date.parse(ts)
+  if (!Number.isFinite(parsed)) return ts
+  const d = new Date(parsed)
+  const p = (n: number) => String(n).padStart(2, "0")
+  const local = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())} local`
+  return `${local} · ${new Date(parsed).toISOString()}`
+}
+
+type OutcomeKind = "running" | "held" | "limit" | "failed" | "done"
+
+function outcomeKind(item: FeedItem): OutcomeKind {
+  const verb = item.verb ?? ""
+  const text = `${verb} ${item.sentence}`.toLowerCase()
+  if (verb === "running" || verb === "claimed") return "running"
+  if (verb === "held" || verb === "blocked") return "held"
+  if (/\blimit\b/.test(text)) return "limit"
+  if (item.problem || verb === "failed" || verb === "error" || verb === "runner_refused" || verb === "runner_stopped" || (verb === "end" && (text.includes("failed") || text.includes("idle")))) return "failed"
+  return "done"
+}
+
+function outcomeWord(item: FeedItem): string {
+  const kind = outcomeKind(item)
+  if (kind === "failed" && /\bidle\b/i.test(`${item.verb ?? ""} ${item.sentence}`)) return "idle"
+  return kind
+}
+
+const OUTCOME_ICON: Record<OutcomeKind, string> = { running: "play", held: "pause", limit: "gauge", failed: "x", done: "check" }
+const OUTCOME_COLOR: Record<OutcomeKind, string> = { running: "accent", held: "warn", limit: "info", failed: "danger", done: "ok" }
 
 
 
@@ -929,21 +995,45 @@ function feedSentence(item: FeedItem): string {
   return item.sentence
 }
 
-function feedRow(item: FeedItem): string {
-  const parsed = Date.parse(item.ts)
-  const tip = Number.isFinite(parsed) ? formatUtc(parsed) : ""
-  const dataTs = Number.isFinite(parsed) ? ` data-ts="${parsed}"` : ""
-  const tone = item.problem ? (String(item.verb).includes("fail") || item.sentence.includes("✗") ? " is-err" : " is-warn") : ""
-  const role = item.role
-    ? `<button type="button" class="feed-role" data-feed-role="${esc(item.role)}">${esc(item.role)}</button>`
-    : ""
-  const card = item.card
-    ? `<button type="button" class="feed-card" data-feed-card="${esc(item.card)}">${esc(item.card)}</button> `
-    : ""
-  const sentence = item.session
-    ? `<button type="button" class="feed-sentence" data-session="${esc(item.session)}">${esc(feedSentence(item))}</button>`
-    : `<span class="feed-sentence">${esc(feedSentence(item))}</span>`
-  return `<div class="feed-line${tone}" data-event="${esc(item.key)}"><time${dataTs} title="${esc(tip)}">${esc(clock(item.ts))}</time>${role}<span class="feed-body">${card}${sentence}</span></div>`
+function summaryText(item: FeedItem): string {
+  let text = feedSentence(item)
+  const card = item.card ?? ""
+  if (card && (text.startsWith(`${card} `) || text.startsWith(`${card}:`) || text.startsWith(`${card}·`))) text = text.slice(card.length).replace(/^[\s·:]+/, "")
+  return text.replace(/^(held|failed|done|running|claimed|limit|idle)\s*:\s*/i, "")
+}
+
+function stepHtml(step: FeedStep, verb = step.verb ?? ""): string {
+  const parsed = Date.parse(step.ts)
+  const d = new Date(parsed)
+  const p = (n: number) => String(n).padStart(2, "0")
+  const clock = Number.isFinite(parsed) ? `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` : step.ts
+  const role = step.role ? `<button type="button" data-feed-role="${esc(step.role)}">${esc(step.role)}</button>` : ""
+  const bits = [step.model, step.tokens, step.duration].filter(Boolean).map((bit) => `<span class="n">${esc(bit)}</span>`).join("")
+  const mark = verb ? ` data-verb="${esc(verb)}"` : ""
+  return `<li${mark}><time>${esc(clock)}</time>${role}${bits}<span>${esc(step.sentence)}</span><span class="when">${esc(plainTimes(step.ts))}</span></li>`
+}
+
+function groupRow(item: FeedItem, now: number): string {
+  const kind = outcomeKind(item)
+  const summary = summaryText(item)
+  const title = item.title || summary
+  const role = item.role ? `<button type="button" class="chip" data-feed-role="${esc(item.role)}">${esc(item.role)}</button>` : ""
+  const card = item.card ? `<button type="button" class="chip" data-feed-card="${esc(item.card)}">${esc(item.card)}</button>` : ""
+  const session = item.session ? `<button type="button" data-session="${esc(item.session)}">${openSessionLabel}</button>` : ""
+  const steps = (item.steps?.length ? item.steps : [{ ts: item.ts, role: item.role, sentence: summary || item.sentence }]).map((step) => stepHtml(step)).join("")
+  return `<details class="act-group" data-event="${esc(item.key)}"><summary><span class="ic is-${kind}" style="color:var(--${OUTCOME_COLOR[kind]})">${iconMarkup(OUTCOME_ICON[kind])}</span><span class="mid">${card}${role}<span class="ttl">${esc(title)}</span><span class="out">${esc(outcomeWord(item))}</span></span><time class="t">${esc(activityClock(item.ts, now))}</time><span class="sum">${esc(summary)}</span></summary><div class="act-detail">${session}<ol class="act-steps">${steps}</ol></div></details>`
+}
+
+function chipOk(item: FeedItem, chip?: FeedChip | null): boolean {
+  if (!chip) return true
+  if (chip.kind === "role") return item.role === chip.value
+  return (item.card ?? "") === chip.value
+}
+
+function runnerBlock(items: FeedItem[]): string {
+  const label = `${items.length} runner event${items.length === 1 ? "" : "s"}`
+  const steps = items.map((item) => stepHtml({ ts: item.ts, role: item.role, sentence: item.sentence }, item.verb ?? "")).join("")
+  return `<details class="act-runner" style="color:var(--ink-3)" data-event="runner|${esc(items[0]!.key)}"><summary>${esc(label)}</summary><ol class="act-steps" style="grid-column:1/-1">${steps}</ol></details>`
 }
 
 export function activityBody(
@@ -953,43 +1043,53 @@ export function activityBody(
   filter: string,
   opts?: { newCount?: number; chip?: FeedChip | null },
 ): string {
-  const problemCount = merged.filter((item) => feedMatches(item, "problems")).length
-  const events = merged.filter((item) => feedMatches(item, filter, opts?.chip))
+  const problems = filter === "problems" || filter === "failures"
+  const folded = merged.filter((item) => RUNNER_FOLD.has(item.verb ?? "") && chipOk(item, opts?.chip) && (!problems || item.problem))
+  const events = merged.filter((item) => !RUNNER_FOLD.has(item.verb ?? "") && feedMatches(item, filter, opts?.chip))
   const limited = events.length > ACTIVITY_LIMIT
   const shown = limited ? events.slice(0, ACTIVITY_LIMIT) : events
-  const chip = (id: string, label: string, badge = 0) => {
-    const mark = badge > 0 ? ` <span class="badge">${badge}</span>` : ""
-    return `<button type="button" data-activity-filter="${id}" aria-pressed="${filter === id ? "true" : "false"}">${esc(label)}${mark}</button>`
-  }
-  const extra = opts?.chip
-    ? `<button type="button" data-feed-clear>${esc(opts.chip.value)} ✕</button>`
-    : ""
-  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("problems", activityProblems, problemCount)}${extra}</div>`
+  const token = problems ? "problems" : opts?.chip?.value
+  const extra = token ? `<button type="button" data-feed-clear>${esc(token)} ✕</button>` : ""
+  const filters = `<div class="filters" role="group" aria-label="Filter by role or card"><input type="text" data-activity-query placeholder="Filter by role or card" aria-label="Filter by role or card">${extra}</div>`
   const newCount = opts?.newCount ?? 0
   const newPill = newCount > 0
     ? `<button type="button" class="activity-new" data-activity-new>${esc(newEventsLabel(newCount))}</button>`
     : ""
-  if (!shown.length) return `${filters}${newPill}${empty("activity")}${flag(view)}`
-  const groups = new Map<string, { heading: string; title: string; list: FeedItem[] }>()
+  const blocks: { ts: string; html: string }[] = shown.map((item) => ({ ts: item.ts, html: groupRow(item, now) }))
+  const byDay = new Map<string, FeedItem[]>()
+  for (const item of folded) {
+    const parsed = Date.parse(item.ts)
+    const key = Number.isFinite(parsed) ? localDayKey(parsed) : unknownDate
+    const list = byDay.get(key) ?? []
+    list.push(item)
+    byDay.set(key, list)
+  }
+  for (const list of byDay.values()) {
+    list.sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)
+    blocks.push({ ts: list[0]!.ts, html: runnerBlock(list) })
+  }
+  blocks.sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)
+  if (!blocks.length) return `${filters}${newPill}${empty("activity")}${flag(view)}`
+  const groups = new Map<string, { heading: string; title: string; html: string[] }>()
   const order: string[] = []
-  for (const event of shown) {
-    const parsed = Date.parse(event.ts)
+  for (const block of blocks) {
+    const parsed = Date.parse(block.ts)
     const key = Number.isFinite(parsed) ? localDayKey(parsed) : unknownDate
     let group = groups.get(key)
     if (!group) {
       group = {
         heading: Number.isFinite(parsed) ? localDayHeading(parsed, now || parsed) : unknownDate,
         title: Number.isFinite(parsed) ? localDayTitle(parsed) : "",
-        list: [],
+        html: [],
       }
       groups.set(key, group)
       order.push(key)
     }
-    group.list.push(event)
+    group.html.push(block.html)
   }
   const body = order.map((key) => {
     const group = groups.get(key)!
-    return `<section><h2 title="${esc(group.title)}">${esc(group.heading)}</h2>${group.list.map((event) => feedRow(event)).join("")}</section>`
+    return `<section class="act-day"><h2>${esc(group.heading)} <span class="sr">${esc(group.title)}</span></h2>${group.html.join("")}</section>`
   }).join("")
   const older = view?.truncated || limited
     ? `<button type="button" class="ghost activity-older" data-activity-older>${esc(loadOlderLabel)}</button>`
@@ -1070,30 +1170,30 @@ export function renderNav(
   queuedCount = 0,
   opts?: { domainScreens?: { id: string; title: string }[]; hideProjects?: boolean; domain?: string },
 ): string {
-  const badge = needsCount > 0 ? `<span class="badge">${needsCount}</span>` : ""
-  const queued = queuedCount > 0 ? ` <span class="quiet">${esc(queuedCountLabel(queuedCount))}</span>` : ""
+  const badge = needsCount > 0 ? `<span class="badge" aria-hidden="true">${needsCount}</span>` : ""
+  const queued = queuedCount > 0 ? queuedCountLabel(queuedCount) : ""
   const domainScreens = opts?.domainScreens ?? []
-  const domainIds = new Set(domainScreens.map((s) => s.id))
-  const btn = (name: string, label: string, cls = "", iconName?: string) => {
-    const icon = iconName ? `<span class="nav-ic">${iconMarkup(iconName)}</span>` : (NAV_ICON[name] ? `<span class="nav-ic">${iconMarkup(NAV_ICON[name]!)}</span>` : "")
-    const klass = cls ? ` class="${cls}"` : ""
-    const domainAttr = opts?.domain && domainIds.has(name) ? ` data-domain-screen="${esc(opts.domain)}:${esc(name)}"` : ""
-    return `<button type="button"${klass} data-screen="${esc(name)}"${domainAttr}${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${label}${name === "needs" ? queued : ""}</span>${name === "needs" ? badge : ""}</button>`
+  const btn = (name: string, label: string, domain = "") => {
+    const domainAttr = domain ? ` data-domain-screen="${esc(domain)}:${esc(name)}"` : ""
+    const queuedMark = name === "needs" && queued ? `<span class="nav-queued">· ${esc(queued)}</span>` : ""
+    const currentAttr = name === current ? ' aria-current="page"' : ""
+    return `<button type="button" data-screen="${esc(name)}"${domainAttr}${currentAttr}>${esc(label)}${name === "needs" ? badge : ""}${queuedMark}</button>`
   }
-  const bar = domainScreens.length
-    ? `${btn("needs", SCREEN_LABEL.needs)}${btn("activity", SCREEN_LABEL.activity)}`
-    : NAV_BAR.map((name) => btn(name, SCREEN_LABEL[name])).join("")
-  const moreNames = (NAV_MORE as readonly string[]).filter((name) => !domainIds.has(name) && !(opts?.hideProjects && (name === "roadmap" || name === "release")))
-  const homeScreens = domainScreens.filter((s) => s.id === "home")
-  const otherScreens = domainScreens.filter((s) => s.id !== "home")
-  const domainMore = otherScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
-  const more = `${btn("stats", SCREEN_LABEL.stats, "nav-phone")}${moreNames.map((name) => btn(name, SCREEN_LABEL[name as (typeof SCREENS)[number]])).join("")}${domainMore}`
-  const sheet = `<details class="more"><summary><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
-  const desk = (s: { id: string; title: string }) => btn(s.id, esc(s.title), "nav-desk domain-tab")
-  const homePhone = homeScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
-  const homeDesk = homeScreens.map(desk).join("")
-  const otherDesk = otherScreens.map(desk).join("")
-  return `<nav aria-label="${esc(screensLabel)}">${homePhone}${homeDesk}${bar}${otherDesk}${btn("stats", SCREEN_LABEL.stats, "nav-desk")}${sheet}</nav>`
+  const iconBtn = (name: "home" | "needs" | "activity" | "stats") => {
+    const label = name === "home" ? HOME.title : SCREEN_LABEL[name]
+    const currentAttr = name === current ? ' aria-current="page"' : ""
+    const phone = name === "home" || name === "needs" ? ' class="phone-nav"' : ""
+    return `<button type="button"${phone} data-screen="${name}" aria-label="${esc(label)}" title="${esc(label)}"${currentAttr}>${iconMarkup(NAV_ICON[name])}</button>`
+  }
+  const more = NAV_MORE.filter((name) => !opts?.hideProjects && !domainScreens.some((item) => item.id === name))
+  const overflow = more.length > 1
+    ? `<details class="more"><summary aria-label="${moreLabel}">${moreLabel}</summary><div class="more-panel">${more.map((name) => btn(name, SCREEN_LABEL[name])).join("")}</div></details>`
+    : more.map((name) => `<button type="button" data-screen="${esc(name)}" aria-label="${esc(SCREEN_LABEL[name])}"${name === current ? ' aria-current="page"' : ""}>${esc(SCREEN_LABEL[name])}</button>`).join("")
+  const tabs = domainScreens.length
+    ? domainScreens.map(({ id, title }) => btn(id, title, opts?.domain)).join("")
+    : btn("board", SCREEN_LABEL.board)
+  const utility = (["home", "needs", "activity", "stats"] as const).map((name) => iconBtn(name)).join("")
+  return `<nav aria-label="${esc(screensLabel)}">${tabs}${btn("needs", SCREEN_LABEL.needs)}${overflow}<div class="utility-links">${utility}</div></nav>`
 }
 
 export function renderApp(
@@ -1147,13 +1247,15 @@ export function renderApp(
   else body = empty("needs", runnerOn)
   const label = opts?.domainScreen?.title ?? SCREEN_LABEL[name as (typeof SCREENS)[number]] ?? name
   const countMark = name === "needs" && counts.active > 0 ? ` <span class="n">${counts.active}</span>` : ""
-  const oldest = name === "needs" && counts.oldestAgeSeconds !== undefined
-    ? `<p class="oldest-meta">${esc(oldestWaitingLine(ago(counts.oldestAgeSeconds)))}</p>`
+  const waiting = counts.oldestAgeSeconds === undefined ? "" : oldestWaitingLine(ago(counts.oldestAgeSeconds))
+  const queued = counts.queued ? queuedCountLabel(counts.queued) : ""
+  const oldest = name === "needs" && (waiting || queued)
+    ? `<p class="oldest-meta">${esc([waiting, queued].filter(Boolean).join(" · "))}</p>`
     : ""
   const { filters, body: main } = pullFilters(body)
   const context = filters ? `<div class="context">${filters}</div>` : ""
-  const domainScreens = (isMulti || domainInfo?.scope === "global") && domainInfo ? (domainInfo.screens ?? []).filter((s) => s.id !== "agents").map((s) => ({ id: s.id, title: s.title })) : []
-  const nav = renderNav(name, counts.active, counts.queued, { domainScreens, hideProjects: hasProjects && isMulti, domain: selectedDomain })
+  const domainScreens = (domainInfo?.screens ?? []).filter((s) => s.id !== "agents")
+  const nav = renderNav(name, counts.active, counts.queued, { domainScreens, hideProjects: hasProjects, domain: selectedDomain })
   if (opts?.domainScreen?.builtin === "home") return nav
   return `${nav}${context}<div class="screen"><h1 class="sr">${esc(label)}${countMark}</h1>${oldest}${main}</div>`
 }

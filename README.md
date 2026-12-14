@@ -4,7 +4,7 @@ OpenBoard is a board inside [opencode](https://opencode.ai) V2. It tracks record
 
 One project has one `.board`, in the main checkout. An executor with `isolation: worktree` works on `board/<id>-<slug>` in a worktree beside the checkout. A person merges that branch. The journal is not merged.
 
-`openboard web` shows the same views in a browser on this machine. Open **Agents** for runner controls, writer status, and recent activity. Write mode is the default on loopback: one 128-bit token in the URL fragment authorizes reads and inbox-only writes, and the page does not use the opencode password. `--read-only` opts out (that token cannot write, and `POST /api/action` is refused) and is required on a non-loopback host together with `--allow-lan`. `--open` opens the printed URL in the default browser after the server starts. A phone over a non-loopback host must use `--read-only`. Over an SSH tunnel to loopback write mode works. not verified on a phone (`docs/OPERATING.md`). The desktop client in `clients/gui/` is compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
+`openboard web` shows the same views in a browser on this machine. Home opens on a Today strip (sessions, done, failed, spend) that links to Stats, then what is running, what is waiting on you, and which roles are idle. Activity is one row per card run. A field filters by role, card or problems, and runner events sit on one line. Open **Agents** for runner controls, writer status, and recent activity. Write mode is the default on loopback: one 128-bit token in the URL fragment authorizes reads and inbox-only writes, and the page does not use the opencode password. `--read-only` opts out (that token cannot write, and `POST /api/action` is refused) and is required on a non-loopback host together with `--allow-lan`. `--open` opens the printed URL in the default browser after the server starts. A phone over a non-loopback host must use `--read-only`. Over an SSH tunnel to loopback write mode works. not verified on a phone (`docs/OPERATING.md`). The desktop client in `clients/gui/` is compiled and typed; never executed in OpenCode Desktop (`docs/DESKTOP_NOTES.md`).
 
 It is early. `npm test` covers the engine with Node alone. The spikes under `spikes/` run the plugin on opencode 2.5.1, 2.5.0, or 2.4.6 with a scripted model. A real model, a real phone and a second machine are not verified. Lot verdicts are in `docs/PLAN-STATUS.md`. The design notes are in `docs/DESIGN.md`.
 
@@ -151,7 +151,7 @@ What runs by itself: claiming the next record, retrying after a failure (30 seco
 
 What does not run by itself: `human.approve` and `/approve`, unless `.board/config.yaml` sets `approvals.delegate` for that kind. With no `approvals` block, every gate still needs the owner. A keep rule (for example a decision whose `impact` is `architecture`) stays with the owner. A read-only server retries and takes the lock after the holder exits.
 
-Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections, median lease cycle time, and token use by role, model and provider for an inclusive date range. [Stats reference](docs/STATS.md)
+Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections, median lease cycle time, and token use by role, model and provider for an inclusive date range. The Stats screen shows the same window as a 7 d or 30 d control, four headlines, and charts once three cards are finished. [Stats reference](docs/STATS.md)
 
 ## Follow the flow
 
@@ -182,7 +182,9 @@ Existing `code` and `pm` installations and commands still work. `openboard docto
 
 `general` provides the read-only primary agent, which answers board questions and proposes actions for the owner to confirm. See [Operating OpenBoard](docs/OPERATING.md#pulse-and-primary-chat) for `/api/pulse` and `/api/chat`.
 
-With two or more domains installed, the web UI shows a domain switcher and per-item domain chips. Needs me and Activity stay global. A single-domain board looks the same as v0.3.4.
+The web header shows a compact logo (General Home), the selected domain, the project name and the domain screens, plus Home and Needs me. With multiple domains, select the domain name to switch. Activity, Stats and Agents are icon buttons on the right of the top bar, beside New and the live status. Below 480 px those three icons move to a bottom bar. A link without a screen opens General Home when installed, with Needs me as the fallback.
+
+Needs me shows structured reasons and highlights a recommended option when an agent supplies one. Cards with a shared cause appear together, and the web confirmation names every affected card. In a terminal, use `openboard list --needs-you` or `openboard show <id>` to read the options and `openboard choose <id> <option-id> [--note "…"]` to queue a choice for one card.
 
 ## Readable projections
 

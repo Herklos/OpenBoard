@@ -13,7 +13,6 @@ export const SCREEN_LABEL: Record<ScreenName, string> = {
   stats: "Stats",
 }
 
-export const NAV_BAR = ["needs", "board", "activity"] as const
 export const NAV_MORE = ["roadmap", "release"] as const
 
 export const KIND_LABEL: Record<string, string> = {
@@ -140,7 +139,6 @@ export const SCHEME_KEY = "openboard-scheme"
 export const schemeToLight = "Switch to light theme"
 export const schemeToDark = "Switch to dark theme"
 export const schemeToSystem = "Use system theme"
-export const moreCaret = "▾"
 export const railSummary = "Runner"
 export const runnerTitle = "Runner"
 export const newLabel = "New"
@@ -176,10 +174,20 @@ export const tabTasks = "Tasks"
 export const tabEvidence = "Evidence"
 export const tabWorktree = "Worktree"
 export const tabHistory = "History"
-export const kpiRate = "Tasks / hour"
-export const kpiHeld = "Held"
-export const kpiRequeued = "Requeued"
-export const kpiWindow = "Window"
+export const kpiCards = "Cards done"
+export const kpiCycle = "Median cycle"
+export const kpiTokens = "Tokens"
+export const kpiSpend = "Spend"
+export const throughputTitle = "Throughput"
+export const timeTitle = "Where the time goes"
+export const timeWorking = "Working"
+export const timeYou = "Waiting on you"
+export const timeMerge = "Waiting on a merge"
+export const timeHeld = "Held"
+export const usageByModel = "Usage by model"
+export const statsDetails = "Details"
+export const statsEmptyCharts = "Not enough data for charts yet."
+export const maxParallelLabel = "Max parallelism"
 export const statusLive = "Live"
 export const statusOffline = "Offline"
 export const statusStopped = "Runner stopped"
@@ -206,9 +214,7 @@ export function composerQueuedLine(kind: string, title: string): string {
 export function composerOpenId(id: string): string {
   return `Open ${id}`
 }
-export const parallelTitle = "Parallelism"
 export const occupancyTitle = "Occupancy"
-export const usageTitle = "Usage"
 export const latestTitle = "Latest tasks"
 export const taskIdLabel = "Task"
 export const toastExpired = "session expired: open the URL printed by openboard web again"
@@ -347,14 +353,14 @@ export function themeMode(stored: string | null): ThemeMode {
 export function schemeChoice(stored: string | null, prefersLight: boolean): "light" | "dark" {
   const mode = themeMode(stored)
   if (mode === "light" || mode === "dark") return mode
-  return prefersLight ? "light" : "dark"
+  return stored === "system" && prefersLight ? "light" : "dark"
 }
 
 export function nextThemeMode(stored: string | null, prefersLight = false): ThemeMode {
   const mode = themeMode(stored)
-  if (mode === "system") return prefersLight ? "dark" : "light"
-  if (mode === "light") return "dark"
-  return "system"
+  if (mode === "system") return schemeChoice(stored, prefersLight) === "light" ? "dark" : "light"
+  if (mode === "light") return prefersLight ? "system" : "dark"
+  return prefersLight ? "light" : "system"
 }
 
 export function duration(ms: number | string): string {
@@ -368,7 +374,14 @@ export function duration(ms: number | string): string {
   return rem ? `${hours} h ${rem} min` : `${hours} h`
 }
 
+export const fullSummaryLabel = "Full summary"
+export const needsMore = (count: number) => `+${count} more`
+export const needsSameCause = (ids: string[]) => `${ids.join(" · ")} same cause`
+export const needsApplies = (ids: string[]) => `Applies to ${new Intl.ListFormat("en").format(ids)}`
+export const needsRecommended = (label: string) => `${label} (recommended)`
+
 export function actionVerb(action: string): string {
+  if (action === "choose") return "Choice"
   if (action === "approve") return ACTION_TEXT.approve
   if (action === "reject") return ACTION_TEXT.reject
   if (action === "requeue") return ACTION_TEXT.requeue
@@ -411,7 +424,7 @@ export function unreadableLine(file: string): string {
 }
 
 export function queuedCountLabel(count: number): string {
-  return `· ${count} queued`
+  return `${count} queued`
 }
 
 export function oldestWaitingLine(age: string): string {
@@ -477,6 +490,8 @@ export function schemeFromHash(hash: string): "" | "light" | "dark" {
   return scheme === "light" || scheme === "dark" ? scheme : ""
 }
 
+export const openSessionLabel = "Open session"
+
 export const HOME = {
   title: "Home",
   pulse: "Pulse",
@@ -501,10 +516,9 @@ export const HOME = {
   today: "Today",
   working: "Working now",
   idle: "Nothing running.",
-  sessions: "sessions",
-  cardsDone: "cards done",
-  failed: "failed",
-  tokens: "tokens",
-  cost: "cost",
+  sessions: "Sessions",
+  cardsDone: "Done",
+  failed: "Failed",
+  spend: "Spend",
   stepCount: "steps",
 } as const

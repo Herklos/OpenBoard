@@ -18,6 +18,15 @@
 
 ### Changed
 
+- Home leads with a Today strip of four cells (sessions with a full-width bar, done, failed, and spend as tokens and cost). The strip links to Stats. On a narrow screen it is two columns and sessions span both.
+- Home Working now is one card: a running line with the record chip, roles blocked for the same reason on one row that opens Needs me, and idle roles behind one collapsed line. Per-role idle lines are gone.
+- A Home Needs you row is the record chip, the title, the age, and a two-line summary. It has no buttons. Choosing the row opens the record.
+- Approval requests and held cards can include a structured reason with blockers and recommended choices. Needs me groups cards with the same cause and confirms which cards the choice applies to. The CLI shows the reason and accepts `openboard choose`.
+- The web top bar keeps the logo, domain switcher, domain tabs, Home and Needs me on the left. Activity, Stats and Agents are icon buttons on the right, beside New and the live status. Below 480 px those three icons move to a bottom bar. There is no left rail. Light and dark themes use the same type and spacing scales.
+- The logo and an empty URL fragment open General Home when installed. Empty More menus are hidden and single overflow items appear directly.
+- Status panels stay open during refreshes. The rejected list shows each ID and reason, with Requeue available for records on writable boards.
+- Activity shows one row per card run: a status icon, the card, the title, the outcome and the time, with the summary on the next line. Open a row for the steps, with the clock time, role, model, tokens, duration and the local and UTC time. Runner events fold into one line. One field filters by a role, a card or problems.
+- The Stats screen shows a 7 d or 30 d range, four headlines (cards done, median cycle, tokens, spend), throughput, where the time goes, usage by model, and an occupancy strip. With fewer than three finished cards it shows the headlines and `Not enough data for charts yet.` `openboard stats` text is unchanged. `--json` includes `chart`.
 - Agent shells keep only an allowlist of environment variables. `OPENCODE` and `OPENCODE_*` are still removed, including when `sandbox.env_allow` is `*`.
 
 ## 0.8.3 - 2026-12-14

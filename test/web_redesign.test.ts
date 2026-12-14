@@ -50,7 +50,7 @@ test("the scheme comes from the saved choice, then the system preference, and de
   assert.equal(schemeChoice("light", false), "light")
   assert.equal(schemeChoice("dark", true), "dark")
   assert.equal(schemeChoice(null, false), "dark")
-  assert.equal(schemeChoice(null, true), "light")
+  assert.equal(schemeChoice(null, true), "dark")
   assert.equal(schemeChoice("system", false), "dark")
   assert.equal(schemeChoice("system", true), "light")
   assert.equal(schemeChoice("sepia", false), "dark")
@@ -59,16 +59,19 @@ test("the scheme comes from the saved choice, then the system preference, and de
   assert.equal(nextThemeMode("system", true), "dark")
   assert.equal(nextThemeMode("light"), "dark")
   assert.equal(nextThemeMode("dark"), "system")
+  assert.equal(nextThemeMode("dark", true), "light")
+  assert.equal(nextThemeMode("light", true), "system")
 })
 
-test("the scheme is set by a blocking head script before the stylesheet, and the header carries a toggle", () => {
+test("the scheme is set by a blocking head script before the stylesheet, and the rail carries a toggle", () => {
   const head = shell.slice(0, shell.indexOf("</head>"))
   const script = head.indexOf(`<script src="/theme.js"></script>`)
   assert.ok(script > 0 && script < head.indexOf(`rel="stylesheet"`), "theme.js must load first, blocking")
   assert.match(pageAssets["/theme.js"]!.type, /^text\/javascript/)
   assert.match(pageAssets["/theme.js"]!.body, /openboard-scheme/)
   assert.match(pageAssets["/theme.js"]!.body, /dataset\.theme/)
-  assert.match(shell, /<header[\s\S]*<button type="button" data-theme-toggle aria-label="[^"]+"[\s\S]*<\/header>/)
+  assert.match(shell, /<header class="top">[\s\S]*<button type="button" data-theme-toggle aria-label="[^"]+"/)
+  assert.doesNotMatch(shell, /id="rail"/)
   assert.match(client, /localStorage/)
   const tokens = readFileSync(new URL("../src/web/css/tokens.css", import.meta.url), "utf8")
   assert.match(tokens, /html\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/)
@@ -181,14 +184,11 @@ test("stats is a screen with throughput, parallelism, occupancy and task duratio
   assert.equal(SCREENS.indexOf("stats" as never), SCREENS.length - 1)
   const html = renderApp({ views: { stats: { html: renderStats(stats) } } }, "stats")
   assert.match(html, /<h1 class="sr">Stats<\/h1>/)
-  assert.match(html, /2\.5/)
-  assert.match(html, /<progress[^>]*value="0\.75"/)
-  assert.match(html, /1\.25/)
+  assert.match(html, /Cards done/)
+  assert.match(html, /Not enough data for charts yet\./)
   assert.match(html, /2 h 5 min/)
-  assert.match(html, /n\/a \(no runner_stopped\)/)
-  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/)
   assert.doesNotMatch(html, /<b>x/)
-  assert.match(renderApp({ views: { stats: { html: renderStats({ ...stats, tasks: [], roles: "n/a (empty window)", parallelism: "n/a (empty window)", tasksPerHour: "n/a (empty window)" }) } } }, "stats"), /n\/a \(empty window\)/)
+  assert.match(renderApp({ views: { stats: { html: renderStats({ ...stats, tasks: [], roles: "n/a (empty window)", parallelism: "n/a (empty window)", tasksPerHour: "n/a (empty window)" }) } } }, "stats"), /Not enough data for charts yet\./)
   assert.equal(duration(45_000), "45 s")
   assert.equal(duration(125_000), "2 min")
   assert.equal(duration(7_500_000), "2 h 5 min")
@@ -204,24 +204,13 @@ test("the stats screen shows one usage table from boardStats", () => {
     ev(2, 2, "runner_stopped", { role: "builder", session: "s2", outcome: "advanced", model: "openai/gpt-5", diag: { tokens: tokens(25_000, 0, 0, 0), cost: 0.25 } }),
     ev(3, 3, "runner_stopped", { role: "reviewer", session: "s3", outcome: "idle" }),
   ], { verifiers: new Set(["reviewer"]) })
-  const html = renderApp({ views: { stats: { html: renderStats(view) } } }, "stats")
-  assert.match(html, /<caption>Usage<\/caption>/)
-  assert.equal(html.match(/<table/g)?.length, 1)
+  const html = renderApp({ views: { stats: { html: renderStats({ ...view, tasks: [{ totalMs: 1 }, { totalMs: 1 }, { totalMs: 1 }] }) } } }, "stats")
+  assert.match(html, /<caption>Usage by model<\/caption>/)
   assert.match(html, /725k/)
   assert.match(html, /anthropic/)
   assert.match(html, /openai/)
   assert.match(html, /n\/a \(not reported\)/)
   assert.doesNotMatch(html, /data-since="usage"|data-screen="usage"/)
-})
-
-test("the nav keeps four screens plus More on the phone bar; Stats is desktop-main and mobile-More", () => {
-  const html = renderApp({ views: { needs: { items: [need] } } }, "stats")
-  const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>") + 6)
-  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]), ["needs", "board", "activity", "stats", "stats", "roadmap", "release"])
-  assert.match(nav, /class="nav-desk"[^>]*data-screen="stats" aria-current="page"/)
-  assert.match(nav, /class="nav-phone"[^>]*data-screen="stats" aria-current="page"/)
-  assert.equal(nav.slice(0, nav.indexOf("<details")).match(/<button/g)?.length, 4)
-  assert.match(pageAssets["/app.css"]!.body, /nav\s*>\s*\.nav-desk\s*\{\s*display:\s*none/)
 })
 
 test("the server serves the stats view", async () => {
@@ -244,7 +233,7 @@ test("the server serves the stats view", async () => {
     const body = JSON.parse(one.body) as { roles?: unknown; html?: string }
     assert.ok("roles" in body)
     assert.match(body.html ?? "", /data-since="7d"/)
-    assert.match(body.html ?? "", /Usage/)
+    assert.match(body.html ?? "", /Cards done/)
   } finally { await web.close() }
 })
 
@@ -361,7 +350,7 @@ test("activity filters hide system events unless showSystem is on", () => {
   assert.doesNotMatch(hidden, /data-activity-system/)
   assert.match(hidden, /inbox_refused/)
   const problems = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "problems")
-  assert.match(problems, /Problems[^<]*<span class="badge">3<\/span>/)
+  assert.match(problems, /data-feed-clear[^>]*>problems/)
   assert.equal([...problems.matchAll(/data-event=/g)].length, 3)
   assert.match(problems, /held/)
   assert.match(problems, /inbox_refused/)
@@ -376,7 +365,7 @@ test("mergeRefusedIntoActivity adds overlay refusals as Problems rows", () => {
   const merged = mergeRefusedIntoActivity(events, refused, Date.parse("2026-12-11T12:05:00.000Z"))
   assert.equal(merged.length, 3)
   const problems = renderActivity({ events: merged }, Date.parse("2026-12-11T12:05:00.000Z"), "problems")
-  assert.match(problems, /Problems[^<]*<span class="badge">2<\/span>/)
+  assert.match(problems, /data-feed-clear[^>]*>problems/)
   assert.equal([...problems.matchAll(/data-event=/g)].length, 2)
   const again = mergeRefusedIntoActivity(merged, refused, Date.parse("2026-12-11T12:05:00.000Z"))
   assert.equal(again.length, 3)
@@ -570,7 +559,7 @@ test("offline pill label is Offline and empty needs copy depends on runnerOn", (
   assert.match(client, /addEventListener\("offline"/)
   assert.match(client, /addEventListener\("online"/)
   assert.match(client, /navigator\.onLine/)
-  assert.match(client, /if \(text === "reconnecting"\) \{\s*paintStatus\(renderBanner\("reconnecting"/s)
+  assert.match(client, /const banner = renderBanner\(/)
   assert.match(client, /authDead && text !== "token missing" && text !== "token invalid"/)
 })
 
@@ -581,7 +570,7 @@ test("header pill and empty needs share runnerOn", () => {
   assert.match(emptyNeeds(false), /runner is off/)
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", true), /runner is working/)
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
-  assert.match(client, /if \(text === "journal stopped" \|\| stopped\) \{/)
+  assert.match(client, /setStatus\(stopped \? "journal stopped" : "live"\)/)
   assert.doesNotMatch(client, /&& !runnerOn/)
   assert.match(client, /const runnerOn = !stopped && \(model\.runner \?\? lastRunner\)\?\.state === "on"/)
 })
@@ -616,7 +605,7 @@ test("Problems matches event verbs, not detail text", () => {
   assert.equal(activityMatchesFilter(submitted, "problems", false), false)
   assert.equal(activityMatchesFilter(held, "problems", false), true)
   const html = renderActivity({ events: [filed, submitted, held, rejected] }, Date.parse("2026-12-11T12:05:00.000Z"), "problems")
-  assert.match(html, /Problems[^<]*<span class="badge">2<\/span>/)
+  assert.match(html, /data-feed-clear[^>]*>problems/)
   assert.equal([...html.matchAll(/data-event=/g)].length, 2)
   assert.match(html, /held/)
   assert.match(html, /rejected/)
@@ -646,7 +635,7 @@ test("Problems uses an explicit verb set and excludes worktree_unblocked", () =>
     })),
   ]
   const html = renderActivity({ events }, Date.parse("2026-12-11T12:20:00.000Z"), "problems")
-  assert.match(html, new RegExp(`Problems[^<]*<span class="badge">${included.length}</span>`))
+  assert.match(html, /data-feed-clear[^>]*>problems/)
   assert.equal([...html.matchAll(/data-event=/g)].length, included.length)
   assert.match(html, /refused/)
   assert.doesNotMatch(html, /worktree_unblocked/)
@@ -658,23 +647,15 @@ test("needTypeOf uses gate for approval vs question", () => {
   assert.equal(needTypeOf({ requeueable: true, blocked: "waiting on T-1" }), "blocked")
 })
 
-test("stats parallelism bars mark builder with accent class and leave others neutral", () => {
-  const html = renderApp({
-    views: {
-      stats: {
-        html: renderStats({
-          ...stats,
-          parallelism: {
-            builder: { max: 2, average: 1.25 },
-            reviewer: { max: 1, average: 0.5 },
-          },
-        }),
-      },
-    },
-  }, "stats")
-  assert.match(html, /class="hbar is-builder"/)
-  assert.match(html, /class="hbar"[^>]*>\s*<span>reviewer<\/span>/)
-  assert.match(screensCss, /\.hbar\.is-builder[\s\S]*--accent|\.hbar:not\(\.is-builder\)[\s\S]*progress/)
+test("stats time bar uses accent for working time", () => {
+  const html = renderStats({
+    ...stats,
+    tasks: [{ totalMs: 1, buildMs: 10, reviewMs: 0, reviewWaitMs: 0, humanMs: 0 }, { totalMs: 1 }, { totalMs: 1 }],
+    chart: { days: [1, 2], timeMs: { working: 10, you: 0, merge: 0, held: 0 }, occupancy: [0, 1], maxParallel: 1 },
+  })
+  assert.match(html, /class="seg seg-work"/)
+  assert.match(html, /seg-work/)
+  assert.match(html, /background:var\(--accent\)/)
 })
 
 test("status severity menu lists rejected reasons and offers doctor --fix for drift", () => {
@@ -683,7 +664,7 @@ test("status severity menu lists rejected reasons and offers doctor --fix for dr
     label: "2 rejected",
     detail: "latest",
     command: "openboard inbox --clear-rejected",
-    reasons: ["too late", "bad note"],
+    rejected: [{ id: "T-1", reason: "too late" }, { id: "T-2", reason: "bad note" }],
   })
   assert.match(rejected, /status-menu/)
   assert.match(rejected, /too late/)
@@ -698,4 +679,14 @@ test("status severity menu lists rejected reasons and offers doctor --fix for dr
   })
   assert.match(drift, /data-copy="openboard doctor --fix"|openboard doctor --fix/)
   assert.match(client, /reasons:\s*|refusedItems\.map/)
+})
+
+test("status painting uses the minimal document and Needs me has one set of decision controls", () => {
+  const paint = client.slice(client.indexOf("function paintStatus("), client.indexOf("function setStatus("))
+  assert.doesNotMatch(paint, /document\.createElement/)
+  assert.match(paint, /statusEl\.innerHTML\s*=/)
+  const html = renderNeeds({ items: [need] }, true)
+  assert.doesNotMatch(html, /decide-segment/)
+  assert.equal(html.match(/>Approve</g)?.length, 1)
+  assert.equal(html.match(/>Reject</g)?.length, 1)
 })

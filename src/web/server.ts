@@ -12,7 +12,7 @@ import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
 import { localDayStart } from "../clock.ts"
 import { acquireLock, readLock, LockHeld } from "../lock.ts"
-import { cancelInboxItem, deposit, inboxOverlay, inboxSignature, pendingHash, waitingItems } from "../inbox.ts"
+import { cancelInboxItem, checkChoice, choiceOf, decisionSeen, deposit, inboxOverlay, inboxSignature, pendingHash, waitingItems } from "../inbox.ts"
 import { pluginDrift } from "../install.ts"
 import { Board, BoardError, stepLabel } from "../store.ts"
 import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
@@ -483,6 +483,42 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     finally { lock.release() }
   }
 
+  const queueChoice = (res: ServerResponse, payload: Record<string, unknown>) => {
+    const { id, option, hash, note } = payload
+    if (typeof id !== "string" || typeof option !== "string" || typeof hash !== "string" ||
+      (note !== undefined && typeof note !== "string")) return json(res, 400, { error: "invalid" })
+    const board = Board.openReadOnly(logPath, config)
+    try {
+      const record = board.get(id)
+      const reason = record.run.pending?.reason
+      if (!reason) return json(res, 409, { error: "stale_approval" })
+      const now = new Date()
+      const group = reason.groupKey
+        ? (viewsFromBoard(board, { view: "needs", now }).needs as { items: { id: string; sameAs?: string[]; sameAsHash?: string }[] })
+          .items.find((item) => item.id === id)
+        : undefined
+      if ((reason.groupKey && !group) || hash !== (group?.sameAsHash ?? pendingHash(record)))
+        return json(res, 409, { error: "stale_approval" })
+      const text = note?.replace(/\p{Cc}+/gu, " ").trim()
+      const choice = !reason.options?.length && (option === "approve" || option === "reject" || option === "requeue")
+        ? { action: option, note: text }
+        : choiceOf(record, option, text)
+      if (choice.action === "reject" && !choice.note) return json(res, 400, { error: "note_required" })
+      const members = [record, ...(group?.sameAs ?? []).map((member) => board.get(member))]
+      for (const member of members) checkChoice(member, choice.action, choice.note)
+      const waiting = waitingItems(boardDir).find(({ item }) =>
+        ["approve", "reject", "requeue", "cancel"].includes(item.action) && members.some((member) => member.id === item.args.id))
+      if (waiting) return json(res, 409, { error: "already_queued", action: waiting.item.action, requestId: waiting.item.id })
+      const [lead] = members.map((member) => deposit(boardDir, choice.action,
+        { id: member.id, note: choice.note, choice: true }, decisionSeen(member), now, "web"))
+      return json(res, 202, { queued: lead!.name, requestId: lead!.item.id })
+    } catch (error) {
+      if (!(error instanceof BoardError)) throw error
+      const status = error.code === "not_found" ? 404 : error.code === "stale_approval" || error.code === "not_requeueable" ? 409 : 400
+      return json(res, status, { error: error.code, message: error.message })
+    } finally { board.close() }
+  }
+
   const queueAction = (res: ServerResponse, payload: Record<string, unknown>) => {
     const { action: name, proposalId, via, ...fields } = payload
     let proposal: Proposal | undefined
@@ -494,6 +530,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (stored.action !== name || !isDeepStrictEqual(stored.fields, fields)) return json(res, 409, { error: "proposal_mismatch" })
       proposal = stored
     }
+    if (name === "choose" && !proposal) return queueChoice(res, payload)
     const action = actionFrom(payload)
     if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}) })
     if (action.action === "approve" || action.action === "reject") {
@@ -520,7 +557,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       for (const waiting of waitingItems(boardDir)) {
         const otherId = typeof waiting.item.args.id === "string" ? waiting.item.args.id : undefined
         if (targetId !== undefined && otherId === targetId
-          && (proposal || waiting.item.proposalId || (decisionAction && waiting.item.action !== action.action)))
+          && (proposal || waiting.item.proposalId || (decisionAction && (waiting.item.action !== action.action || waiting.item.args.choice === true))))
           return json(res, 409, { error: "already_queued", action: waiting.item.action, requestId: waiting.item.id })
         if ((!proposal && !decisionAction) || waiting.item.via !== "web") continue
         if (waiting.item.action !== action.action) continue

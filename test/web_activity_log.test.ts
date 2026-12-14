@@ -51,7 +51,7 @@ test("mergeFeed is one row per session, finished or running", () => {
   assert.doesNotMatch(spokenRun[0]!.sentence, /looking|read/)
   const client = renderActivity({ events, lines }, Date.parse("2026-12-11T12:10:00.000Z"))
   assert.equal(client.match(/data-session="ses_run"/g)?.length, 1)
-  assert.doesNotMatch(client, /read src/)
+  assert.doesNotMatch(client.match(/class="sum"[^>]*>[^<]*/g)?.join("\n") ?? "", /read src/)
   for (const row of quiet) assert.doesNotMatch(row.sentence, /runner_stopped|server_started/)
 })
 
@@ -85,7 +85,7 @@ test("an ended session keeps the same sentence on the server feed and the client
     { ts: "2026-12-11T12:04:00.000Z", session: "ses_done", role: "builder", type: "end" as const, outcome: "failed", steps: 4, duration_ms: 120000, tokens: { output: 38000 }, card: "T-1" },
   ]
   const now = Date.parse("2026-12-11T12:10:00.000Z")
-  const sentence = (html: string) => html.match(/class="feed-sentence"[^>]*>([^<]+)/)?.[1] ?? ""
+  const sentence = (html: string) => html.match(/class="sum"[^>]*>([^<]+)/)?.[1] ?? ""
   const server = sentence(renderActivity({ events, lines, feed: mergeFeed(events, lines) }, now))
   const client = sentence(renderActivity({ events, lines }, now))
   assert.match(server, /failed in 2m0s/)
@@ -106,10 +106,11 @@ test("a role or card chip filters the feed, and Problems includes stops and refu
   assert.equal(feedMatches(idle, "problems", { kind: "card", value: "T-2" }), true)
   assert.equal(feedMatches(idle, "problems", { kind: "card", value: "T-9" }), false)
   const html = renderActivity({ events: [failed, filed] }, Date.parse("2026-12-11T12:10:00.000Z"), "all", { chip: { kind: "role", value: "builder" } })
+  assert.match(html, /placeholder="Filter by role or card"/)
   assert.match(html, /data-feed-clear/)
   assert.match(html, /data-feed-role="builder"/)
   assert.match(html, /data-feed-card="T-9"/)
-  assert.doesNotMatch(html, /data-activity-system|Show system events/)
+  assert.doesNotMatch(html, /data-activity-filter|data-activity-system|Show system events/)
   assert.doesNotMatch(html, /class="card"/)
 })
 
@@ -186,21 +187,25 @@ test("Activity shows submissions and sends back only rejected advances or holds"
   assert.match(sentences["T-5"]!, /held: blocked: wait/)
 })
 
-test("Activity claim rows show the record and role once and include the claimed step", () => {
+test("Activity projects the claim session onto later journal events", () => {
   const { board } = tmpBoard()
   const ts = "2026-12-11T12:00:00.000Z"
   const { activity } = views({
     records: [], history: () => undefined, runner: board.runner, config: board.config,
     events: [
-      { ts, type: "claimed", data: { id: "T-1", lease: { role: "reviewer" }, step: "reviewer.verify" } },
+      { ts, type: "claimed", data: { id: "T-1", lease: { role: "reviewer", session: "review-run" }, step: "reviewer.verify" } },
       { ts, type: "claimed", data: { id: "T-2" } },
+      { ts, type: "held", data: { id: "T-1", reason: "waiting" } },
     ],
   }, { now: new Date(ts), view: "activity" }) as { activity: { events: Record<string, unknown>[] } }
   const html = renderActivity(activity, Date.parse(ts))
-  assert.match(html, /data-feed-role="reviewer">reviewer</)
-  assert.match(html, /data-feed-card="T-1">T-1</)
-  assert.match(html, /class="feed-sentence">claimed \(reviewer\.verify\)</)
-  assert.match(html, /data-feed-card="T-2">T-2<\/button> <span class="feed-sentence">claimed</)
+  assert.match(html, /data-feed-role="reviewer"/)
+  assert.match(html, /data-feed-card="T-1"/)
+  assert.match(html, /data-event="session\|review-run"[\s\S]*class="out">held</)
+  assert.match(html, /data-verb="claimed"[\s\S]*claimed \(reviewer\.verify\)/)
+  assert.equal(html.match(/class="act-group"/g)?.length, 2)
+  assert.match(html, /data-feed-card="T-2"/)
+  assert.match(html, /class="out">running</)
 })
 
 test("the session drawer shows tool times in the local timezone", (t) => {
@@ -213,6 +218,66 @@ test("the session drawer shows tool times in the local timezone", (t) => {
   assert.match(html, /<time>06:03:59<\/time> shell npm test/)
 })
 
+test("activity is one row per card run, with runner events folded and a text filter", (t) => {
+  const tz = process.env.TZ
+  process.env.TZ = "UTC"
+  t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz })
+  const now = Date.parse("2026-12-14T12:00:00.000Z")
+  const html = renderActivity({
+    events: [
+      { ts: "2026-12-14T11:06:00.000Z", actor: "builder", verb: "held", record: "T-2", title: "Parse tags in views.ts", detail: "Cannot be submitted: same conflict as T-1." },
+      { ts: "2026-12-14T10:00:00.000Z", actor: "Runner", verb: "runner_suspended", detail: "paused" },
+      { ts: "2026-12-14T09:00:00.000Z", actor: "Runner", verb: "runner_resumed", detail: "back" },
+      { ts: "2026-12-13T08:41:00.000Z", actor: "builder", verb: "filed", record: "T-9", title: "Older card", detail: "ok" },
+      { ts: "2026-12-07T15:00:00.000Z", actor: "builder", verb: "filed", record: "T-8", title: "Monday card", detail: "ok" },
+    ],
+    lines: [
+      { ts: "2026-12-14T11:50:00.000Z", session: "ses", role: "builder", type: "start" as const, model: "grok-4.7" },
+      { ts: "2026-12-14T11:50:01.000Z", session: "ses", role: "builder", type: "claim" as const, card: "T-4", step: "implement" },
+      { ts: "2026-12-14T11:51:00.000Z", session: "ses", role: "builder", type: "tool" as const, tool: "bash", target: "npm test", ms: 1500 },
+      { ts: "2026-12-14T11:55:00.000Z", session: "ses", role: "builder", type: "end" as const, outcome: "done", card: "T-4", steps: 1, duration_ms: 300000, tokens: { output: 1200 }, model: "grok-4.7" },
+    ],
+  }, now)
+  assert.match(html, /class="act-group"/)
+  assert.match(html, /class="ttl"[^>]*>Parse tags in views\.ts</)
+  assert.match(html, /class="out">held</)
+  assert.match(html, /class="t">54m</)
+  assert.match(html, /class="sum"[^>]*>Cannot be submitted: same conflict as T-1\.</)
+  assert.doesNotMatch(html, />[^<]*T-2 held:/)
+  assert.match(html, /#i-pause/)
+  assert.match(html, /class="ic is-held"/)
+  assert.match(html, /2 runner events/)
+  assert.match(html, /data-verb="runner_suspended"/)
+  assert.match(html, /data-verb="runner_resumed"/)
+  assert.match(html, /data-session="ses"/)
+  assert.match(html, /class="act-steps"[\s\S]*grok-4\.7/)
+  assert.match(html, /class="act-steps"[\s\S]*1\.2k/)
+  assert.match(html, /class="act-steps"[\s\S]*local/)
+  assert.match(html, /2026-12-14T11:55:00\.000Z/)
+  assert.doesNotMatch(html, /<time[^>]*title=/)
+  const today = html.indexOf("Today")
+  const yesterday = html.indexOf("Yesterday")
+  const monday = html.indexOf("Mon 7 Dec")
+  assert.ok(today >= 0 && today < yesterday && yesterday < monday)
+  assert.match(html, /class="t">08:41</)
+  const css = readFileSync(new URL("../src/web/css/screens.css", import.meta.url), "utf8")
+  assert.match(css, /\.act-group\{display:grid;grid-template-columns:20px 1fr 48px;/)
+  assert.match(css, /\.screen > section > h2 \{[^}]*position:\s*sticky/)
+  assert.match(css, /white-space:\s*nowrap/)
+  const problems = renderActivity({
+    events: [
+      { ts: "2026-12-14T11:00:00.000Z", actor: "builder", verb: "runner_stopped", record: "T-1", outcome: "failed", detail: "nope" },
+      { ts: "2026-12-14T11:04:00.000Z", actor: "builder", verb: "filed", record: "T-9", detail: "ok" },
+    ],
+  }, now, "problems")
+  assert.match(problems, /data-feed-clear[^>]*>problems/)
+  assert.match(problems, /T-1/)
+  assert.doesNotMatch(problems, /data-feed-card="T-9"/)
+  assert.match(client, /data-activity-query/)
+  assert.match(client, /=== "problems"/)
+  assert.match(client, /\.act-group\[data-event\]/)
+})
+
 test("the default activity feed omits system events", () => {
   const html = renderActivity({
     events: [
@@ -223,4 +288,21 @@ test("the default activity feed omits system events", () => {
   assert.doesNotMatch(html, /inbox_applied/)
   assert.doesNotMatch(html, /data-activity-system/)
   assert.match(html, /T-1/)
+})
+
+test("Activity folds journal steps into the matching run and keeps later claims separate", () => {
+  const events = [
+    { verb: "claimed", session: "s1" }, { verb: "running" }, { verb: "advanced", action: "submitted", session: "s1", detail: "first result" },
+    { verb: "claimed" }, { verb: "running" }, { verb: "held", detail: "second result" },
+  ].map((event, i) => ({ ts: `2026-12-14T11:00:0${i}.000Z`, actor: "builder", record: "T-1", title: "Build it", ...event }))
+  const lines = [
+    { ts: events[0]!.ts, session: "s1", type: "claim" as const, role: "builder", card: "T-1" },
+    { ts: events[3]!.ts, session: "s1", type: "end" as const, role: "builder", card: "T-1", outcome: "done" },
+  ]
+  const html = renderActivity({ events, lines }, Date.parse("2026-12-14T12:00:00Z"))
+  assert.equal(html.match(/class="act-group"/g)?.length, 2)
+  assert.match(html, /class="out">held<.*second result/)
+  assert.match(html, /class="out">done<.*first result/)
+  assert.match(html, /data-verb="claimed".*data-verb="running".*data-verb="advanced"/)
+  assert.match(html, /<span class="ttl">Build it<\/span>/)
 })

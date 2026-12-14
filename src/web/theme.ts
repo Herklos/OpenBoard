@@ -1,4 +1,4 @@
-import { SCHEME_KEY, schemeChoice, themeMode } from "./text.ts"
+import { SCHEME_KEY, schemeChoice } from "./text.ts"
 
 function storedScheme(): string | null {
   try {
@@ -25,7 +25,7 @@ applyTheme()
 try {
   const mq = window.matchMedia("(prefers-color-scheme: light)")
   const onChange = () => {
-    if (themeMode(storedScheme()) === "system") applyTheme()
+    if (storedScheme() === "system") applyTheme()
   }
   if (typeof mq.addEventListener === "function") mq.addEventListener("change", onChange)
   else if (typeof mq.addListener === "function") mq.addListener(onChange)

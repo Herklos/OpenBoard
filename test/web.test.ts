@@ -717,7 +717,7 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   assert.doesNotMatch(client, /event: error[\s\S]{0,60}reload\(/)
   assert.match(client, /journal stopped/)
   assert.match(client, /token missing/)
-  assert.match(readFileSync(join(ROOT, "src/web/css/shell.css"), "utf8"), /max-width: 720px/)
+  assert.match(readFileSync(join(ROOT, "src/web/css/shell.css"), "utf8"), /width\s*<\s*600px/)
 })
 
 test("a record with an unrecorded expired lease names it in the rendered page and writes nothing", () => {

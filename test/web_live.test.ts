@@ -32,18 +32,18 @@ test("working now renders a running row, idle reasons, and text only when enable
   assert.match(off, /builder/)
   assert.match(off, /data-record="T-1"/)
   assert.match(off, /Add a farewell function/)
-  assert.match(off, /implement/)
-  assert.match(off, /xai\/grok-4\.7/)
-  assert.match(off, /3m12s/)
-  assert.match(off, /4 steps/)
-  assert.match(off, /class="tool now">bash npm test/)
+  assert.doesNotMatch(off, /implement/)
+  assert.match(off, /grok-4\.7/)
+  assert.match(off, /3m/)
+  assert.doesNotMatch(off, /4 steps/)
+  assert.doesNotMatch(off, /class="tool/)
   assert.doesNotMatch(off, /read index\.js/)
   assert.doesNotMatch(off, /Running the suite/)
   assert.doesNotMatch(off, /reviewer/)
   const on = renderWorking(workingNow(running, { now, showText: true, titles, waiting: [] }))
   assert.match(on, /Running the suite/)
-  const later = renderWorking(workingNow(running, { now: now + 1000, showText: false, titles, waiting: [] }))
-  assert.match(later, /3m13s/)
+  const later = renderWorking(workingNow(running, { now: now + 60_000, showText: false, titles, waiting: [] }))
+  assert.match(later, /4m/)
   const mixed = renderWorking(workingNow([], {
     now, showText: false, titles, waiting: [
       { role: "reviewer", reason: "waiting: no eligible records" },
@@ -62,10 +62,11 @@ test("working now renders a running row, idle reasons, and text only when enable
   }))
   assert.match(same, /Nothing running\./)
   assert.match(same, /no eligible records/)
-  assert.doesNotMatch(same, /builder/)
+  assert.match(same, /2 idle: builder, reviewer/)
+  assert.equal(same.match(/<p class="work-idle">/g)?.length ?? 0, 0)
   const quiet = renderWorking(workingNow([], { now, showText: false, titles, waiting: [] }))
   assert.match(quiet, /Nothing running\./)
-  assert.equal(quiet.match(/work-idle/g)?.length, 1)
+  assert.equal(quiet.match(/work-empty/g)?.length, 1)
   assert.doesNotMatch(quiet, /<button/)
 })
 
@@ -96,15 +97,14 @@ test("today strip counts sessions, done cards, failures and tokens", () => {
   assert.equal(numbers.tokens, 412_000)
   const html = renderToday(numbers)
   assert.match(html, /9\/20/)
-  assert.match(html, /sessions/)
-  assert.equal(html.match(/today-on/g)?.length, 9)
-  assert.match(html, /3/)
-  assert.match(html, /1/)
+  assert.match(html, /Sessions/)
+  assert.match(html, /<progress class="today-bar" value="45" max="100"/)
+  assert.match(html, /Done/)
   assert.match(html, /412k/)
   const unknown = renderToday(todayNumbers({ now: new Date(now), sessions: 0, limit: 20, events: [], activity: [] }))
   assert.match(unknown, /0\/20/)
-  assert.match(unknown, /cards done/)
-  assert.match(unknown, /failed/)
+  assert.match(unknown, /Done/)
+  assert.match(unknown, /Failed/)
   assert.doesNotMatch(unknown, /tokens/)
   assert.doesNotMatch(unknown, /cost/)
   assert.doesNotMatch(unknown, /n\/a/)
@@ -114,9 +114,8 @@ test("today strip counts sessions, done cards, failures and tokens", () => {
   })
   assert.equal(priced.cost, 0.02)
   const pricedHtml = renderToday(priced)
-  assert.match(pricedHtml, /10/)
-  assert.match(pricedHtml, /tokens/)
-  assert.match(pricedHtml, /\$0\.02/)
+  assert.match(pricedHtml, /10 · \$0\.02/)
+  assert.match(pricedHtml, /Spend/)
   const dayEvent = (type: string, extra: Record<string, unknown> = {}) => ({ ts: day, type, role: "planner", ...extra })
   const recovered = todayNumbers({
     now: new Date(now), sessions: 1, limit: 20, activity: [],
@@ -137,13 +136,66 @@ test("today strip counts sessions, done cards, failures and tokens", () => {
     ],
   })
   assert.equal(exhausted.failures, 1)
-  assert.match(pricedHtml, /cost/)
+  assert.match(pricedHtml, /\$0\.02/)
   const started = journalSentence({ ts: day, verb: "runner_started", actor: "Runner", record: "T-1" })
   const released = journalSentence({ ts: day, verb: "lease_released", actor: "builder", record: "T-1", detail: "server_restart" })
   assert.match(started, /started/)
   assert.doesNotMatch(started, /runner_started/)
   assert.match(released, /released/)
   assert.doesNotMatch(released, /lease_released/)
+})
+
+test("today strip is four cells and working now merges the same wait", () => {
+  const html = renderToday({ sessions: 5, limit: 20, done: 3, failures: 0, tokens: 2_400_000, cost: 1.95, cells: 0 })
+  assert.match(html, /class="today-strip"/)
+  assert.match(html, /href="#screen=stats"/)
+  assert.match(html, /5\/20/)
+  assert.match(html, /Sessions/)
+  assert.match(html, /class="today-bar"/)
+  assert.doesNotMatch(html, /today-on/)
+  assert.match(html, /Done/)
+  assert.match(html, /is-zero/)
+  assert.match(html, /2\.4M · \$1\.95/)
+  assert.match(html, /Spend/)
+  assert.equal(html.match(/class="today-k/g)?.length, 4)
+  const hot = renderToday({ sessions: 1, limit: 20, done: 0, failures: 2, tokens: null, cost: null, cells: 0 })
+  assert.match(hot, /is-hot/)
+  assert.match(hot, /—/)
+  const work = renderWorking(workingNow([
+    line({ type: "start", session: "s1", role: "builder", model: "xai/grok-4.7", ts: "2026-12-14T11:48:00.000Z" }),
+    line({ type: "claim", session: "s1", role: "builder", card: "T-4", step: "parse", ts: "2026-12-14T11:48:10.000Z" }),
+  ], {
+    now, showText: false, titles: { "T-4": "Parse tags" },
+    waiting: [
+      { role: "builder", reason: "waiting: records need a person (T-1, T-2)" },
+      { role: "planner", reason: "waiting: records need a person (T-1, T-2)" },
+      { role: "analyst", reason: "waiting: no eligible records" },
+      { role: "challenger", reason: "waiting: retry at 12:02 UTC" },
+      { role: "critic", reason: "no eligible records" },
+    ],
+  }))
+  assert.match(work, /class="work-live"/)
+  assert.match(work, /data-record="T-4"/)
+  assert.match(work, /Parse tags/)
+  assert.match(work, /grok-4\.7/)
+  assert.match(work, /12m/)
+  assert.match(work, /planner · waiting for you · T-1, T-2 →/)
+  assert.match(work, /href="#screen=needs"/)
+  assert.match(work, /<details class="work-idle"/)
+  assert.match(work, /3 idle: analyst, challenger, critic/)
+  assert.match(work, /analyst — no eligible records/)
+  assert.doesNotMatch(work, /<p class="work-idle">analyst/)
+  const paused = renderWorking(workingNow([], {
+    now, showText: false, titles: {},
+    waiting: [
+      { role: "builder", reason: "waiting: records need a person (T-1, T-2)" },
+      { role: "planner", reason: "waiting: records need a person (T-1, T-2)" },
+      { role: "analyst", reason: "no eligible records" },
+    ],
+  }))
+  assert.match(paused, /Nothing running\./)
+  assert.match(paused, /builder, planner · waiting for you · T-1, T-2 →/)
+  assert.match(paused, /1 idle: analyst/)
 })
 
 test("agents drawer lists running roles first without claim time or the global session cap", () => {

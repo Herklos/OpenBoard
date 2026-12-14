@@ -621,27 +621,27 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
     for (const width of [1280, 820, 390]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 })
       await new Promise((resolve) => setTimeout(resolve, 120))
-      const box = await read(`({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, navInHost: !!document.querySelector("#nav-host nav"), contextHidden: document.querySelector("#context")?.hidden })`) as { scrollWidth: number; innerWidth: number; navInHost: boolean; contextHidden: boolean }
-      assert.equal(box.scrollWidth, box.innerWidth, `overflow at ${width}: ${JSON.stringify(box)}`)
-      assert.equal(box.navInHost, true, `nav host at ${width}`)
+      const box = await read(`(() => {
+        const nav = document.querySelector("#nav-host nav")
+        const visible = [...nav.children].filter((el) => el.getClientRects().length)
+        const bounds = nav.getBoundingClientRect()
+        const more = nav.querySelector(".more")
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          viewport: document.documentElement.clientWidth,
+          contextHidden: document.querySelector("#context").hidden,
+          fits: visible.every((el) => el.getBoundingClientRect().right <= bounds.right && el.offsetTop === visible[0].offsetTop),
+          needsVisible: visible.some((el) => el.matches('[data-screen="needs"]')),
+          moreVisible: visible.includes(more),
+          moreItems: more.querySelector(".more-panel").childElementCount,
+        }
+      })()`) as { scrollWidth: number; viewport: number; contextHidden: boolean; fits: boolean; needsVisible: boolean; moreVisible: boolean; moreItems: number }
+      assert.equal(box.scrollWidth, box.viewport, `overflow at ${width}: ${JSON.stringify(box)}`)
       assert.equal(box.contextHidden, false, `context at ${width}`)
+      assert.equal(box.fits, true, `nav fits at ${width}`)
+      assert.equal(box.needsVisible, width >= 480, `Needs me in the top nav at ${width}`)
+      assert.equal(box.moreVisible, box.moreItems > 0, `More at ${width}`)
     }
-    await send("Emulation.setDeviceMetricsOverride", { width: 820, height: 900, deviceScaleFactor: 1, mobile: false })
-    await new Promise((resolve) => setTimeout(resolve, 120))
-    const row = await read(`(() => {
-      const topOf = (sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? null
-      const identity = topOf(".identity")
-      const status = topOf("#status")
-      const compose = topOf("#compose-slot")
-      const theme = topOf("[data-theme-toggle]")
-      const nav = topOf("#nav-host nav")
-      const row1 = [identity, status, compose, theme].filter((n) => n != null)
-      const lo = Math.min(...row1)
-      const hi = Math.max(...row1)
-      return { identity, status, compose, theme, nav, sameRow: row1.length === 4 && hi - lo < 28, navBelow: nav != null && nav > hi + 12 }
-    })()`) as { sameRow: boolean; navBelow: boolean; identity: number; status: number; compose: number; theme: number; nav: number }
-    assert.equal(row.sameRow, true, `820 header row: ${JSON.stringify(row)}`)
-    assert.equal(row.navBelow, true, `820 nav row: ${JSON.stringify(row)}`)
   } finally {
     await page.close()
     await web.close()

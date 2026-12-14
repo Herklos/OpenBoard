@@ -99,7 +99,7 @@ test("two overlapping builders, exact task durations, and human wait kept out of
   assert.match(formatStats(stats), /builder: 2 sessions, occupied/)
   assert.equal(statsRoleMeta("1", "0", "0", "none"), "1 session, 0 idle, limit 0, failures none")
   assert.equal(statsRoleMeta("2", "0", "0", "none"), "2 sessions, 0 idle, limit 0, failures none")
-  assert.match(renderStats(stats as unknown as Record<string, unknown>), /1 session, 0 idle/)
+  assert.match(renderStats(stats as unknown as Record<string, unknown>), /Max parallelism: /)
   const doc = readFileSync(new URL("../docs/STATS.md", import.meta.url), "utf8")
   for (const key of [...STATS_KEYS, ...TASK_KEYS, ...ROLE_KEYS, ...PARALLEL_KEYS]) assert.ok(doc.includes(key), key)
 })
@@ -335,21 +335,21 @@ test("stats text and the usage table print cost as dollars and keep the raw numb
   const text = formatStats(stats)
   assert.match(text, /xai\/grok:.*cost \$0\.14/)
   assert.match(text, /mistral\/small:.*cost <\$0\.01/)
-  const html = renderStats(stats)
+  const html = renderStats({ ...stats, tasks: [{ totalMs: 1 }, { totalMs: 1 }, { totalMs: 1 }] })
   assert.match(html, /\$0\.14/)
   assert.match(html, /&lt;\$0\.01/)
   assert.equal(JSON.parse(JSON.stringify(stats)).usage.byModel["xai/grok"].cost, 0.1405216)
 })
 
-test("web Stats role line ends with failures none when the failure map is empty", () => {
+test("web Stats with fewer than 3 finished cards skips charts", () => {
   const html = renderStats({
-    roles: {
-      builder: { sessions: 1, idle: 0, limit: 0, failures: {} },
-      planner: { sessions: 1, idle: 0, limit: 0, failures: { quota: 1 } },
-    },
+    roles: { builder: { sessions: 1, idle: 0, limit: 0, failures: {} } },
+    tasks: [],
+    held: 0,
+    requeued: 0,
   })
-  assert.match(html, /1 session, 0 idle, limit 0, failures none<\/p>/)
-  assert.match(html, /1 session, 0 idle, limit 0, failures quota 1<\/p>/)
+  assert.match(html, /Not enough data for charts yet\./)
+  assert.doesNotMatch(html, /1 session, 0 idle/)
 })
 
 test("stats text and the stats screen show the window in local time", () => {

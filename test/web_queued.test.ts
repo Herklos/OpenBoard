@@ -72,7 +72,7 @@ test("queued Needs me card keeps place, dims, and replaces actions with a status
   assert.match(html, /class="spinner"/)
   assert.doesNotMatch(html.slice(html.indexOf("T-4"), html.indexOf("T-5")), /data-act="approve"/)
   assert.match(html, /data-act="approve"[^>]*data-target="T-5"|data-target="T-5"[^>]*data-act="approve"/)
-  assert.match(css, /\.card\.is-queued[^{]*\{[^}]*opacity:\s*0\.78/)
+  assert.match(css, /\.card\.is-queued[^{]*\{[^}]*opacity:\s*0\.9/)
 })
 
 test("stalled without a writer shows the no-server copy and openboard up", () => {
@@ -211,14 +211,14 @@ test("nav badge and Needs me header exclude queued items and show a muted queued
     true,
     overlayQueued,
   )
-  assert.match(html, /class="badge">1</)
+  assert.match(html, /class="badge"[^>]*>1</)
   assert.match(html, /Needs me/)
   assert.match(html, />1</)
   assert.match(html, /· 1 queued|1 queued/)
   assert.match(html, /Oldest waiting/)
-  assert.doesNotMatch(html, /class="badge">2</)
+  assert.doesNotMatch(html, /class="badge"[^>]*>2</)
   const needsNav = html.match(/data-screen="needs"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ""
-  assert.match(needsNav, /class="quiet"[^>]*>· 1 queued</)
+  assert.match(needsNav, /class="nav-queued">· 1 queued</)
   const onBoard = renderApp(
     { views: { needs: { items: [need, other] }, board: { columns: [] } } },
     "board",
@@ -227,8 +227,8 @@ test("nav badge and Needs me header exclude queued items and show a muted queued
     overlayQueued,
   )
   const boardNeedsNav = onBoard.match(/data-screen="needs"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ""
-  assert.match(boardNeedsNav, /class="quiet"[^>]*>· 1 queued</)
-  assert.match(boardNeedsNav, /class="badge">1</)
+  assert.match(boardNeedsNav, /class="nav-queued">· 1 queued</)
+  assert.match(boardNeedsNav, /class="badge"[^>]*>1</)
 })
 
 test("Oldest waiting ignores queued cards", () => {
@@ -251,8 +251,7 @@ test("renderActivity draws newest first from ascending input", () => {
       { ts: "2026-12-10T12:00:00.000Z", actor: "b", verb: "filed", record: "T-2", detail: "new" },
     ],
   }, Date.parse("2026-12-10T12:00:05.000Z"))
-  assert.ok(html.indexOf("new") < html.indexOf("old"))
-  assert.match(html, /data-ts="\d+"/)
+  assert.deepEqual([...html.matchAll(/data-feed-card="([^"]+)"/g)].map((match) => match[1]), ["T-2", "T-1"])
 })
 
 test("activity groups by local calendar day across a midnight boundary", () => {
@@ -269,7 +268,7 @@ test("activity groups by local calendar day across a midnight boundary", () => {
     assert.match(html, /Yesterday/)
     assert.ok(html.indexOf("Today") < html.indexOf("Yesterday"))
     assert.ok(html.indexOf("after") < html.indexOf("before"))
-    assert.match(html, /title="[^"]*UTC/)
+    assert.match(html, /class="sr">[^<]*UTC/)
   } finally {
     if (prev === undefined) delete process.env.TZ
     else process.env.TZ = prev
@@ -291,13 +290,13 @@ test("relativeFromTs and refreshRelativeLabels update text when now advances", (
   assert.equal(later.anyUnder60s, false)
 })
 
-test("activity times carry data-ts", () => {
+test("recent Activity rows show elapsed minutes and steps include the absolute timestamp", () => {
   const now = Date.parse("2026-12-11T12:00:00.000Z")
   const activity = renderActivity({
     events: [{ ts: "2026-12-11T11:59:00.000Z", actor: "a", verb: "filed", record: "T-1", detail: "x" }],
   }, now)
-  assert.match(activity, /<time[^>]*data-ts="\d+"/)
-
+  assert.match(activity, /<time class="t">1m<\/time>/)
+  assert.match(activity, /class="when">[^<]*2026-12-11T11:59:00\.000Z/)
 })
 
 test("toast wording says waiting for the board server", () => {
@@ -367,17 +366,17 @@ test("client fetches inbox, handles cancel, reject note validation, and live rel
 
 test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot", () => {
   assert.match(css, /\.card\.is-queued/)
-  assert.match(css, /\.card\.is-stalled|\.is-stalled/)
+  assert.match(css, /\.queued-hint\s*\{[^}]*color:\s*var\(--warn\)/)
   assert.match(css, /\.spinner/)
   assert.match(css, /@keyframes\s+spin|@keyframes\s+queued-spin/)
   assert.match(css, /prefers-reduced-motion:\s*reduce/)
   assert.match(css, /\.refused/)
-  assert.ok(css.indexOf(".card.is-stalled") > css.indexOf(".card.is-needs_you"))
+  assert.doesNotMatch(css, /border-left:\s*3px solid var\(--warn\)/)
 })
 
 test("open Needs me card actions stick above the mobile bottom bar", () => {
   assert.match(css, /@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*position:\s*sticky/)
-  assert.match(css, /\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*bottom:\s*calc\(56px[\s\S]*var\(--space-/)
+  assert.match(css, /\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*bottom:\s*calc\(var\(--bottom-h\)[\s\S]*var\(--space-/)
   assert.match(css, /\.card\.is-needs_you:not\(\.is-open\)\s+\.card-body|\.card\.is-needs_you:not\(\.is-open\) \.card-body/)
 })
 

@@ -43,11 +43,43 @@ export function pendingHash(record: BoardRecord): string {
     phase: record.run.phase,
     step,
     summary: record.run.pending?.summary ?? "",
+    reason: record.run.pending?.reason,
     // Everything `openboard approve` shows is covered: a change to any of it makes the approval stale.
     title: record.title,
     last_summary: record.run.last?.summary ?? "",
     evidence: record.run.last?.evidence ?? "",
   })).digest("hex")
+}
+
+export function decisionSeen(record: BoardRecord): NonNullable<InboxItem["seen"]> {
+  return { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: pendingHash(record) }
+}
+
+export function groupHash(members: { id: string; seen: InboxItem["seen"] | null }[]): string {
+  return createHash("sha256").update(canonical(members.map(({ id, seen }) => [id, seen?.pendingHash]))).digest("hex")
+}
+
+export function choiceOf(record: BoardRecord, optionId: string, note?: string) {
+  const option = record.run.pending?.reason?.options?.find(({ id }) => id === optionId)
+  if (!option) throw new BoardError("unknown_option", `No option ${optionId} for ${record.id}.`)
+  if (optionId === "approve" || optionId === "requeue") return { action: optionId, note }
+  if (optionId === "reject") return { action: optionId, note: note?.trim() ? note : option.label }
+  return { action: "approve" as const, note: `chose ${option.label}${note ? `: ${note}` : ""}` }
+}
+
+export function checkChoice(record: BoardRecord, action: string, note?: string) {
+  if (!record.run.pending || !["held", "awaiting_approval"].includes(record.run.phase))
+    throw new BoardError("stale_approval", `${record.id} changed after it was shown.`)
+  if (action === "requeue" && record.run.pending.gate)
+    throw new BoardError("not_requeueable", `${record.id} cannot be requeued.`)
+  const max = action === "requeue" ? Board.NOTE_MAX : Board.DECISION_NOTE_MAX
+  checkText(note, "note", max)
+}
+
+function checkDecisionSeen(record: BoardRecord, seen: InboxItem["seen"]) {
+  const current = decisionSeen(record)
+  if (!seen || seen.phase !== current.phase || seen.step !== current.step || seen.pendingHash !== current.pendingHash)
+    throw new BoardError("stale_approval", `${record.id} changed after it was shown.`, "Run the command again and read the new summary.")
 }
 
 export function inboxDir(boardDir: string): string {
@@ -252,14 +284,14 @@ function applyDecision(board: Board, item: InboxItem, decision: "approve" | "rej
   if (decision === "reject" && (!note || !note.trim()))
     throw new BoardError("reason_required", "A reject needs a note.", "Pass --note.")
   const record = board.get(id)
-  if (record.run.phase !== "awaiting_approval" || !record.run.pending)
+  const choice = item.args.choice === true
+  if (choice) checkChoice(record, decision, note)
+  else if (record.run.phase !== "awaiting_approval" || !record.run.pending)
     throw new BoardError("not_awaiting_approval", `${id} is not waiting for a decision.`, "Use openboard list --needs-you.")
   const seen = item.seen
   if (!seen) invalid("schema_invalid", "approve and reject must record what was seen.", "Use openboard approve or openboard reject.")
-  const step = stepLabel(record.flow[record.run.pos]) ?? ""
-  if (seen.phase !== record.run.phase || seen.step !== step || seen.pendingHash !== pendingHash(record))
-    throw new BoardError("stale_approval", `${id} changed after it was shown.`, "Run the command again and read the new summary.")
-  return decisionState(board.decide(id, decision, note))
+  checkDecisionSeen(record, seen)
+  return decisionState(board.decide(id, decision, note, choice))
 }
 
 export type DrainHooks = {
@@ -291,6 +323,11 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         const id = item.args.id
         if (typeof id !== "string") throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
         const note = checkText(item.args.note, "note", Board.NOTE_MAX)
+        if (item.args.choice === true) {
+          const record = board.get(id)
+          checkChoice(record, "requeue", note)
+          checkDecisionSeen(record, item.seen)
+        }
         result = decisionState(board.requeue(id, note))
         break
       }
