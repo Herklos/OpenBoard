@@ -1,5 +1,6 @@
 export const ICON_NAMES = [
   "needs",
+  "inbox",
   "home",
   "board",
   "agents",
@@ -32,6 +33,7 @@ const ATTR =
   'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"'
 
 export const ICON_PATHS: Record<IconName, string> = {
+  inbox: '<path d="M3 13 6 5h12l3 8v6H3zM3 13h5l2 3h4l2-3h5"/>',
   needs: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/>',
   board: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',

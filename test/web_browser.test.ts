@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -542,26 +542,54 @@ test("a 401 from /api/action or inbox DELETE kills auth and schedules no further
   }
 })
 
-test("offline then online returns the header to Live", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("Needs me only shows a count while the stream is live", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
-  mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
-  const lock = acquireLock(join(p.dir, ".board", "log"))
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  const { id } = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
+  board.submit("s-plan", id, { summary: "draft" })
+  board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
+  board.verify("s-rev", id, { verdict: "accept" })
+  board.close()
+  const lock = acquireLock(join(boardDir, "log"))
   const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
   const page = await openChrome(browser)
   const { send, read, until } = page
   const statusText = `document.querySelector("#status")?.innerText || ""`
+  const badgeText = `document.querySelector(".needs-badge")?.textContent`
+  const mutedBadge = `document.querySelector(".needs-badge").classList.contains("offline")`
   try {
     await send("Network.enable")
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      const fetchFromPage = window.fetch
+      const streamReady = new Promise((resolve) => { window.connectStream = resolve })
+      window.fetch = async (url, init) => {
+        if (String(url).startsWith("/api/stream")) await streamReady
+        return fetchFromPage(url, init)
+      }
+    ` })
     await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector("h1")`), "loaded")
+    assert.equal(await read(badgeText), "–", "waiting for stream")
+    assert.equal(await read(mutedBadge), true)
+    await read("window.connectStream()")
     assert.ok(await until(`/Live/.test(${statusText})`), `live first: ${await read(statusText)}`)
+    assert.ok(await until(`${badgeText} === "1"`), "live count")
     await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     assert.ok(await until(`/Offline/.test(${statusText})`), `offline: ${await read(statusText)}`)
+    assert.equal(await read(badgeText), "–")
+    assert.equal(await read(mutedBadge), true)
     await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
     assert.ok(await until(`/Live/.test(${statusText})`), `live again: ${await read(statusText)}`)
+    assert.ok(await until(`${badgeText} === "1"`), "reconnected count")
+    lock.release()
+    assert.ok(await until(`/Runner stopped/.test(${statusText})`), `stopped: ${await read(statusText)}`)
+    assert.equal(await read(badgeText), "–")
+    assert.equal(await read(mutedBadge), true)
   } finally {
     await page.close()
     await web.close()
@@ -614,7 +642,7 @@ test("Open <ID> after filing binds to the new record of the filed kind, not an o
   }
 })
 
-test("top chrome hosts nav and context filters without page overflow at 820 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("top chrome hosts nav and context filters without page overflow across the compact breakpoint and on phones", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
@@ -633,7 +661,9 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
     assert.ok(await until(`!!document.querySelector("#context .filters [data-kind]")`), "board filters in context")
     assert.equal(await read(`document.querySelector("#context").hidden`), false)
     assert.ok(await until(`document.querySelector("#context [data-kind][aria-pressed='true']")?.textContent?.includes("All") || document.querySelector("#context [aria-pressed='true']")?.getAttribute("data-kind") === "a"`), "defaults to All when only a spec exists")
-    for (const width of [1280, 820, 390]) {
+    const needsWidths = []
+    const labels = []
+    for (const width of [1280, 821, 820, 390]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 })
       await new Promise((resolve) => setTimeout(resolve, 120))
       const box = await read(`(() => {
@@ -646,21 +676,101 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
           viewport: document.documentElement.clientWidth,
           contextHidden: document.querySelector("#context").hidden,
           fits: visible.every((el) => el.getBoundingClientRect().right <= bounds.right && el.offsetTop === visible[0].offsetTop),
-          needsVisible: visible.some((el) => el.matches('[data-screen="needs"]')),
+          needsVisible: !!document.querySelector('.top [data-screen="needs"]').getClientRects().length,
+          needsInTabs: !!nav.querySelector('[data-screen="needs"]'),
           moreVisible: visible.includes(more),
           moreItems: more.querySelector(".more-panel").childElementCount,
         }
-      })()`) as { scrollWidth: number; viewport: number; contextHidden: boolean; fits: boolean; needsVisible: boolean; moreVisible: boolean; moreItems: number }
+      })()`) as { scrollWidth: number; viewport: number; contextHidden: boolean; fits: boolean; needsVisible: boolean; needsInTabs: boolean; moreVisible: boolean; moreItems: number }
       assert.equal(box.scrollWidth, box.viewport, `overflow at ${width}: ${JSON.stringify(box)}`)
       assert.equal(box.contextHidden, false, `context at ${width}`)
       assert.equal(box.fits, true, `nav fits at ${width}`)
-      assert.equal(box.needsVisible, width >= 480, `Needs me in the top nav at ${width}`)
+      assert.equal(box.needsVisible, true, `Needs me in the top bar at ${width}`)
+      assert.equal(box.needsInTabs, false)
+      labels.push(await read(`["#project", ".needs-label"].map(selector =>
+        getComputedStyle(document.querySelector(selector)).display !== "none")`))
+      if (width >= 480) needsWidths.push(await read('document.querySelector("#needs-slot button").getBoundingClientRect().width'))
       assert.equal(box.moreVisible, box.moreItems > 0, `More at ${width}`)
     }
+    assert.equal(new Set(needsWidths).size, 1, `Needs me widths: ${needsWidths.join(", ")}`)
+    assert.deepEqual(labels, [[true, true], [true, true], [false, false], [true, false]])
   } finally {
     await page.close()
     await web.close()
     board.close()
+  }
+})
+
+test("Home and Needs me fit their phone header on one row", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(findChrome()!)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: `${web.url}&screen=home` })
+    assert.ok(await until(`!!document.querySelector("[data-compose-open]")`))
+    for (const [width, height] of [[390, 844], [360, 780]]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true })
+      for (const screen of ["home", "needs"]) {
+        await read(`document.querySelector('#utility [data-screen="${screen}"], #needs-slot [data-screen="${screen}"]').click()`)
+        assert.ok(await until(`document.body.dataset.screen === "${screen}"`))
+        const layout = await read(`(() => {
+          const header = document.querySelector(".top")
+          const project = header.querySelector("#project")
+          const controls = [...header.querySelectorAll("button, summary, a, #project")]
+            .filter(el => !el.closest("#utility") && el.checkVisibility())
+          const boxes = controls.map(el => el.getBoundingClientRect()).sort((a, b) => a.left - b.left)
+          const centers = boxes.map(box => box.top + box.height / 2)
+          const newButton = header.querySelector("[data-compose-open]")
+          return {
+            short: header.offsetHeight <= 64,
+            row: Math.max(...centers) - Math.min(...centers) <= 1,
+            fits: boxes.every((box, i) => box.left >= (boxes[i - 1]?.right ?? 0) && box.right <= innerWidth),
+            overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+            project: project.checkVisibility() && getComputedStyle(project).textOverflow === "ellipsis",
+            newButton: [newButton.offsetWidth, newButton.offsetHeight, /New/.test(newButton.getAttribute("aria-label"))],
+            needs: document.querySelectorAll('.chrome [data-screen="needs"]').length,
+            utility: [...document.querySelectorAll('#utility button')].map(button => button.getAttribute("aria-label")),
+            menu: !!header.querySelector('summary[aria-label="More options"]')?.checkVisibility(),
+          }
+        })()`)
+        assert.deepEqual(layout, {
+          short: true, row: true, fits: true, overflow: false, project: true,
+          newButton: [44, 44, true], needs: 1, utility: ["Home", "Activity", "Stats", "Agents"], menu: true,
+        }, `${screen} at ${width}x${height}`)
+      }
+    }
+    const key = async (key: string, windowsVirtualKeyCode: number) => {
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode, text: key === "Enter" ? "\r" : "" })
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode })
+    }
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true })
+    await read('document.querySelector("#status summary").focus()')
+    await key("Tab", 9)
+    assert.equal(await read("document.activeElement.getAttribute('aria-label')"), "More options")
+    await key("Enter", 13)
+    assert.equal(await read('document.querySelector("#phone-options").open'), true)
+    assert.equal(await read(`(() => {
+      const panel = document.querySelector(".phone-options-panel")
+      const buttons = [...panel.querySelectorAll("button")]
+      return buttons.length === 2 && buttons.every(button =>
+        button.clientWidth === panel.clientWidth - 8 && button.scrollWidth <= button.clientWidth)
+    })()`), true)
+    await key("Tab", 9)
+    assert.equal(await read('document.activeElement.matches("button[data-theme-toggle]")'), true)
+    const theme = await read("document.documentElement.dataset.theme")
+    await key("Enter", 13)
+    assert.notEqual(await read("document.documentElement.dataset.theme"), theme)
+    await key("Enter", 13)
+    await key("Tab", 9)
+    await key("Tab", 9)
+    assert.equal(await read('document.activeElement.matches(`button#search-open[aria-label="Search (/)"]`)'), true)
+    await key("Enter", 13)
+    assert.equal(await read('document.activeElement.matches("#jump input")'), true)
+  } finally {
+    await page.close()
+    await web.close()
   }
 })
 

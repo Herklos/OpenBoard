@@ -7,7 +7,7 @@ body:has(.composer[open]) #backdrop,
 body:has(#help:not([hidden])) #backdrop,
 body:has(#jump:not([hidden])) #backdrop { display: block !important; }
 
-#detail:not([hidden]) { position: fixed; z-index: 3; top: 0; right: 0; bottom: 0; width: min(480px, 100%); overflow: auto; background: var(--surface-1); color: var(--ink); border-left: 1px solid var(--border-strong); padding: var(--space-5); box-shadow: var(--shadow-drawer); }
+#detail:not([hidden]) { position: fixed; z-index: 3; top: var(--stick); right: 0; bottom: 0; width: min(480px, 100%); overflow: auto; background: var(--surface-1); color: var(--ink); border-left: 1px solid var(--border-strong); padding: var(--space-5); box-shadow: var(--shadow-drawer); }
 .drawer-head { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); }
 .drawer-head .idline { margin: 0; flex: 1; min-width: 0; }
 
@@ -43,6 +43,8 @@ body:has(#jump:not([hidden])) #backdrop { display: block !important; }
 
 .composer-head h2 { margin: 0; font: 600 var(--t-section) var(--font-sans); letter-spacing: -0.01em; min-width: 0; overflow-wrap: anywhere; }
 
+.compose-parent { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-2); }
+.compose-parent[hidden] { display: none; }
 .composer-body { display: grid; gap: var(--space-3); min-width: 0; max-width: 100%; }
 
 .composer .field,

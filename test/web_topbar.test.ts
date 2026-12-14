@@ -95,12 +95,12 @@ test("in-page sticky elements clear the sticky chrome", () => {
 })
 
 test("the shell separates domain tabs from the five primary rail actions", () => {
-  const nav = renderNav("list", 3, 0, { domainScreens: [{ id: "list", title: "List" }], domain: "product" })
+  const nav = renderNav("list", { domainScreens: [{ id: "list", title: "List" }], domain: "product" })
   assert.match(nav, /data-domain-screen="product:list" aria-current="page">List/)
-  assert.match(nav, /data-screen="needs"[^>]*>Needs me<span class="badge"[^>]*>3/)
+  assert.doesNotMatch(nav, /data-screen="needs"/)
   assert.doesNotMatch(nav, />Activity<|>Stats<|>Agents</)
   assert.match(nav, /class="utility-links"[\s\S]*data-screen="activity"[^>]*aria-label="Activity"[^>]*title="Activity"[\s\S]*data-screen="stats"[^>]*aria-label="Stats"[^>]*title="Stats"/)
-  const activity = renderNav("activity", 0, 0, { domainScreens: [{ id: "list", title: "List" }] })
+  const activity = renderNav("activity", { domainScreens: [{ id: "list", title: "List" }] })
   assert.match(activity, /data-screen="activity"[^>]*aria-current="page"/)
   assert.doesNotMatch(activity, /data-screen="stats"[^>]*aria-current/)
   assert.doesNotMatch(shell, /id="rail"|--rail-w|margin-left:\s*var\(--rail/)
@@ -121,13 +121,15 @@ test("the shell separates domain tabs from the five primary rail actions", () =>
   assert.match(client, /agentsOpener\.setAttribute\("aria-current", "page"\)/)
 })
 
-test("the right-hand group starts with New, then the status pill, then utility", () => {
-  const right = /id="nav-host"[\s\S]*?id="compose-slot"[\s\S]*?id="status"[\s\S]*?id="utility"[\s\S]*?class="utility-links"[\s\S]*?data-agents-open[\s\S]*?data-theme-toggle[\s\S]*?id="search-open"/
+test("the right-hand group starts with New, then Needs me, the status pill, and utility", () => {
+  const right = /id="nav-host"[\s\S]*?id="compose-slot"><\/span><span id="needs-slot"[\s\S]*?id="status"[\s\S]*?id="utility"[\s\S]*?class="utility-links"[\s\S]*?data-agents-open[\s\S]*?data-theme-toggle[\s\S]*?id="search-open"/
+  const unreleased = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8").split(/^## /m)[1]!
+  assert.match(unreleased, /^- The top bar .*New.*Needs me.*status pill.*Activity, Stats and Agents/m)
   assert.match(build, right)
   assert.match(shell, right)
   const header = shell.slice(shell.indexOf('<header class="top">'), shell.indexOf("</header>"))
   const utility = header.slice(header.indexOf('id="utility"'), header.indexOf('data-theme-toggle'))
-  assert.doesNotMatch(utility, /id="compose-slot"|id="status"/)
+  assert.doesNotMatch(utility, /id="compose-slot"|id="needs-slot"|id="status"/)
   assert.match(css, /@media\s*\(width\s*<\s*480px\)\s*\{(?:(?!@media)[\s\S])*?\.utility\s*\{[^}]*position:\s*fixed/)
   assert.doesNotMatch(css, /#compose-slot\s*\{[^}]*position:\s*fixed/)
 })
@@ -140,14 +142,10 @@ test("the Home link uses the global domain and its configured Home screen", () =
   assert.equal(homeHref(globalHome([local, global])!), "#domain=general&dscreen=overview")
 })
 
-test("overflow shows zero, one or multiple destinations without redundant More controls", () => {
-  const roadmap = { id: "roadmap", title: "Roadmap" }
-  const release = { id: "release", title: "Release" }
-  assert.doesNotMatch(renderNav("needs", 0, 0, { domainScreens: [roadmap, release] }), /class="more"/)
-  const single = renderNav("needs", 0, 0, { domainScreens: [roadmap] })
-  assert.doesNotMatch(single, /class="more"/)
-  assert.match(single, /data-screen="release" aria-label="Release"/)
-  assert.match(renderNav("needs"), /class="more"/)
+test("configured tabs contain only the domain's screens", () => {
+  const nav = renderNav("needs", { domainScreens: [{ id: "roadmap", title: "Roadmap" }] })
+  assert.doesNotMatch(nav, /class="more"|data-screen="release"|data-screen="needs"/)
+  assert.match(nav, /data-screen="roadmap"/)
 })
 
 test("rejected status lists escaped ids and reasons with a requeue action when writable", () => {
@@ -172,9 +170,9 @@ test("auth screen clears hoisted nav and context chrome", () => {
   assert.match(client, /function hoistChrome\([\s\S]*?contextHost\.replaceChildren\(\.\.\.\(filters \? \[filters\] : \[\]\)\)[\s\S]*?contextHost\.hidden = !filters/)
 })
 
-test("phone navigation includes Home and Needs me and gives the header identity room", () => {
+test("phone navigation keeps Home in the bottom bar and Needs me in the header", () => {
   const nav = renderNav("needs")
-  assert.match(nav, /class="utility-links"[^>]*>.*data-screen="home".*data-screen="needs".*data-screen="activity".*data-screen="stats"/)
-  assert.match(css, /width\s*<\s*480px[\s\S]*\.identity\s*\{[^}]*flex:\s*1/)
-  assert.match(css, /width\s*<\s*480px[\s\S]*\.utility\s*\{[^}]*repeat\(5,/)
+  assert.match(nav, /class="utility-links"[^>]*>.*data-screen="home".*data-screen="activity".*data-screen="stats"/)
+  assert.match(shell, /id="needs-slot"[^>]*><button/)
+  assert.match(css, /width\s*<\s*480px[\s\S]*\.utility\s*\{[^}]*repeat\(4,/)
 })

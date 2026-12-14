@@ -24,7 +24,7 @@ agent: role, class, family, model, state, held, lastExit, consecutiveFailures, s
 lastExit: outcome, ts
 submitter: role, family
 state: kind, detail, until
-domain: name, title, icon, owns, screens, badge
+domain: name, title, icon, owns, screens, default_new, badge
 recordRow: id, title, kind, status, column, step, role, refs, domain, untrusted, fields
 ```
 
@@ -106,11 +106,11 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 
 `activity` event: `{ts, actor, verb, record, detail}` plus optional `title`, `item`, additive `domain` (null when unknown), and `untrusted: true` when `detail` comes from `title`, `message`, `reason` or `summary`.
 
-`domains` item: `{name, title, icon, owns, screens, badge}`. `badge` counts needs items plus active work (queued / in progress / in review / held) for kinds the domain owns. `screens` are the domain.yaml screen objects.
+`domains` item: `{name, title, icon, owns, screens, default_new, badge}`. `badge` counts needs items plus active work (queued / in progress / in review / held) for kinds the domain owns. `screens` are the domain.yaml screen objects. A screen can include `new: {kind, child_of?}`, where `child_of` maps an open record kind to a child kind. A same-kind mapping keeps the open record’s parent. The domain can specify `default_new`. These fields are optional for existing manifests and records.
 
 `records` row: `{id, title, kind, status, column, step, role, refs, domain, untrusted}` plus optional additive `fields` (`date`, `order` when set on the record). Filter with `kind` (comma-separated) and optional `status` (comma-separated). Bound 100.
 
-Needs items also carry additive `domain` (from the record or the owning domain; null on a single-domain board is fine).
+The web snapshot includes `needs.ids` so the top bar can count beyond the card limit and exclude queued actions. Needs items also carry additive `domain` (from the record or the owning domain; null on a single-domain board is fine).
 
 When a needs item has a structured reason, its `summary` and `blockers` carry that reason. `options` contains the supplied choices, and `groupKey` groups cards under the oldest waiting item. The lead lists the other card IDs in `sameAs` and carries a `sameAsHash` for checking the group at confirmation.
 

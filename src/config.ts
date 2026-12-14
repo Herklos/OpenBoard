@@ -40,6 +40,7 @@ export type DomainScreen = {
   statuses?: string[]
   columns?: string[]
   builtin?: string
+  new?: { kind: string; child_of?: Record<string, string> }
 }
 export type DomainHandoff = { kind: string; on: "approved" | "done"; to: string }
 export type Domain = {
@@ -58,6 +59,7 @@ export type Domain = {
   roles?: Record<string, Role>
   owns?: string[]
   screens?: DomainScreen[]
+  default_new?: string
   handoffs?: DomainHandoff[]
 }
 export type RunnerConfig = {
@@ -466,6 +468,10 @@ function parseOwns(name: string, raw: unknown): string[] {
   return raw as string[]
 }
 
+function isKind(value: unknown): value is string {
+  return typeof value === "string" && TRIGGER_KINDS.includes(value)
+}
+
 function parseScreens(name: string, raw: unknown): DomainScreen[] {
   if (raw === undefined) return []
   if (!Array.isArray(raw)) throw new Error(`Invalid screens for ${name}.`)
@@ -488,6 +494,15 @@ function parseScreens(name: string, raw: unknown): DomainScreen[] {
     if (row.statuses) screen.statuses = row.statuses as string[]
     if (row.columns) screen.columns = row.columns as string[]
     if (row.builtin) screen.builtin = row.builtin as string
+    if (row.new !== undefined) {
+      const preset = row.new as NonNullable<DomainScreen["new"]>
+      const children = preset?.child_of
+      if (!preset || !isKind(preset.kind) || (children !== undefined &&
+        (!children || typeof children !== "object" || Array.isArray(children) ||
+          Object.entries(children).some(([parent, child]) => !isKind(parent) || !isKind(child)))))
+        throw new Error(`Invalid screens[${i}].new for ${name}.`)
+      screen.new = { kind: preset.kind, ...(children ? { child_of: children } : {}) }
+    }
     out.push(screen)
   }
   return out
@@ -533,11 +548,13 @@ export function parseDomain(name: string, text: string): Domain {
   }
   const owns = parseOwns(name, d.owns)
   if (scope === "global" && owns.length) throw new Error(`Global domain ${name} cannot own record kinds.`)
+  if (d.default_new !== undefined && !isKind(d.default_new)) throw new Error(`Invalid default_new for ${name}.`)
   const screens = parseScreens(name, d.screens)
   const handoffs = parseHandoffs(name, d.handoffs)
   return {
     name, scope, version, content, title: d.title, summary: d.summary, icon: d.icon, workflows: d.workflows,
     ready: d.ready, done: d.done, skills: d.skills, grants: d.grants, roles: d.roles,
+    ...(d.default_new ? { default_new: d.default_new } : {}),
     ...(owns.length ? { owns } : {}), ...(screens.length ? { screens } : {}), ...(handoffs.length ? { handoffs } : {}),
   }
 }

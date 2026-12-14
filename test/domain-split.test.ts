@@ -294,9 +294,9 @@ test("views expose domains and records; NAME_LOCK lists them", () => {
   installDomain(dir, "product", { templates: T })
   const b = boardOf(dir)
   b.file({ kind: "epic", title: "E", domain: "projects", fields: { acceptance: "a" } }, "roadmapper")
-  const result = viewsFromBoard(b, { now: new Date(), view: "domains" }) as { domains: { items: { name: string; title: string; owns: string[]; screens: unknown[]; badge: number }[] } }
+  const result = viewsFromBoard(b, { now: new Date(), view: "domains" }) as { domains: { items: { name: string; title: string; owns: string[]; screens: unknown[]; default_new?: string; badge: number }[] } }
   assert.ok(result.domains.items.some((d) => d.name === "projects"))
-  assert.ok(result.domains.items.some((d) => d.name === "engineering"))
+  assert.equal(result.domains.items.find((d) => d.name === "engineering")?.default_new, "spec_row")
   const records = viewsFromBoard(b, { now: new Date(), view: "records", kind: "epic" }) as { records: { items: { id: string; kind: string; domain: string | null; refs: string[] }[] } }
   assert.ok(records.records.items.length >= 1)
   assert.equal(records.records.items[0]!.kind, "epic")
@@ -449,7 +449,7 @@ test("manifest screens: three layouts render, Projects Roadmap/Releases leave Mo
     { id: "epics", title: "Epics" },
     { id: "releases", title: "Releases" },
   ]
-  const nav = render.renderNav("roadmap", 0, 0, { domainScreens: pmScreens, hideProjects: true, domain: "projects" })
+  const nav = render.renderNav("roadmap", { domainScreens: pmScreens, domain: "projects" })
   assert.match(nav, /data-domain-screen="projects:roadmap" aria-current="page">Roadmap/)
   assert.match(nav, /data-domain-screen="projects:releases">Releases/)
   const more = nav.match(/<div class="more-panel">([\s\S]*?)<\/div>/)?.[1] ?? ""

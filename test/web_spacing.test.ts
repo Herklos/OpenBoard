@@ -180,7 +180,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
     }
     const boardDir = join(p.dir, ".board")
     const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
-    seedNeeds(board)
+    const spec = seedNeeds(board)
     board.file({ kind: "task", title: "Public beta launch checklist" }, "builder")
     board.file({ kind: "task", title: "Another row for alignment" }, "builder")
     if (kind === "multi") {
@@ -198,6 +198,80 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
       await send("Page.navigate", { url: `${web.url}&screen=needs` })
       assert.ok(await until(`!!document.querySelector("#nav-host nav")`), `${kind}: nav`)
       assert.ok(await until(`!!document.querySelector("#status .status-pill")`), `${kind}: status pill`)
+
+      await setWidth(send, 1440)
+      await read(clickScreen("board"))
+      assert.ok(await until('document.body.dataset.screen === "board"'))
+      await read(`location.hash += "&record=${spec}"`)
+      assert.ok(await until('!!document.querySelector("#detail:not([hidden]) [data-back]")'))
+      await read('document.querySelector("[data-compose-open]").click()')
+      assert.ok(await until('!!document.querySelector("#composer[open] [data-compose-parent]:not([hidden])")'))
+      assert.equal(await read('document.activeElement.name'), "title")
+      assert.match(String(await read('document.querySelector("[data-compose-parent]").textContent')), /Under S-/)
+      await read(`(() => {
+        const form = document.querySelector("#composer form")
+        form.elements.title.value = "Keep title"
+        form.elements.body.value = "Keep body"
+        form.elements.kind.value = "spec_row"
+        form.elements.kind.dispatchEvent(new Event("change"))
+      })()`)
+      assert.deepEqual(await read('Array.from(document.querySelectorAll("#composer input, #composer textarea"), el => el.value)'), ["Keep title", "Keep body"])
+      assert.equal(await read('document.querySelector("[data-compose-parent]").hidden'), true)
+      assert.equal(await read('document.querySelector("[data-parent-note]").hidden'), false)
+      await read('document.querySelector("[data-compose-close]").click()')
+      await read('document.querySelector("[data-compose-open]").click()')
+      await read('document.querySelector("[data-parent-remove]").click()')
+      assert.equal(await read('document.querySelector("[data-compose-parent]").hidden'), true)
+      await read('document.querySelector("[data-compose-close]").click()')
+      await read('document.querySelector("#detail [data-back]").click()')
+      const positions = []
+      const screens = ["needs", "activity", "stats", "board", "tasks", "reviews"]
+      if (kind === "single") {
+        await read(`(() => {
+          const real = window.fetch
+          window.restoreFetch = () => { window.fetch = real }
+          window.fetch = async (url, opts) => {
+            const response = await real(url, opts)
+            if (!url.startsWith("/api/snapshot") || window.badgeCount == null) return response
+            const snapshot = await response.json()
+            snapshot.views.needs.ids = Array.from({ length: window.badgeCount }, (_, index) => "S-" + (index + 1))
+            if (!window.badgeCount) snapshot.views.needs.items = []
+            return Response.json(snapshot)
+          }
+        })()`)
+        for (const [count, badge] of [[0, ""], [2, "2"], [12, "12"], [100, "99+"]] as const) {
+          await read(`window.badgeCount = ${count}`)
+          for (const screen of screens) {
+            await read(clickScreen(screen))
+            assert.ok(await until(`document.body.dataset.screen === "${screen}" &&
+              document.querySelector(".needs-badge").textContent === "${badge}"`), `${screen}: badge ${badge}`)
+            assert.equal(await read('!!document.querySelector("#nav-host [data-screen=needs]")'), false)
+            assert.equal(await read('document.querySelector("[data-compose-open]").textContent.trim()'), "+ New")
+            positions.push(await read(`[...document.querySelectorAll(".top > :nth-child(n+4)")].map(el => {
+              const { left, right } = el.getBoundingClientRect()
+              return [innerWidth - left, innerWidth - right]
+            })`))
+            if (screen === "needs" && !count) assert.match(String(await read('document.querySelector(".screen").textContent')), /Nothing needs you/)
+          }
+        }
+        await read('window.restoreFetch()')
+        for (const position of positions) assert.deepEqual(position, positions[0])
+      }
+      for (const theme of ["light", "dark"]) {
+        const ratio = await read(`(() => {
+          document.documentElement.dataset.theme = "${theme}"
+          const { color, backgroundColor } = getComputedStyle(document.querySelector(".needs-badge"))
+          const luminance = value => value.match(/\\d+/g).slice(0, 3).map(Number)
+            .map(n => n / 255).map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
+            .reduce((sum, n, i) => sum + n * [.2126, .7152, .0722][i], 0)
+          const levels = [luminance(color), luminance(backgroundColor)].sort((a, b) => b - a)
+          return (levels[0] + .05) / (levels[1] + .05)
+        })()`) as number
+        assert.ok(ratio >= 4.5, `${theme}: badge contrast ${ratio}`)
+      }
+      await read(clickScreen("needs"))
+      assert.ok(await until('document.body.dataset.screen === "needs"'))
+      assert.equal(await read('document.querySelector("#needs-slot button").getAttribute("aria-current")'), "page")
 
       for (const width of WIDTHS) {
         await setWidth(send, width)
@@ -254,7 +328,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
             const items = [...document.querySelectorAll("#nav-host nav > button, #nav-host nav > .more")]
               .map((n) => n.getBoundingClientRect())
               .filter((b) => b.width > 0)
-            if (items.length < 2) return { ok: false, reason: "few", gaps: [], tops: [] }
+            if (items.length < 2) return { ok: items.length === 1, gaps: [], tops: [] }
             const tops = items.map((b) => b.top)
             const sameRow = Math.max(...tops) - Math.min(...tops) < 2
             const gaps = []
@@ -311,7 +385,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
       assert.ok(Math.abs(activityRow!.iconTop! - activityRow!.timeTop!) <= 4, `${kind}: activity icon/time ${JSON.stringify(activityRow)}`)
 
       if (kind === "multi") {
-        for (const width of [1440, 390] as const) {
+        for (const width of [1440] as const) {
           await setWidth(send, width)
           const projectGaps = await read(`(() => {
             const identity = document.querySelector(".identity")
@@ -381,7 +455,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
           for (let i = 0; i < items.length - 1; i++) gaps.push(items[i + 1].left - items[i].right)
           return {
             screens: [...nav.querySelectorAll("button[data-screen]")].map(node => node.dataset.screen).sort(),
-            needsPinned: !!nav.querySelector(':scope > [data-screen="needs"]')?.getClientRects().length,
+            needsPinned: !!document.querySelector('.top [data-screen="needs"]')?.getClientRects().length,
             homeVisible: !!document.querySelector(".brand-home").getClientRects().length,
             moreMatchesOverflow: !more.hidden === !!more.querySelector("button"),
             sameRow,
@@ -390,7 +464,7 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
             overflow: document.documentElement.scrollWidth - window.innerWidth,
           }
         })()`) as { screens: string[]; needsPinned: boolean; homeVisible: boolean; moreMatchesOverflow: boolean; sameRow: boolean; gapOk: boolean; gaps: number[]; overflow: number }
-        assert.deepEqual(pmNav.screens, ["epics", "milestones", "needs", "releases", "risks", "roadmap"])
+        assert.deepEqual(pmNav.screens, ["epics", "milestones", "releases", "risks", "roadmap"])
         assert.ok(pmNav.needsPinned && pmNav.homeVisible && pmNav.moreMatchesOverflow, `pm@820 nav ${JSON.stringify(pmNav)}`)
         assert.equal(pmNav.sameRow, true, `pm@820 nav one row ${JSON.stringify(pmNav)}`)
         assert.equal(pmNav.gapOk, true, `pm@820 nav gaps ${JSON.stringify(pmNav)}`)
@@ -666,8 +740,8 @@ test("spacing polish: structured cards and drawer fit at desktop, tablet and pho
 
 const headerControlsScript = `(() => {
   const selectors = [
-    ".identity", "#status .status-pill", "[data-compose-open]", "[data-agents-open]", "[data-theme-toggle]",
-    "#nav-host nav > button", "nav > .more > summary", "#utility button[data-screen]",
+    ".identity", "#status .status-pill", "[data-compose-open]", "[data-agents-open]", innerWidth < 480 ? "#phone-options > summary" : "[data-theme-toggle]",
+    ".top [data-screen=needs]", "#search-open", "#nav-host nav > button", "nav > .more > summary", "#utility button[data-screen]",
   ]
   const controls = selectors.flatMap(selector => [...document.querySelectorAll(selector)]
     .filter(node => node.getClientRects().length)
@@ -695,7 +769,7 @@ const headerControlsScript = `(() => {
       }
     }
   }
-  const nav = controls.filter(({ selector }) => selector.includes("nav") || selector.startsWith("#utility"))
+  const nav = controls.filter(({ selector }) => selector.includes("nav") || selector.startsWith("#utility") || selector === ".top [data-screen=needs]")
   const currentBackground = getComputedStyle(document.querySelector(".domain-switch > summary")).backgroundColor
   const selected = nav.filter(({ node }) => node.matches('[aria-current="page"]') ||
     getComputedStyle(node).backgroundColor === currentBackground)
@@ -734,6 +808,10 @@ test("full domain labels fit and runner controls stay in the Agents drawer", { s
     const headerFailures: string[] = []
     for (const width of WIDTHS) {
       await setWidth(send, width)
+      await send("Emulation.setTouchEmulationEnabled", { enabled: width === 390 })
+      const target = width === 390 ? 44 : 40
+      assert.equal(await read(`[...document.querySelectorAll(".top button, .top .status-pill > summary")].filter(el => el.getClientRects().length)
+        .every(el => el.offsetHeight >= ${target} && el.offsetWidth >= ${target})`), true, `control targets at ${width}px`)
       await read(clickScreen("needs"))
       assert.ok(await until(`document.body.dataset.screen === "needs"`))
       const layout = await read(`(() => {

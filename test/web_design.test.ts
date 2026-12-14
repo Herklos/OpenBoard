@@ -214,13 +214,13 @@ test("a phone board opens only Needs you", () => {
   assert.doesNotMatch(html, /is-queued" open/)
 })
 
-test("each screen has one heading, a labelled nav, the current tab and the needs count", () => {
+test("Needs me has one heading and a count, with a labelled domain nav", () => {
   const html = renderApp({ views: { needs: { items: [{ id: "T-1", title: "Wait", reply: "openboard status" }] } }, journal: "stopped" }, "needs")
   assert.equal(html.match(/<h1\b/g)?.length, 1)
   assert.match(html, /<h1 class="sr">/)
   assert.match(html, /<nav aria-label=/)
-  assert.match(html, /aria-current="page"/)
-  assert.match(html, /class="badge"/)
+  assert.doesNotMatch(html, /data-screen="needs"/)
+  assert.match(html, /Needs me <span class="n">1/)
   assert.match(shell, /class="skip" href="#content"/)
   assert.match(shell, /\$\{skipLabel\}/)
   assert.match(readFileSync(new URL("../src/web/text.ts", import.meta.url), "utf8"), /Skip to content/)

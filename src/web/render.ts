@@ -1,8 +1,8 @@
 import { inlineMarkdown, markdown } from "./markdown.ts"
 import {
-  ACTION_TEXT, RECORD, COLUMN_LABEL, EMPTY, HOME, KIND_KEYS, NAV_MORE, SCREEN_LABEL, ago, actionVerb, allLabel, approvalType, blockedType,
-  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, loadOlderLabel, moreLabel, newEventsLabel, newLabel, needsApplies, needsRecommended, needsSameCause, noteRequired, nothingHereYet, openSessionLabel, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
+  ACTION_TEXT, RECORD, COLUMN_LABEL, EMPTY, HOME, KIND_KEYS, SCREEN_LABEL, ago, actionVerb, allLabel, approvalType, blockedType,
+  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerParentRemoved, composerQueued, composerReadOnly, composerRemoveParent, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, driftBanner, emptyNeeds, filtersLabel, formatUtc, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
+  ACTIVITY_LIMIT, loadOlderLabel, newEventsLabel, newLabel, needsApplies, needsRecommended, needsSameCause, noteRequired, nothingHereYet, openSessionLabel, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
   stalledNoWriter, statusLive, statusOffline, statusStopped, takingLonger, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 import type { FeedItem, FeedStep } from "./feed.ts"
@@ -557,19 +557,19 @@ function refusedBanner(reason: string, id: unknown): string {
 }
 
 export function renderNewButton(write = false): string {
-  const body = `${iconMarkup("plus", "icon")} <span class="label">${esc(newLabel)}</span>`
+  const body = `<span aria-hidden="true">+</span> <span class="label">${esc(newLabel)}</span>`
   if (!write) {
     return `<button type="button" class="primary" data-compose-open disabled title="${esc(readOnlyNewTitle)}" aria-label="${esc(readOnlyNewTitle)}">${body}</button>`
   }
   return `<button type="button" class="primary" data-compose-open aria-label="${esc(newLabel)}">${body}</button>`
 }
 
-export function renderComposer(write: boolean, kinds: readonly string[]): string {
+export function renderComposer(write: boolean): string {
   const readonly = write ? "" : `<p class="quiet" data-compose-readonly>${esc(composerReadOnly)}</p>`
-  return `<dialog id="composer" class="composer composer-drawer" aria-labelledby="composer-title"><form data-file method="dialog" class="composer-card" novalidate><div class="composer-head"><h2 id="composer-title" data-compose-title>${esc(newLabel)}</h2><button type="button" class="ghost" data-compose-close aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><div class="composer-body"><label class="field">${ACTION_TEXT.kind}<select name="kind" data-draft="file:kind">${kinds.map((kind) => `<option value="${esc(kind)}"${kind === "spec_row" ? " selected" : ""}>${esc(kindLabel(kind))}</option>`).join("")}</select></label><label class="field">${esc(domainOptionalLabel)}<select name="domain" data-draft="file:domain"><option value="">${esc(domainAutomatic)}</option></select></label><label class="field">${esc(ACTION_TEXT.title)} <input name="title" data-draft="file:title" required maxlength="200" aria-describedby="title-count title-error"><span class="count" id="title-count" data-count="title">0/200</span></label><p class="field-error" id="title-error" data-compose-title-error hidden>${esc(composerTitleError)}</p><label class="field">${esc(ACTION_TEXT.body)} <textarea name="body" data-draft="file:body" rows="6" maxlength="8000" aria-describedby="body-count body-hint"></textarea><span class="count" id="body-count" data-count="body">0/8000</span></label><p class="composer-hint" id="body-hint">${esc(composerBodyHint)}</p>${readonly}<p class="field-error" data-compose-error hidden></p></div><div class="composer-success" data-compose-success hidden><p>${esc(composerQueued)}</p><p data-compose-queued-line></p><p class="quiet" data-compose-queued-name></p><div class="actions"><button type="button" class="primary" data-compose-open-id hidden></button><button type="button" class="ghost" data-compose-another>${esc(composerFileAnother)}</button><button type="button" class="ghost" data-compose-close>${esc(closeLabel)}</button></div></div><div class="composer-actions" data-compose-actions><button type="submit" class="primary" data-compose-submit disabled>${esc(composerSubmit)}</button></div></form></dialog>`
+  return `<dialog id="composer" class="composer composer-drawer" aria-labelledby="composer-title"><form data-file method="dialog" class="composer-card" novalidate><div class="composer-head"><h2 id="composer-title" data-compose-title>${esc(newLabel)}</h2><button type="button" class="ghost" data-compose-close aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><div class="composer-body"><div class="compose-parent" data-compose-parent hidden><span></span><button type="button" class="ghost" data-parent-remove aria-label="${esc(composerRemoveParent)}">${iconMarkup("x")}</button></div><p class="quiet" data-parent-note role="status" hidden>${esc(composerParentRemoved)}</p><label class="field">${ACTION_TEXT.kind}<select name="kind"></select></label><label class="field">${esc(ACTION_TEXT.title)} <input name="title" data-draft="file:title" required maxlength="200" aria-describedby="title-count title-error"><span class="count" id="title-count" data-count="title">0/200</span></label><p class="field-error" id="title-error" data-compose-title-error hidden>${esc(composerTitleError)}</p><label class="field">${esc(ACTION_TEXT.body)} <textarea name="body" data-draft="file:body" rows="6" maxlength="8000" aria-describedby="body-count body-hint"></textarea><span class="count" id="body-count" data-count="body">0/8000</span></label><p class="composer-hint" id="body-hint">${esc(composerBodyHint)}</p>${readonly}<p class="field-error" data-compose-error hidden></p></div><div class="composer-success" data-compose-success hidden><p>${esc(composerQueued)}</p><p data-compose-queued-line></p><p class="quiet" data-compose-queued-name></p><div class="actions"><button type="button" class="primary" data-compose-open-id hidden></button><button type="button" class="ghost" data-compose-another>${esc(composerFileAnother)}</button><button type="button" class="ghost" data-compose-close>${esc(closeLabel)}</button></div></div><div class="composer-actions" data-compose-actions><button type="submit" class="primary" data-compose-submit disabled>${esc(composerSubmit)}</button></div></form></dialog>`
 }
 
-export function needsCounts(items: Record<string, unknown>[], overlay?: InboxOverlay | null): { active: number; queued: number; oldestAgeSeconds?: number } {
+export function needsCounts(items: Record<string, unknown>[], overlay?: InboxOverlay | null, ids?: string[]): { active: number; queued: number; oldestAgeSeconds?: number } {
   const queuedIds = new Set(
     (overlay?.items ?? [])
       .filter((row) => row.state === "queued" && row.targetId)
@@ -584,7 +584,7 @@ export function needsCounts(items: Record<string, unknown>[], overlay?: InboxOve
     const age = typeof item.ageSeconds === "number" ? item.ageSeconds : undefined
     if (age !== undefined && (oldestAgeSeconds === undefined || age > oldestAgeSeconds)) oldestAgeSeconds = age
   }
-  return { active, queued: queuedIds.size, ...(oldestAgeSeconds !== undefined ? { oldestAgeSeconds } : {}) }
+  return { active: ids ? ids.filter((id) => !queuedIds.has(id)).length : active, queued: queuedIds.size, ...(oldestAgeSeconds !== undefined ? { oldestAgeSeconds } : {}) }
 }
 
 function blockerList(blockers: unknown[], item: Record<string, unknown>, now: number, full = false): string {
@@ -1209,7 +1209,7 @@ const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: numbe
 export type NavTab = { screen: string; label: string }
 
 export function isPinnedNavTab(tab: NavTab): boolean {
-  return tab.screen === "needs" || tab.screen === "home" || tab.label === HOME.title
+  return tab.screen === "home" || tab.label === HOME.title
 }
 
 export function navOverflowOrder<T extends NavTab>(tabs: readonly T[]): T[] {
@@ -1224,36 +1224,30 @@ export function selectNavOverflow<T extends NavTab>(tabs: readonly T[], overflow
   return { stay: tabs.filter((tab) => !leaving.has(tab)), overflow }
 }
 
+export function renderNeedsButton(): string {
+  const label = SCREEN_LABEL.needs
+  return `<button type="button" data-screen="needs" aria-label="${label}" title="${label}">${iconMarkup("inbox")}<span class="needs-label">${label}</span><span class="needs-badge" aria-hidden="true"></span></button>`
+}
+
 export function renderNav(
   current: string,
-  needsCount = 0,
-  queuedCount = 0,
-  opts?: { domainScreens?: { id: string; title: string }[]; hideProjects?: boolean; domain?: string },
+  opts?: { domainScreens?: { id: string; title: string }[]; domain?: string },
 ): string {
-  const badge = needsCount > 0 ? `<span class="badge" aria-hidden="true">${needsCount}</span>` : ""
-  const queued = queuedCount > 0 ? queuedCountLabel(queuedCount) : ""
-  const domainScreens = opts?.domainScreens ?? []
   const btn = (name: string, label: string, domain = "") => {
     const domainAttr = domain ? ` data-domain-screen="${esc(domain)}:${esc(name)}"` : ""
-    const queuedMark = name === "needs" && queued ? `<span class="nav-queued">· ${esc(queued)}</span>` : ""
     const currentAttr = name === current ? ' aria-current="page"' : ""
-    return `<button type="button" data-screen="${esc(name)}"${domainAttr}${currentAttr}>${esc(label)}${name === "needs" ? badge : ""}${queuedMark}</button>`
+    return `<button type="button" data-screen="${esc(name)}"${domainAttr}${currentAttr}>${esc(label)}</button>`
   }
-  const iconBtn = (name: "home" | "needs" | "activity" | "stats") => {
+  const iconBtn = (name: "home" | "activity" | "stats") => {
     const label = name === "home" ? HOME.title : SCREEN_LABEL[name]
     const currentAttr = name === current ? ' aria-current="page"' : ""
-    const phone = name === "home" || name === "needs" ? ' class="phone-nav"' : ""
+    const phone = name === "home" ? ' class="phone-nav"' : ""
     return `<button type="button"${phone} data-screen="${name}" aria-label="${esc(label)}" title="${esc(label)}"${currentAttr}>${iconMarkup(NAV_ICON[name])}</button>`
   }
-  const more = NAV_MORE.filter((name) => !opts?.hideProjects && !domainScreens.some((item) => item.id === name))
-  const overflow = more.length > 1
-    ? `<details class="more"><summary aria-label="${moreLabel}">${moreLabel}</summary><div class="more-panel">${more.map((name) => btn(name, SCREEN_LABEL[name])).join("")}</div></details>`
-    : more.map((name) => `<button type="button" data-screen="${esc(name)}" aria-label="${esc(SCREEN_LABEL[name])}"${name === current ? ' aria-current="page"' : ""}>${esc(SCREEN_LABEL[name])}</button>`).join("")
-  const tabs = domainScreens.length
-    ? domainScreens.map(({ id, title }) => btn(id, title, opts?.domain)).join("")
-    : btn("board", SCREEN_LABEL.board)
-  const utility = (["home", "needs", "activity", "stats"] as const).map((name) => iconBtn(name)).join("")
-  return `<nav aria-label="${esc(screensLabel)}">${tabs}${btn("needs", SCREEN_LABEL.needs)}${overflow}<div class="utility-links">${utility}</div></nav>`
+  const tabs = opts?.domainScreens?.map(({ id, title }) => btn(id, title, opts.domain)).join("")
+    ?? btn("board", SCREEN_LABEL.board)
+  const utility = (["home", "activity", "stats"] as const).map(iconBtn).join("")
+  return `<nav aria-label="${esc(screensLabel)}">${tabs}<div class="utility-links">${utility}</div></nav>`
 }
 
 export function renderApp(
@@ -1273,7 +1267,6 @@ export function renderApp(
     showText?: boolean
     chip?: FeedChip | null
     runnerOn?: boolean
-    multiDomain?: boolean
     domain?: string
     domainScreen?: DomainScreen
     domainRecords?: RecordRow[]
@@ -1281,11 +1274,10 @@ export function renderApp(
 ): string {
   const domainsView = model.views?.domains as { items?: DomainInfo[] } | undefined
   const domainItems = Array.isArray(domainsView?.items) ? domainsView.items : []
-  const isMulti = opts?.multiDomain ?? domainItems.filter((domain) => domain.scope !== "global").length >= 2
+  const isMulti = domainItems.filter((domain) => domain.scope !== "global").length >= 2
   const domainTitles = Object.fromEntries(domainItems.map((d) => [d.name, d.title]))
   const selectedDomain = opts?.domain ?? domainItems[0]?.name
   const domainInfo = domainItems.find((d) => d.name === selectedDomain)
-  const hasProjects = domainItems.some((d) => d.name === "projects")
   const name = SCREENS.includes(screen as (typeof SCREENS)[number]) ? screen as (typeof SCREENS)[number] : screen
   const needsView = model.views?.needs as { items?: Record<string, unknown>[] } | undefined
   const items = Array.isArray(needsView?.items) ? needsView.items : []
@@ -1314,8 +1306,8 @@ export function renderApp(
     : ""
   const { filters, body: main } = pullFilters(body)
   const context = filters ? `<div class="context">${filters}</div>` : ""
-  const domainScreens = (domainInfo?.screens ?? []).filter((s) => s.id !== "agents")
-  const nav = renderNav(name, counts.active, counts.queued, { domainScreens, hideProjects: hasProjects, domain: selectedDomain })
+  const domainScreens = domainInfo?.screens?.filter((s) => s.id !== "agents" && s.id !== "needs")
+  const nav = renderNav(name, { domainScreens, domain: selectedDomain })
   if (opts?.domainScreen?.builtin === "home") return nav
   return `${nav}${context}<div class="screen"><h1 class="sr">${esc(label)}${countMark}</h1>${oldest}${main}</div>`
 }

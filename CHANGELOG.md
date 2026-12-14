@@ -6,6 +6,10 @@
 
 - Home and board lists show compact record rows. Needs me cards have one Details disclosure and ask for a note when you choose Reject or Requeue. Record drawers show structured sections, evidence and collapsed History in one scroll.
 - Record fields can include a goal, an acceptance list, scope and risks. Needs reasons can include typed blockers. Existing text bodies, string acceptance and string blockers still load. No journal migration is required.
+- Needs me has a fixed top-bar button with a global count that excludes queued actions. The domain switcher shows its counts inside the menu.
+- + New presets the composer from the open record, kind filter or domain manifest. The composer can file a child with a `part_of` link and remembers the last kind for global screens.
+- Existing domain manifests work without the optional `new` and `default_new` fields. Run `openboard domain install <name> --force` to refresh an unmodified bundled manifest. Existing records require no migration.
+- The top bar right-hand group starts with New, followed by Needs me, the status pill, and the Activity, Stats and Agents icons.
 
 ## 0.8.5 - 2026-12-14
 

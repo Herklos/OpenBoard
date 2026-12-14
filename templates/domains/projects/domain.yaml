@@ -9,12 +9,13 @@ done: The revision is approved and linked work can proceed.
 skills: {manager: plan, executor: build, validator: verify}
 grants: {tools: [read, write, test], reads: [roadmap_phase, epic, milestone, risk, idea, release, brief, spec_row, task], writes: [roadmap_phase, epic, milestone, risk, release]}
 owns: [roadmap_phase, epic, milestone, risk, release]
+default_new: epic
 screens:
-  - { id: roadmap, title: Roadmap, layout: timeline, kinds: [roadmap_phase, epic, milestone] }
-  - { id: epics, title: Epics, layout: list, kinds: [epic] }
-  - { id: milestones, title: Milestones, layout: list, kinds: [milestone] }
-  - { id: risks, title: Risks, layout: list, kinds: [risk] }
-  - { id: releases, title: Releases, layout: list, kinds: [release] }
+  - { id: roadmap, title: Roadmap, layout: timeline, kinds: [roadmap_phase, epic, milestone], new: {kind: epic, child_of: {epic: spec_row}} }
+  - { id: epics, title: Epics, layout: list, kinds: [epic], new: {kind: epic, child_of: {epic: spec_row}} }
+  - { id: milestones, title: Milestones, layout: list, kinds: [milestone], new: {kind: milestone} }
+  - { id: risks, title: Risks, layout: list, kinds: [risk], new: {kind: risk} }
+  - { id: releases, title: Releases, layout: list, kinds: [release], new: {kind: release} }
 handoffs:
   - { kind: epic, on: approved, to: spec_row }
 roles:

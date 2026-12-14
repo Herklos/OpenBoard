@@ -203,7 +203,7 @@ test("unreadable overlay items appear once at the top of Needs me", () => {
   assert.ok(html.indexOf("Could not read") < html.indexOf("T-4"))
 })
 
-test("nav badge and Needs me header exclude queued items and show a muted queued count", () => {
+test("Needs me header excludes queued items and shows a muted queued count", () => {
   const html = renderApp(
     { views: { needs: { items: [need, other] } } },
     "needs",
@@ -211,24 +211,11 @@ test("nav badge and Needs me header exclude queued items and show a muted queued
     true,
     overlayQueued,
   )
-  assert.match(html, /class="badge"[^>]*>1</)
   assert.match(html, /Needs me/)
   assert.match(html, />1</)
   assert.match(html, /· 1 queued|1 queued/)
   assert.match(html, /Oldest waiting/)
-  assert.doesNotMatch(html, /class="badge"[^>]*>2</)
-  const needsNav = html.match(/data-screen="needs"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ""
-  assert.match(needsNav, /class="nav-queued">· 1 queued</)
-  const onBoard = renderApp(
-    { views: { needs: { items: [need, other] }, board: { columns: [] } } },
-    "board",
-    Date.parse("2026-12-11T12:00:00.000Z"),
-    true,
-    overlayQueued,
-  )
-  const boardNeedsNav = onBoard.match(/data-screen="needs"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ""
-  assert.match(boardNeedsNav, /class="nav-queued">· 1 queued</)
-  assert.match(boardNeedsNav, /class="badge"[^>]*>1</)
+  assert.doesNotMatch(html, /data-screen="needs"/)
 })
 
 test("Oldest waiting ignores queued cards", () => {

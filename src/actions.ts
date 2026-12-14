@@ -70,6 +70,10 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
       if (!Array.isArray(raw.refs) || raw.refs.length > 8 || !raw.refs.every(isRecordId)) return { error: "invalid" }
       args.refs = raw.refs
     }
+    if (raw.parent !== undefined) {
+      if (!isRecordId(raw.parent)) return { error: "invalid" }
+      args.links = [{ type: "part_of", target: raw.parent }]
+    }
     if (filedBody) args.body = filedBody
     return { action, args }
   }

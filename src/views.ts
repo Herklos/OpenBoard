@@ -27,7 +27,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
 export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate", "domain", "blockers", "options", "groupKey", "sameAs", "sameAsHash"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit", "roleSessions"] as const
-export const DOMAIN_FIELDS = ["name", "title", "icon", "owns", "screens", "badge"] as const
+export const DOMAIN_FIELDS = ["name", "title", "icon", "owns", "screens", "default_new", "badge"] as const
 export const RECORD_ROW_FIELDS = ["id", "title", "kind", "status", "column", "step", "role", "refs", "domain", "untrusted", "fields"] as const
 export const BOUNDS = {
   needs: 50,
@@ -95,6 +95,7 @@ export type ViewsOpts = {
   roleLines?: { role: string; line: string; claimMs?: number }[]
   /** Provider ids from opencode auth. Omit when the store could not be read. */
   credentialNames?: Set<string>
+  needsIds?: boolean
 }
 
 type LeaseView = { role: string; session: string; expiresAt: string }
@@ -588,9 +589,10 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       lead!.sameAsHash = groupHash(group)
       for (const item of others) grouped.add(item)
     }
-    const capped = capList(items.filter((item) => !grouped.has(item)), BOUNDS.needs)
+    const visible = items.filter((item) => !grouped.has(item))
+    const capped = capList(visible, BOUNDS.needs)
     noteCut(capped.truncated)
-    out.needs = { items: capped.items, ...(capped.truncated ? { truncated: true } : {}) }
+    out.needs = { items: capped.items, ...(opts.needsIds ? { ids: visible.map(({ id }) => id) } : {}), ...(capped.truncated ? { truncated: true } : {}) }
   }
 
   if (!want || want === "board") {
@@ -944,6 +946,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         icon: domain.icon,
         owns: [...owns],
         screens: structuredClone(domain.screens ?? []),
+        ...(domain.default_new ? { default_new: domain.default_new } : {}),
         badge,
       }
     })

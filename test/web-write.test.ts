@@ -204,12 +204,12 @@ test("a web approve is queued in the inbox only, flattens the note and is applie
   } finally { await w.web.close(); w.board.close() }
 })
 
-test("web files a spec and queues requeue, start, runner_stop and runner_resume", async () => {
+test("web files a child spec and queues requeue, start, runner_stop and runner_resume", async () => {
   const w = await writable()
   try {
     const rejected = await w.post({ action: "file", kind: "spec_row", title: "From\nthe web", body: "first\nsecond" })
     assert.equal(rejected.status, 400, rejected.body)
-    const filed = await w.post({ action: "file", kind: "spec_row", title: "From the web", body: "first\nsecond" })
+    const filed = await w.post({ action: "file", kind: "spec_row", title: "From the web", body: "first\nsecond", parent: w.id })
     assert.equal(filed.status, 202, filed.body)
     const shapes: [Record<string, unknown>, string, Record<string, unknown>][] = [
       [{ action: "requeue", id: w.id, note: "again\nplease" }, "requeue", { id: w.id, note: "again please" }],
@@ -226,12 +226,13 @@ test("web files a spec and queues requeue, start, runner_stop and runner_resume"
       assert.deepEqual(item.args, args)
     }
     const name = (JSON.parse(filed.body) as { queued: string }).queued
-    assert.deepEqual(w.item(name).args, { kind: "spec_row", title: "From the web", body: "first\nsecond" })
+    assert.deepEqual(w.item(name).args, { kind: "spec_row", title: "From the web", body: "first\nsecond", links: [{ type: "part_of", target: w.id }] })
     const only = w.inbox().filter((n) => n !== name)
     for (const n of only) rmSync(join(w.boardDir, "inbox", n))
     await drainInbox(w.board, w.boardDir)
     const record = w.board.records().find((r) => r.title === "From the web")
     assert.ok(record)
+    assert.deepEqual(record.links, [{ type: "part_of", target: w.id }])
     assert.equal(record.body, "first\nsecond")
     assert.equal(w.board.events.find((e) => e.type === "filed" && e.data.id === record.id)!.data.via, "web")
   } finally { await w.web.close(); w.board.close() }
