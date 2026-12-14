@@ -893,7 +893,7 @@ function bind(root: ParentNode | null) {
   })
   bindCopy(root)
   onClick(root, "[data-back]", () => closeDetail())
-  onClick(root, "[data-act]", (el) => {
+  onClick(root, "[data-act], [data-add-note]", (el) => {
       if (el instanceof HTMLButtonElement && el.disabled) return
       const form = el.closest("form[data-decide]")
       if (form && el.dataset.act) {
@@ -910,8 +910,9 @@ function bind(root: ParentNode | null) {
       const card = el.closest("article")
       const note = card?.querySelector("textarea[data-note]")
       const field = note?.closest<HTMLElement>("[data-note-field]")
-      const choice = el.dataset.option ?? el.dataset.act
-      if (field && (choice === "reject" || choice === "requeue" || el.hasAttribute("data-needs-note")) && (field.hidden || field.dataset.choice !== choice)) {
+      const addNote = el.hasAttribute("data-add-note")
+      const choice = addNote ? "approve" : el.dataset.option ?? el.dataset.act
+      if (field && (addNote || ((choice === "reject" || choice === "requeue" || el.hasAttribute("data-needs-note")) && (field.hidden || field.dataset.choice !== choice)))) {
         field.hidden = false
         if (!choice) return
         field.dataset.choice = choice
@@ -922,6 +923,7 @@ function bind(root: ParentNode | null) {
         }
         return
       }
+      if (addNote) return
       if (el.dataset.act === "reject") {
         const decision = decideShortcut("reject", note instanceof HTMLTextAreaElement ? note.value : "")
         if (decision.kind === "error") {
@@ -937,7 +939,7 @@ function bind(root: ParentNode | null) {
         payload.hash = el.dataset.hash
       }
       if (note instanceof HTMLTextAreaElement && note.value && field?.dataset.choice === choice) payload.note = note.value
-      const buttons = card?.querySelectorAll("[data-act]") ?? []
+      const buttons = card?.querySelectorAll("[data-act], [data-add-note]") ?? []
       buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = true })
       void postAction(payload)
         .catch(() => setStatus("reconnecting"))

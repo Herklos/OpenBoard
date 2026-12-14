@@ -329,6 +329,7 @@ export const startRunner = "Start runner"
 
 export const ACTION_TEXT = {
   note: "Note",
+  addNote: "Add note",
   approve: "Approve",
   reject: "Reject",
   requeue: "Requeue",

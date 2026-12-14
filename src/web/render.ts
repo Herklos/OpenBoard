@@ -522,6 +522,7 @@ function decisionForm(item: Record<string, unknown>, drawer: boolean): string {
     radios.push(`<input type="radio" name="${radioName}" value="approve">`)
     radios.push(`<input type="radio" name="${radioName}" value="reject">`)
     buttons.push(`<button type="button" class="primary" aria-label="${esc(needsRecommended(approve))}" data-act="approve" ${attrs}>${approve}</button>`)
+    buttons.push(`<button type="button" class="ghost" data-add-note>${ACTION_TEXT.addNote}</button>`)
     buttons.push(`<button type="button" class="ghost danger" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button>`)
   }
   if (item.requeueable === true) {

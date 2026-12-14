@@ -495,8 +495,21 @@ test("a 401 from /api/action or inbox DELETE kills auth and schedules no further
       form.requestSubmit()
     })()`)
     assert.ok(await until(`!!document.querySelector('[data-act="approve"]')`), "re-authed")
-    await read(`document.querySelector('[data-act="approve"]').click()`)
+    assert.equal(await read(`document.querySelector("[data-note-field]").hidden`), true)
+    assert.equal(await read(`document.querySelector("[data-add-note]")?.textContent`), "Add note")
+    await read(`document.querySelector("[data-add-note]").click()`)
+    assert.equal(await read(`document.activeElement.matches("textarea[data-note]:optional")`), true)
+    await read(`(() => {
+      const note = document.querySelector("textarea[data-note]")
+      note.value = "Approved with a follow-up"
+      window.fetch = (url, init) => {
+        if (url === "/api/action") window.approval = JSON.parse(init.body)
+        return window.__realFetch(url, init)
+      }
+      document.querySelector('[data-act="approve"]').click()
+    })()`)
     assert.ok(await until(`!!document.querySelector("[data-cancel]")`), "queued cancel")
+    assert.equal(await read("window.approval?.note"), "Approved with a follow-up")
     await read(`(() => {
       window.afterAuth = []
       window.armed = false
