@@ -174,6 +174,19 @@ test("max_children caps the new linked records a role files per call, and an own
   assert.equal(parseRole("roadmapper", { class: "manager", max_children: 0 }).max_children, 0)
 })
 
+test("an inherited new property does not count toward nested-record limits", () => {
+  const t = tmpBoard()
+  const existing = t.board.file({ kind: "idea", title: "existing" }, "roadmapper")
+  const inherited = () => Object.assign(Object.create({ new: { title: "ghost" } }), { type: "related_to", target: existing.id })
+  t.board.config.roles.roadmapper!.max_children = 0
+  t.board.config.roles.roadmapper!.children = { epic: 0 }
+  const parent = t.board.file({ kind: "epic", title: "parent", fields: { acceptance: "ok" }, links: Array.from({ length: 11 }, inherited) }, "roadmapper")
+  const ghosts = t.board.list().filter((record) => record.title === "ghost")
+  assert.equal(ghosts.length, 11)
+  assert.equal(parent.links.length, 11)
+  assert.ok(ghosts.every((record) => record.kind === "epic"))
+})
+
 test("a role cannot file a linked record of a kind it may not write", () => {
   const t = tmpBoard()
   assert.equal(codeOf(() => t.board.file({ kind: "epic", title: "p", links: [{ type: "depends_on", new: { title: "t", kind: "task" } }] }, "roadmapper")), "role_cannot_write")

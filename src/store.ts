@@ -172,6 +172,7 @@ const PREFIX: Record<typeof KINDS[number], string> = {
 }
 const sameLink = (a: Link, b: Link) => a.type === b.type && a.target === b.target
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
+const hasNew = (item: object): item is { new: unknown } => Object.hasOwn(item, "new")
 
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
 const boundText = (value: unknown, max: number): string | undefined => {
@@ -1062,17 +1063,17 @@ export class Board {
     const parent = this.prepareFile(input, actorRole)
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
-    if (inputs.length > 30 || inputs.filter((item) => isObject(item) && "new" in item).length > 10)
+    if (inputs.length > 30 || inputs.filter((item) => isObject(item) && hasNew(item)).length > 10)
       throw new BoardError("too_large", "A record can be filed with up to 30 links and 10 new linked records.", parent.kind === "task" ? "Call board_file again with the remaining tasks, each citing the spec; do not redraft the spec." : "File linked records separately.")
     const allowed = actorRole ? this.config.roles[actorRole]?.max_children : undefined
-    const created = inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length
+    const created = inputs.filter((item) => isObject(item) && hasNew(item)).length
     if (allowed !== undefined && created > allowed)
       throw new BoardError("too_many_children", `${actorRole} may create ${allowed} new linked record(s) per call; this call creates ${created}.`, `File only the record that was asked for. The owner raises roles.${actorRole}.max_children to allow more.`)
     const caps = actorRole ? this.config.roles[actorRole]?.children : undefined
     if (caps && actorRole) {
       const tally = new Map<string, number>()
       for (const item of inputs) {
-        if (!isObject(item) || !("new" in item)) continue
+        if (!isObject(item) || !hasNew(item)) continue
         const child = item.new
         const kind = isObject(child) && typeof child.kind === "string" ? child.kind : parent.kind
         tally.set(kind, (tally.get(kind) ?? 0) + 1)
