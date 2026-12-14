@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { loginRefreshedAt } from "./login.ts"
-import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag } from "./cause.ts"
+import { appendActivity } from "./activity.ts"
+import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
 import { mergeWaits } from "./status.ts"
@@ -30,6 +31,8 @@ export type RunnerDeps = {
   providerOf?: (role: string) => Promise<string | undefined>
   /** Why the role's model cannot run, or undefined when it can or nothing is known. */
   modelProblem?: (role: string) => Promise<string | undefined>
+  modelOf?: (role: string) => Promise<string | undefined>
+  activityText?: boolean
   /** Main checkout. Required for isolation: worktree. */
   project?: string
 }
@@ -67,6 +70,7 @@ type ActiveSession = {
   provider?: string
   card?: string
   waited?: { value: unknown; at: number }
+  lastTextAt?: number
 }
 
 type StartResult = { ok: true; session: string } | { ok: false; code: string; message: string; next: string }
@@ -319,6 +323,9 @@ export class Runner {
       if (session.card) this.reserved.set(id, session.card)
       this.active.set(id, session)
       board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}) })
+      let model: string | undefined
+      try { model = await this.deps.modelOf?.(role) } catch {}
+      this.act({ session: id, role, type: "start", ...(model ? { model } : {}) })
       if (preferId) {
         const claimed = board.claim(role, { session: id, model: "cli", agent: role, ...(session.card ? { card: session.card } : {}) }, preferId)
         if ("none" in claimed) throw new Error(`${preferId} is not eligible for ${role}.`)
@@ -435,9 +442,18 @@ export class Runner {
   noteClaim(id: string): void {
     const session = this.active.get(id)
     if (!session) return
+    const prev = session.lastClaimed
     session.claimedAny = true
     session.lastClaimed = this.deps.board.heldBy(id) ?? session.lastClaimed
     session.claimMs ??= this.deps.now().getTime() - session.startedAt
+    if (!session.lastClaimed || session.lastClaimed === prev) return
+    let step: string | undefined
+    try {
+      const record = this.deps.board.get(session.lastClaimed)
+      const entry = record.flow[record.run.pos]
+      if (entry && "step" in entry) step = entry.step
+    } catch {}
+    this.act({ session: id, role: session.role, type: "claim", card: session.lastClaimed, ...(step ? { step } : {}) })
   }
 
   /**
@@ -462,6 +478,18 @@ export class Runner {
     const cause = makeCause("model_mismatch", `configured ${configured}, in use ${actual}`, undefined, undefined, { configured, actual })
     void this.enqueue(() => this.stop(id, session, "model_mismatch", cause))
     return "mismatch"
+  }
+
+  noteText(id: string, text: string, final = false): void {
+    if (!this.deps.activityText) return
+    const session = this.active.get(id)
+    if (!session || session.stopping) return
+    const body = text.trim()
+    if (!body) return
+    const now = this.deps.now().getTime()
+    if (!final && session.lastTextAt !== undefined && now - session.lastTextAt < 5_000) return
+    session.lastTextAt = now
+    this.act({ session: id, role: session.role, type: "text", text: body })
   }
 
   /** Model text with no tool call still counts as activity. */
@@ -505,7 +533,7 @@ export class Runner {
     void this.enqueue(() => this.stop(id, session, "permission_pending", cause))
   }
 
-  toolCalled(id: string, tool: string, ok: boolean, none?: boolean): void {
+  toolCalled(id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number }): void {
     try {
       const session = this.active.get(id)
       if (!session || session.stopping) return
@@ -519,6 +547,11 @@ export class Runner {
         session.noneInARow = none ? session.noneInARow + 1 : 0
         if (!none) this.noteClaim(id)
       }
+      this.act({
+        session: id, role: session.role, type: "tool", tool, ok,
+        ...(extra?.target ? { target: extra.target } : {}),
+        ...(typeof extra?.ms === "number" ? { ms: extra.ms } : {}),
+      })
       const reason = session.noneInARow >= 2 ? "claim_none"
         : session.steps >= session.stepLimit ? "step_limit" : undefined
       if (reason) {
@@ -643,12 +676,23 @@ export class Runner {
       : "failed"
     const card = record ?? session.lastClaimed
     const reply = outcome === "neutral" ? undefined : lastAssistantText(facts) ?? lastAssistantText(session.waited?.value)
+    const usage = sessionUsage(facts)
+    const duration_ms = Math.max(0, this.deps.now().getTime() - session.startedAt)
     const diag: RunnerDiag = {
-      claimed: !!(card || claimedAny), steps, duration_ms: Math.max(0, this.deps.now().getTime() - session.startedAt),
+      claimed: !!(card || claimedAny), steps, duration_ms,
       ...(card ? { card } : {}),
       ...(session.lastTool ? { last_tool: sanitizeProviderText(session.lastTool) } : {}),
       ...(reply ? { reply } : {}),
+      ...(usage.model ? { model: usage.model } : {}),
+      ...(usage.tokens ? { tokens: usage.tokens } : {}),
+      ...(usage.cost !== undefined ? { cost: usage.cost } : {}),
     }
+    if (id !== null) this.act({
+      session: id, role, type: "end", outcome, steps, duration_ms,
+      ...(usage.model ? { model: usage.model } : {}),
+      ...(usage.tokens ? { tokens: usage.tokens } : {}),
+      ...(usage.cost !== undefined ? { cost: usage.cost } : {}),
+    })
     if (fromSession?.kind === "auth") {
       const named = fromSession.provider
       const started = session.provider
@@ -715,6 +759,52 @@ export class Runner {
       })
     } catch {}
   }
+
+  private act(line: Parameters<typeof appendActivity>[1]) {
+    appendActivity(this.deps.boardDir, line, this.deps.now())
+  }
+}
+
+const TOKEN_KEYS = ["input", "output", "reasoning"] as const
+
+function sessionUsage(facts: unknown): { model?: string; tokens?: TokenUse; cost?: number } {
+  const info = sessionInfo(facts)
+  if (!info) return {}
+  const out: { model?: string; tokens?: TokenUse; cost?: number } = {}
+  const model = info.model
+  if (typeof model === "string" && model) out.model = model
+  else if (model && typeof model === "object") {
+    const named = model as { providerID?: unknown; id?: unknown }
+    if (typeof named.providerID === "string" && typeof named.id === "string") out.model = `${named.providerID}/${named.id}`
+  }
+  if (typeof info.cost === "number") out.cost = info.cost
+  const raw = info.tokens
+  if (raw && typeof raw === "object") {
+    const source = raw as Record<string, unknown>
+    const tokens: TokenUse = {}
+    for (const key of TOKEN_KEYS) if (typeof source[key] === "number") tokens[key] = source[key]
+    const cache = source.cache
+    if (cache && typeof cache === "object") {
+      const pair = cache as { read?: unknown; write?: unknown }
+      if (typeof pair.read === "number") tokens.cache_read = pair.read
+      if (typeof pair.write === "number") tokens.cache_write = pair.write
+    }
+    if (Object.keys(tokens).length) out.tokens = tokens
+  }
+  return out
+}
+
+function sessionInfo(facts: unknown): Record<string, unknown> | undefined {
+  if (!facts || typeof facts !== "object") return
+  const bag = facts as Record<string, unknown>
+  const get = bag.get
+  if (get && typeof get === "object") {
+    const row = get as Record<string, unknown>
+    const data = row.data
+    if (data && typeof data === "object" && ("tokens" in data || "cost" in data || "model" in data)) return data as Record<string, unknown>
+    return row
+  }
+  if ("tokens" in bag || "cost" in bag || "model" in bag) return bag
 }
 
 const sameProvider = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase()

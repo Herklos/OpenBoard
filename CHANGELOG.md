@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Runner sessions append a local activity log at `.board/state/activity/` (start, claim, tool, optional assistant text, and stop). The writer prunes day files older than 14 days. Stop lines and `runner_stopped` diagnostics include model, token counts and cost when the session info has them.
+
 ## 0.7.3 - 2026-12-14
 
 ### Added
