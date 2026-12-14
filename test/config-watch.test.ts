@@ -6,6 +6,12 @@ import { join } from "node:path"
 import { loadConfig } from "../src/config.ts"
 import { tmpBoard } from "./helpers.ts"
 
+async function wait(ready: () => boolean) {
+  const deadline = Date.now() + 5_000
+  while (!ready() && Date.now() < deadline) await delay(10)
+  assert.ok(ready())
+}
+
 test("config watcher debounces edits, keeps the last good config and watches agent files", async (t) => {
   const { watchConfig } = await import("../src/config-watch.ts")
   const { dir, board } = tmpBoard()
@@ -32,10 +38,6 @@ test("config watcher debounces edits, keeps the last good config and watches age
     onAgents(files) { agents.push(files) },
   })
   t.after(() => watcher.close())
-  const wait = async (ready: () => boolean) => {
-    for (let i = 0; i < 100 && !ready(); i++) await delay(10)
-    assert.ok(ready())
-  }
   writeFileSync(path, original.replace("lease_minutes: 40", "lease_minutes: 41"))
   writeFileSync(path, original.replace("lease_minutes: 40", "lease_minutes: 42"))
   await wait(() => reloads.length > 0)
@@ -129,10 +131,6 @@ test("the first valid repair emits recovery when invalid bytes land after the ha
     },
   })
   t.after(() => watcher.close())
-  const wait = async (ready: () => boolean) => {
-    for (let i = 0; i < 100 && !ready(); i++) await delay(10)
-    assert.ok(ready())
-  }
   writeFileSync(path, good)
   await wait(() => current.leaseMinutes === 44)
   corrupt = true

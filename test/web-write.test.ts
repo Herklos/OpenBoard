@@ -16,14 +16,37 @@ const { startWeb } = await import("../src/web/server.ts")
 
 type Res = { status: number; headers: http.IncomingHttpHeaders; body: string }
 
+test("call does not leave the response socket open", async () => {
+  let connection: string | undefined
+  const server = http.createServer((req, res) => {
+    connection = req.headers.connection
+    res.end("ok")
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const port = (server.address() as { port: number }).port
+  try {
+    assert.equal((await call(port, "GET", "/")).status, 200)
+    assert.equal(connection, "close")
+  } finally {
+    await new Promise<void>((resolve) => { server.close(() => resolve()) })
+  }
+})
+
 function call(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: string): Promise<Res> {
   return new Promise((resolve, reject) => {
-    const req = http.request({ hostname: "127.0.0.1", port, path, method, headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+    let response: Res | undefined
+    let failure: Error | undefined
+    const req = http.request({ agent: false, hostname: "127.0.0.1", port, path, method, headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
       const chunks: Buffer[] = []
       res.on("data", (chunk) => chunks.push(chunk))
-      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }))
+      res.on("end", () => { response = { status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") } })
+      res.on("error", (error) => { failure = error })
     })
-    req.on("error", reject)
+    req.on("error", (error) => { failure = error })
+    req.on("close", () => {
+      if (response) resolve(response)
+      else reject(failure ?? new Error("request closed before the response ended"))
+    })
     if (body) req.write(body)
     req.end()
   })
@@ -126,32 +149,32 @@ test("one token authorizes reads and writes; bad tokens, origins, hosts, types, 
     assert.equal(good.status, 202, good.body)
     assert.deepEqual(w.inbox(), [(JSON.parse(good.body) as { queued: string }).queued])
     for (const name of w.inbox()) rmSync(join(w.boardDir, "inbox", name))
-    const cases: [number, Promise<Res>][] = [
-      [401, w.post(ok, { authorization: "" })],
-      [401, w.post(ok, { authorization: "Bearer nope" })],
-      [403, w.post(ok, { origin: "http://evil.example" })],
-      [403, w.post(ok, { origin: `http://localhost:${w.web.port}` })],
-      [403, w.post(ok, { origin: "" })],
-      [403, w.post(ok, { "sec-fetch-site": "cross-site" })],
-      [403, w.post(ok, { host: "evil.example" })],
-      [415, w.post(ok, { "content-type": "text/plain" })],
-      [413, w.post({ ...ok, note: "x".repeat(9 * 1024) })],
-      [400, w.post("{not json")],
-      [400, w.post({ action: "delete", id: w.id })],
-      [400, w.post({ action: "approve", id: w.id })],
-      [400, w.post({ action: "reject", id: w.id, seen, note: " \n " })],
-      [400, w.post({ action: "file", kind: "spec_row" })],
-      [400, w.post({ action: "file", kind: "unknown", title: "x" })],
-      [400, w.post({ action: "start" })],
-      [400, w.post({ ...ok, note: "x".repeat(2001) })],
-      [409, w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
+    const cases: [number, () => Promise<Res>][] = [
+      [401, () => w.post(ok, { authorization: "" })],
+      [401, () => w.post(ok, { authorization: "Bearer nope" })],
+      [403, () => w.post(ok, { origin: "http://evil.example" })],
+      [403, () => w.post(ok, { origin: `http://localhost:${w.web.port}` })],
+      [403, () => w.post(ok, { origin: "" })],
+      [403, () => w.post(ok, { "sec-fetch-site": "cross-site" })],
+      [403, () => w.post(ok, { host: "evil.example" })],
+      [415, () => w.post(ok, { "content-type": "text/plain" })],
+      [413, () => w.post({ ...ok, note: "x".repeat(9 * 1024) })],
+      [400, () => w.post("{not json")],
+      [400, () => w.post({ action: "delete", id: w.id })],
+      [400, () => w.post({ action: "approve", id: w.id })],
+      [400, () => w.post({ action: "reject", id: w.id, seen, note: " \n " })],
+      [400, () => w.post({ action: "file", kind: "spec_row" })],
+      [400, () => w.post({ action: "file", kind: "unknown", title: "x" })],
+      [400, () => w.post({ action: "start" })],
+      [400, () => w.post({ ...ok, note: "x".repeat(2001) })],
+      [409, () => w.post({ ...ok, seen: { ...seen, pendingHash: "0".repeat(64) } })],
     ]
     const query = (path: string) => { const body = JSON.stringify(ok); return call(w.web.port, "POST", path, { authorization: `Bearer ${w.web.token}`, origin: w.origin, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) }, body) }
     const chunked = () => { const body = JSON.stringify(ok); return call(w.web.port, "POST", "/api/action", { authorization: `Bearer ${w.web.token}`, origin: w.origin, "content-type": "application/json", "transfer-encoding": "chunked" }, body) }
-    cases.push([413, chunked()], [400, call(w.web.port, "POST", "/api/action", { authorization: `Bearer ${w.web.token}`, origin: w.origin, "content-type": "application/json" })])
-    cases.push([401, query(`/api/action?token=${w.web.token}`)], [401, query(`/api/action?t=${w.web.token}`)], [414, query(`/api/action?x=${"a".repeat(3000)}`)])
-    for (const [status, pending] of cases) {
-      const res = await pending
+    cases.push([413, () => chunked()], [400, () => call(w.web.port, "POST", "/api/action", { authorization: `Bearer ${w.web.token}`, origin: w.origin, "content-type": "application/json" })])
+    cases.push([401, () => query(`/api/action?token=${w.web.token}`)], [401, () => query(`/api/action?t=${w.web.token}`)], [414, () => query(`/api/action?x=${"a".repeat(3000)}`)])
+    for (const [status, request] of cases) {
+      const res = await request()
       assert.equal(res.status, status, res.body)
       assert.equal(res.headers["access-control-allow-origin"], undefined)
     }

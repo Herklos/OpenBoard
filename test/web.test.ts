@@ -23,6 +23,25 @@ const { startWeb } = await import("../src/web/server.ts")
 // Ceiling only: polls wait for a server event; the deadline is not the normal duration.
 const STATE_CEILING_MS = 30_000
 
+async function waitForChange(read: () => string, seq: number) {
+  const started = Date.now()
+  let text = read()
+  const changed = new RegExp(`event: changed\\ndata: [^\\n]*"seq":${seq}[,}][^\\n]*\\n\\n`)
+  while (!changed.test(text) && Date.now() - started < STATE_CEILING_MS) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    text = read()
+  }
+  assert.match(text, changed)
+  return text
+}
+
+test("stream polling waits for the expected sequence", async () => {
+  const first = 'event: changed\ndata: {"seq":1}\n\n'
+  const second = 'event: changed\ndata: {"seq":2}\n\n'
+  let reads = 0
+  assert.match(await waitForChange(() => reads++ ? first + second : first, 2), /"seq":2/)
+})
+
 type Res = { status: number; headers: http.IncomingHttpHeaders; body: string }
 
 function call(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: string): Promise<Res> {
@@ -265,15 +284,8 @@ test("snapshot, one view, a record, stopped journal, stream changes, resume and 
     again.file({ kind: "task", title: "Second task" }, "owner")
     const seq = again.events.at(-1)!.seq
     again.close()
-    const started = Date.now()
-    let text = ""
-    while (!text.includes("event: changed") && Date.now() - started < STATE_CEILING_MS) {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      text = Buffer.concat(chunks).toString("utf8")
-    }
+    const text = await waitForChange(() => Buffer.concat(chunks).toString("utf8"), seq)
     assert.match(text, /event: hello/)
-    assert.match(text, new RegExp(`"seq":${seq}[,}]`))
-    assert.match(text, /event: changed/)
     stream.destroy()
     const resume = await new Promise<string>((resolve, reject) => {
       const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/stream", method: "GET", headers: { ...auth(web.token), host: `127.0.0.1:${web.port}`, "last-event-id": String(seq) } }, (res) => {
@@ -312,7 +324,7 @@ test("snapshot, one view, a record, stopped journal, stream changes, resume and 
         })
         req.on("error", reject)
         req.end()
-        setTimeout(() => reject(new Error("no ping")), STATE_CEILING_MS)
+        setTimeout(() => reject(new Error("no ping")), STATE_CEILING_MS).unref()
       })
       assert.match(ping, /: ping/)
     } finally { await pingWeb.close() }

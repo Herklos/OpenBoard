@@ -5,6 +5,9 @@
 ### Added
 
 - `general` is always installed. `openboard init` installs it, `openboard domain list` shows it as `always`, `openboard domain remove general` is refused, `openboard doctor` reports it missing, and `openboard doctor --fix` or `openboard up` installs it when an existing board does not have it.
+### Fixed
+
+- Test fixtures clean up fake opencode processes and HTTP sockets. SSE and config watcher tests wait for the expected updates.
 
 ### Changed
 

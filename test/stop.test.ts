@@ -3,13 +3,14 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { once } from "node:events"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { run } from "../src/cli.ts"
 import { processStart, readLock } from "../src/lock.ts"
 import { gitEnv } from "../src/root.ts"
 import { reapOrphanedServe } from "../src/stop.ts"
-import { ROOT, tmp, tmpProject } from "./helpers.ts"
+import { killFixtureChildren, ROOT, tmp, tmpProject } from "./helpers.ts"
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 const spawnProc = (...words: string[]): ChildProcess =>
@@ -143,12 +144,19 @@ test("stop treats the child of a recorded wrapper as the serve up started", asyn
   const wrapper = spawn(process.execPath, ["-e", `
     const { spawn } = require("node:child_process");
     const fs = require("node:fs");
-    const child = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const child = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)", process.argv[1]], { stdio: "ignore" });
     fs.writeFileSync(process.argv[1], String(child.pid));
     process.on("SIGTERM", () => { try { child.kill("SIGTERM") } catch {} process.exit(0) });
     setInterval(() => {}, 1000);
   `, childFile], { stdio: "ignore" })
-  t.after(() => wrapper.kill("SIGKILL"))
+  t.after(async () => {
+    if (wrapper.exitCode === null && wrapper.signalCode === null) {
+      const exited = once(wrapper, "exit")
+      wrapper.kill("SIGKILL")
+      await exited
+    }
+    await killFixtureChildren(childFile)
+  })
   const start = Date.now()
   while (!existsSync(childFile)) {
     if (Date.now() - start > 5000) throw new Error("wrapper child did not start")
@@ -344,14 +352,20 @@ test("orphan cleanup waits for the child that still holds the journal", async (t
     process.on("SIGTERM", () => process.exit(0));
     setInterval(() => {}, 1000);
   `, childFile, marker], { stdio: "ignore" })
-  t.after(() => wrapper.kill("SIGKILL"))
+  t.after(async () => {
+    if (wrapper.exitCode === null && wrapper.signalCode === null) {
+      const exited = once(wrapper, "exit")
+      wrapper.kill("SIGKILL")
+      await exited
+    }
+    await killFixtureChildren(marker)
+  })
   const began = Date.now()
   while (!existsSync(childFile)) {
     if (Date.now() - began > 5000) throw new Error("wrapper child did not start")
     await new Promise((r) => setTimeout(r, 20))
   }
   const childPid = Number(readFileSync(childFile, "utf8"))
-  t.after(() => { try { process.kill(childPid, "SIGKILL") } catch { /* gone */ } })
   mkdirSync(join(b.dir, ".board/log"), { recursive: true })
   writeFileSync(join(b.dir, ".board/log/.lock"), JSON.stringify({ pid: childPid, start: processStart(childPid), id: "child" }))
   b.record(wrapper, { pid: 2 ** 22, start: "gone" })

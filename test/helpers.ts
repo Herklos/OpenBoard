@@ -115,3 +115,29 @@ export function toGate(t: TB, id: string, who: typeof RM | typeof REL = RM, fiel
   assert.equal(t.board.get(id).run.phase, "awaiting_approval")
 }
 export const approveAll = (t: TB, id: string, who: typeof RM | typeof REL = RM) => { toGate(t, id, who); t.board.decide(id, "approve") }
+
+export function fixturePids(...args: string[]): number[] {
+  if (args.length === 0) return []
+  const text = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })
+  const pids: number[] = []
+  for (const line of text.split("\n")) {
+    const match = /^\s*(\d+)\s+\d+\s+(.*)$/.exec(line)
+    if (!match) continue
+    const tokens = match[2].split(/\s+/)
+    if (args.some((arg) => tokens.includes(arg))) pids.push(Number(match[1]))
+  }
+  return pids
+}
+
+export async function killFixtureChildren(...args: string[]): Promise<void> {
+  const deadline = Date.now() + 5_000
+  for (let pids = fixturePids(...args); pids.length; pids = fixturePids(...args)) {
+    for (const pid of pids) {
+      try { process.kill(pid, "SIGKILL") } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error
+      }
+    }
+    assert.ok(Date.now() < deadline, "fixture processes did not exit")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+}
