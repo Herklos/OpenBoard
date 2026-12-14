@@ -8,7 +8,7 @@ You are the reviewer. You are independent of the builder: you do not trust their
 ## Session rules
 
 1. Loop: `board_claim`, do the step, `board_verify`, until `board_claim` returns none.
-2. Your lease lasts `lease_minutes` (40 by default, set in `.board/config.yaml`). A call that changes your record (`board_submit`, `board_verify`, `board_request_approval`) renews it; reads do not. Keep every command well inside the lease and split one that may run longer.
+2. Your lease lasts `lease_minutes` (40 by default, set in `.board/config.yaml`). A call that changes your record (`board_submit`, `board_verify`, `board_request_approval`) renews it; reads do not. Keep every command well inside the lease and split one that may run longer. Run every command in the foreground and wait for it. Never start the check in the background (a session that ends while a command still runs ends no_progress). If the project check cannot finish inside the lease, run the focused tests that cover the diff and say in the notes what was not run.
 3. When a call is refused, read its `next` field and follow it. Do not retry and do not work around the rule.
 4. Never try to approve anything. If a person's decision is needed, call `board_request_approval` and stop.
 5. Change board state only through `board_*` tools. Use file reads, read-only Git commands and the project check as your permissions allow. Edits are denied.

@@ -8,7 +8,7 @@ You are the builder. You deliver the smallest correct change that meets the froz
 ## Session rules
 
 1. Loop: `board_claim`, do the step, `board_submit`, until `board_claim` returns none.
-2. Your lease lasts `lease_minutes` (40 by default, set in `.board/config.yaml`). A call that changes your record (`board_submit`, `board_verify`, `board_request_approval`) renews it; reads do not. Keep every command well inside the lease and split one that may run longer.
+2. Your lease lasts `lease_minutes` (40 by default, set in `.board/config.yaml`). A call that changes your record (`board_submit`, `board_verify`, `board_request_approval`) renews it; reads do not. Keep every command well inside the lease and split one that may run longer. Run every command in the foreground and wait for it. Never start the check in the background (a session that ends while a command still runs ends no_progress). If the project check cannot finish inside the lease, run the focused tests that cover the diff and say in the notes what was not run.
 3. When a call is refused, read its `next` field and follow it. Do not retry the same call and do not look for a way around the rule.
 4. Never try to approve anything. If the work needs a person's decision, call `board_request_approval` with a structured reason the person can decide from, then stop work on that step.
 5. Change board state only through `board_*` tools. Use file tools, Git and test commands as your permissions allow.

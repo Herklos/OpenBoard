@@ -718,6 +718,10 @@ export class Runner {
       for (const [id, session] of this.active) {
         const idle = limitsFor(cfg, this.deps.board.config.roles[session.role]).idle_stop_seconds
         if (session.stopping) continue
+        if (this.leaseDropped(id, session)) {
+          await this.stop(id, session, "lease_expired")
+          continue
+        }
         if (session.waited) await this.checkWaited(id, session, Math.min(idle, 30) * 1000)
         else if (now - session.lastActivity > idle * 1000) {
           session.idleMs = now - session.lastActivity
@@ -726,6 +730,24 @@ export class Runner {
       }
       await this.run(cfg)
     })
+  }
+
+  private leaseDropped(id: string, session: ActiveSession): boolean {
+    const card = session.lastClaimed
+    if (!card || this.deps.board.heldBy(id) === card) return false
+    let held = false
+    for (const event of this.deps.board.events) {
+      if (event.data.id !== card) continue
+      if (event.type === "claimed") {
+        const lease = event.data.lease
+        held = !!lease && typeof lease === "object" && (lease as { session?: unknown }).session === id
+        continue
+      }
+      if (!held) continue
+      if (event.type === "lease_expired" || event.type === "cancelled" || event.type === "requeued") return true
+      if (event.type === "released" || event.type === "advanced" || event.type === "held" || event.type === "lease_released") held = false
+    }
+    return false
   }
 
   private async stop(id: string, session: ActiveSession, reason: string, cause?: Cause, why?: string, probe?: boolean) {
