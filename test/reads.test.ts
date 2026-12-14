@@ -160,7 +160,7 @@ test("doctor prints the same confinement line, and does not claim confinement wh
   const dir = mkdtempSync(join(tmpdir(), "ob-doctor-"))
   const cli = new URL("../src/main.ts", import.meta.url).pathname
   const run = (env: Record<string, string>) => {
-    const r = spawnSync(process.execPath, [cli, "doctor", dir], { encoding: "utf8", env: { ...process.env, ...env } })
+    const r = spawnSync(process.execPath, [cli, "doctor"], { cwd: dir, encoding: "utf8", env: { ...process.env, ...env } })
     return (r.stdout ?? "") + (r.stderr ?? "")
   }
   try {
