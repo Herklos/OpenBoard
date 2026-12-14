@@ -1,9 +1,9 @@
 // Journal timings. Pure: no lock, no server, no snapshot write. Missing endpoints are "n/a (<reason>)", never 0.
 import type { BoardEvent } from "./events.ts"
-import { localDayStart } from "./clock.ts"
+import { localDayStart, localTime } from "./clock.ts"
 import type { UsageWarn } from "./config.ts"
 import type { TokenUse } from "./cause.ts"
-import { formatTokenCount } from "./text.ts"
+import { formatCost, formatTokenCount } from "./text.ts"
 
 export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "roles", "ownerFiled", "gates", "usage"] as const
 export const USAGE_KEYS = ["sessions", "input", "output", "reasoning", "cacheRead", "total", "cost"] as const
@@ -474,9 +474,14 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
   }
 }
 
+function windowLabel(window: BoardStats["window"]): string {
+  if (typeof window === "string") return window
+  return `since ${localTime(window.since, true)} until ${localTime(window.until, true)}`
+}
+
 export function formatStats(stats: BoardStats): string {
   const lines: string[] = []
-  lines.push(typeof stats.window === "string" ? `window: ${stats.window}` : `window: ${stats.window.since} .. ${stats.window.until}`)
+  lines.push(`window: ${windowLabel(stats.window)}`)
   lines.push(`tasks/h: ${stats.tasksPerHour}`)
   lines.push(`held: ${stats.held}`)
   lines.push(`requeued: ${stats.requeued}`)
@@ -512,7 +517,7 @@ export function formatStats(stats: BoardStats): string {
   if (typeof stats.usage === "string") lines.push(`  ${stats.usage}`)
   else {
     const cell = (value: StatValue) => typeof value === "number" ? formatTokenCount(value) : value
-    const line = (name: string, row: UsageRow) => `    ${name}: sessions ${row.sessions}, input ${cell(row.input)}, output ${cell(row.output)}, reasoning ${cell(row.reasoning)}, cache read ${cell(row.cacheRead)}, total ${cell(row.total)}, cost ${typeof row.cost === "number" ? String(row.cost) : row.cost}`
+    const line = (name: string, row: UsageRow) => `    ${name}: sessions ${row.sessions}, input ${cell(row.input)}, output ${cell(row.output)}, reasoning ${cell(row.reasoning)}, cache read ${cell(row.cacheRead)}, total ${cell(row.total)}, cost ${typeof row.cost === "number" ? formatCost(row.cost) : row.cost}`
     for (const [label, rows] of [["role", stats.usage.byRole], ["model", stats.usage.byModel], ["provider", stats.usage.byProvider]] as const) {
       lines.push(`  ${label}:`)
       for (const [name, row] of Object.entries(rows)) lines.push(line(name, row))

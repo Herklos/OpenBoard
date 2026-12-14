@@ -1,7 +1,8 @@
-import { formatTokenCount } from "../text.ts"
+import { localTime } from "../clock.ts"
+import { formatCost, formatTokenCount } from "../text.ts"
 import { esc } from "./render.ts"
 import {
-  EMPTY, STAT_COL, countText, duration, filtersLabel, formatUtc, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, occupancyTitle, parallelTitle, percentText, stats7d, stats30d, statsRoleMeta, statsSpan, taskIdLabel, usageTitle,
+  EMPTY, STAT_COL, countText, duration, filtersLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, occupancyTitle, parallelTitle, percentText, stats7d, stats30d, statsRoleMeta, statsSpan, taskIdLabel, usageTitle,
 } from "./text.ts"
 
 function asText(value: unknown): string {
@@ -19,8 +20,8 @@ function kpiTile(label: string, value: string): string {
   return `<div class="kpi"><span class="quiet">${esc(label)}</span><span class="kpi-value">${esc(value)}</span></div>`
 }
 
-function usageAmount(value: unknown, tokens: boolean): string {
-  if (typeof value === "number") return tokens ? formatTokenCount(value) : String(value)
+function usageAmount(value: unknown, tokens: boolean, cost = false): string {
+  if (typeof value === "number") return cost ? formatCost(value) : tokens ? formatTokenCount(value) : String(value)
   return asText(value)
 }
 
@@ -33,7 +34,7 @@ function renderUsage(usage: unknown): string {
   const head = labels.map((label, index) => `<th${index > 1 ? ` class="num"` : ""}>${esc(label)}</th>`).join("")
   const rows = groups.flatMap(([group, map]) => Object.entries(map ?? {}).map(([name, row]) => {
     const cells = [row.sessions, row.input, row.output, row.reasoning, row.cacheRead, row.total, row.cost]
-    const body = cells.map((value, index) => `<td class="num">${esc(usageAmount(value, index > 0 && index < 6))}</td>`).join("")
+    const body = cells.map((value, index) => `<td class="num">${esc(usageAmount(value, index > 0 && index < 6, index === 6))}</td>`).join("")
     return `<tr><th>${esc(group)}</th><td>${esc(name)}</td>${body}</tr>`
   })).join("")
   if (!rows) return ""
@@ -46,7 +47,7 @@ export function renderStats(view: Record<string, unknown> | undefined, since = "
   const requeued = shownAmount(view?.requeued)
   const window = view?.window
   const span = window && typeof window === "object"
-    ? statsSpan(formatUtc(Date.parse(String((window as { since?: unknown }).since))), formatUtc(Date.parse(String((window as { until?: unknown }).until))))
+    ? statsSpan(localTime(String((window as { since?: unknown }).since), true), localTime(String((window as { until?: unknown }).until), true))
     : asText(window)
   const chip = (id: string, label: string) => `<button type="button" data-since="${id}" aria-pressed="${since === id ? "true" : "false"}">${esc(label)}</button>`
   const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("7d", stats7d)}${chip("30d", stats30d)}</div>`
