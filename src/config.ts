@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { isMap, isNode, isScalar, isSeq, parse, parseDocument } from "yaml"
 import { canonicalDomain } from "./domain-alias.ts"
+import { ENV_NAME } from "./sandbox.ts"
 
 export type RoleClass = "manager" | "executor" | "validator"
 export type RoleLimits = { max_steps_per_session: number; idle_stop_seconds: number }
@@ -312,10 +313,10 @@ export function retrySeconds(raw: unknown): number {
   return raw
 }
 
-export type SandboxConfig = { deny_read: string[]; allow_read: string[] }
+export type SandboxConfig = { deny_read: string[]; allow_read: string[]; network: "allow" | "deny"; env_allow: string[] }
 
 export function parseSandbox(raw: unknown): SandboxConfig & { error?: string } {
-  const empty: SandboxConfig = { deny_read: [], allow_read: [] }
+  const empty: SandboxConfig = { deny_read: [], allow_read: [], network: "allow", env_allow: [] }
   if (raw === undefined) return empty
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...empty, error: "sandbox must be an object" }
   const o = raw as Record<string, unknown>
@@ -329,7 +330,13 @@ export function parseSandbox(raw: unknown): SandboxConfig & { error?: string } {
   const allow = list("allow_read")
   if (typeof deny === "string") return { ...empty, error: deny }
   if (typeof allow === "string") return { ...empty, error: allow }
-  return { deny_read: deny, allow_read: allow }
+  const network = o.network === undefined ? "allow" : o.network
+  if (network !== "allow" && network !== "deny") return { ...empty, error: "sandbox.network must be allow or deny" }
+  if (o.env_allow !== undefined && (!Array.isArray(o.env_allow) || !o.env_allow.every((item) => typeof item === "string")))
+    return { ...empty, error: "sandbox.env_allow must be a list of variable names" }
+  const env_allow = (o.env_allow as string[] | undefined) ?? []
+  for (const name of env_allow) if (!ENV_NAME.test(name)) return { ...empty, error: `sandbox.env_allow: not a variable name: ${name}` }
+  return { deny_read: deny, allow_read: allow, network, env_allow }
 }
 
 export type KeepRule = { kind: string; field: string; equals: string }

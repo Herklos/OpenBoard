@@ -91,7 +91,7 @@ OpenBoard uses the same session usage as `openboard stats` and totals it across 
 
 The opencode plugin and the web server reload `.board/config.yaml`, `.board/workflows/*.yaml`, and `.board/domains/*.yaml` after saves settle. Roles, model families, lease duration, approval policy, runner settings, push notifications, server retry settings, and sandbox read rules update live. Workflows already pinned to records keep their original steps. The journal writer logs the changed sections and wakes the runner. If the save is invalid, the last good settings stay active and the writer logs the error. After a valid save, the writer logs recovery even if the settings match the last good configuration.
 
-New shell commands use the updated `sandbox.deny_read` and `sandbox.allow_read` rules. Sandbox mode (on, off, or unavailable) is set at startup. When `.opencode/agents/*.md` changes, OpenBoard logs the filenames once per save and asks opencode for the configured models again. Opencode reads agent files itself. If a `model:` line changed, `openboard up` runs `opencode reload` (the `opencode` on PATH, or `OPENBOARD_OPENCODE_BIN`) and logs `reloaded opencode: <role> model changed`. If that command fails or opencode is not available, the log says to run `opencode reload` or restart `openboard up`. A role paused because its model is missing resumes by itself once the model line changes.
+New shell commands use the updated `sandbox.deny_read`, `sandbox.allow_read`, `sandbox.network` and `sandbox.env_allow`. Sandbox on, off, or unavailable is chosen at startup. `network` and `env_allow` follow config reloads. A reloaded `network: deny` that cannot be applied refuses new shells. When `.opencode/agents/*.md` changes, OpenBoard logs the filenames once per save and asks opencode for the configured models again. Opencode reads agent files itself. If a `model:` line changed, `openboard up` runs `opencode reload` (the `opencode` on PATH, or `OPENBOARD_OPENCODE_BIN`) and logs `reloaded opencode: <role> model changed`. If that command fails or opencode is not available, the log says to run `opencode reload` or restart `openboard up`. A role paused because its model is missing resumes by itself once the model line changes.
 
 ## Web page
 
@@ -412,9 +412,16 @@ sandbox:
     - ~/notes/private
   allow_read:
     - ~/.npmrc
+  network: deny
+  env_allow:
+    - MY_TOOL_*
 ```
 
 `allow_read` only removes a path that is already on the denied list (or a file under it). Writes to `.board/` and `.opencode/`, and shell outside the sandbox, stay refused.
+
+An agent shell keeps an allowlist of environment variables (`PATH`, `HOME`, locale, temporary directories, a few tool homes, and `OB_SB_PROFILE` / `OB_SB_ARGS`). `sandbox.env_allow` adds names, or a prefix when the name ends in `*`. `*` keeps every variable. `OPENCODE` and `OPENCODE_*` are still removed. `openboard doctor` prints `sandbox env allowlist` as ok, and warns when `env_allow` contains `*`.
+
+`network` is `allow` or `deny`. `deny` drops the network, including loopback, so a local test server the shell did not start cannot be reached from inside it. `openboard doctor` folds that into the sandbox line (`bubblewrap (bwrap) works, network denied`, or the Seatbelt equivalent). When that deny cannot be applied, the sandbox is unavailable and that same line is the failure. The removal is logged on `server_started` when `network` is `deny` or `env_allow` is not empty, the same way `allow_read` is.
 
 ## The runner is not moving
 
@@ -504,7 +511,7 @@ These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugi
 | Line | Meaning |
 | --- | --- |
 | `node` | Node >= 22.18. Older is `FAIL`. |
-| `sandbox` | bubblewrap on Linux or Seatbelt on macOS. Missing is `FAIL`. `OPENBOARD_UNSAFE_NO_SANDBOX=1` is `warn`. |
+| `sandbox` | bubblewrap on Linux or Seatbelt on macOS. Missing is `FAIL`. `OPENBOARD_UNSAFE_NO_SANDBOX=1` is `warn`. With `sandbox.network: deny` the ok line says `network denied`; a deny that cannot be applied is that same `FAIL`. |
 | `runner` | Enabled by default or by config is `ok` and includes the limits. Explicit `runner.enabled: false` is `ok`. `OPENBOARD_RUNNER=0`, invalid config and triggers that restrict automatic starts are `warn`. Doctor offers `--fix` for the legacy trigger. |
 | `runner` (stop file) | A breaker stop file gives the resume command. For a manual stop, remove `.board/runner.stop` to start the runner. A journal trip alone gives no warning. |
 | `runner` (suspension) | A warning per suspended role gives the expiry in your zone, cause kind and `openboard runner resume <role>`. |

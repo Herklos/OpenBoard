@@ -13,7 +13,7 @@ import { canonicalDomain } from "./domain-alias.ts"
 import { installDomain, installedDomains, listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
-import { sandboxUsable } from "./sandbox.ts"
+import { sandboxStatus } from "./sandbox.ts"
 import { clearServeRecord, foreignOpencodeHold, reapOrphanedServe, writeServeRecord } from "./stop.ts"
 import { waitingLine } from "./status.ts"
 import { logText } from "./tail.ts"
@@ -207,7 +207,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
     const available = domains.filter((d) => !d.installed).map((d) => clean(d.title)).join(" · ")
     const installed = domains.filter((d) => d.installed).map((d) => clean(d.title)).join(" · ")
     const modelList = Object.entries(models).filter(([, model]) => model).map(([role, model]) => `${clean(role)} ${clean(model)}`)
-    const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+    const sandbox = sandboxStatus(config.sandbox)
     const gate = runnerAvailability(config.runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
     const { max_concurrent, max_per_role, max_sessions_per_day } = config.runner
     out(`OpenBoard ${clean(opts.version ?? "dev")} · ${clean(basename(root))}`)
