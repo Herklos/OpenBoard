@@ -1024,7 +1024,8 @@ function groupRow(item: FeedItem, now: number): string {
   const card = item.card ? `<button type="button" class="chip" data-feed-card="${esc(item.card)}">${esc(item.card)}</button>` : ""
   const session = item.session ? `<button type="button" data-session="${esc(item.session)}">${openSessionLabel}</button>` : ""
   const steps = (item.steps?.length ? item.steps : [{ ts: item.ts, role: item.role, sentence: summary || item.sentence }]).map((step) => stepHtml(step)).join("")
-  return `<details class="act-group" data-event="${esc(item.key)}"><summary><span class="ic is-${kind}" style="color:var(--${OUTCOME_COLOR[kind]})">${iconMarkup(OUTCOME_ICON[kind])}</span><span class="mid">${card}${role}<span class="ttl">${esc(title)}</span><span class="out">${esc(outcomeWord(item))}</span></span><time class="t">${esc(activityClock(item.ts, now))}</time><span class="sum">${esc(summary)}</span></summary><div class="act-detail">${session}<ol class="act-steps">${steps}</ol></div></details>`
+  const shown = esc(summary)
+  return `<details class="act-group" data-event="${esc(item.key)}"><summary><span class="ic is-${kind}" style="color:var(--${OUTCOME_COLOR[kind]})">${iconMarkup(OUTCOME_ICON[kind])}</span><span class="mid">${card}${role}<span class="ttl">${esc(title)}</span><span class="out">${esc(outcomeWord(item))}</span></span><time class="t">${esc(activityClock(item.ts, now))}</time><span class="sum" title="${shown}">${shown}</span></summary><div class="act-detail">${session}<ol class="act-steps">${steps}</ol></div></details>`
 }
 
 function chipOk(item: FeedItem, chip?: FeedChip | null): boolean {
