@@ -4,6 +4,7 @@ import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
 import { renderActivity } from "../src/web/activity-screen.ts"
 import { resolveBoardKind, renderApp, renderBoard, renderNav, renderNeeds } from "../src/web/render.ts"
+import { renderStats } from "../src/web/stats-html.ts"
 
 const css = pageAssets["/app.css"]!.body
 const shell = pageAssets["/"]!.body
@@ -76,7 +77,7 @@ test("standalone screen renders still expose filters for unit tests", () => {
   assert.match(renderBoard({ kind: "task", counts: { task: 1 }, columns: [{ id: "queued", cards: [{ id: "T-1", title: "One" }] }] }), /class="filters"/)
   assert.match(renderNeeds({ items: [{ id: "T-1", title: "Wait", reply: "openboard status" }] }), /data-needs-filter/)
   assert.match(renderActivity({ events: [] }), /data-activity-filter/)
-  assert.match(renderApp({ views: { stats: { tasksPerHour: 1, parallelism: {}, roles: {}, tasks: [], held: 0, requeued: 0 } } }, "stats"), /data-since/)
+  assert.match(renderApp({ views: { stats: { html: renderStats({ tasksPerHour: 1, parallelism: {}, roles: {}, tasks: [], held: 0, requeued: 0 }) } } }, "stats"), /data-since/)
 })
 
 test("board kind falls back to All when the implicit filter is empty", () => {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `openboard stats` totals token use and cost by role, model and provider. The Stats screen shows the same table. A session with no reported usage is `n/a (not reported)`, not zero. `runner_stopped` records the session model as `provider/model` when it is known.
+
 ### Fixed
 
 - On macOS, `openboard status` shows the writer start in local time with the zone (`started 01:09 CET (00:09 UTC)`), read from `ps` in the machine zone.

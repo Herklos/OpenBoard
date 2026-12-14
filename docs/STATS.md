@@ -14,21 +14,25 @@ A finished task has `kind: "task"` and a later `advanced` or `held` with `phase:
 
 A count of events that did not happen is 0. A duration whose endpoint is missing is `n/a (<reason>)`, never 0. Reasons include `no events`, `empty window`, `no runner_started`, `no runner_stopped`, `no claim`, `no submission`, `no verifier claim`, `no verification`, `no filed`, `awaiting_approval open`, `bad timestamp`. A failed stop with no `cause.kind` is counted under the key `n/a (cause absent)`.
 
+`usage` totals `runner_stopped` events whose timestamp is inside the window. `byRole`, `byModel` and `byProvider` each map a name to `sessions`, `input`, `output`, `reasoning`, `cacheRead`, `total` and `cost`. `total` is input, output, reasoning, cache read and cache write. The provider is the part of `model` before the first `/` (`data.model`, or `diag.model` when the top-level field is absent). A session with no token object makes every token field in its groups `n/a (not reported)`. A session with no numeric `diag.cost` does the same for `cost`. Those sessions still count in `sessions`. They are not added as 0. With no stop in the window, `usage` is `n/a (no runner_stopped)`, or `n/a (empty window)` when the window has no duration. `--json` keeps the raw numbers. The text report prints token counts in a compact form (`725000` is `725k`).
+
 `tasks` is ordered by done time, then id. Role names and failure keys are sorted.
 
 ## Names
 
 ```names
-stats: window, tasksPerHour, parallelism, held, requeued, tasks, roles, ownerFiled, gates
+stats: window, tasksPerHour, parallelism, held, requeued, tasks, roles, ownerFiled, gates, usage
 window: since, until
 task: id, waitMs, buildMs, reviewWaitMs, reviewMs, totalMs, humanMs
 parallel: max, average
 role: sessions, occupied, idle, limit, failures, rejections, cycleMs
 gate: owner, policy
+usage: byRole, byModel, byProvider
+usage row: sessions, input, output, reasoning, cacheRead, total, cost
 ```
 
 ## Example
 
 ```json
-{"window":{"since":"2026-06-01T00:00:00.000Z","until":"2026-06-01T00:40:00.000Z"},"tasksPerHour":4.5,"parallelism":{"builder":{"max":2,"average":1.5},"reviewer":{"max":1,"average":0.3}},"held":1,"requeued":1,"tasks":[{"id":"T-2","waitMs":120000,"buildMs":600000,"reviewWaitMs":360000,"reviewMs":240000,"totalMs":1320000,"humanMs":0}],"roles":{"builder":{"sessions":2,"occupied":1,"idle":0,"limit":0,"failures":{},"rejections":0,"cycleMs":750000}},"ownerFiled":{"task":1},"gates":{"task":{"owner":1,"policy":0}}}
+{"window":{"since":"2026-06-01T00:00:00.000Z","until":"2026-06-01T00:40:00.000Z"},"tasksPerHour":4.5,"parallelism":{"builder":{"max":2,"average":1.5},"reviewer":{"max":1,"average":0.3}},"held":1,"requeued":1,"tasks":[{"id":"T-2","waitMs":120000,"buildMs":600000,"reviewWaitMs":360000,"reviewMs":240000,"totalMs":1320000,"humanMs":0}],"roles":{"builder":{"sessions":2,"occupied":1,"idle":0,"limit":0,"failures":{},"rejections":0,"cycleMs":750000}},"ownerFiled":{"task":1},"gates":{"task":{"owner":1,"policy":0}},"usage":{"byRole":{"builder":{"sessions":2,"input":"n/a (not reported)","output":"n/a (not reported)","reasoning":"n/a (not reported)","cacheRead":"n/a (not reported)","total":"n/a (not reported)","cost":"n/a (not reported)"},"planner":{"sessions":1,"input":"n/a (not reported)","output":"n/a (not reported)","reasoning":"n/a (not reported)","cacheRead":"n/a (not reported)","total":"n/a (not reported)","cost":"n/a (not reported)"},"reviewer":{"sessions":1,"input":"n/a (not reported)","output":"n/a (not reported)","reasoning":"n/a (not reported)","cacheRead":"n/a (not reported)","total":"n/a (not reported)","cost":"n/a (not reported)"}},"byModel":{"n/a (not reported)":{"sessions":4,"input":"n/a (not reported)","output":"n/a (not reported)","reasoning":"n/a (not reported)","cacheRead":"n/a (not reported)","total":"n/a (not reported)","cost":"n/a (not reported)"}},"byProvider":{"n/a (not reported)":{"sessions":4,"input":"n/a (not reported)","output":"n/a (not reported)","reasoning":"n/a (not reported)","cacheRead":"n/a (not reported)","total":"n/a (not reported)","cost":"n/a (not reported)"}}}}
 ```

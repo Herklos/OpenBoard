@@ -151,7 +151,7 @@ What runs by itself: claiming the next record, retrying after a failure (30 seco
 
 What does not run by itself: `human.approve` and `/approve`, unless `.board/config.yaml` sets `approvals.delegate` for that kind. With no `approvals` block, every gate still needs the owner. A keep rule (for example a decision whose `impact` is `architecture`) stays with the owner. A read-only server retries and takes the lock after the holder exits.
 
-Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections and median lease cycle time for an inclusive date range. [Stats reference](docs/STATS.md)
+Use `openboard stats [--json] [--since <iso>] [--until <iso>]` to report per-role rejections, median lease cycle time, and token use by role, model and provider for an inclusive date range. [Stats reference](docs/STATS.md)
 
 ## Follow the flow
 

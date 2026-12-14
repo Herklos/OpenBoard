@@ -1,7 +1,10 @@
 // Journal timings. Pure: no lock, no server, no snapshot write. Missing endpoints are "n/a (<reason>)", never 0.
 import type { BoardEvent } from "./events.ts"
+import type { TokenUse } from "./cause.ts"
+import { formatTokenCount } from "./text.ts"
 
-export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "roles", "ownerFiled", "gates"] as const
+export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "roles", "ownerFiled", "gates", "usage"] as const
+export const USAGE_KEYS = ["sessions", "input", "output", "reasoning", "cacheRead", "total", "cost"] as const
 export const TASK_KEYS = ["id", "waitMs", "buildMs", "reviewWaitMs", "reviewMs", "totalMs", "humanMs"] as const
 export const ROLE_KEYS = ["sessions", "occupied", "idle", "limit", "failures", "rejections", "cycleMs"] as const
 export const PARALLEL_KEYS = ["max", "average"] as const
@@ -27,6 +30,16 @@ export type RoleStats = {
 }
 export type Parallel = { max: number; average: number }
 type GateStats = { owner: number; policy: number }
+export type UsageRow = {
+  sessions: number
+  input: StatValue
+  output: StatValue
+  reasoning: StatValue
+  cacheRead: StatValue
+  total: StatValue
+  cost: StatValue
+}
+export type UsageStats = { byRole: Record<string, UsageRow>; byModel: Record<string, UsageRow>; byProvider: Record<string, UsageRow> }
 export type BoardStats = {
   window: { since: string; until: string } | string
   tasksPerHour: StatValue
@@ -37,6 +50,7 @@ export type BoardStats = {
   roles: Record<string, RoleStats> | string
   ownerFiled: Record<string, number>
   gates: Record<string, GateStats>
+  usage: UsageStats | string
 }
 
 const na = (reason: string): string => `n/a (${reason})`
@@ -63,7 +77,7 @@ function median(values: number[]): StatValue {
 
 const empty = (reason: string): BoardStats => ({
   window: na(reason), tasksPerHour: na(reason), parallelism: na(reason), held: na(reason), requeued: na(reason), tasks: [], roles: na(reason),
-  ownerFiled: {}, gates: {},
+  ownerFiled: {}, gates: {}, usage: na(reason),
 })
 
 const PHASE_EVENTS = new Set(["advanced", "held", "requeued", "released", "lease_expired", "lease_released"])
@@ -137,6 +151,45 @@ function finishTask(task: TaskAcc): TaskStats {
 }
 
 type Session = { role: string; session: string; start: number; end?: number; outcome?: string; cause?: string; stopMs?: number }
+type UsageSample = { role: string; model?: string; tokens?: TokenUse; cost?: number }
+
+const TOKEN_FIELDS = ["input", "output", "reasoning", "cache_read", "cache_write"] as const
+
+function tokensOf(raw: Record<string, unknown>): TokenUse | undefined {
+  const tokens: TokenUse = {}
+  for (const key of TOKEN_FIELDS) if (typeof raw[key] === "number") tokens[key] = raw[key]
+  return Object.keys(tokens).length ? tokens : undefined
+}
+
+function usageSample(role: string, data: Record<string, unknown>): UsageSample {
+  const diag = isObject(data.diag) ? data.diag : undefined
+  const named = typeof data.model === "string" && data.model ? data.model : typeof diag?.model === "string" && diag.model ? diag.model : undefined
+  const tokens = diag && isObject(diag.tokens) ? tokensOf(diag.tokens) : undefined
+  const cost = diag && typeof diag.cost === "number" ? diag.cost : undefined
+  return { role, model: named, tokens, cost }
+}
+
+function usageRow(samples: UsageSample[]): UsageRow {
+  const withTokens = samples.filter((sample) => sample.tokens)
+  const withCost = samples.filter((sample) => sample.cost !== undefined)
+  const tokensKnown = withTokens.length === samples.length
+  const costKnown = withCost.length === samples.length
+  const sum = (key: keyof TokenUse) => withTokens.reduce((n, sample) => n + (sample.tokens![key] ?? 0), 0)
+  const missing = na("not reported")
+  return {
+    sessions: samples.length,
+    input: tokensKnown ? sum("input") : missing,
+    output: tokensKnown ? sum("output") : missing,
+    reasoning: tokensKnown ? sum("reasoning") : missing,
+    cacheRead: tokensKnown ? sum("cache_read") : missing,
+    total: tokensKnown ? sum("input") + sum("output") + sum("reasoning") + sum("cache_read") + sum("cache_write") : missing,
+    cost: costKnown ? withCost.reduce((n, sample) => n + sample.cost!, 0) : missing,
+  }
+}
+
+function usageMap(groups: Map<string, UsageSample[]>): Record<string, UsageRow> {
+  return Object.fromEntries([...groups.keys()].sort().map((key) => [key, usageRow(groups.get(key)!)]))
+}
 
 /**
  * Timings from journal events, the same events `openboard list` replays.
@@ -167,6 +220,7 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
   const gates = new Map<string, GateStats>()
   const requeued = new Set<string>()
   const sessions: Session[] = []
+  const usageSamples: UsageSample[] = []
   const openSession = new Map<string, Session>()
   const claims = new Map<string, { role: string; start: number }>()
   const leaseStats = new Map<string, { durations: number[]; rejections: number }>()
@@ -211,6 +265,7 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
           } else if (t <= last) {
             sessions.push({ role, session, start: t, end: t, outcome, cause, stopMs: t })
           }
+          if (inWindow(t)) usageSamples.push(usageSample(role, data))
         }
       }
     }
@@ -357,6 +412,26 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     parallelism[role] = { max, average: windowMs > 0 ? round6(integral / windowMs) : 0 }
   }
 
+  const usageByRole = new Map<string, UsageSample[]>()
+  const usageByModel = new Map<string, UsageSample[]>()
+  const usageByProvider = new Map<string, UsageSample[]>()
+  const pushUsage = (map: Map<string, UsageSample[]>, key: string, sample: UsageSample) => {
+    const list = map.get(key)
+    if (list) list.push(sample)
+    else map.set(key, [sample])
+  }
+  for (const sample of usageSamples) {
+    pushUsage(usageByRole, sample.role, sample)
+    const model = sample.model ?? na("not reported")
+    pushUsage(usageByModel, model, sample)
+    const slash = sample.model?.indexOf("/") ?? -1
+    const provider = sample.model ? (slash > 0 ? sample.model.slice(0, slash) : sample.model) : na("not reported")
+    pushUsage(usageByProvider, provider, sample)
+  }
+  const usage: UsageStats | string = usageSamples.length
+    ? { byRole: usageMap(usageByRole), byModel: usageMap(usageByModel), byProvider: usageMap(usageByProvider) }
+    : na(emptyWindow ? "empty window" : "no runner_stopped")
+
   const window = emptyWindow && !(until !== undefined && windowMs === 0) ? na("empty window") : { since: new Date(sinceMs).toISOString(), until: new Date(last).toISOString() }
   return {
     window,
@@ -368,6 +443,7 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     roles: leaseStats.size || (sawRunner && !emptyWindow) ? roles : na(emptyWindow ? "empty window" : "no runner_started"),
     ownerFiled: Object.fromEntries([...ownerFiled.keys()].sort().map((kind) => [kind, ownerFiled.get(kind)!])),
     gates: Object.fromEntries([...gates.keys()].sort().map((kind) => [kind, gates.get(kind)!])),
+    usage,
   }
 }
 
@@ -405,5 +481,15 @@ export function formatStats(stats: BoardStats): string {
   const gates = Object.entries(stats.gates)
   if (!gates.length) lines.push("  none")
   for (const [kind, row] of gates) lines.push(`  ${kind}: owner ${row.owner}, policy ${row.policy}`)
+  lines.push("usage:")
+  if (typeof stats.usage === "string") lines.push(`  ${stats.usage}`)
+  else {
+    const cell = (value: StatValue) => typeof value === "number" ? formatTokenCount(value) : value
+    const line = (name: string, row: UsageRow) => `    ${name}: sessions ${row.sessions}, input ${cell(row.input)}, output ${cell(row.output)}, reasoning ${cell(row.reasoning)}, cache read ${cell(row.cacheRead)}, total ${cell(row.total)}, cost ${typeof row.cost === "number" ? String(row.cost) : row.cost}`
+    for (const [label, rows] of [["role", stats.usage.byRole], ["model", stats.usage.byModel], ["provider", stats.usage.byProvider]] as const) {
+      lines.push(`  ${label}:`)
+      for (const [name, row] of Object.entries(rows)) lines.push(line(name, row))
+    }
+  }
   return lines.join("\n")
 }
