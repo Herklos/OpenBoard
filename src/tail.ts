@@ -1,6 +1,5 @@
-import { stripVTControlCharacters } from "node:util"
 import type { ActivityLine } from "./activity.ts"
-import { loginNeededLine, runnerDiagDetail, sanitizeProviderText, suspensionLine, type RunnerDiag, type TokenUse } from "./cause.ts"
+import { loginNeededLine, runnerDiagDetail, sanitizeProviderText, stripVTControlCharacters, suspensionLine, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { localTime } from "./clock.ts"
 import type { BoardEvent } from "./events.ts"
 import { clip } from "./text.ts"

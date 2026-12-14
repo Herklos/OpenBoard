@@ -43,6 +43,21 @@ test("mergeFeed collapses a finished session and keeps a running session as line
   for (const row of quiet) assert.doesNotMatch(row.sentence, /runner_stopped|server_started/)
 })
 
+test("an ended session keeps the same sentence on the server feed and the client fallback", () => {
+  const events = [
+    { ts: "2026-12-11T12:05:00.000Z", actor: "Runner", verb: "runner_stopped", record: "T-1", session: "ses_done", outcome: "failed", detail: "xAI login expired" },
+  ]
+  const lines = [
+    { ts: "2026-12-11T12:04:00.000Z", session: "ses_done", role: "builder", type: "end" as const, outcome: "failed", steps: 4, duration_ms: 120000, tokens: { output: 38000 }, card: "T-1" },
+  ]
+  const now = Date.parse("2026-12-11T12:10:00.000Z")
+  const sentence = (html: string) => html.match(/class="feed-sentence"[^>]*>([^<]+)/)?.[1] ?? ""
+  const server = sentence(renderActivity({ events, lines, feed: mergeFeed(events, lines) }, now))
+  const client = sentence(renderActivity({ events, lines }, now))
+  assert.match(server, /failed in 2m0s/)
+  assert.equal(client, server)
+})
+
 test("a role or card chip filters the feed, and Problems includes stops and refusals", () => {
   const failed = { ts: "2026-12-11T12:00:00.000Z", actor: "builder", verb: "runner_stopped", record: "T-1", outcome: "failed", detail: "nope" }
   const idle = { ts: "2026-12-11T12:01:00.000Z", actor: "planner", verb: "runner_stopped", record: "T-2", outcome: "idle", detail: "quiet" }

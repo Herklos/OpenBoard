@@ -1,4 +1,8 @@
-import { stripVTControlCharacters } from "node:util"
+const ANSI = /[\u001B\u009B][[\]()#;?]*(?:(?:(?:(?:;[-a-zA-Z\d/#&.:=?%@~_]+)*|[a-zA-Z\d]+(?:;[-a-zA-Z\d/#&.:=?%@~_]*)*)?\u0007)|(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~]))/g
+
+export function stripVTControlCharacters(text: string): string {
+  return text.replace(ANSI, "")
+}
 import { localTime, utcTime } from "./clock.ts"
 import { clip } from "./text.ts"
 

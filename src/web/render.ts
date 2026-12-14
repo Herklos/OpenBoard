@@ -5,6 +5,7 @@ import {
   stalledNoWriter, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 import type { ActivityLine } from "../activity.ts"
+import { mergeFeed, type FeedItem } from "./feed.ts"
 import { iconMarkup } from "./icons.ts"
 import { domainLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
 
@@ -918,83 +919,7 @@ function clock(ts: string): string {
   return Number.isFinite(parsed) ? new Date(parsed).toISOString().slice(11, 19) : ts
 }
 
-function speak(event: Record<string, unknown>): string {
-  if (typeof event.sentence === "string" && event.sentence && event.sentence !== event.verb) return event.sentence
-  const verb = String(event.verb ?? "")
-  const say = verb === "inbox_refused" || verb === "runner_refused" ? "refused"
-    : verb === "runner_stopped" ? String(event.outcome || event.detail || "stopped")
-    : verb.replaceAll("_", " ")
-  return [event.record, event.actor, say, event.detail].filter(Boolean).join(" ")
-}
 
-function lineSpeak(line: ActivityLine & { sentence?: string }, showText: boolean): string {
-  if (line.sentence) return line.sentence
-  if (line.type === "text") return showText && line.text ? `“${line.text}”` : ""
-  if (line.type === "tool") {
-    const bit = typeof line.ms === "number" ? (line.ms < 1000 ? `${line.ms}ms` : duration(line.ms)) : ""
-    return [[line.tool, line.target].filter(Boolean).join(" "), bit].filter(Boolean).join(" · ")
-  }
-  if (line.type === "end") {
-    const bad = line.outcome === "failed" || line.outcome === "idle" || line.outcome === "limit"
-    const tokens = line.tokens ? Object.values(line.tokens).reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0
-    const tokenText = tokens >= 1000 ? `${Math.round(tokens / 1000)}k tokens` : tokens ? `${tokens} tokens` : ""
-    return [bad ? "✗" : "✓", line.card, line.outcome || "done", duration(line.duration_ms ?? 0), `${line.steps ?? 0} steps`, tokenText].filter(Boolean).join(" ")
-  }
-  if (line.type === "claim") return ["▶", line.card, line.step, line.model].filter(Boolean).join(" ")
-  if (line.type === "start") return line.model ? `▶ started · ${line.model}` : "▶ started"
-  return ""
-}
-
-function localFeed(events: Record<string, unknown>[], lines: ActivityLine[], showText: boolean): FeedItem[] {
-  const bySession = new Map<string, ActivityLine[]>()
-  for (const line of lines) {
-    const rows = bySession.get(line.session) ?? []
-    rows.push(line)
-    bySession.set(line.session, rows)
-  }
-  const items: FeedItem[] = []
-  const covered = new Set<string>()
-  for (const [session, rows] of bySession) {
-    const end = rows.find((line) => line.type === "end")
-    const claim = [...rows].reverse().find((line) => line.type === "claim")
-    const card = end?.card ?? claim?.card
-    const role = claim?.role || rows[0]!.role
-    if (end) {
-      covered.add(session)
-      const stop = events.find((event) => event.verb === "runner_stopped" && (event.session === session || (card && event.record === card)))
-      let sentence = lineSpeak(end, showText)
-      const cause = typeof stop?.detail === "string" ? stop.detail : ""
-      if (cause && !sentence.includes(cause)) sentence += ` · ${cause}`
-      const next = `opencode session export ${session}`
-      if ((end.outcome === "failed" || end.outcome === "idle" || end.outcome === "limit") && !sentence.includes(next)) sentence += ` · ${next}`
-      items.push({ ts: end.ts, role, sentence, session, card, verb: "end", problem: end.outcome === "failed" || end.outcome === "idle" || end.outcome === "limit", key: `session|${session}` })
-      continue
-    }
-    for (const line of rows) {
-      if (line.type === "text" && !showText) continue
-      const sentence = lineSpeak(line, showText)
-      if (!sentence) continue
-      items.push({ ts: line.ts, role: line.role, sentence, session, card: line.card ?? card, verb: line.type, problem: false, key: `line|${line.ts}|${line.type}|${session}` })
-    }
-  }
-  for (const event of events) {
-    const verb = String(event.verb ?? "")
-    if (["server_started", "server_demoted", "domain_installed", "lease_release_skipped", "inbox_applied"].includes(verb)) continue
-    if (verb.startsWith("runner_") && !isProblemActivity(event)) continue
-    const session = typeof event.session === "string" ? event.session : ""
-    const card = typeof event.record === "string" ? event.record : ""
-    if ((session && covered.has(session)) || (card && items.some((item) => item.card === card && item.session && covered.has(item.session)))) {
-      if (verb.startsWith("runner_")) continue
-    }
-    const sentence = speak(event)
-    if (!sentence || sentence === verb) continue
-    items.push({
-      ts: String(event.ts ?? ""), role: String(event.actor ?? ""), sentence, session: session || undefined, card: card || undefined, verb,
-      problem: isProblemActivity(event), key: `${event.ts ?? ""}|${verb}|${card}`,
-    })
-  }
-  return items.sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)
-}
 
 function feedRow(item: FeedItem): string {
   const parsed = Date.parse(item.ts)
@@ -1021,7 +946,7 @@ export function renderActivity(
 ): string {
   const merged = Array.isArray((view as { feed?: FeedItem[] } | undefined)?.feed)
     ? (view as { feed: FeedItem[] }).feed
-    : localFeed(view?.events ?? [], view?.lines ?? [], opts?.showText === true)
+    : mergeFeed(view?.events ?? [], (view?.lines ?? []) as ActivityLine[], { showText: opts?.showText === true })
   const problemCount = merged.filter((item) => feedMatches(item, "problems")).length
   const events = merged.filter((item) => feedMatches(item, filter, opts?.chip))
   const limited = events.length > ACTIVITY_LIMIT
