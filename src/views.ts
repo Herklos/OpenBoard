@@ -7,6 +7,8 @@ import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { providerGuidance } from "./credentials.ts"
 import { acceptanceText, dependencies, published } from "./guards.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
+import { canonicalDomain } from "./domain-alias.ts"
+import { domainTag } from "./decisions.ts"
 import { boardRoot } from "./root.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type NeedsReason, type RunnerState } from "./store.ts"
@@ -139,6 +141,11 @@ type NeedsItem = Omit<NeedsReason, "summary" | "blockers"> & {
   gate: boolean
   domain: string | null
   untrusted?: true
+}
+
+function domainTagOf(record: BoardRecord, config: Config): string | null {
+  if (record.kind !== "decision") return null
+  return domainTag(record.tags, Object.values(config.domains).map((domain) => canonicalDomain(domain.name)))
 }
 
 function domainOf(record: BoardRecord, config: Config): string | null {
@@ -987,6 +994,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         role: expectedRole(record),
         refs: [...(record.refs ?? [])],
         domain: domainOf(record, state.config),
+        ...(record.kind === "decision" ? { tags: [...record.tags], domainTag: domainTagOf(record, state.config) } : {}),
         untrusted: true as const,
         ...(Object.keys(fields).length ? { fields } : {}),
       })
@@ -1053,6 +1061,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       workflow: record.workflow,
       step: record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : `${record.run.pos + 1}/${record.flow.length}`,
       tags: [...record.tags],
+      ...(record.kind === "decision" ? { domainTag: domainTagOf(record, state.config) } : {}),
       cites: [...record.cites],
       refs: [...(record.refs ?? [])],
       links: record.links.map((link) => ({ type: link.type, target: link.target })),

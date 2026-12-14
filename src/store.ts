@@ -2,7 +2,7 @@
 // every public method is synchronous, so in one process operations cannot interleave.
 // Events carry the resulting transition, so replaying the log never depends on today's config files.
 import { readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
 import { holderAdvice, lockedMessage, LockHeld, processAlive, processCommand, processStart, sameProcessStart } from "./lock.ts"
@@ -10,6 +10,7 @@ import { sanitizeProviderText, type Cause } from "./cause.ts"
 import { familyOf, KINDS, triggerMatches, type Config, type FlowEntry, type Role } from "./config.ts"
 export { KINDS }
 import { canonicalDomain } from "./domain-alias.ts"
+import { domainTag, publishDecision } from "./decisions.ts"
 
 import { acceptanceCheckRefusal, acceptanceText, checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
 import { clip } from "./text.ts"
@@ -1103,6 +1104,7 @@ export class Board {
       next = this.rec(id)
     }
     this.fireHandoffs(next)
+    this.publishDecision(next)
     return next
   }
 
@@ -1475,9 +1477,39 @@ export class Board {
     const links = preparedLinks.map(({ link }) => link)
     this.sweep()
     const by: { role: string } | undefined = actorRole ? { role: actorRole } : undefined
-    for (const child of children) this.commit("filed", { ...child, ...(by ? { by } : {}) })
+    for (const child of children) {
+      this.commit("filed", { ...child, ...(by ? { by } : {}) })
+      this.stampDomainTag(this.rec(child.id), actorRole, input.domain)
+    }
     this.commit("filed", { ...parent, id, links, ...(by || (metadata && "signal" in metadata) ? { by } : {}), ...metadata })
+    this.stampDomainTag(this.rec(id), actorRole, input.domain)
     return this.rec(id)
+  }
+
+  private stampDomainTag(record: BoardRecord, actorRole: string | undefined, domain: string | undefined) {
+    if (record.kind !== "decision") return
+    const label = actorRole && actorRole !== "owner"
+      ? Object.values(this.config.domains).filter((item) => item.roles && Object.hasOwn(item.roles, actorRole)).map((item) => canonicalDomain(item.name)).sort()[0]
+      : domain ? canonicalDomain(domain) : undefined
+    if (!label || record.tags.includes(label)) return
+    try { this.tag(record.id, { add: [label] }, "owner") } catch { /* an unusable domain id leaves the decision untagged */ }
+  }
+
+  private projectDir(): string {
+    const board = dirname(dirname(this.log.path))
+    return basename(board) === ".board" ? dirname(board) : dirname(dirname(this.log.path))
+  }
+
+  private publishDecision(record: BoardRecord) {
+    if (record.kind !== "decision" || (record.status !== "approved" && record.status !== "done")) return
+    try {
+      const names = Object.values(this.config.domains).map((item) => canonicalDomain(item.name))
+      const result = publishDecision(this.projectDir(), record, domainTag(record.tags, names), this.now(), this.config.decisions.commit)
+      if (result.ok) this.note("decision_recorded", { id: record.id, path: result.path, ...(result.commit ? { commit: result.commit } : {}) })
+      else this.note("decision_file_failed", { id: record.id, reason: result.reason, ...(result.path ? { path: result.path } : {}) })
+    } catch (error) {
+      try { this.note("decision_file_failed", { id: record.id, reason: error instanceof Error ? error.message : String(error) }) } catch { /* the approval already stands */ }
+    }
   }
 
   private checkLinkTarget(id: string, link: Link): BoardRecord {
@@ -1720,6 +1752,7 @@ export class Board {
     this.commit("advanced", { id, ...t, status, ...(kept ? { note: kept } : {}) })
     const next = this.rec(id)
     this.fireHandoffs(next)
+    this.publishDecision(next)
     return next
   }
 

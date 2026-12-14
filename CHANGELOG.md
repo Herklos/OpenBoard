@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A filed decision gets a domain tag: the domain that defines the filing role, or the owner's `--domain` or screen domain when one is given. Decisions filed earlier stay untagged. `openboard list --tag <t>` filters on a tag. Decision views include `tags` and `domainTag`.
+- An approved or done decision is written to `decisions/<ID>-<slug>.md`. The slug is taken from the title on the first write. `decisions.commit` defaults to true and commits only that file when the project is its own git work tree and no merge or rebase is in progress. `false` writes the file without committing. A failure is journaled as `decision_file_failed` and does not undo the approval.
+
+### Migration
+
+- No journal migration. Existing decisions stay valid without a domain tag. Add `decisions.commit: false` to keep writing the file without a git commit.
+
 ## 0.8.7 - 2026-12-14
 
 ### Fixed

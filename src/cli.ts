@@ -61,7 +61,7 @@ const HELP = `openboard ${version}
                                             --force can replace only unmodified OpenBoard originals with a newer template, or files OpenBoard did not install.
                                             Modified OpenBoard-tracked files are reported as left alone, even with --force.
   openboard domain remove <name>            remove an installed domain; general is always installed
-  openboard list [--needs-you] [--status s] records, one per line
+  openboard list [--needs-you] [--status s] [--tag t] records, one per line
   ${STATS_USAGE}
                                         durations, occupancy and parallelism from the journal
   openboard show <id>                       one record in full
@@ -79,7 +79,7 @@ const HELP = `openboard ${version}
   openboard stop [--force]                  stop what holds the board: openboard up, or an opencode serve it left behind. --force also stops an opencode that up did not start
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
-  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID] [--field key=value]... [--ref ID]...
+  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--cites S-1] [--tag t] [--link type:ID] [--field key=value]... [--ref ID]...
   openboard signal --source <name> --signature <text> --title <text> [--body <text>] [--wait <s>]
   openboard choose <id> <option-id> [--note "…"] [--wait <s>]
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
@@ -280,12 +280,14 @@ Next:
         try {
           board.sweep()
           if (cmd === "list") {
-            const known = new Set(["--needs-you", "--status"])
+            const known = new Set(["--needs-you", "--status", "--tag"])
             for (const a of rest) if (a.startsWith("-") && !known.has(a)) throw new InitError("usage", `Unknown flag ${a}.\n\n${HELP}`)
             const status = value("--status")
             if (rest.includes("--status") && (!status || status.startsWith("-") || !["open", "approved", "done", "held", "failed", "cancelled"].includes(status)))
               throw new InitError("usage", `Unknown status ${status ?? ""}.\n\n${HELP}`)
-            for (const r of board.list({ needsYou: flag("--needs-you"), status })) {
+            const tag = value("--tag")
+            if (rest.includes("--tag") && (!tag || tag.startsWith("-"))) throw new InitError("usage", `Missing value for --tag.\n\n${HELP}`)
+            for (const r of board.list({ needsYou: flag("--needs-you"), status, tag })) {
               const step = r.run.phase === "done" ? "done" : (stepLabel(r.flow[r.run.pos]) ?? "")
               out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r).padEnd(18)} ${step.padEnd(22)} ${r.title}`)
               if (flag("--needs-you")) {
@@ -819,7 +821,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
   }
   const wait = waitSeconds(rest)
   if (cmd === "file") {
-    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--cites", "--tag", "--link", "--field", "--ref", "--wait"]))
+    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--domain", "--cites", "--tag", "--link", "--field", "--ref", "--wait"]))
     const kind = flagValue(rest, "--kind")
     const title = flagValue(rest, "--title")
     if (!kind || !title || kind.startsWith("-") || title.startsWith("-")) throw new InitError("usage", `Usage: openboard file --kind <k> --title "…"\n\n${HELP}`)
@@ -845,6 +847,8 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
       }
       fields.set(key, value)
     }
+    const domain = flagValue(rest, "--domain")
+    if (rest.includes("--domain") && (!domain || domain.startsWith("-"))) throw new InitError("usage", `Missing value for --domain.\n\n${HELP}`)
     const refs = flagValues(rest, "--ref")
     if (refs.some((ref) => !ref || ref.startsWith("--"))) throw new InitError("usage", "Pass --ref with a record id.")
     const { name } = deposit(boardDir, "file", {
@@ -854,6 +858,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
       ...(links.length ? { links } : {}),
       ...(fields.size ? { fields: Object.fromEntries(fields) } : {}),
       ...(refs.length ? { refs } : {}),
+      ...(domain ? { domain } : {}),
     })
     return finish(boardDir, name, wait, out, err, cmd)
   }
