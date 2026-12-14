@@ -200,9 +200,9 @@ export default {
       return family
     }
     const runnerClient = {
-      create: async (agent: string, title: string, directory?: string) =>
-        (await ctx.session.create({ agent, title, ...(directory ? { location: { directory } } : {}) })).id as string,
-      prompt: (sessionID: string, text: string, model?: ModelOverride) => ctx.session.prompt({ sessionID, text, ...(model ? { model } : {}) }),
+      create: async (agent: string, title: string, directory?: string, model?: ModelOverride) =>
+        (await ctx.session.create({ agent, title, ...(directory ? { location: { directory } } : {}), ...(model ? { model } : {}) })).id as string,
+      prompt: (sessionID: string, text: string) => ctx.session.prompt({ sessionID, text }),
       wait: async (sessionID: string) => {
         const bag: Record<string, unknown> = {}
         try { bag.waited = await ctx.session.wait({ sessionID }) }

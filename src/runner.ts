@@ -12,8 +12,8 @@ import type { Board, BoardRecord } from "./store.ts"
 export type ModelOverride = { providerID: string; id: string }
 
 export type SessionClient = {
-  create(agent: string, title: string, directory?: string): Promise<string>
-  prompt(session: string, text: string, model?: ModelOverride): Promise<void>
+  create(agent: string, title: string, directory?: string, model?: ModelOverride): Promise<string>
+  prompt(session: string, text: string): Promise<void>
   wait(session: string): Promise<unknown>
   interrupt(session: string): Promise<void>
   /** Session state after a stop, when wait has not returned. opencode 2.5 puts the provider error on context. */
@@ -383,7 +383,7 @@ export class Runner {
       if (fallback) fallback.card = card.id
     }
     try {
-      id = await client.create(role, `OpenBoard runner: ${role}`, directory)
+      id = await client.create(role, `OpenBoard runner: ${role}`, directory, override)
       if (session.card) this.reserved.set(id, session.card)
       this.active.set(id, session)
       this.noteStart(session, id, probe)
@@ -397,7 +397,7 @@ export class Runner {
       const take = preferId
         ? ` You already hold ${preferId}. Work that record, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again.`
         : " Call board_claim, work the record it returns, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again."
-      await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction}${take} Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.`, override)
+      await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction}${take} Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.`)
       const sessionID = id
       void Promise.resolve().then(() => client.wait(sessionID)).then(
         (value) => this.ended(sessionID, session, value, false),

@@ -2237,6 +2237,7 @@ function fallbackRig(providers: string[], errors: unknown[], rejectPrompt = fals
   r.t.board.config.providers = providers
   const tried: string[] = []
   const prompts: unknown[] = []
+  const creates: unknown[] = []
   const pending = new Map<string, unknown>()
   let credentials = "old"
   const make = (board = r.t.board) => new Runner({
@@ -2244,9 +2245,13 @@ function fallbackRig(providers: string[], errors: unknown[], rejectPrompt = fals
     credentialFingerprint: async () => credentials,
     client: {
       ...r.runner.deps.client,
+      async create(agent: string, title: string, directory?: string, model?: { providerID: string; id: string }) {
+        creates.push({ agent, title, ...(directory ? { location: { directory } } : {}), ...(model ? { model } : {}) })
+        tried.push(model ? `${model.providerID}/${model.id}` : primary)
+        return r.runner.deps.client.create(agent, title, directory)
+      },
       async prompt(session: string, _text: string, model?: { providerID: string; id: string }) {
         prompts.push(model)
-        tried.push(model ? `${model.providerID}/${model.id}` : primary)
         const failure = errors.shift()
         if (failure && rejectPrompt) throw failure
         pending.set(session, failure)
@@ -2259,7 +2264,7 @@ function fallbackRig(providers: string[], errors: unknown[], rejectPrompt = fals
       },
     },
   })
-  return { ...r, id, make, tried, prompts, refresh: () => { credentials = "new" } }
+  return { ...r, id, make, tried, prompts, creates, refresh: () => { credentials = "new" } }
 }
 
 for (const [label, error, kind] of [
@@ -2290,11 +2295,13 @@ for (const [label, error, kind] of [
   })
 }
 
-test("provider fallback passes { providerID, id } to prompt", async () => {
+test("provider fallback passes { providerID, id } to session create and not to prompt", async () => {
   const r = fallbackRig([alternate], [{ type: "provider.no-route", message: "Model unavailable" }], true)
   await r.make().trigger()
   await settle()
-  assert.deepEqual(r.prompts[1], { providerID: "openai", id: "gpt-6.2-sol" })
+  assert.deepEqual(r.creates[0], { agent: "builder", title: "OpenBoard runner: builder" })
+  assert.deepEqual(r.creates[1], { agent: "builder", title: "OpenBoard runner: builder", model: { providerID: "openai", id: "gpt-6.2-sol" } })
+  assert.deepEqual(r.prompts, [undefined, undefined])
 })
 
 test("provider fallback does not advance on task failure", async () => {
