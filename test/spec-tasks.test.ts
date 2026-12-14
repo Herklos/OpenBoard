@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, B, PASS, ROOT, tmpBoard, tmpProject } from "./helpers.ts"
 import { projectionFiles } from "../src/projections.ts"
+import { TOOLS, runTool } from "../src/tools.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
 import { sandboxUsable } from "../src/sandbox.ts"
 
@@ -83,6 +84,28 @@ test("tasks past the 10 new linked records of one call are filed in more calls t
   t.board.submit(SPLIT.session, id, { summary: "23 tasks" })
   assert.equal(t.board.get(id).run.phase, "done")
   assert.equal(t.board.list().filter((r) => r.kind === "task" && r.cites.includes(id)).length, 23)
+})
+
+test("only the session that holds a lease can file children of that record", () => {
+  const t = tmpBoard(() => new Date("2026-06-01T00:00:00Z"))
+  const id = toApproved(t)
+  t.board.claim("planner", SPLIT)
+  const file = TOOLS.find((tool) => tool.name === "board_file")!
+  const holder = runTool(file, t.board, SPLIT, { kind: "task", title: "from the holder", cites: [id] })
+  assert.equal(holder.ok, true)
+  const other = runTool(file, t.board, { ...SPLIT, session: "s-other" }, { kind: "task", title: "duplicate", cites: [id] })
+  assert.equal(other.ok, false)
+  const body = JSON.parse(other.text)
+  assert.equal(body.error, "lease_required")
+  assert.match(body.message, new RegExp(`${id}`))
+  assert.match(body.message, /planner/)
+  const linked = runTool(file, t.board, { ...SPLIT, session: "s-other" }, { kind: "task", title: "linked", links: [{ type: "part_of", target: id }] })
+  assert.equal(JSON.parse(linked.text).error, "lease_required")
+  const refd = runTool(file, t.board, { ...SPLIT, session: "s-other" }, { kind: "task", title: "ref", refs: [id] })
+  assert.equal(JSON.parse(refd.text).error, "lease_required")
+  t.board.submit(SPLIT.session, id, { summary: "tasks" })
+  const free = runTool(file, t.board, { ...SPLIT, session: "s-other" }, { kind: "task", title: "after", cites: [id] })
+  assert.equal(free.ok, true)
 })
 
 test("a non-task record that is too large keeps the generic next", () => {

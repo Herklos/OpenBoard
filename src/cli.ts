@@ -832,7 +832,8 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
   const id = positional[0]
   if (!id) throw new InitError("usage", `Usage: openboard ${cmd} <id>\n\n${HELP}`)
   const note = flagValue(rest, "--note")
-  if ((cmd === "reject" || cmd === "cancel") && (!note || !note.trim())) throw new InitError("usage", `${cmd} needs --note.`)
+  if (cmd === "cancel" && (!note || !note.trim())) throw new InitError("usage", `cancel needs --note "why". Example: openboard cancel T-14 --note "duplicate of T-8"`)
+  if (cmd === "reject" && (!note || !note.trim())) throw new InitError("usage", "reject needs --note.")
   if ((cmd === "approve" || cmd === "reject" || cmd === "cancel") && note && note.length > Board.DECISION_NOTE_MAX)
     throw new InitError("too_large", `A decision note is at most ${Board.DECISION_NOTE_MAX} characters.`, "Shorten the note.")
   if (cmd === "choose") {

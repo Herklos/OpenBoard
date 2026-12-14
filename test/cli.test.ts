@@ -684,3 +684,11 @@ test("file queues typed fields and refs and refuses invalid input", async () => 
     assert.equal(board.events.at(-1)?.data.error.code, "ref_missing")
   } finally { board.close() }
 })
+
+test("cancel without a note prints an example", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const cancel = p.cli(["cancel", "T-14"])
+  assert.notEqual(cancel.code, 0)
+  assert.match(cancel.out, /cancel needs --note "why"\. Example: openboard cancel T-14 --note "duplicate of T-8"/)
+})

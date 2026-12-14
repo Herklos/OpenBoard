@@ -80,9 +80,9 @@ The journal remains the source of truth. A format 3 snapshot caches a verified j
 
 ## Runner
 
-The writable plugin starts opencode sessions unless `.board/config.yaml` has `runner.enabled: false`, `OPENBOARD_RUNNER=0` is set, or `.board/runner.stop` exists. It starts a session for a role with eligible queued work that matches `runner.triggers` (every eligible record, when that list is absent or empty).
+The writable plugin starts opencode sessions unless `.board/config.yaml` has `runner.enabled: false`, `OPENBOARD_RUNNER=0` is set, or `.board/runner.stop` exists. It starts a session for a role with eligible queued work that matches `runner.triggers` (every eligible record, when that list is absent or empty). A session the runner started also claims only those records. A session a person started is not filtered.
 Limits cover total concurrency, per-role concurrency, starts per UTC day, tool calls per session,
-and idle time. An executor is capped at one session unless that role sets `isolation: worktree`. Step and idle numbers come from the role, then a written global key, then the class default.
+and idle time. Those caps count sessions still open in the journal, including ones started before a `server_started` from the same process, and they hold when several starts race. A lease is released with `server_restart` only when the writer recorded on the claim is dead or its start time differs from the process that is alive now. Two spellings of the same start (the `ps` lstart line and an ISO instant) are the same process. An executor is capped at one session unless that role sets `isolation: worktree`. Step and idle numbers come from the role, then a written global key, then the class default.
 The runner counts a tool call, and a message or message-part event, as activity. That is separate from `touch()` because lease
 renewal covers leased board work, while a session can use other tools or have no lease.
 `idle` and `limit` are not failures. `permission_pending` is. It releases any remaining lease on finish.

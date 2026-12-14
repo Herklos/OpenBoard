@@ -77,6 +77,23 @@ export function formatProcessStart(start: string, procStat?: string, clk = 100):
 
 const PS_MONTHS: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 }
 
+/** True when two start strings name the same process start. Format and timezone spellings of one instant match. */
+export function sameProcessStart(a: string, b: string): boolean {
+  if (a === b || a === "unknown" || b === "unknown") return true
+  const left = startInstant(a)
+  const right = startInstant(b)
+  return left !== undefined && right !== undefined && left === right
+}
+
+function startInstant(start: string): number | undefined {
+  const ps = parsePsLstart(start)
+  if (ps) return ps.getTime()
+  if (/^\d{4}-\d{2}-\d{2}T/.test(start)) {
+    const parsed = Date.parse(start)
+    return Number.isNaN(parsed) ? undefined : parsed
+  }
+}
+
 export function parsePsLstart(line: string): Date | undefined {
   const match = /^(?:[A-Za-z]{3}\s+)?([A-Za-z]{3})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})$/.exec(line.trim())
   if (!match) return
