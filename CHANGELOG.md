@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `openboard init` in a linked git worktree stops and writes nothing, in that worktree or in the main checkout. `domain install`, `remove` and `upgrade` do the same from a linked worktree. Run them in the main checkout or in a separate clone.
+- `openboard domain install <name> --force` replaces a file that is already there but that OpenBoard did not install. Without `--force` that file stays, and the reason tells you to use `--force`.
+
 ## 0.7.4 - 2026-12-14
 
 ### Added

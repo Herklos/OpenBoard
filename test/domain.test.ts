@@ -91,6 +91,31 @@ test("a file the person changed survives a reinstall, even with force, and stays
   assert.equal(installed(dir).domains.engineering, undefined)
 })
 
+test("domain install --force replaces a workflow OpenBoard did not install", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const flow = ".board/workflows/spec-change.yaml"
+  const file = join(p.dir, flow)
+  const manifestPath = join(p.dir, ".board/domains/installed.json")
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
+  delete manifest.domains.engineering.files[flow]
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n")
+  writeFileSync(file, readFileSync(join(ROOT, "test/fixtures/spec-change-before-split.yaml")))
+  const old = readFileSync(file)
+  const warned = p.cli(["doctor"])
+  assert.match(warned.out, /workflow spec-change older than the template/)
+  const kept = p.cli(["domain", "install", "engineering"])
+  assert.equal(kept.code, 0, kept.out)
+  assert.deepEqual(readFileSync(file), old)
+  assert.match(kept.out, /--force/)
+  const forced = p.cli(["domain", "install", "engineering", "--force"])
+  assert.equal(forced.code, 0, forced.out)
+  assert.match(forced.out, /updated/)
+  assert.deepEqual(readFileSync(file), readFileSync(join(ROOT, "templates/domains/engineering/workflows/spec-change.yaml")))
+  const clear = p.cli(["doctor"])
+  assert.doesNotMatch(clear.out, /spec-change older/)
+})
+
 test("a newer template replaces an untouched original only with force", () => {
   const dir = project()
   installDomain(dir, "product", { templates: T })
