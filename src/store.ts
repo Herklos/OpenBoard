@@ -1320,11 +1320,10 @@ export class Board {
         if (this.hasRef(handoff.to, source.id)) continue
         this.handoffsBusy = true
         try {
-          const { tags: _tags, ...fields } = source.fields
-          if (isObject(fields.evidence) && Object.hasOwn(fields.evidence, "verdict")) {
-            const { verdict: _verdict, ...evidence } = fields.evidence
-            if (Object.keys(evidence).length) fields.evidence = evidence
-            else delete fields.evidence
+          const fields: Record<string, unknown> = {}
+          for (const [key, value] of Object.entries(source.fields)) {
+            if (key === "tags" || key === "evidence" || key === "usage" || key === "branch" || key === "owner_role" || key === "schema" || key === "blockers" || key === "cost" || key === "tokens") continue
+            fields[key] = value
           }
           const sections = [`From ${source.id} (${source.kind}): ${source.title}`]
           if (source.body) sections.push(source.body)
