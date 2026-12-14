@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process"
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
-import { confineReadEffect, enforceReadTools, readConfinementLine, readToolAllow, sandboxUsable, worktreeReadPermissions, type ReadProbe } from "../src/sandbox.ts"
+import { confineReadEffect, enforceReadTools, opencodeDirs, pathAllowed, readConfinementLine, readToolAllow, sandboxUsable, worktreeReadPermissions, type ReadProbe } from "../src/sandbox.ts"
 
 const roles = ["builder", "reviewer", "planner"] as const
 const tools = ["read", "grep", "glob"] as const
@@ -196,4 +196,38 @@ test("a worktree session may read, grep and glob only inside its own worktree", 
   assert.equal(rules.every((rule) => rule.effect === "allow" && ["read", "grep", "glob", "external_directory"].includes(rule.action)), true)
   assert.equal(rules.every((rule) => rule.resource === dir || rule.resource.startsWith(`${dir}/`)), true)
   assert.equal(worktreeReadPermissions(`${dir}/`).some((rule) => rule.resource.endsWith("//") || rule.resource.endsWith("//**")), false)
+})
+
+test("read tools may open a saved opencode shell output and nothing else in the data directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "ob-read-proj-"))
+  const xdg = mkdtempSync(join(tmpdir(), "ob-read-xdg-"))
+  const data = opencodeDirs({ HOME: root, XDG_DATA_HOME: xdg })[1]!
+  const out = join(data, "shell", "x", "sh_1.out")
+  const auth = join(data, "auth.json")
+  const leak = join(data, "shell", "leak.out")
+  const prev = process.env.XDG_DATA_HOME
+  process.env.XDG_DATA_HOME = xdg
+  try {
+    mkdirSync(join(data, "shell", "x"), { recursive: true })
+    writeFileSync(out, "stdout")
+    writeFileSync(auth, "secret")
+    symlinkSync(auth, leak)
+    const allow = (path: string) => pathAllowed(root, path)
+    assert.equal(allow(out), true)
+    assert.equal(allow(auth), false)
+    assert.equal(allow(join(data, "shell", "..", "auth.json")), false)
+    assert.equal(allow(leak), false)
+    assert.doesNotThrow(() => enforceReadTools({ sandbox: "on", role: "builder", tool: "read", root, input: { path: out } }))
+    for (const tool of ["grep", "glob"] as const) {
+      assert.doesNotThrow(() => enforceReadTools({ sandbox: "on", role: "builder", tool, root, input: input(tool, out) }))
+    }
+    assert.throws(() => enforceReadTools({ sandbox: "on", role: "builder", tool: "read", root, input: { path: auth } }))
+    assert.throws(() => enforceReadTools({ sandbox: "on", role: "builder", tool: "read", root, input: { path: join(data, "shell", "..", "auth.json") } }))
+    assert.throws(() => enforceReadTools({ sandbox: "on", role: "builder", tool: "read", root, input: { path: leak } }))
+  } finally {
+    if (prev === undefined) delete process.env.XDG_DATA_HOME
+    else process.env.XDG_DATA_HOME = prev
+    rmSync(root, { recursive: true, force: true })
+    rmSync(xdg, { recursive: true, force: true })
+  }
 })

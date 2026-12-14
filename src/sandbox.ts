@@ -330,10 +330,28 @@ export function readConfinementLine(sandbox: "on" | "off" | "unavailable", root:
   return extras.length ? `read, grep and glob are confined to ${base} and ${extras.join(", ")}` : `read, grep and glob are confined to ${base}`
 }
 
+function opencodeShellOutput(real: string, fs: ReadProbe): boolean {
+  const data = opencodeDirs(process.env)[1]
+  if (!data) return false
+  const shell = join(canonicalWith(data, fs), "shell")
+  if (!contained(real, shell)) return false
+  const parts = real.slice(shell.length + 1).split(sep).filter((p) => p.length > 0)
+  if (parts.length < 2 || parts.some((p) => p === "." || p === "..")) return false
+  if (!parts[parts.length - 1]!.endsWith(".out")) return false
+  try {
+    const st = fs.lstat(real)
+    if (st.isSymbolicLink() || st.isDirectory()) return false
+  } catch {
+    return true
+  }
+  return true
+}
+
 export function pathAllowed(root: string, path: string, allow: readonly string[] = readToolAllow(), fs: ReadProbe = nodeReadProbe): boolean {
   const base = canonicalWith(root, fs)
   const real = canonicalWith(resolve(root, path), fs)
   if (contained(real, base)) return true
+  if (opencodeShellOutput(real, fs)) return true
   return allow.some((entry) => contained(real, canonicalWith(entry, fs)))
 }
 
