@@ -9,7 +9,7 @@ import { activityMatchesFilter, feedMatches, keyAction, renderActivity, renderNa
 
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 
-test("mergeFeed collapses a finished session and keeps a running session as lines", () => {
+test("mergeFeed is one row per session, finished or running", () => {
   const events = [
     { ts: "2026-12-11T12:00:00.000Z", actor: "System", verb: "server_started", detail: "ready" },
     { ts: "2026-12-11T12:01:00.000Z", actor: "You (web)", verb: "decided", record: "S-1", detail: "approved" },
@@ -36,11 +36,41 @@ test("mergeFeed collapses a finished session and keeps a running session as line
   assert.match(done[0]!.sentence, /opencode session export ses_done/)
   assert.doesNotMatch(done[0]!.sentence, /secret reply/)
   assert.equal(quiet.some((row) => row.verb === "server_started"), false)
-  assert.equal(quiet.some((row) => row.session === "ses_run" && row.sentence.includes("read")), true)
-  assert.equal(quiet.some((row) => row.sentence.includes("looking")), false)
+  const running = quiet.filter((row) => row.session === "ses_run")
+  assert.equal(running.length, 1)
+  assert.match(running[0]!.sentence, /running/)
+  assert.match(running[0]!.sentence, /1 steps/)
+  assert.doesNotMatch(running[0]!.sentence, /read|looking/)
   const spoken = mergeFeed(events, lines, { showText: true })
-  assert.equal(spoken.some((row) => row.session === "ses_run" && row.sentence.includes("looking")), true)
+  const spokenRun = spoken.filter((row) => row.session === "ses_run")
+  assert.equal(spokenRun.length, 1)
+  assert.doesNotMatch(spokenRun[0]!.sentence, /looking|read/)
+  const client = renderActivity({ events, lines }, Date.parse("2026-12-11T12:10:00.000Z"))
+  assert.equal(client.match(/data-session="ses_run"/g)?.length, 1)
+  assert.doesNotMatch(client, /read src/)
   for (const row of quiet) assert.doesNotMatch(row.sentence, /runner_stopped|server_started/)
+})
+
+test("the session drawer shows one line per tool call, the finished one when it exists", () => {
+  const lines = [
+    { ts: "2026-12-11T12:06:00.000Z", session: "ses_run", role: "reviewer", type: "start" as const },
+    { ts: "2026-12-11T12:06:01.000Z", session: "ses_run", role: "reviewer", type: "claim" as const, card: "S-3", step: "review" },
+    { ts: "2026-12-11T12:06:02.000Z", session: "ses_run", role: "reviewer", type: "tool" as const, tool: "shell", target: "npm test" },
+    { ts: "2026-12-11T12:06:03.000Z", session: "ses_run", role: "reviewer", type: "tool" as const, tool: "shell", target: "npm test", ms: 82, ok: true },
+    { ts: "2026-12-11T12:06:04.000Z", session: "ses_run", role: "reviewer", type: "tool" as const, tool: "read", target: "src/a.ts" },
+    { ts: "2026-12-11T12:06:05.000Z", session: "ses_run", role: "reviewer", type: "tool" as const, tool: "grep", target: "mergeFeed", ms: 10 },
+  ]
+  const feed = mergeFeed([], lines)
+  assert.equal(feed.filter((row) => row.session === "ses_run").length, 1)
+  assert.match(feed[0]!.sentence, /running/)
+  assert.match(feed[0]!.sentence, /S-3/)
+  assert.doesNotMatch(feed[0]!.sentence, /npm test|grep|read/)
+  const events = sessionView(lines, { showText: false, now: Date.parse("2026-12-11T12:06:05.000Z") }).events
+  const shells = events.filter((row) => row.sentence.includes("shell") && row.sentence.includes("npm test"))
+  assert.equal(shells.length, 1)
+  assert.match(shells[0]!.sentence, /82ms/)
+  assert.equal(events.filter((row) => row.sentence.includes("read")).length, 1)
+  assert.equal(events.filter((row) => row.sentence.includes("grep")).length, 1)
 })
 
 test("an ended session keeps the same sentence on the server feed and the client fallback", () => {

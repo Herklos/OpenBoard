@@ -103,6 +103,28 @@ export type FeedItem = {
 
 const BAD = new Set(["failed", "idle", "limit"])
 
+function toolKey(line: ActivityLine): string {
+  return `${line.tool ?? ""}\0${line.target ?? ""}`
+}
+
+function collapseToolCalls(lines: ActivityLine[]): ActivityLine[] {
+  const open = new Map<string, number[]>()
+  const drop = new Set<number>()
+  lines.forEach((line, index) => {
+    if (line.type !== "tool") return
+    const key = toolKey(line)
+    if (typeof line.ms !== "number") {
+      const queue = open.get(key) ?? []
+      queue.push(index)
+      open.set(key, queue)
+      return
+    }
+    const queue = open.get(key)
+    if (queue?.length) drop.add(queue.shift()!)
+  })
+  return drop.size ? lines.filter((_, index) => !drop.has(index)) : lines
+}
+
 export function mergeFeed(
   events: Record<string, unknown>[],
   lines: ActivityLine[],
@@ -136,15 +158,16 @@ export function mergeFeed(
       })
       continue
     }
-    for (const line of rows) {
-      if (line.type === "text" && !showText) continue
-      const sentence = activityLineSentence(line, showText)
-      if (!sentence) continue
-      items.push({
-        ts: line.ts, role: line.role, sentence, session, card: line.card ?? card, verb: line.type,
-        problem: false, key: `line|${line.ts}|${line.type}|${session}`,
-      })
-    }
+    covered.add(session)
+    const start = rows.find((line) => line.type === "start") ?? rows[0]!
+    const last = rows[rows.length - 1]!
+    const steps = collapseToolCalls(rows).filter((line) => line.type === "tool").length
+    const elapsed = Date.parse(last.ts) - Date.parse(start.ts)
+    const cardBit = card ? `${card} ` : ""
+    items.push({
+      ts: last.ts, role, session, card, verb: "running", problem: false, key: `session|${session}`,
+      sentence: `${cardBit}running in ${duration(Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0)} · ${steps} steps`,
+    })
   }
   for (const event of events) {
     const verb = String(event.verb ?? "")
@@ -197,12 +220,13 @@ export function sessionView(lines: ActivityLine[], opts?: { showText?: boolean; 
   const model = start?.model ?? end?.model
   const state = end?.outcome ?? (lines.length ? "running" : "unknown")
   const elapsedMs = start ? (end ? Date.parse(end.ts) : now) - Date.parse(start.ts) : 0
-  const steps = end?.steps ?? lines.filter((line) => line.type === "tool").length
+  const visible = collapseToolCalls(lines).filter((line) => showText || line.type !== "text")
+  const steps = end?.steps ?? visible.filter((line) => line.type === "tool").length
   const tokens = end?.tokens
   const tokenSum = tokens ? Object.values(tokens).reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0
   const tokenText = tokenSum ? `${tokenSum >= 1000 ? `${Math.round(tokenSum / 1000)}k` : tokenSum} tokens` : ""
   const meta = [model, state, Number.isFinite(elapsedMs) ? duration(elapsedMs) : "", `${steps} steps`, tokenText, typeof end?.cost === "number" ? `$${end.cost.toFixed(2)}` : ""].filter(Boolean).join(" · ")
-  const events = lines.filter((line) => showText || line.type !== "text").map((line) => ({ ts: line.ts, sentence: activityLineSentence(line, showText) }))
+  const events = visible.map((line) => ({ ts: line.ts, sentence: activityLineSentence(line, showText) }))
   const parts = (opts?.parts ?? []).filter((part) => showText || part.type !== "text")
   return {
     title: card ? `${role} on ${card}` : role,
