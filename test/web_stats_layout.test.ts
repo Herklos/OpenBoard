@@ -85,6 +85,19 @@ test("stats layout shows the range, four headlines, and the three chart rows", (
   assert.ok(model > 0 && model < cheaper)
 })
 
+test("cards done counts every finished card in the window, not the last 50 tasks", () => {
+  const tasks = Array.from({ length: 50 }, () => ({ totalMs: 1000 }))
+  const html = renderStats({
+    window: { since: at(0), until: at(10) },
+    tasks,
+    chart: { days: [40, 11], timeMs: { working: 1, you: 0, merge: 0, held: 0 }, occupancy: [1], maxParallel: 1 },
+    held: 0,
+    requeued: 0,
+    usage: "n/a (no runner_stopped)",
+  })
+  assert.match(html, /Cards done<\/span><span class="kpi-value">51<\/span>/)
+})
+
 test("fewer than 3 finished cards skips the charts", () => {
   const html = renderStats({
     window: { since: at(0), until: at(10) },

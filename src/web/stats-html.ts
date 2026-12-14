@@ -97,10 +97,11 @@ export function renderStats(view: Record<string, unknown> | undefined, since = "
   const cycleValues = tasks.map((task) => task.totalMs).filter((value): value is number => typeof value === "number")
   const cycle = median(cycleValues)
   const models = modelRows(view?.usage)
-  const tiles = `<div class="kpi-grid">${kpiTile(kpiCards, String(tasks.length))}${kpiTile(kpiCycle, cycle === undefined ? "n/a" : duration(cycle))}${kpiTile(kpiTokens, models.tokens)}${kpiTile(kpiSpend, models.spend)}</div>`
-  if (tasks.length < 3) return `${head}${tiles}<p class="empty">${esc(statsEmptyCharts)}</p>`
   const chart = view?.chart && typeof view.chart === "object" ? view.chart as { days?: unknown; timeMs?: unknown; occupancy?: unknown; maxParallel?: unknown } : {}
   const days = Array.isArray(chart.days) ? chart.days.map((value) => Number(value) || 0) : []
+  const cardsDone = days.length ? days.reduce((sum, count) => sum + count, 0) : tasks.length
+  const tiles = `<div class="kpi-grid">${kpiTile(kpiCards, String(cardsDone))}${kpiTile(kpiCycle, cycle === undefined ? "n/a" : duration(cycle))}${kpiTile(kpiTokens, models.tokens)}${kpiTile(kpiSpend, models.spend)}</div>`
+  if (tasks.length < 3) return `${head}${tiles}<p class="empty">${esc(statsEmptyCharts)}</p>`
   const peak = Math.max(1, ...days)
   const sinceMs = span?.since ?? Date.now()
   const bars = days.map((count, index) => {
