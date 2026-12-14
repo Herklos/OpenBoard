@@ -61,8 +61,9 @@ test("a file the person changed is never overwritten, not even with force; a fil
   assert.equal(readFileSync(join(dir2, ".board/config.yaml"), "utf8"), "lease_minutes: 1\n")
   assert.ok(kept.skipped.some((s) => s.path === ".board/config.yaml" && /--force/.test(s.reason)))
   const r2 = init(dir2, { ...opts(), force: true })
-  assert.ok(r2.updated.includes(".board/config.yaml"))
-  assert.equal(readFileSync(join(dir2, ".board/config.yaml"), "utf8"), readFileSync(join(ROOT, "templates/board/config.yaml"), "utf8"))
+  assert.equal(readFileSync(join(dir2, ".board/config.yaml"), "utf8"), "lease_minutes: 1\n")
+  assert.ok(r2.skipped.some((s) => s.path === ".board/config.yaml" && /not installed by OpenBoard/.test(s.reason)))
+  assert.ok(!r2.updated.includes(".board/config.yaml"))
 })
 
 test("a newer template replaces an untouched original only with force", () => {

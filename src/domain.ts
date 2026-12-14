@@ -30,7 +30,7 @@ export function ownershipMap(domains: Iterable<Pick<Domain, "name" | "owns">>): 
 
 type InstalledDomain = Pick<Domain, "version" | "content"> & { files: Record<string, string> }
 type Manifest = { format: 1; domains: Record<string, InstalledDomain> }
-type Options = { templates: string; force?: boolean; write?: Write; migrateDomains?: boolean }
+type Options = { templates: string; force?: boolean; write?: Write; migrateDomains?: boolean; replaceForeign?: boolean }
 type AuditData = Pick<Domain, "name" | "version"> & Partial<Pick<Domain, "content">>
 type Audit = { type: "domain_installed" | "domain_removed"; data: { name: string; version?: number; content?: Domain["content"] } }
   | { type: "domain_renamed"; data: { from: string; to: string } }
@@ -251,7 +251,7 @@ export function planDomain(root: string, name: string, o: Options, base: Plan = 
     for (const path of Object.keys(wanted)) {
       if (legacy && Object.hasOwn(legacy, path)) originals[path] ??= legacy[path]!
     }
-    const { plan, report, files } = planFiles(root, wanted, originals, migrate ? false : o.force, shared, true, migrate ? path : undefined)
+    const { plan, report, files } = planFiles(root, wanted, originals, migrate ? false : o.force, shared, true, migrate ? path : undefined, !migrate && o.replaceForeign === true)
     if (migrate) {
       const full = join(root, path)
       const current = existsSync(full) ? readFileSync(full) : undefined
@@ -412,7 +412,7 @@ export function domainCommand(args: string[], root: string, templates: string, o
     const files = manifest.domains[resolveInstalled(Object.keys(manifest.domains), name)]?.files
     for (const [path, hash] of Object.entries(files ?? {})) out(`  ${fileState(root, path, hash)}  ${path}`)
   } else if (cmd === "install" && name && (args.length === 2 || (args.length === 3 && force === "--force"))) {
-    const r = installDomain(root, name, { templates, force: force === "--force" })
+    const r = installDomain(root, name, { templates, force: force === "--force", replaceForeign: force === "--force" })
     out(`${name}: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone`)
     lines(r.skipped, "left alone")
   } else if (cmd === "remove" && name && args.length === 2) {

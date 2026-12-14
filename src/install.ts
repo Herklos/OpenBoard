@@ -214,7 +214,7 @@ export function init(target: string, o: InitOptions): InitReport {
 }
 
 export function planFiles(dir: string, wanted: Record<string, Buffer>, previous: Record<string, string> = {}, force = false,
-  shared: Record<string, { name: string; hash: string }> = {}, preserveModified = false, upgradePath?: string) {
+  shared: Record<string, { name: string; hash: string }> = {}, preserveModified = false, upgradePath?: string, replaceForeign = false) {
   const files = { ...previous }
   const r: DomainReport = { created: [], updated: [], unchanged: [], skipped: [] }
   const plan: Plan = []
@@ -232,7 +232,7 @@ export function planFiles(dir: string, wanted: Record<string, Buffer>, previous:
     if (have === want) { files[path] = want; r.unchanged.push(path); continue }
     if (other) { r.skipped.push({ path, reason: "modified since install" }); continue }
     if (files[path] === undefined) {
-      if (!force) r.skipped.push({ path, reason: "exists and was not installed by OpenBoard; use --force to replace" })
+      if (!replaceForeign) r.skipped.push({ path, reason: "exists and was not installed by OpenBoard; use --force to replace" })
       else { plan.push({ path, data }); r.updated.push(path) }
     }
     else if (files[path] !== have) r.skipped.push({ path, reason: "modified since install" })
