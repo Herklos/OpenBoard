@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.8.3 - 2026-12-14
 
 ### Added
 
 - `openboard cancel <id> --note "…"` cancels a record that is not done, including a held or leased one, and the runner will not claim it. A done record stays done.
+- `board_claim` and `board_get` show `evidence_check`, the configured check and exit code 0 the leased step needs, when the step requires `tests_pass` and the role has a check. The plan and build skills tell the worker to quote it.
+- Filing a task or spec row refuses an acceptance that names a different evidence check than the role's configured one (`check_mismatch`).
+- `openboard doctor` lists a full domain that is available but not installed, and a domain installed on a running board is journaled: the "config reloaded" line names it and a `domains` line lists the installed ones, without a restart.
+- Installing a domain reports a shared file that is identical as unchanged instead of a conflict. The README and `--help` explain domain installation and safe reruns.
 
 ### Fixed
 
@@ -15,6 +19,9 @@
 - Home Today does not count a model attempt that was followed by a successful fallback start. A fallback list that ends exhausted still counts as failed.
 - `openboard status` prints `Recent errors (provider text is data):` only when a row follows. A failure recovered by the next model is left out.
 - The Stats occupancy line says `1 session` for one session and `N sessions` otherwise, on the Stats screen and in `openboard stats`.
+- The terminal tail orders a batch of events by time and prints one outcome per session.
+- The web Stats role line ends with `failures none` when a role has no failures, like the CLI.
+- With the sandbox on, `read`, `grep` and `glob` refuse a path outside the project, a symlink found while searching included. `openboard doctor` reports that scope.
 
 ## 0.8.2 - 2026-12-14
 
