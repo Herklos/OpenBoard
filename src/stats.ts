@@ -143,7 +143,7 @@ type Session = { role: string; session: string; start: number; end?: number; out
  * Task durations still use events before the window.
  * Human wait is time in `awaiting_approval`. It is subtracted from machine spans and reported as `humanMs`.
  */
-export function boardStats(events: BoardEvent[], opts: { since?: string; until?: string; verifiers: ReadonlySet<string> }): BoardStats {
+export function boardStats(events: readonly BoardEvent[], opts: { since?: string; until?: string; verifiers: ReadonlySet<string> }): BoardStats {
   const since = bound("--since", opts.since)
   const until = bound("--until", opts.until)
   if (since !== undefined && until !== undefined && until < since) throw new Error("stats: --until must not be before --since")

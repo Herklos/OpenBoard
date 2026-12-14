@@ -147,7 +147,7 @@ export type CursorEl = {
   setAttribute(name: string, value: string): void
   removeAttribute(name: string): void
   classList: { add(name: string): void; remove(name: string): void }
-  scrollIntoView(opts?: { block?: string }): void
+  scrollIntoView(opts?: { block?: "nearest" | "start" | "center" | "end" }): void
 }
 
 export function paintListCursor(items: readonly CursorEl[], cursor: number): void {

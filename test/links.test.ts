@@ -152,6 +152,8 @@ test("links[].new files records with the parent, reports their ids, and refuses 
   assert.match(bad([{ type: "related_to", new: { title: "fine" } }, { type: "part_of", new: { title: "no" } }]), /^invalid_link:.*links\[1\]/)
   assert.match(bad([{ type: "related_to", new: { title: "fine" } }, { type: "related_to", target: "I-99" }]), /^link_target_missing:.*links\[1\]/)
   assert.match(bad([{ type: "related_to", new: { title: "" } }]), /^invalid_link:.*links\[0\]/)
+  assert.match(bad([null]), /^invalid_link:.*links\[0\]/)
+  assert.match(bad(["nope"]), /^invalid_link:.*links\[0\]/)
   assert.match(bad([{ type: "related_to", new: { title: "x", kind: "planet" } }]), /^unknown_kind|invalid_link/)
   assert.match(bad(Array.from({ length: 11 }, () => ({ type: "related_to", new: { title: "n" } }))), /^too_large/)
   assert.match(bad(Array.from({ length: 31 }, () => ({ type: "related_to", target: p.id }))), /^too_large/)
@@ -170,6 +172,19 @@ test("max_children caps the new linked records a role files per call, and an own
   assert.match(file(3), /^too_many_children/)
   assert.equal(parseRole("roadmapper", { class: "manager", max_children: 11 }).error, "roles.roadmapper.max_children must be an integer from 0 to 10")
   assert.equal(parseRole("roadmapper", { class: "manager", max_children: 0 }).max_children, 0)
+})
+
+test("an inherited new property does not count toward nested-record limits", () => {
+  const t = tmpBoard()
+  const existing = t.board.file({ kind: "idea", title: "existing" }, "roadmapper")
+  const inherited = () => Object.assign(Object.create({ new: { title: "ghost" } }), { type: "related_to", target: existing.id })
+  t.board.config.roles.roadmapper!.max_children = 0
+  t.board.config.roles.roadmapper!.children = { epic: 0 }
+  const parent = t.board.file({ kind: "epic", title: "parent", fields: { acceptance: "ok" }, links: Array.from({ length: 11 }, inherited) }, "roadmapper")
+  const ghosts = t.board.list().filter((record) => record.title === "ghost")
+  assert.equal(ghosts.length, 11)
+  assert.equal(parent.links.length, 11)
+  assert.ok(ghosts.every((record) => record.kind === "epic"))
 })
 
 test("a role cannot file a linked record of a kind it may not write", () => {

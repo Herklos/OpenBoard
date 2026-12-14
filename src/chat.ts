@@ -81,7 +81,8 @@ export class ChatStore {
     const seen = record && { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: targetHash }
     const validated = actionFrom({ ...fields, action, ...(action === "approve" || action === "reject" ? { seen } : {}) })
     if ("error" in validated) throw invalid(validated.error)
-    const payload = { ...validated.args, ...(validated.seen ? { seen: validated.seen } : {}) }
+    const payload: Record<string, unknown> = { ...validated.args }
+    if (validated.seen) payload.seen = validated.seen
     if (Buffer.byteLength(JSON.stringify(payload)) > 4096) throw invalid("too_large")
     const kind = record?.kind ?? (action === "file" ? String(payload.kind) : null)
     const domain = record?.domain ?? (typeof payload.domain === "string" ? payload.domain : kind ? Object.values(board.config.domains).find((candidate) => candidate.owns?.includes(kind))?.name ?? null : null)

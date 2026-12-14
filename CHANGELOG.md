@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Development: `npm run typecheck` covers `src/`.
+
 ### Added
 
 - The web Home page shows a Working now panel (one row per running session, or each role's waiting reason) and a Today strip (sessions, cards done, failures, tokens). The agents drawer lists running roles first, with that role's sessions today. `GET /api/activity` and an `activity` event on `/api/stream` follow `.board/state/activity/`. Assistant text is included only when `observability.show` contains `text`.
