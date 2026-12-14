@@ -70,8 +70,8 @@ button.idline { width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0;
 .card[data-event] > .title, .card[data-event] > p { margin: 0; }
 
 .card { position: relative; display: block; width: 100%; min-width: 0; text-align: left; margin: 0; padding: var(--space-3) 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--ink); box-shadow: none; overflow-wrap: anywhere; }
-.card.is-queued { opacity: 0.78; }
-.card.is-needs_you { display: flex; flex-direction: column; gap: var(--space-2); background: var(--surface-1); color: var(--ink); border: 0; border-left: 3px solid var(--warn); border-radius: var(--r-md); padding: var(--space-4); margin: 0 0 var(--space-3); box-shadow: var(--shadow-card); }
+.card.is-queued { opacity: 0.9; }
+.card.is-needs_you { display: flex; flex-direction: column; gap: var(--space-2); background: var(--surface-1); color: var(--ink); border: 0; border-radius: var(--r-md); padding: var(--space-4); margin: 0 0 var(--space-3); box-shadow: var(--shadow-card); }
 .card.is-needs_you .idline { margin: 0; gap: var(--space-2); flex-wrap: nowrap; }
 .card.is-needs_you .card-body,
 .card.is-needs_you form[data-decide] { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; min-width: 0; }
@@ -79,8 +79,6 @@ button.idline { width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0;
 .card.is-needs_you .field { gap: var(--space-3); }
 .card.is-needs_you .actions { margin-top: 0; }
 .card.is-needs_you .reply-commands { margin: 0; padding-top: var(--space-3); border-top: 1px solid var(--border); }
-
-.card.is-stalled { border-left: 3px solid var(--warn); padding-left: var(--space-3); }
 
 .card:has(.card-open) { min-height: 44px; }
 
@@ -130,7 +128,7 @@ button.idline { width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0;
 .actions .ghost { border-color: var(--border); }
 
 @media (max-width: 720px) {
-  .card.is-needs_you.is-open .actions { position: sticky; bottom: calc(56px + env(safe-area-inset-bottom, 0px) + var(--space-3)); z-index: 1; margin: var(--space-2) calc(var(--space-4) * -1) 0; padding: var(--space-2) var(--space-4); background: var(--surface-1); border-top: 1px solid var(--border); }
+  .card.is-needs_you.is-open .actions { position: sticky; bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0px) + var(--space-3)); z-index: 1; margin: var(--space-2) calc(var(--space-4) * -1) 0; padding: var(--space-2) var(--space-4); background: var(--surface-1); border-top: 1px solid var(--border); }
 }
 
 .checks { list-style: none; margin: var(--space-2) 0; padding: 0; }

@@ -2,7 +2,7 @@ import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, dep
 import { iconMarkup } from "./icons.ts"
 import { ACTIVITY_LIMIT, SCHEME_KEY, canonicalDomain, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
-import { domainLabel } from "./domains.ts"
+import { domainLabel, globalHome, homeHref } from "./domains.ts"
 import { agentsBody, type AgentsView } from "./ui/agents.ts"
 import { h } from "./ui/dom.ts"
 import { drawer } from "./ui/drawer.ts"
@@ -21,6 +21,8 @@ const probeEl = document.querySelector("#layout-probe")
 const toastEl = document.querySelector("#toast")
 const composeSlot = document.querySelector("#compose-slot")
 const composerHost = document.querySelector("#composer-host")
+const rail = document.querySelector("#rail")
+const searchOpener = document.querySelector("#search-open")
 const navHost = document.querySelector("#nav-host")
 const domainHost = document.querySelector("#domain-host")
 const contextHost = document.querySelector<HTMLElement>("#context")
@@ -155,9 +157,19 @@ const searchParam = (key: string) => {
 
 consumeHash()
 const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
-function hoistChrome(): void {
-  const nav = appEl?.querySelector(":scope > nav")
+function hoistNav(nav: Element | null | undefined): void {
+  for (const selector of [".rail-links", ".rail-overflow"]) {
+    const source = nav?.querySelector(selector)
+    const slot = rail?.querySelector(selector)
+    if (slot?.querySelector("details[open]")) source?.querySelector("details")?.setAttribute("open", "")
+    slot?.replaceChildren(...(source?.childNodes ?? []))
+    source?.remove()
+  }
   navHost?.replaceChildren(...(nav ? [nav] : []))
+}
+
+function hoistChrome(nav = appEl?.querySelector(":scope > nav") ?? null): void {
+  hoistNav(nav)
   const ctx = appEl?.querySelector(":scope > .context")
   const filters = ctx?.querySelector(".filters")
   if (contextHost) {
@@ -270,10 +282,11 @@ function schemeLabel(): void {
   let stored: string | null = null
   try { stored = localStorage.getItem(SCHEME_KEY) } catch { stored = null }
   const mode = themeMode(stored)
-  const label = mode === "light" ? schemeToDark : mode === "dark" ? schemeToSystem : schemeToLight
-  const icon = mode === "light" ? "sun" : mode === "dark" ? "moon" : "monitor"
+  const next = nextThemeMode(stored, prefersLightNow())
+  const label = next === "light" ? schemeToLight : next === "dark" ? schemeToDark : schemeToSystem
+  const icon = stored === "system" ? "monitor" : mode === "light" ? "sun" : "moon"
   button.setAttribute("aria-label", label)
-  button.innerHTML = iconMarkup(icon)
+  button.innerHTML = `${iconMarkup(icon)}<span class="nav-label">${esc(label)}</span>`
 }
 
 function toggleScheme(): void {
@@ -419,8 +432,32 @@ function offlineNow(): boolean {
 
 function paintStatus(html: string) {
   if (!statusEl) return
-  statusEl.innerHTML = html
-  bindCopy(statusEl)
+  const template = document.createElement("template")
+  template.innerHTML = html
+  for (const next of template.content.children) {
+    const current = [...statusEl.children].find((item) => item.getAttribute("data-status") === next.getAttribute("data-status"))
+    if (current) {
+      current.className = next.className
+      const summary = next.firstElementChild!
+      if (!current.firstElementChild?.isEqualNode(summary)) {
+        const focused = document.activeElement === current.firstElementChild
+        current.firstElementChild?.replaceWith(summary)
+        if (focused && summary instanceof HTMLElement) summary.focus()
+      }
+      const menu = next.lastElementChild!
+      if (!current.lastElementChild?.isEqualNode(menu)) {
+        current.lastElementChild?.replaceWith(menu)
+        bindCopy(menu)
+      }
+    } else {
+      const added = next.cloneNode(true) as Element
+      statusEl.append(added)
+      bindCopy(added)
+    }
+  }
+  for (const current of [...statusEl.children]) {
+    if (![...template.content.children].some((item) => item.getAttribute("data-status") === current.getAttribute("data-status"))) current.remove()
+  }
 }
 
 function setStatus(text: string) {
@@ -432,40 +469,30 @@ function setStatus(text: string) {
   }
   if (text === "live" && refreshedAt) bannerWhen = ago((Date.now() - refreshedAt) / 1000)
   if (!statusEl) return
-  if (text === "reconnecting") {
-    paintStatus(renderBanner("reconnecting", bannerWhen))
-    return
-  }
   if (text === "token missing" || text === "token invalid") {
     paintStatus(renderBanner(text, bannerWhen))
     return
   }
-  if (text === "journal stopped" || stopped) {
-    paintStatus(renderBanner("journal stopped", bannerWhen))
-    return
-  }
   const overlay = overlayForPaint()
   const refusedItems = (overlay?.items ?? []).filter((item) => item.state === "refused")
-  if (refusedItems.length > 0) {
-    paintStatus(renderStatusPill({
-      severity: "rejected",
-      label: `${refusedItems.length} rejected`,
-      detail: refusedItems.at(-1)?.error?.message ?? "",
-      command: "openboard inbox --clear-rejected",
-      reasons: refusedItems.map((item) => item.error?.message ?? item.file ?? item.requestId),
-    }))
-    return
-  }
-  if (overlay?.drift) {
-    paintStatus(renderStatusPill({
-      severity: "drift",
-      label: "Plugin drift",
-      detail: `Installed ${overlay.drift.installed}, CLI ${overlay.drift.current}.`,
-      command: "openboard doctor --fix",
-    }))
-    return
-  }
-  paintStatus(renderBanner("live", bannerWhen))
+  const banner = renderBanner(stopped && text === "live" ? "journal stopped" : text, bannerWhen)
+  const warning = refusedItems.length > 0 ? renderStatusPill({
+    severity: "rejected",
+    label: `${refusedItems.length} rejected`,
+    command: "openboard inbox --clear-rejected",
+    rejected: refusedItems.map((item) => ({
+      id: item.targetId ?? item.requestId,
+      reason: item.error?.message ?? item.error?.code ?? "Rejected",
+      target: item.targetId,
+    })),
+    write: writeMode,
+  }) : overlay?.drift ? renderStatusPill({
+    severity: "drift",
+    label: "Plugin drift",
+    detail: `Installed ${overlay.drift.installed}, CLI ${overlay.drift.current}.`,
+    command: "openboard doctor --fix",
+  }) : ""
+  paintStatus(banner + warning)
 }
 
 function show(html: string, target: Element | null = appEl) {
@@ -755,10 +782,11 @@ function onClick(root: ParentNode | null, sel: string, fn: (node: HTMLElement, e
 
 function bind(root: ParentNode | null) {
   onClick(root, "[data-screen]", (node) => {
-      const name = node.dataset.screen
-      if (!name) return
-      const [domain, sid] = node.dataset.domainScreen?.split(":") ?? []
-      navigate(name, domain, sid)
+    const name = node.dataset.screen
+    if (!name) return
+    node.closest("details.more")?.removeAttribute("open")
+    const [domain, sid] = node.dataset.domainScreen?.split(":") ?? []
+    navigate(name, domain, sid)
   })
   onClick(root, "[data-kind], [data-since]", (el) => {
     if (el.dataset.since) since = el.dataset.since === "30d" ? "30d" : "7d"
@@ -1087,6 +1115,7 @@ function renderAuthScreen(kind: "missing" | "invalid"): void {
   const lead = kind === "invalid" ? invalidTokenText() : missingTokenText()
   appEl.innerHTML = `<div class="auth-screen"><p class="empty">${lead}</p><p class="quiet">${pasteUrlLabel()}</p><form data-auth-paste class="auth-paste"><input name="url" type="text" inputmode="url" autocomplete="off" placeholder="${authPasteHint}" aria-label="${pasteUrlLabel()}"><button type="submit" class="primary">${pasteUrlSubmit()}</button></form><p class="quiet">${authOrRun}</p>${copyBlock("openboard web")}</div>`
   agentsOpener?.setAttribute("hidden", "")
+  searchOpener?.setAttribute("hidden", "")
   document.body.removeAttribute("data-screen")
   hoistChrome()
   bindCopy(appEl)
@@ -1294,8 +1323,6 @@ let agentsKey = ""
 function paintAgents() {
   if (!agentsOpener) return
   const view = lastViews?.agents as AgentsView | undefined
-  const running = view?.roles?.filter((role) => role.state?.kind === "running").length ?? 0
-  agentsOpener.textContent = running ? `${SCREEN_LABEL.agents} · ${running}` : SCREEN_LABEL.agents
   agentsOpener.hidden = false
   if (agentsPanel?.isConnected) {
     const overlay = overlayForPaint()
@@ -1323,8 +1350,17 @@ function openAgents(): void {
   paintAgents()
 }
 
+function paintBrand(): void {
+  const brand = rail?.querySelector(".brand-home")
+  const home = globalHome(lastDomains)
+  brand?.setAttribute("href", home ? homeHref(home) : "#screen=needs")
+  if (home && selectedDomain === home.name && domainScreenId === home.id) brand?.setAttribute("aria-current", "page")
+  else brand?.removeAttribute("aria-current")
+}
+
 function paint(model: { views?: Record<string, unknown>; journal?: string; write?: boolean; runner?: { state: string; why: string } }, board?: unknown): void {
   if (authDead) return
+  paintBrand()
   lastModel = model
   lastBoard = board
   lastViews = model.views
@@ -1343,10 +1379,16 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     : model.views?.activity
   const views = model.views ? { ...model.views, ...(activity ? { activity } : {}) } : model.views
   const multi = lastDomains.filter((domain) => domain.scope !== "global").length >= 2
-  if (lastDomains.length >= 2 && domainHost) {
-    domainHost.innerHTML = renderDomainSwitcher(lastDomains, selectedDomain)
-    bindDomainHost()
-  } else if (domainHost) domainHost.innerHTML = ""
+  if (domainHost) {
+    const html = renderDomainSwitcher(lastDomains, selectedDomain)
+    if (domainHost.innerHTML !== html && (html || domainHost.firstChild)) {
+      const open = domainHost.querySelector("details")?.open
+      domainHost.innerHTML = html
+      if (open) domainHost.querySelector("details")?.setAttribute("open", "")
+      bindDomainHost()
+    }
+  }
+  searchOpener?.removeAttribute("hidden")
   const dscreen = currentDomainScreen()
   const appOpts = {
     showText: activityText,
@@ -1361,11 +1403,9 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const homeScreen = dscreen?.builtin === "home" && screen === dscreen.id
   show(renderApp(modelForScreen, screen, refreshedAt, write, overlay, refused, dismissedRefused, activityFilter, since, needsFilter, activityNewCount, appOpts), homeScreen ? navHost : appEl)
   if (homeScreen) {
-    if (contextHost) { contextHost.replaceChildren(); contextHost.hidden = true }
+    hoistChrome(navHost?.querySelector("nav") ?? null)
     paintHome()
-  } else {
-    hoistChrome()
-  }
+  } else hoistChrome()
   paintAgents()
   restoreDrafts(appEl)
   applyNeeds(appEl)
@@ -1373,6 +1413,8 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     appEl?.querySelectorAll("details.col:not(.col-empty)").forEach((node) => node.setAttribute("open", ""))
   }
   bind(navHost)
+  bind(rail?.querySelector(".rail-links") ?? null)
+  bind(rail?.querySelector(".rail-overflow") ?? null)
   bind(contextHost)
   if (dscreen?.builtin !== "home") bind(appEl)
   if (listCursor >= 0) paintCursor()
@@ -1419,18 +1461,21 @@ async function reload(chatChanged = true) {
     if (node) node.textContent = snap.project
   }
   if (snap.runner) lastRunner = snap.runner
-  setStatus(stopped ? "journal stopped" : "live")
+  writeMode = Boolean(snap.write)
   await loadInbox()
+  setStatus(stopped ? "journal stopped" : "live")
   if (activityN > 50) {
     const res = await api(`/api/view/activity?n=${activityN}`)
     if (res.ok) snap.views.activity = await res.json()
   }
   lastDomains = (snap.views.domains as { items?: DomainInfo[] } | undefined)?.items ?? []
-  const general = lastDomains.find((domain) => domain.scope === "global" && domain.screens?.some((item) => item.builtin === "home"))
-  if ((!screen && !selectedDomain && general) || (screen === "home" && general)) {
-    selectedDomain = general.name
-    domainScreenId = general.screens!.find((item) => item.builtin === "home")!.id
-    screen = domainScreenId
+  const home = globalHome(lastDomains)
+  const hash = hashParamsOf(location.hash)
+  const named = agentsRequested || Boolean(pendingRecord) || ["screen", "domain", "dscreen", "record", "agents"].some((key) => hash.has(key))
+  if (home && ((screen === "home" && (!selectedDomain || selectedDomain === home.name)) || (!named && !screen && !selectedDomain))) {
+    selectedDomain = home.name
+    domainScreenId = home.id
+    screen = home.id
   }
   if (!selectedDomain) selectedDomain = lastDomains.find((domain) => domain.scope !== "global")?.name ?? ""
   if (!screen) {
@@ -1440,7 +1485,7 @@ async function reload(chatChanged = true) {
   }
   if (screen === "board" && !domainScreenId) selectedDomain = lastDomains.find((domain) => domain.scope !== "global")?.name ?? selectedDomain
   const dscreen = currentDomainScreen()
-  if (general) await loadHome(chatChanged)
+  if (home) await loadHome(chatChanged)
   if (dscreen && screen === dscreen.id && !dscreen.builtin) {
     const kinds = (dscreen.kinds ?? []).join(",")
     const statuses = (dscreen.statuses ?? []).join(",")
@@ -1547,6 +1592,7 @@ async function stream() {
           await loadInbox().catch(() => {})
           paintLast()
         }
+        setStatus(stopped ? "journal stopped" : "live")
       } else if (part.includes("event: activity")) {
         const dataLine = eventData(part)
         if (dataLine) {
@@ -1804,7 +1850,7 @@ document.addEventListener("keydown", (event) => {
       setBackdrop(false)
       return
     }
-    document.querySelector("details.status-pill[open]")?.removeAttribute("open")
+    statusEl?.querySelectorAll("details[open]").forEach((panel) => panel.removeAttribute("open"))
     document.querySelector("nav details.more[open]")?.removeAttribute("open")
     domainHost?.querySelector("details[open]")?.removeAttribute("open")
     return
@@ -1854,6 +1900,7 @@ document.addEventListener("keydown", (event) => {
     return
   }
   if (action && "open" in action) {
+    if (event.target instanceof HTMLElement && event.target.closest(":is(#rail, .chrome) :is(a, button, summary)")) return
     event.preventDefault()
     openCursor()
     return
@@ -1919,6 +1966,19 @@ window.addEventListener("popstate", () => {
 })
 
 agentsOpener?.addEventListener("click", openAgents)
+searchOpener?.addEventListener("click", openJump)
+document.addEventListener("click", (event) => {
+  for (const panel of document.querySelectorAll("details.status-pill[open], #rail .more[open], #domain-host details[open]")) {
+    if (event.target instanceof Node && event.target.isConnected && !panel.contains(event.target)) panel.removeAttribute("open")
+  }
+})
+statusEl?.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-status-requeue]") : null
+  const id = button?.dataset.statusRequeue
+  if (!button || !id || button.disabled) return
+  button.disabled = true
+  void postAction({ action: "requeue", id }).catch(() => setStatus("reconnecting")).finally(() => { button.disabled = false })
+})
 
 if (!token) {
   killAuth("missing")

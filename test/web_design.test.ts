@@ -163,7 +163,7 @@ test("the status banner explains each state and names a command", () => {
 
 test("touch targets and phone text are sized in CSS", () => {
   assert.match(css, /button,\s*summary,\s*\.chip,\s*input,\s*textarea,\s*select\s*\{[^}]*min-height:\s*44px;?[^}]*min-width:\s*44px/)
-  assert.match(css, /@media\s*\(\s*max-width:\s*720px\s*\)\s*\{[\s\S]*font-size:\s*16px/)
+  assert.match(css, /@media\s*\(\s*width\s*<\s*600px\s*\)\s*\{[\s\S]*font-size:\s*16px/)
 })
 test("reduced motion removes animation and transitions", () => {
   assert.match(css, /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{[\s\S]*animation:\s*none[\s\S]*transition:\s*none/)

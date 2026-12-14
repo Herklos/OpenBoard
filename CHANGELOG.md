@@ -8,6 +8,9 @@
 - Home Working now is one card: a running line with the record chip, roles blocked for the same reason on one row that opens Needs me, and idle roles behind one collapsed line. Per-role idle lines are gone.
 - A Home Needs you row is the record chip, the title, the age, and a two-line summary. It has no buttons. Choosing the row opens the record.
 - Approval requests and held cards can include a structured reason with blockers and recommended choices. Needs me groups cards with the same cause and confirms which cards the choice applies to. The CLI shows the reason and accepts `openboard choose`.
+- The web app has a global icon rail, a domain tab bar and five bottom navigation items on phones. Light and dark themes use the same type and spacing scales.
+- The logo and an empty URL fragment open General Home when installed. Empty More menus are hidden and single overflow items appear directly.
+- Status panels stay open during refreshes. The rejected list shows each ID and reason, with Requeue available for records on writable boards.
 
 ## 0.8.3 - 2026-12-14
 

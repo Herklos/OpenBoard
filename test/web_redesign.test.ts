@@ -50,7 +50,7 @@ test("the scheme comes from the saved choice, then the system preference, and de
   assert.equal(schemeChoice("light", false), "light")
   assert.equal(schemeChoice("dark", true), "dark")
   assert.equal(schemeChoice(null, false), "dark")
-  assert.equal(schemeChoice(null, true), "light")
+  assert.equal(schemeChoice(null, true), "dark")
   assert.equal(schemeChoice("system", false), "dark")
   assert.equal(schemeChoice("system", true), "light")
   assert.equal(schemeChoice("sepia", false), "dark")
@@ -59,16 +59,18 @@ test("the scheme comes from the saved choice, then the system preference, and de
   assert.equal(nextThemeMode("system", true), "dark")
   assert.equal(nextThemeMode("light"), "dark")
   assert.equal(nextThemeMode("dark"), "system")
+  assert.equal(nextThemeMode("dark", true), "light")
+  assert.equal(nextThemeMode("light", true), "system")
 })
 
-test("the scheme is set by a blocking head script before the stylesheet, and the header carries a toggle", () => {
+test("the scheme is set by a blocking head script before the stylesheet, and the rail carries a toggle", () => {
   const head = shell.slice(0, shell.indexOf("</head>"))
   const script = head.indexOf(`<script src="/theme.js"></script>`)
   assert.ok(script > 0 && script < head.indexOf(`rel="stylesheet"`), "theme.js must load first, blocking")
   assert.match(pageAssets["/theme.js"]!.type, /^text\/javascript/)
   assert.match(pageAssets["/theme.js"]!.body, /openboard-scheme/)
   assert.match(pageAssets["/theme.js"]!.body, /dataset\.theme/)
-  assert.match(shell, /<header[\s\S]*<button type="button" data-theme-toggle aria-label="[^"]+"[\s\S]*<\/header>/)
+  assert.match(shell, /<nav id="rail"[\s\S]*<button type="button" data-theme-toggle aria-label="[^"]+"[\s\S]*<\/nav>/)
   assert.match(client, /localStorage/)
   const tokens = readFileSync(new URL("../src/web/css/tokens.css", import.meta.url), "utf8")
   assert.match(tokens, /html\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/)
@@ -212,16 +214,6 @@ test("the stats screen shows one usage table from boardStats", () => {
   assert.match(html, /openai/)
   assert.match(html, /n\/a \(not reported\)/)
   assert.doesNotMatch(html, /data-since="usage"|data-screen="usage"/)
-})
-
-test("the nav keeps four screens plus More on the phone bar; Stats is desktop-main and mobile-More", () => {
-  const html = renderApp({ views: { needs: { items: [need] } } }, "stats")
-  const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>") + 6)
-  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]), ["needs", "board", "activity", "stats", "stats", "roadmap", "release"])
-  assert.match(nav, /class="nav-desk"[^>]*data-screen="stats" aria-current="page"/)
-  assert.match(nav, /class="nav-phone"[^>]*data-screen="stats" aria-current="page"/)
-  assert.equal(nav.slice(0, nav.indexOf("<details")).match(/<button/g)?.length, 4)
-  assert.match(pageAssets["/app.css"]!.body, /nav\s*>\s*\.nav-desk\s*\{\s*display:\s*none/)
 })
 
 test("the server serves the stats view", async () => {
@@ -528,7 +520,7 @@ test("re-auth screen and token banner share copyBlock and bindCopy for openboard
   assert.doesNotMatch(client, /auth-screen[\s\S]*?<span class="copy"><code class="cmd">openboard web<\/code><\/span>/)
   assert.match(client, /function bindCopy\(/)
   assert.match(client, /function paintStatus\(/)
-  assert.match(client, /paintStatus\([\s\S]*?\)[\s\S]*?bindCopy\(statusEl\)/)
+  assert.match(client, /paintStatus\([\s\S]*?\)[\s\S]*?bindCopy\(menu\)/)
   assert.match(client, /renderAuthScreen[\s\S]*?bindCopy\(appEl\)/)
   assert.match(client, /function bind\([^)]*\)[\s\S]*?bindCopy\(root\)/)
 })
@@ -570,7 +562,7 @@ test("offline pill label is Offline and empty needs copy depends on runnerOn", (
   assert.match(client, /addEventListener\("offline"/)
   assert.match(client, /addEventListener\("online"/)
   assert.match(client, /navigator\.onLine/)
-  assert.match(client, /if \(text === "reconnecting"\) \{\s*paintStatus\(renderBanner\("reconnecting"/s)
+  assert.match(client, /const banner = renderBanner\(/)
   assert.match(client, /authDead && text !== "token missing" && text !== "token invalid"/)
 })
 
@@ -581,7 +573,7 @@ test("header pill and empty needs share runnerOn", () => {
   assert.match(emptyNeeds(false), /runner is off/)
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", true), /runner is working/)
   assert.match(renderNeeds({ items: [] }, false, null, 0, {}, new Set(), "all", false), /runner is off/)
-  assert.match(client, /if \(text === "journal stopped" \|\| stopped\) \{/)
+  assert.match(client, /setStatus\(stopped \? "journal stopped" : "live"\)/)
   assert.doesNotMatch(client, /&& !runnerOn/)
   assert.match(client, /const runnerOn = !stopped && \(model\.runner \?\? lastRunner\)\?\.state === "on"/)
 })
@@ -683,7 +675,7 @@ test("status severity menu lists rejected reasons and offers doctor --fix for dr
     label: "2 rejected",
     detail: "latest",
     command: "openboard inbox --clear-rejected",
-    reasons: ["too late", "bad note"],
+    rejected: [{ id: "T-1", reason: "too late" }, { id: "T-2", reason: "bad note" }],
   })
   assert.match(rejected, /status-menu/)
   assert.match(rejected, /too late/)

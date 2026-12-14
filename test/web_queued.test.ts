@@ -72,7 +72,7 @@ test("queued Needs me card keeps place, dims, and replaces actions with a status
   assert.match(html, /class="spinner"/)
   assert.doesNotMatch(html.slice(html.indexOf("T-4"), html.indexOf("T-5")), /data-act="approve"/)
   assert.match(html, /data-act="approve"[^>]*data-target="T-5"|data-target="T-5"[^>]*data-act="approve"/)
-  assert.match(css, /\.card\.is-queued[^{]*\{[^}]*opacity:\s*0\.78/)
+  assert.match(css, /\.card\.is-queued[^{]*\{[^}]*opacity:\s*0\.9/)
 })
 
 test("stalled without a writer shows the no-server copy and openboard up", () => {
@@ -211,14 +211,14 @@ test("nav badge and Needs me header exclude queued items and show a muted queued
     true,
     overlayQueued,
   )
-  assert.match(html, /class="badge">1</)
+  assert.match(html, /class="badge"[^>]*>1</)
   assert.match(html, /Needs me/)
   assert.match(html, />1</)
   assert.match(html, /· 1 queued|1 queued/)
   assert.match(html, /Oldest waiting/)
-  assert.doesNotMatch(html, /class="badge">2</)
+  assert.doesNotMatch(html, /class="badge"[^>]*>2</)
   const needsNav = html.match(/data-screen="needs"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ""
-  assert.match(needsNav, /class="quiet"[^>]*>· 1 queued</)
+  assert.match(needsNav, /class="nav-queued">· 1 queued</)
   const onBoard = renderApp(
     { views: { needs: { items: [need, other] }, board: { columns: [] } } },
     "board",
@@ -227,8 +227,8 @@ test("nav badge and Needs me header exclude queued items and show a muted queued
     overlayQueued,
   )
   const boardNeedsNav = onBoard.match(/data-screen="needs"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ""
-  assert.match(boardNeedsNav, /class="quiet"[^>]*>· 1 queued</)
-  assert.match(boardNeedsNav, /class="badge">1</)
+  assert.match(boardNeedsNav, /class="nav-queued">· 1 queued</)
+  assert.match(boardNeedsNav, /class="badge"[^>]*>1</)
 })
 
 test("Oldest waiting ignores queued cards", () => {
@@ -367,17 +367,17 @@ test("client fetches inbox, handles cancel, reject note validation, and live rel
 
 test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot", () => {
   assert.match(css, /\.card\.is-queued/)
-  assert.match(css, /\.card\.is-stalled|\.is-stalled/)
+  assert.match(css, /\.queued-hint\s*\{[^}]*color:\s*var\(--warn\)/)
   assert.match(css, /\.spinner/)
   assert.match(css, /@keyframes\s+spin|@keyframes\s+queued-spin/)
   assert.match(css, /prefers-reduced-motion:\s*reduce/)
   assert.match(css, /\.refused/)
-  assert.ok(css.indexOf(".card.is-stalled") > css.indexOf(".card.is-needs_you"))
+  assert.doesNotMatch(css, /border-left:\s*3px solid var\(--warn\)/)
 })
 
 test("open Needs me card actions stick above the mobile bottom bar", () => {
   assert.match(css, /@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*position:\s*sticky/)
-  assert.match(css, /\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*bottom:\s*calc\(56px[\s\S]*var\(--space-/)
+  assert.match(css, /\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*bottom:\s*calc\(var\(--bottom-h\)[\s\S]*var\(--space-/)
   assert.match(css, /\.card\.is-needs_you:not\(\.is-open\)\s+\.card-body|\.card\.is-needs_you:not\(\.is-open\) \.card-body/)
 })
 

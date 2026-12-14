@@ -13,7 +13,6 @@ export const SCREEN_LABEL: Record<ScreenName, string> = {
   stats: "Stats",
 }
 
-export const NAV_BAR = ["needs", "board", "activity"] as const
 export const NAV_MORE = ["roadmap", "release"] as const
 
 export const KIND_LABEL: Record<string, string> = {
@@ -140,7 +139,6 @@ export const SCHEME_KEY = "openboard-scheme"
 export const schemeToLight = "Switch to light theme"
 export const schemeToDark = "Switch to dark theme"
 export const schemeToSystem = "Use system theme"
-export const moreCaret = "▾"
 export const railSummary = "Runner"
 export const runnerTitle = "Runner"
 export const newLabel = "New"
@@ -347,14 +345,14 @@ export function themeMode(stored: string | null): ThemeMode {
 export function schemeChoice(stored: string | null, prefersLight: boolean): "light" | "dark" {
   const mode = themeMode(stored)
   if (mode === "light" || mode === "dark") return mode
-  return prefersLight ? "light" : "dark"
+  return stored === "system" && prefersLight ? "light" : "dark"
 }
 
 export function nextThemeMode(stored: string | null, prefersLight = false): ThemeMode {
   const mode = themeMode(stored)
-  if (mode === "system") return prefersLight ? "dark" : "light"
-  if (mode === "light") return "dark"
-  return "system"
+  if (mode === "system") return schemeChoice(stored, prefersLight) === "light" ? "dark" : "light"
+  if (mode === "light") return prefersLight ? "system" : "dark"
+  return prefersLight ? "light" : "system"
 }
 
 export function duration(ms: number | string): string {
@@ -418,7 +416,7 @@ export function unreadableLine(file: string): string {
 }
 
 export function queuedCountLabel(count: number): string {
-  return `· ${count} queued`
+  return `${count} queued`
 }
 
 export function oldestWaitingLine(age: string): string {
