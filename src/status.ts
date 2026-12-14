@@ -1,3 +1,4 @@
+import { usageWarnings } from "./stats.ts"
 // One status calculation for board_status, BOARD.md, `openboard status` and later the desktop.
 // BOARD.md passes journal facts only, so a later `openboard verify` does not depend on the clock or the environment.
 import { readFileSync, statSync } from "node:fs"
@@ -331,7 +332,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     .map((group) => loginNeededLine(group.provider, group.roles))
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
-    attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected],
+    attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected, ...usageWarnings(board.events, board.config.usage?.warn, facts.now).map(({ text }) => text)],
     ...(login.length ? { login } : {}),
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
     ...(readyNotTriggered(board, undefined, facts.readonly).length ? { ready: readyNotTriggered(board, undefined, facts.readonly) } : {}),

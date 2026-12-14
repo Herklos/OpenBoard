@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { loadConfig } from "../src/config.ts"
 import test from "node:test"
 import { EventLog, type BoardEvent } from "../src/events.ts"
 import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, type RoleStats } from "../src/stats.ts"
-import { tmpProject } from "./helpers.ts"
+import { tmp, tmpProject } from "./helpers.ts"
 
 const T0 = Date.parse("2026-06-01T00:00:00.000Z")
 const MIN = 60_000
@@ -325,4 +327,68 @@ test("--until rejects missing, invalid, and reversed bounds even with no events"
     assert.equal(run.code, 1, run.out)
     assert.match(run.out, message)
   }
+})
+
+test("usage config is optional and validates both warning thresholds", () => {
+  const dir = tmp()
+  const path = join(dir, "config.yaml")
+  assert.equal(loadConfig(dir).usage, undefined)
+  writeFileSync(path, "usage: { warn: { tokens: 2000000, cost: 5 } }")
+  assert.deepEqual(loadConfig(dir).usage, { warn: { tokens: 2_000_000, cost: 5 } })
+  writeFileSync(path, "usage: { warn: { cost: 0.5 } }")
+  assert.deepEqual(loadConfig(dir).usage, { warn: { cost: 0.5 } })
+  for (const [yaml, field] of [
+    ["usage: []", "usage"],
+    ["usage: { extra: 1 }", "usage.extra"],
+    ["usage: { warn: null }", "usage.warn"],
+    ["usage: { warn: { extra: 1 } }", "usage.warn.extra"],
+    ["usage: { warn: { tokens: 0 } }", "usage.warn.tokens"],
+    ["usage: { warn: { cost: -1 } }", "usage.warn.cost"],
+    ["usage: { warn: { cost: '5' } }", "usage.warn.cost"],
+    ["usage: { warn: { cost: .inf } }", "usage.warn.cost"],
+  ]) {
+    writeFileSync(path, yaml!)
+    assert.throws(() => loadConfig(dir), (error: Error) => error.message.includes(field!))
+  }
+})
+
+test("usage warnings compare all roles on the local day and skip unknown cost", async () => {
+  const stats = await import("../src/stats.ts")
+  const previousZone = process.env.TZ
+  process.env.TZ = "Europe/Paris"
+  try {
+    const day = new Date("2026-06-02T00:30:00+02:00")
+    const next = new Date("2026-06-03T00:00:00+02:00")
+    const warn = { tokens: 2_000_000, cost: 5 }
+    const stop = (seq: number, ts: string, role: string, input: number, cost?: number) => ({
+      ...ev(seq, 0, "runner_stopped", { role, session: `s${seq}`, diag: { tokens: { input }, cost } }), ts,
+    })
+    const events = [
+      stop(1, "2026-06-01T23:59:59+02:00", "builder", 3_000_000, 10),
+      stop(2, "2026-06-02T00:00:00+02:00", "builder", 1_900_000, 4),
+    ]
+    assert.deepEqual(stats.usageWarnings(events, warn, day), [])
+    events.push(stop(3, day.toISOString(), "reviewer", 100_000, 1))
+    assert.deepEqual(stats.usageWarnings(events, warn, day), [])
+    events.push(stop(4, day.toISOString(), "reviewer", 100_000, 0.2))
+    const tokens = { key: "tokens", text: "Usage today: 2.1M tokens (warn at 2M)" }
+    assert.deepEqual(stats.usageWarnings(events, warn, day), [
+      tokens, { key: "cost", text: "Usage today: $5.20 (warn at $5)" },
+    ])
+    assert.deepEqual(stats.usageWarnings(events, warn, next), [])
+    events.push(stop(5, day.toISOString(), "builder", 0))
+    assert.equal(stats.todayUsage(events, day).cost, "n/a (not reported)")
+    assert.deepEqual(stats.usageWarnings(events, warn, day), [tokens])
+  } finally { process.env.TZ = previousZone }
+})
+
+test("status puts today's usage warning under Needs attention", () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const log = EventLog.open(project.log)
+  log.append("runner_stopped", { role: "builder", session: "s", diag: { tokens: { input: 2_100_000 } } }, new Date().toISOString())
+  log.close()
+  assert.doesNotMatch(project.cli(["status"]).out, /Usage today/)
+  appendFileSync(join(project.dir, ".board/config.yaml"), "\nusage: { warn: { tokens: 2000000 } }\n")
+  assert.match(project.cli(["status"]).out, /Needs attention:\n- Usage today: 2\.1M tokens \(warn at 2M\)/)
 })

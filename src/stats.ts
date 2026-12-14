@@ -1,5 +1,7 @@
 // Journal timings. Pure: no lock, no server, no snapshot write. Missing endpoints are "n/a (<reason>)", never 0.
 import type { BoardEvent } from "./events.ts"
+import { localDayStart } from "./clock.ts"
+import type { UsageWarn } from "./config.ts"
 import type { TokenUse } from "./cause.ts"
 import { formatTokenCount } from "./text.ts"
 
@@ -172,8 +174,8 @@ function usageSample(role: string, data: Record<string, unknown>): UsageSample {
 function usageRow(samples: UsageSample[]): UsageRow {
   const withTokens = samples.filter((sample) => sample.tokens)
   const withCost = samples.filter((sample) => sample.cost !== undefined)
-  const tokensKnown = withTokens.length === samples.length
-  const costKnown = withCost.length === samples.length
+  const tokensKnown = withTokens.length > 0 && withTokens.length === samples.length
+  const costKnown = withCost.length > 0 && withCost.length === samples.length
   const sum = (key: keyof TokenUse) => withTokens.reduce((n, sample) => n + (sample.tokens![key] ?? 0), 0)
   const missing = na("not reported")
   return {
@@ -185,6 +187,31 @@ function usageRow(samples: UsageSample[]): UsageRow {
     total: tokensKnown ? sum("input") + sum("output") + sum("reasoning") + sum("cache_read") + sum("cache_write") : missing,
     cost: costKnown ? withCost.reduce((n, sample) => n + sample.cost!, 0) : missing,
   }
+}
+
+export function todayUsage(events: readonly BoardEvent[], now: Date): UsageRow {
+  const start = localDayStart(now)
+  const end = now.getTime()
+  const samples: UsageSample[] = []
+  for (const event of events) {
+    if (event.type !== "runner_stopped") continue
+    const { role, session } = event.data
+    if (typeof role !== "string" || !role || typeof session !== "string" || !session) continue
+    const at = msOf(event.ts)
+    if (at !== undefined && at >= start && at <= end) samples.push(usageSample(role, event.data))
+  }
+  return usageRow(samples)
+}
+
+export function usageWarnings(events: readonly BoardEvent[], warn: UsageWarn | undefined, now: Date) {
+  if (warn?.tokens === undefined && warn?.cost === undefined) return []
+  const usage = todayUsage(events, now)
+  const warnings: { key: keyof UsageWarn; text: string }[] = []
+  if (warn.tokens !== undefined && typeof usage.total === "number" && usage.total > warn.tokens)
+    warnings.push({ key: "tokens", text: `Usage today: ${formatTokenCount(usage.total)} tokens (warn at ${formatTokenCount(warn.tokens)})` })
+  if (warn.cost !== undefined && typeof usage.cost === "number" && usage.cost > warn.cost)
+    warnings.push({ key: "cost", text: `Usage today: $${usage.cost.toFixed(2)} (warn at $${warn.cost})` })
+  return warnings
 }
 
 function usageMap(groups: Map<string, UsageSample[]>): Record<string, UsageRow> {

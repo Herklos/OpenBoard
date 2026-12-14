@@ -142,7 +142,7 @@ export function home(actions: {
       node.textContent = `${minutes ? `${minutes}m` : ""}${seconds % 60}s · ${node.dataset.steps ?? "0"} ${HOME.stepCount}`
     }
   }
-  function update(data: { pulse?: Pulse; chat?: Chat; write: boolean; needs: Row[]; work?: string; today?: string }) {
+  function update(data: { pulse?: Pulse; chat?: Chat; write: boolean; needs: Row[]; usageWarnings?: string[]; work?: string; today?: string }) {
     writable = Boolean(data.write && data.chat?.write)
     syncForm()
     if (data.pulse !== pulseData) {
@@ -176,13 +176,14 @@ export function home(actions: {
         button(text, { class: "starter", disabled: !writable }, () => fill(text)))))
       if (follow) stream.scrollTop = stream.scrollHeight
     }
-    needs.replaceChildren(...(data.needs.length ? data.needs.slice(0, 3).map((item) => h("div", { class: "home-line" },
+    const items = data.needs.slice(0, 3).map((item) => h("div", { class: "home-line" },
       h("p", { class: "meta" }, h("code", null, String(item.id)),
         h("span", null, kindLabel(String(item.kind))),
         h("span", null, domainLabel(String(item.domain ?? ""))),
         h("time", null, ago(Number(item.ageSeconds ?? 0)))),
       button(String(item.title), { class: "home-link" }, () => actions.record(String(item.id)))))
-      : [h("p", { class: "quiet" }, HOME.noneWaiting)]))
+    items.push(...(data.usageWarnings ?? []).map((text) => h("p", { class: "home-line" }, text)))
+    needs.replaceChildren(...(items.length ? items : [h("p", { class: "quiet" }, HOME.noneWaiting)]))
     if (data.work !== undefined) working.innerHTML = data.work
     if (data.today !== undefined) today.innerHTML = data.today
     tickWork()

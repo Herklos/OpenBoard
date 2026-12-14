@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { appendFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { setTimeout as delay } from "node:timers/promises"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -480,4 +480,31 @@ test("a paused login says what to run in the pulse and the needs-you line", () =
   const line = suspensionLine("planner", 0, "2026-12-12T18:50:00.000Z", cause)
   assert.doesNotMatch(line, /after 0 failures/)
   assert.match(line, /login expired or invalid: run `openboard login xai`/)
+})
+
+test("up hot-reloads usage thresholds and prints each status warning once per local day", async (t) => {
+  const root = tmp()
+  const board = join(root, ".board")
+  mkdirSync(board)
+  const cfg = join(board, "config.yaml")
+  writeFileSync(cfg, "{}")
+  const logPath = join(root, "events.ndjson")
+  const stopped = { role: "builder", session: "s", diag: { tokens: { input: 2_100_000 }, cost: 5.2 } }
+  writeFileSync(logPath, line("runner_stopped", stopped))
+  let at = new Date(ts)
+  const lines: string[] = []
+  const log = startUpLog({ root, logPath, out: (row) => lines.push(row), now: () => at, level: "quiet" })
+  t.after(() => log.stop())
+  const tokens = "Usage today: 2.1M tokens (warn at 2M)"
+  const cost = "Usage today: $5.20 (warn at $5)"
+  writeFileSync(cfg, "usage: { warn: { tokens: 2000000 } }")
+  await waitForLine(lines, tokens)
+  writeFileSync(cfg, "usage: { warn: { tokens: 2000000, cost: 5 } }")
+  await waitForLine(lines, cost)
+  at = new Date("2026-12-13T00:00:00.000Z")
+  appendFileSync(logPath, line("runner_stopped", { ...stopped, session: "s-next" }, at.toISOString()))
+  for (let i = 0; i < 80 && lines.filter((row) => row.includes(tokens)).length < 2; i++) await delay(25)
+  assert.deepEqual(lines.filter((row) => row.includes("Usage today")).map((row) => row.split(/  status +/)[1]), [
+    tokens, cost, tokens, cost,
+  ])
 })

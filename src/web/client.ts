@@ -1271,11 +1271,12 @@ function paintHome() {
     toast: (message) => showToast("", "", message),
   })
   if (!homePage.root.isConnected) appEl?.replaceChildren(homePage.root)
-  const needs = (lastViews?.needs as { items?: Record<string, unknown>[] } | undefined)?.items ?? []
+  const needs = lastViews?.needs as { items?: Record<string, unknown>[]; usageWarnings?: string[] } | undefined
   const queued = new Set(overlayForPaint()?.items.filter((item) => item.state === "queued").map((item) => item.targetId))
   homePage.update({
     pulse, chat, write: writeMode,
-    needs: needs.filter((item) => !queued.has(String(item.id))),
+    needs: (needs?.items ?? []).filter((item) => !queued.has(String(item.id))),
+    usageWarnings: needs?.usageWarnings,
     work: typeof lastViews?.work === "string" ? lastViews.work : undefined,
     today: typeof lastViews?.today === "string" ? lastViews.today : undefined,
   })

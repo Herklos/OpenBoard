@@ -4,6 +4,8 @@
 
 ### Added
 
+- Optional daily token and cost warnings appear in `openboard status`, Home’s Needs you list, and `openboard up` without interrupting work.
+
 - `openboard stats` totals token use and cost by role, model and provider. The Stats screen shows the same table. A session with no reported usage is `n/a (not reported)`, not zero. `runner_stopped` records the session model as `provider/model` when it is known.
 
 ### Fixed

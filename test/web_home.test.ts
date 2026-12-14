@@ -112,3 +112,14 @@ test("home update paints working now and a today strip with no activity", () => 
   assert.doesNotMatch(painted, /tokens/)
   page.stop()
 })
+
+test("Home shows a usage warning as one Needs you item", (t) => {
+  const page = home({
+    navigate() {}, record() {}, send: async () => false, confirm: async () => false, edit() {}, toast() {},
+  })
+  t.after(() => page.stop())
+  const warning = "Usage today: $5.20 (warn at $5)"
+  page.update({ write: false, needs: [], usageWarnings: [warning] })
+  const needs = page.root.querySelector(".home-needs")!
+  assert.deepEqual(needs.querySelectorAll(".home-line").map((row) => row.text()), [warning])
+})

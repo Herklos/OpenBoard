@@ -7,6 +7,7 @@ import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { ChatStore } from "../src/chat.ts"
+import { EventLog } from "../src/events.ts"
 import { deposit, drainInbox } from "../src/inbox.ts"
 import { startUpLog } from "../src/up-log.ts"
 import { acquireLock } from "../src/lock.ts"
@@ -844,4 +845,19 @@ test("chat appends notify the existing stream without putting text in the journa
     assert.doesNotMatch(output.join("\n"), /private (question|answer)/)
     assert.doesNotMatch(readFileSync(logPath, "utf8"), /private (question|answer)/)
   } finally { stop.stop(); stream.req.destroy(); await web.close(); board.close() }
+})
+
+test("the Home snapshot includes today's usage warnings", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nusage: { warn: { cost: 5 } }\n")
+  const log = EventLog.open(p.log)
+  log.append("runner_stopped", { role: "builder", session: "s", diag: { cost: 5.2 } }, new Date().toISOString())
+  log.close()
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  try {
+    const res = await call(web.port, "GET", "/api/snapshot", auth(web.token))
+    assert.deepEqual(JSON.parse(res.body).views.needs.usageWarnings, ["Usage today: $5.20 (warn at $5)"])
+  } finally { await web.close() }
 })
