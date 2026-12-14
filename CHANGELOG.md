@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.5 - 2026-12-14
 
 ### Fixed
 
@@ -8,7 +8,7 @@
 - With the sandbox on, `read`, `grep` and `glob` may read a saved opencode shell output (`shell/<id>/*.out` under the data directory). `auth.json`, other paths in that directory, and a symlink that leaves `shell/` stay refused.
 - Needs me free-text cards keep the lead, a disclosure only when it adds text, the note and the actions within the 12px spacing step. A closed Show more or Full summary is the meta line, not a 44px control.
 - From 480 px up, Home and Needs me stay in the top bar. Only later domain tabs move into More, and More hides when it is empty.
-- At 390 px and narrower, the project name keeps at least eight characters before the ellipsis, with the full name on the element. The domain label and gaps shrink first.
+- At 390 px and narrower, the project name keeps at least ten characters before the ellipsis, with the full name on the element. The domain label and gaps shrink first.
 - Activity row summaries clamp to two lines instead of cutting a word. The full text stays in the row and in the opened steps.
 - Activity day headings stay below the sticky header when the filter bar changes its height.
 - Opening the legacy Agents URL shows the drawer over Home.
@@ -18,9 +18,6 @@
 - The local gate requires Chrome for browser tests unless `GATE_ALLOW_NO_CHROME=1` is set.
 - Plan, build, verify and draft skills require structured needs when a record waits for the owner, with one complete call example. The tool schema says needs is required at an owner gate.
 - The top bar New button is the first control in the right-hand group, before the status pill and the Activity, Stats and Agents icons.
-
-### Changed
-
 - A card worktree symlinks a git-ignored, untracked project `node_modules`. An existing worktree `node_modules` path is left as it is.
 
 ## 0.8.4 - 2026-12-14
