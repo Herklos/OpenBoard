@@ -2464,3 +2464,40 @@ test("a lease that runs out stops the session that still holds the card", async 
   assert.equal(r.created.length, 2)
   assert.equal(r.created[1]!.agent, "builder")
 })
+
+async function claimed(r: ReturnType<typeof rig>) {
+  const id = readyTask(r.t)
+  await r.runner.trigger()
+  r.t.board.claim("builder", { session: "ses-1", model: A.model, agent: "builder" })
+  r.runner.toolCalled("ses-1", "board_claim", true, false)
+  return id
+}
+
+test("a cancelled card stops the session that still holds its lease", async () => {
+  const r = rig()
+  const id = await claimed(r)
+  r.t.board.cancel(id)
+  await r.runner.sweep()
+  assert.deepEqual(r.interrupted, ["ses-1"])
+  assert.equal(events(r.t.board, "runner_stopped").at(-1).reason, "lease_expired")
+})
+
+test("a requeued card stops the session that still holds its lease", async () => {
+  const r = rig()
+  const id = await claimed(r)
+  ;(r.t.board as any).commit("requeued", { id })
+  await r.runner.sweep()
+  assert.deepEqual(r.interrupted, ["ses-1"])
+  assert.equal(events(r.t.board, "runner_stopped").at(-1).reason, "lease_expired")
+})
+
+test("a session that already advanced is not stopped when that card is requeued", async () => {
+  const r = rig()
+  const id = await claimed(r)
+  r.t.board.submit("ses-1", id, { evidence: PASS })
+  r.t.board.claim("reviewer", { session: "rev", model: B.model, agent: "reviewer" }, id)
+  r.t.board.verify("rev", id, { verdict: "blocked", reason: "no" })
+  r.t.board.requeue(id, "again")
+  await r.runner.sweep()
+  assert.deepEqual(r.interrupted, [])
+})
