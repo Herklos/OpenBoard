@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.6 - 2026-12-14
 
 ### Added
 
@@ -15,6 +15,7 @@
 - + New presets the composer from the open record, kind filter or domain manifest. The composer can file a child with a `part_of` link and remembers the last kind for global screens.
 - Existing domain manifests work without the optional `new` and `default_new` fields. Run `openboard domain install <name> --force` to refresh an unmodified bundled manifest. Existing records require no migration.
 - The top bar right-hand group starts with New, followed by Needs me, the status pill, and the Activity, Stats and Agents icons.
+
 ### Fixed
 - Closing the plugin stops its runner and journals `runner_stopped`.
 - A lock is not live when that pid is gone or belongs to a different process. A start time that is missing, unparseable, or not the same instant is a different process. `unknown` matches only `unknown`.
@@ -25,6 +26,12 @@
 - A runner session claims only records whose kind matches `runner.triggers`.
 - `openboard status` says a role is not triggered when no trigger matches its records, even if every session slot is full.
 - Records can include a goal, an acceptance list, scope, risks and structured evidence. Verification records the verdict and optional minor count. Typed blockers carry the request time, and record views show attributed runner usage. Migration requires no journal changes. Existing records stay valid, and string acceptance and string blockers are still accepted.
+
+### Migration
+
+- No journal migration. Existing records stay valid, and string acceptance and string blockers are still accepted.
+- Run openboard domain install <name> --force to pick up the new optional manifest fields in an unmodified bundled domain.
+- Run npm run sync:skills in a checkout that edits the engineering skills.
 
 ## 0.8.5 - 2026-12-14
 
