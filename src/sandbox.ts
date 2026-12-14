@@ -327,7 +327,8 @@ export function readConfinementLine(sandbox: "on" | "off" | "unavailable", root:
   if (sandbox !== "on") return `read, grep and glob are not confined (sandbox ${sandbox})`
   const base = canonicalWith(root, fs)
   const extras = allow.map((entry) => canonicalWith(entry, fs))
-  return extras.length ? `read, grep and glob are confined to ${base} and ${extras.join(", ")}` : `read, grep and glob are confined to ${base}`
+  const scope = extras.length ? `${base} and ${extras.join(", ")}` : base
+  return `read, grep and glob are confined to ${scope}, and may also open opencode's saved shell output files (shell/<id>/*.out under opencode's data directory)`
 }
 
 function opencodeShellOutput(real: string, fs: ReadProbe): boolean {

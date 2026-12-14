@@ -179,6 +179,7 @@ test("doctor prints the same confinement line, and does not claim confinement wh
     }
     const on = run({})
     const onLine = readConfinementLine("on", dir, readToolAllow())
+    assert.match(onLine, /may also open opencode's saved shell output files \(shell\/<id>\/\*\.out under opencode's data directory\)/)
     assert.equal(on.split("\n").filter((line) => line.includes("read, grep and glob")).length, 1, on)
     assert.ok(on.includes(onLine), on)
   } finally { rmSync(dir, { recursive: true, force: true }) }
