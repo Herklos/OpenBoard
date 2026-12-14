@@ -2,7 +2,7 @@ type Attribute = string | number | boolean | null | undefined
 type Child = Node | string | number | null | undefined
 type Tag = keyof HTMLElementTagNameMap
 
-const tags = new Set("a article button code dialog div form h1 h2 h3 h4 header li ol p section span strong textarea time ul".split(" "))
+const tags = new Set("a article button code details dialog div form h1 h2 h3 h4 header li ol p section span strong summary textarea time ul".split(" "))
 const attributes = /^(?:id|class|type|role|title|href|rows|maxlength|disabled|hidden|autofocus|tabindex|datetime|aria-(?:label|labelledby|live|busy|haspopup|controls)|data-[a-z][a-z0-9-]*)$/
 
 export function h<K extends Tag>(tag: K, attrs: Record<string, Attribute> | null, ...children: Child[]): HTMLElementTagNameMap[K] {

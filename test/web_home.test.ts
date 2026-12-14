@@ -120,7 +120,7 @@ test("home puts Today first and a Needs you row has no button", (t) => {
   assert.match(css, /\.today-strip\s*\{[^}]*repeat\(4,\s*minmax\(0,\s*1fr\)\)/)
   assert.match(css, /\.today-k b\s*\{[^}]*nowrap/)
   assert.match(css, /\.today-bar\s*\{[^}]*height:\s*4px/)
-  assert.match(css, /max-width:\s*600px\)[\s\S]*\.today-sessions\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/)
+  assert.match(css, /width\s*<\s*600px\)[\s\S]*\.today-sessions\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/)
   assert.match(css, /\.today-fail\.is-zero\s*\{[^}]*var\(--ink-3\)/)
   assert.match(css, /\.today-fail\.is-hot\s*\{[^}]*var\(--danger\)/)
   assert.match(css, /line-clamp:\s*2/)
@@ -136,8 +136,11 @@ test("home puts Today first and a Needs you row has no button", (t) => {
   })
   const text = page.root.text()
   assert.ok(text.indexOf("Today") < text.indexOf("Working now"))
-  assert.match(text, /5\/20/)
-  assert.match(text, /2\.4M · \$1\.95/)
+  const strip = text.match(/<a class="today-strip"[^>]*>(.*?)<\/a>/)?.[1]
+  assert.deepEqual([...strip!.matchAll(/<span class="today-k[^"]*"><b(?: class="today-fail is-zero")?>([^<]+)<\/b><span class="quiet">([^<]+)<\/span>/g)].map(([, value, label]) => [value, label]), [
+    ["5/20", "Sessions"], ["3", "Done"], ["0", "Failed"], ["2.4M · $1.95", "Spend"],
+  ])
+  assert.match(strip!, /Sessions<\/span><progress class="today-bar" value="25" max="100"[^>]*><\/progress><\/span>/)
   const needs = page.root.querySelector(".home-needs")!
   const row = needs.querySelector(".home-need")!
   assert.equal(row.tag, "a")

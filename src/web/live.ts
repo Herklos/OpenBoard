@@ -184,7 +184,7 @@ function spend(numbers: TodayNumbers): string {
 export function renderToday(numbers: TodayNumbers): string {
   const pct = numbers.limit > 0 ? Math.max(0, Math.min(100, Math.round(numbers.sessions / numbers.limit * 100))) : 0
   const failed = numbers.failures > 0 ? "is-hot" : "is-zero"
-  return `<a class="today-strip" href="#screen=stats"><span class="today-k today-sessions"><b class="num">${numbers.sessions}/${numbers.limit}</b><span class="quiet">${HOME.sessions}</span><span class="today-bar"><i style="width:${pct}%"></i></span></span><span class="today-k"><b class="num">${numbers.done}</b><span class="quiet">${HOME.cardsDone}</span></span><span class="today-k"><b class="num today-fail ${failed}">${numbers.failures}</b><span class="quiet">${HOME.failed}</span></span><span class="today-k"><b class="num">${esc(spend(numbers))}</b><span class="quiet">${HOME.spend}</span></span></a>`
+  return `<a class="today-strip" href="#screen=stats"><span class="today-k today-sessions"><b>${numbers.sessions}/${numbers.limit}</b><span class="quiet">${HOME.sessions}</span><progress class="today-bar" value="${pct}" max="100" aria-label="${HOME.sessions}"></progress></span><span class="today-k"><b>${numbers.done}</b><span class="quiet">${HOME.cardsDone}</span></span><span class="today-k"><b class="today-fail ${failed}">${numbers.failures}</b><span class="quiet">${HOME.failed}</span></span><span class="today-k"><b>${esc(spend(numbers))}</b><span class="quiet">${HOME.spend}</span></span></a>`
 }
 
 export type AgentRole = {

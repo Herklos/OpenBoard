@@ -2,8 +2,9 @@
 
 .top { display: flex; flex-wrap: nowrap; gap: var(--space-2); align-items: center; height: var(--top-h); padding: 0 var(--gutter); }
 #nav-host { flex: 1 1 0; min-width: 0; }
-#nav-host nav { flex-wrap: nowrap; overflow: auto; scrollbar-width: none; }
-#nav-host button { padding-inline: var(--space-2); font: 600 var(--t-meta) var(--font-sans); }
+#nav-host nav { flex-wrap: nowrap; }
+#nav-host nav > * { flex: none; }
+#nav-host button, #nav-host summary { padding-inline: var(--space-2); font: 600 var(--t-meta) var(--font-sans); }
 html:has(#context:not([hidden])) { --stick: calc(var(--top-h) + 52px); }
 
 .brand-home, .utility button, [data-theme-toggle], #search-open { position: relative; display: inline-flex; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h); padding: 0; color: var(--ink-2); border: 0; border-radius: var(--r-sm); background: transparent; flex: none; }
@@ -138,29 +139,47 @@ nav .more-panel { position: absolute; z-index: 5; top: calc(100% + var(--space-1
 .card.is-cursor,
 article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 
+@media (width < 900px) {
+  [data-status="connection"] > summary > .banner-text, [data-compose-open] .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  [data-compose-open] { width: var(--control-h); padding: 0; justify-content: center; }
+}
+
+@media (720px <= width < 900px) {
+  .identity { max-width: 23%; }
+}
+
 @media (width < 600px) {
   button, summary, input, textarea, .chip { font-size: 16px; }
   :root { --gutter: var(--space-3); }
   .identity { max-width: 100%; }
-  [data-status="connection"] > summary > .banner-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .status-menu { position: fixed; top: var(--top-h); right: var(--gutter); }
   .status-pill { padding-inline: var(--space-2); }
-  [data-compose-open] { width: var(--control-h); padding: 0; justify-content: center; }
-  [data-compose-open] .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+@media (width < 720px) {
+  :root { --bottom-h: 56px; --bottom-inset: env(safe-area-inset-bottom, 0px); }
+  .brand-home { display: none; }
+  .utility [data-screen="home"] { display: inline-flex; }
+  .utility { position: fixed; z-index: 4; inset: auto 0 0; justify-content: center; height: calc(var(--bottom-h) + var(--bottom-inset)); padding-bottom: var(--bottom-inset); background: var(--surface-1); border-top: 1px solid var(--border); }
+  body:has(#detail:not([hidden]), #help:not([hidden]), #jump:not([hidden])) .utility { z-index: 1; }
+  body { padding-bottom: calc(var(--bottom-h) + var(--bottom-inset)); }
+}
+
+@media (480px <= width < 720px) {
+  .top { gap: var(--space-1); }
 }
 
 @media (width < 480px) {
-  :root { --bottom-h: 56px; }
   html:has(#nav-host button:not([data-screen="needs"])) { --stick: calc(var(--top-h) + var(--control-h) + var(--space-2)); }
   html:has(#nav-host button:not([data-screen="needs"])):has(#context:not([hidden])) { --stick: calc(var(--top-h) + var(--control-h) + var(--space-2) + 52px); }
-  .brand-home { display: none; }
   .top { flex-wrap: wrap; height: auto; min-height: var(--top-h); }
   .identity { flex: 1 1 0; }
-  #nav-host { order: 1; flex: 0 0 100%; }
+  #nav-host { order: 1; flex: 0 0 100%; position: relative; }
+  #nav-host .more { position: static; }
+  #nav-host .more-panel { left: auto; right: 0; min-width: max-content; }
   #nav-host [data-screen="needs"] { display: none; }
   #nav-host:not(:has(button:not([data-screen="needs"]))) { display: none; }
-  .utility { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; z-index: 4; inset: auto 0 0; width: auto; height: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0); background: var(--surface-1); border-top: 1px solid var(--border); }
-  body:has(#detail:not([hidden]), #help:not([hidden]), #jump:not([hidden])) .utility { z-index: 1; }
+  .utility { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .utility-links { display: contents; }
   .utility button, .utility .phone-nav { display: inline-flex; flex-direction: column; gap: var(--space-1); width: 100%; }
   .utility button::after { content: attr(aria-label); font: 500 var(--t-micro) var(--font-sans); }

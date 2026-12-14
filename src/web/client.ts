@@ -7,7 +7,7 @@ import { agentsBody, type AgentsView } from "./ui/agents.ts"
 import { h } from "./ui/dom.ts"
 import { drawer } from "./ui/drawer.ts"
 import { home, type Chat, type ListedProposal, type Pulse } from "./ui/home.ts"
-import { HOME, SCREEN_LABEL } from "./text.ts"
+import { HOME, SCREEN_LABEL, moreLabel } from "./text.ts"
 
 declare const FILE_KINDS: readonly string[]
 
@@ -158,12 +158,47 @@ const searchParam = (key: string) => {
 
 consumeHash()
 const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
+let fitNav: (() => void) | undefined
+if (navHost && typeof ResizeObserver !== "undefined") new ResizeObserver(() => fitNav?.()).observe(navHost)
+
 function hoistNav(nav: Element | null | undefined): void {
   const source = nav?.querySelector(".utility-links")
   utilityLinks?.replaceChildren(...(source?.childNodes ?? []))
   source?.remove()
-  if (navHost?.querySelector("details.more[open]")) nav?.querySelector("details.more")?.setAttribute("open", "")
+  const wasOpen = Boolean(navHost?.querySelector("details.more[open]"))
   navHost?.replaceChildren(...(nav ? [nav] : []))
+  fitNav = undefined
+  if (!(navHost instanceof HTMLElement)) return
+  navHost.style.minWidth = ""
+  if (!nav) return
+  const needs = nav.querySelector<HTMLElement>(':scope > [data-screen="needs"]')
+  const buttons = Array.from(nav.querySelectorAll<HTMLButtonElement>(":scope > button"))
+  const tabs = buttons.filter((button) => button !== needs)
+  const existing = nav.querySelector<HTMLDetailsElement>(":scope > .more")
+  const panel = existing?.querySelector(".more-panel") ?? h("div", { class: "more-panel" })
+  const more = existing ?? h("details", { class: "more" }, h("summary", null, moreLabel), panel)
+  nav.append(more)
+  fitNav = () => {
+    let next: Element = more
+    for (const button of buttons.slice().reverse()) {
+      if (button.nextElementSibling !== next || button.parentElement !== nav) nav.insertBefore(button, next)
+      next = button
+    }
+    more.hidden = false
+    const gap = parseFloat(getComputedStyle(nav).columnGap)
+    const minimum = (needs?.getBoundingClientRect().width ?? 0) + (tabs.length || existing ? more.getBoundingClientRect().width + gap : 0)
+    navHost.style.minWidth = `${Math.ceil(minimum)}px`
+    const right = nav.getBoundingClientRect().right
+    more.hidden = !existing && buttons.every((button) => button.getBoundingClientRect().right <= right)
+    for (const tab of tabs.slice().reverse()) {
+      if (more.hidden || more.getBoundingClientRect().right <= right) break
+      panel.prepend(tab)
+    }
+    more.hidden = !panel.childElementCount
+    if (more.hidden) more.open = false
+  }
+  more.open = wasOpen
+  fitNav()
 }
 
 function hoistChrome(nav = appEl?.querySelector(":scope > nav") ?? null): void {

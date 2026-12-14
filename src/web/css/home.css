@@ -30,8 +30,11 @@
 .today-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-2); color: inherit; text-decoration: none; }
 .today-k { display: grid; align-content: start; text-align: left; gap: var(--space-1); min-width: 0; }
 .today-k b { font: 700 var(--t-kpi) var(--font-sans); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.today-bar { display: block; height: 4px; background: var(--surface-3); border-radius: 2px; overflow: hidden; }
-.today-bar i { display: block; height: 4px; background: var(--accent); }
+.today-k:last-child b { font-size: clamp(16px, 2.8vw, 28px); }
+.today-bar { display: block; height: 4px; width: 100%; appearance: none; border: 0; background: var(--surface-3); border-radius: 2px; overflow: hidden; }
+.today-bar::-webkit-progress-bar { background: var(--surface-3); }
+.today-bar::-webkit-progress-value { background: var(--accent); }
+.today-bar::-moz-progress-bar { background: var(--accent); }
 .today-fail.is-zero { color: var(--ink-3); }
 .today-fail.is-hot { color: var(--danger); }
 .home-need { display: grid; gap: var(--space-1); color: var(--ink); text-decoration: none; }
@@ -70,10 +73,13 @@ html[data-theme="light"] .ui-drawer::backdrop { background: rgb(16 24 40 / 32%);
   .pulse { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-columns { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 600px) {
+@media (width < 600px) {
   .today-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .today-sessions { grid-column: 1 / -1; }
   .today-k:last-child b { font-size: 20px; }
+}
+
+@media (max-width: 600px) {
   .pulse { grid-template-columns: none; grid-auto-columns: 150px; grid-auto-flow: column; overflow-x: auto; scroll-snap-type: x mandatory; padding: var(--space-1); margin-inline: calc(-1 * var(--space-1)); }
   .pulse-tile { scroll-snap-align: start; padding: var(--space-3); }
   .home-side { display: contents; }

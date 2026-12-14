@@ -98,7 +98,7 @@ test("today strip counts sessions, done cards, failures and tokens", () => {
   const html = renderToday(numbers)
   assert.match(html, /9\/20/)
   assert.match(html, /Sessions/)
-  assert.match(html, /width:45%/)
+  assert.match(html, /<progress class="today-bar" value="45" max="100"/)
   assert.match(html, /Done/)
   assert.match(html, /412k/)
   const unknown = renderToday(todayNumbers({ now: new Date(now), sessions: 0, limit: 20, events: [], activity: [] }))
