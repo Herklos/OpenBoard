@@ -90,7 +90,13 @@ export function planBackup(root: string, path: string, version: string | undefin
 
 export type Write = (path: string, data: string | Buffer) => void
 export type InitOptions = { templates: string; plugin: string; version: string; force?: boolean; write?: Write; migrateDomains?: boolean; preservedConfig?: string }
-export type DomainReport = { created: string[]; updated: string[]; unchanged: string[]; skipped: { path: string; reason: string }[] }
+export type DomainReport = {
+  created: string[]
+  updated: string[]
+  unchanged: string[]
+  skipped: { path: string; reason: string }[]
+  sharedUnchanged: { path: string; domain: string }[]
+}
 export type InitReport = DomainReport & { gitignore: "created" | "appended" | "unchanged"; domains: { engineering: DomainReport; general?: DomainReport } }
 export type Plan = { path: string; data?: string | Buffer; directory?: true }[]
 type Installed = { version: string; logFormat: number; files: Record<string, string> }
@@ -217,21 +223,28 @@ export function init(target: string, o: InitOptions): InitReport {
 export function planFiles(dir: string, wanted: Record<string, Buffer>, previous: Record<string, string> = {}, force = false,
   shared: Record<string, { name: string; hash: string }> = {}, preserveModified = false, upgradePath?: string, replaceForeign = false) {
   const files = { ...previous }
-  const r: DomainReport = { created: [], updated: [], unchanged: [], skipped: [] }
+  const r: DomainReport = { created: [], updated: [], unchanged: [], skipped: [], sharedUnchanged: [] }
   const plan: Plan = []
   for (const [path, data] of Object.entries(wanted).sort(([a], [b]) => (a < b ? -1 : 1))) {
     const full = join(dir, path)
     const want = sha(data)
     const other = shared[path]
-    if (other && other.hash !== want) { r.skipped.push({ path, reason: `used by domain ${other.name}` }); continue }
+    // A path another domain owns: differing recorded hash, then identical bytes, then a local edit.
+    if (other && other.hash !== want) { r.skipped.push({ path, reason: `used by domain ${other.name}, contents differ` }); continue }
     if (!existsSync(full)) { plan.push({ path, data }); r.created.push(path); continue }
     const have = sha(readFileSync(full))
+    if (other && have === want) {
+      files[path] = want
+      r.unchanged.push(path)
+      r.sharedUnchanged.push({ path, domain: other.name })
+      continue
+    }
+    if (other) { r.skipped.push({ path, reason: "modified since install" }); continue }
     if (preserveModified && files[path] !== undefined && files[path] !== have) {
       r.skipped.push({ path, reason: "modified since install" })
       continue
     }
     if (have === want) { files[path] = want; r.unchanged.push(path); continue }
-    if (other) { r.skipped.push({ path, reason: "modified since install" }); continue }
     if (files[path] === undefined) {
       if (!replaceForeign) r.skipped.push({ path, reason: "exists and was not installed by OpenBoard; use --force to replace" })
       else { plan.push({ path, data }); r.updated.push(path) }

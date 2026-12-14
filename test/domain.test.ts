@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
 import { init } from "../src/install.ts"
-import { DomainError, availableDomains, installDomain, listDomains, reconcileAudit, removeDomain } from "../src/domain.ts"
+import { DomainError, availableDomains, domainCommand, installDomain, listDomains, reconcileAudit, removeDomain } from "../src/domain.ts"
 import { Board, BoardError } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 
@@ -300,6 +300,53 @@ test("removing engineering warns which kinds lose a workflow; keeping the workfl
   const kept = q.cli(["domain", "remove", "engineering"])
   assert.equal(kept.code, 0, kept.out)
   assert.doesNotMatch(kept.out, /warn:/)
+})
+
+test("shared domain files are classified in first-match order, and identical ones print unchanged", () => {
+  const dir = project()
+  const manifestPath = join(dir, ".board/domains/installed.json")
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
+  const differ = ".board/workflows/coding-task.yaml"
+  const same = ".opencode/skills/plan/SKILL.md"
+  const editedShared = ".opencode/skills/build/SKILL.md"
+  const tracked = ".board/workflows/roadmap-change.yaml"
+  manifest.domains.engineering.files[differ] = "0".repeat(64)
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n")
+  const incoming = readFileSync(join(T, "domains/security/workflows/coding-task.yaml"))
+  assert.deepEqual(readFileSync(join(dir, differ)), incoming, "disk already matches the incoming template")
+  const editedSharedBytes = Buffer.from("local edit of shared skill\n")
+  writeFileSync(join(dir, editedShared), editedSharedBytes)
+  installDomain(dir, "security", { templates: T })
+  const trackedBytes = Buffer.from(readFileSync(join(dir, tracked), "utf8") + "# local edit\n")
+  writeFileSync(join(dir, tracked), trackedBytes)
+  const differBytes = readFileSync(join(dir, differ))
+  const sameBytes = readFileSync(join(dir, same))
+  const r = installDomain(dir, "security", { templates: T, force: true, replaceForeign: true })
+  assert.deepEqual(readFileSync(join(dir, differ)), differBytes)
+  assert.deepEqual(readFileSync(join(dir, editedShared)), editedSharedBytes)
+  assert.deepEqual(readFileSync(join(dir, tracked)), trackedBytes)
+  assert.deepEqual(readFileSync(join(dir, same)), sameBytes)
+  assert.deepEqual(r.skipped.find((s) => s.path === differ), { path: differ, reason: "used by domain engineering, contents differ" })
+  assert.equal(r.unchanged.includes(same), true)
+  assert.equal(r.skipped.some((s) => s.path === same), false)
+  assert.equal(r.skipped.find((s) => s.path === editedShared)?.reason, "modified since install")
+  assert.equal(r.skipped.find((s) => s.path === tracked)?.reason, "modified since install")
+  assert.match(`${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone`, /\d+ created, \d+ updated, \d+ unchanged, \d+ left alone/)
+  const lines: string[] = []
+  assert.equal(domainCommand(["install", "security", "--force"], dir, T, (s) => lines.push(s)), 0)
+  const out = lines.join("\n")
+  assert.equal(lines[0], `security: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone`)
+  assert.match(out, /left alone  \.board\/workflows\/coding-task\.yaml: used by domain engineering, contents differ/)
+  assert.match(out, /unchanged  \.opencode\/skills\/plan\/SKILL\.md: shared with engineering, unchanged/)
+  assert.doesNotMatch(out, /left alone  \.opencode\/skills\/plan\/SKILL\.md/)
+  assert.match(out, /left alone  \.opencode\/skills\/build\/SKILL\.md: modified since install/)
+  assert.match(out, /left alone  \.board\/workflows\/roadmap-change\.yaml: modified since install/)
+  const leftAlone = lines.filter((line) => line.startsWith("  left alone  "))
+  assert.equal(leftAlone.length, r.skipped.length)
+  assert.equal(leftAlone.some((line) => line.includes(same)), false)
+  assert.deepEqual(readFileSync(join(dir, differ)), differBytes)
+  assert.deepEqual(readFileSync(join(dir, editedShared)), editedSharedBytes)
+  assert.deepEqual(readFileSync(join(dir, tracked)), trackedBytes)
 })
 
 test("General installs beside every record domain", () => {
