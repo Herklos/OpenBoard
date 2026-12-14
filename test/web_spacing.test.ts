@@ -276,16 +276,9 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
       const needsGaps = await read(`(() => {
         const card = document.querySelector("article[data-need]")
         if (!card) return null
-        const blocks = []
-        const idline = card.querySelector(".need-head")
-        const body = card.querySelector(".card-body")
-        if (idline) blocks.push(idline)
-        if (body) {
-          for (const child of body.children) {
-            if (getComputedStyle(child).display === "none" || child.hidden) continue
-            blocks.push(child)
-          }
-        }
+        const blocks = [...card.children].filter((child) =>
+          child.matches(".record-head, .record-status, .record-meta, .domain-chip, .record-preview, .record-card-end") &&
+          child.getBoundingClientRect().height > 0)
         const gaps = []
         for (let i = 0; i < blocks.length - 1; i++) {
           const a = blocks[i].getBoundingClientRect()
@@ -346,11 +339,11 @@ test("spacing polish: gutters, status pill, nav, filters, list/timeline, needs, 
             const chip = card.querySelector(".domain-chip")
             const style = getComputedStyle(chip)
             const box = chip.getBoundingClientRect()
-            const body = card.querySelector(".card-body").getBoundingClientRect()
+            const body = card.querySelector(".record-preview").getBoundingClientRect()
             return {
               fits: chip.scrollWidth <= chip.clientWidth && box.right <= body.right,
               aligned: Math.abs(box.left - body.left) <= 1,
-              compact: box.height < card.querySelector(".need-head").getBoundingClientRect().height,
+              compact: box.height < card.querySelector(".record-head").getBoundingClientRect().height,
               evenPadding: style.paddingTop === style.paddingBottom && parseFloat(style.paddingTop) > 0,
             }
           })()`)

@@ -703,7 +703,8 @@ export function renderNeeds(
     const body = recordBody(item) + blockerList(blockers.slice(3), item, now, true) + commands
     const details = `<details class="record-details" data-need="${esc(id)}"${body ? "" : " data-measure hidden"}><summary>${RECORD.details}</summary>${body}</details>`
     return `<article class="${classes}" data-need="${esc(id)}">${banner}
-${recordLead(item, "needs_you", "card", now, chip + group)}
+${recordLead(item, "needs_you", "card", now, group)}
+${chip}
 <div class="record-preview">${summary ? `<p class="record-summary">${inlineMarkdown(escapeProse(summary))}</p>` : ""}
 ${blockerList(blockers.slice(0, 3), item, now)}${details}</div>
 <div class="record-card-end">${recordEvidence(item)}${reply}</div>

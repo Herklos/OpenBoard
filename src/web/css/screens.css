@@ -187,6 +187,7 @@
 .record-blocker { display: flex; align-items: baseline; gap: var(--space-1); font: 450 var(--t-meta) var(--font-sans); }
 .record-blocker .chip, .record-blocker time { flex: none; }
 .card[data-need] :is(.chip, .id), .record-card-row .id { min-height: 0; min-width: 0; padding: 0 var(--space-1); }
+.card[data-need] > .domain-chip { align-self: flex-start; padding-block: 1px; }
 .record-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .record-card-end, .record-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; }
 @media (min-width: 1000px) {
