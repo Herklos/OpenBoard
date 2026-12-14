@@ -985,6 +985,7 @@ export class Board {
       }
       case "requeued": {
         const r = s.records.get(d.id)!
+        if (r.run.lease) s.sessions.delete(r.run.lease.session)
         r.run.phase = "queued"
         r.run.pending = undefined
         r.run.lease = undefined

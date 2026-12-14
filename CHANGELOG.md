@@ -5,6 +5,8 @@
 ### Fixed
 
 - `openboard up` installs its SIGTERM and SIGINT handlers before it prints the web address, so a stop at that moment shuts down cleanly and exits 0.
+- A runner session stops while it still holds a card's lease, when that lease runs out or the card is cancelled or requeued. The journal records `runner_stopped` with reason `lease_expired`, and the slot can be claimed again.
+- The build and verify skills tell the agent to run every command in the foreground, never to start the check in the background, and to run the focused tests that cover the diff when the full check cannot finish inside the lease.
 - The status slot is always one icon-sized pill, so Needs me stays put when inbox items are rejected or the plugin drifts. Its menu lists the connection, each rejected reason, and drift.
 - The project name is hidden at 820 px and below. The full name stays on the element's title and aria-label.
 - The rejected inbox notice keeps the Copy icon and its label on one row. The command text wraps.
