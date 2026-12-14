@@ -76,7 +76,7 @@ export function renderStats(view: Record<string, unknown> | undefined, since = "
         ? `<span class="occ-name">${esc(role)}</span><progress max="1" value="${occupied}"></progress><span class="num">${esc(percentText(occupied))}</span>`
         : `<span class="occ-name">${esc(role)}</span><span class="num">${esc(occupied)}</span>`
       const failures = row.failures && typeof row.failures === "object"
-        ? Object.entries(row.failures as Record<string, unknown>).map(([key, count]) => `${key} ${shownAmount(count)}`).join(", ")
+        ? Object.entries(row.failures as Record<string, unknown>).map(([key, count]) => `${key} ${shownAmount(count)}`).join(", ") || "none"
         : ""
       return `<div class="occ">${meter}</div><p class="quiet">${esc(statsRoleMeta(shownAmount(row.sessions), shownAmount(row.idle), shownAmount(row.limit), failures))}</p>`
     }).join("")

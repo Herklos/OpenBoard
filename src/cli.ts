@@ -20,7 +20,7 @@ import { loginCommand } from "./login.ts"
 import { foreignOpencodeHold, holderMessage, stopBoard } from "./stop.ts"
 import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
-import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
+import { readConfinementLine, readDenies, readToolAllow, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
@@ -930,18 +930,20 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   const runnerFrom = selfHostRunner(root)
   if (runnerFrom) line("warn", "self-hosting", `runner from ${runnerFrom}`)
 
-  if (process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1") line("warn", "sandbox", "disabled by OPENBOARD_UNSAFE_NO_SANDBOX=1; agent shells run unconfined")
+  const sandboxState = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" as const : sandboxUsable() ? "on" as const : "unavailable" as const
+  if (sandboxState === "off") line("warn", "sandbox", "disabled by OPENBOARD_UNSAFE_NO_SANDBOX=1; agent shells run unconfined")
   else if (process.platform === "linux") {
-    if (sandboxUsable()) line("ok", "sandbox", "bubblewrap (bwrap) works")
+    if (sandboxState === "on") line("ok", "sandbox", "bubblewrap (bwrap) works")
     else line("FAIL", "sandbox", "bubblewrap (bwrap) is missing or not usable; claims and agent shell commands would be refused")
   } else if (process.platform === "darwin") {
-    if (sandboxUsable()) line("ok", "sandbox", "macOS Seatbelt (sandbox-exec) works")
+    if (sandboxState === "on") line("ok", "sandbox", "macOS Seatbelt (sandbox-exec) works")
     else {
       const probe = spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], { encoding: "utf8" })
       if (`${probe.stderr ?? ""}`.includes("sandbox_apply")) line("warn", "sandbox", "already confined; nested sandbox-exec is refused")
       else line("FAIL", "sandbox", "sandbox-exec is not usable")
     }
   } else line("FAIL", "sandbox", `${process.platform}: no sandbox is built`)
+  line(sandboxState === "on" ? "ok" : "warn", "read tools", readConfinementLine(sandboxState, root, readToolAllow()))
 
   try {
     const cfg = loadConfig(join(root, ".board"))

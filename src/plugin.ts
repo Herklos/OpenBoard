@@ -20,7 +20,7 @@ import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
-import { outsideProject, readDenies, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
 import { gitWriteRoots } from "./worktree.ts"
@@ -582,6 +582,14 @@ export default {
       if (runner && typeof e.tool === "string" && !e.tool.startsWith("board_"))
         toolStarts.set(`${sid}\0${e.tool}`, { at: Date.now(), target: toolTarget(e.input, [base, root]) })
       if (writesProtected(base, guardsFor(sid), e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
+      if (sandbox === "on" && READ_ROLES.has(String(e.agent ?? "")) && FILE_READ_TOOLS.has(String(e.tool ?? ""))) {
+        try { enforceReadTools({ sandbox, role: String(e.agent), tool: String(e.tool), root: base, input: e.input, allow: readToolAllow() }) }
+        catch (err) {
+          const message = err instanceof Error && err.message.startsWith("read, grep and glob are confined to ") ? err.message : readConfinementLine(sandbox, base, readToolAllow())
+          if (runner?.owns(sid)) runner.noteDenial(sid, { action: String(e.tool), resource: writeResource(e.input) || base })
+          throw refusal("outside_project", message, "Read inside the project.")
+        }
+      }
     })
     await ctx.tool.hook("execute.after", (e: any) => {
       const sid = String(e.sessionID ?? "")
@@ -641,6 +649,10 @@ export default {
             if (e.effect === "deny") e.message = "denied by the agent's shell rules"
           }
         }
+      } else if (sandbox === "on" && READ_ROLES.has(String(e.agent ?? "")) && FILE_READ_TOOLS.has(String(e.action)) && readTargetsOutside(fileRoot(sid), String(e.action), e.input, resources, readToolAllow())) {
+        e.effect = confineReadEffect(e.effect === "deny" || e.effect === "allow" || e.effect === "ask" ? e.effect : "ask", true)
+        e.message = readConfinementLine("on", fileRoot(sid), readToolAllow())
+        if (owned) deny(String(e.action), String(resources[0] ?? (writeResource(e.input) || fileRoot(sid))))
       } else if (owned && FILE.has(String(e.action)) && (resources.some((r) => outsideProject(fileRoot(sid), e.action, { path: String(r) })) || outsideProject(fileRoot(sid), String(e.action), e.input) || writesProtected(fileRoot(sid), guardsFor(sid), String(e.action), e.input))) {
         e.effect = "deny"
         e.message = "outside_project"
