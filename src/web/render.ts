@@ -1,8 +1,9 @@
+import { inlineMarkdown, markdown } from "./markdown.ts"
 import {
-  ACTION_TEXT, COLUMN_LABEL, EMPTY, HOME, KIND_KEYS, NAV_MORE, SCREEN_LABEL, ago, actionVerb, allLabel, approvalType, blockedType,
-  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, fullSummaryLabel, historyTitle, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, loadOlderLabel, moreLabel, newEventsLabel, newLabel, needsApplies, needsMore, needsRecommended, needsSameCause, noDetail, noteRequired, nothingHereYet, openSessionLabel, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
-  stalledNoWriter, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
+  ACTION_TEXT, RECORD, COLUMN_LABEL, EMPTY, HOME, KIND_KEYS, NAV_MORE, SCREEN_LABEL, ago, actionVerb, allLabel, approvalType, blockedType,
+  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
+  ACTIVITY_LIMIT, loadOlderLabel, moreLabel, newEventsLabel, newLabel, needsApplies, needsRecommended, needsSameCause, noteRequired, nothingHereYet, openSessionLabel, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
+  stalledNoWriter, statusLive, statusOffline, statusStopped, takingLonger, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 import type { FeedItem, FeedStep } from "./feed.ts"
 import { iconMarkup } from "./icons.ts"
@@ -234,27 +235,6 @@ function titleAttr(value: unknown): string {
   return escapeText(value, TITLE_MAX, false)
 }
 
-function row(label: string, value: unknown, prose = false): string {
-  if (value === null || value === undefined || value === "") return ""
-  return `<p${prose ? ' class="summary"' : ""}><span class="k">${esc(label)}</span> ${prose ? escapeProse(value) : esc(value)}</p>`
-}
-
-function evidenceLine(value: unknown, recordId = ""): string {
-  if (value === null || value === undefined || value === "") return ""
-  const open = recordId ? ` data-id="${esc(recordId)}" data-open-tab="evidence"` : ""
-  if (typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>).slice(0, 12)
-    const bits = entries.map(([key, val]) => {
-      const label = typeof val === "string" || typeof val === "number" || typeof val === "boolean"
-        ? `${String(key).replaceAll("_", " ")} ${val}`
-        : String(key).replaceAll("_", " ")
-      return `<button type="button" class="chip"${open}>${esc(label)}</button>`
-    })
-    return `<p class="evidence">${bits.join("")}</p>`
-  }
-  return `<p class="evidence"><button type="button" class="chip"${open}>${esc(value)}</button></p>`
-}
-
 function flag(view: { truncated?: boolean } | undefined): string {
   return view?.truncated ? `<p class="cut">${esc(listCut)}</p>` : ""
 }
@@ -280,23 +260,6 @@ function commandList(item: Record<string, unknown>): string[] {
 function replyBlock(commands: string[], lead = replyLead): string {
   if (!commands.length) return ""
   return `<section class="reply"><h4>${esc(replyTitle)}</h4><p>${esc(lead)}</p>${commands.map((command) => copyBlock(command)).join("")}</section>`
-}
-
-function commandDisclosure(id: unknown, commands: string[]): string {
-  if (!commands.length) return ""
-  return `<details class="reply-commands" data-need="${esc(id)}:commands"><summary>${esc(commandsLabel)}</summary><p>${esc(commandsLead)}</p>${commands.map((command) => copyBlock(command)).join("")}</details>`
-}
-
-function writeReply(item: Record<string, unknown>): string {
-  return `${decisionForm(item)}${commandDisclosure(item.id, commandList(item))}`
-}
-
-function leadQuestion(summary: unknown): { lead: string; rest: string } {
-  const text = String(summary ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n")
-  const parts = text.split(/\n\n+/)
-  const lead = parts[0] ?? ""
-  const rest = parts.slice(1).join("\n\n")
-  return { lead, rest }
 }
 
 export function needTypeOf(item: Record<string, unknown>): "approval" | "question" | "blocked" {
@@ -393,23 +356,6 @@ function openButton(id: unknown, label: unknown): string {
   return `<button type="button" class="card-open" data-id="${esc(id)}">${esc(label)}</button>`
 }
 
-function dependBits(card: Record<string, unknown>): string {
-  const ids = Array.isArray(card.openDependsOn) ? card.openDependsOn.map((id) => String(id)) : []
-  const fromText = typeof card.blocked === "string" ? /^waiting on (.+)$/.exec(card.blocked)?.[1]?.split(",").map((id) => id.trim()).filter(Boolean) ?? [] : []
-  const all = ids.length ? ids : fromText
-  return all.map((id) => `<button type="button" class="chip" data-id="${esc(id)}">${esc(waitingChip(id))}</button>`).join("")
-}
-
-function workChip(card: Record<string, unknown>): string {
-  const work = card.work && typeof card.work === "object" ? card.work as { branch?: unknown; commit?: unknown } : undefined
-  if (!work) return ""
-  const branch = typeof work.branch === "string" && work.branch ? work.branch : ""
-  const commit = typeof work.commit === "string" && work.commit ? work.commit : ""
-  const label = branch || (commit ? `commit ${commit}` : "")
-  if (!label) return ""
-  return `<span class="chip">${iconMarkup("branch")} ${esc(label)}</span>`
-}
-
 function ageTime(ageSeconds: number, now: number): string {
   const ts = now ? now - ageSeconds * 1000 : 0
   const label = esc(ago(ageSeconds))
@@ -417,15 +363,125 @@ function ageTime(ageSeconds: number, now: number): string {
   return `<time data-ts="${ts}" title="${esc(formatUtc(ts))}">${label}</time>`
 }
 
-function cardArticle(card: Record<string, unknown>, column: string, hidden: boolean, now = 0): string {
+export function cardArticle(card: Record<string, unknown>, column: string, hidden: boolean, now = 0): string {
+  return `<article class="card record-card-row is-${esc(column)}"${hidden ? " hidden" : ""}>${recordLead(card, column, "row", now)}</article>`
+}
+
+export function renderHomeNeed(item: Record<string, unknown>): string {
+  return `<article class="card record-card-row home-need">${recordLead(item, "needs_you", "row", 0)}</article>`
+}
+
+const RECORD_STATES: Record<string, Record<string, string>> = {
+  epic: { queued: "Planning", in_progress: "Active", held: "At risk", done: "Done" },
+  spec: { queued: "Draft", in_review: "In review", needs_you: "In review", approved: "Approved" },
+  task: { queued: "Ready", in_progress: "Running", held: "Held", in_review: "In review", done: "Done" },
+  release: { queued: "Draft", needs_you: "Ready", done: "Published" },
+}
+
+function recordLead(item: Record<string, unknown>, column: string, density: "row" | "card" | "drawer", now: number, chips = ""): string {
+  const title = typeof item.title === "string" && item.title.trim()
+    ? (density === "drawer" ? htmlEscape(neutralize(item.title, false)) : esc(item.title))
+    : `<span class="chip">${RECORD.missingTitle}</span>`
+  const id = esc(item.id)
+  const heading = density === "drawer" ? "h2" : "h3"
+  const age = typeof item.ageSeconds === "number" ? ageTime(item.ageSeconds, now) : ""
   const spec = columnMeta(column)
-  const reason = typeof card.blocked === "string" && !card.blocked.startsWith("waiting on ") ? esc(card.blocked) : ""
-  const age = typeof card.ageSeconds === "number" ? ageTime(card.ageSeconds, now) : ""
-  return `<article class="card is-${esc(column)}"${hidden ? " hidden" : ""}>
-<p class="idline"><span class="id">${esc(card.id)}</span>${pill(column, spec.icon, spec.label)}</p>
-<h3 class="title" title="${titleAttr(card.title)}">${openButton(card.id, card.title)}</h3>
-${metaLine([card.role ? esc(card.role) : "", card.step ? esc(card.step) : "", dependBits(card), workChip(card), reason, age])}
-</article>`
+  const kind = item.kind === "spec_row" ? "spec" : String(item.kind ?? "")
+  const known = Object.hasOwn(RECORD_STATES, kind) ? RECORD_STATES[kind] : undefined
+  const label = column === "needs_you" && density !== "drawer"
+    ? { approval: approvalType, blocked: blockedType, question: questionType }[needTypeOf(item)]
+    : known?.[item.status === "approved" && kind === "spec" ? "approved" : column] ?? spec.label
+  const reason = (cardList(item.openDependsOn).length ? waitingChip(cardList(item.openDependsOn).join(", ")) : "") || item.blocked || item.reason || (density === "drawer" && String(item.phase).includes("lease expired") ? item.phase : "") || (density === "row" && column === "needs_you" ? item.summary || item.decision : "") || (column === "needs_you"
+    ? RECORD[needTypeOf(item)]
+    : item.step ? `Step ${item.step}` : "")
+  const criteria = cardList(item.acceptance).length
+  const risks = cardList(item.risks).length
+  const cost = cardObject(item.usage).cost_usd
+  const meta = metaLine([esc(item.owner_role ?? item.role), criteria ? counted(criteria, "criterion", "criteria") : "", risks ? counted(risks, "risk") : "", typeof cost === "number" ? `$${cost.toFixed(2)}` : ""])
+  return `<header class="record-head"><code class="id">${id}</code><${heading} class="title"${density === "drawer" ? ' id="record-title"' : ""}>${density === "drawer" ? title : `<a class="card-open" href="#record=${encodeURIComponent(String(item.id ?? ""))}" data-id="${id}" title="${titleAttr(item.title)}">${title}</a>`}</${heading}>${age ? `<span class="age">${age}</span>` : ""}</header><div class="record-status">${pill(column, spec.icon, label)}${reason ? `<span class="record-reason">${inlineMarkdown(escapeProse(reason))}</span>` : ""}${density === "row" ? meta : ""}</div>${density === "row" || (!meta && !chips) ? "" : `<div class="record-meta">${meta}${chips}</div>`}`
+}
+
+function cardObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? value as Record<string, unknown> : {}
+}
+
+function cardList(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+function counted(n: number, singular: string, plural = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : plural}`
+}
+
+function cardItems(items: unknown[], format: (item: unknown) => string): string {
+  const lines = items.map(format).filter(Boolean)
+  return lines.length ? `<ul>${lines.map((line) => `<li>${line}</li>`).join("")}</ul>` : ""
+}
+
+function recordBody(record: Record<string, unknown>, drawer = false): string {
+  const inline = (value: unknown) => inlineMarkdown(escapeProse(value))
+  const heading = drawer ? "h3" : "h4"
+  const section = (label: string, body: string) =>
+    body ? `<section class="record-section"><${heading}>${label}</${heading}>${body}</section>` : ""
+  const scope = cardObject(record.scope)
+  const evidence = cardObject(record.evidence ?? cardObject(record.last).evidence)
+  const progress = cardObject(record.progress)
+  const files = cardList(evidence.files)
+  const branch = cardObject(record.branch).name
+  const notes = [record.body || record.spec, record.legacyAcceptance, record.notes]
+    .filter((text): text is string => typeof text === "string" && Boolean(text.trim())).join("\n\n")
+  const fields = [
+    section(RECORD.goal, record.goal ? `<p class="record-goal${record.kind === "task" ? " task-goal" : ""}">${inline(record.goal)}</p>` : ""),
+    section(RECORD.acceptance, cardItems(cardList(record.acceptance), (item) => {
+      const { state, text } = cardObject(item)
+      return text ? `<span class="record-criterion">${record.kind === "task" && state ? `<span class="chip">${esc(state)}</span> ` : ""}${inline(text)}</span>` : ""
+    })),
+    section(RECORD.scope, section(RECORD.in, cardItems(cardList(scope.in), inline)) + section(RECORD.out, cardItems(cardList(scope.out), inline))),
+    section(RECORD.risks, cardItems(cardList(record.risks), (item) => {
+      const { text, level } = cardObject(item)
+      return text ? `${level ? `<span class="chip">${esc(level)}</span> ` : ""}${inline(text)}` : ""
+    })),
+    section(RECORD.dependencies, cardItems(cardList(record.depends_on), (id) => recordLink(id))),
+    section(RECORD.progress, typeof progress.done === "number" && typeof progress.total === "number" && progress.total > 0
+      ? `<progress value="${progress.done}" max="${progress.total}" aria-label="${RECORD.completedSpecs}"></progress> ${progress.done}/${progress.total}` : ""),
+    section(RECORD.included, cardItems(cardList(record.included), (item) => {
+      const { id, title, status, state } = cardObject(item)
+      return id ? `${recordLink(id)} ${esc(title)} ${esc(status ?? state)}` : ""
+    })),
+    section(RECORD.files, files.length ? `<p>${counted(Number(evidence.file_count ?? files.length), "file")}</p>${cardItems(files.slice(0, 10), (file) => esc(cardObject(file).path))}` : ""),
+    section(RECORD.branch, branch ? `<p><code>${esc(branch)}</code></p>` : ""),
+  ].join("")
+  if (!notes) return fields
+  const legacy = !fields ? `<span class="chip">${RECORD.unstructured}</span>` : ""
+  const scroll = drawer && notes.split(/\r?\n/).length > 40 ? " long-notes" : ""
+  return fields + section(RECORD.notes, `${legacy}<div class="record-notes${scroll}"${scroll ? ' tabindex="0"' : ""}>${markdown(escapeProse(notes))}</div>`)
+}
+
+function recordLink(id: unknown): string {
+  return `<a class="chip" href="#record=${encodeURIComponent(String(id))}" data-id="${esc(id)}">${esc(id)}</a>`
+}
+
+function recordEvidence(record: Record<string, unknown>): string {
+  const raw = record.evidence ?? cardObject(record.last).evidence
+  const evidence = cardObject(raw)
+  const tests = cardObject(evidence.tests)
+  const verdict = cardObject(evidence.verdict)
+  const files = evidence.file_count ?? cardList(evidence.files).length
+  const usage = cardObject(record.usage)
+  const labels = [
+    verdict.result ? [verdict.by, verdict.result].filter(Boolean).join(" ") : "",
+    typeof verdict.minors === "number" && verdict.minors > 0 ? counted(verdict.minors, "minor") : "",
+    typeof tests.total === "number" && typeof tests.passed === "number" ? `${tests.passed}/${tests.total} tests` : "",
+    typeof files === "number" && files > 0 ? counted(files, "file") : "",
+    typeof evidence.check === "string" ? [evidence.check, typeof evidence.exit_code === "number" ? `exit code ${evidence.exit_code}` : ""].filter(Boolean).join(" · ") : "",
+    ...cardList(evidence.checks).map((check) => {
+      const { name, result } = cardObject(check)
+      return name ? [name, result].filter(Boolean).join(" · ") : ""
+    }),
+    typeof usage.tokens === "number" ? counted(usage.tokens, "token") : "",
+    typeof raw === "string" ? raw : "",
+  ].filter(Boolean)
+  return labels.length ? `<p class="evidence">${labels.map((label) => `<span class="chip">${esc(label)}</span>`).join("")}</p>` : ""
 }
 
 function columnHead(id: string, count: number): string {
@@ -448,28 +504,29 @@ function columnBlock(column: { id: string; cards?: Record<string, unknown>[]; tr
   return `<details class="col is-${esc(column.id)}"${open}><summary><h2>${head}</h2></summary>${shown}${more}${cut}</details>`
 }
 
-function decisionForm(item: Record<string, unknown>): string {
+function decisionForm(item: Record<string, unknown>, drawer: boolean): string {
   const seen = item.seen && typeof item.seen === "object" ? item.seen as { phase?: unknown; step?: unknown; pendingHash?: unknown } : undefined
   const gate = item.gate === true
+  const approve = item.kind === "release" ? RECORD.approveRelease : ACTION_TEXT.approve
   if (!gate && item.requeueable !== true) return ""
   if (gate && !seen) return ""
   const target = `data-target="${esc(item.id)}"`
   const attrs = seen ? `${target} data-phase="${esc(seen.phase)}" data-step="${esc(seen.step)}" data-hash="${esc(seen.pendingHash)}"` : target
-  const noteId = `note-error-${esc(item.id)}`
+  const noteId = `note-error-${drawer ? "drawer-" : ""}${esc(item.id)}`
   const radioName = `decide-action-${esc(item.id)}`
   const radios: string[] = []
   const buttons: string[] = []
   if (gate && seen) {
     radios.push(`<input type="radio" name="${radioName}" value="approve">`)
     radios.push(`<input type="radio" name="${radioName}" value="reject">`)
-    buttons.push(`<button type="button" class="primary" data-act="approve" ${attrs}>${ACTION_TEXT.approve}</button>`)
+    buttons.push(`<button type="button" class="primary" aria-label="${esc(needsRecommended(approve))}" data-act="approve" ${attrs}>${approve}</button>`)
     buttons.push(`<button type="button" class="ghost danger" data-act="reject" ${attrs}>${ACTION_TEXT.reject}</button>`)
   }
   if (item.requeueable === true) {
     radios.push(`<input type="radio" name="${radioName}" value="requeue">`)
-    buttons.push(`<button type="button" class="ghost" data-act="requeue" ${target}>${ACTION_TEXT.requeue}</button>`)
+    buttons.push(`<button type="button" class="${gate ? "ghost" : "primary"}"${gate ? "" : ` aria-label="${esc(needsRecommended(ACTION_TEXT.requeue))}"`} data-act="requeue" ${target}>${ACTION_TEXT.requeue}</button>`)
   }
-  return `<form data-decide><div hidden>${radios.join("")}</div><div class="field"><div class="note-head"><span class="note-label">${ACTION_TEXT.note}</span></div><textarea data-note data-draft="note:${esc(item.id)}" rows="3" aria-label="${esc(ACTION_TEXT.note)}" aria-describedby="${noteId}"></textarea></div><p class="field-error" id="${noteId}" data-note-error hidden></p><p class="field-error" data-decide-hint hidden>${esc(decideHint)}</p><div class="actions">${buttons.join("")}</div></form>`
+  return `<form data-decide><div hidden>${radios.join("")}</div><label class="field" data-note-field hidden>${ACTION_TEXT.note}<textarea data-note data-draft="note:${esc(item.id)}" rows="3" aria-label="${esc(ACTION_TEXT.note)}" aria-describedby="${noteId}"></textarea></label><p class="field-error" id="${noteId}" data-note-error hidden></p><p class="field-error" data-decide-hint hidden>${esc(decideHint)}</p><div class="actions">${buttons.join("")}</div></form>`
 }
 
 function queuedRow(item: OverlayItem, id: string, writerAlive: boolean, now: number): string {
@@ -527,44 +584,44 @@ export function needsCounts(items: Record<string, unknown>[], overlay?: InboxOve
   return { active, queued: queuedIds.size, ...(oldestAgeSeconds !== undefined ? { oldestAgeSeconds } : {}) }
 }
 
-function questionBlock(summary: unknown): string {
-  if (summary === null || summary === undefined || summary === "") return ""
-  const { lead, rest } = leadQuestion(summary)
-  const head = `<p class="question summary">${escapeProse(lead)}</p>`
-  const extra = rest.trim()
-  const more = extra
-    ? `<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>`
-    : ""
-  const full = extra && (lead.length > 40 || lead.split("\n").length > 2)
-    ? `<details class="question-more"><summary>${fullSummaryLabel}</summary><p class="summary">${escapeProse(summary)}</p></details>`
-    : ""
-  return head + more + full
+function blockerList(blockers: unknown[], item: Record<string, unknown>, now: number, full = false): string {
+  const lines = blockers.map((blocker) => {
+    const { kind, cause, since, ref, unblock } = cardObject(blocker)
+    const stamp = Date.parse(String(since ?? item.sinceUtc ?? ""))
+    const age = Number.isFinite(stamp) && now ? ageTime(Math.max(0, (now - stamp) / 1000), now) : ""
+    const hint = cardObject(unblock).hint
+    return `<li class="record-blocker"><span class="chip">${esc(kind ?? "other")}</span><span class="blocker-cause">${inlineMarkdown(escapeProse(cause ?? blocker))}</span>${age}${full && ref ? recordLink(ref) : ""}${full && hint ? `<span>${esc(hint)}</span>` : ""}</li>`
+  }).join("")
+  return lines ? `<ul class="need-blockers">${lines}</ul>` : ""
 }
 
-function blockerList(blockers: unknown[]): string {
-  return blockers.length
-    ? `<ul class="need-blockers">${blockers.map((text) => `<li class="need-line" tabindex="0">${escapeProse(text)}</li>`).join("")}</ul>`
-    : ""
-}
-
-function structuredReply(item: Record<string, unknown>, ids: string[], write: boolean) {
-  const options = item.options as { id: string; label: string; recommended?: boolean }[] | undefined
-  const actions = options?.length ? options.slice(0, 3) : [
-    ...(item.gate ? [{ id: "approve", label: ACTION_TEXT.approve }, { id: "reject", label: ACTION_TEXT.reject }] : []),
-    ...(item.requeueable ? [{ id: "requeue", label: ACTION_TEXT.requeue }] : []),
-  ]
-  if (!write) return replyBlock(options?.length
-    ? actions.map(({ id }) => `openboard choose ${item.id} ${id}`)
-    : commandList(item))
-  const hash = item.sameAsHash ?? (item.seen as { pendingHash?: string } | null)?.pendingHash
+function recordActions(item: Record<string, unknown>, ids: string[], write: boolean, drawer = false): string {
+  const options = cardList(item.options).map(cardObject).slice(0, 3)
+  if (item.sameAsHash && !Array.isArray(item.options)) {
+    if (item.gate) options.push({ id: "approve", label: ACTION_TEXT.approve }, { id: "reject", label: ACTION_TEXT.reject })
+    if (item.requeueable) options.push({ id: "requeue", label: ACTION_TEXT.requeue })
+  }
+  if (drawer && !write) return replyBlock(commandList(item))
+  if (!write) return openRecordAction(item.id)
+  if (!options.length && !Array.isArray(item.options)) {
+    const form = decisionForm(item, drawer)
+    if (form) return form
+  }
+  if (!options.length) return drawer ? "" : openRecordAction(item.id)
+  const hash = item.sameAsHash ?? cardObject(item.seen).pendingHash
   const applies = ids.length > 1 ? needsApplies(ids) : ""
-  const buttons = actions.map(({ id, label, recommended }) =>
-    `<button type="button" class="${recommended ? "primary" : "ghost"}" data-act="choose" data-option="${esc(id)}" data-target="${esc(item.id)}" data-hash="${esc(hash)}"${recommended ? ` aria-label="${esc(needsRecommended(label))}"` : ""}>${esc(label)}</button>`,
-  ).join("")
-  const note = actions.some(({ id }) => id === "reject") && !options?.length
-    ? `<textarea data-note data-draft="note:${esc(item.id)}" rows="2" aria-label="${esc(ACTION_TEXT.note)}" required></textarea>`
+  const buttons = options.map(({ id, label, recommended, needs_note }, index) => {
+    const primary = recommended || (index === 0 && !options.some((option) => option.recommended))
+    return `<button type="button" class="${primary ? "primary" : "ghost"}" data-act="choose" data-option="${esc(id)}"${needs_note ? " data-needs-note" : ""} data-target="${esc(item.id)}" data-hash="${esc(hash)}"${primary ? ` aria-label="${esc(needsRecommended(String(label)))}"` : ""}>${esc(label)}</button>`
+  }).join("")
+  const note = options.some(({ id, needs_note }) => id === "reject" || id === "requeue" || needs_note)
+    ? `<label class="field" data-note-field hidden>${ACTION_TEXT.note}<textarea data-note data-draft="note:${esc(item.id)}" rows="2"></textarea></label>`
     : ""
-  return `${note}${applies ? `<p class="need-line" data-applies tabindex="0">${esc(applies)}</p>` : ""}<div class="actions">${buttons}</div>`
+  return `${note}${applies ? `<span data-applies hidden>${esc(applies)}</span>` : ""}<div class="actions">${buttons}</div>`
+}
+
+function openRecordAction(id: unknown): string {
+  return `<div class="actions"><button type="button" class="primary" data-id="${esc(id)}">${RECORD.open}</button></div>`
 }
 
 function needsTypeFilters(items: Record<string, unknown>[], active: string): string {
@@ -573,7 +630,7 @@ function needsTypeFilters(items: Record<string, unknown>[], active: string): str
   const total = items.length
   const chip = (id: string, label: string, n: number) =>
     `<button type="button" data-needs-filter="${id}" aria-pressed="${active === id ? "true" : "false"}">${esc(label)} <span class="n">${n}</span></button>`
-  return `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel, total)}${chip("approval", approvalType, counts.approval)}${chip("question", questionType, counts.question)}${chip("blocked", blockedType, counts.blocked)}</div>`
+  return `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel, total)}${counts.approval ? chip("approval", approvalType, counts.approval) : ""}${counts.question ? chip("question", questionType, counts.question) : ""}${counts.blocked ? chip("blocked", blockedType, counts.blocked) : ""}</div>`
 }
 
 export function renderNeeds(
@@ -600,6 +657,7 @@ export function renderNeeds(
     : ""
   const head = drift + rejected + notices
   if (!items.length) return `${head}${empty("needs", runnerOn)}${flag(view)}`
+  if (!items.some((item) => needTypeOf(item) === typeFilter)) typeFilter = "all"
   const filters = needsTypeFilters(items, typeFilter)
   const visible = typeFilter === "all" ? items : items.filter((item) => needTypeOf(item) === typeFilter)
   if (!visible.length) return `${head}${filters}${empty("needs", runnerOn)}${flag(view)}`
@@ -618,7 +676,7 @@ export function renderNeeds(
     const id = String(item.id ?? "")
     const ids = [id, ...(Array.isArray(item.sameAs) ? item.sameAs.map(String) : [])]
     const queued = ids.map((member) => byTarget.get(member)).find((row) => row?.state === "queued")
-    const blockers = Array.isArray(item.blockers) ? item.blockers : undefined
+    const blockers = cardList(item.blockers)
     const overlayRefused = byTarget.get(id)?.state === "refused" ? byTarget.get(id)! : undefined
     const localReason = refused[id]
     const reason = localReason
@@ -626,36 +684,24 @@ export function renderNeeds(
     const depositAt = queued ? (queued.depositedAt ?? (now - queued.ageMs)) : 0
     const clock = queued?.depositedAt != null ? queued.depositedAt + queued.ageMs : now
     const stalled = Boolean(queued && isQueuedStalled(depositAt, clock, writerAlive))
-    const classes = ["card", "is-needs_you", queued ? "is-queued" : "", stalled ? "is-stalled" : "", "is-open"].filter(Boolean).join(" ")
-    const age = typeof item.ageSeconds === "number" ? ageTime(item.ageSeconds, now) : ""
+    const classes = ["card", "is-needs_you", queued ? "is-queued" : "", stalled ? "is-stalled" : ""].filter(Boolean).join(" ")
     const reply = queued
       ? queuedRow(queued, queued.targetId ?? id, writerAlive, now)
-      : blockers ? structuredReply(item, ids, write)
-      : write && (item.seen || item.requeueable === true) ? writeReply(item) : replyBlock(commandList(item))
+      : item.kind === "runner" ? replyBlock(commandList(item)) : recordActions(item, ids, write)
     const banner = !queued && reason ? refusedBanner(reason, id) : ""
     const domain = typeof item.domain === "string" ? item.domain : ""
     const chip = multiDomain && domain ? renderDomainChip(domain, domainTitles[domain]) : ""
-    const more = blockers?.slice(3) ?? []
-    const summary = blockers
-      ? `<p class="need-line" tabindex="0">${escapeProse(item.summary)}</p>${blockerList(blockers.slice(0, 3))}${more.length
-        ? `<details class="question-more"><summary>${needsMore(more.length)}</summary>${blockerList(more)}</details>`
-        : ""}`
-      : questionBlock(item.summary || item.decision)
-    const group = ids.length > 1 ? `<p class="need-line" tabindex="0">${esc(needsSameCause(ids))}</p>` : ""
-    return `<article class="${classes}" data-need="${esc(id)}">
-${banner}
-<div class="need-head">
-<button type="button" class="chip" data-need-toggle aria-expanded="true" aria-label="Toggle ${esc(item.id)}">${esc(item.id)}</button>
-<h3 class="title">${openButton(item.id, item.title)}</h3>
-<span class="age">${age}</span>
-</div>
-<div class="card-body">
-${chip}
-${group}
-${summary}
-${evidenceLine(item.evidence, id)}
-${reply}
-</div>
+    const summary = item.summary || item.decision
+    const group = ids.length > 1 ? `<span class="chip">${esc(needsSameCause(ids))}</span>` : ""
+    const commands = !write && item.kind !== "runner" ? replyBlock(cardList(item.options).length
+      ? cardList(item.options).map((option) => `openboard choose ${item.id} ${cardObject(option).id}`) : commandList(item)) : ""
+    const body = recordBody(item) + blockerList(blockers.slice(3), item, now, true) + commands
+    const details = `<details class="record-details" data-need="${esc(id)}"${body ? "" : " data-measure hidden"}><summary>${RECORD.details}</summary>${body}</details>`
+    return `<article class="${classes}" data-need="${esc(id)}">${banner}
+${recordLead(item, "needs_you", "card", now, chip + group)}
+<div class="record-preview">${summary ? `<p class="record-summary">${inlineMarkdown(escapeProse(summary))}</p>` : ""}
+${blockerList(blockers.slice(0, 3), item, now)}${details}</div>
+<div class="record-card-end">${recordEvidence(item)}${reply}</div>
 </article>`
   }).join("")
   return head + filters + cards + flag(view)
@@ -1122,43 +1168,29 @@ export function renderSessionDrawer(view: SessionDrawer): string {
   return `<article class="panel card" role="dialog" aria-modal="true"><div class="drawer-head"><h2 class="title">${esc(view.title)}</h2><button type="button" class="ghost" data-back aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><p class="quiet">${esc(view.meta)}</p><ol>${events}</ol>${transcript}</article>`
 }
 
-function tabButton(id: string, label: string, selected: boolean): string {
-  return `<button type="button" role="tab" data-tab="${esc(id)}" aria-selected="${selected ? "true" : "false"}">${esc(label)}</button>`
-}
-
-function tabPanel(id: string, body: string, selected: boolean): string {
-  return `<div role="tabpanel" data-tab-panel="${esc(id)}"${selected ? "" : " hidden"}>${body}</div>`
-}
-
-export function renderRecord(record: Record<string, unknown> | undefined): string {
+export function renderRecord(record: Record<string, unknown> | undefined, write = false, now = 0): string {
   if (!record) return `<article class="panel">${empty("needs")}</article>`
-  const history = Array.isArray(record.history) ? [...record.history as Record<string, unknown>[]].reverse() : []
-  const lines = history.map((entry) => {
-    const ts = String(entry.ts ?? "")
-    const parsed = Date.parse(ts)
-    const shown = Number.isFinite(parsed) ? formatUtc(parsed) : esc(ts)
-    const title = Number.isFinite(parsed) ? formatUtc(parsed) : ""
-    const reason = String(entry.reason ?? "")
-    const by = entry.by && typeof entry.by === "object" ? (entry.by as { role?: unknown }).role : ""
-    const owner = by === "owner" || reason.startsWith("rejected:")
-    const note = reason ? `<span class="${owner ? "owner-note" : ""}">${esc(reason)}</span>` : ""
-    return `<li><time title="${esc(title)}">${shown}</time> ${esc(entry.event)} ${note}</li>`
-  }).join("")
-  const branch = record.branch && typeof record.branch === "object" ? record.branch as Record<string, unknown> : undefined
-  const refs = Array.isArray(record.refs) && record.refs.length
-    ? `<p class="meta">refs ${(record.refs as unknown[]).map((id) => `<button type="button" class="chip" data-id="${esc(id)}">${esc(id)}</button>`).join(" ")}</p>`
-    : ""
-  const summary = `${row("kind", record.kind)}${row("status", record.status)}${row("phase", record.phase)}${row("step", record.step)}${row("domain", record.domain)}${row("reason", record.reason)}${row("pending", record.pending, true)}${refs}`
-  const spec = row("body", record.body ?? record.spec, true) || `<p class="quiet">${esc(noDetail)}</p>`
-  const tasks = Array.isArray(record.tasks)
-    ? `<ul>${(record.tasks as Record<string, unknown>[]).map((task) => `<li><button type="button" class="chip" data-id="${esc(task.id)}">${esc(task.id)}</button> ${esc(task.title ?? "")}</li>`).join("")}</ul>`
-    : `<p class="quiet">${esc(noDetail)}</p>`
-  const evidence = evidenceLine(record.evidence) || evidenceLine(record.last && typeof record.last === "object" ? (record.last as { evidence?: unknown }).evidence : undefined) || `<p class="quiet">${esc(noDetail)}</p>`
-  const worktree = branch
-    ? `${row("branch", branch.name)}${row("head", branch.head)}${row("ahead", branch.ahead)}${row("merged", branch.merged)}${typeof branch.name === "string" ? copyBlock(`git checkout ${branch.name}`) : ""}`
-    : `<p class="quiet">${esc(noDetail)}</p>`
-  const hist = `<ol>${lines}</ol>`
-  return `<article class="panel card" role="dialog" aria-modal="true"><div class="drawer-head"><p class="idline"><span class="id">${esc(record.id)}</span>${record.kind ? pill("queued", "", kindLabel(String(record.kind))) : ""}${record.status ? pill("in_progress", "", String(record.status)) : ""}</p><button type="button" class="ghost" data-back aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><h2 class="title" title="${titleAttr(record.title)}">${esc(record.title)}</h2><div class="tabs" role="tablist">${tabButton("summary", tabSummary, true)}${tabButton("spec", tabSpec, false)}${tabButton("tasks", tabTasks, false)}${tabButton("evidence", tabEvidence, false)}${tabButton("worktree", tabWorktree, false)}${tabButton("history", tabHistory, false)}</div>${tabPanel("summary", summary, true)}${tabPanel("spec", spec, false)}${tabPanel("tasks", tasks, false)}${tabPanel("evidence", evidence, false)}${tabPanel("worktree", worktree, false)}${tabPanel("history", `<section><h2 class="sr">${esc(historyTitle)}</h2>${hist}</section>`, false)}${replyBlock(commandList(record))}${record.truncated ? `<p class="cut">${esc(listCut)}</p>` : ""}</article>`
+  const history = cardList(record.history).map(cardObject).reverse()
+  const milestones = new Set(["claimed", "advanced", "held", "accepted", "rejected", "verdict"])
+  const lines = history.filter((entry) => milestones.has(String(entry.event)))
+  const steps = cardList(record.steps)
+  const stepCount = typeof record.stepCount === "number" ? record.stepCount : steps.length
+  const trail = lines.length || stepCount ? `<details class="record-history"><summary>${RECORD.history}</summary><ol>${lines.map((entry) => {
+    const ts = Date.parse(String(entry.ts ?? ""))
+    const event = entry.event === "accepted" || entry.event === "rejected" ? `verdict · ${entry.event}` : entry.event
+    return `<li>${Number.isFinite(ts) ? `<time>${esc(formatUtc(ts))}</time> ` : ""}${esc(event)} ${esc(entry.reason)}</li>`
+  }).join("")}</ol>${steps.length ? `<details><summary>${counted(stepCount, "step")}</summary>${cardItems(steps, esc)}</details>` : stepCount ? `<p>${counted(stepCount, "step")}</p>` : ""}</details>` : ""
+  const column = String(record.column ?? (record.gate ? "needs_you" : "queued"))
+  const actions = record.kind === "epic" || (record.kind === "task" && record.phase !== "held")
+    ? "" : recordActions(record, [String(record.id), ...cardList(record.sameAs).map(String)], write, true)
+  const summary = record.summary || record.pending
+  return `<article class="panel card record-drawer"><div class="drawer-head"><button type="button" class="ghost" data-back>${esc(closeLabel)}</button></div>
+${recordLead(record, column, "drawer", now)}
+${summary ? `<p class="record-drawer-summary">${inlineMarkdown(escapeProse(summary))}</p>` : ""}
+${blockerList(cardList(record.blockers), record, now, true)}
+${recordBody(record, true)}${recordEvidence(record)}
+${actions ? `<div class="record-actions">${actions}</div>` : ""}
+${trail}${record.truncated ? `<p class="cut">${esc(listCut)}</p>` : ""}</article>`
 }
 
 const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: number) => string>> = {

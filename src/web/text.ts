@@ -87,8 +87,6 @@ export const allLabel = "All"
 export const moreLabel = "More"
 export const replyTitle = "Reply"
 export const replyLead = "This page is read-only. Run this in your terminal or in opencode:"
-export const commandsLabel = "Or from a terminal"
-export const commandsLead = "Run one of these in your terminal or in opencode:"
 export const remedyTitle = "Remedy"
 export const remedyLead = "Read the cause, then run"
 export const filtersLabel = "Filters"
@@ -97,7 +95,6 @@ export const historyTitle = "History"
 export const blockersTitle = "Blockers"
 export const unknownDate = "Unknown date"
 export const unknownWhen = "some time ago"
-export const noDetail = "No detail."
 export const modelLabel = "model"
 export const listCut = "List truncated."
 export const otherKind = "Other"
@@ -168,12 +165,13 @@ export const showSystemEvents = "Show system events"
 export const approvalType = "Approval"
 export const questionType = "Question"
 export const blockedType = "Blocked"
-export const tabSummary = "Summary"
-export const tabSpec = "Spec"
-export const tabTasks = "Tasks"
-export const tabEvidence = "Evidence"
-export const tabWorktree = "Worktree"
-export const tabHistory = "History"
+export const RECORD = {
+  missingTitle: "Missing: title", goal: "Goal", acceptance: "Acceptance", scope: "Scope", in: "In", out: "Out",
+  risks: "Risks", dependencies: "Dependencies", progress: "Progress", completedSpecs: "Completed specs", included: "Included",
+  files: "Files", branch: "Branch", unstructured: "Unstructured", notes: "Notes", open: "Open record",
+  details: "Details", history: "History", approveRelease: "Approve release", verdict: "verdict",
+  approval: "Waiting for your approval", question: "Waiting for your reply", blocked: "Waiting to be requeued",
+}
 export const kpiCards = "Cards done"
 export const kpiCycle = "Median cycle"
 export const kpiTokens = "Tokens"
@@ -374,8 +372,6 @@ export function duration(ms: number | string): string {
   return rem ? `${hours} h ${rem} min` : `${hours} h`
 }
 
-export const fullSummaryLabel = "Full summary"
-export const needsMore = (count: number) => `+${count} more`
 export const needsSameCause = (ids: string[]) => `${ids.join(" · ")} same cause`
 export const needsApplies = (ids: string[]) => `Applies to ${new Intl.ListFormat("en").format(ids)}`
 export const needsRecommended = (label: string) => `${label} (recommended)`

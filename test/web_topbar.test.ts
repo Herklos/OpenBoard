@@ -60,7 +60,7 @@ test("renderApp moves filters into context and hides the screen title", () => {
   const homeCss = readFileSync(new URL("../src/web/css/home.css", import.meta.url), "utf8")
   assert.match(homeCss, /@media \(max-width: 600px\) \{[\s\S]*\.chat-stream \{[^}]*display:\s*block[^}]*overflow:\s*visible/)
   const homeUi = readFileSync(new URL("../src/web/ui/home.ts", import.meta.url), "utf8")
-  assert.match(homeUi, /class: "home-need"/)
+  assert.match(homeUi, /map\(renderHomeNeed\)/)
   assert.doesNotMatch(homeUi, /button\(String\(item\.title\)/)
 })
 
@@ -156,14 +156,13 @@ test("rejected status lists escaped ids and reasons with a requeue action when w
   assert.doesNotMatch(renderStatusPill(opts), /data-status-requeue/)
 })
 
-test("domain switcher and chips keep labels on one line; list meta stays in the row body", () => {
+test("domain switcher and chips keep labels on one line; list meta stays on the status line", () => {
   assert.match(css, /\.domain-switch-label/)
   assert.match(css, /\.domain-switch\s*>\s*summary\s*\{[^}]*border-radius:\s*var\(--r-pill\)/)
   assert.match(css, /\.domain-chip\s*\{[^}]*white-space:\s*nowrap/)
   assert.doesNotMatch(css, /\.domain-chip\s*\{[^}]*max-width:\s*7rem/)
-  assert.match(css, /\.record-list\s+\.record-body/)
+  assert.match(css, /\.record-status \.meta/)
   assert.match(css, /\.timeline-body\s+\.record-body/)
-  assert.match(css, /\.record-list\s+\.meta\s*\{[^}]*margin:\s*0/)
   assert.match(css, /\.identity\s*\{[^}]*flex-wrap:\s*nowrap/)
 })
 

@@ -11,7 +11,7 @@ import { familyOf, KINDS, type Config, type FlowEntry, type Role } from "./confi
 export { KINDS }
 import { canonicalDomain } from "./domain-alias.ts"
 
-import { acceptanceCheckRefusal, checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
+import { acceptanceCheckRefusal, acceptanceText, checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
 import { clip } from "./text.ts"
 
 export class BoardError extends Error {
@@ -64,8 +64,8 @@ export type BoardRecord = {
 
 export type NeedsReason = {
   summary: string
-  blockers?: string[]
-  options?: { id: string; label: string; recommended?: boolean }[]
+  blockers?: (string | { kind: string; cause: string; ref?: string; unblock?: { action: string; hint: string } })[]
+  options?: { id: string; label: string; recommended?: boolean; needs_note?: boolean }[]
   groupKey?: string
 }
 
@@ -77,23 +77,33 @@ function checkedNeedsReason(value: unknown): NeedsReason | undefined {
   const line = (text: unknown): text is string =>
     typeof text === "string" && !!text.trim() && !/[\p{Cc}\u2028\u2029]/u.test(text)
   if (!line(summary) || summary.length > 200) return invalid("summary")
-  if (blockers !== undefined && (!Array.isArray(blockers) || blockers.length > 10 ||
-    ![...blockers].every((text) => typeof text === "string" && text.length <= 200))) return invalid("blockers")
+  const structured = (item: unknown) => {
+    if (!isObject(item) || !["dependency", "conflict", "limit", "failure", "decision", "merge", "other"].includes(String(item.kind))
+      || !line(item.cause) || item.cause.length > 120 || Object.keys(item).some((key) => !["kind", "cause", "ref", "unblock"].includes(key))) return false
+    if (item.ref !== undefined && (!line(item.ref) || item.ref.length > 64)) return false
+    const hint = item.unblock
+    return hint === undefined || (isObject(hint) && line(hint.action) && hint.action.length <= 32
+      && line(hint.hint) && hint.hint.length <= 100 && Object.keys(hint).every((key) => key === "action" || key === "hint"))
+  }
+  if (blockers !== undefined && (!Array.isArray(blockers) || blockers.length > 10
+    || (blockers.some((item) => typeof item !== "string") && blockers.length > 5)
+    || ![...blockers].every((item) => typeof item === "string" ? item.length <= 200 : structured(item)))) return invalid("blockers")
   if (groupKey !== undefined && (typeof groupKey !== "string" || !/^[A-Za-z0-9:_-]{1,64}$/.test(groupKey))) return invalid("groupKey")
   const checked: NonNullable<NeedsReason["options"]> = []
   if (options !== undefined) {
     if (!Array.isArray(options) || options.length > 3) return invalid("options")
     for (const option of options) {
       if (!isObject(option)) return invalid("option")
-      const { id, label, recommended } = option
+      const { id, label, recommended, needs_note } = option
       if (typeof id !== "string" || !/^[a-z0-9_-]{1,32}$/.test(id) || !line(label) ||
         (recommended !== undefined && typeof recommended !== "boolean") ||
+        (needs_note !== undefined && typeof needs_note !== "boolean") ||
         checked.some((other) => other.id === id || (other.recommended && recommended))) return invalid("option")
-      checked.push({ id, label, ...(recommended === undefined ? {} : { recommended }) })
+      checked.push({ id, label, ...(recommended === undefined ? {} : { recommended }), ...(needs_note === undefined ? {} : { needs_note }) })
     }
   }
   return {
-    summary, ...(blockers === undefined ? {} : { blockers: [...blockers] }),
+    summary, ...(blockers === undefined ? {} : { blockers: structuredClone(blockers) }),
     ...(options === undefined ? {} : { options: checked }), ...(groupKey === undefined ? {} : { groupKey }),
   }
 }
@@ -424,6 +434,9 @@ const setRunnerValue = <T>(map: Record<string, T>, key: string, value: T) =>
 function checkedFields(fields: unknown, subject: string): Fields {
   if (!isObject(fields)) throw new BoardError("schema_invalid", `${subject}: fields must be an object.`, "Provide a fields object.")
   if (Object.hasOwn(fields, "tags")) throw new BoardError("tags_owner_only", "Tags are managed by the owner.", "Ask the owner to use board_tag.")
+  for (const key of ["usage", "branch", "owner_role"]) {
+    if (Object.hasOwn(fields, key)) throw new BoardError("schema_invalid", `${subject}: ${key} is derived by the board.`)
+  }
   const error = checkFieldTypes(fields, subject)
   if (error) throw new BoardError(error.code, error.message, error.next)
   return { ...fields }
@@ -1066,8 +1079,7 @@ export class Board {
   private refuseCheckMismatch(record: { kind: string; body?: string; fields: Record<string, unknown>; flow: FlowEntry[]; domain?: string }) {
     if (record.kind !== "task" && record.kind !== "spec_row") return
     const flow = record.kind === "task" ? record.flow : this.specTaskFlow(record.domain)
-    const texts = [record.body ?? ""]
-    if (typeof record.fields.acceptance === "string") texts.push(record.fields.acceptance)
+    const texts = [record.body ?? "", ...acceptanceText(record.fields.acceptance)]
     const error = acceptanceCheckRefusal(texts, flow ? this.roleCheckOf(flow) : undefined)
     if (error) throw new BoardError(error.code, error.message, error.next)
   }
@@ -1103,7 +1115,8 @@ export class Board {
           const { tags: _tags, ...fields } = source.fields
           const sections = [`From ${source.id} (${source.kind}): ${source.title}`]
           if (source.body) sections.push(source.body)
-          if (typeof fields.acceptance === "string" && fields.acceptance.trim()) sections.push(`Acceptance criteria:\n${fields.acceptance}`)
+          const acceptance = acceptanceText(fields.acceptance)
+          if (acceptance.length) sections.push(`Acceptance criteria:\n${acceptance.join("\n")}`)
           this.file({ kind: handoff.to, title: source.title, body: sections.join("\n\n"), fields, refs: [source.id], domain: domainName }, undefined, { handoff: { from: source.id } })
         } catch { /* pending via pendingHandoffs(); retried on sweep/open */ }
         finally { this.handoffsBusy = false }

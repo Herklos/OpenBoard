@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Home and board lists show compact record rows. Needs me cards have one Details disclosure and ask for a note when you choose Reject or Requeue. Record drawers show structured sections, evidence and collapsed History in one scroll.
+- Record fields can include a goal, an acceptance list, scope and risks. Needs reasons can include typed blockers. Existing text bodies, string acceptance and string blockers still load. No journal migration is required.
+
 ## 0.8.5 - 2026-12-14
 
 ### Fixed

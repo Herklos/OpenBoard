@@ -123,7 +123,6 @@ test("home puts Today first and a Needs you row has no button", (t) => {
   assert.match(css, /width\s*<\s*600px\)[\s\S]*\.today-sessions\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/)
   assert.match(css, /\.today-fail\.is-zero\s*\{[^}]*var\(--ink-3\)/)
   assert.match(css, /\.today-fail\.is-hot\s*\{[^}]*var\(--danger\)/)
-  assert.match(css, /line-clamp:\s*2/)
   const page = home({
     navigate() {}, record() {}, send: async () => false, confirm: async () => false, edit() {}, toast() {},
   })
@@ -142,13 +141,9 @@ test("home puts Today first and a Needs you row has no button", (t) => {
   ])
   assert.match(strip!, /Sessions<\/span><progress class="today-bar" value="25" max="100"[^>]*><\/progress><\/span>/)
   const needs = page.root.querySelector(".home-needs")!
-  const row = needs.querySelector(".home-need")!
-  assert.equal(row.tag, "a")
-  assert.match(row.text(), /T-9/)
-  assert.match(row.text(), /Hold the merge/)
-  assert.match(row.text(), /A reason that stays on the row\./)
-  assert.equal(row.querySelectorAll("button").length, 0)
-  assert.equal(needs.querySelectorAll("button").length, 0)
+  assert.match(needs.text(), /<article[^>]*home-need[\s\S]*<a[^>]*data-id="T-9"[^>]*>Hold the merge/)
+  assert.match(needs.text(), /A reason that stays on the row\./)
+  assert.doesNotMatch(needs.text(), /<button/)
 })
 
 test("Home shows a usage warning as one Needs you item", (t) => {
@@ -162,9 +157,8 @@ test("Home shows a usage warning as one Needs you item", (t) => {
   assert.deepEqual(needs.querySelectorAll(".home-line").map((row) => row.text()), [warning])
 })
 
-test("Today aligns all four cells from the top and Needs you uses the Chromium line clamp", () => {
+test("Today aligns all four cells from the top", () => {
   const css = readFileSync(new URL("../src/web/css/home.css", import.meta.url), "utf8")
   assert.match(css, /\.today-strip\s*\{[^}]*repeat\(4,/)
   assert.match(css, /\.today-k\s*\{[^}]*align-content:\s*start/)
-  assert.match(css, /\.home-need-summary\s*\{[^}]*-webkit-line-clamp:\s*2/)
 })

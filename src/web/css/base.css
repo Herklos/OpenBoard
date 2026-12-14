@@ -20,14 +20,14 @@ body { font-variant-numeric: tabular-nums; }
 
 .summary { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; margin: var(--space-3) 0 0; }
 
-.lead, .reply > p, .reply-commands > p { overflow-wrap: anywhere; max-width: 68ch; }
+.lead, .reply > p { overflow-wrap: anywhere; max-width: 68ch; }
 
 .lead { margin: 0 0 var(--space-3); }
 
 .quiet, .empty, .k, .cut,
-.meta, .reply > p, .reply-commands > p { color: var(--ink-3); }
+.meta, .reply > p { color: var(--ink-3); }
 
-.reply > p, .reply-commands > p, .meta, .quiet { font: 450 var(--t-meta) var(--font-sans); }
+.reply > p, .meta, .quiet { font: 450 var(--t-meta) var(--font-sans); }
 
 h2 { font: 600 var(--t-section) var(--font-sans); margin: var(--space-4) 0 var(--space-2); }
 

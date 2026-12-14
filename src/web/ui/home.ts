@@ -1,6 +1,7 @@
+import { renderHomeNeed } from "../render.ts"
 import type { Message, Proposal } from "../../chat.ts"
 import { domainLabel } from "../domains.ts"
-import { ago, HOME, kindLabel } from "../text.ts"
+import { HOME, kindLabel } from "../text.ts"
 import { button, h } from "./dom.ts"
 
 type Row = Record<string, unknown>
@@ -33,6 +34,12 @@ export function home(actions: {
   const readonly = h("p", { class: "quiet", hidden: true }, HOME.readOnly)
   const form = h("form", { class: "chat-compose" }, composer, send, readonly)
   const needs = h("div", null)
+  needs.addEventListener("click", (event) => {
+    const link = (event.target as Element | null)?.closest<HTMLAnchorElement>("a[data-id]")
+    if (!link?.dataset.id || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    actions.record(link.dataset.id)
+  })
   const today = h("div", null)
   const working = h("div", null)
   working.addEventListener("click", (event) => {
@@ -184,21 +191,9 @@ export function home(actions: {
         button(text, { class: "starter", disabled: !writable }, () => fill(text)))))
       if (follow) stream.scrollTop = stream.scrollHeight
     }
-    const items: HTMLElement[] = data.needs.slice(0, 3).map((item) => {
-      const row = h("a", { class: "home-need", href: `#${String(item.id)}` },
-        h("span", { class: "home-need-line" },
-          h("code", { class: "chip" }, String(item.id)),
-          h("span", { class: "home-need-title" }, String(item.title)),
-          h("time", null, ago(Number(item.ageSeconds ?? 0)))),
-        item.summary ? h("p", { class: "home-need-summary" }, String(item.summary)) : null)
-      row.addEventListener("click", (event) => {
-        event.preventDefault()
-        actions.record(String(item.id))
-      })
-      return row
-    })
-    items.push(...(data.usageWarnings ?? []).map((text) => h("p", { class: "home-line" }, text)))
-    needs.replaceChildren(...(items.length ? items : [h("p", { class: "quiet" }, HOME.noneWaiting)]))
+    needs.innerHTML = data.needs.slice(0, 3).map(renderHomeNeed).join("")
+    for (const warning of data.usageWarnings ?? []) needs.append(h("p", { class: "home-line" }, warning))
+    if (!data.needs.length && !data.usageWarnings?.length) needs.append(h("p", { class: "quiet" }, HOME.noneWaiting))
     if (data.work !== undefined) working.innerHTML = data.work
     if (data.today !== undefined) today.innerHTML = data.today
     tickWork()

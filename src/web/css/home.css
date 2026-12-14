@@ -37,11 +37,7 @@
 .today-bar::-moz-progress-bar { background: var(--accent); }
 .today-fail.is-zero { color: var(--ink-3); }
 .today-fail.is-hot { color: var(--danger); }
-.home-need { display: grid; gap: var(--space-1); color: var(--ink); text-decoration: none; }
-.home-needs a:not(.home-need) { color: var(--accent); display: inline-flex; align-items: center; min-height: var(--control-h); }
-.home-need-line { display: flex; gap: var(--space-2); min-width: 0; }
-.home-need-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.home-need-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.home-needs .section-head a { color: var(--accent); display: inline-flex; align-items: center; min-height: var(--control-h); }
 .agent-session { display: block; overflow-wrap: anywhere; }
 .home-chat, .home-side { display: grid; gap: var(--space-4); min-width: 0; }
 .home-primary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); }

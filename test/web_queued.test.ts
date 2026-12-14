@@ -65,7 +65,7 @@ const overlayQueued = {
 
 test("queued Needs me card keeps place, dims, and replaces actions with a status row", () => {
   const html = renderNeeds({ items: [need, other] }, true, overlayQueued, Date.parse("2026-12-11T12:00:12.000Z"))
-  assert.match(html, /class="card is-needs_you is-queued is-open"/)
+  assert.match(html, /class="card is-needs_you is-queued"/)
   assert.match(html, /Approve queued/)
   assert.match(html, /data-cancel="0123456789abcdef"/)
   assert.match(html, /Cancel/)
@@ -139,7 +139,7 @@ test("queued wins over refused for the same target and counts agree", () => {
     ],
   }
   const html = renderNeeds({ items: [need] }, true, overlay, Date.now())
-  assert.match(html, /class="card is-needs_you is-queued is-open"/)
+  assert.match(html, /class="card is-needs_you is-queued"/)
   assert.match(html, /Approve queued/)
   assert.match(html, /data-cancel="0123456789abcdef"/)
   assert.doesNotMatch(html, /Not applied: too late|data-act="approve"/)
@@ -374,10 +374,10 @@ test("CSS covers queued dim, stalled warn, spinner and reduced-motion static dot
   assert.doesNotMatch(css, /border-left:\s*3px solid var\(--warn\)/)
 })
 
-test("open Needs me card actions stick above the mobile bottom bar", () => {
-  assert.match(css, /@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*position:\s*sticky/)
-  assert.match(css, /\.card\.is-needs_you\.is-open\s+\.actions\s*\{[\s\S]*bottom:\s*calc\(var\(--bottom-h\)[\s\S]*var\(--space-/)
-  assert.match(css, /\.card\.is-needs_you:not\(\.is-open\)\s+\.card-body|\.card\.is-needs_you:not\(\.is-open\) \.card-body/)
+test("drawer actions stay sticky and inactive note fields stay hidden", () => {
+  const drawer = readFileSync(new URL("../src/web/css/drawer.css", import.meta.url), "utf8")
+  assert.match(drawer, /\.record-actions\s*\{[^}]*position:\s*sticky;[^}]*bottom:\s*0/)
+  assert.match(css, /\[data-note-field\]\[hidden\]\s*\{[^}]*display:\s*none/)
 })
 
 test("overlay drift banner names installed and CLI versions", () => {

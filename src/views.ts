@@ -1,10 +1,11 @@
+import { recordUsage } from "./stats.ts"
 // Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
 import { basename, dirname } from "node:path"
 import type { BoardEvent } from "./events.ts"
 import { breakerLine, loginGroups, loginNeededLine, sanitizeProviderText } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { providerGuidance } from "./credentials.ts"
-import { published } from "./guards.ts"
+import { dependencies, published } from "./guards.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
@@ -99,6 +100,7 @@ export type ViewsOpts = {
 type LeaseView = { role: string; session: string; expiresAt: string }
 type WorkView = { branch: string | null; worktree: string | null; commit: string | null }
 type Card = {
+  ageSeconds?: number
   id: string
   title: string
   step: string
@@ -442,6 +444,24 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   const now = opts.now
   const out: Record<string, unknown> = { version: 1, now: now.toISOString() }
   let cut = false
+  const usage = !want || ["record", "records", "needs", "board"].includes(want) ? recordUsage(state.events) : undefined
+  function cardFields(record: BoardRecord, full = false) {
+    const { goal, acceptance, scope, risks, notes } = record.fields
+    const role = expectedRole(record) ?? record.run.last?.role
+    const depends = full ? dependencies(record) : []
+    const spend = usage?.get(record.id)
+    return {
+      ...(role ? { owner_role: role } : {}),
+      ...(typeof goal === "string" && full ? { goal } : {}),
+      ...(Array.isArray(acceptance) ? { acceptance } : typeof acceptance === "string" && full ? { legacyAcceptance: acceptance } : {}),
+      ...(scope && full ? { scope } : {}),
+      ...(Array.isArray(risks) ? { risks } : {}),
+      ...(typeof notes === "string" && full ? { notes } : {}),
+      ...(spend ? { usage: spend } : {}),
+      ...(depends.length ? { depends_on: depends } : {}),
+    }
+  }
+
   const noteCut = (flag?: true) => { if (flag) cut = true }
 
   if (!want || want === "needs") {
@@ -458,11 +478,13 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         id: record.id,
         title: record.title,
         kind: record.kind,
+        ...cardFields(record, true),
+        ...(record.body ? { body: record.body } : {}),
         sinceUtc,
         ageSeconds: ageSeconds(sinceUtc, now),
         decision: reason?.summary ?? record.run.pending?.summary ?? record.run.reason ?? (record.run.phase === "awaiting_approval" ? "approve or reject" : NOT_SET),
         summary: record.run.pending ? (record.run.pending.summary ?? record.run.last?.summary ?? null) : null,
-        ...(reason ? { ...reason, blockers: reason.blockers ?? [] } : {}),
+        ...(reason ? { ...reason, blockers: (reason.blockers ?? []).map((blocker) => typeof blocker === "string" ? blocker : { ...blocker, since: sinceUtc }) } : {}),
         evidence: last?.evidence ?? null,
         submitter: last ? { role: last.role, family: last.family } : null,
         reply: replyOf(record),
@@ -592,6 +614,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const card: Card = {
         id: record.id,
         title: record.title,
+        ...cardFields(record),
+        ageSeconds: ageSeconds(state.history(record.id)?.created ?? "", now),
         step: stepFraction(record),
         role: expectedRole(record),
         tags: [...record.tags],
@@ -942,6 +966,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         kind: record.kind,
         status: record.status,
         column: columnOf(record, state.config.roles, now),
+        ...cardFields(record),
+        ageSeconds: ageSeconds(state.history(record.id)?.created ?? "", now),
         step: stepFraction(record),
         role: expectedRole(record),
         refs: [...(record.refs ?? [])],
@@ -973,9 +999,37 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         branch = { name: seen.name, head: seen.head.slice(0, 64), ahead: seen.ahead, merged: seen.merged }
       } catch { branch = { name: tree.branch, head: tree.head.slice(0, 64), ahead: 0, merged: false } }
     }
+    const pending = record.run.pending
+    const waiting = record.run.phase === "held" || record.run.phase === "awaiting_approval"
+    const sinceUtc = waitingEntry(record, history)?.ts ?? history?.updated ?? history?.created ?? ""
+    const evidence = record.run.last?.evidence
+    const structuredEvidence = isObject(evidence) ? { ...evidence } : {}
+    if (verdict && !structuredEvidence.verdict) structuredEvidence.verdict = {
+      by: verdict.by?.role, result: verdict.event === "accepted" ? "approved" : "rejected",
+    }
+    const children = record.kind === "epic"
+      ? [...new Set([...inboundOf(index, record.id, "part_of"), ...inboundOf(index, record.id, "targets")])].filter((child) => ["spec", "spec_row"].includes(child.kind)) : []
+    const included = record.kind === "release" ? inboundOf(index, record.id, "ships_in").slice(0, BOUNDS.records)
+      .map(({ id, title, status }) => ({ id, title, status })) : []
     out.record = {
       id: record.id,
       title: record.title,
+      ...cardFields(record, true),
+      column: columnOf(record, state.config.roles, now),
+      ageSeconds: ageSeconds(sinceUtc, now),
+      ...(children.length ? { progress: { done: children.filter((item) => published(item)).length, total: children.length } } : {}),
+      ...(included.length ? { included } : {}),
+      ...(Object.keys(structuredEvidence).length ? { evidence: structuredEvidence } : {}),
+      ...(waiting ? {
+        gate: parkGate(record),
+        requeueable: record.run.phase === "held" || pending?.gate === false,
+        seen: pending ? decisionSeen(record) : null,
+        commands: commandsOf(record),
+        ...(pending?.reason ? {
+          ...pending.reason,
+          blockers: pending.reason.blockers?.map((blocker) => typeof blocker === "string" ? blocker : { ...blocker, since: sinceUtc }),
+        } : {}),
+      } : {}),
       body: record.body,
       kind: record.kind,
       status: record.status,

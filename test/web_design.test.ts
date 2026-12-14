@@ -259,7 +259,7 @@ test("the page shell and CSS stay inside the CSP", () => {
   }
 })
 
-test("history highlights owner notes from real HistoryEntry fields", () => {
+test("History shows the reason for a held milestone", () => {
   const html = renderRecord({
     id: "T-1",
     title: "Bound retries",
@@ -269,10 +269,8 @@ test("history highlights owner notes from real HistoryEntry fields", () => {
       { seq: 15, ts: "2026-12-10T16:20:00.000Z", event: "held", step: "builder.implement", reason: "rejected: not this scope" },
     ],
   })
-  assert.match(html, /<span class="owner-note">look at the index<\/span>/)
-  assert.match(html, /<span class="owner-note">rejected: not this scope<\/span>/)
-  assert.doesNotMatch(html, /owner-note">built it/)
-  assert.doesNotMatch(html, /class="owner-note"><\/span>/)
+  assert.match(html, /held rejected: not this scope/)
+  assert.doesNotMatch(html, /look at the index|built it/)
 })
 
 test("a stale dist warns once, and a release tree does not", () => {

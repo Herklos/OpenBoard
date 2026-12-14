@@ -188,7 +188,7 @@ test("multiline summary keeps newlines and never emits replacement char", () => 
   assert.match(html, /First question\?/)
   assert.match(html, /More detail\./)
   assert.match(html, /\n\n/)
-  assert.match(html, /Show more/)
+  assert.match(html, /<summary>Details<\/summary>/)
   assert.equal(html.includes("\uFFFD"), false)
   assert.match(css, /white-space:\s*pre-wrap|pre-line/)
 })

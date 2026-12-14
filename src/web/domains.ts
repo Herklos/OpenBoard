@@ -1,3 +1,4 @@
+import { cardArticle } from "./render.ts"
 import { canonicalDomain, COLUMN_LABEL, kindLabel } from "./text.ts"
 
 const esc = (value: unknown) => String(value ?? "")
@@ -92,16 +93,7 @@ function rowMeta(row: RecordRow): string {
 
 export function renderRecordsList(rows: RecordRow[], emptyText = "Nothing here yet."): string {
   if (!rows.length) return `<p class="empty">${esc(emptyText)}</p>`
-  const items = rows.map((row) => {
-    const refs = row.refs?.length ? `<span class="quiet refs">${row.refs.map((id) => esc(id)).join(" ")}</span>` : ""
-    return `<li class="record-row">
-  <button type="button" class="chip" data-id="${esc(row.id)}">${esc(row.id)}</button>
-  <div class="record-body">
-    <span class="title" title="${titleAttr(row.title)}">${esc(row.title)}</span>
-    <span class="meta">${rowMeta(row)}</span>
-  </div>${refs}
-</li>`
-  }).join("")
+  const items = rows.map((row) => `<li class="record-row">${cardArticle(row, row.column, false)}</li>`).join("")
   return `<ul class="record-list dense">${items}</ul>`
 }
 
@@ -116,7 +108,7 @@ export function renderRecordsBoard(rows: RecordRow[], columns?: string[]): strin
   const cols = ids.map((id) => {
     const cards = by.get(id) ?? []
     const body = cards.length
-      ? cards.map((row) => `<article class="card"><button type="button" class="chip" data-id="${esc(row.id)}">${esc(row.id)}</button><p class="title" title="${titleAttr(row.title)}">${esc(row.title)}</p><p class="meta">${rowMeta(row)}</p></article>`).join("")
+      ? cards.map((row) => cardArticle(row, id, false)).join("")
       : `<p class="empty col-empty">${esc("—")}</p>`
     return `<details class="col" open><summary>${esc(columnLabel(id))} <span class="n">${cards.length}</span></summary><div class="col-body">${body}</div></details>`
   }).join("")

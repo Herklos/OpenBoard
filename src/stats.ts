@@ -197,6 +197,29 @@ function usageRow(samples: UsageSample[]): UsageRow {
   }
 }
 
+function pushUsage(map: Map<string, UsageSample[]>, key: string, sample: UsageSample) {
+  const list = map.get(key)
+  if (list) list.push(sample)
+  else map.set(key, [sample])
+}
+
+export function recordUsage(events: readonly Pick<BoardEvent, "type" | "data">[]): Map<string, { tokens?: number; cost_usd?: number }> {
+  const groups = new Map<string, UsageSample[]>()
+  for (const { type, data } of events) {
+    if (type !== "runner_stopped" || typeof data.record !== "string" || typeof data.role !== "string") continue
+    pushUsage(groups, data.record, usageSample(data.role, data))
+  }
+  const result = new Map<string, { tokens?: number; cost_usd?: number }>()
+  for (const [id, samples] of groups) {
+    const { total, cost } = usageRow(samples)
+    if (typeof total === "number" || typeof cost === "number") result.set(id, {
+      ...(typeof total === "number" ? { tokens: total } : {}),
+      ...(typeof cost === "number" ? { cost_usd: cost } : {}),
+    })
+  }
+  return result
+}
+
 export function todayUsage(events: readonly BoardEvent[], now: Date): UsageRow {
   const start = localDayStart(now)
   const end = now.getTime()
@@ -472,11 +495,6 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
   const usageByRole = new Map<string, UsageSample[]>()
   const usageByModel = new Map<string, UsageSample[]>()
   const usageByProvider = new Map<string, UsageSample[]>()
-  const pushUsage = (map: Map<string, UsageSample[]>, key: string, sample: UsageSample) => {
-    const list = map.get(key)
-    if (list) list.push(sample)
-    else map.set(key, [sample])
-  }
   for (const sample of usageSamples) {
     pushUsage(usageByRole, sample.role, sample)
     const model = sample.model ?? na("not reported")

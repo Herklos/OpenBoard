@@ -666,7 +666,19 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (record) {
         const snap = snapshot({ view: "record", id: record[1] })
         if ("missing" in snap || "broken" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
-        return send(res, 200, JSON.stringify(snap.views.record), "application/json; charset=utf-8")
+        const view = snap.views.record as Record<string, unknown>
+        const claimed = new Set<string>()
+        const tools = readActivity(boardDir).filter((line) => {
+          if (line.type === "end" || line.type === "claim") claimed.delete(line.session)
+          if (line.type === "claim" && line.card === record[1]) claimed.add(line.session)
+          return line.type === "tool" && typeof line.ok === "boolean" && (line.card === record[1] || claimed.has(line.session))
+        })
+        return send(res, 200, JSON.stringify({
+          ...view, ...(tools.length ? {
+            stepCount: tools.length,
+            steps: tools.slice(-50).map((line) => line.tool ?? "Tool call"),
+          } : {}),
+        }), "application/json; charset=utf-8")
       }
       const sessionPath = /^\/api\/session\/([^/]{1,200})$/.exec(decoded)
       if (sessionPath) {
