@@ -318,6 +318,12 @@ roles:
 
 It relies on the dependent-card wait (see Ordering) and on cards that are actually independent. A card worktree is created from `runner.base_branch`, or from the checkout's current branch. It does not contain unmerged commits from a card it `depends_on`. Each card gets its own worktree and branch, `max_per_role` caps the builder sessions, and a card that depends on unmerged work waits (see Ordering). `spikes/tests/t30_parallel_builders.mjs` verified on Linux with opencode 2.5.0 that two overlapping builder sessions finish independent tasks through the runner, with distinct worktrees, branches and leases, and that `openboard verify` reports clean projections. Use this only for cards that do not need each other's unmerged work.
 
+## Decision files
+
+Filing a `decision` adds a domain tag. A role's decision is tagged with the domain that defines that role. The owner's decision is tagged with the domain passed to `openboard file --domain`, the web screen, or `board_file`, and otherwise has no domain tag. `openboard list --tag <t>` prints only records with that tag. The board and record views include `tags` and, for a decision, `domainTag`.
+
+When a decision becomes `approved` or `done`, the writer saves `decisions/<ID>-<slug>.md` at the repository root. The slug comes from the title the first time the file is written and does not change if the title changes later. The file is plain Markdown: title, id, domain tag, status, approved date, body, goal, acceptance, scope and risks. `decisions.commit` in `.board/config.yaml` defaults to true and commits only that file (`git add` and `git commit --only`) with the message `Record decision <ID>: <title>`, using the repository's git identity. The commit runs only when this directory is the git work tree and no merge or rebase is in progress. `decisions.commit: false` still writes the file and does not commit. A failed write or commit is a `decision_file_failed` journal line and does not undo the approval. A successful write is `decision_recorded`.
+
 ## Several repositories on one machine
 
 One opencode server can serve multiple repository locations. OpenBoard keys each writer by the real path of its main checkout. On Linux with opencode 2.5.0, `spikes/tests/t31_two_repos.mjs` filed one task per repository and let each runner complete its task. Each journal contained only its own records, and `openboard verify` reported `projections ok` in both repositories.

@@ -434,9 +434,22 @@ function parseUsage(raw: unknown): Config["usage"] {
   return { warn }
 }
 
+export type DecisionsConfig = { commit: boolean }
+
+function parseDecisions(raw: unknown): DecisionsConfig {
+  if (raw === undefined) return { commit: true }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("decisions must be an object.")
+  const body = raw as Record<string, unknown>
+  const unknown = Object.keys(body).find((key) => key !== "commit")
+  if (unknown) throw new Error(`decisions.${unknown} is unknown.`)
+  if (body.commit !== undefined && typeof body.commit !== "boolean") throw new Error("decisions.commit must be a boolean.")
+  return { commit: body.commit !== false }
+}
+
 export type Config = {
   providers?: string[]
   push: { enabled: boolean }
+  decisions: DecisionsConfig
   sandbox: SandboxConfig
   domains: Record<string, Domain>
   runner: RunnerConfig
@@ -726,7 +739,7 @@ export function loadConfig(boardDir: string): Config {
   const server = raw.server
   const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
   const observability = parseObservability(raw.observability)
-  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
+  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

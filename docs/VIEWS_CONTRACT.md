@@ -108,7 +108,7 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 
 `domains` item: `{name, title, icon, owns, screens, default_new, badge}`. `badge` counts needs items plus active work (queued / in progress / in review / held) for kinds the domain owns. `screens` are the domain.yaml screen objects. A screen can include `new: {kind, child_of?}`, where `child_of` maps an open record kind to a child kind. A same-kind mapping keeps the open record’s parent. The domain can specify `default_new`. These fields are optional for existing manifests and records.
 
-`records` row: `{id, title, kind, status, column, step, role, refs, domain, untrusted}` plus optional additive `fields` (`date`, `order`, `goal`, `acceptance` count and `risks` count when present). Filter with `kind` (comma-separated) and optional `status` (comma-separated). Bound 100.
+`records` row: `{id, title, kind, status, column, step, role, refs, domain, untrusted}` plus optional additive `fields` (`date`, `order`, `goal`, `acceptance` count and `risks` count when present). A `decision` row also has `tags` and `domainTag` (`domainTag` is the domain id on the record, or null). The `record` view already has `tags` and adds `domainTag` for a decision. Filter with `kind` (comma-separated) and optional `status` (comma-separated). Bound 100.
 
 The web snapshot includes `needs.ids` so the top bar can count beyond the card limit and exclude queued actions. Needs items also carry additive `domain` (from the record or the owning domain; null on a single-domain board is fine).
 
