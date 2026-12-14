@@ -1,10 +1,10 @@
 import {
-  ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_MORE, SCREEN_LABEL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
+  ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_MORE, SCREEN_LABEL, ago, actionVerb, allLabel, approvalType, blockedType,
   blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, fullSummaryLabel, historyTitle, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
   ACTIVITY_LIMIT, loadOlderLabel, moreLabel, newEventsLabel, newLabel, needsApplies, needsMore, needsRecommended, needsSameCause, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
   stalledNoWriter, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
-import type { FeedItem } from "./feed.ts"
+import type { FeedItem, FeedStep } from "./feed.ts"
 import { iconMarkup } from "./icons.ts"
 import { domainLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
 
@@ -165,7 +165,9 @@ export function paintListCursor(items: readonly CursorEl[], cursor: number): voi
 }
 
 export function openListItem(item: { querySelector(sel: string): { click(): void } | null } | undefined): void {
-  item?.querySelector("[data-id]")?.click()
+  const card = item?.querySelector("[data-id]")
+  if (card) { card.click(); return }
+  item?.querySelector("[data-session]")?.click()
 }
 
 export function selectDecide(
@@ -944,10 +946,46 @@ export function mergeRefusedIntoActivity(
   return extra.length ? [...events, ...extra] : events
 }
 
-function clock(ts: string): string {
+const RUNNER_FOLD = new Set(["runner_suspended", "runner_resumed", "runner_fallback"])
+
+function activityClock(ts: string, now: number): string {
   const parsed = Date.parse(ts)
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString().slice(11, 19) : ts
+  if (!Number.isFinite(parsed)) return ""
+  if (now > parsed && now - parsed < 60 * 60 * 1000) return `${Math.floor((now - parsed) / 60000)}m`
+  const d = new Date(parsed)
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `${p(d.getHours())}:${p(d.getMinutes())}`
 }
+
+function plainTimes(ts: string): string {
+  const parsed = Date.parse(ts)
+  if (!Number.isFinite(parsed)) return ts
+  const d = new Date(parsed)
+  const p = (n: number) => String(n).padStart(2, "0")
+  const local = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())} local`
+  return `${local} · ${new Date(parsed).toISOString()}`
+}
+
+type OutcomeKind = "running" | "held" | "limit" | "failed" | "done"
+
+function outcomeKind(item: FeedItem): OutcomeKind {
+  const verb = item.verb ?? ""
+  const text = `${verb} ${item.sentence}`.toLowerCase()
+  if (verb === "running" || verb === "claimed") return "running"
+  if (verb === "held" || verb === "blocked") return "held"
+  if (/\blimit\b/.test(text)) return "limit"
+  if (item.problem || verb === "failed" || verb === "error" || verb === "runner_refused" || verb === "runner_stopped" || (verb === "end" && (text.includes("failed") || text.includes("idle")))) return "failed"
+  return "done"
+}
+
+function outcomeWord(item: FeedItem): string {
+  const kind = outcomeKind(item)
+  if (kind === "failed" && /\bidle\b/i.test(`${item.verb ?? ""} ${item.sentence}`)) return "idle"
+  return kind
+}
+
+const OUTCOME_ICON: Record<OutcomeKind, string> = { running: "play", held: "pause", limit: "gauge", failed: "x", done: "check" }
+const OUTCOME_COLOR: Record<OutcomeKind, string> = { running: "accent", held: "warn", limit: "info", failed: "danger", done: "ok" }
 
 
 
@@ -960,21 +998,47 @@ function feedSentence(item: FeedItem): string {
   return item.sentence
 }
 
-function feedRow(item: FeedItem): string {
-  const parsed = Date.parse(item.ts)
-  const tip = Number.isFinite(parsed) ? formatUtc(parsed) : ""
-  const dataTs = Number.isFinite(parsed) ? ` data-ts="${parsed}"` : ""
-  const tone = item.problem ? (String(item.verb).includes("fail") || item.sentence.includes("✗") ? " is-err" : " is-warn") : ""
-  const role = item.role
-    ? `<button type="button" class="feed-role" data-feed-role="${esc(item.role)}">${esc(item.role)}</button>`
-    : ""
-  const card = item.card
-    ? `<button type="button" class="feed-card" data-feed-card="${esc(item.card)}">${esc(item.card)}</button> `
-    : ""
-  const sentence = item.session
-    ? `<button type="button" class="feed-sentence" data-session="${esc(item.session)}">${esc(feedSentence(item))}</button>`
-    : `<span class="feed-sentence">${esc(feedSentence(item))}</span>`
-  return `<div class="feed-line${tone}" data-event="${esc(item.key)}"><time${dataTs} title="${esc(tip)}">${esc(clock(item.ts))}</time>${role}<span class="feed-body">${card}${sentence}</span></div>`
+function summaryText(item: FeedItem): string {
+  let text = feedSentence(item)
+  const card = item.card ?? ""
+  if (card && (text.startsWith(`${card} `) || text.startsWith(`${card}:`) || text.startsWith(`${card}·`))) text = text.slice(card.length).replace(/^[\s·:]+/, "")
+  return text.replace(/^(held|failed|done|running|claimed|limit|idle)\s*:\s*/i, "")
+}
+
+function stepHtml(step: FeedStep, verb = ""): string {
+  const parsed = Date.parse(step.ts)
+  const d = new Date(parsed)
+  const p = (n: number) => String(n).padStart(2, "0")
+  const clock = Number.isFinite(parsed) ? `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` : step.ts
+  const role = step.role ? `<button type="button" data-feed-role="${esc(step.role)}">${esc(step.role)}</button>` : ""
+  const bits = [step.model, step.tokens, step.duration].filter(Boolean).map((bit) => `<span class="n">${esc(bit)}</span>`).join("")
+  const mark = verb ? ` data-verb="${esc(verb)}"` : ""
+  return `<li${mark}><time>${esc(clock)}</time>${role}${bits}<span>${esc(step.sentence)}</span><span class="when">${esc(plainTimes(step.ts))}</span></li>`
+}
+
+function groupRow(item: FeedItem, now: number): string {
+  const kind = outcomeKind(item)
+  const summary = summaryText(item)
+  const title = item.title || summary
+  const role = item.role ? `<button type="button" class="chip" data-feed-role="${esc(item.role)}">${esc(item.role)}</button>` : ""
+  const card = item.card ? `<button type="button" class="chip" data-feed-card="${esc(item.card)}">${esc(item.card)}</button>` : ""
+  const label = item.session
+    ? `<button type="button" class="ttl" data-session="${esc(item.session)}">${esc(title)}</button>`
+    : `<span class="ttl">${esc(title)}</span>`
+  const steps = (item.steps?.length ? item.steps : [{ ts: item.ts, role: item.role, sentence: summary || item.sentence }]).map((step) => stepHtml(step)).join("")
+  return `<details class="act-group" data-event="${esc(item.key)}"><summary><span class="ic is-${kind}" style="color:var(--${OUTCOME_COLOR[kind]})">${iconMarkup(OUTCOME_ICON[kind])}</span><span class="mid">${card}${role}${label}<span class="out">${esc(outcomeWord(item))}</span></span><time class="t">${esc(activityClock(item.ts, now))}</time><span class="sum">${esc(summary)}</span></summary><ol class="act-steps" style="grid-column:1/-1">${steps}</ol></details>`
+}
+
+function chipOk(item: FeedItem, chip?: FeedChip | null): boolean {
+  if (!chip) return true
+  if (chip.kind === "role") return item.role === chip.value
+  return (item.card ?? "") === chip.value
+}
+
+function runnerBlock(items: FeedItem[]): string {
+  const label = `${items.length} runner event${items.length === 1 ? "" : "s"}`
+  const steps = items.map((item) => stepHtml({ ts: item.ts, role: item.role, sentence: item.sentence }, item.verb ?? "")).join("")
+  return `<details class="act-runner" style="color:var(--ink-3)" data-event="runner|${esc(items[0]!.key)}"><summary>${esc(label)}</summary><ol class="act-steps" style="grid-column:1/-1">${steps}</ol></details>`
 }
 
 export function activityBody(
@@ -984,43 +1048,53 @@ export function activityBody(
   filter: string,
   opts?: { newCount?: number; chip?: FeedChip | null },
 ): string {
-  const problemCount = merged.filter((item) => feedMatches(item, "problems")).length
-  const events = merged.filter((item) => feedMatches(item, filter, opts?.chip))
+  const problems = filter === "problems" || filter === "failures"
+  const folded = merged.filter((item) => RUNNER_FOLD.has(item.verb ?? "") && chipOk(item, opts?.chip) && (!problems || item.problem))
+  const events = merged.filter((item) => !RUNNER_FOLD.has(item.verb ?? "") && feedMatches(item, filter, opts?.chip))
   const limited = events.length > ACTIVITY_LIMIT
   const shown = limited ? events.slice(0, ACTIVITY_LIMIT) : events
-  const chip = (id: string, label: string, badge = 0) => {
-    const mark = badge > 0 ? ` <span class="badge">${badge}</span>` : ""
-    return `<button type="button" data-activity-filter="${id}" aria-pressed="${filter === id ? "true" : "false"}">${esc(label)}${mark}</button>`
-  }
-  const extra = opts?.chip
-    ? `<button type="button" data-feed-clear>${esc(opts.chip.value)} ✕</button>`
-    : ""
-  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("problems", activityProblems, problemCount)}${extra}</div>`
+  const token = problems ? "problems" : opts?.chip?.value
+  const extra = token ? `<button type="button" data-feed-clear>${esc(token)} ✕</button>` : ""
+  const filters = `<div class="filters" role="group" aria-label="Filter by role or card"><input type="text" data-activity-query placeholder="Filter by role or card" aria-label="Filter by role or card">${extra}</div>`
   const newCount = opts?.newCount ?? 0
   const newPill = newCount > 0
     ? `<button type="button" class="activity-new" data-activity-new>${esc(newEventsLabel(newCount))}</button>`
     : ""
-  if (!shown.length) return `${filters}${newPill}${empty("activity")}${flag(view)}`
-  const groups = new Map<string, { heading: string; title: string; list: FeedItem[] }>()
+  const blocks: { ts: string; html: string }[] = shown.map((item) => ({ ts: item.ts, html: groupRow(item, now) }))
+  const byDay = new Map<string, FeedItem[]>()
+  for (const item of folded) {
+    const parsed = Date.parse(item.ts)
+    const key = Number.isFinite(parsed) ? localDayKey(parsed) : unknownDate
+    const list = byDay.get(key) ?? []
+    list.push(item)
+    byDay.set(key, list)
+  }
+  for (const list of byDay.values()) {
+    list.sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)
+    blocks.push({ ts: list[0]!.ts, html: runnerBlock(list) })
+  }
+  blocks.sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)
+  if (!blocks.length) return `${filters}${newPill}${empty("activity")}${flag(view)}`
+  const groups = new Map<string, { heading: string; title: string; html: string[] }>()
   const order: string[] = []
-  for (const event of shown) {
-    const parsed = Date.parse(event.ts)
+  for (const block of blocks) {
+    const parsed = Date.parse(block.ts)
     const key = Number.isFinite(parsed) ? localDayKey(parsed) : unknownDate
     let group = groups.get(key)
     if (!group) {
       group = {
         heading: Number.isFinite(parsed) ? localDayHeading(parsed, now || parsed) : unknownDate,
         title: Number.isFinite(parsed) ? localDayTitle(parsed) : "",
-        list: [],
+        html: [],
       }
       groups.set(key, group)
       order.push(key)
     }
-    group.list.push(event)
+    group.html.push(block.html)
   }
   const body = order.map((key) => {
     const group = groups.get(key)!
-    return `<section><h2 title="${esc(group.title)}">${esc(group.heading)}</h2>${group.list.map((event) => feedRow(event)).join("")}</section>`
+    return `<section class="act-day"><h2>${esc(group.heading)} <span class="sr">${esc(group.title)}</span></h2>${group.html.join("")}</section>`
   }).join("")
   const older = view?.truncated || limited
     ? `<button type="button" class="ghost activity-older" data-activity-older>${esc(loadOlderLabel)}</button>`

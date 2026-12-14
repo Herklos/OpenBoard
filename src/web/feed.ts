@@ -96,21 +96,63 @@ export function activityLineSentence(line: ActivityLine, showText: boolean): str
   return message
 }
 
+export type FeedStep = {
+  ts: string
+  role: string
+  sentence: string
+  model?: string
+  tokens?: string
+  duration?: string
+}
+
 export type FeedItem = {
   ts: string
   role: string
   sentence: string
   session?: string
   card?: string
+  title?: string
   verb?: string
   problem: boolean
   key: string
+  steps?: FeedStep[]
 }
 
 const BAD = new Set(["failed", "idle", "limit"])
 
 function toolKey(line: ActivityLine): string {
   return `${line.tool ?? ""}\0${line.target ?? ""}`
+}
+
+function tokenText(line: ActivityLine): string {
+  const tokens = line.tokens
+  if (!tokens) return ""
+  const sum = Object.values(tokens).reduce((total, n) => total + (typeof n === "number" ? n : 0), 0)
+  return sum ? formatTokenCount(sum) : ""
+}
+
+function stepsFor(rows: ActivityLine[], showText: boolean): FeedStep[] {
+  const model = rows.find((line) => line.model)?.model
+  return collapseToolCalls(rows).filter((line) => showText || line.type !== "text").map((line) => {
+    const dur = typeof line.ms === "number" ? (line.ms < 1000 ? `${line.ms}ms` : duration(line.ms))
+      : typeof line.duration_ms === "number" ? duration(line.duration_ms) : ""
+    const tokens = tokenText(line)
+    const modelName = line.model || model || ""
+    return {
+      ts: line.ts,
+      role: line.role,
+      sentence: activityLineSentence(line, showText),
+      ...(modelName ? { model: modelName } : {}),
+      ...(tokens ? { tokens } : {}),
+      ...(dur ? { duration: dur } : {}),
+    }
+  })
+}
+
+function cardTitle(events: Record<string, unknown>[], card?: string): string | undefined {
+  if (!card) return undefined
+  const hit = events.find((event) => event.record === card && typeof event.title === "string" && event.title)
+  return hit ? String(hit.title) : undefined
 }
 
 function collapseToolCalls(lines: ActivityLine[]): ActivityLine[] {
@@ -158,8 +200,11 @@ export function mergeFeed(
       if (cause && !sentence.includes(cause)) sentence = `${sentence} · ${cause}`
       const next = `opencode session export ${session}`
       if (BAD.has(String(end.outcome ?? "")) && !sentence.includes(next)) sentence = `${sentence} · ${next}`
+      const title = cardTitle(events, card)
       items.push({
         ts: end.ts, role, sentence, session, card, verb: "end",
+        ...(title ? { title } : {}),
+        steps: stepsFor(rows, showText),
         problem: BAD.has(String(end.outcome ?? "")), key: `session|${session}`,
       })
       continue
@@ -170,8 +215,11 @@ export function mergeFeed(
     const steps = collapseToolCalls(rows).filter((line) => line.type === "tool").length
     const elapsed = Date.parse(last.ts) - Date.parse(start.ts)
     const cardBit = card ? `${card} ` : ""
+    const title = cardTitle(events, card)
     items.push({
       ts: last.ts, role, session, card, verb: "running", problem: false, key: `session|${session}`,
+      ...(title ? { title } : {}),
+      steps: stepsFor(rows, showText),
       sentence: `${cardBit}running in ${duration(Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0)} · ${stepPhrase(steps)}`,
     })
   }
@@ -181,7 +229,7 @@ export function mergeFeed(
     if (session && covered.has(session) && verb.startsWith("runner_")) continue
     const card = typeof event.record === "string" ? event.record : ""
     if (card && verb.startsWith("runner_") && items.some((item) => item.card === card && item.session && covered.has(item.session))) continue
-    if (verb.startsWith("runner_") && !BAD.has(String(event.outcome ?? "")) && verb !== "runner_refused" && verb !== "runner_suspended" && verb !== "runner_fallback"
+    if (verb.startsWith("runner_") && !BAD.has(String(event.outcome ?? "")) && verb !== "runner_refused" && verb !== "runner_suspended" && verb !== "runner_resumed" && verb !== "runner_fallback"
       && !BAD.has(String(event.detail ?? ""))) continue
     if (["server_started", "server_demoted", "domain_installed", "lease_release_skipped", "inbox_applied"].includes(verb)) continue
     const sentence = journalSentence({
@@ -197,12 +245,14 @@ export function mergeFeed(
     if (!sentence || (sentence === verb && verb !== "claimed")) continue
     const problem = verb === "runner_refused" || verb === "runner_suspended" || BAD.has(String(event.outcome ?? "")) || BAD.has(String(event.detail ?? ""))
       || ["blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error"].includes(verb)
+    const title = typeof event.title === "string" && event.title ? event.title : undefined
     items.push({
       ts: String(event.ts ?? ""),
       role: String(event.actor ?? ""),
       sentence,
       session: session || undefined,
       card: card || undefined,
+      ...(title ? { title } : {}),
       verb,
       problem,
       key: `${event.ts ?? ""}|${verb}|${verb === "runner_fallback" ? event.eventIndex : card}`,

@@ -67,7 +67,7 @@ test("renderApp moves filters into context and hides the screen title", () => {
 test("standalone screen renders still expose filters for unit tests", () => {
   assert.match(renderBoard({ kind: "task", counts: { task: 1 }, columns: [{ id: "queued", cards: [{ id: "T-1", title: "One" }] }] }), /class="filters"/)
   assert.match(renderNeeds({ items: [{ id: "T-1", title: "Wait", reply: "openboard status" }] }), /data-needs-filter/)
-  assert.match(renderActivity({ events: [] }), /data-activity-filter/)
+  assert.match(renderActivity({ events: [] }), /placeholder="Filter by role or card"/)
   assert.match(renderApp({ views: { stats: { html: renderStats({ tasksPerHour: 1, parallelism: {}, roles: {}, tasks: [], held: 0, requeued: 0 }) } } }, "stats"), /data-since/)
 })
 
