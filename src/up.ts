@@ -9,7 +9,8 @@ import { readAgentModels } from "./agent-models.ts"
 import { missingCredentials } from "./credentials.ts"
 import { missingModels } from "./models.ts"
 import { loadConfig } from "./config.ts"
-import { listDomains } from "./domain.ts"
+import { canonicalDomain } from "./domain-alias.ts"
+import { installDomain, installedDomains, listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { sandboxUsable } from "./sandbox.ts"
@@ -192,7 +193,12 @@ export async function runUp(opts: UpOptions): Promise<number> {
     return 1
   }
 
-  const domains = logLevel === "quiet" ? [] : listDomains(root, fileURLToPath(new URL("../templates", import.meta.url)))
+  const templates = fileURLToPath(new URL("../templates", import.meta.url))
+  if (!installedDomains(root).some((domain) => canonicalDomain(domain.name) === "general")) {
+    installDomain(root, "general", { templates })
+    out("installed general; it stays on every board")
+  }
+  const domains = logLevel === "quiet" ? [] : listDomains(root, templates)
   const domainTitles = new Map(domains.map(({ name, title }) => [name, title]))
   const config = logLevel === "quiet" ? undefined : loadConfig(boardDir)
   const models = config ? readAgentModels(root, [...new Set([...Object.keys(config.roles), "primary"])]) : {}

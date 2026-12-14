@@ -7,10 +7,12 @@ import { applyPlan, InitError, planBackup, planFiles, sha, type DomainReport, ty
 import { Board } from "./store.ts"
 
 export class DomainError extends Error {
-  readonly code: "unknown_domain" | "invalid_domain" | "not_installed" | "domain_in_use" | "usage" | "owns_conflict"
-  constructor(code: DomainError["code"], message: string) {
+  readonly code: "unknown_domain" | "invalid_domain" | "not_installed" | "domain_in_use" | "usage" | "owns_conflict" | "general_required"
+  readonly next?: string
+  constructor(code: DomainError["code"], message: string, next?: string) {
     super(message)
     this.code = code
+    this.next = next
   }
 }
 
@@ -293,6 +295,7 @@ export function removeDomain(root: string, name: string) {
   const manifest = readManifest(root)
   const key = resolveInstalled(Object.keys(manifest.domains), name)
   name = canonicalDomain(name)
+  if (name === "general") throw new DomainError("general_required", "Domain general is always installed.", "Leave general installed.")
   if (!Object.hasOwn(manifest.domains, key)) throw new DomainError("not_installed", `Domain ${name} is not installed.`)
   const installed = manifest.domains[key]!
   delete manifest.domains[key]
@@ -382,7 +385,8 @@ export function domainCommand(args: string[], root: string, templates: string, o
     out("name  content  status  title")
     for (const d of listDomains(root, templates)) {
       const changes = [d.modified.length && "modified", d.missing.length && "missing"].filter(Boolean)
-      out(`${d.name}  ${d.content}  ${d.installed ? "installed" : "available"}  ${d.title}${changes.length ? ` (${changes.join(", ")})` : ""}`)
+      const status = d.name === "general" && d.installed ? "always" : d.installed ? "installed" : "available"
+      out(`${d.name}  ${d.content}  ${status}  ${d.title}${changes.length ? ` (${changes.join(", ")})` : ""}`)
       const path = join(root, d.path)
       let detail: ReturnType<typeof parseDomain> | undefined
       try {
