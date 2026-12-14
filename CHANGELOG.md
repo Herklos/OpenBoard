@@ -16,6 +16,7 @@
 - The logo and an empty URL fragment open General Home when installed. Empty More menus are hidden and single overflow items appear directly.
 - Status panels stay open during refreshes. The rejected list shows each ID and reason, with Requeue available for records on writable boards.
 - Activity shows one row per card run: a status icon, the card, the title, the outcome and the time, with the summary on the next line. Open a row for the steps, with the clock time, role, model, tokens, duration and the local and UTC time. Runner events fold into one line. One field filters by a role, a card or problems.
+- The Stats screen shows a 7 d or 30 d range, four headlines (cards done, median cycle, tokens, spend), throughput, where the time goes, usage by model, and an occupancy strip. With fewer than three finished cards it shows the headlines and `Not enough data for charts yet.` `openboard stats` text is unchanged. `--json` includes `chart`.
 
 ## 0.8.3 - 2026-12-14
 

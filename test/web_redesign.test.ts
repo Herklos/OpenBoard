@@ -183,14 +183,11 @@ test("stats is a screen with throughput, parallelism, occupancy and task duratio
   assert.equal(SCREENS.indexOf("stats" as never), SCREENS.length - 1)
   const html = renderApp({ views: { stats: { html: renderStats(stats) } } }, "stats")
   assert.match(html, /<h1 class="sr">Stats<\/h1>/)
-  assert.match(html, /2\.5/)
-  assert.match(html, /<progress[^>]*value="0\.75"/)
-  assert.match(html, /1\.25/)
+  assert.match(html, /Cards done/)
+  assert.match(html, /Not enough data for charts yet\./)
   assert.match(html, /2 h 5 min/)
-  assert.match(html, /n\/a \(no runner_stopped\)/)
-  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/)
   assert.doesNotMatch(html, /<b>x/)
-  assert.match(renderApp({ views: { stats: { html: renderStats({ ...stats, tasks: [], roles: "n/a (empty window)", parallelism: "n/a (empty window)", tasksPerHour: "n/a (empty window)" }) } } }, "stats"), /n\/a \(empty window\)/)
+  assert.match(renderApp({ views: { stats: { html: renderStats({ ...stats, tasks: [], roles: "n/a (empty window)", parallelism: "n/a (empty window)", tasksPerHour: "n/a (empty window)" }) } } }, "stats"), /Not enough data for charts yet\./)
   assert.equal(duration(45_000), "45 s")
   assert.equal(duration(125_000), "2 min")
   assert.equal(duration(7_500_000), "2 h 5 min")
@@ -206,9 +203,8 @@ test("the stats screen shows one usage table from boardStats", () => {
     ev(2, 2, "runner_stopped", { role: "builder", session: "s2", outcome: "advanced", model: "openai/gpt-5", diag: { tokens: tokens(25_000, 0, 0, 0), cost: 0.25 } }),
     ev(3, 3, "runner_stopped", { role: "reviewer", session: "s3", outcome: "idle" }),
   ], { verifiers: new Set(["reviewer"]) })
-  const html = renderApp({ views: { stats: { html: renderStats(view) } } }, "stats")
-  assert.match(html, /<caption>Usage<\/caption>/)
-  assert.equal(html.match(/<table/g)?.length, 1)
+  const html = renderApp({ views: { stats: { html: renderStats({ ...view, tasks: [{ totalMs: 1 }, { totalMs: 1 }, { totalMs: 1 }] }) } } }, "stats")
+  assert.match(html, /<caption>Usage by model<\/caption>/)
   assert.match(html, /725k/)
   assert.match(html, /anthropic/)
   assert.match(html, /openai/)
@@ -236,7 +232,7 @@ test("the server serves the stats view", async () => {
     const body = JSON.parse(one.body) as { roles?: unknown; html?: string }
     assert.ok("roles" in body)
     assert.match(body.html ?? "", /data-since="7d"/)
-    assert.match(body.html ?? "", /Usage/)
+    assert.match(body.html ?? "", /Cards done/)
   } finally { await web.close() }
 })
 
@@ -650,23 +646,15 @@ test("needTypeOf uses gate for approval vs question", () => {
   assert.equal(needTypeOf({ requeueable: true, blocked: "waiting on T-1" }), "blocked")
 })
 
-test("stats parallelism bars mark builder with accent class and leave others neutral", () => {
-  const html = renderApp({
-    views: {
-      stats: {
-        html: renderStats({
-          ...stats,
-          parallelism: {
-            builder: { max: 2, average: 1.25 },
-            reviewer: { max: 1, average: 0.5 },
-          },
-        }),
-      },
-    },
-  }, "stats")
-  assert.match(html, /class="hbar is-builder"/)
-  assert.match(html, /class="hbar"[^>]*>\s*<span>reviewer<\/span>/)
-  assert.match(screensCss, /\.hbar\.is-builder[\s\S]*--accent|\.hbar:not\(\.is-builder\)[\s\S]*progress/)
+test("stats time bar uses accent for working time", () => {
+  const html = renderStats({
+    ...stats,
+    tasks: [{ totalMs: 1, buildMs: 10, reviewMs: 0, reviewWaitMs: 0, humanMs: 0 }, { totalMs: 1 }, { totalMs: 1 }],
+    chart: { days: [1, 2], timeMs: { working: 10, you: 0, merge: 0, held: 0 }, occupancy: [0, 1], maxParallel: 1 },
+  })
+  assert.match(html, /class="seg seg-work"/)
+  assert.match(html, /seg-work/)
+  assert.match(html, /background:var\(--accent\)/)
 })
 
 test("status severity menu lists rejected reasons and offers doctor --fix for drift", () => {
