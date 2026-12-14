@@ -1,3 +1,4 @@
+import { countPhrase } from "../text.ts"
 export { canonicalDomain, DOMAIN_ALIASES } from "../domain-alias.ts"
 export type ScreenName = "needs" | "board" | "agents" | "failures" | "roadmap" | "release" | "activity" | "stats"
 
@@ -464,7 +465,9 @@ export function statsSpan(since: string, until: string): string {
 }
 
 export function statsRoleMeta(sessions: string, idle: string, limit: string, failures: string): string {
-  return `${sessions} sessions, ${idle} idle, limit ${limit}, failures ${failures}`
+  const n = Number(sessions)
+  const label = Number.isInteger(n) && sessions === String(n) ? countPhrase(n, "session") : `${sessions} sessions`
+  return `${label}, ${idle} idle, limit ${limit}, failures ${failures}`
 }
 
 export function schemeFromHash(hash: string): "" | "light" | "dark" {

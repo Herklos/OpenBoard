@@ -3,7 +3,7 @@ import type { BoardEvent } from "./events.ts"
 import { localDayStart, localTime } from "./clock.ts"
 import type { UsageWarn } from "./config.ts"
 import type { TokenUse } from "./cause.ts"
-import { formatCost, formatTokenCount } from "./text.ts"
+import { countPhrase, formatCost, formatTokenCount } from "./text.ts"
 
 export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "roles", "ownerFiled", "gates", "usage"] as const
 export const USAGE_KEYS = ["sessions", "input", "output", "reasoning", "cacheRead", "total", "cost"] as const
@@ -502,7 +502,7 @@ export function formatStats(stats: BoardStats): string {
   else {
     for (const [role, row] of Object.entries(stats.roles)) {
       const failures = Object.entries(row.failures).map(([kind, n]) => `${kind} ${n}`).join(", ") || "none"
-      lines.push(`  ${role}: sessions ${row.sessions}, occupied ${row.occupied}, idle ${row.idle}, limit ${row.limit}, failures ${failures}, rejections ${row.rejections}, cycleMs ${row.cycleMs}`)
+      lines.push(`  ${role}: ${countPhrase(row.sessions, "session")}, occupied ${row.occupied}, idle ${row.idle}, limit ${row.limit}, failures ${failures}, rejections ${row.rejections}, cycleMs ${row.cycleMs}`)
     }
   }
   lines.push("ownerFiled:")

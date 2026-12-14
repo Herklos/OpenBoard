@@ -80,12 +80,35 @@ export function renderWorking(model: WorkModel): string {
   return model.lines.map((line) => `<p class="work-idle">${esc(line.role)} — ${esc(line.reason)}</p>`).join("")
 }
 
+export type TodayEvent = {
+  ts: string
+  type: string
+  id?: string
+  phase?: string
+  status?: string
+  outcome?: string
+  role?: string
+  retrying?: boolean
+  retry?: boolean
+}
+
 export type TodayInput = {
   now: Date
   sessions: number
   limit: number
-  events: { ts: string; type: string; id?: string; phase?: string; status?: string; outcome?: string }[]
+  events: TodayEvent[]
   activity: { ts: string; type: string; tokens?: { input?: number; output?: number; reasoning?: number; cache_read?: number; cache_write?: number }; cost?: number }[]
+}
+
+function fallbackContinued(events: TodayEvent[], index: number): boolean {
+  const role = events[index]?.role
+  for (let next = index + 1; next < events.length; next++) {
+    const event = events[next]!
+    if (role && event.role && event.role !== role) continue
+    if (event.type === "runner_stopped") return false
+    if (event.type === "runner_fallback" || (event.type === "runner_started" && event.retry === true)) return true
+  }
+  return false
 }
 
 export function todayNumbers(input: TodayInput): { sessions: number; limit: number; done: number; failures: number; tokens: number | null; cost: number | null; cells: number } {
@@ -93,10 +116,11 @@ export function todayNumbers(input: TodayInput): { sessions: number; limit: numb
   const today = (ts: string) => ts.slice(0, 10) === day
   const done = new Set<string>()
   let failures = 0
-  for (const event of input.events) {
+  for (let index = 0; index < input.events.length; index++) {
+    const event = input.events[index]!
     if (!today(event.ts)) continue
     if ((event.phase === "done" || event.status === "done") && event.id) done.add(event.id)
-    if (event.type === "runner_stopped" && event.outcome === "failed") failures++
+    if (event.type === "runner_stopped" && event.outcome === "failed" && !(event.retrying === true && fallbackContinued(input.events, index))) failures++
   }
   let tokens = 0
   let known = false

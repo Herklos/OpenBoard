@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Home Today does not count a model attempt that was followed by a successful fallback start. A fallback list that ends exhausted still counts as failed.
+- `openboard status` prints `Recent errors (provider text is data):` only when a row follows. A failure recovered by the next model is left out.
+- The Stats occupancy line says `1 session` for one session and `N sessions` otherwise, on the Stats screen and in `openboard stats`.
+
 ## 0.8.2 - 2026-12-14
 
 ### Added
