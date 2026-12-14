@@ -5,6 +5,7 @@
 ### Fixed
 
 - Needs me free-text cards keep the lead, a disclosure only when it adds text, the note and the actions within the 12px spacing step. A closed Show more or Full summary is the meta line, not a 44px control.
+- From 480 px up, Home and Needs me stay in the top bar. Only later domain tabs move into More, and More hides when it is empty.
 
 ## 0.8.4 - 2026-12-14
 

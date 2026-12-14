@@ -1167,6 +1167,24 @@ const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: numbe
   release: renderRelease,
 }
 
+export type NavTab = { screen: string; label: string }
+
+export function isPinnedNavTab(tab: NavTab): boolean {
+  return tab.screen === "needs" || tab.screen === "home" || tab.label === HOME.title
+}
+
+export function navOverflowOrder<T extends NavTab>(tabs: readonly T[]): T[] {
+  return tabs.filter((tab) => !isPinnedNavTab(tab))
+}
+
+export function selectNavOverflow<T extends NavTab>(tabs: readonly T[], overflowCount: number): { stay: T[]; overflow: T[] } {
+  const candidates = navOverflowOrder(tabs)
+  const n = Math.max(0, Math.min(Math.floor(overflowCount) || 0, candidates.length))
+  const overflow = candidates.slice(candidates.length - n)
+  const leaving = new Set<T>(overflow)
+  return { stay: tabs.filter((tab) => !leaving.has(tab)), overflow }
+}
+
 export function renderNav(
   current: string,
   needsCount = 0,
