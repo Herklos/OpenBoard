@@ -20,7 +20,7 @@ import { projectionFacts } from "../status.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { journalSentence, visibleActivity } from "./feed.ts"
-import { todayNumbers } from "./live.ts"
+import { renderToday, renderWorking, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
 import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./render.ts"
 import { openUrl } from "./open.ts"
@@ -166,6 +166,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const pingMs = options.pingMs ?? PING_MS
   let streams = 0
   let previous = ""
+  let workTitles: Record<string, string> = {}
+  let workWaiting: WorkWaiting[] = []
   let lastSeq = 0
   let lastJournal: "live" | "stopped" = "stopped"
   let seenSeq = -1
@@ -229,7 +231,18 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       }
       if (!filters?.view) {
         const now = new Date()
-        views.today = todayNumbers({
+        const showText = config.observability.show.includes("text")
+        const activity = readActivity(boardDir)
+        const roles = (views.agents as { roles?: { role: string; state?: { kind?: string; detail?: string } }[] } | undefined)?.roles ?? []
+        workWaiting = roles.filter((role) => role.state?.kind !== "running" && role.state?.kind !== "interactive").map((role) => ({
+          role: role.role,
+          reason: (role.state?.detail ?? "").replace(/\s*\(claimMs \d+\)/g, "").trim(),
+        }))
+        workTitles = {}
+        for (const event of (views.activity as { events?: { record?: string; title?: string }[] } | undefined)?.events ?? []) {
+          if (event.record && event.title) workTitles[event.record] = event.title
+        }
+        views.today = renderToday(todayNumbers({
           now,
           sessions: board.runner.days[now.toISOString().slice(0, 10)] ?? 0,
           limit: board.config.runner.max_sessions_per_day,
@@ -241,8 +254,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             status: typeof event.data.status === "string" ? event.data.status : undefined,
             outcome: typeof event.data.outcome === "string" ? event.data.outcome : undefined,
           })),
-          activity: readActivity(boardDir),
-        })
+          activity,
+        }))
+        views.work = renderWorking(workingNow(visibleActivity(activity, showText), {
+          now: now.getTime(), showText, titles: workTitles, waiting: workWaiting,
+        }))
       }
       return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views }
     } finally { board.close() }
@@ -682,10 +698,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     return found
   }
   const publishActivity = () => {
-    const lines = visibleActivity(takeActivity(), config.observability.show.includes("text"))
+    const showText = config.observability.show.includes("text")
+    const lines = visibleActivity(takeActivity(), showText)
     if (!lines.length) return
+    const html = renderWorking(workingNow(visibleActivity(readActivity(boardDir), showText), {
+      now: Date.now(), showText, titles: workTitles, waiting: workWaiting,
+    }))
     for (const res of clients) {
-      try { writeEvent(res, "activity", { lines }) } catch { clients.delete(res) }
+      try { writeEvent(res, "activity", { lines, html }) } catch { clients.delete(res) }
     }
   }
   takeActivity()

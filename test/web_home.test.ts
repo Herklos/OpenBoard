@@ -70,6 +70,7 @@ const document = {
 Object.assign(globalThis, { document, sessionStorage: { getItem: () => null, setItem() {} } })
 
 const { home } = await import("../src/web/ui/home.ts")
+const { renderToday, renderWorking, workingNow } = await import("../src/web/live.ts")
 
 test("home update paints working now and a today strip with no activity", () => {
   const page = home({
@@ -80,11 +81,12 @@ test("home update paints working now and a today strip with no activity", () => 
     edit() {},
     toast() {},
   })
+  const idleWork = renderWorking(workingNow([], { now: Date.now(), showText: false, titles: {}, waiting: [] }))
   page.update({
     write: false,
     needs: [],
-    activity: [],
-    live: { lines: [], showText: false, titles: {}, waiting: [] },
+    work: idleWork,
+    today: renderToday({ sessions: 0, limit: 0, done: 0, failures: 0, tokens: null, cost: null, cells: 0 }),
   })
   const idle = page.root.text()
   assert.match(idle, /Nothing running\./)
@@ -94,14 +96,11 @@ test("home update paints working now and a today strip with no activity", () => 
   page.update({
     write: false,
     needs: [],
-    activity: [{ ts: "2026-12-14T12:00:00.000Z", sentence: "just now Runner" }],
-    live: {
-      lines: [],
-      showText: false,
-      titles: {},
+    work: renderWorking(workingNow([], {
+      now: Date.now(), showText: false, titles: {},
       waiting: [{ role: "builder", reason: "waiting: no eligible records" }],
-    },
-    today: { sessions: 0, limit: 20, done: 0, failures: 0, tokens: null, cost: null, cells: 0 },
+    })),
+    today: renderToday({ sessions: 0, limit: 20, done: 0, failures: 0, tokens: null, cost: null, cells: 0 }),
   })
   const painted = page.root.text()
   assert.match(painted, /Nothing running\./)

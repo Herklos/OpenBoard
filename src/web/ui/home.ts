@@ -1,7 +1,5 @@
 import type { Message, Proposal } from "../../chat.ts"
-import type { ActivityLine } from "../../activity.ts"
 import { domainLabel } from "../domains.ts"
-import { renderToday, renderWorking, workingNow, type TodayNumbers, type WorkWaiting } from "../live.ts"
 import { ago, HOME, kindLabel } from "../text.ts"
 import { button, h } from "./dom.ts"
 
@@ -134,12 +132,14 @@ export function home(actions: {
 
   let chatKey = ""
   let pulseData: Pulse | undefined
-  let live: { lines: ActivityLine[]; showText: boolean; titles: Record<string, string>; waiting: WorkWaiting[] } = { lines: [], showText: false, titles: {}, waiting: [] }
-  let todayNumbers: TodayNumbers | undefined
-  function paintWork() {
-    working.innerHTML = renderWorking(workingNow(live.lines, { now: Date.now(), showText: live.showText, titles: live.titles, waiting: live.waiting }))
+  function tickWork() {
+    for (const node of working.querySelectorAll<HTMLElement>("[data-start]")) {
+      const seconds = Math.max(0, Math.floor((Date.now() - Number(node.dataset.start)) / 1000))
+      const minutes = Math.floor(seconds / 60)
+      node.textContent = `${minutes ? `${minutes}m` : ""}${seconds % 60}s · ${node.dataset.steps ?? "0"} ${HOME.stepCount}`
+    }
   }
-  function update(data: { pulse?: Pulse; chat?: Chat; write: boolean; needs: Row[]; activity: Row[]; live?: typeof live; today?: TodayNumbers }) {
+  function update(data: { pulse?: Pulse; chat?: Chat; write: boolean; needs: Row[]; work?: string; today?: string }) {
     writable = Boolean(data.write && data.chat?.write)
     syncForm()
     if (data.pulse !== pulseData) {
@@ -180,15 +180,11 @@ export function home(actions: {
         h("time", null, ago(Number(item.ageSeconds ?? 0)))),
       button(String(item.title), { class: "home-link" }, () => actions.record(String(item.id)))))
       : [h("p", { class: "quiet" }, HOME.noneWaiting)]))
-    if (data.live) live = data.live
-    if (data.today) todayNumbers = data.today
-    paintWork()
-    const strip = renderToday(todayNumbers ?? { sessions: 0, limit: 0, done: 0, failures: 0, tokens: null, cost: null, cells: 0 })
-    today.replaceChildren(h("div", { class: "today-slot" }))
-    const slot = today.querySelector(".today-slot")
-    if (slot) slot.innerHTML = strip
+    if (data.work !== undefined) working.innerHTML = data.work
+    if (data.today !== undefined) today.innerHTML = data.today
+    tickWork()
   }
-  const tick = setInterval(paintWork, 1000)
+  const tick = setInterval(tickWork, 1000)
   tick.unref?.()
   return { root, update, stop() { clearInterval(tick) } }
 }

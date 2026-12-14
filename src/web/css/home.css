@@ -32,9 +32,9 @@ button.work-row { font: inherit; color: inherit; background: transparent; border
 .tool.now { color: var(--accent-ink); background: var(--accent); }
 .work-idle { margin-top: var(--space-2); }
 .today-strip { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-2); }
-.today-k { display: grid; align-content: start; gap: 2px; min-width: 0; }
+.today-k { display: grid; align-content: start; gap: var(--space-1); min-width: 0; }
 .today-k b { font: 700 var(--t-card) var(--font-sans); }
-.today-bar { display: flex; gap: 2px; height: 6px; margin-top: var(--space-1); }
+.today-bar { display: flex; gap: var(--space-1); height: 6px; margin-top: var(--space-1); }
 .today-bar i { flex: 1; background: var(--surface-3); border-radius: 2px; }
 .today-bar i.today-on { background: var(--accent); }
 .agent-session { display: block; overflow-wrap: anywhere; }
