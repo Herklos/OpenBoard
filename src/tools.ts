@@ -28,10 +28,20 @@ const str = (description: string) => ({ type: "string", description })
 const strings = { type: "array", items: { type: "string" } }
 const fields = { type: "object" }
 
+const needs = obj({
+  summary: str("The owner's decision in one line, up to 200 characters"),
+  blockers: { ...strings, maxItems: 10, items: { type: "string", maxLength: 200 } },
+  options: { type: "array", maxItems: 3, items: obj({
+    id: { type: "string", pattern: "^[a-z0-9_-]{1,32}$" },
+    label: str("Short action label"), recommended: { type: "boolean" },
+  }, ["id", "label"]) },
+  groupKey: { type: "string", pattern: "^[A-Za-z0-9:_-]{1,64}$" },
+}, ["summary"])
+
 export const view = (r: BoardRecord) => ({
   id: r.id, kind: r.kind, domain: r.domain, title: r.title, body: r.body, status: r.status, phase: r.run.phase, step: stepName(r), cites: r.cites, depends_on: r.links.filter((l) => l.type === "depends_on").map((l) => l.target),
   links: r.links, tags: r.tags, fields: r.fields,
-  loops: r.run.loops, reason: r.run.reason, last_submission: r.run.last && { commit: r.run.last.commit, evidence: r.run.last.evidence, summary: r.run.last.summary, by_family: r.run.last.family },
+  loops: r.run.loops, reason: r.run.reason, ...(r.run.pending?.reason ? { needs: r.run.pending.reason } : {}), last_submission: r.run.last && { commit: r.run.last.commit, evidence: r.run.last.evidence, summary: r.run.last.summary, by_family: r.run.last.family },
 })
 const stepName = (r: BoardRecord) => {
   const e = r.flow[r.run.pos]
@@ -119,20 +129,20 @@ export const TOOLS: ToolDef[] = [
   {
     name: "board_submit",
     description: "Submit your work on the claimed record. Evidence is a JSON object {check, exit_code} when the step requires passing tests.",
-    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields }, ["id"]),
-    run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary, fields: i.fields })),
+    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields, needs }, ["id"]),
+    run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary, fields: i.fields, needs: i.needs })),
   },
   {
     name: "board_verify",
     description: "Verify a submitted record you claimed as a verifier: accept, reject (with the failing clause quoted) or blocked.",
-    input: obj({ id: str("Record id"), verdict: { type: "string", enum: ["accept", "reject", "blocked"] }, reason: str("Required for reject") }, ["id", "verdict"]),
-    run: (b, who, i) => view(b.verify(who.session, i.id, { verdict: i.verdict, reason: i.reason })),
+    input: obj({ id: str("Record id"), verdict: { type: "string", enum: ["accept", "reject", "blocked"] }, reason: str("Required for reject"), needs }, ["id", "verdict"]),
+    run: (b, who, i) => view(b.verify(who.session, i.id, { verdict: i.verdict, reason: i.reason, needs: i.needs })),
   },
   {
     name: "board_request_approval",
     description: "Ask the person to decide something, then stop work on this record. Quote the text to be approved. approve = continue (the worker may claim it again); reject = hold it; /requeue = send it back with a note.",
-    input: obj({ id: str("Record id"), summary: str("What needs a decision") }, ["id", "summary"]),
-    run: (b, who, i) => view(b.requestApproval(who.session, i.id, i.summary)),
+    input: obj({ id: str("Record id"), summary: str("Optional free-text fallback"), reason: needs }, ["id"]),
+    run: (b, who, i) => view(b.requestApproval(who.session, i.id, i.summary, i.reason)),
   },
   {
     name: "board_release",

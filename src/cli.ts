@@ -26,7 +26,7 @@ import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
-import { cleanText, clearRejected, deposit, isSignalSignature, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
+import { checkChoice, choiceOf, cleanText, clearRejected, decisionSeen, deposit, isSignalSignature, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
 import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
@@ -80,6 +80,7 @@ const HELP = `openboard ${version}
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
   openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--cites S-1] [--tag t] [--link type:ID] [--field key=value]... [--ref ID]...
   openboard signal --source <name> --signature <text> --title <text> [--body <text>] [--wait <s>]
+  openboard choose <id> <option-id> [--note "…"] [--wait <s>]
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
   openboard reject <id> --note "…" [--wait <s>]
   openboard requeue <id> [--note "…"] [--wait <s>]
@@ -289,6 +290,8 @@ Next:
               if (flag("--needs-you")) {
                 const parked = parkLine(board, r)
                 if (parked) out(parked)
+                const structured = needsText(r)
+                if (structured) out(structured)
               }
             }
             if (flag("--needs-you")) {
@@ -316,7 +319,9 @@ Next:
           if (r.tags.length) out(`tags: ${r.tags.join(", ")}`)
           if (r.run.lease) out(`lease: ${r.run.lease.role} (${r.run.lease.model}) until ${r.run.lease.expiresAt}`)
           if (r.run.reason) out(`reason: ${r.run.reason}`)
-          if (r.run.pending?.summary) out(`waiting for you: ${r.run.pending.summary}`)
+          const structured = needsText(r)
+          if (structured) out(structured)
+          else if (r.run.pending?.summary) out(`waiting for you: ${r.run.pending.summary}`)
           if (r.run.last) out(`last submission: ${r.run.last.role} (${r.run.last.model})${r.run.last.commit ? ` commit ${r.run.last.commit}` : ""}${r.run.last.summary ? `\n  ${r.run.last.summary}` : ""}`)
           if (r.body) out(`\n${r.body}`)
           const hist = board.history(id)
@@ -435,6 +440,7 @@ Next:
       }
       case "file":
       case "signal":
+      case "choose":
       case "approve":
       case "reject":
       case "requeue":
@@ -697,6 +703,19 @@ async function confirmApprove(yes: boolean, id: string, preview: string, out: (s
   rl.close()
   return /^y(es)?$/i.test(answer.trim())
 }
+function needsText(record: BoardRecord): string | undefined {
+  const reason = record.run.pending?.reason
+  if (!reason) return
+  const blockers = reason.blockers ?? []
+  return [
+    `waiting for you: ${cleanText(reason.summary, 200)}`,
+    ...blockers.slice(0, 3).map((text) => `  - ${cleanText(text, 200)}`),
+    ...(blockers.length > 3 ? [`  +${blockers.length - 3} more`] : []),
+    ...(reason.options ?? []).map(({ id, label, recommended }) =>
+      `  ${id}: ${cleanText(label, 200)}${recommended ? " (recommended)" : ""}`),
+  ].join("\n")
+}
+
 function previewOf(record: BoardRecord): string {
   const step = stepLabel(record.flow[record.run.pos]) ?? ""
   const last = record.run.last
@@ -816,6 +835,18 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
   if ((cmd === "reject" || cmd === "cancel") && (!note || !note.trim())) throw new InitError("usage", `${cmd} needs --note.`)
   if ((cmd === "approve" || cmd === "reject" || cmd === "cancel") && note && note.length > Board.DECISION_NOTE_MAX)
     throw new InitError("too_large", `A decision note is at most ${Board.DECISION_NOTE_MAX} characters.`, "Shorten the note.")
+  if (cmd === "choose") {
+    const optionId = positional[1]
+    if (!optionId || positional.length !== 2) throw new InitError("usage", "Usage: openboard choose <id> <option-id> [--note …]")
+    const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+    try {
+      const record = board.get(id)
+      const choice = choiceOf(record, optionId, note)
+      checkChoice(record, choice.action, choice.note)
+      const { name } = deposit(boardDir, choice.action, { id, note: choice.note, choice: true }, decisionSeen(record))
+      return finish(boardDir, name, wait, out, err, choice.action)
+    } finally { board.close() }
+  }
   let seen: { phase: string; step: string; pendingHash: string } | undefined
   if (cmd === "approve" || cmd === "reject") {
     const board = Board.openReadOnly(logPath, loadConfig(boardDir))

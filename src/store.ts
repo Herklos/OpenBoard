@@ -35,7 +35,7 @@ export type Run = {
   loops: number
   lease?: Lease
   last?: Submission // the latest submission: who produced it and with which model family
-  pending?: { gate: boolean; summary?: string }
+  pending?: { gate: boolean; summary?: string; reason?: NeedsReason }
   reason?: string
   leaseExpired?: boolean // only set on a read-only board, which cannot record the expiry
 }
@@ -60,6 +60,42 @@ export type BoardRecord = {
   fields: Fields
   run: Run
   seq: number
+}
+
+export type NeedsReason = {
+  summary: string
+  blockers?: string[]
+  options?: { id: string; label: string; recommended?: boolean }[]
+  groupKey?: string
+}
+
+function checkedNeedsReason(value: unknown): NeedsReason | undefined {
+  if (value === undefined) return
+  const invalid = (field: string): never => { throw new BoardError("invalid_reason", `Invalid structured reason ${field}.`) }
+  if (!isObject(value)) return invalid("object")
+  const { summary, blockers, options, groupKey } = value
+  const line = (text: unknown): text is string =>
+    typeof text === "string" && !!text.trim() && !/[\p{Cc}\u2028\u2029]/u.test(text)
+  if (!line(summary) || summary.length > 200) return invalid("summary")
+  if (blockers !== undefined && (!Array.isArray(blockers) || blockers.length > 10 ||
+    ![...blockers].every((text) => typeof text === "string" && text.length <= 200))) return invalid("blockers")
+  if (groupKey !== undefined && (typeof groupKey !== "string" || !/^[A-Za-z0-9:_-]{1,64}$/.test(groupKey))) return invalid("groupKey")
+  const checked: NonNullable<NeedsReason["options"]> = []
+  if (options !== undefined) {
+    if (!Array.isArray(options) || options.length > 3) return invalid("options")
+    for (const option of options) {
+      if (!isObject(option)) return invalid("option")
+      const { id, label, recommended } = option
+      if (typeof id !== "string" || !/^[a-z0-9_-]{1,32}$/.test(id) || !line(label) ||
+        (recommended !== undefined && typeof recommended !== "boolean") ||
+        checked.some((other) => other.id === id || (other.recommended && recommended))) return invalid("option")
+      checked.push({ id, label, ...(recommended === undefined ? {} : { recommended }) })
+    }
+  }
+  return {
+    summary, ...(blockers === undefined ? {} : { blockers: [...blockers] }),
+    ...(options === undefined ? {} : { options: checked }), ...(groupKey === undefined ? {} : { groupKey }),
+  }
 }
 
 export type HistoryEntry = {
@@ -852,11 +888,11 @@ export class Board {
     return next
   }
 
-  private advanceFrom(r: BoardRecord, fromPos: number, last?: Submission) {
+  private advanceFrom(r: BoardRecord, fromPos: number, last?: Submission, reason?: NeedsReason) {
     const pos = fromPos + 1
     const next = r.flow[pos]
     if (!next) return { pos, phase: "done" as Phase, status: r.status === "approved" ? "approved" : "done", last }
-    if ("gate" in next) return { pos, phase: "awaiting_approval" as Phase, pending: { gate: true }, last }
+    if ("gate" in next) return { pos, phase: "awaiting_approval" as Phase, pending: { gate: true, ...(reason ? { reason } : {}) }, last }
     return { pos, phase: "queued" as Phase, last }
   }
   private requiresOf(e: FlowEntry): string[] {
@@ -1324,7 +1360,7 @@ export class Board {
     return { record: this.rec(r.id), verifies: this.isVerifyStage(r), ...(note ? { resumed_from: note } : {}) }
   }
 
-  submit(session: string, id: string, input: { commit?: string; evidence?: unknown; summary?: string; fields?: Fields }): BoardRecord {
+  submit(session: string, id: string, input: { commit?: string; evidence?: unknown; summary?: string; fields?: Fields; needs?: unknown }): BoardRecord {
     this.sweep()
     this.touch(session)
     const r = this.rec(id)
@@ -1337,26 +1373,28 @@ export class Board {
     const error = this.guardRefusal(submitted, e, "submit", this.config.roles[l.role]?.check, input.evidence, l.role)
     if (error) throw new BoardError(error.code, error.message, error.next)
     const last: Submission = { commit: input.commit, evidence: input.evidence, summary: input.summary, session, role: l.role, model: l.model, family: l.family }
-    const transition = this.advanceFrom(r, r.run.pos, last)
+    const transition = this.advanceFrom(r, r.run.pos, last, checkedNeedsReason(input.needs))
     return this.land(id, l.role, transition, fields && { fields })
   }
 
-  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string }): BoardRecord {
+  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown }): BoardRecord {
     this.sweep()
     this.touch(session)
     const r = this.rec(id)
     const l = this.holder(r, session)
     if (!this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is not at a verification stage.`, "Use board_submit.")
     const e = this.entry(r) as Extract<FlowEntry, { step: string }>
+    const needs = checkedNeedsReason(v.needs)
+    const pending = needs ? { gate: false, reason: needs } : undefined
     if (v.verdict === "blocked") {
-      this.commit("held", { id, phase: "held", reason: `blocked: ${v.reason ?? ""}` })
+      this.commit("held", { id, phase: "held", reason: `blocked: ${v.reason ?? ""}`, pending })
       return this.rec(id)
     }
     if (v.verdict === "accept") {
       if (r.run.last && r.run.last.family === l.family)
         throw new BoardError("same_family", `The work was produced by the ${l.family} family; its verifier must be a different family.`, "Reject or release; another family must accept.")
       if (r.run.last && r.run.last.session === session) throw new BoardError("self_verify", "A session cannot verify its own work.", "Release the record.")
-      const transition = this.advanceFrom(r, r.run.pos)
+      const transition = this.advanceFrom(r, r.run.pos, undefined, needs)
       return this.land(id, l.role, transition)
     }
     // reject
@@ -1365,7 +1403,7 @@ export class Board {
     const max = e.max_loops ?? 3
     if (loops >= max) {
       if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}` })
-      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}` })
+      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, pending })
       return this.rec(id)
     }
     const target = e.on_reject ? r.flow.findIndex((x) => "step" in x && x.step === e.on_reject) : r.run.pos - 1
@@ -1375,12 +1413,16 @@ export class Board {
   }
 
   /** The holder asks for a person's decision and stops. The lease is dropped; the person decides with decide(). */
-  requestApproval(session: string, id: string, summary: string): BoardRecord {
+  requestApproval(session: string, id: string, summary?: string, structured?: unknown): BoardRecord {
     this.sweep()
     this.touch(session)
     const r = this.rec(id)
     this.holder(r, session)
-    this.commit("held", { id, phase: "awaiting_approval", pending: { gate: false, summary } })
+    const reason = checkedNeedsReason(structured)
+    if (typeof summary !== "string" && !reason) throw new BoardError("invalid_reason", "Pass a summary or a structured reason.")
+    this.commit("held", { id, phase: "awaiting_approval", pending: {
+      gate: false, summary: summary ?? reason?.summary, ...(reason ? { reason } : {}),
+    } })
     return this.rec(id)
   }
 
@@ -1392,10 +1434,10 @@ export class Board {
   }
 
   /** Owner only. The plugin exposes this to the owner agent and the UI, never to the work agents (see .opencode/agents). */
-  decide(id: string, decision: "approve" | "reject", note?: string): BoardRecord {
+  decide(id: string, decision: "approve" | "reject", note?: string, choice = false): BoardRecord {
     this.sweep()
     const r = this.rec(id)
-    if (r.run.phase !== "awaiting_approval" || !r.run.pending)
+    if (!r.run.pending || (r.run.phase !== "awaiting_approval" && !(choice && r.run.phase === "held" && r.run.pending.reason)))
       throw new BoardError("not_awaiting_approval", `${id} is not waiting for a decision.`)
     if (decision === "reject") {
       const kept = decisionNote(note)
@@ -1404,7 +1446,7 @@ export class Board {
     }
     const kept = decisionNote(note)
     if (!r.run.pending.gate) {
-      this.commit("advanced", { id, phase: "queued", ...(kept ? { note: kept } : {}) }) // approved mid-step: a worker may claim it again
+      this.commit("advanced", { id, phase: "queued", ...(r.run.reason?.startsWith("loop_exhausted") ? { loops: 0 } : {}), ...(kept ? { note: kept } : {}) }) // approved mid-step: a worker may claim it again
       return this.rec(id)
     }
     const g = this.entry(r) as Extract<FlowEntry, { gate: string }>

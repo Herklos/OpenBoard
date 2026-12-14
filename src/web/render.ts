@@ -1,7 +1,7 @@
 import {
   ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
-  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
+  blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, fullSummaryLabel, historyTitle, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
+  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, needsApplies, needsMore, needsRecommended, needsSameCause, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
   stalledNoWriter, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 import type { FeedItem } from "./feed.ts"
@@ -299,17 +299,10 @@ function leadQuestion(summary: unknown): { lead: string; rest: string } {
 
 export function needTypeOf(item: Record<string, unknown>): "approval" | "question" | "blocked" {
   if (item.gate === true) return "approval"
-  if (item.seen && item.requeueable === true) return "question"
+  if (item.seen && (item.seen as { phase?: unknown }).phase !== "held" && item.requeueable === true) return "question"
   if (item.requeueable === true || (typeof item.blocked === "string" && item.blocked)) return "blocked"
   if (item.seen) return "approval"
   return "question"
-}
-
-function needTypePill(item: Record<string, unknown>): string {
-  const type = needTypeOf(item)
-  if (type === "approval") return pill("needs_you", "alert", approvalType)
-  if (type === "blocked") return pill("held", "stop", blockedType)
-  return pill("in_review", "search", questionType)
 }
 
 function statusIcon(cls: string): string {
@@ -545,8 +538,37 @@ function questionBlock(summary: unknown): string {
   if (summary === null || summary === undefined || summary === "") return ""
   const { lead, rest } = leadQuestion(summary)
   const head = `<p class="question summary">${escapeProse(lead)}</p>`
-  if (!rest) return head
-  return `${head}<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>`
+  const more = rest ? `<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>` : ""
+  const full = lead.length > 40 || lead.split("\n").length > 2
+    ? `<details class="question-more"><summary>${fullSummaryLabel}</summary><p class="summary">${escapeProse(summary)}</p></details>`
+    : ""
+  return head + more + full
+}
+
+function blockerList(blockers: unknown[]): string {
+  return blockers.length
+    ? `<ul class="need-blockers">${blockers.map((text) => `<li class="need-line" tabindex="0">${escapeProse(text)}</li>`).join("")}</ul>`
+    : ""
+}
+
+function structuredReply(item: Record<string, unknown>, ids: string[], write: boolean) {
+  const options = item.options as { id: string; label: string; recommended?: boolean }[] | undefined
+  const actions = options?.length ? options.slice(0, 3) : [
+    ...(item.gate ? [{ id: "approve", label: ACTION_TEXT.approve }, { id: "reject", label: ACTION_TEXT.reject }] : []),
+    ...(item.requeueable ? [{ id: "requeue", label: ACTION_TEXT.requeue }] : []),
+  ]
+  if (!write) return replyBlock(options?.length
+    ? actions.map(({ id }) => `openboard choose ${item.id} ${id}`)
+    : commandList(item))
+  const hash = item.sameAsHash ?? (item.seen as { pendingHash?: string } | null)?.pendingHash
+  const applies = ids.length > 1 ? needsApplies(ids) : ""
+  const buttons = actions.map(({ id, label, recommended }) =>
+    `<button type="button" class="${recommended ? "primary" : "ghost"}" data-act="choose" data-option="${esc(id)}" data-target="${esc(item.id)}" data-hash="${esc(hash)}"${recommended ? ` aria-label="${esc(needsRecommended(label))}"` : ""}>${esc(label)}</button>`,
+  ).join("")
+  const note = actions.some(({ id }) => id === "reject") && !options?.length
+    ? `<textarea data-note data-draft="note:${esc(item.id)}" rows="2" aria-label="${esc(ACTION_TEXT.note)}" required></textarea>`
+    : ""
+  return `${note}${applies ? `<p class="need-line" data-applies tabindex="0">${esc(applies)}</p>` : ""}<div class="actions">${buttons}</div>`
 }
 
 function needsTypeFilters(items: Record<string, unknown>[], active: string): string {
@@ -598,7 +620,9 @@ export function renderNeeds(
   const writerAlive = overlay?.writer.alive !== false
   const cards = [...visible].sort((a, b) => Number(b.ageSeconds ?? 0) - Number(a.ageSeconds ?? 0)).map((item) => {
     const id = String(item.id ?? "")
-    const queued = byTarget.get(id)?.state === "queued" ? byTarget.get(id)! : undefined
+    const ids = [id, ...(Array.isArray(item.sameAs) ? item.sameAs.map(String) : [])]
+    const queued = ids.map((member) => byTarget.get(member)).find((row) => row?.state === "queued")
+    const blockers = Array.isArray(item.blockers) ? item.blockers : undefined
     const overlayRefused = byTarget.get(id)?.state === "refused" ? byTarget.get(id)! : undefined
     const localReason = refused[id]
     const reason = localReason
@@ -609,17 +633,30 @@ export function renderNeeds(
     const classes = ["card", "is-needs_you", queued ? "is-queued" : "", stalled ? "is-stalled" : "", "is-open"].filter(Boolean).join(" ")
     const age = typeof item.ageSeconds === "number" ? ageTime(item.ageSeconds, now) : ""
     const reply = queued
-      ? queuedRow(queued, id, writerAlive, now)
+      ? queuedRow(queued, queued.targetId ?? id, writerAlive, now)
+      : blockers ? structuredReply(item, ids, write)
       : write && (item.seen || item.requeueable === true) ? writeReply(item) : replyBlock(commandList(item))
     const banner = !queued && reason ? refusedBanner(reason, id) : ""
     const domain = typeof item.domain === "string" ? item.domain : ""
-    const chip = multiDomain && domain ? ` ${renderDomainChip(domain, domainTitles[domain])}` : ""
+    const chip = multiDomain && domain ? renderDomainChip(domain, domainTitles[domain]) : ""
+    const more = blockers?.slice(3) ?? []
+    const summary = blockers
+      ? `<p class="need-line" tabindex="0">${escapeProse(item.summary)}</p>${blockerList(blockers.slice(0, 3))}${more.length
+        ? `<details class="question-more"><summary>${needsMore(more.length)}</summary>${blockerList(more)}</details>`
+        : ""}`
+      : questionBlock(item.summary || item.decision)
+    const group = ids.length > 1 ? `<p class="need-line" tabindex="0">${esc(needsSameCause(ids))}</p>` : ""
     return `<article class="${classes}" data-need="${esc(id)}">
 ${banner}
-<button type="button" class="idline" data-need-toggle aria-expanded="true"><span class="id">${esc(item.id)}</span>${needTypePill(item)}${chip}<span class="age">${age}</span></button>
+<div class="need-head">
+<button type="button" class="chip" data-need-toggle aria-expanded="true" aria-label="Toggle ${esc(item.id)}">${esc(item.id)}</button>
+<h3 class="title">${openButton(item.id, item.title)}</h3>
+<span class="age">${age}</span>
+</div>
 <div class="card-body">
-<h3 class="title" title="${titleAttr(item.title)}">${openButton(item.id, item.title)}</h3>
-${questionBlock(item.summary)}
+${chip}
+${group}
+${summary}
 ${evidenceLine(item.evidence, id)}
 ${reply}
 </div>

@@ -368,7 +368,14 @@ export function duration(ms: number | string): string {
   return rem ? `${hours} h ${rem} min` : `${hours} h`
 }
 
+export const fullSummaryLabel = "Full summary"
+export const needsMore = (count: number) => `+${count} more`
+export const needsSameCause = (ids: string[]) => `${ids.join(" · ")} same cause`
+export const needsApplies = (ids: string[]) => `Applies to ${new Intl.ListFormat("en").format(ids)}`
+export const needsRecommended = (label: string) => `${label} (recommended)`
+
 export function actionVerb(action: string): string {
+  if (action === "choose") return "Choice"
   if (action === "approve") return ACTION_TEXT.approve
   if (action === "reject") return ACTION_TEXT.reject
   if (action === "requeue") return ACTION_TEXT.requeue

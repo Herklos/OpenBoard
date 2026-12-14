@@ -184,6 +184,8 @@ Existing `code` and `pm` installations and commands still work. `openboard docto
 
 With two or more domains installed, the web UI shows a domain switcher and per-item domain chips. Needs me and Activity stay global. A single-domain board looks the same as v0.3.4.
 
+Needs me shows structured reasons and highlights a recommended option when an agent supplies one. Cards with a shared cause appear together, and the web confirmation names every affected card. In a terminal, use `openboard list --needs-you` or `openboard show <id>` to read the options and `openboard choose <id> <option-id> [--note "…"]` to queue a choice for one card.
+
 ## Readable projections
 
 The server writes `.board/BOARD.md`, one Markdown file per record in `.board/records/`, and a snapshot in `.board/state/`. These are derived. The journal is the source of truth. Shown leases are the expiry on the claim event, because renewals are not journaled.
