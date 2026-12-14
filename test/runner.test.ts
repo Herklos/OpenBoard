@@ -2106,6 +2106,18 @@ test("runner signals accept only a non-negative integer threshold", () => {
     assert.match(parseRunner({ signals }).error ?? "", /^runner\.signals/)
 })
 
+test("a recorded read target inside the project is relative", async () => {
+  const r = rig()
+  const project = "/Users/me/proj"
+  const card = readyTask(r.t)
+  const runner = new Runner({ ...r.runner.deps, project })
+  await runner.trigger()
+  r.t.board.claim("builder", { session: "ses-1", model: "m", agent: "builder" }, card)
+  runner.toolCalled("ses-1", "read", true, undefined, { target: `${project}/.board/records/S-1.md`, ms: 4 })
+  const line = readActivity(r.boardDir, { session: "ses-1" }).find((row) => row.tool === "read")
+  assert.equal(line?.target, ".board/records/S-1.md")
+})
+
 test("a runner session records activity and usage, and a failed activity write still stops", async () => {
   const r = rig()
   const card = readyTask(r.t)

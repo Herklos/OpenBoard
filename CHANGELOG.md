@@ -6,6 +6,10 @@
 
 - `openboard up` and `openboard tail` share one live stream: session, tool, flow and status lines at `quiet`, `normal` or `verbose`. Optional `.board/config.yaml` `observability` sets the level, the groups (add `text` to record and show model text), activity retention and an NDJSON copy of the lines. `tail` adds `--role`, `--card`, `--session` and `--json`.
 
+### Changed
+
+- Tool targets in the activity log are stored relative to the project or the card worktree. Paths outside stay absolute. A shell command keeps its text, with a leading project or worktree root shortened the same way, and the 80-character cut still applies after that.
+
 ### Fixed
 
 - `openboard init` in a linked git worktree stops and writes nothing, in that worktree or in the main checkout. `domain install`, `remove` and `upgrade` do the same from a linked worktree. Run them in the main checkout or in a separate clone.

@@ -1,5 +1,5 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs"
-import { join } from "node:path"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { TokenUse } from "./cause.ts"
 import { logText } from "./tail.ts"
 
@@ -40,6 +40,41 @@ const shiftDay = (day: string, delta: number) => {
 }
 
 const secrets = () => [process.env.OPENCODE_SERVER_PASSWORD ?? ""]
+
+const pathChar = (ch: string | undefined) => !!ch && ch !== "/" && ch !== "\\" && !/[\s"'`;|&<>]/.test(ch)
+
+export function shortenTarget(target: string, roots: Array<string | undefined>): string {
+  const list = [...new Set(roots.filter((root): root is string => !!root).map((root) => resolve(root)))].sort((a, b) => b.length - a.length)
+  if (!list.length) return target
+  if (isAbsolute(target)) {
+    const resolved = resolve(target)
+    for (const root of list) {
+      const rel = relative(root, resolved)
+      if (rel === "") return "."
+      if (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) return rel.split(sep).join("/")
+    }
+    return target
+  }
+  let best: { at: number; len: number } | undefined
+  for (const root of list) {
+    let from = 0
+    while (from <= target.length) {
+      const at = target.indexOf(root, from)
+      if (at < 0) break
+      const before = target[at - 1]
+      const after = target[at + root.length]
+      if (!pathChar(before) && !pathChar(after)) {
+        if (!best || at < best.at || (at === best.at && root.length > best.len)) best = { at, len: root.length }
+        break
+      }
+      from = at + 1
+    }
+  }
+  if (!best) return target
+  const after = target[best.at + best.len]
+  const slash = after === "/" || after === "\\"
+  return target.slice(0, best.at) + (slash ? "" : ".") + target.slice(best.at + best.len + (slash ? 1 : 0))
+}
 
 const clean = (value: string | undefined, max: number) => {
   if (value === undefined) return
