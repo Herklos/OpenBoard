@@ -79,7 +79,8 @@ const PS_MONTHS: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May:
 
 /** True when two start strings name the same process start. Format and timezone spellings of one instant match. */
 export function sameProcessStart(a: string, b: string): boolean {
-  if (a === b || a === "unknown" || b === "unknown") return true
+  if (a === "unknown" || b === "unknown") return a === b
+  if (a === b) return true
   const left = startInstant(a)
   const right = startInstant(b)
   return left !== undefined && right !== undefined && left === right
@@ -106,7 +107,7 @@ export function parsePsLstart(line: string): Date | undefined {
   return date
 }
 
-/** `"unknown"` when the macOS sandbox denies `/bin/ps`: the holder is then matched by pid alone, which a reused pid can fool. */
+/** `"unknown"` when the macOS sandbox denies `/bin/ps`. That matches only another `"unknown"`. */
 export function processStart(pid: number): string | undefined {
   if (process.platform === "linux") {
     const stat = read(`/proc/${pid}/stat`)
@@ -145,7 +146,7 @@ function live(content: string | undefined): Owner | undefined {
   if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 || !owner.start || typeof owner.start !== "string" || typeof owner.id !== "string") return
   if (!processAlive(owner.pid)) return
   const start = processStart(owner.pid)
-  if (start === owner.start || start === "unknown" || owner.start === "unknown") return owner
+  if (start && sameProcessStart(start, owner.start)) return owner
 }
 
 export function readLock(dir: string): Owner | undefined {

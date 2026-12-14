@@ -11,6 +11,8 @@
 - Existing domain manifests work without the optional `new` and `default_new` fields. Run `openboard domain install <name> --force` to refresh an unmodified bundled manifest. Existing records require no migration.
 - The top bar right-hand group starts with New, followed by Needs me, the status pill, and the Activity, Stats and Agents icons.
 ### Fixed
+- Closing the plugin stops its runner and journals `runner_stopped`.
+- A lock is not live when that pid is gone or belongs to a different process. A start time that is missing, unparseable, or not the same instant is a different process. `unknown` matches only `unknown`.
 - Runner starts stay within `max_concurrent` and `max_per_role` when several wake-ups race and when the same process journals `server_started` again.
 - A lease is released as `server_restart` only when that writer is dead or its start time belongs to a different process.
 - A session that does not hold a lease cannot file children of that leased record.

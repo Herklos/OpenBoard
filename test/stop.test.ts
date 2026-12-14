@@ -103,8 +103,8 @@ test("stop --force does not signal a lock whose start is unknown", async (t) => 
   mkdirSync(join(b.dir, ".board/log"), { recursive: true })
   writeFileSync(join(b.dir, ".board/log/.lock"), JSON.stringify({ pid: foreign.pid, start: "unknown", id: "holder" }))
   const forced = await b.stop("--force")
-  assert.notEqual(forced.code, 0)
-  assert.doesNotMatch(forced.text(), /stopped/)
+  assert.equal(forced.code, 0, forced.text())
+  assert.match(forced.text(), /nothing running/)
   assert.equal(alive(foreign.pid!), true)
 })
 
