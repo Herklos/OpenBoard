@@ -217,7 +217,7 @@ export const OWNER_ONLY = new Set(OWNER_TOOLS.map((tool) => tool.name))
 /** Result for a model: JSON text on success, `{error, message, next}` on a board refusal. Other errors propagate. */
 export function runTool(def: ToolDef, board: Board, who: Actor, input: unknown): { ok: boolean; text: string } {
   try {
-    checkToolRole(def.name, board.config.roles[who.agent])
+    checkToolRole(def.name, who.agent === undefined ? undefined : board.config.roles[who.agent])
     if (chatTools.has(def.name) && !board.writable) throw new BoardError("board_locked", "Chat tools require the board writer.")
     return { ok: true, text: JSON.stringify(def.run(board, who, input ?? {}), null, 2) }
   } catch (e) {

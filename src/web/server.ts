@@ -133,6 +133,7 @@ type Snap = {
   write: boolean
   project: string
   views: Record<string, unknown>
+  runner: { state: string; why: string }
   error?: string
 }
 
@@ -174,7 +175,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let seenHash = ""
   const clients = new Set<ServerResponse>()
 
-  const snapshot = (filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number; status?: string }): Snap | { missing: true } | { broken: true } => {
+  function snapshot(): Snap | { broken: true }
+  function snapshot(filters: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number; status?: string }): Snap | { missing: true } | { broken: true }
+  function snapshot(filters?: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number; status?: string }): Snap | { missing: true } | { broken: true } {
     const checked = EventLog.verify(logPath)
     if (!checked.ok) return { broken: true }
     const board = Board.openReadOnly(logPath, config)

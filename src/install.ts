@@ -102,7 +102,8 @@ export function writeAtomic(path: string, data: string | Buffer) {
   const tmp = `${path}.${process.pid}.tmp`
   const fd = openSync(tmp, "w")
   try {
-    writeSync(fd, data)
+    if (typeof data === "string") writeSync(fd, data)
+    else writeSync(fd, data)
     fsyncSync(fd)
   } catch (e) {
     closeSync(fd)

@@ -60,6 +60,7 @@ type UpContext = {
   card?: string
   title?: string
   model?: string
+  step?: string
   elapsed?: number
   runnerClaim?: boolean
   source?: RecordLabel

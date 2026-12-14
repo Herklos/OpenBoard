@@ -132,9 +132,9 @@ export default {
     const config = () => presence?.board.config ?? initialConfig
     const stop = new AbortController()
     let writerStop = new AbortController()
-    let presence: Presence | undefined
-    let configWatch: ReturnType<typeof watchConfig> | undefined
-    let inboxWatch: { close(): void } | undefined
+    let presence!: Presence
+    let configWatch!: ReturnType<typeof watchConfig>
+    let inboxWatch!: { close(): void }
     try {
     const forms = new Map<string, { sessionID: string; formID: string }>()
     let runner: Runner | undefined
@@ -321,10 +321,11 @@ export default {
       bindStatus(board, facts)
       const note = board.note.bind(board)
       board.note = (type, data) => {
-        note(type, data)
+        const event = note(type, data)
         const role = typeof data.role === "string" ? data.role : ""
         if (type === "runner_stopped" || type === "runner_refused" || type === "runner_suspended") void notice.sync("cause", role)
         else if (type === "runner_resumed") void notice.sync("resume")
+        return event
       }
       const command = processCommand(process.pid)
       const reads = readRules()

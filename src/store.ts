@@ -173,7 +173,7 @@ const PREFIX: Record<typeof KINDS[number], string> = {
 const sameLink = (a: Link, b: Link) => a.type === b.type && a.target === b.target
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
 
-const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
+const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
 const boundText = (value: unknown, max: number): string | undefined => {
   if (typeof value !== "string") return
   const text = clip(value.replace(/[\u0000-\u001F\u007F]/g, ""), max)
@@ -193,14 +193,14 @@ function validCause(value: unknown): boolean {
     && (value.resource === undefined || typeof value.resource === "string"))
 }
 function validRunnerV3(value: unknown): value is RunnerState {
-  return validRunnerV2(value) && isObject(value.level) && isObject(value.retryUntil) && isObject(value.probe)
+  return isObject(value) && validRunnerV2(value) && isObject(value.level) && isObject(value.retryUntil) && isObject(value.probe)
     && Object.values(value.level).every(isCount)
     && Object.values(value.retryUntil).every((entry) => typeof entry === "string")
     && Object.values(value.probe).every((entry) => typeof entry === "string")
     && (value.quiet === undefined || (isObject(value.quiet) && Object.values(value.quiet).every(isCount)))
     && (value.resume === undefined || (isObject(value.resume) && Object.values(value.resume).every((entry) => isObject(entry) && typeof entry.session === "string" && isCount(entry.steps) && (entry.summary === undefined || typeof entry.summary === "string"))))
     && (value.worktrees === undefined || (isObject(value.worktrees) && Object.values(value.worktrees).every((entry) => isObject(entry) && typeof entry.path === "string" && typeof entry.branch === "string" && typeof entry.base === "string" && typeof entry.head === "string")))
-    && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.until === "string" && isCount(entry.level) && validCause(entry.cause)
+    && isObject(value.suspended) && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.until === "string" && isCount(entry.level) && validCause(entry.cause)
       && (entry.fingerprint === undefined || (isObject(entry.fingerprint) && typeof entry.fingerprint.config === "string" && typeof entry.fingerprint.model === "string" && (entry.fingerprint.credentials === undefined || typeof entry.fingerprint.credentials === "string"))))
     && validBreaker(value.breaker)
 }
@@ -851,7 +851,7 @@ export class Board {
       if (r.run.phase === "leased" && l && Date.parse(l.expiresAt) <= t) {
         if (this.log.writable) this.commit("lease_expired", { id: r.id, session: l.session })
         else {
-          this.apply({ type: "lease_expired", data: { id: r.id, session: l.session } } as BoardEvent)
+          this.apply({ type: "lease_expired", data: { id: r.id, session: l.session } } as unknown as BoardEvent)
           r.run.leaseExpired = true
         }
         expired.push(r.id)
@@ -1062,7 +1062,7 @@ export class Board {
     const parent = this.prepareFile(input, actorRole)
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
-    if (inputs.length > 30 || inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length > 10)
+    if (inputs.length > 30 || inputs.filter((item) => "new" in item).length > 10)
       throw new BoardError("too_large", "A record can be filed with up to 30 links and 10 new linked records.", parent.kind === "task" ? "Call board_file again with the remaining tasks, each citing the spec; do not redraft the spec." : "File linked records separately.")
     const allowed = actorRole ? this.config.roles[actorRole]?.max_children : undefined
     const created = inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length
@@ -1072,7 +1072,7 @@ export class Board {
     if (caps && actorRole) {
       const tally = new Map<string, number>()
       for (const item of inputs) {
-        if (!isObject(item) || !Object.hasOwn(item, "new")) continue
+        if (!("new" in item)) continue
         const child = item.new
         const kind = isObject(child) && typeof child.kind === "string" ? child.kind : parent.kind
         tally.set(kind, (tally.get(kind) ?? 0) + 1)
