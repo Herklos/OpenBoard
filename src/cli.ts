@@ -59,7 +59,7 @@ const HELP = `openboard ${version}
                                             Unchanged files are left alone.
                                             --force can replace only unmodified OpenBoard originals with a newer template, or files OpenBoard did not install.
                                             Modified OpenBoard-tracked files are reported as left alone, even with --force.
-  openboard domain remove <name>            remove an installed domain
+  openboard domain remove <name>            remove an installed domain; general is always installed
   openboard list [--needs-you] [--status s] records, one per line
   ${STATS_USAGE}
                                         durations, occupancy and parallelism from the journal
@@ -555,7 +555,7 @@ Next:
     }
   } catch (e) {
     const x = e as { message: string; code?: string; next?: string }
-    const prefix = x.code === "server_running" || x.code === "backup_exists" || x.code === "linked_worktree" ? `${x.code}: ` : ""
+    const prefix = x.code === "server_running" || x.code === "backup_exists" || x.code === "linked_worktree" || x.code === "general_required" ? `${x.code}: ` : ""
     err(`${prefix}${x.message}${x.next ? ` ${x.next}` : ""}`)
     return 1
   }
@@ -1110,8 +1110,9 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     }
     if (files.every((f) => f.state === "ok")) line("ok", "domains", `${files.length} files match installed.json`)
     const missing = availableDomains(here("../templates"))
-      .filter(({ name, content }) => content === "full" && !installed.has(name))
+      .filter(({ name, content }) => content === "full" && name !== "general" && !installed.has(name))
       .map(({ name }) => name).sort()
+    if (!installed.has("general")) line("FAIL", "domains", "general is not installed. Run openboard doctor --fix")
     if (missing.length) line("ok", "domains", `available, not installed: ${missing.join(", ")}. Install: ${missing.map((name) => `openboard domain install ${name}`).join(", ")}`)
   }
   try {

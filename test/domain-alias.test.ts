@@ -112,7 +112,8 @@ test("doctor migrates aliases, preserves custom descriptors and reconciles the a
   writeFileSync(old, custom)
   const doctor = p.cli(["doctor"])
   assert.match(doctor.out, /warn\s+domains: code is now engineering; run openboard doctor --fix/)
-  assert.doesNotMatch(doctor.out, /^FAIL\s+domains:/m)
+  assert.match(doctor.out, /^FAIL\s+domains: general is not installed/m)
+  assert.doesNotMatch(doctor.out, /^FAIL\s+domains: (?!general )/m)
   const before = readFileSync(join(p.domains, "installed.json"), "utf8")
   const dryRun = p.cli(["doctor", "--fix", "--dry-run"])
   assert.match(dryRun.out, /would fix .board\/domains\/engineering.yaml/)
@@ -126,15 +127,18 @@ test("doctor migrates aliases, preserves custom descriptors and reconciles the a
   assert.equal(existsSync(join(p.domains, "code.yaml")), false)
   assert.equal(readFileSync(join(p.domains, "projects.yaml"), "utf8"), custom)
   assert.equal(readFileSync(`${old}.bak-1`, "utf8"), custom)
-  assert.deepEqual(installedDomains(p.dir).map(({ name }) => name), ["engineering", "product", "projects"])
+  assert.deepEqual(installedDomains(p.dir).map(({ name }) => name), ["engineering", "general", "product", "projects"])
   const manifest = JSON.parse(readFileSync(join(p.domains, "installed.json"), "utf8"))
   assert.equal(manifest.domains.projects.files[".board/domains/projects.yaml"], JSON.parse(before).domains.pm.files[".board/domains/pm.yaml"])
   assert.equal(manifest.domains.projects.files[".board/domains/pm.yaml"], undefined)
   assert.equal(loadConfig(p.boardDir).domains.engineering!.title, "Engineering")
   const events = journal.trim().split("\n").map((line) => JSON.parse(line))
-  const audit = reconcileAudit(installedDomains(p.dir), events)
+  const installed = installedDomains(p.dir)
+  const general = installed.find((domain) => domain.name === "general")!
+  const audit = reconcileAudit(installed, events)
   assert.deepEqual(audit, [
     { type: "domain_renamed", data: { from: "code", to: "engineering" } },
+    { type: "domain_installed", data: { name: "general", version: general.version, content: general.content } },
     { type: "domain_renamed", data: { from: "pm", to: "projects" } },
   ])
   assert.deepEqual(reconcileAudit(installedDomains(p.dir), [...events, ...audit]), [])

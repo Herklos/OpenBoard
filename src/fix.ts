@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
 import { addPlannerTaskWrite, removeLegacyRunnerLimits, removeLegacyRunnerTrigger, removeMatchingRoles, splitsTasks } from "./config.ts"
-import { resolveInstalled } from "./domain-alias.ts"
+import { canonicalDomain, resolveInstalled } from "./domain-alias.ts"
 import { installedDomains, planDomain } from "./domain.ts"
 import { auditGit, sharedIgnoreLines, sharedPaths } from "./gitaudit.ts"
 import { planBackup, planInit, readInstall, type Plan } from "./install.ts"
@@ -105,6 +105,16 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
   const needProjects = hadEmbedded && !installed.includes(projects)
   if (needProjects || projects !== "projects") {
     const domain = planDomain(root, "projects", { templates: o.templates, force: needProjects, migrateDomains: true }, plan)
+    for (const entry of domain.plan) {
+      const prior = plan.findIndex((e) => e.path === entry.path)
+      if (prior >= 0) plan.splice(prior, 1)
+      plan.push(entry)
+    }
+    report.skipped.push(...domain.report.skipped)
+  }
+  const have = new Set(installed.map((name) => canonicalDomain(name)))
+  if (!have.has("general")) {
+    const domain = planDomain(root, "general", { templates: o.templates, force: true }, plan)
     for (const entry of domain.plan) {
       const prior = plan.findIndex((e) => e.path === entry.path)
       if (prior >= 0) plan.splice(prior, 1)
