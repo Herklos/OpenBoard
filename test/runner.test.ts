@@ -339,6 +339,20 @@ test("demote is not a failure", async () => {
   assert.deepEqual(Object.keys(r.t.board.runner.suspended), [])
 })
 
+test("halt records plugin_reloaded as neutral and does not count a failure", async () => {
+  const r = rig()
+  readyTask(r.t)
+  await r.runner.trigger()
+  const failures = r.t.board.runner.failures.builder ?? 0
+  await r.runner.halt(true, "plugin_reloaded")
+  const stopped = events(r.t.board, "runner_stopped").at(-1)
+  assert.equal(stopped.reason, "plugin_reloaded")
+  assert.equal(stopped.outcome, "neutral")
+  assert.equal(r.t.board.runner.failures.builder ?? 0, failures)
+  assert.deepEqual(Object.keys(r.t.board.runner.suspended), [])
+  assert.deepEqual(r.interrupted, ["ses-1"])
+})
+
 test("an independent role waits until a submission of another family exists", async () => {
   const same = rig({}, { families: { reviewer: "openai" } })
   const id = readyTask(same.t)

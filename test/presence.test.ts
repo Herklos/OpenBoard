@@ -11,7 +11,7 @@ import { Presence, type Timer, type Timers } from "../src/presence.ts"
 import { loadConfig } from "../src/config.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
 import { Board, BoardError } from "../src/store.ts"
-import { tmp, tmpProject } from "./helpers.ts"
+import { readyTask, tmp, tmpProject } from "./helpers.ts"
 
 function clock(start = "2026-12-10T12:00:00.000Z") {
   let now = new Date(start)
@@ -275,6 +275,64 @@ test("close during the passage does not finish as a writer", async (t) => {
   assert.equal(EventLog.verify(p.logPath).ok, true)
   const events = EventLog.openReadOnly(p.logPath).events
   assert.equal(events.some((e) => e.type === "server_started"), false)
+})
+
+test("a second plugin setup in this process stops the first with plugin_reloaded", async (t) => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const cfgPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8").replace(/require_configured_model:\s*true/, "require_configured_model: false"))
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  readyTask({ dir: p.dir, logPath: p.log, board, reopen: () => board })
+  board.close()
+  const original = process.env
+  process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_RUNNER: "1" }
+  let n = 0
+  const waiting = new Map<string, () => void>()
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform(f: Function) { f({ add() {} }) }, hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) }, shell: { hook() {} }, permission: { hook() {} },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: {
+      list: async () => [], update: async () => {},
+      create: async () => ({ id: `ses-${++n}` }),
+      get: async () => ({}), context: async () => [],
+      prompt: async () => {},
+      wait: (sessionID: string) => new Promise<void>((resolve) => waiting.set(sessionID, resolve)),
+      interrupt: async (input: { sessionID: string }) => { waiting.get(input.sessionID)?.() },
+      form: { create: async () => ({ id: "f" }), cancel: async () => {} },
+    },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: { model: { providerID: "openai", id: "gpt-6.2-sol" } } }) },
+  }
+  let first: (() => Promise<void>) | undefined
+  let second: (() => Promise<void>) | undefined
+  try {
+    first = await plugin.setup(ctx)
+    for (let i = 0; i < 50; i++) {
+      const read = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+      const started = read.events.some((e) => e.type === "runner_started")
+      read.close()
+      if (started) break
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    second = await plugin.setup({ ...ctx, tool: { transform(f: Function) { f({ add() {} }) }, hook() {} } })
+    await first()
+    first = undefined
+    const read = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+    const stopped = read.events.filter((e) => e.type === "runner_stopped").at(-1)
+    read.close()
+    assert.equal(stopped?.data.reason, "plugin_reloaded")
+    assert.equal(stopped?.data.outcome, "neutral")
+    assert.equal(stopped?.data.outcome, "neutral")
+  } finally {
+    await first?.()
+    await second?.()
+    process.env = original
+  }
 })
 
 test("plugin with runner disabled holds the lock and status shows a writer line", async (t) => {

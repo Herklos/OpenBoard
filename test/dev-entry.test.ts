@@ -23,8 +23,13 @@ test("doctor warns when board.ts re-exports this checkout's src/plugin.ts", () =
   const doctor = project.cli(["doctor"])
   assert.equal(doctor.code, 0)
   assert.match(doctor.out, new RegExp(`warn\\s+plugin:.*\\.opencode/plugins/board\\.ts.*${warning.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+  assert.match(doctor.out, /Edits to src\/ reload the plugin and end the builder's session\. Set roles\.builder\.isolation: worktree\./)
+  const cfg = join(project.dir, ".board/config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8").replace(/class: executor\n/, "class: executor\n    isolation: worktree\n"))
+  assert.doesNotMatch(project.cli(["doctor"]).out, /Edits to src\/ reload the plugin/)
   devEntry(project.dir, "./openboard.js")
   assert.doesNotMatch(project.cli(["doctor"]).out, /dev entry/)
+  assert.doesNotMatch(project.cli(["doctor"]).out, /Edits to src\/ reload the plugin/)
 })
 
 test("up prints the dev-entry warning at start", async () => {
@@ -46,7 +51,8 @@ test("up prints the dev-entry warning at start", async () => {
   child.kill("SIGKILL")
   const at = out.indexOf(warning)
   const banner = out.indexOf("OpenBoard ")
-  assert.ok(at >= 0 && banner > at, out)
+  const reload = out.indexOf("Edits to src/ reload the plugin and end the builder's session. Set roles.builder.isolation: worktree.")
+  assert.ok(at >= 0 && reload > at && banner > reload, out)
 })
 
 test("sync:skills copies engineering skills over a temp checkout's .opencode/skills", () => {

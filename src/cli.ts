@@ -102,7 +102,28 @@ doctor only reads; doctor --fix writes only the files listed in its plan.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
 `
 
-const phaseOf = (r: BoardRecord) => (r.run.leaseExpired ? `${r.run.phase} lease expired (not yet recorded)` : r.run.phase)
+const phaseOf = (r: BoardRecord, expiredAt?: string) => expiredAt ? `lease expired ${expiredAt}` : r.run.leaseExpired ? `${r.run.phase} lease expired (not yet recorded)` : r.run.phase
+
+function expiredLease(board: Board, r: BoardRecord, now: Date): string | undefined {
+  const live = r.run.lease
+  if (live && Date.parse(live.expiresAt) <= now.getTime()) return live.expiresAt
+  if (!r.run.leaseExpired) return
+  for (let i = board.events.length - 1; i >= 0; i--) {
+    const event = board.events[i]!
+    if (event.type !== "claimed" || event.data.id !== r.id) continue
+    const lease = event.data.lease as { expiresAt?: unknown } | undefined
+    return typeof lease?.expiresAt === "string" ? lease.expiresAt : undefined
+  }
+}
+
+const DEV_TREE_EDITS = "Edits to src/ reload the plugin and end the builder's session. Set roles.builder.isolation: worktree."
+
+function devTreeEdits(root: string): boolean {
+  if (!devPluginEntry(root)) return false
+  try {
+    return Object.values(loadConfig(join(root, ".board")).roles).some((role) => role.class === "executor" && role.isolation !== "worktree")
+  } catch { return false }
+}
 const projectError = "No OpenBoard project here: .board/config.yaml is missing. Run `openboard init` first."
 
 function warnPluginDrift(root: string, currentVersion: string, plugin: Buffer, err: (s: string) => void) {
@@ -289,7 +310,7 @@ Next:
             if (rest.includes("--tag") && (!tag || tag.startsWith("-"))) throw new InitError("usage", `Missing value for --tag.\n\n${HELP}`)
             for (const r of board.list({ needsYou: flag("--needs-you"), status, tag })) {
               const step = r.run.phase === "done" ? "done" : (stepLabel(r.flow[r.run.pos]) ?? "")
-              out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r).padEnd(18)} ${step.padEnd(22)} ${r.title}`)
+              out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r, expiredLease(board, r, now())).padEnd(18)} ${step.padEnd(22)} ${r.title}`)
               if (flag("--needs-you")) {
                 const parked = parkLine(board, r)
                 if (parked) out(parked)
@@ -314,13 +335,15 @@ Next:
             throw e
           }
           const step = r.run.phase === "done" || r.run.pos >= r.flow.length ? "done" : `${r.run.pos + 1}/${r.flow.length}`
-          out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r)}   workflow: ${r.workflow}   step: ${step}`)
+          const expired = expiredLease(board, r, now())
+          out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r, expired)}   workflow: ${r.workflow}   step: ${step}`)
           if (r.cites.length) out(`cites: ${r.cites.join(", ")}`)
           const dependencies = r.links.filter((link) => link.type === "depends_on").map((link) => link.target)
           if (dependencies.length) out(`depends on: ${dependencies.join(", ")}`)
           for (const { type, target } of r.links) if (type !== "depends_on") out(`${type}: ${target}`)
           if (r.tags.length) out(`tags: ${r.tags.join(", ")}`)
-          if (r.run.lease) out(`lease: ${r.run.lease.role} (${r.run.lease.model}) until ${r.run.lease.expiresAt}`)
+          if (expired) out(`lease expired ${expired}`)
+          else if (r.run.lease) out(`lease: ${r.run.lease.role} (${r.run.lease.model}) until ${r.run.lease.expiresAt}`)
           if (r.run.reason) out(`reason: ${r.run.reason}`)
           const structured = needsText(board, r)
           if (structured) out(structured)
@@ -498,6 +521,7 @@ Next:
         const pluginBuf = readFileSync(here("../dist/plugin.js"))
         warnPluginDrift(root, version, pluginBuf, err)
         if (devPluginEntry(root)) out(devPluginWarning(version))
+        if (devTreeEdits(root)) out(DEV_TREE_EDITS)
         return await runUp({
           root,
           logDir,
@@ -1010,6 +1034,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   const runnerFrom = selfHostRunner(root)
   if (runnerFrom) line("warn", "self-hosting", `runner from ${runnerFrom}`)
   if (devPluginEntry(root)) line("warn", "plugin", `.opencode/plugins/board.ts ${devPluginWarning(version)}`)
+  if (devTreeEdits(root)) line("warn", "plugin", DEV_TREE_EDITS)
 
   let sandboxOpts: { network: "allow" | "deny"; env_allow: string[] } = { network: "allow", env_allow: [] }
   try { const loaded = loadConfig(join(root, ".board")).sandbox; sandboxOpts = { network: loaded.network, env_allow: loaded.env_allow } } catch { /* the sandbox-reads line reports a missing config */ }
