@@ -133,6 +133,8 @@ Send the web token as an `Authorization: Bearer …` header. Both GET endpoints 
 | --- | --- |
 | `GET /api/pulse` | `{domains: [{name, title, metric: {value, label}, context, state, waiting, screen}]}` for installed record domains. State is `Blocked`, `Needs you`, `On track`, or `Healthy`, in that order of precedence. |
 | `GET /api/activity` | `{lines, text}`. Recent `.board/state/activity/` lines, at most 200. `since` is an ISO timestamp and `session` filters one session. `text` is true when assistant text is included (`observability.show` contains `text`). The same lines arrive as an `activity` event on `/api/stream`. Read-only links can call it. |
+| `GET /api/agents` | `{agents}`. One row per configured role. `state` is `idle`, `running`, `stopped` or `disabled`. Optional `card`, `session`, `startedAt`, `lease` `{holder, expiresAt, expired}`, `model`, `provider`, `steps`, `lastEventAt` and `reason` are omitted when unknown. `provider` is the text before `/` in `model`. |
+| `GET /api/cards/:id/events` | `{id, events, truncated?}`. Status changes, runner start and stop (with `reason`) and tool calls (`tool`, `target`, `ok`, `ms`) for that card. No assistant or tool text. `after` is a journal `seq`. `limit` defaults to 100 and is at most 500. Unknown id is 404. |
 | `GET /api/chat` | `{session, messages, proposals, write}`. A message has `type: "message"`, `id`, `role`, `text`, `at`, and optional `refs`. Queued user messages have `pending: true`. Each proposal includes `state` and an optional `reason`. |
 | `POST /api/chat` | Send `{"text":"…"}` with 1–2000 characters and get HTTP 202 with `{queued, requestId}`. |
 

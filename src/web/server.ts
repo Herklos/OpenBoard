@@ -21,6 +21,7 @@ import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
+import { cardEvents } from "../observe.ts"
 import { journalSentence, mergeFeed, sessionView, visibleActivity } from "./feed.ts"
 import { renderToday, renderWorking, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
 import { renderStats } from "./stats-html.ts"
@@ -687,6 +688,27 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const id = decodeURIComponent(sessionPath[1]!)
         const lines = visibleActivity(readActivity(boardDir, { session: id }), showText)
         return json(res, 200, { id, text: showText, drawer: sessionView(lines, { showText, now: Date.now() }) })
+      }
+      if (path === "/api/agents") {
+        const snap = snapshot({ view: "agents" })
+        if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
+        if ("missing" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
+        const live = (snap.views.agents as { live?: unknown }).live ?? []
+        return json(res, 200, { agents: live })
+      }
+      const cardPath = /^\/api\/cards\/([A-Za-z0-9._-]{1,64})\/events$/.exec(decoded)
+      if (cardPath) {
+        const id = cardPath[1]!
+        const board = Board.openReadOnly(logPath, config)
+        try {
+          if (!board.records().some((record) => record.id === id)) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
+          const afterRaw = search.get("after")
+          const after = afterRaw !== null && /^-?\d+$/.test(afterRaw) ? Number(afterRaw) : undefined
+          const limitRaw = search.get("limit")
+          const limit = limitRaw !== null && /^\d+$/.test(limitRaw) ? Number(limitRaw) : undefined
+          const page = cardEvents(board.events, readActivity(boardDir), id, { after, limit, roots: [root] })
+          return json(res, 200, { id, ...page })
+        } finally { board.close() }
       }
       if (path === "/api/activity") {
         try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }

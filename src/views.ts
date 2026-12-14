@@ -1,9 +1,11 @@
+import { readActivity, type ActivityLine } from "./activity.ts"
 import { recordUsage } from "./stats.ts"
 // Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
 import { basename, dirname } from "node:path"
 import type { BoardEvent } from "./events.ts"
 import { breakerLine, loginGroups, loginNeededLine, sanitizeProviderText } from "./cause.ts"
-import { familyOf, type Config, type FlowEntry } from "./config.ts"
+import { familyOf, triggerMatches, type Config, type FlowEntry } from "./config.ts"
+import { cardEvents, failureOf, liveAgents, roleIsBusy, runnerGate, waitingReason } from "./observe.ts"
 import { providerGuidance } from "./credentials.ts"
 import { acceptanceText, dependencies, published } from "./guards.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
@@ -104,6 +106,9 @@ export type ViewsOpts = {
   /** Provider ids from opencode auth. Omit when the store could not be read. */
   credentialNames?: Set<string>
   needsIds?: boolean
+  boardDir?: string
+  activity?: readonly ActivityLine[]
+  roots?: readonly string[]
 }
 
 type LeaseView = { role: string; session: string; expiresAt: string }
@@ -457,6 +462,25 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   const index = indexState(state)
   const byId = index.byId
   const now = opts.now
+  const gate = runnerGate(state.config, process.env, opts.boardDir, opts.stopFile)
+  const signalsOf = (record: BoardRecord) => {
+    const column = columnOf(record, state.config.roles, now)
+    const depends = record.kind === "task" ? openDepends(record, index.byId) : []
+    const role = expectedRole(record)
+    const lease = record.run.lease
+    const reason = waitingReason({
+      column,
+      depends,
+      gate,
+      busy: !!role && roleIsBusy(state.events, state.config, role),
+      leaseActive: record.run.phase === "queued" && !!lease && Date.parse(lease.expiresAt) > now.getTime(),
+      triggered: triggerMatches(record, state.config.runner.triggers),
+      heldText: record.run.reason?.replace(/^rejected:\s*/, "") || record.run.reason || undefined,
+      approvalText: record.run.pending?.summary ?? undefined,
+    })
+    const failure = failureOf(record, state.events, state.history(record.id)?.updated)
+    return { ...(reason ? { waitingReason: reason } : {}), ...(failure ? { failure } : {}) }
+  }
   const out: Record<string, unknown> = { version: 1, now: now.toISOString() }
   let cut = false
   const usage = !want || ["record", "records", "needs", "board"].includes(want) ? recordUsage(state.events) : undefined
@@ -640,6 +664,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         lease,
         work: workOf(record, state.runner),
         untrusted: true,
+        ...signalsOf(record),
       }
       const column = columnOf(record, state.config.roles, now)
       columns.get(column)!.push(card)
@@ -704,7 +729,10 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         ...(lined?.claimMs === undefined ? {} : { claimMs: lined.claimMs }),
       }
     })
-    out.agents = { roles: agents }
+    out.agents = {
+      roles: agents,
+      live: liveAgents({ records: state.records, events: state.events, config: state.config, now, models: opts.models, boardDir: opts.boardDir, stopFile: opts.stopFile }),
+    }
   }
 
   if (want === "failures") {
@@ -996,6 +1024,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         domain: domainOf(record, state.config),
         ...(record.kind === "decision" ? { tags: [...record.tags], domainTag: domainTagOf(record, state.config) } : {}),
         untrusted: true as const,
+        ...signalsOf(record),
         ...(Object.keys(fields).length ? { fields } : {}),
       })
     }
@@ -1076,6 +1105,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       last: record.run.last ? { role: record.run.last.role, family: record.run.last.family, model: record.run.last.model, summary: record.run.last.summary ?? null, commit: record.run.last.commit ?? null, evidence: record.run.last.evidence ?? null } : null,
       lastVerdict: verdict ? { verdict: verdict.event === "accepted" ? "accept" : "reject", role: verdict.by?.role ?? null, reason: verdict.reason ?? null, ts: verdict.ts } : null,
       history: entries.slice(-BOUNDS.history),
+      events: cardEvents(state.events, opts.activity ?? [], record.id, { limit: 100, roots: opts.roots ?? (opts.project ? [opts.project] : []) }).events,
+      ...signalsOf(record),
       branch,
       ...(historyCut ? { truncated: true } : {}),
     }
@@ -1200,6 +1231,8 @@ function projectOf(board: Board): string {
 /** Read-only projection of a board. Does not call list(), sweep() or touch(). */
 export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, unknown> {
   const roleLines = statusData(board, viewsStatusFacts(board, opts)).roles.map((role) => ({ role: role.role, line: role.line, ...(role.claimMs === undefined ? {} : { claimMs: role.claimMs }) }))
+  const boardDir = dirname(dirname(board.logPath))
+  const project = opts.project ?? projectOf(board)
   return views({
     records: board.records(),
     history: (id) => {
@@ -1208,7 +1241,13 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
     events: board.events,
     runner: board.runner,
     config: board.config,
-  }, { ...opts, roleLines, project: opts.project ?? projectOf(board) })
+  }, {
+    ...opts,
+    roleLines,
+    project,
+    boardDir,
+    ...(opts.view === "record" ? { activity: readActivity(boardDir), roots: [project] } : {}),
+  })
 }
 
 export { renderViews } from "../clients/shared/render.ts"
