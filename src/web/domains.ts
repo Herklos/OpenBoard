@@ -49,10 +49,21 @@ export function domainLabel(name: string, title?: string): string {
   return title?.trim() || (canonical.charAt(0).toUpperCase() + canonical.slice(1))
 }
 
+export function globalHome(domains: DomainInfo[]): { name: string; id: string } | undefined {
+  const domain = domains.find((item) => item.scope === "global" && item.screens?.some((row) => row.builtin === "home"))
+  const id = domain?.screens?.find((row) => row.builtin === "home")?.id
+  return domain && id ? { name: domain.name, id } : undefined
+}
+
+export function homeHref(home: { name: string; id: string }): string {
+  return `#${new URLSearchParams({ domain: home.name, dscreen: home.id })}`
+}
+
 export function renderDomainSwitcher(domains: DomainInfo[], current: string): string {
-  if (domains.length < 2) return ""
+  if (!domains.length) return ""
   const active = domains.find((d) => d.name === current) ?? domains[0]!
   const badge = (n: number) => n > 0 ? `<span class="badge">${n}</span>` : ""
+  if (domains.length === 1) return renderDomainChip(active.name, active.title)
   const options = domains.map((d) => {
     const selected = d.name === active.name
     return `<button type="button" role="menuitemradio" data-domain="${esc(d.name)}" aria-checked="${selected ? "true" : "false"}">${esc(domainLabel(d.name, d.title))}${badge(d.badge)}</button>`

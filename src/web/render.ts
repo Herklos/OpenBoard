@@ -1,7 +1,7 @@
 import {
-  ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
+  ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_MORE, SCREEN_LABEL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
   blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
+  ACTIVITY_LIMIT, loadOlderLabel, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, oldestWaitingLine, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
   stalledNoWriter, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
 import type { FeedItem } from "./feed.ts"
@@ -323,37 +323,31 @@ function statusLabel(state: string): string {
   if (state === "live") return statusLive
   if (state === "reconnecting") return statusOffline
   if (state === "journal stopped") return statusStopped
-  if (state === "token missing") return STATE_TEXT["token missing"]!.text.replace(/\s+$/, "")
+  if (state === "token missing") return "No token"
   if (state === "token invalid") return "Link expired"
   return state
 }
 
-export function renderStatusPill(opts: { severity: string; label: string; detail?: string; command?: string; reasons?: string[] }): string {
+export function renderStatusPill(opts: { severity: string; label: string; key?: string; detail?: string; command?: string; rejected?: { id: string; reason: string; target?: string }[]; write?: boolean }): string {
   const cls = opts.severity === "live" ? "live"
     : opts.severity === "reconnecting" || opts.severity === "offline" ? "reconnecting"
     : opts.severity === "stopped" || opts.severity === "drift" ? "stopped"
     : "missing"
   const detail = opts.detail ? `<p class="banner-text">${esc(opts.detail)}</p>` : ""
-  const reasons = opts.reasons?.length
-    ? `<ul class="status-reasons">${opts.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>`
+  const reasons = opts.rejected?.length
+    ? `<ul class="status-reasons">${opts.rejected.map(({ id, reason, target }) =>
+        `<li><strong>${esc(id)}</strong><span>${esc(reason)}</span>${opts.write && target ? `<button type="button" class="ghost" data-status-requeue="${esc(target)}">${esc(actionVerb("requeue"))}</button>` : ""}</li>`).join("")}</ul>`
     : ""
   const command = opts.command ? copyBlock(opts.command) : ""
-  return `<details class="status-pill banner is-${cls}"><summary role="status" aria-live="polite">${statusIcon(cls)} <span class="banner-text">${esc(opts.label)}</span></summary><div class="status-menu">${detail}${reasons}${command}</div></details>`
+  const icon = cls === "live" ? '<span class="live-dot" aria-hidden="true"></span>' : statusIcon(cls)
+  return `<details class="status-pill banner is-${cls}" data-status="${esc(opts.key ?? opts.severity)}"><summary aria-label="${esc(opts.label)}">${icon}<span class="banner-text${cls === "live" ? " sr" : ""}" role="status" aria-live="polite">${esc(opts.label)}</span></summary><div class="status-menu">${detail}${reasons}${command}</div></details>`
 }
 
 export function renderBanner(state: string, when = ""): string {
-  const known = STATE_TEXT[state]
-  const entry = known ?? { text: esc(state), command: "" }
-  const shown = esc(when || unknownWhen)
-  const text = known ? entry.text.replaceAll("{when}", shown) : entry.text
-  const after = entry.after ? ` ${esc(entry.after)}` : ""
-  const cls = state === "journal stopped" ? "stopped"
-    : state === "token missing" || state === "token invalid" ? "missing"
-    : state === "reconnecting" ? "reconnecting"
-    : "live"
-  const label = statusLabel(state)
-  const detail = state === "live" ? text : `${text}${after}`
-  return `<details class="status-pill banner is-${cls}"><summary role="status" aria-live="polite">${statusIcon(cls)} <span class="banner-text">${esc(label)}</span></summary><div class="status-menu"><p class="banner-text">${detail}</p>${copyBlock(entry.command)}</div></details>`
+  const entry = STATE_TEXT[state] ?? { text: state, command: "" }
+  const text = entry.text.replaceAll("{when}", when || unknownWhen)
+  const severity = state === "journal stopped" ? "stopped" : state === "live" || state === "reconnecting" ? state : "auth"
+  return renderStatusPill({ severity, key: "connection", label: statusLabel(state), detail: text + (entry.after ? ` ${entry.after}` : ""), command: entry.command })
 }
 
 function pill(cls: string, icon: string, label: string): string {
@@ -1070,30 +1064,24 @@ export function renderNav(
   queuedCount = 0,
   opts?: { domainScreens?: { id: string; title: string }[]; hideProjects?: boolean; domain?: string },
 ): string {
-  const badge = needsCount > 0 ? `<span class="badge">${needsCount}</span>` : ""
-  const queued = queuedCount > 0 ? ` <span class="quiet">${esc(queuedCountLabel(queuedCount))}</span>` : ""
+  const badge = needsCount > 0 ? `<span class="badge" aria-hidden="true">${needsCount}</span>` : ""
+  const queued = queuedCount > 0 ? queuedCountLabel(queuedCount) : ""
   const domainScreens = opts?.domainScreens ?? []
-  const domainIds = new Set(domainScreens.map((s) => s.id))
-  const btn = (name: string, label: string, cls = "", iconName?: string) => {
-    const icon = iconName ? `<span class="nav-ic">${iconMarkup(iconName)}</span>` : (NAV_ICON[name] ? `<span class="nav-ic">${iconMarkup(NAV_ICON[name]!)}</span>` : "")
-    const klass = cls ? ` class="${cls}"` : ""
-    const domainAttr = opts?.domain && domainIds.has(name) ? ` data-domain-screen="${esc(opts.domain)}:${esc(name)}"` : ""
-    return `<button type="button"${klass} data-screen="${esc(name)}"${domainAttr}${name === current ? ` aria-current="page"` : ""}>${icon}<span class="nav-label">${label}${name === "needs" ? queued : ""}</span>${name === "needs" ? badge : ""}</button>`
+  const btn = (name: string, label: string, rail = false, domain = "") => {
+    const domainAttr = domain ? ` data-domain-screen="${esc(domain)}:${esc(name)}"` : ""
+    const accessible = rail ? ` aria-label="${esc(label)}"${name === "needs" && (needsCount || queued) ? ` aria-description="${needsCount} waiting${queued ? `, ${esc(queued)}` : ""}"` : ""}` : ""
+    const content = rail ? `${iconMarkup(NAV_ICON[name]!)}<span class="nav-label">${esc(label)}${name === "needs" && queued ? ` <span class="nav-queued">· ${esc(queued)}</span>` : ""}</span>` : esc(label)
+    return `<button type="button" data-screen="${esc(name)}"${domainAttr}${accessible}${name === current ? ' aria-current="page"' : ""}>${content}${name === "needs" ? badge : ""}</button>`
   }
-  const bar = domainScreens.length
-    ? `${btn("needs", SCREEN_LABEL.needs)}${btn("activity", SCREEN_LABEL.activity)}`
-    : NAV_BAR.map((name) => btn(name, SCREEN_LABEL[name])).join("")
-  const moreNames = (NAV_MORE as readonly string[]).filter((name) => !domainIds.has(name) && !(opts?.hideProjects && (name === "roadmap" || name === "release")))
-  const homeScreens = domainScreens.filter((s) => s.id === "home")
-  const otherScreens = domainScreens.filter((s) => s.id !== "home")
-  const domainMore = otherScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
-  const more = `${btn("stats", SCREEN_LABEL.stats, "nav-phone")}${moreNames.map((name) => btn(name, SCREEN_LABEL[name as (typeof SCREENS)[number]])).join("")}${domainMore}`
-  const sheet = `<details class="more"><summary><span class="nav-ic">${iconMarkup("more")}</span><span class="nav-label">${esc(moreLabel)} <span class="caret">${esc(moreCaret)}</span></span></summary><div class="more-panel">${more}</div></details>`
-  const desk = (s: { id: string; title: string }) => btn(s.id, esc(s.title), "nav-desk domain-tab")
-  const homePhone = homeScreens.map((s) => btn(s.id, esc(s.title), "nav-phone")).join("")
-  const homeDesk = homeScreens.map(desk).join("")
-  const otherDesk = otherScreens.map(desk).join("")
-  return `<nav aria-label="${esc(screensLabel)}">${homePhone}${homeDesk}${bar}${otherDesk}${btn("stats", SCREEN_LABEL.stats, "nav-desk")}${sheet}</nav>`
+  const rail = (["needs", "activity", "stats"] as const).map((name) => btn(name, SCREEN_LABEL[name], true)).join("")
+  const more = NAV_MORE.filter((name) => !opts?.hideProjects && !domainScreens.some((item) => item.id === name))
+  const overflow = more.length > 1
+    ? `<details class="more"><summary aria-label="${moreLabel}">${iconMarkup("more")}<span class="nav-label">${moreLabel}</span></summary><div class="more-panel">${more.map((name) => btn(name, SCREEN_LABEL[name])).join("")}</div></details>`
+    : more.map((name) => btn(name, SCREEN_LABEL[name], true)).join("")
+  const tabs = domainScreens.length
+    ? domainScreens.map(({ id, title }) => btn(id, title, false, opts?.domain)).join("")
+    : btn("board", SCREEN_LABEL.board)
+  return `<nav aria-label="${esc(screensLabel)}">${tabs}<div class="rail-links">${rail}</div><div class="rail-overflow">${overflow}</div></nav>`
 }
 
 export function renderApp(
@@ -1147,13 +1135,15 @@ export function renderApp(
   else body = empty("needs", runnerOn)
   const label = opts?.domainScreen?.title ?? SCREEN_LABEL[name as (typeof SCREENS)[number]] ?? name
   const countMark = name === "needs" && counts.active > 0 ? ` <span class="n">${counts.active}</span>` : ""
-  const oldest = name === "needs" && counts.oldestAgeSeconds !== undefined
-    ? `<p class="oldest-meta">${esc(oldestWaitingLine(ago(counts.oldestAgeSeconds)))}</p>`
+  const waiting = counts.oldestAgeSeconds === undefined ? "" : oldestWaitingLine(ago(counts.oldestAgeSeconds))
+  const queued = counts.queued ? queuedCountLabel(counts.queued) : ""
+  const oldest = name === "needs" && (waiting || queued)
+    ? `<p class="oldest-meta">${esc([waiting, queued].filter(Boolean).join(" · "))}</p>`
     : ""
   const { filters, body: main } = pullFilters(body)
   const context = filters ? `<div class="context">${filters}</div>` : ""
-  const domainScreens = (isMulti || domainInfo?.scope === "global") && domainInfo ? (domainInfo.screens ?? []).filter((s) => s.id !== "agents").map((s) => ({ id: s.id, title: s.title })) : []
-  const nav = renderNav(name, counts.active, counts.queued, { domainScreens, hideProjects: hasProjects && isMulti, domain: selectedDomain })
+  const domainScreens = (domainInfo?.screens ?? []).filter((s) => s.id !== "agents")
+  const nav = renderNav(name, counts.active, counts.queued, { domainScreens, hideProjects: hasProjects, domain: selectedDomain })
   if (opts?.domainScreen?.builtin === "home") return nav
   return `${nav}${context}<div class="screen"><h1 class="sr">${esc(label)}${countMark}</h1>${oldest}${main}</div>`
 }

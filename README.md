@@ -182,7 +182,7 @@ Existing `code` and `pm` installations and commands still work. `openboard docto
 
 `general` provides the read-only primary agent, which answers board questions and proposes actions for the owner to confirm. See [Operating OpenBoard](docs/OPERATING.md#pulse-and-primary-chat) for `/api/pulse` and `/api/chat`.
 
-With two or more domains installed, the web UI shows a domain switcher and per-item domain chips. Needs me and Activity stay global. A single-domain board looks the same as v0.3.4.
+The web header shows the selected domain, project name and domain screens. With multiple domains, select the domain name to switch. The left rail opens General Home, Needs me, Activity, Stats and the Agents drawer. These five destinations move to the bottom on phones. A link without a screen opens General Home when installed, with Needs me as the fallback.
 
 ## Readable projections
 

@@ -108,16 +108,16 @@ Open the printed URL on this machine. The page reads Needs me, the board, agents
 
 Checklist for a person, in a browser (a headless capture is not this list):
 
-1. Open the printed URL. The token leaves the address bar. The first screen is Needs me.
+1. Open the printed URL. The token leaves the address bar. A URL without a screen opens General Home when installed. The logo returns to Home.
 2. A card shows its title on its own line and the meta (role, step, wait) under it.
 3. On Board, an empty column is a short header with 0, and Needs you is first when it has a card.
 4. Filters say Tasks and Spec rows with a count, not the raw kind names.
 5. Agents, Roadmap, Release, Activity and Stats each show a sentence when they are empty. Failures is not a screen: `#screen=failures` and key 6 open Activity with Problems selected.
-6. Stop opencode. The banner says no server is writing and offers `openboard status` with Copy.
+6. Open the status pill for connection details and recovery commands. Open the rejected count to see each ID and reason. On a writable board, use Requeue beside a rejected item that has a record ID. Close a panel with its trigger, Escape or an outside click.
 7. Open a card. Wide window: a panel on the right. Narrow window: a full page. Back and Escape close it.
 8. Keys 1 to 8 switch screens. Key 6 opens Activity with Problems selected. j/k move a visible list cursor on Needs me, Board and Activity; Enter opens the card or the session drawer; / opens quick-jump over loaded items; a/r select Approve/Reject and focus the Note; Cmd/Ctrl+Enter submits. ? opens the shortcut sheet.
-9. The theme control switches light and dark and stores the choice in `localStorage` as `openboard-scheme`. With no stored choice the page follows the system. Amber is only the needs state and the Needs me count.
-10. At a phone width the tabs sit on one line at the bottom and the page does not scroll sideways. Headless Chrome captures were seen at 390, 768 and 1280. Not seen: a real phone, a tunnel, the journal-stopped banner after stopping opencode, and the keyboard in a real browser.
+9. The desktop rail theme control cycles through dark, light and system and stores the choice as `openboard-scheme` in `localStorage`. Dark is the default.
+10. Below 600 px, use the bottom bar for Home, Needs me, Activity, Stats and Agents. The domain selector and its tabs stay with the header. On wider screens, the left rail also holds the theme control and any overflow destinations. A lone overflow destination appears directly.
 
 The real browser check in `npm test` (`test/web_browser.test.ts`) does not run inside an agent sandbox (`OB_SB_PROFILE` or `OB_SB_ARGS` set): Chrome cannot open loopback there. Outside that sandbox it runs when Chrome is installed and skips with `no Chrome` when it is not.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The web app has a global icon rail, a domain tab bar and five bottom navigation items on phones. Light and dark themes use the same type and spacing scales.
+- The logo and an empty URL fragment open General Home when installed. Empty More menus are hidden and single overflow items appear directly.
+- Status panels stay open during refreshes. The rejected list shows each ID and reason, with Requeue available for records on writable boards.
+
 ## 0.8.3 - 2026-12-14
 
 ### Added
