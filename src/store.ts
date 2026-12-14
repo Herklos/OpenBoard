@@ -11,7 +11,7 @@ import { familyOf, KINDS, type Config, type FlowEntry, type Role } from "./confi
 export { KINDS }
 import { canonicalDomain } from "./domain-alias.ts"
 
-import { checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
+import { acceptanceCheckRefusal, checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
 import { clip } from "./text.ts"
 
 export class BoardError extends Error {
@@ -978,11 +978,44 @@ export class Board {
       }
       return [...input.refs]
     })()
-    return {
+    const prepared = {
       kind: input.kind, title: input.title, body: input.body, workflow: wf.name,
       ...(domain ? { domain: domain.name } : {}), flow: wf.flow, cites,
       ...(refs && refs.length ? { refs } : {}), fields, links: [] as Link[],
     }
+    this.refuseCheckMismatch(prepared)
+    return prepared
+  }
+
+  /** First tests_pass step only. A missing step or check does not fall forward. */
+  private roleCheckOf(flow: FlowEntry[]): string | undefined {
+    const step = flow.find((entry) => "step" in entry && entry.requires?.includes("tests_pass"))
+    if (!step || !("step" in step)) return undefined
+    return this.config.roles[step.step.split(".")[0]!]?.check || undefined
+  }
+
+  /** Same-domain task workflow: coding-task if present, otherwise the first by name. No second workflow. */
+  private specTaskFlow(domain: string | undefined): FlowEntry[] | undefined {
+    const name = domain ?? this.ownerOfKind("spec_row")
+    const listed = name ? this.config.domains[name]?.workflows : undefined
+    if (!listed) return undefined
+    const eligible = listed.flatMap((workflowName) => {
+      const workflow = this.config.workflows[workflowName]
+      return workflow && workflow.applies_to.split(",").some((kind) => kind.trim() === "task") ? [workflow] : []
+    })
+    if (!eligible.length) return undefined
+    const selected = eligible.find((workflow) => workflow.name === "coding-task")
+      ?? [...eligible].sort((a, b) => a.name < b.name ? -1 : 1)[0]!
+    return selected.flow
+  }
+
+  private refuseCheckMismatch(record: { kind: string; body?: string; fields: Record<string, unknown>; flow: FlowEntry[]; domain?: string }) {
+    if (record.kind !== "task" && record.kind !== "spec_row") return
+    const flow = record.kind === "task" ? record.flow : this.specTaskFlow(record.domain)
+    const texts = [record.body ?? ""]
+    if (typeof record.fields.acceptance === "string") texts.push(record.fields.acceptance)
+    const error = acceptanceCheckRefusal(texts, flow ? this.roleCheckOf(flow) : undefined)
+    if (error) throw new BoardError(error.code, error.message, error.next)
   }
 
   ownerOfKind(kind: string): string | undefined {
@@ -1281,7 +1314,9 @@ export class Board {
     if (this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is at a verification stage.`, "Use board_verify with accept, reject or blocked.")
     const e = this.entry(r)!
     const fields = input.fields === undefined ? undefined : { ...r.fields, ...checkedFields(input.fields, id) }
-    const error = this.guardRefusal(fields ? { ...r, fields } : r, e, "submit", this.config.roles[l.role]?.check, input.evidence, l.role)
+    const submitted = fields ? { ...r, fields } : r
+    this.refuseCheckMismatch(submitted)
+    const error = this.guardRefusal(submitted, e, "submit", this.config.roles[l.role]?.check, input.evidence, l.role)
     if (error) throw new BoardError(error.code, error.message, error.next)
     const last: Submission = { commit: input.commit, evidence: input.evidence, summary: input.summary, session, role: l.role, model: l.model, family: l.family }
     const transition = this.advanceFrom(r, r.run.pos, last)
