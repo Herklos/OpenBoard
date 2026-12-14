@@ -12,6 +12,7 @@ import { Board, snapshotSum } from "../src/store.ts"
 import { CLASS_LIMITS, limitsFor, loadConfig, parseRunner, type RunnerConfig } from "../src/config.ts"
 import { hashEvent } from "../src/events.ts"
 import { Runner } from "../src/runner.ts"
+import { boardStats } from "../src/stats.ts"
 import { readActivity } from "../src/activity.ts"
 import { writeLoginMarker } from "../src/login.ts"
 import { formatEvent } from "../src/tail.ts"
@@ -2104,6 +2105,30 @@ test("runner signals accept only a non-negative integer threshold", () => {
   assert.equal(parseRunner({ signals: { incident_after: 0 } }).signals?.incident_after, 0)
   for (const signals of [{ incident_after: -1 }, { incident_after: 1.5 }, { incident_after: "1" }, { extra: 1 }, null])
     assert.match(parseRunner({ signals }).error ?? "", /^runner\.signals/)
+})
+
+test("a session whose usage has no model still records the start model", async () => {
+  const r = rig()
+  readyTask(r.t)
+  const runner = new Runner({
+    ...r.runner.deps,
+    modelOf: async () => "xai/grok-4.7",
+    client: { ...r.runner.deps.client, read: async () => ({ get: { tokens: { input: 10 }, cost: 0.02 } }) },
+  })
+  await runner.trigger()
+  r.setNow(new Date("2026-12-09T10:03:00Z"))
+  await runner.sweep()
+  const start = readActivity(r.boardDir, { session: "ses-1" }).find((line) => line.type === "start")
+  assert.equal(start?.model, "xai/grok-4.7")
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.model, "xai/grok-4.7")
+  assert.equal(stopped.diag.model, undefined)
+  const stats = boardStats(r.t.board.events, { verifiers: new Set(["reviewer"]) })
+  const usage = stats.usage as { byModel: Record<string, { sessions: number }>; byProvider: Record<string, { sessions: number }> }
+  assert.equal(usage.byModel["xai/grok-4.7"]!.sessions, 1)
+  assert.equal(usage.byProvider.xai!.sessions, 1)
+  assert.equal(usage.byModel["n/a (not reported)"], undefined)
+  r.t.board.close()
 })
 
 test("a recorded read target inside the project is relative", async () => {

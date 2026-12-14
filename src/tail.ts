@@ -2,7 +2,7 @@ import type { ActivityLine } from "./activity.ts"
 import { loginNeededLine, runnerDiagDetail, sanitizeProviderText, stripVTControlCharacters, suspensionLine, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { localTime } from "./clock.ts"
 import type { BoardEvent } from "./events.ts"
-import { clip, formatTokenCount, oneLine } from "./text.ts"
+import { clip, formatTokenCount, oneLine, stepPhrase } from "./text.ts"
 
 const timeOf = (ts: string) => /^(\d{4}-\d{2}-\d{2}T)?(\d{2}:\d{2}:\d{2})/.exec(ts)?.[2] ?? ts
 
@@ -92,7 +92,7 @@ export function formatStatus(input: {
 }): string {
   if (input.running.length) {
     return input.running.map((run) => {
-      const bits = [run.role, run.card, run.step, duration(run.elapsedMs), `${run.steps} steps`]
+      const bits = [run.role, run.card, run.step, duration(run.elapsedMs), stepPhrase(run.steps)]
       if (run.lastTool) bits.push(`${run.lastTool} ${duration(run.lastToolMs ?? 0)} ago`)
       return bits.filter((bit) => bit !== undefined && bit !== "").join(" · ")
     }).join("; ")
@@ -145,7 +145,7 @@ function formatActivity(line: ActivityLine, up?: UpContext): string | LogEntry |
     const bad = line.outcome === "failed" || line.outcome === "idle" || line.outcome === "limit"
     if (bad && up && rank(up.level) !== "verbose") return undefined
     const mark = bad ? "✗" : line.outcome === "advanced" || !line.outcome ? "✓" : ""
-    message = `${[mark, card, outcome].filter(Boolean).join(" ")} in ${duration(line.duration_ms ?? 0)} · ${line.steps ?? 0} steps${tokens ? ` · ${tokens} tokens` : ""}`
+    message = `${[mark, card, outcome].filter(Boolean).join(" ")} in ${duration(line.duration_ms ?? 0)} · ${stepPhrase(line.steps ?? 0)}${tokens ? ` · ${tokens} tokens` : ""}`
   } else return undefined
   if (up && !shown(group, up)) return undefined
   if (!up) return `${timeOf(line.ts)} ${message}`
@@ -399,7 +399,7 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
       if (d.reason === "step_limit") return entry("runner", `✗ ${role} hit the ${typeof d.limit === "number" ? `${value(d.limit)} ` : ""}step limit`, "warn")
       if (d.outcome === "failed") return entry("runner", `✗ ${role} failed: ${cause()}`, "error")
       const details = [value(d.outcome)]
-      if (typeof d.steps === "number") details.push(`${value(d.steps)} steps`)
+      if (typeof d.steps === "number") details.push(stepPhrase(d.steps))
       if (up.elapsed !== undefined) details.push(value(duration(up.elapsed)))
       if (rank(up.level) !== "verbose") return undefined
       return entry("runner", [`${role} done${card ? ` ${card}` : ""}`, ...details.filter(Boolean)].join(" · "), "verbose")

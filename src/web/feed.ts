@@ -1,7 +1,7 @@
 import type { ActivityLine } from "../activity.ts"
 import type { BoardEvent } from "../events.ts"
 import { duration, formatEvent, logText } from "../tail.ts"
-import { formatTokenCount } from "../text.ts"
+import { formatCost, formatTokenCount, stepPhrase } from "../text.ts"
 
 export const ACTIVITY_LIMIT = 200
 
@@ -171,7 +171,7 @@ export function mergeFeed(
     const cardBit = card ? `${card} ` : ""
     items.push({
       ts: last.ts, role, session, card, verb: "running", problem: false, key: `session|${session}`,
-      sentence: `${cardBit}running in ${duration(Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0)} · ${steps} steps`,
+      sentence: `${cardBit}running in ${duration(Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0)} · ${stepPhrase(steps)}`,
     })
   }
   for (const event of events) {
@@ -232,7 +232,7 @@ export function sessionView(lines: ActivityLine[], opts?: { showText?: boolean; 
   const tokens = end?.tokens
   const tokenSum = tokens ? Object.values(tokens).reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0
   const tokenText = tokenSum ? `${formatTokenCount(tokenSum)} tokens` : ""
-  const meta = [model, state, Number.isFinite(elapsedMs) ? duration(elapsedMs) : "", `${steps} steps`, tokenText, typeof end?.cost === "number" ? `$${end.cost.toFixed(2)}` : ""].filter(Boolean).join(" · ")
+  const meta = [model, state, Number.isFinite(elapsedMs) ? duration(elapsedMs) : "", stepPhrase(steps), tokenText, typeof end?.cost === "number" ? formatCost(end.cost) : ""].filter(Boolean).join(" · ")
   const events = visible.map((line) => ({ ts: line.ts, sentence: activityLineSentence(line, showText) }))
   const parts = (opts?.parts ?? []).filter((part) => showText || part.type !== "text")
   return {

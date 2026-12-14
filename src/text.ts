@@ -6,6 +6,15 @@ export function oneLine(text: string): string {
   return flat === text ? text : flat.trim()
 }
 
+export function stepPhrase(n: number): string {
+  return `${n} ${n === 1 ? "step" : "steps"}`
+}
+
+export function formatCost(n: number): string {
+  if (n !== 0 && Math.abs(n) < 0.01) return `${n < 0 ? "-" : ""}<$0.01`
+  return `$${n.toFixed(2)}`
+}
+
 export function formatTokenCount(n: number): string {
   const sign = n < 0 ? "-" : ""
   const abs = Math.abs(Math.trunc(n))

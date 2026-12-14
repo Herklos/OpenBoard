@@ -4,7 +4,9 @@ import { join } from "node:path"
 import { loadConfig } from "../src/config.ts"
 import test from "node:test"
 import { EventLog, type BoardEvent } from "../src/events.ts"
+import { localTime } from "../src/clock.ts"
 import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, type RoleStats } from "../src/stats.ts"
+import { renderStats } from "../src/web/stats-html.ts"
 import { tmp, tmpProject } from "./helpers.ts"
 
 const T0 = Date.parse("2026-06-01T00:00:00.000Z")
@@ -293,7 +295,7 @@ test("usage totals by role, model and provider, and a session without usage is n
   assert.equal(usage.byProvider.openai!.input, 25_000)
   assert.equal(usage.byProvider["n/a (not reported)"]!.sessions, 1)
   const text = formatStats(stats)
-  assert.match(text, /builder: sessions 2, input 725k, output 20k, reasoning 5k, cache read 0, total 750k, cost 1\.5/)
+  assert.match(text, /builder: sessions 2, input 725k, output 20k, reasoning 5k, cache read 0, total 750k, cost \$1\.50/)
   assert.match(text, /reviewer: sessions 1, input n\/a \(not reported\)/)
   assert.match(text, /anthropic\/claude: sessions 1/)
   assert.match(text, /provider:\n    anthropic: sessions 1/)
@@ -313,6 +315,34 @@ test("usage totals by role, model and provider, and a session without usage is n
   const doc = readFileSync(new URL("../docs/STATS.md", import.meta.url), "utf8")
   assert.match(doc, /byRole/)
   assert.match(doc, /not reported/)
+})
+
+test("stats text and the usage table print cost as dollars and keep the raw number in json", () => {
+  const events = [
+    ev(1, 1, "runner_stopped", { role: "builder", session: "s1", outcome: "advanced", model: "xai/grok", diag: { cost: 0.1405216, tokens: { input: 1 } } }),
+    ev(2, 2, "runner_stopped", { role: "builder", session: "s2", outcome: "advanced", model: "mistral/small", diag: { cost: 0.004, tokens: { input: 1 } } }),
+  ]
+  const stats = boardStats(events, { since: at(1), until: at(2), verifiers })
+  const usage = stats.usage as { byModel: Record<string, { cost: number }> }
+  assert.equal(usage.byModel["xai/grok"]!.cost, 0.1405216)
+  assert.equal(usage.byModel["mistral/small"]!.cost, 0.004)
+  const text = formatStats(stats)
+  assert.match(text, /xai\/grok:.*cost \$0\.14/)
+  assert.match(text, /mistral\/small:.*cost <\$0\.01/)
+  const html = renderStats(stats)
+  assert.match(html, /\$0\.14/)
+  assert.match(html, /&lt;\$0\.01/)
+  assert.equal(JSON.parse(JSON.stringify(stats)).usage.byModel["xai/grok"].cost, 0.1405216)
+})
+
+test("stats text and the stats screen show the window in local time", () => {
+  const stats = boardStats(journal(), { since: at(2), until: at(5), verifiers })
+  const since = localTime(at(2), true)
+  const until = localTime(at(5), true)
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  assert.match(formatStats(stats), new RegExp(`window: since ${escape(since)} until ${escape(until)}`))
+  assert.match(renderStats(stats), new RegExp(`since ${escape(since)} until ${escape(until)}`))
+  assert.deepEqual(JSON.parse(JSON.stringify(stats)).window, { since: at(2), until: at(5) })
 })
 
 test("--until rejects missing, invalid, and reversed bounds even with no events", () => {

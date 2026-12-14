@@ -70,6 +70,7 @@ type ActiveSession = {
   denials: Map<string, number>
   lastDenial?: { action: string; resource: string }
   provider?: string
+  model?: string
   card?: string
   waited?: { value: unknown; at: number }
   lastTextAt?: number
@@ -327,6 +328,7 @@ export class Runner {
       board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}) })
       let model: string | undefined
       try { model = await this.deps.modelOf?.(role) } catch {}
+      if (model) session.model = model
       this.act({ session: id, role, type: "start", ...(model ? { model } : {}) })
       if (preferId) {
         const claimed = board.claim(role, { session: id, model: "cli", agent: role, ...(session.card ? { card: session.card } : {}) }, preferId)
@@ -695,6 +697,7 @@ export class Runner {
     const card = record ?? session.lastClaimed
     const reply = outcome === "neutral" ? undefined : lastAssistantText(facts) ?? lastAssistantText(session.waited?.value)
     const usage = sessionUsage(facts)
+    const model = usage.model || session.model
     const duration_ms = Math.max(0, this.deps.now().getTime() - session.startedAt)
     const diag: RunnerDiag = {
       claimed: !!(card || claimedAny), steps, duration_ms,
@@ -732,7 +735,7 @@ export class Runner {
       ? { session: id, steps, ...(summary ? { summary } : {}) } : undefined
     const stopped = board.note("runner_stopped", {
       role, session: id, reason, steps, outcome,
-      ...(usage.model ? { model: usage.model } : {}),
+      ...(model ? { model } : {}),
       ...(outcome === "neutral" ? {} : { diag }),
       ...(reason === "step_limit" ? { limit: session.stepLimit } : {}),
       ...(reason === "idle" ? { idle_seconds: Math.round((session.idleMs ?? 0) / 1000), last_tool: session.lastTool ?? null } : {}),

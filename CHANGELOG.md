@@ -10,6 +10,10 @@
 
 ### Fixed
 
+- `runner_stopped` records `data.model` from session usage when that reports a model, and otherwise from the model the runner started the session with. `openboard stats` groups that session under the model and its provider.
+- `openboard stats` text and the Stats usage table print cost as dollars with two decimals (`$0.14`, or `<$0.01` when a non-zero cost is under one cent). `--json` keeps the raw number.
+- A session line says `1 step` for one step and `N steps` otherwise, in the terminal, the Activity feed and the session drawer header.
+- The Stats screen and `openboard stats` text show the window in local time with the zone (`since 2026-12-07 07:14 CET (06:14 UTC)`). `--json` keeps ISO timestamps.
 - On macOS, `openboard status` shows the writer start in local time with the zone (`started 01:09 CET (00:09 UTC)`), read from `ps` in the machine zone.
 - `openboard up` prints the same short local `HH:MM:SS` when stdout is not a terminal. `tail --json` and the observability NDJSON copy keep ISO timestamps.
 - While nothing is running, `openboard up` prints a status line only when its text changes. A running line still prints each minute.
