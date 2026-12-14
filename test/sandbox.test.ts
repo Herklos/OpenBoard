@@ -449,7 +449,9 @@ test("sandbox network: deny reaches bubblewrap and Seatbelt; allow is unchanged"
   assert.ok(worktreeSandboxEnv("/p", [], [], "linux", [], undefined, { network: "deny" }).OB_SB_ARGS!.split("\n").includes("--unshare-net"))
 })
 
-test("with network: deny an agent shell cannot reach a server on the host, and the same shell can still work", { skip: !sandboxUsable(process.platform, { network: "deny" }) && "sandbox not usable" }, async () => {
+const denyUsable = sandboxUsable(process.platform, { network: "deny" })
+
+test("with network: deny an agent shell cannot reach a server on the host, and the same shell can still work", { skip: !denyUsable && "sandbox not usable" }, async () => {
   const server = createServer((s) => s.end("reached\n"))
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok))
   const port = (server.address() as { port: number }).port

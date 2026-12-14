@@ -799,7 +799,9 @@ test("saving a corrected agent model resumes that role without an opencode reloa
   }
 })
 
-test("the shell hook reads sandbox.network and sandbox.env_allow on every command, not at startup", { skip: !sandboxUsable(process.platform, { network: "deny" }) && "sandbox not usable" }, async () => {
+const denyUsable = sandboxUsable(process.platform, { network: "deny" })
+
+test("the shell hook reads sandbox.network and sandbox.env_allow on every command, not at startup", { skip: !denyUsable && "sandbox not usable" }, async () => {
   const { default: plugin } = await import("../src/plugin.ts")
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
