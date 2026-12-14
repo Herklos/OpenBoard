@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT } from "./helpers.ts"
 
-test("npm run typecheck type-checks src", () => {
+test("the typecheck script runs a config that includes src", () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: { typecheck: string } }
   assert.match(pkg.scripts.typecheck, /tsc -p clients\/tsconfig\.json/)
   assert.match(pkg.scripts.typecheck, /tsc -p tsconfig\.json/)

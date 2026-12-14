@@ -152,6 +152,8 @@ test("links[].new files records with the parent, reports their ids, and refuses 
   assert.match(bad([{ type: "related_to", new: { title: "fine" } }, { type: "part_of", new: { title: "no" } }]), /^invalid_link:.*links\[1\]/)
   assert.match(bad([{ type: "related_to", new: { title: "fine" } }, { type: "related_to", target: "I-99" }]), /^link_target_missing:.*links\[1\]/)
   assert.match(bad([{ type: "related_to", new: { title: "" } }]), /^invalid_link:.*links\[0\]/)
+  assert.match(bad([null]), /^invalid_link:.*links\[0\]/)
+  assert.match(bad(["nope"]), /^invalid_link:.*links\[0\]/)
   assert.match(bad([{ type: "related_to", new: { title: "x", kind: "planet" } }]), /^unknown_kind|invalid_link/)
   assert.match(bad(Array.from({ length: 11 }, () => ({ type: "related_to", new: { title: "n" } }))), /^too_large/)
   assert.match(bad(Array.from({ length: 31 }, () => ({ type: "related_to", target: p.id }))), /^too_large/)

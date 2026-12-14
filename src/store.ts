@@ -1062,7 +1062,7 @@ export class Board {
     const parent = this.prepareFile(input, actorRole)
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
     const inputs = [...(input.links ?? []), ...(input.dependsOn ?? []).map((target) => ({ type: "depends_on", target }))]
-    if (inputs.length > 30 || inputs.filter((item) => "new" in item).length > 10)
+    if (inputs.length > 30 || inputs.filter((item) => isObject(item) && "new" in item).length > 10)
       throw new BoardError("too_large", "A record can be filed with up to 30 links and 10 new linked records.", parent.kind === "task" ? "Call board_file again with the remaining tasks, each citing the spec; do not redraft the spec." : "File linked records separately.")
     const allowed = actorRole ? this.config.roles[actorRole]?.max_children : undefined
     const created = inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length
@@ -1072,7 +1072,7 @@ export class Board {
     if (caps && actorRole) {
       const tally = new Map<string, number>()
       for (const item of inputs) {
-        if (!("new" in item)) continue
+        if (!isObject(item) || !("new" in item)) continue
         const child = item.new
         const kind = isObject(child) && typeof child.kind === "string" ? child.kind : parent.kind
         tally.set(kind, (tally.get(kind) ?? 0) + 1)
