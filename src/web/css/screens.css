@@ -1,7 +1,14 @@
 .filters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; }
 
-.filters .activity-system { margin-left: auto; flex: none; }
 .context .filters { margin-bottom: 0; flex-wrap: nowrap; }
+
+.feed-line { display: grid; grid-template-columns: 4.75rem auto minmax(0, 1fr); gap: var(--space-2); align-items: baseline; padding: var(--space-1) 0; border-bottom: 1px solid var(--border); font: 450 var(--t-meta) var(--font-sans); }
+.feed-line time { font-family: var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.feed-line button { min-height: 0; min-width: 0; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; }
+.feed-role { color: var(--ink-2); }
+.feed-card { color: var(--accent); }
+.feed-line.is-warn { box-shadow: inset 2px 0 0 var(--warn); }
+.feed-line.is-err { box-shadow: inset 2px 0 0 var(--danger); }
 
 
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); align-items: start; background: transparent; border: 0; padding: 0; }
@@ -46,9 +53,6 @@
 .hbar.is-builder progress { color: var(--accent); }
 .hbar.is-builder progress::-webkit-progress-value { background: var(--accent); }
 .hbar.is-builder progress::-moz-progress-bar { background: var(--accent); }
-
-.activity-system { display: inline-flex; align-items: center; gap: var(--space-2); font: 500 var(--t-meta) var(--font-sans); color: var(--ink-2); cursor: pointer; white-space: nowrap; }
-.activity-system input { accent-color: var(--accent); }
 
 .activity-new { display: inline-flex; align-items: center; margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); font: 600 var(--t-meta) var(--font-sans); cursor: pointer; }
 .activity-older { margin: var(--space-3) 0; }

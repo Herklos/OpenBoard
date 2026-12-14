@@ -1,6 +1,33 @@
-import { stripVTControlCharacters } from "node:util"
 import { localTime, utcTime } from "./clock.ts"
 import { clip } from "./text.ts"
+
+export function stripVTControlCharacters(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code !== 0x1b && code !== 0x9b) { out += text[i]; continue }
+    if (code === 0x9b) {
+      i++
+      while (i < text.length && text.charCodeAt(i) < 0x40) i++
+      continue
+    }
+    const next = text[i + 1]
+    if (next === "[" || next === "]") {
+      const osc = next === "]"
+      i += 2
+      while (i < text.length) {
+        const at = text.charCodeAt(i)
+        if (at === 0x07) break
+        if (at === 0x1b && text[i + 1] === "\\") { i++; break }
+        if (!osc && at >= 0x40) break
+        i++
+      }
+      continue
+    }
+    if (i + 1 < text.length) i++
+  }
+  return out
+}
 
 // Provider error text is untrusted data. It is cut, stripped and redacted before it reaches the journal.
 export type CauseKind = "provider_error" | "quota" | "auth" | "model_unavailable" | "model_mismatch" | "sandbox" | "read_only" | "start_failed" | "worktree_failed" | "no_progress" | "idle" | "limit" | "permission_pending" | "permission_denied" | "unknown"

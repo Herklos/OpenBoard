@@ -18,6 +18,7 @@ import { Primary } from "./primary.ts"
 import { pruneActivity, shortenTarget } from "./activity.ts"
 import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
+import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
 import { outsideProject, readDenies, sandboxEnv, sandboxUsable, protectedPaths, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { boardRoot } from "./root.ts"
@@ -542,6 +543,20 @@ export default {
         }
       },
       status: async () => strict(statusData(currentBoard(), { ...facts(), readonly: true })),
+      session: async (i: any) => {
+        const id = typeof i?.id === "string" ? i.id : ""
+        const showText = currentBoard().config.observability.show.includes("text")
+        const command = `opencode session export ${id}`
+        try {
+          const sessionApi = ctx.session as { messages?: (input: { sessionID: string }) => Promise<unknown>; context?: (input: { sessionID: string }) => Promise<unknown> }
+          const read = sessionApi.messages ?? sessionApi.context
+          if (!id || typeof read !== "function") return strict({ id, parts: [], export: command })
+          const raw = await read.call(sessionApi, { sessionID: id })
+          return strict({ id, parts: sessionParts(raw, { showText }) })
+        } catch {
+          return strict({ id, parts: [], export: command })
+        }
+      },
     })
 
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
+import { renderActivity } from "../src/web/activity-screen.ts"
 import {
   depositAtOf,
   isQueuedStalled,
@@ -9,7 +10,6 @@ import {
   relativeFromTs,
   rejectNoteError,
   rejectSubmission,
-  renderActivity,
   renderApp,
   renderNeeds,
   renderToast,

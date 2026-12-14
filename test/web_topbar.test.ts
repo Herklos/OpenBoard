@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
-import { resolveBoardKind, renderActivity, renderApp, renderBoard, renderNav, renderNeeds } from "../src/web/render.ts"
+import { renderActivity } from "../src/web/activity-screen.ts"
+import { resolveBoardKind, renderApp, renderBoard, renderNav, renderNeeds } from "../src/web/render.ts"
 
 const css = pageAssets["/app.css"]!.body
 const shell = pageAssets["/"]!.body
@@ -41,7 +42,7 @@ test("renderApp moves filters into context and hides the screen title", () => {
     views: { activity: { events: [{ ts: "2026-12-10T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "x" }] } },
   }, "activity")
   assert.match(activity, /<div class="context"><div class="filters"/)
-  assert.match(activity, /data-activity-system/)
+  assert.doesNotMatch(activity, /data-activity-system/)
   assert.match(activity, /<h1 class="sr">Activity<\/h1>/)
 
   const needs = renderApp({

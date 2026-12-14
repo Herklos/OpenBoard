@@ -13,7 +13,7 @@
 .context .filters { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); width: 100%; margin: 0; padding: 0; background: transparent; border-radius: 0; }
 .context .filters > button { border-color: transparent; background: transparent; white-space: nowrap; height: var(--space-7); min-height: var(--space-7); padding: 0 var(--space-3); }
 .context .filters > button .n { margin-left: var(--space-1); }
-.context .filters .activity-system { margin-block: 0; height: var(--space-7); min-height: var(--space-7); align-self: center; }
+
 
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .icon { display: block; width: 16px; height: 16px; flex: none; vertical-align: middle; }

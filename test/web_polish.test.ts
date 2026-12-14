@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
 import { ago, formatUtc, schemeFromHash } from "../src/web/text.ts"
-import { renderActivity, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+import { renderActivity } from "../src/web/activity-screen.ts"
+import { renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
 
 const css = pageAssets["/app.css"]!.body
 const render = readFileSync(new URL("../src/web/render.ts", import.meta.url), "utf8")
@@ -22,7 +23,7 @@ test("relative times are English and absolute titles say UTC", () => {
   assert.equal(formatUtc(Date.parse("2026-12-10T16:20:45.000Z")), "2026-12-10 16:20 UTC")
   const html = renderActivity({ events: [{ ts: "2026-12-10T16:20:45.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" }] }, Date.parse("2026-12-10T16:20:45.000Z"))
   assert.match(html, /title="2026-12-10 16:20 UTC"/)
-  assert.match(html, /just now/)
+  assert.match(html, /16:20:45/)
 })
 
 test("one text module owns visible copy, and rendered screens stay in English", () => {

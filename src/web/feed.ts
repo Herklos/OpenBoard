@@ -1,6 +1,6 @@
 import type { ActivityLine } from "../activity.ts"
 import type { BoardEvent } from "../events.ts"
-import { formatEvent, logText } from "../tail.ts"
+import { duration, formatEvent, logText } from "../tail.ts"
 
 export const ACTIVITY_LIMIT = 200
 
@@ -64,6 +64,173 @@ export function journalSentence(row: { ts: string; verb: string; actor?: string;
     title: row.title,
   })
   const message = formatted && typeof formatted !== "string" ? formatted.message.replace(/\s+\((?:undefined)?\)/g, "") : ""
-  if (message && !message.includes(row.verb)) return message
+  if (message && message !== row.verb) {
+    const detail = row.detail ? logText(row.detail, 160) : ""
+    if (detail && !message.includes(detail)) return `${message} · ${detail}`
+    return message
+  }
   return [row.record, row.actor, row.detail].filter(Boolean).join(" ")
+}
+
+const upFor = (showText: boolean) => ({
+  level: "verbose" as const,
+  show: ["sessions", "tools", "flow", "config", ...(showText ? ["text"] : [])],
+  domainTitle: () => "",
+  secrets: [] as string[],
+})
+
+export function activityLineSentence(line: ActivityLine, showText: boolean): string {
+  const formatted = formatEvent(line, upFor(showText))
+  let message = formatted ? formatted.message : ""
+  if (line.type === "tool" && typeof line.ms === "number") {
+    const bit = line.ms < 1000 ? `${line.ms}ms` : duration(line.ms)
+    if (bit && !message.includes(bit)) message = `${message} · ${bit}`
+  }
+  return message
+}
+
+export type FeedItem = {
+  ts: string
+  role: string
+  sentence: string
+  session?: string
+  card?: string
+  verb?: string
+  problem: boolean
+  key: string
+}
+
+const BAD = new Set(["failed", "idle", "limit"])
+
+function toolKey(line: ActivityLine): string {
+  return `${line.tool ?? ""}\0${line.target ?? ""}`
+}
+
+function collapseToolCalls(lines: ActivityLine[]): ActivityLine[] {
+  const open = new Map<string, number[]>()
+  const drop = new Set<number>()
+  lines.forEach((line, index) => {
+    if (line.type !== "tool") return
+    const key = toolKey(line)
+    if (typeof line.ms !== "number") {
+      const queue = open.get(key) ?? []
+      queue.push(index)
+      open.set(key, queue)
+      return
+    }
+    const queue = open.get(key)
+    if (queue?.length) drop.add(queue.shift()!)
+  })
+  return drop.size ? lines.filter((_, index) => !drop.has(index)) : lines
+}
+
+export function mergeFeed(
+  events: Record<string, unknown>[],
+  lines: ActivityLine[],
+  opts?: { showText?: boolean },
+): FeedItem[] {
+  const showText = opts?.showText === true
+  const bySession = new Map<string, ActivityLine[]>()
+  for (const line of lines) {
+    const rows = bySession.get(line.session) ?? []
+    rows.push(line)
+    bySession.set(line.session, rows)
+  }
+  const items: FeedItem[] = []
+  const covered = new Set<string>()
+  for (const [session, rows] of bySession) {
+    const end = rows.find((line) => line.type === "end")
+    const claim = [...rows].reverse().find((line) => line.type === "claim")
+    const card = end?.card ?? claim?.card
+    const role = claim?.role || rows[0]!.role
+    if (end) {
+      covered.add(session)
+      const stop = events.find((event) => event.verb === "runner_stopped" && (event.session === session || (card && event.record === card)))
+      let sentence = activityLineSentence(end, showText)
+      const cause = typeof stop?.detail === "string" ? stop.detail : ""
+      if (cause && !sentence.includes(cause)) sentence = `${sentence} · ${cause}`
+      const next = `opencode session export ${session}`
+      if (BAD.has(String(end.outcome ?? "")) && !sentence.includes(next)) sentence = `${sentence} · ${next}`
+      items.push({
+        ts: end.ts, role, sentence, session, card, verb: "end",
+        problem: BAD.has(String(end.outcome ?? "")), key: `session|${session}`,
+      })
+      continue
+    }
+    covered.add(session)
+    const start = rows.find((line) => line.type === "start") ?? rows[0]!
+    const last = rows[rows.length - 1]!
+    const steps = collapseToolCalls(rows).filter((line) => line.type === "tool").length
+    const elapsed = Date.parse(last.ts) - Date.parse(start.ts)
+    const cardBit = card ? `${card} ` : ""
+    items.push({
+      ts: last.ts, role, session, card, verb: "running", problem: false, key: `session|${session}`,
+      sentence: `${cardBit}running in ${duration(Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0)} · ${steps} steps`,
+    })
+  }
+  for (const event of events) {
+    const verb = String(event.verb ?? "")
+    const session = typeof event.session === "string" ? event.session : ""
+    if (session && covered.has(session) && verb.startsWith("runner_")) continue
+    const card = typeof event.record === "string" ? event.record : ""
+    if (card && verb.startsWith("runner_") && items.some((item) => item.card === card && item.session && covered.has(item.session))) continue
+    if (verb.startsWith("runner_") && !BAD.has(String(event.outcome ?? "")) && verb !== "runner_refused" && verb !== "runner_suspended"
+      && !BAD.has(String(event.detail ?? ""))) continue
+    if (["server_started", "server_demoted", "domain_installed", "lease_release_skipped", "inbox_applied"].includes(verb)) continue
+    const sentence = journalSentence({
+      ts: String(event.ts ?? ""),
+      verb,
+      actor: typeof event.actor === "string" ? event.actor : undefined,
+      record: card || null,
+      detail: typeof event.detail === "string" ? event.detail : undefined,
+      title: typeof event.title === "string" ? event.title : undefined,
+    })
+    if (!sentence || sentence === verb) continue
+    const problem = verb === "runner_refused" || verb === "runner_suspended" || BAD.has(String(event.outcome ?? "")) || BAD.has(String(event.detail ?? ""))
+      || ["blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error"].includes(verb)
+    items.push({
+      ts: String(event.ts ?? ""),
+      role: String(event.actor ?? ""),
+      sentence,
+      session: session || undefined,
+      card: card || undefined,
+      verb,
+      problem,
+      key: `${event.ts ?? ""}|${verb}|${card}`,
+    })
+  }
+  return items.sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)
+}
+
+export function sessionView(lines: ActivityLine[], opts?: { showText?: boolean; now?: number; parts?: { type: string; name?: string; text: string }[] }): {
+  title: string
+  meta: string
+  events: { ts: string; sentence: string }[]
+  parts?: { type: string; name?: string; text: string }[]
+  exportCommand?: string
+} {
+  const showText = opts?.showText === true
+  const now = opts?.now ?? Date.now()
+  const start = lines.find((line) => line.type === "start") ?? lines[0]
+  const end = [...lines].reverse().find((line) => line.type === "end")
+  const claim = [...lines].reverse().find((line) => line.type === "claim")
+  const role = claim?.role || start?.role || ""
+  const card = end?.card ?? claim?.card
+  const model = start?.model ?? end?.model
+  const state = end?.outcome ?? (lines.length ? "running" : "unknown")
+  const elapsedMs = start ? (end ? Date.parse(end.ts) : now) - Date.parse(start.ts) : 0
+  const visible = collapseToolCalls(lines).filter((line) => showText || line.type !== "text")
+  const steps = end?.steps ?? visible.filter((line) => line.type === "tool").length
+  const tokens = end?.tokens
+  const tokenSum = tokens ? Object.values(tokens).reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0
+  const tokenText = tokenSum ? `${tokenSum >= 1000 ? `${Math.round(tokenSum / 1000)}k` : tokenSum} tokens` : ""
+  const meta = [model, state, Number.isFinite(elapsedMs) ? duration(elapsedMs) : "", `${steps} steps`, tokenText, typeof end?.cost === "number" ? `$${end.cost.toFixed(2)}` : ""].filter(Boolean).join(" · ")
+  const events = visible.map((line) => ({ ts: line.ts, sentence: activityLineSentence(line, showText) }))
+  const parts = (opts?.parts ?? []).filter((part) => showText || part.type !== "text")
+  return {
+    title: card ? `${role} on ${card}` : role,
+    meta,
+    events,
+    ...(parts.length ? { parts } : { exportCommand: `opencode session export ${start?.session ?? ""}` }),
+  }
 }

@@ -22,6 +22,10 @@ export const BoardRpc = {
       input: { type: "object", properties: {} },
       output: json,
     },
+    session: {
+      input: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      output: json,
+    },
   },
   events: {
     changed: {
