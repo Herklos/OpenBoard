@@ -106,7 +106,7 @@ test("the shell separates domain tabs from the five primary rail actions", () =>
   assert.doesNotMatch(shell, /id="rail"|--rail-w|margin-left:\s*var\(--rail/)
   assert.doesNotMatch(css, /#rail\b|--rail-w|margin-left:\s*var\(--rail/)
   assert.match(shell, /class="brand-home"[^>]*aria-label="Home"[^>]*title="Home"/)
-  assert.match(shell, /id="utility"[\s\S]*class="utility-links"[\s\S]*data-agents-open[^>]*aria-label="Agents"[^>]*title="Agents"[\s\S]*id="compose-slot"[\s\S]*id="status"/)
+  assert.match(shell, /id="compose-slot"[\s\S]*id="status"[\s\S]*id="utility"[\s\S]*class="utility-links"[\s\S]*data-agents-open[^>]*aria-label="Agents"[^>]*title="Agents"[\s\S]*data-theme-toggle[\s\S]*id="search-open"/)
   assert.match(shell, /<header class="top">[\s\S]*data-theme-toggle/)
   assert.doesNotMatch(shell, /class="name">OpenBoard/)
   assert.match(css, /\.top\s*\{[^}]*flex-wrap:\s*nowrap/)
@@ -119,6 +119,17 @@ test("the shell separates domain tabs from the five primary rail actions", () =>
   assert.match(css, /@media\s*\(width\s*<\s*480px\)\s*\{(?:(?!@media)[\s\S])*?\.utility\s*\{[^}]*position:\s*fixed/)
   assert.match(client, /utility-links/)
   assert.match(client, /agentsOpener\.setAttribute\("aria-current", "page"\)/)
+})
+
+test("the right-hand group starts with New, then the status pill, then utility", () => {
+  const right = /id="nav-host"[\s\S]*?id="compose-slot"[\s\S]*?id="status"[\s\S]*?id="utility"[\s\S]*?class="utility-links"[\s\S]*?data-agents-open[\s\S]*?data-theme-toggle[\s\S]*?id="search-open"/
+  assert.match(build, right)
+  assert.match(shell, right)
+  const header = shell.slice(shell.indexOf('<header class="top">'), shell.indexOf("</header>"))
+  const utility = header.slice(header.indexOf('id="utility"'), header.indexOf('data-theme-toggle'))
+  assert.doesNotMatch(utility, /id="compose-slot"|id="status"/)
+  assert.match(css, /@media\s*\(width\s*<\s*480px\)\s*\{(?:(?!@media)[\s\S])*?\.utility\s*\{[^}]*position:\s*fixed/)
+  assert.doesNotMatch(css, /#compose-slot\s*\{[^}]*position:\s*fixed/)
 })
 
 test("the Home link uses the global domain and its configured Home screen", () => {

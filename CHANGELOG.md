@@ -14,6 +14,8 @@
 ### Changed
 
 - The local gate requires Chrome for browser tests unless `GATE_ALLOW_NO_CHROME=1` is set.
+- Plan, build, verify and draft skills require structured needs when a record waits for the owner, with one complete call example. The tool schema says needs is required at an owner gate.
+- The top bar New button is the first control in the right-hand group, before the status pill and the Activity, Stats and Agents icons.
 
 ## 0.8.4 - 2026-12-14
 

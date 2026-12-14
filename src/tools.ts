@@ -28,15 +28,18 @@ const str = (description: string) => ({ type: "string", description })
 const strings = { type: "array", items: { type: "string" } }
 const fields = { type: "object" }
 
-const needs = obj({
-  summary: str("The owner's decision in one line, up to 200 characters"),
-  blockers: { ...strings, maxItems: 10, items: { type: "string", maxLength: 200 } },
-  options: { type: "array", maxItems: 3, items: obj({
-    id: { type: "string", pattern: "^[a-z0-9_-]{1,32}$" },
-    label: str("Short action label"), recommended: { type: "boolean" },
-  }, ["id", "label"]) },
-  groupKey: { type: "string", pattern: "^[A-Za-z0-9:_-]{1,64}$" },
-}, ["summary"])
+const needs = {
+  description: "Required when the next step is an owner gate (human.approve). summary is one line up to 200 characters; blockers is an array and may be empty; options is 2 or 3 items with id and label and exactly one recommended true; groupKey when other cards share the decision.",
+  ...obj({
+    summary: str("The owner's decision in one line, up to 200 characters"),
+    blockers: { ...strings, maxItems: 10, items: { type: "string", maxLength: 200 } },
+    options: { type: "array", maxItems: 3, items: obj({
+      id: { type: "string", pattern: "^[a-z0-9_-]{1,32}$" },
+      label: str("Short action label"), recommended: { type: "boolean" },
+    }, ["id", "label"]) },
+    groupKey: { type: "string", pattern: "^[A-Za-z0-9:_-]{1,64}$" },
+  }, ["summary"]),
+}
 
 export const view = (r: BoardRecord) => ({
   id: r.id, kind: r.kind, domain: r.domain, title: r.title, body: r.body, status: r.status, phase: r.run.phase, step: stepName(r), cites: r.cites, depends_on: r.links.filter((l) => l.type === "depends_on").map((l) => l.target),
