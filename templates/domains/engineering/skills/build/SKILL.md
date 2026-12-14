@@ -69,6 +69,12 @@ Work only inside your project checkout. Never run destructive commands outside i
 
 ## Hand-off
 
+Add `fields.evidence.checks`, `fields.evidence.tests` and `fields.evidence.files` to `board_submit`. Keep the separate `evidence` argument for workflow checks.
+
+```json
+{"fields":{"evidence":{"checks":[{"name":"npm test","result":"pass"}],"tests":{"passed":12,"failed":0,"total":12},"files":[{"path":"src/retry.ts","change":"mod"}]}}}
+```
+
 Your evidence should let the reviewer start without asking you anything: the commit, the check command, the exit code, and, if useful, one line per spec row naming the test that covers it. Do not claim more than you ran.
 
 A client plugin that renders JSX has to compile that JSX for the host. That cost is not proven. Use the dialogs and the status slot measured by t27 unless a spike measures the JSX.

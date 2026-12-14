@@ -31,6 +31,12 @@ function neutralize(text: string): string {
     .replace(/[\u0000-\u001F\u007F\u0080-\u009F]/g, VISIBLE)
 }
 
+export function blockerText(blocker: unknown, fallbackSince?: string): string {
+  if (typeof blocker === "string") return blocker
+  if (!blocker || typeof blocker !== "object" || !("cause" in blocker) || typeof blocker.cause !== "string") return ""
+  return [("kind" in blocker && blocker.kind) || "other", blocker.cause, ("since" in blocker ? blocker.since : undefined) ?? fallbackSince].filter(Boolean).join(" · ")
+}
+
 function historyLine(entry: HistoryLine): string {
   if (entry.event === "requeued") return `${entry.ts} requeued by owner${entry.reason ? ` ${entry.reason}` : ""}`
   const name = entry.event === "filed" ? "filed" : entry.event === "claimed" ? "claim" : entry.event === "submitted" ? "submit" : entry.event === "accepted" || entry.event === "rejected" ? "verify" : entry.event === "approved" ? "decision" : entry.event
@@ -53,10 +59,13 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
   const lines: string[] = []
   const push = (text: string) => lines.push(line(text, width))
   if (result.needs && typeof result.needs === "object") {
-    const needs = result.needs as { items?: { id: string; kind: string; ageSeconds: number; title: string }[]; truncated?: boolean }
+    const needs = result.needs as { items?: { id: string; kind: string; ageSeconds: number; title: string; blockers?: unknown[] }[]; truncated?: boolean }
     push(`needs${needs.truncated ? " (truncated)" : ""}`)
     if (!needs.items?.length) push("  (none)")
-    for (const item of needs.items ?? []) push(`  ${item.id}  ${item.kind}  ${item.ageSeconds}s  ${item.title}`)
+    for (const item of needs.items ?? []) {
+      push(`  ${item.id}  ${item.kind}  ${item.ageSeconds}s  ${item.title}`)
+      for (const blocker of item.blockers ?? []) push(`    ${blockerText(blocker)}`)
+    }
   }
   if (result.board && typeof result.board === "object") {
     const board = result.board as { kind?: string; columns?: { id: string; cards?: { id: string; step: string; role: string | null; title: string; tags: string[]; blocked: string | null; lease: { role: string; session: string; expiresAt: string } | null; work?: { branch: string | null; worktree: string | null; commit: string | null } | null }[]; truncated?: boolean }[]; truncated?: boolean }
@@ -119,7 +128,7 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
       id: string; title: string; kind: string; status: string; phase: string; step: string; body: string
       tags: string[]; links: { type: string; target: string }[]; cites?: string[]
       lease?: { role: string; session: string; expiresAt: string } | null
-      reason?: string | null; pending?: string | null
+      reason?: string | null; pending?: string | null; blockers?: unknown[]
       lastVerdict?: { verdict: string; role: string | null; reason: string | null } | null
       history?: HistoryLine[]
       branch?: { name: string; head: string; ahead: number; merged: boolean } | null
@@ -132,6 +141,7 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
     if (record.lease) push(`lease: ${record.lease.role} ${record.lease.session} until ${record.lease.expiresAt}`)
     if (record.reason) push(`reason: ${record.reason}`)
     if (record.pending) push(`pending: ${record.pending}`)
+    for (const blocker of record.blockers ?? []) push(`  ${blockerText(blocker)}`)
     if (record.branch) push(`branch: ${record.branch.name}  ${record.branch.head}  ahead ${record.branch.ahead}  merged ${record.branch.merged ? "yes" : "no"}`)
     if (record.lastVerdict) push(`last verdict: ${record.lastVerdict.verdict} by ${record.lastVerdict.role ?? "unknown"}${record.lastVerdict.reason ? ` — ${record.lastVerdict.reason}` : ""}`)
     if (record.body) push(record.body)

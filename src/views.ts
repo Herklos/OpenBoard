@@ -5,7 +5,7 @@ import type { BoardEvent } from "./events.ts"
 import { breakerLine, loginGroups, loginNeededLine, sanitizeProviderText } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { providerGuidance } from "./credentials.ts"
-import { dependencies, published } from "./guards.ts"
+import { acceptanceText, dependencies, published } from "./guards.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
@@ -56,6 +56,12 @@ export const NAME_LOCK = {
   state: ["kind", "detail", "until"],
   domain: [...DOMAIN_FIELDS],
   recordRow: [...RECORD_ROW_FIELDS],
+}
+
+function viewBlockers(blockers: NeedsReason["blockers"], since: string) {
+  return blockers?.map((blocker) => typeof blocker === "string"
+    ? { kind: "other", cause: blocker, since }
+    : { ...blocker, since: blocker.since ?? since })
 }
 
 export type ViewName = (typeof VIEW_NAMES)[number]
@@ -113,7 +119,8 @@ type Card = {
   work: WorkView | null
   untrusted?: true
 }
-type NeedsItem = Omit<NeedsReason, "summary"> & {
+type NeedsItem = Omit<NeedsReason, "summary" | "blockers"> & {
+  blockers?: ReturnType<typeof viewBlockers>
   sameAs?: string[]
   sameAsHash?: string
   id: string
@@ -228,7 +235,7 @@ export function pulseFromBoard(board: Board, now: Date) {
   }
 }
 
-function waitingEntry(record: BoardRecord, history: ViewsHistory | undefined): HistoryEntry | undefined {
+export function waitingEntry(record: BoardRecord, history: ViewsHistory | undefined): HistoryEntry | undefined {
   const entries = history?.entries ?? []
   const want = record.run.phase === "awaiting_approval"
     ? ["approval_requested", "submitted", "accepted", "approved"]
@@ -448,7 +455,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   const usage = !want || ["record", "records", "needs", "board"].includes(want) ? recordUsage(state.events) : undefined
   function cardFields(record: BoardRecord, full = false) {
     const { goal, acceptance, scope, risks, notes } = record.fields
-    const role = expectedRole(record) ?? record.run.last?.role
+    const role = expectedRole(record) ?? roleOf(record.flow.slice(0, record.run.pos + 1).findLast((entry) => "step" in entry))
     const depends = full ? dependencies(record) : []
     const spend = usage?.get(record.id)
     return {
@@ -485,7 +492,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         ageSeconds: ageSeconds(sinceUtc, now),
         decision: reason?.summary ?? record.run.pending?.summary ?? record.run.reason ?? (record.run.phase === "awaiting_approval" ? "approve or reject" : NOT_SET),
         summary: record.run.pending ? (record.run.pending.summary ?? record.run.last?.summary ?? null) : null,
-        ...(reason ? { ...reason, blockers: (reason.blockers ?? []).map((blocker) => typeof blocker === "string" ? blocker : { ...blocker, since: sinceUtc }) } : {}),
+        ...(reason ? { ...reason, blockers: viewBlockers(reason.blockers, sinceUtc) ?? [] } : {}),
         evidence: last?.evidence ?? null,
         submitter: last ? { role: last.role, family: last.family } : null,
         reply: replyOf(record),
@@ -963,6 +970,11 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const fields: Record<string, unknown> = {}
       if (record.fields.date !== undefined) fields.date = record.fields.date
       if (record.fields.order !== undefined) fields.order = record.fields.order
+      const { goal, acceptance, risks } = record.fields
+      if (typeof goal === "string") fields.goal = goal
+      if (typeof acceptance === "string" || Array.isArray(acceptance))
+        fields.acceptance = typeof acceptance === "string" ? acceptanceText(acceptance).length : acceptance.length
+      if (Array.isArray(risks)) fields.risks = risks.length
       rows.push({
         id: record.id,
         title: record.title,
@@ -1006,7 +1018,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const waiting = record.run.phase === "held" || record.run.phase === "awaiting_approval"
     const sinceUtc = waitingEntry(record, history)?.ts ?? history?.updated ?? history?.created ?? ""
     const evidence = record.run.last?.evidence
-    const structuredEvidence = isObject(evidence) ? { ...evidence } : {}
+    const structuredEvidence = { ...(isObject(evidence) ? evidence : {}), ...(isObject(record.fields.evidence) ? record.fields.evidence : {}) }
     if (verdict && !structuredEvidence.verdict) structuredEvidence.verdict = {
       by: verdict.by?.role, result: verdict.event === "accepted" ? "approved" : "rejected",
     }
@@ -1015,6 +1027,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const included = record.kind === "release" ? inboundOf(index, record.id, "ships_in").slice(0, BOUNDS.records)
       .map(({ id, title, status }) => ({ id, title, status })) : []
     out.record = {
+      schema: 1,
       id: record.id,
       title: record.title,
       ...cardFields(record, true),
@@ -1030,7 +1043,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         commands: commandsOf(record),
         ...(pending?.reason ? {
           ...pending.reason,
-          blockers: pending.reason.blockers?.map((blocker) => typeof blocker === "string" ? blocker : { ...blocker, since: sinceUtc }),
+          blockers: viewBlockers(pending.reason.blockers, sinceUtc),
         } : {}),
       } : {}),
       body: record.body,

@@ -1,3 +1,4 @@
+import { blockerText } from "../clients/shared/render.ts"
 // The `openboard` command: init, read-only views (list, show, stats, verify, doctor), and inbox gestures (file, approve, reject, requeue, start, runner stop, runner resume). Gestures write `.board/inbox/`. Read-only commands never write the journal.
 import { execFileSync, spawnSync } from "node:child_process"
 import { accessSync, closeSync, constants, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
@@ -27,7 +28,7 @@ import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { checkChoice, choiceOf, cleanText, clearRejected, decisionSeen, deposit, isSignalSignature, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
-import { renderViews, viewsFromBoard } from "./views.ts"
+import { renderViews, viewsFromBoard, waitingEntry } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
 import { credentialState, credentialWarnings, doctorOpencodeEnv, providerGuidance, readCredentialIndex, resolveAuthProviders, type CredentialIndex } from "./credentials.ts"
@@ -290,7 +291,7 @@ Next:
               if (flag("--needs-you")) {
                 const parked = parkLine(board, r)
                 if (parked) out(parked)
-                const structured = needsText(r)
+                const structured = needsText(board, r)
                 if (structured) out(structured)
               }
             }
@@ -319,10 +320,11 @@ Next:
           if (r.tags.length) out(`tags: ${r.tags.join(", ")}`)
           if (r.run.lease) out(`lease: ${r.run.lease.role} (${r.run.lease.model}) until ${r.run.lease.expiresAt}`)
           if (r.run.reason) out(`reason: ${r.run.reason}`)
-          const structured = needsText(r)
+          const structured = needsText(board, r)
           if (structured) out(structured)
           else if (r.run.pending?.summary) out(`waiting for you: ${r.run.pending.summary}`)
           if (r.run.last) out(`last submission: ${r.run.last.role} (${r.run.last.model})${r.run.last.commit ? ` commit ${r.run.last.commit}` : ""}${r.run.last.summary ? `\n  ${r.run.last.summary}` : ""}`)
+          for (const line of structuredFieldLines(r.fields)) out(line)
           if (r.body) out(`\n${r.body}`)
           const hist = board.history(id)
           const verdicts = hist.entries.filter((e) => e.event === "accepted" || e.event === "rejected" || ((e.event === "held" || e.event === "failed") && e.reason?.startsWith("loop_exhausted:")))
@@ -704,13 +706,48 @@ async function confirmApprove(yes: boolean, id: string, preview: string, out: (s
   rl.close()
   return /^y(es)?$/i.test(answer.trim())
 }
-function needsText(record: BoardRecord): string | undefined {
+function structuredFieldLines(fields: BoardRecord["fields"]): string[] {
+  const { goal, acceptance, scope, risks, evidence } = fields
+  const lines: string[] = []
+  const text = (value: unknown) => typeof value === "string" ? cleanText(value, value.length) : ""
+  if (typeof goal === "string") lines.push(`goal: ${text(goal)}`)
+  if (typeof acceptance === "string") lines.push(`acceptance: ${text(acceptance)}`)
+  else if (Array.isArray(acceptance) && acceptance.length) {
+    lines.push("acceptance:")
+    for (const item of acceptance) if (item && typeof item.text === "string")
+      lines.push(`  [${text(item.state) || "todo"}] ${text(item.id)}: ${text(item.text)}`)
+  }
+  if (scope && typeof scope === "object") for (const side of ["in", "out"] as const) {
+    const items = (scope as Record<string, unknown>)[side]
+    if (Array.isArray(items) && items.length) lines.push(`scope ${side}: ${items.map(text).join(", ")}`)
+  }
+  if (Array.isArray(risks) && risks.length) {
+    lines.push("risks:")
+    for (const risk of risks) if (risk && typeof risk.text === "string")
+      lines.push(`  ${risk.level ? `[${text(risk.level)}] ` : ""}${text(risk.text)}`)
+  }
+  if (evidence && typeof evidence === "object") {
+    const { checks, tests, files } = evidence as { checks?: unknown; tests?: Record<string, number>; files?: unknown }
+    const details: string[] = []
+    if (Array.isArray(checks)) for (const check of checks) if (check && typeof check.name === "string")
+      details.push(`  ${text(check.name)}: ${text(check.result)}${check.summary ? ` · ${text(check.summary)}` : ""}`)
+    if (tests && [tests.passed, tests.failed, tests.total].every(Number.isInteger))
+      details.push(`  tests: ${tests.passed} passed, ${tests.failed} failed, ${tests.total} total`)
+    if (Array.isArray(files)) details.push(`  files: ${files.length}`)
+    if (details.length) lines.push("evidence:", ...details)
+  }
+  return lines
+}
+
+function needsText(board: Board, record: BoardRecord): string | undefined {
   const reason = record.run.pending?.reason
   if (!reason) return
   const blockers = reason.blockers ?? []
+  const since = blockers.some((blocker) => typeof blocker !== "string" && !blocker.since)
+    ? waitingEntry(record, board.history(record.id))?.ts : undefined
   return [
     `waiting for you: ${cleanText(reason.summary, 200)}`,
-    ...blockers.slice(0, 3).map((text) => `  - ${cleanText(text, 200)}`),
+    ...blockers.slice(0, 3).map((blocker) => `  - ${cleanText(blockerText(blocker, since), 200)}`),
     ...(blockers.length > 3 ? [`  +${blockers.length - 3} more`] : []),
     ...(reason.options ?? []).map(({ id, label, recommended }) =>
       `  ${id}: ${cleanText(label, 200)}${recommended ? " (recommended)" : ""}`),

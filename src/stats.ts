@@ -161,7 +161,7 @@ function finishTask(task: TaskAcc): TaskStats {
 }
 
 type Session = { role: string; session: string; start: number; end?: number; outcome?: string; cause?: string; stopMs?: number }
-type UsageSample = { role: string; model?: string; tokens?: TokenUse; cost?: number }
+type UsageSample = { role: string; model?: string; tokens?: TokenUse; cost?: number; duration?: number }
 
 const TOKEN_FIELDS = ["input", "output", "reasoning", "cache_read", "cache_write"] as const
 
@@ -176,7 +176,7 @@ function usageSample(role: string, data: Record<string, unknown>): UsageSample {
   const named = typeof data.model === "string" && data.model ? data.model : typeof diag?.model === "string" && diag.model ? diag.model : undefined
   const tokens = diag && isObject(diag.tokens) ? tokensOf(diag.tokens) : undefined
   const cost = diag && typeof diag.cost === "number" ? diag.cost : undefined
-  return { role, model: named, tokens, cost }
+  return { role, model: named, tokens, cost, duration: typeof diag?.duration_ms === "number" ? diag.duration_ms : undefined }
 }
 
 function usageRow(samples: UsageSample[]): UsageRow {
@@ -203,16 +203,20 @@ function pushUsage(map: Map<string, UsageSample[]>, key: string, sample: UsageSa
   else map.set(key, [sample])
 }
 
-export function recordUsage(events: readonly Pick<BoardEvent, "type" | "data">[]): Map<string, { tokens?: number; cost_usd?: number }> {
+type RecordUsage = { tokens?: number; cost_usd?: number; duration_ms?: number; sessions: number }
+
+export function recordUsage(events: readonly Pick<BoardEvent, "type" | "data">[]): Map<string, RecordUsage> {
   const groups = new Map<string, UsageSample[]>()
   for (const { type, data } of events) {
     if (type !== "runner_stopped" || typeof data.record !== "string" || typeof data.role !== "string") continue
     pushUsage(groups, data.record, usageSample(data.role, data))
   }
-  const result = new Map<string, { tokens?: number; cost_usd?: number }>()
+  const result = new Map<string, RecordUsage>()
   for (const [id, samples] of groups) {
-    const { total, cost } = usageRow(samples)
-    if (typeof total === "number" || typeof cost === "number") result.set(id, {
+    const { total, cost, sessions } = usageRow(samples)
+    result.set(id, {
+      sessions,
+      ...(samples.every(({ duration }) => duration !== undefined) ? { duration_ms: samples.reduce((sum, { duration }) => sum + duration!, 0) } : {}),
       ...(typeof total === "number" ? { tokens: total } : {}),
       ...(typeof cost === "number" ? { cost_usd: cost } : {}),
     })

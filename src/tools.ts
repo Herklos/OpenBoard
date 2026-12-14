@@ -27,18 +27,67 @@ const str = (description: string) => ({ type: "string", description })
 
 const strings = { type: "array", items: { type: "string" } }
 const fields = { type: "object" }
+const bounded = (max: number) => ({ type: "string", maxLength: max })
+const textList = (maxItems: number, maxLength: number) => ({ type: "array", maxItems, items: bounded(maxLength) })
+const recordFields = {
+  type: "object",
+  description: "Optional record fields. Other keys are kept. Unknown keys inside these objects are refused. OpenBoard computes usage, branch, owner_role, schema and evidence.verdict.",
+  properties: {
+    goal: bounded(280),
+    acceptance: {
+      description: "Legacy string, or a list of at most 12 items",
+      oneOf: [
+        { type: "string" },
+        { type: "array", maxItems: 12, items: obj({
+          id: { type: "string", minLength: 1, maxLength: 16 },
+          text: bounded(140),
+          state: { type: "string", enum: ["todo", "pass", "fail", "na"] },
+        }, ["id", "text"]) },
+      ],
+    },
+    scope: obj({
+      in: textList(8, 100),
+      out: textList(8, 100),
+    }),
+    risks: { type: "array", maxItems: 5, items: obj({
+      text: bounded(140),
+      level: { type: "string", enum: ["low", "med", "high"] },
+    }, ["text"]) },
+    evidence: obj({
+      checks: { type: "array", maxItems: 10, items: obj({
+        name: { type: "string" },
+        result: { type: "string", enum: ["pass", "fail", "skipped"] },
+        summary: bounded(140),
+        at: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$", description: "ISO-8601 timestamp" },
+      }, ["name", "result"]) },
+      tests: obj({
+        passed: { type: "integer", minimum: 0 },
+        failed: { type: "integer", minimum: 0 },
+        total: { type: "integer", minimum: 0 },
+      }, ["passed", "failed", "total"]),
+      files: { type: "array", maxItems: 200, items: obj({
+        path: { type: "string" },
+        change: { type: "string", enum: ["add", "mod", "del"] },
+      }, ["path", "change"]) },
+      links: { type: "array", maxItems: 10, items: { oneOf: [
+        obj({ label: bounded(40), url: { type: "string", pattern: "^https?://\\S+$", description: "http or https url" } }, ["label", "url"]),
+        obj({ label: bounded(40), record: str("Existing record id") }, ["label", "record"]),
+      ] } },
+    }),
+  },
+}
 
 const needs = {
-  description: "Required when the next step is an owner gate (human.approve). summary is one line up to 200 characters; blockers is an array and may be empty; options is 2 or 3 items with id and label and exactly one recommended true; groupKey when other cards share the decision.",
+  description: "Required when the next step is an owner gate (human.approve). summary is one line up to 200 characters; blockers is an array with at most 5 objects and 10 entries total; options is 2 or 3 items with id and label and exactly one recommended true; groupKey when other cards share the decision.",
   ...obj({
     summary: str("The owner's decision in one line, up to 200 characters"),
-    blockers: { type: "array", maxItems: 10, items: { anyOf: [
+    blockers: { type: "array", maxItems: 10, contains: { type: "object" }, minContains: 0, maxContains: 5, items: { anyOf: [
       { type: "string", maxLength: 200 },
       obj({
         kind: { enum: ["dependency", "conflict", "limit", "failure", "decision", "merge", "other"] },
         cause: { type: "string", maxLength: 120 },
         ref: { type: "string", maxLength: 64 },
-        unblock: obj({ action: { type: "string", maxLength: 32 }, hint: { type: "string", maxLength: 100 } }, ["action", "hint"]),
+        unblock: obj({ action: { type: "string", maxLength: 32, description: "An option id from this reason, or external" }, hint: { type: "string", maxLength: 100 } }, ["action"]),
       }, ["kind", "cause"]),
     ] } },
     options: { type: "array", maxItems: 3, items: obj({
@@ -103,7 +152,7 @@ export const TOOLS: ToolDef[] = [
     description: "File a new record. Your role decides which kinds you may file.",
     input: obj({
       kind: str(KINDS.join(" | ")), title: str("One line"), body: str("Details and acceptance criteria"),
-      cites: strings, refs: strings, depends_on: strings, fields, workflow: str("Workflow name"), domain: str("Optional: an installed domain or legacy alias; its workflows are used"),
+      cites: strings, refs: strings, depends_on: strings, fields: recordFields, workflow: str("Workflow name"), domain: str("Optional: an installed domain or legacy alias; its workflows are used"),
       links: { type: "array", items: obj({
         type: str("Link type"), target: str("Existing record id"),
         new: obj({ title: str("New record title"), kind: str(KINDS.join(" | ")), criterion: str("New record criterion") }, ["title"]),
@@ -140,14 +189,14 @@ export const TOOLS: ToolDef[] = [
   {
     name: "board_submit",
     description: "Submit your work on the claimed record. Evidence is a JSON object {check, exit_code} when the step requires passing tests.",
-    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields, needs }, ["id"]),
+    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields: recordFields, needs }, ["id"]),
     run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary, fields: i.fields, needs: i.needs })),
   },
   {
     name: "board_verify",
     description: "Verify a submitted record you claimed as a verifier: accept, reject (with the failing clause quoted) or blocked.",
-    input: obj({ id: str("Record id"), verdict: { type: "string", enum: ["accept", "reject", "blocked"] }, reason: str("Required for reject"), needs }, ["id", "verdict"]),
-    run: (b, who, i) => view(b.verify(who.session, i.id, { verdict: i.verdict, reason: i.reason, needs: i.needs })),
+    input: obj({ id: str("Record id"), verdict: { type: "string", enum: ["accept", "reject", "blocked"] }, reason: str("Required for reject"), minors: { type: "integer", minimum: 0 }, needs }, ["id", "verdict"]),
+    run: (b, who, i) => view(b.verify(who.session, i.id, { verdict: i.verdict, reason: i.reason, needs: i.needs, minors: i.minors })),
   },
   {
     name: "board_request_approval",

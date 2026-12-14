@@ -62,14 +62,16 @@ export type BoardRecord = {
   seq: number
 }
 
+export type Blocker = { kind: string; cause: string; since?: string; ref?: string; unblock?: { action: string; hint?: string } }
+
 export type NeedsReason = {
   summary: string
-  blockers?: (string | { kind: string; cause: string; ref?: string; unblock?: { action: string; hint: string } })[]
+  blockers?: (string | Blocker)[]
   options?: { id: string; label: string; recommended?: boolean; needs_note?: boolean }[]
   groupKey?: string
 }
 
-function checkedNeedsReason(value: unknown): NeedsReason | undefined {
+function checkedNeedsReason(value: unknown, exists: FieldExists): NeedsReason | undefined {
   if (value === undefined) return
   const invalid = (field: string): never => { throw new BoardError("invalid_reason", `Invalid structured reason ${field}.`) }
   if (!isObject(value)) return invalid("object")
@@ -77,17 +79,6 @@ function checkedNeedsReason(value: unknown): NeedsReason | undefined {
   const line = (text: unknown): text is string =>
     typeof text === "string" && !!text.trim() && !/[\p{Cc}\u2028\u2029]/u.test(text)
   if (!line(summary) || summary.length > 200) return invalid("summary")
-  const structured = (item: unknown) => {
-    if (!isObject(item) || !["dependency", "conflict", "limit", "failure", "decision", "merge", "other"].includes(String(item.kind))
-      || !line(item.cause) || item.cause.length > 120 || Object.keys(item).some((key) => !["kind", "cause", "ref", "unblock"].includes(key))) return false
-    if (item.ref !== undefined && (!line(item.ref) || item.ref.length > 64)) return false
-    const hint = item.unblock
-    return hint === undefined || (isObject(hint) && line(hint.action) && hint.action.length <= 32
-      && line(hint.hint) && hint.hint.length <= 100 && Object.keys(hint).every((key) => key === "action" || key === "hint"))
-  }
-  if (blockers !== undefined && (!Array.isArray(blockers) || blockers.length > 10
-    || (blockers.some((item) => typeof item !== "string") && blockers.length > 5)
-    || ![...blockers].every((item) => typeof item === "string" ? item.length <= 200 : structured(item)))) return invalid("blockers")
   if (groupKey !== undefined && (typeof groupKey !== "string" || !/^[A-Za-z0-9:_-]{1,64}$/.test(groupKey))) return invalid("groupKey")
   const checked: NonNullable<NeedsReason["options"]> = []
   if (options !== undefined) {
@@ -101,6 +92,25 @@ function checkedNeedsReason(value: unknown): NeedsReason | undefined {
         checked.some((other) => other.id === id || (other.recommended && recommended))) return invalid("option")
       checked.push({ id, label, ...(recommended === undefined ? {} : { recommended }), ...(needs_note === undefined ? {} : { needs_note }) })
     }
+  }
+  const structured = (item: unknown) => {
+    if (isObject(item) && Object.hasOwn(item, "since"))
+      throw new BoardError("invalid_reason", "since is computed by OpenBoard; do not write it.")
+    if (!isObject(item) || !["dependency", "conflict", "limit", "failure", "decision", "merge", "other"].includes(item.kind as string)
+      || !line(item.cause) || item.cause.length > 120 || Object.keys(item).some((key) => !["kind", "cause", "ref", "unblock"].includes(key))) return false
+    if (item.ref !== undefined && (!line(item.ref) || item.ref.length > 64 || !exists(item.ref))) return invalid("blockers.ref (use an existing record id)")
+    const hint = item.unblock
+    if (hint === undefined) return true
+    if (!isObject(hint)) return invalid("blockers.unblock")
+    if (hint.action !== "external" && !checked.some(({ id }) => id === hint.action))
+      return invalid("blockers.unblock.action (use an option id or external)")
+    return (hint.hint === undefined || (line(hint.hint) && hint.hint.length <= 100))
+      && Object.keys(hint).every((key) => key === "action" || key === "hint")
+  }
+  if (blockers !== undefined) {
+    if (!Array.isArray(blockers) || blockers.length > 10) return invalid("blockers (use at most 10 entries)")
+    if (blockers.filter((item) => typeof item !== "string").length > 5) return invalid("blockers (use at most 5 objects)")
+    if (![...blockers].every((item) => typeof item === "string" ? item.length <= 200 : structured(item))) return invalid("blockers")
   }
   return {
     summary, ...(blockers === undefined ? {} : { blockers: structuredClone(blockers) }),
@@ -431,15 +441,201 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
 const setRunnerValue = <T>(map: Record<string, T>, key: string, value: T) =>
   Object.defineProperty(map, key, { value, writable: true, enumerable: true, configurable: true })
 
-function checkedFields(fields: unknown, subject: string): Fields {
+type FieldExists = (id: string) => boolean
+
+function fieldError(subject: string, path: string, rule: string, next: string): never {
+  throw new BoardError("schema_invalid", `${subject}: ${path} ${rule}`, next)
+}
+
+function plainObject(value: unknown): value is Record<string, unknown> {
+  if (!isObject(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function unknownField(subject: string, value: Record<string, unknown>, allowed: readonly string[], path: string): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) fieldError(subject, path, `has unknown key ${key}.`, `Remove ${key}.`)
+  }
+}
+
+function listed(allowed: readonly string[]): string {
+  return allowed.join(", ").replace(/, ([^,]*)$/, " or $1")
+}
+
+function asList(value: unknown, max: number, subject: string, path: string): unknown[] {
+  if (!Array.isArray(value) || value.length > max)
+    fieldError(subject, path, `must be a list of ${max} items or fewer.`, `Remove items until ${path} has at most ${max}.`)
+  return value
+}
+
+function asText(value: unknown, max: number, subject: string, path: string): string {
+  if (typeof value !== "string" || value.length > max)
+    fieldError(subject, path, `must be a string of ${max} characters or fewer.`, `Shorten ${path} to ${max} characters or fewer.`)
+  return value
+}
+
+function oneOf(value: unknown, allowed: readonly string[], subject: string, path: string, next: string): string {
+  if (typeof value !== "string" || !allowed.includes(value)) fieldError(subject, path, `must be ${listed(allowed)}.`, next)
+  return value
+}
+
+/** ISO-8601 timestamp with a time and Z or a numeric offset. Date-only values are refused. */
+function isIsoTimestamp(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-](\d{2}):(\d{2}))$/.exec(value)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6])
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return false
+  const probe = new Date(Date.UTC(year, month - 1, day))
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) return false
+  const frac = match[7]
+  const ms = frac ? Number(frac.slice(1).padEnd(3, "0").slice(0, 3)) : 0
+  let expected = Date.UTC(year, month - 1, day, hour, minute, second, ms)
+  const offset = match[8] ?? ""
+  if (offset !== "Z") {
+    const oh = Number(match[9])
+    const om = Number(match[10])
+    if (oh > 23 || om > 59) return false
+    const sign = offset.startsWith("-") ? -1 : 1
+    expected -= sign * ((oh * 60) + om) * 60_000
+  }
+  return Date.parse(value) === expected
+}
+
+function httpUrl(value: unknown, subject: string, path: string): string {
+  const rule = "must be an http or https url."
+  const next = "Use an http or https url, or an existing record id instead."
+  if (typeof value === "string") {
+    try {
+      const url = new URL(value)
+      if ((url.protocol === "http:" || url.protocol === "https:") && url.hostname) return value
+    } catch { /* refused below */ }
+  }
+  fieldError(subject, path, rule, next)
+}
+
+function acceptanceItem(value: unknown, index: number, subject: string): { id: string; text: string; state?: string } {
+  const path = `fields.acceptance[${index}]`
+  if (!plainObject(value)) fieldError(subject, path, "must be an object with id and text.", "Provide id (1 to 16 characters) and text (at most 140).")
+  unknownField(subject, value, ["id", "text", "state"], path)
+  if (typeof value.id !== "string" || value.id.length < 1 || value.id.length > 16)
+    fieldError(subject, `${path}.id`, "must be a string of 1 to 16 characters.", "Use an id of 1 to 16 characters.")
+  const text = asText(value.text, 140, subject, `${path}.text`)
+  if (value.state === undefined) return { id: value.id, text }
+  return { id: value.id, text, state: oneOf(value.state, ["todo", "pass", "fail", "na"], subject, `${path}.state`, "Use todo, pass, fail or na, or omit state.") }
+}
+
+function stringList(value: unknown, max: number, subject: string, path: string): string[] {
+  return asList(value, max, subject, path).map((item, index) => asText(item, 100, subject, `${path}[${index}]`))
+}
+
+function scopeField(value: unknown, subject: string): { in?: string[]; out?: string[] } {
+  if (!plainObject(value)) fieldError(subject, "fields.scope", "must be an object with in and out lists.", "Provide {in?, out?}, at most 8 strings of 100 characters each.")
+  unknownField(subject, value, ["in", "out"], "fields.scope")
+  const inn = value.in === undefined ? undefined : stringList(value.in, 8, subject, "fields.scope.in")
+  const out = value.out === undefined ? undefined : stringList(value.out, 8, subject, "fields.scope.out")
+  return { ...(inn === undefined ? {} : { in: inn }), ...(out === undefined ? {} : { out }) }
+}
+
+function riskItem(value: unknown, index: number, subject: string): { text: string; level?: string } {
+  const path = `fields.risks[${index}]`
+  if (!plainObject(value)) fieldError(subject, path, "must be an object with text.", "Provide text of at most 140 characters.")
+  unknownField(subject, value, ["text", "level"], path)
+  const text = asText(value.text, 140, subject, `${path}.text`)
+  if (value.level === undefined) return { text }
+  return { text, level: oneOf(value.level, ["low", "med", "high"], subject, `${path}.level`, "Use low, med or high, or omit level.") }
+}
+
+function checkItem(value: unknown, index: number, subject: string): { name: string; result: string; summary?: string; at?: string } {
+  const path = `fields.evidence.checks[${index}]`
+  if (!plainObject(value)) fieldError(subject, path, "must have a name and a result of pass, fail or skipped.", "Provide name and result.")
+  unknownField(subject, value, ["name", "result", "summary", "at"], path)
+  if (typeof value.name !== "string") fieldError(subject, `${path}.name`, "must be a string.", "Provide the check name.")
+  const result = oneOf(value.result, ["pass", "fail", "skipped"], subject, `${path}.result`, "Use pass, fail or skipped.")
+  const summary = value.summary === undefined ? undefined : asText(value.summary, 140, subject, `${path}.summary`)
+  if (value.at !== undefined && (typeof value.at !== "string" || !isIsoTimestamp(value.at)))
+    fieldError(subject, `${path}.at`, "must be an ISO-8601 timestamp.", "Use a timestamp like 2026-12-14T16:45:20.030Z.")
+  return { name: value.name, result, ...(summary === undefined ? {} : { summary }), ...(value.at === undefined ? {} : { at: value.at }) }
+}
+
+function testsField(value: unknown, subject: string): { passed: number; failed: number; total: number } {
+  const path = "fields.evidence.tests"
+  if (!plainObject(value)) fieldError(subject, path, "must be passed, failed and total as non-negative integers.", "Provide {passed, failed, total}.")
+  unknownField(subject, value, ["passed", "failed", "total"], path)
+  const num = (key: "passed" | "failed" | "total") => {
+    const n = value[key]
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0)
+      fieldError(subject, `${path}.${key}`, "must be a non-negative integer.", `Provide a non-negative integer for ${path}.${key}.`)
+    return n
+  }
+  return { passed: num("passed"), failed: num("failed"), total: num("total") }
+}
+
+function fileItem(value: unknown, index: number, subject: string): { path: string; change: string } {
+  const path = `fields.evidence.files[${index}]`
+  if (!plainObject(value)) fieldError(subject, path, "must have a path and a change of add, mod or del.", "Provide path and change.")
+  unknownField(subject, value, ["path", "change"], path)
+  if (typeof value.path !== "string") fieldError(subject, `${path}.path`, "must be a string.", "Provide the file path.")
+  return { path: value.path, change: oneOf(value.change, ["add", "mod", "del"], subject, `${path}.change`, "Use add, mod or del.") }
+}
+
+function linkItem(value: unknown, index: number, subject: string, exists: FieldExists): { label: string; url: string } | { label: string; record: string } {
+  const path = `fields.evidence.links[${index}]`
+  const xor = "must have an http(s) url or an existing record id, not both."
+  if (!plainObject(value)) fieldError(subject, path, xor, "Provide label and exactly one of url or record.")
+  unknownField(subject, value, ["label", "url", "record"], path)
+  const label = asText(value.label, 40, subject, `${path}.label`)
+  const hasUrl = Object.hasOwn(value, "url")
+  const hasRecord = Object.hasOwn(value, "record")
+  if (hasUrl === hasRecord) fieldError(subject, path, xor, "Provide exactly one of url or record.")
+  if (hasUrl) return { label, url: httpUrl(value.url, subject, `${path}.url`) }
+  if (typeof value.record !== "string" || !exists(value.record))
+    fieldError(subject, `${path}.record`, "must be an existing record id.", "Use board_list to find a record id, or pass an http(s) url instead.")
+  return { label, record: value.record }
+}
+
+function evidenceField(value: unknown, subject: string, exists: FieldExists): Record<string, unknown> {
+  if (!plainObject(value)) fieldError(subject, "fields.evidence", "must be an object.", "Provide checks, tests, files or links.")
+  unknownField(subject, value, ["checks", "tests", "files", "links"], "fields.evidence")
+  const checks = value.checks === undefined ? undefined : asList(value.checks, 10, subject, "fields.evidence.checks").map((item, index) => checkItem(item, index, subject))
+  const tests = value.tests === undefined ? undefined : testsField(value.tests, subject)
+  const files = value.files === undefined ? undefined : asList(value.files, 200, subject, "fields.evidence.files").map((item, index) => fileItem(item, index, subject))
+  const links = value.links === undefined ? undefined : asList(value.links, 10, subject, "fields.evidence.links").map((item, index) => linkItem(item, index, subject, exists))
+  return {
+    ...(checks === undefined ? {} : { checks }),
+    ...(tests === undefined ? {} : { tests }),
+    ...(files === undefined ? {} : { files }),
+    ...(links === undefined ? {} : { links }),
+  }
+}
+
+/** Optional structured record.fields. Other top-level keys are kept. Caps and unknown nested keys are refused. */
+function structuredFields(fields: Record<string, unknown>, subject: string, exists: FieldExists): Fields {
+  const out: Fields = { ...fields }
+  if (Object.hasOwn(fields, "goal")) out.goal = asText(fields.goal, 280, subject, "fields.goal")
+  if (Array.isArray(fields.acceptance))
+    out.acceptance = asList(fields.acceptance, 12, subject, "fields.acceptance").map((item, index) => acceptanceItem(item, index, subject))
+  if (Object.hasOwn(fields, "scope")) out.scope = scopeField(fields.scope, subject)
+  if (Object.hasOwn(fields, "risks")) out.risks = asList(fields.risks, 5, subject, "fields.risks").map((item, index) => riskItem(item, index, subject))
+  if (Object.hasOwn(fields, "evidence")) out.evidence = evidenceField(fields.evidence, subject, exists)
+  return out
+}
+
+function checkedFields(fields: unknown, subject: string, exists: FieldExists): Fields {
   if (!isObject(fields)) throw new BoardError("schema_invalid", `${subject}: fields must be an object.`, "Provide a fields object.")
   if (Object.hasOwn(fields, "tags")) throw new BoardError("tags_owner_only", "Tags are managed by the owner.", "Ask the owner to use board_tag.")
-  for (const key of ["usage", "branch", "owner_role"]) {
-    if (Object.hasOwn(fields, key)) throw new BoardError("schema_invalid", `${subject}: ${key} is derived by the board.`)
+  for (const key of ["usage", "branch", "owner_role", "schema", "evidence.verdict"]) {
+    if (key === "evidence.verdict" ? isObject(fields.evidence) && Object.hasOwn(fields.evidence, "verdict") : Object.hasOwn(fields, key))
+      throw new BoardError("schema_invalid", `${key} is computed by OpenBoard; do not write it`)
   }
   const error = checkFieldTypes(fields, subject)
   if (error) throw new BoardError(error.code, error.message, error.next)
-  return { ...fields }
+  return structuredFields(fields, subject, exists)
 }
 
 function normalizeTag(label: string): string {
@@ -833,7 +1029,15 @@ export class Board {
     if (!this.log.writable) throw new BoardError("read_only", "This board was opened read-only.", "Run the command from the server, or use openboard list/show/verify/doctor.")
     const merged: Record<string, unknown> = { ...this.stamp, ...data }
     for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key]
-    const e = this.log.append(type, merged, this.now().toISOString())
+    const ts = this.now().toISOString()
+    const pending = merged.pending as BoardRecord["run"]["pending"]
+    const reason = pending?.reason
+    if (reason?.blockers?.some((blocker) => typeof blocker !== "string")) {
+      merged.pending = { ...pending, reason: {
+        ...reason, blockers: reason.blockers.map((blocker) => typeof blocker === "string" ? blocker : { ...blocker, since: ts }),
+      } }
+    }
+    const e = this.log.append(type, merged, ts)
     this.apply(e)
     try { this.onCommit?.(e) } catch {}
     return e
@@ -1038,7 +1242,7 @@ export class Board {
     if (!applies(wf)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`, "Choose a workflow for this kind.")
     if (wf.flow.some((entry) => "file" in entry))
       throw new BoardError("workflow_unsupported", `Workflow ${wf.name} contains a file entry.`, "File workflow entries are not supported yet; use another workflow.")
-    const fields = input.fields === undefined ? {} : checkedFields(input.fields, input.title)
+    const fields = input.fields === undefined ? {} : checkedFields(input.fields, input.title, (recordId) => this.state.records.has(recordId))
     const cites = input.cites ?? []
     for (const id of cites) this.rec(id)
     const refs = input.refs === undefined ? undefined : (() => {
@@ -1116,7 +1320,11 @@ export class Board {
         if (this.hasRef(handoff.to, source.id)) continue
         this.handoffsBusy = true
         try {
-          const { tags: _tags, ...fields } = source.fields
+          const fields: Record<string, unknown> = {}
+          for (const [key, value] of Object.entries(source.fields)) {
+            if (key === "tags" || key === "evidence" || key === "usage" || key === "branch" || key === "owner_role" || key === "schema" || key === "blockers" || key === "cost" || key === "tokens") continue
+            fields[key] = value
+          }
           const sections = [`From ${source.id} (${source.kind}): ${source.title}`]
           if (source.body) sections.push(source.body)
           const acceptance = acceptanceText(fields.acceptance)
@@ -1415,27 +1623,34 @@ export class Board {
     const l = this.holder(r, session)
     if (this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is at a verification stage.`, "Use board_verify with accept, reject or blocked.")
     const e = this.entry(r)!
-    const fields = input.fields === undefined ? undefined : { ...r.fields, ...checkedFields(input.fields, id) }
+    const fields = input.fields === undefined ? undefined : { ...r.fields, ...checkedFields(input.fields, id, (recordId) => this.state.records.has(recordId)) }
     const submitted = fields ? { ...r, fields } : r
     this.refuseCheckMismatch(submitted)
     const error = this.guardRefusal(submitted, e, "submit", this.config.roles[l.role]?.check, input.evidence, l.role)
     if (error) throw new BoardError(error.code, error.message, error.next)
     const last: Submission = { commit: input.commit, evidence: input.evidence, summary: input.summary, session, role: l.role, model: l.model, family: l.family }
-    const transition = this.advanceFrom(r, r.run.pos, last, checkedNeedsReason(input.needs))
+    const transition = this.advanceFrom(r, r.run.pos, last, checkedNeedsReason(input.needs, (recordId) => this.state.records.has(recordId)))
     return this.land(id, l.role, transition, fields && { fields })
   }
 
-  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown }): BoardRecord {
+  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number }): BoardRecord {
     this.sweep()
     this.touch(session)
     const r = this.rec(id)
     const l = this.holder(r, session)
     if (!this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is not at a verification stage.`, "Use board_submit.")
     const e = this.entry(r) as Extract<FlowEntry, { step: string }>
-    const needs = checkedNeedsReason(v.needs)
+    const needs = checkedNeedsReason(v.needs, (recordId) => this.state.records.has(recordId))
     const pending = needs ? { gate: false, reason: needs } : undefined
+    if (v.minors !== undefined && !isCount(v.minors))
+      throw new BoardError("schema_invalid", "minors must be a non-negative integer.")
+    const verdict = {
+      by: l.role, result: { accept: "approved", reject: "changes", blocked: "blocked" }[v.verdict],
+      ...(v.minors === undefined ? {} : { minors: v.minors }),
+    }
+    const fields = { ...r.fields, evidence: { ...(isObject(r.fields.evidence) ? r.fields.evidence : {}), verdict } }
     if (v.verdict === "blocked") {
-      this.commit("held", { id, phase: "held", reason: `blocked: ${v.reason ?? ""}`, pending })
+      this.commit("held", { id, phase: "held", reason: `blocked: ${v.reason ?? ""}`, pending, fields })
       return this.rec(id)
     }
     if (v.verdict === "accept") {
@@ -1443,20 +1658,20 @@ export class Board {
         throw new BoardError("same_family", `The work was produced by the ${l.family} family; its verifier must be a different family.`, "Reject or release; another family must accept.")
       if (r.run.last && r.run.last.session === session) throw new BoardError("self_verify", "A session cannot verify its own work.", "Release the record.")
       const transition = this.advanceFrom(r, r.run.pos, undefined, needs)
-      return this.land(id, l.role, transition)
+      return this.land(id, l.role, transition, { fields })
     }
     // reject
     if (!v.reason) throw new BoardError("reason_required", "A reject needs a reason quoting the failing clause.", "Add reason.")
     const loops = r.run.loops + 1
     const max = e.max_loops ?? 3
     if (loops >= max) {
-      if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}` })
-      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, pending })
+      if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}`, fields })
+      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, pending, fields })
       return this.rec(id)
     }
     const target = e.on_reject ? r.flow.findIndex((x) => "step" in x && x.step === e.on_reject) : r.run.pos - 1
     if (target < 0) throw new BoardError("bad_workflow", `on_reject target ${e.on_reject} not found.`)
-    this.commit("advanced", { id, pos: target, phase: "queued", loops, reason: v.reason })
+    this.commit("advanced", { id, pos: target, phase: "queued", loops, reason: v.reason, fields })
     return this.rec(id)
   }
 
@@ -1466,7 +1681,7 @@ export class Board {
     this.touch(session)
     const r = this.rec(id)
     this.holder(r, session)
-    const reason = checkedNeedsReason(structured)
+    const reason = checkedNeedsReason(structured, (recordId) => this.state.records.has(recordId))
     if (typeof summary !== "string" && !reason) throw new BoardError("invalid_reason", "Pass a summary or a structured reason.")
     this.commit("held", { id, phase: "awaiting_approval", pending: {
       gate: false, summary: summary ?? reason?.summary, ...(reason ? { reason } : {}),

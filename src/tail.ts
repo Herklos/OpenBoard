@@ -1,3 +1,4 @@
+import { blockerText } from "../clients/shared/render.ts"
 import type { ActivityLine } from "./activity.ts"
 import { loginNeededLine, runnerDiagDetail, sanitizeProviderText, stripVTControlCharacters, suspensionLine, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { localTime } from "./clock.ts"
@@ -355,10 +356,13 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
       const reason = event.type === "held" && d.reason ? value(d.reason, 160) : ""
       const needs = event.type === "held" || d.phase === "awaiting_approval" || d.phase === "held"
       const phase = d.phase === "awaiting_approval" ? "approval needed from you" : value(d.phase ?? d.status ?? event.type)
-      if (!up) return reason ? `${t} ${value(d.id)} held: ${reason}` : `${t} ${d.id} ${event.type}`
+      const blockers = d.pending?.reason?.blockers
+      const suffix = Array.isArray(blockers) && blockers.length
+        ? ` · ${blockers.map((blocker) => value(blockerText(blocker, event.ts), 200)).join(" / ")}` : ""
+      if (!up) return (reason ? `${t} ${value(d.id)} held: ${reason}` : `${t} ${d.id} ${event.type}`) + suffix
       if (event.type === "advanced" && d.phase === "queued" && rank(up.level) !== "verbose") return undefined
       if (!needs && !shown("flow", up)) return undefined
-      return entry("flow", `${id} · ${phase}${reason ? `: ${reason}` : ""}`, needs ? "info" : "info")
+      return entry("flow", `${id} · ${phase}${reason ? `: ${reason}` : ""}${suffix}`, needs ? "info" : "info")
     }
     case "decided":
       if (up && !shown("flow", up)) return undefined
