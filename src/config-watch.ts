@@ -11,12 +11,20 @@ type WatchOptions = {
   beforeLoad?: () => void
   onConfig: (config: Config, changed: string[], recovered: boolean) => void
   onError?: (error: string) => void
-  onAgents?: (files: string[]) => void
+  onAgents?: (files: string[], modelChanges: string[]) => void
 }
 
 function filesIn(dir: string, suffix: string): string[] {
   try { return readdirSync(dir).filter((name) => name.endsWith(suffix)) }
   catch { return [] }
+}
+
+function modelLine(path: string): string {
+  try {
+    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(path, "utf8"))
+    const found = front && /^model:[ \t]*(.*)$/m.exec(front[1])
+    return found ? found[1].trim() : ""
+  } catch { return "" }
 }
 
 function hashes(paths: string[]): Map<string, string> {
@@ -102,14 +110,22 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
   const { agentsDir } = options
   let agentsWatch: ReturnType<typeof watchDirs> | undefined
   if (agentsDir) {
-    const agentHashes = () => hashes(filesIn(agentsDir, ".md").map((name) => join(agentsDir, name)))
+    const agentPaths = () => filesIn(agentsDir, ".md").map((name) => join(agentsDir, name))
+    const agentHashes = () => hashes(agentPaths())
     let agents = agentHashes()
+    let modelLines = new Map(agentPaths().map((path) => [path, modelLine(path)]))
     agentsWatch = watchDirs([dirname(agentsDir), agentsDir], debounceMs, () => {
       const next = agentHashes()
       const changed = [...new Set([...agents.keys(), ...next.keys()])]
         .filter((path) => agents.get(path) !== next.get(path))
+      const nextModels = new Map(agentPaths().map((path) => [path, modelLine(path)]))
+      const modelChanges = [...new Set([...modelLines.keys(), ...nextModels.keys()])]
+        .filter((path) => (modelLines.get(path) ?? "") !== (nextModels.get(path) ?? ""))
+        .map((path) => basename(path).replace(/\.md$/, ""))
+        .sort()
       agents = next
-      if (changed.length) options.onAgents?.(changed.map((path) => basename(path)).sort())
+      modelLines = nextModels
+      if (changed.length) options.onAgents?.(changed.map((path) => basename(path)).sort(), modelChanges)
     })
   }
   return {

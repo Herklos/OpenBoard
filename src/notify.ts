@@ -19,7 +19,9 @@ export function sessionTitle(data: StatusData, counts: { records: number; needsY
     const error = failing && data.errors.find((item) => item.role === failing.role)
     const suspended = data.roles.find((role) => role.line.startsWith("suspended"))
     const fromSuspension = suspended && suspensionTitle(suspended.role, suspended.line)
-    if (failing && error) text = `OpenBoard: ${failing.role} stopped: ${error.message}`
+    const authLine = suspended?.line.includes("login expired") ? data.login?.[0] : undefined
+    if (failing && error && !authLine) text = `OpenBoard: ${failing.role} stopped: ${error.message}`
+    else if (authLine) text = `OpenBoard: ${authLine}`
     else if (fromSuspension) text = fromSuspension
     else text = `OpenBoard: ${counts.records} records, ${counts.needsYou} need you, runner on`
   }

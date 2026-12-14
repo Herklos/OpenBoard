@@ -128,7 +128,7 @@ export type SuspendedRole = {
   level: number
   reason?: string
   cause?: Cause
-  fingerprint?: { config: string; model: string }
+  fingerprint?: { config: string; model: string; credentials?: string }
 }
 export type RunnerState = {
   suspended: Record<string, SuspendedRole>
@@ -201,7 +201,7 @@ function validRunnerV3(value: unknown): value is RunnerState {
     && (value.resume === undefined || (isObject(value.resume) && Object.values(value.resume).every((entry) => isObject(entry) && typeof entry.session === "string" && isCount(entry.steps) && (entry.summary === undefined || typeof entry.summary === "string"))))
     && (value.worktrees === undefined || (isObject(value.worktrees) && Object.values(value.worktrees).every((entry) => isObject(entry) && typeof entry.path === "string" && typeof entry.branch === "string" && typeof entry.base === "string" && typeof entry.head === "string")))
     && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.until === "string" && isCount(entry.level) && validCause(entry.cause)
-      && (entry.fingerprint === undefined || (isObject(entry.fingerprint) && typeof entry.fingerprint.config === "string" && typeof entry.fingerprint.model === "string")))
+      && (entry.fingerprint === undefined || (isObject(entry.fingerprint) && typeof entry.fingerprint.config === "string" && typeof entry.fingerprint.model === "string" && (entry.fingerprint.credentials === undefined || typeof entry.fingerprint.credentials === "string"))))
     && validBreaker(value.breaker)
 }
 
@@ -357,8 +357,10 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
       const entry: SuspendedRole = { ts: e.ts, failures: d.failures, until, level }
       if (typeof d.reason === "string") entry.reason = d.reason
       if (validCause(d.cause) && d.cause) entry.cause = d.cause as Cause
-      if (isObject(d.fingerprint) && typeof d.fingerprint.config === "string" && typeof d.fingerprint.model === "string")
+      if (isObject(d.fingerprint) && typeof d.fingerprint.config === "string" && typeof d.fingerprint.model === "string") {
         entry.fingerprint = { config: d.fingerprint.config, model: d.fingerprint.model }
+        if (typeof d.fingerprint.credentials === "string") entry.fingerprint.credentials = d.fingerprint.credentials
+      }
       setRunnerValue(runner.suspended, d.role, entry)
       setRunnerValue(runner.failures, d.role, 0)
       setRunnerValue(runner.quiet, d.role, 0)
@@ -776,6 +778,12 @@ export class Board {
   private entry(r: BoardRecord): FlowEntry | undefined {
     return r.flow[r.run.pos]
   }
+  private holdsKind(role: string, kind: string): boolean {
+    for (const record of this.state.records.values()) {
+      if (record.kind === kind && record.run.lease?.role === role) return true
+    }
+    return false
+  }
   private role(name: string): Role {
     const role = this.config.roles[name]
     if (!role) throw new BoardError("unknown_role", `Role ${name} is not defined.`, `Defined roles: ${Object.keys(this.config.roles).join(", ")}.`)
@@ -1060,6 +1068,23 @@ export class Board {
     const created = inputs.filter((item) => isObject(item) && Object.hasOwn(item, "new")).length
     if (allowed !== undefined && created > allowed)
       throw new BoardError("too_many_children", `${actorRole} may create ${allowed} new linked record(s) per call; this call creates ${created}.`, `File only the record that was asked for. The owner raises roles.${actorRole}.max_children to allow more.`)
+    const caps = actorRole ? this.config.roles[actorRole]?.children : undefined
+    if (caps && actorRole) {
+      const tally = new Map<string, number>()
+      for (const item of inputs) {
+        if (!isObject(item) || !Object.hasOwn(item, "new")) continue
+        const child = item.new
+        const kind = isObject(child) && typeof child.kind === "string" ? child.kind : parent.kind
+        tally.set(kind, (tally.get(kind) ?? 0) + 1)
+      }
+      for (const [kind, count] of tally) {
+        const cap = caps[kind]
+        if (cap !== undefined && count > cap)
+          throw new BoardError("too_many_children", `${actorRole} may create ${cap} new linked ${kind} record(s) per call; this call creates ${count}.`, kind === "spec_row" ? "Keep tests inside the same spec." : `File only the record that was asked for. The owner raises roles.${actorRole}.children.${kind} to allow more.`)
+      }
+      if (caps[parent.kind] === 0 && this.holdsKind(actorRole, parent.kind))
+        throw new BoardError("too_many_children", `${actorRole} may not file another ${parent.kind} while one is open.`, parent.kind === "spec_row" ? "Keep tests inside the same spec." : `File only the record that was asked for. The owner raises roles.${actorRole}.children.${parent.kind} to allow more.`)
+    }
     const counts = new Map<string, number>()
     for (const r of this.state.records.values()) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1)
     const nextId = (kind: string) => {

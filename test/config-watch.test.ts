@@ -76,8 +76,24 @@ test("config watcher debounces edits, keeps the last good config and watches age
   assert.match(errors[1]!, /sandbox.deny_read/)
   assert.equal(current.domains.engineering?.title, "Updated")
 
-  writeFileSync(path, original.replace("lease_minutes: 40", "lease_minutes: 43"))
+  const models: string[][] = []
   watcher.close()
+  const modelWatch = watchConfig(boardDir, current, {
+    debounceMs: 15, agentsDir,
+    onConfig() {},
+    onAgents(_files, changedModels) { models.push(changedModels) },
+  })
+  t.after(() => modelWatch.close())
+  writeFileSync(join(agentsDir, "builder.md"), "---\nmodel: a/one\n---\n")
+  await wait(() => models.length > 0)
+  assert.deepEqual(models[0], ["builder"])
+  writeFileSync(join(agentsDir, "builder.md"), "---\nmodel: a/one\ndescription: note\n---\n")
+  await wait(() => models.length > 1)
+  assert.deepEqual(models[1], [])
+  writeFileSync(join(agentsDir, "builder.md"), "---\nmodel: b/two\ndescription: note\n---\n")
+  await wait(() => models.length > 2)
+  assert.deepEqual(models[2], ["builder"])
+  writeFileSync(path, original.replace("lease_minutes: 40", "lease_minutes: 43"))
   await delay(45)
   assert.equal(reloads.length, 3)
 })

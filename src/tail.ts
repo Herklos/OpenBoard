@@ -1,10 +1,16 @@
 import { stripVTControlCharacters } from "node:util"
-import { runnerDiagDetail, sanitizeProviderText, suspensionLine, type RunnerDiag } from "./cause.ts"
+import { loginNeededLine, runnerDiagDetail, sanitizeProviderText, suspensionLine, type RunnerDiag } from "./cause.ts"
 import { localTime } from "./clock.ts"
 import type { BoardEvent } from "./events.ts"
 import { clip } from "./text.ts"
 
 const timeOf = (ts: string) => /^(\d{4}-\d{2}-\d{2}T)?(\d{2}:\d{2}:\d{2})/.exec(ts)?.[2] ?? ts
+
+export function repeatedAgentChange(mark: { files: string; at: number } | undefined, files: unknown, at: number, windowMs = 1500): { skip: boolean; mark: { files: string; at: number } } {
+  const key = Array.isArray(files) ? files.map((item) => String(item)).sort().join("\0") : ""
+  const skip = !!mark && mark.files === key && at >= mark.at && at - mark.at < windowMs
+  return { skip, mark: skip && mark ? mark : { files: key, at } }
+}
 
 export function logText(value: unknown, max = 300, secrets: readonly string[] = []): string {
   let text = typeof value === "string" || typeof value === "number" ? String(value) : ""
@@ -29,6 +35,33 @@ type UpContext = {
   source?: RecordLabel
   domainTitle: (name: string) => string
   secrets: readonly string[]
+}
+
+function authProvider(event: BoardEvent): string | undefined {
+  if (event.type !== "runner_suspended") return
+  const cause = event.data.cause as { kind?: string; provider?: string } | undefined
+  return cause?.kind === "auth" && cause.provider ? cause.provider : undefined
+}
+
+/** Consecutive pauses for one provider become one event that names every role. */
+export function groupAuthSuspensions(events: BoardEvent[]): BoardEvent[] {
+  const out: BoardEvent[] = []
+  let i = 0
+  while (i < events.length) {
+    const provider = authProvider(events[i]!)
+    if (!provider) { out.push(events[i]!); i++; continue }
+    const roles: string[] = []
+    let j = i
+    while (j < events.length && authProvider(events[j]!)?.toLowerCase() === provider.toLowerCase()) {
+      const role = events[j]!.data.role
+      if (typeof role === "string" && role) roles.push(role)
+      j++
+    }
+    const first = events[i]!
+    out.push({ ...first, data: { ...first.data, loginRoles: roles } })
+    i = j
+  }
+  return out
 }
 
 export function formatEvent(event: BoardEvent): string
@@ -56,8 +89,11 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
     }
     case "config_reload_failed":
       return configEntry(`config reload failed: ${logText(d.error, 300, up?.secrets)} (last good config kept)`, "warn")
-    case "agents_changed":
-      return configEntry(`agent files changed: ${list(d.files)} (run opencode reload or restart openboard up if a model changed)`)
+    case "agents_changed": {
+      const models = Array.isArray(d.models) ? d.models.filter((item) => typeof item === "string" && item) : []
+      const hint = models.length ? " (run opencode reload or restart openboard up if a model changed)" : ""
+      return configEntry(`agent files changed: ${list(d.files)}${hint}`)
+    }
     case "filed":
       if (!up) return `${t} ${d.by?.role ?? "owner"} filed ${d.id}`
       if (typeof d.handoff?.from === "string")
@@ -122,6 +158,11 @@ export function formatEvent(event: BoardEvent, up?: UpContext): string | LogEntr
       return entry("runner", [`${role} done${card ? ` ${card}` : ""}`, ...details.filter(Boolean)].join(" · "))
     }
     case "runner_suspended":
+      if (d.cause?.kind === "auth" && d.cause?.provider && Array.isArray(d.loginRoles)) {
+        const names = d.loginRoles.filter((item: unknown): item is string => typeof item === "string")
+        const line = loginNeededLine(String(d.cause.provider), names)
+        return up ? entry("runner", line, "error") : `${t} ${line}`
+      }
       return up ? entry("runner", `${role} suspended until ${value(localTime(String(d.until ?? "")))}: ${cause()}`, "error")
         : `${t} ${suspensionLine(String(d.role ?? ""), Number(d.failures ?? 0), String(d.until ?? ""), d.cause)}`
     case "runner_tool":

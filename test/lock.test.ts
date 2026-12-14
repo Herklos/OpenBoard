@@ -299,6 +299,14 @@ test("status with a live lock and runner.stop reports Runner: off (stop file)", 
 test("linux start ticks display as a UTC clock and the raw field stays the identity", () => {
   const shown = formatProcessStart("6000", "btime 86400\n", 100)
   assert.equal(shown, "00:01 UTC")
+  const zone = process.env.TZ
+  process.env.TZ = "Europe/Paris"
+  try {
+    assert.equal(formatProcessStart("54000", "btime 86400\n", 100), "01:09 CET (00:09 UTC)")
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
   assert.equal(formatProcessStart("100"), formatProcessStart("100"))
   const start = processStart(process.pid)
   assert.equal(typeof start === "string" || start === undefined, true)

@@ -4,7 +4,7 @@ import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { readAgentModels } from "./agent-models.ts"
 import { localTime, utcTime } from "./clock.ts"
-import { causeDetail, causeHint, type Cause } from "./cause.ts"
+import { causeDetail, causeHint, loginGroups, loginNeededLine, type Cause } from "./cause.ts"
 import { familyOf, loadConfig, triggerMatches } from "./config.ts"
 import { modelFix } from "./models.ts"
 import { formatProcessStart, holderAdvice, processCommand } from "./lock.ts"
@@ -41,6 +41,8 @@ export type StatusData = {
   roles: { role: string; line: string; claimMs?: number }[]
   errors: StatusError[]
   attention: string[]
+  /** One login line per provider, naming every role paused on it. */
+  login?: string[]
   parked?: string[]
   behind?: string[]
   merge?: string[]
@@ -100,8 +102,16 @@ export function waitingLine(root: string, logPath: string, now: Date, startupRun
       const line = roleLine(board, role, { ...facts, families }, true)
       return line === "waiting to start" ? [] : [{ role, line }]
     })
-    const clauses = actionable.slice(0, 2).map((item) => `${item.role} ${item.line}`)
-    if (actionable.length > 2) clauses.push(`+${actionable.length - 2}`)
+    const auth = Object.entries(board.runner.suspended).flatMap(([role, held]) =>
+      held.cause?.kind === "auth" && held.cause.provider ? [{ role, cause: held.cause }] : [])
+    const authGroups = loginGroups(auth).filter((group) => group.roles.some((role) => roles.includes(role)))
+    const authRoles = new Set(authGroups.flatMap((group) => group.roles))
+    const rest = actionable.filter((item) => !authRoles.has(item.role))
+    const clauses = [
+      ...authGroups.map((group) => loginNeededLine(group.provider, group.roles)),
+      ...rest.slice(0, 2).map((item) => `${item.role} ${item.line}`),
+    ]
+    if (rest.length > 2) clauses.push(`+${rest.length - 2}`)
     if (!clauses.length && roles.length) return
     return `waiting: ${clauses.join(" · ") || (records.some(needsPerson) ? "records need a person" : "no eligible records")}`
   } finally { board.close() }
@@ -307,7 +317,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
       const note = capNote(spec, board.config.runner.max_per_role)
       const cap = note && !base.includes(note) ? note : ""
       const line = withModel(board, role, base) + cap
-      return { role, line: claimMs === undefined ? line : `${line} (claimMs ${claimMs})`, ...(claimMs === undefined ? {} : { claimMs }) }
+      return { role, line, ...(claimMs === undefined ? {} : { claimMs }) }
     })
   const parked = board.records().flatMap((record) => {
     const line = parkLine(board, record, facts.pinnedClock)
@@ -317,9 +327,12 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   const merge = mergeLines(board)
   const leases = board.records().filter((record) => record.run.leaseExpired).map((record) => `${record.id} lease expired (not yet recorded)`)
   const rejected = (facts.inbox?.rejected ?? []).map((item) => `rejected inbox ${item.name}: ${item.message}`)
+  const login = loginGroups(Object.entries(board.runner.suspended).map(([role, held]) => ({ role, cause: held.cause })))
+    .map((group) => loginNeededLine(group.provider, group.roles))
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
     attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected],
+    ...(login.length ? { login } : {}),
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
     ...(readyNotTriggered(board, undefined, facts.readonly).length ? { ready: readyNotTriggered(board, undefined, facts.readonly) } : {}),
     ...(parked.length ? { parked } : {}),
@@ -440,6 +453,7 @@ export function statusText(data: StatusData): string {
     `Server: ${server}`,
     runnerLine,
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
+    ...(data.login ?? []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
     ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),
     ...(data.inbox ? [`Inbox: ${data.inbox.waiting} waiting, last applied ${data.inbox.lastApplied ?? "none"}`] : []),

@@ -17,7 +17,7 @@ You are the planner. You turn a request into rows that a builder can implement a
 
 ## How to draft a spec row
 
-A spec row is ONE line. It states one observable behaviour and how to see it.
+A spec row is ONE line. It states one observable behaviour and how to see it. Tests belong inside the same spec. Do not file a separate spec for them.
 
 - Shape: `<who or what> <does/returns/refuses> <observable result> when <condition>`; add the number, limit or status code when there is one.
 - Testable: a reviewer must be able to write a failing test from the row alone. If you cannot imagine the test, the row is not finished.

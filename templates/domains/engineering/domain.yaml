@@ -20,6 +20,7 @@ roles:
     description: "Drafts specifications and plans for implementation."
     skill: plan
     writes: [spec_row, decision, task]
+    children: { spec_row: 0 }
   builder:
     class: executor
     description: "Implements approved work and reports test evidence."

@@ -10,12 +10,12 @@ import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { localTime } from "./clock.ts"
 import { projectionFacts, runnerStop, statusData, statusText } from "./status.ts"
-import { formatEvent, logText } from "./tail.ts"
+import { formatEvent, groupAuthSuspensions, logText, repeatedAgentChange } from "./tail.ts"
 import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { loginCommand } from "./login.ts"
-import { holderMessage, stopBoard } from "./stop.ts"
+import { foreignOpencodeHold, holderMessage, stopBoard } from "./stop.ts"
 import { InitError, applyPlan, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readDenies, sandboxReadsCheck, sandboxUsable, opencodeDirs } from "./sandbox.ts"
@@ -28,6 +28,7 @@ import { cleanText, clearRejected, deposit, isSignalSignature, listInbox, NO_SER
 import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
+import { credentialWarnings, readCredentialIndex, type CredentialIndex } from "./credentials.ts"
 import { missingModels } from "./models.ts"
 import { auditGit } from "./gitaudit.ts"
 import { startWeb } from "./web/server.ts"
@@ -208,12 +209,20 @@ Next:
         const once = flag("--once")
         const paint = (line: string) => process.stdout.isTTY ? `\x1b[2m${line.slice(0, 8)}\x1b[0m${line.slice(8)}` : line
         const read = () => EventLog.openReadOnly(logPath).events
-        const emit = (events: ReturnType<typeof read>) => {
-          const slice = limit === undefined ? events : events.slice(-limit)
-          for (const event of slice) {
-            const text = formatEvent(event)
-            if (text) out(paint(text))
+        let agentMark: { files: string; at: number } | undefined
+        const emitOne = (event: ReturnType<typeof read>[number]) => {
+          if (event.type === "agents_changed") {
+            const at = Date.parse(event.ts)
+            const repeat = repeatedAgentChange(agentMark, (event.data as { files?: unknown }).files, Number.isFinite(at) ? at : 0)
+            agentMark = repeat.mark
+            if (repeat.skip) return
           }
+          const text = formatEvent(event)
+          if (text) out(paint(text))
+        }
+        const emit = (events: ReturnType<typeof read>) => {
+          const slice = groupAuthSuspensions(limit === undefined ? events : events.slice(-limit))
+          for (const event of slice) emitOne(event)
           return events.length
         }
         let seen = emit(read())
@@ -222,10 +231,7 @@ Next:
           let closed = false
           const watcher = watch(logPath, () => {
             const events = read()
-            for (const event of events.slice(seen)) {
-              const text = formatEvent(event)
-              if (text) out(paint(text))
-            }
+            for (const event of groupAuthSuspensions(events.slice(seen))) emitOne(event)
             seen = events.length
           })
           const stop = () => { if (closed) return; closed = true; watcher.close(); resolve(0) }
@@ -1092,7 +1098,8 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   try { retry = loadConfig(join(root, ".board")).lockRetrySeconds } catch { /* config is already reported above */ }
   if (writer) {
     const command = processCommand(writer.pid)
-    line("warn", "lock", `held by live pid ${writer.pid}${command ? ` (${command})` : ""}, started ${formatProcessStart(writer.start)}; takeover every ${retry} s`)
+    const foreign = foreignOpencodeHold(join(root, ".board"), writer, process.env)
+    line("warn", "lock", foreign ? `${foreign} Takeover every ${retry} s.` : `held by live pid ${writer.pid}${command ? ` (${command})` : ""}, started ${formatProcessStart(writer.start)}; takeover every ${retry} s`)
   } else line("ok", "lock", `free; takeover every ${retry} s`)
   const v = EventLog.verify(join(logDir, "events.ndjson"))
   if (!v.ok) line("FAIL", "journal", `hash chain broken at line ${v.line}. See docs/OPERATING.md (journal corrompu).`)
@@ -1242,7 +1249,11 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   try { modelCheck = loadConfig(join(root, ".board")).runner.require_configured_model !== false } catch { /* an unreadable config still reports the catalog */ }
   if (modelsBin && modelCheck) {
     const agents = readdirNames(join(root, ".opencode", "agents")).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
-    for (const problem of missingModels(root, readAgentModels(root, agents), process.env.OPENBOARD_OPENCODE_BIN || resolve(modelsBin), doctorOpencodeEnv(process.env))) line("warn", "models", logText(problem))
+    const modelEnv = doctorOpencodeEnv(process.env)
+    const modelBin = process.env.OPENBOARD_OPENCODE_BIN || resolve(modelsBin)
+    for (const problem of missingModels(root, readAgentModels(root, agents), modelBin, modelEnv)) line("warn", "models", logText(problem))
+    const warned = providers.catalogTried ? credentialWarnings(readAgentModels(root, agents), providers.catalog) : credentialWarnings(readAgentModels(root, agents), readCredentialIndex(modelBin, modelEnv))
+    for (const problem of warned) line("warn", "credentials", logText(problem))
   }
   return failed ? 1 : 0
 }
@@ -1260,31 +1271,25 @@ const PROVIDER_ENV: Record<string, readonly string[]> = {
   perplexity: ["PERPLEXITY_API_KEY"],
 }
 
-function authProviderNames(env: NodeJS.ProcessEnv): Set<string> | undefined {
+function authProviderNames(env: NodeJS.ProcessEnv): { names: Set<string> | undefined; catalog?: CredentialIndex; tried: boolean } {
   const file = join(opencodeDirs(env)[1]!, "auth.json")
   if (!existsSync(file)) {
     const oc = onPath("opencode", env)
-    if (!oc) return
-    try {
-      // OpenCode loads project plugins during auth listing. A plugin can write to the board.
-      const output = execFileSync(resolve(oc), ["auth", "list", "--format", "json"], {
-        cwd: tmpdir(), timeout: 2000, killSignal: "SIGKILL", env: doctorOpencodeEnv(env), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-      })
-      const rows: unknown = JSON.parse(output)
-      if (!Array.isArray(rows) || !rows.every((row) => typeof row?.id === "string")) return
-      return new Set(rows.map((row) => row.id.toLowerCase()))
-    } catch { return }
+    if (!oc) return { names: undefined, tried: false }
+    // OpenCode loads project plugins during auth listing. A plugin can write to the board.
+    const catalog = readCredentialIndex(resolve(oc), doctorOpencodeEnv(env))
+    return { names: catalog?.names, catalog, tried: true }
   }
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"))
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Set()
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { names: new Set(), tried: false }
     const names = new Set<string>()
     for (const [name, value] of Object.entries(parsed)) {
       if (value === null || value === undefined || value === "") continue
       names.add(name.toLowerCase())
     }
-    return names
-  } catch { return new Set() }
+    return { names, tried: false }
+  } catch { return { names: new Set(), tried: false } }
 }
 
 function providerPresent(provider: string, names: Set<string>, env: NodeJS.ProcessEnv): boolean {
@@ -1292,21 +1297,21 @@ function providerPresent(provider: string, names: Set<string>, env: NodeJS.Proce
   return names.has(id) || (PROVIDER_ENV[id]?.some((key) => Boolean(env[key])) ?? false)
 }
 
-export function providerLine(root: string, env: NodeJS.ProcessEnv): { level: "ok" | "warn"; detail: string } {
+export function providerLine(root: string, env: NodeJS.ProcessEnv): { level: "ok" | "warn"; detail: string; catalog?: CredentialIndex; catalogTried: boolean } {
   const note = "presence only, validity and quota are not checked"
   const agents = readdirNames(join(root, ".opencode", "agents"))
     .filter((file) => file.endsWith(".md"))
     .map((file) => file.slice(0, -3))
   const models = Object.entries(readAgentModels(root, agents)).filter(([, model]) => model !== undefined)
-  if (models.length === 0) return { level: "ok", detail: `no agent model to check (${note})` }
-  const names = authProviderNames(env)
-  if (!names) return { level: "warn", detail: "unknown (credentials are not in auth.json)" }
+  if (models.length === 0) return { level: "ok", detail: `no agent model to check (${note})`, catalogTried: false }
+  const found = authProviderNames(env)
+  if (!found.names) return { level: "warn", detail: "unknown (credentials are not in auth.json)", catalog: found.catalog, catalogTried: found.tried }
   const rows = models.map(([agent, model]) => {
     const provider = model!.split("/")[0]!
-    return { agent, provider, present: providerPresent(provider, names, env) }
+    return { agent, provider, present: providerPresent(provider, found.names!, env) }
   })
   const parts = rows.map((row) => `${row.agent} ${row.provider} ${row.present ? "present" : "absent"}`)
-  return { level: rows.some((row) => !row.present) ? "warn" : "ok", detail: `${parts.join(", ")} (${note})` }
+  return { level: rows.some((row) => !row.present) ? "warn" : "ok", detail: `${parts.join(", ")} (${note})`, catalog: found.catalog, catalogTried: found.tried }
 }
 
 function readdirNames(dir: string): string[] {
