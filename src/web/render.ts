@@ -1274,6 +1274,7 @@ export function renderApp(
 ): string {
   const domainsView = model.views?.domains as { items?: DomainInfo[] } | undefined
   const domainItems = Array.isArray(domainsView?.items) ? domainsView.items : []
+  const isMulti = domainItems.filter((domain) => domain.scope !== "global").length >= 2
   const domainTitles = Object.fromEntries(domainItems.map((d) => [d.name, d.title]))
   const selectedDomain = opts?.domain ?? domainItems[0]?.name
   const domainInfo = domainItems.find((d) => d.name === selectedDomain)
@@ -1291,7 +1292,7 @@ export function renderApp(
     body = renderDomainScreen(opts.domainScreen, opts.domainRecords ?? [], builtins)
   } else if (name === "agents") body = empty("agents")
   else if (name === "activity") body = activityBody(Array.isArray((view as { feed?: FeedItem[] } | undefined)?.feed) ? (view as { feed: FeedItem[] }).feed : [], view, now, activityFilter, { newCount: activityNewCount, chip: opts?.chip })
-  else if (name === "needs") body = renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter, runnerOn, true, domainTitles)
+  else if (name === "needs") body = renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter, runnerOn, isMulti, domainTitles)
   else if (name === "stats") body = view && typeof view === "object" && typeof (view as { html?: unknown }).html === "string" ? (view as { html: string }).html : empty("stats")
   else if (name === "board") body = renderBoard(view, now)
   else if (RENDER[name as (typeof SCREENS)[number]]) body = RENDER[name as (typeof SCREENS)[number]]!(view, now)
