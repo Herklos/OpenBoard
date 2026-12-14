@@ -774,15 +774,37 @@ function bind(root: ParentNode | null) {
     const id = el.dataset.id
     if (id) void openRecord(id, el.dataset.openTab).catch(() => setStatus("reconnecting"))
   })
-  onClick(root, "[data-activity-filter]", (node) => {
-    const next = node.dataset.activityFilter || "all"
-    activityFilter = next === "failures" ? "problems" : next
+  const query = root?.querySelector<HTMLInputElement>("[data-activity-query]")
+  const commitActivityQuery = (raw: string) => {
+    const value = raw.trim()
+    if (!value) return
+    if (value.toLowerCase() === "problems") {
+      activityFilter = "problems"
+      activityChip = null
+    } else if (/^[A-Za-z][A-Za-z0-9]*-\d+$/.test(value)) {
+      activityFilter = "all"
+      activityChip = { kind: "card", value }
+    } else {
+      activityFilter = "all"
+      activityChip = { kind: "role", value }
+    }
     activityNewCount = 0
     activityNewKeys.clear()
     paintLast()
+  }
+  query?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return
+    event.preventDefault()
+    commitActivityQuery(query.value)
+  })
+  query?.addEventListener("change", () => commitActivityQuery(query.value))
+  query?.addEventListener("input", () => {
+    const value = query.value.trim()
+    if (value.toLowerCase() === "problems" || /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(value)) commitActivityQuery(value)
   })
   root?.querySelector("[data-feed-clear]")?.addEventListener("click", () => {
     activityChip = null
+    if (activityFilter === "problems" || activityFilter === "failures") activityFilter = "all"
     paintLast()
   })
   onClick(root, "[data-feed-role], [data-feed-card]", (node) => {
@@ -1642,7 +1664,7 @@ function cursorItems(): HTMLElement[] {
   if (!appEl) return []
   if (screen === "needs") return [...appEl.querySelectorAll<HTMLElement>("article[data-need]")]
   if (screen === "board") return [...appEl.querySelectorAll<HTMLElement>(".board article.card:not([hidden])")]
-  if (screen === "activity") return [...appEl.querySelectorAll<HTMLElement>(".feed-line[data-event]")]
+  if (screen === "activity") return [...appEl.querySelectorAll<HTMLElement>(".act-group[data-event], .act-runner[data-event]")]
   return []
 }
 

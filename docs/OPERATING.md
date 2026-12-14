@@ -112,7 +112,7 @@ Checklist for a person, in a browser (a headless capture is not this list):
 2. A card shows its title on its own line and the meta (role, step, wait) under it.
 3. On Board, an empty column is a short header with 0, and Needs you is first when it has a card.
 4. Filters say Tasks and Spec rows with a count, not the raw kind names.
-5. Agents, Roadmap, Release, Activity and Stats each show a sentence when they are empty. Failures is not a screen: `#screen=failures` and key 6 open Activity with Problems selected.
+5. Agents, Roadmap, Release, Activity and Stats each show a sentence when they are empty. Activity is one row per card run, newest first, under Today, Yesterday or a date. One field filters by a role, a card id or problems. Failures is not a screen: `#screen=failures` and key 6 open Activity with Problems selected.
 6. Stop opencode. The banner says no server is writing and offers `openboard status` with Copy.
 7. Open a card. Wide window: a panel on the right. Narrow window: a full page. Back and Escape close it.
 8. Keys 1 to 8 switch screens. Key 6 opens Activity with Problems selected. j/k move a visible list cursor on Needs me, Board and Activity; Enter opens the card or the session drawer; / opens quick-jump over loaded items; a/r select Approve/Reject and focus the Note; Cmd/Ctrl+Enter submits. ? opens the shortcut sheet.

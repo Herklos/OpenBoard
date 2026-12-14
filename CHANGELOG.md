@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Activity shows one row per card run: a status icon, the card, the title, the outcome and the time, with the summary on the next line. Open a row for the steps, with the clock time, role, model, tokens, duration and the local and UTC time. Runner events fold into one line. One field filters by a role, a card or problems.
+
 ## 0.8.3 - 2026-12-14
 
 ### Added
