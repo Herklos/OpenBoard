@@ -4,10 +4,15 @@
 
 ### Added
 
+- `sandbox.network` (`allow` or `deny`) and `sandbox.env_allow`. `deny` drops the network, including loopback. `openboard doctor` says `network denied` on the sandbox line when that holds, and that same line fails when the deny cannot be applied. `env_allow` is an ok `sandbox env allowlist` line, or a warning when the list contains `*`.
 - `general` is always installed. `openboard init` installs it, `openboard domain list` shows it as `always`, `openboard domain remove general` is refused, `openboard doctor` reports it missing, and `openboard doctor --fix` or `openboard up` installs it when an existing board does not have it.
 ### Fixed
 
 - Test fixtures clean up fake opencode processes and HTTP sockets. SSE and config watcher tests wait for the expected updates.
+
+### Changed
+
+- Agent shells keep only an allowlist of environment variables. `OPENCODE` and `OPENCODE_*` are still removed, including when `sandbox.env_allow` is `*`.
 
 ## 0.8.3 - 2026-12-14
 

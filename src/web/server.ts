@@ -17,7 +17,7 @@ import { pluginDrift } from "../install.ts"
 import { Board, BoardError, stepLabel } from "../store.ts"
 import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
 import { runnerAvailability } from "../runner.ts"
-import { sandboxUsable } from "../sandbox.ts"
+import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
@@ -162,7 +162,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const logDir = join(boardDir, "log")
   const logPath = join(logDir, "events.ndjson")
   let config = loadConfig(boardDir)
-  const sandbox = process.env.OPENBOARD_UNSAFE_NO_SANDBOX === "1" ? "off" : sandboxUsable() ? "on" : "unavailable"
+  const sandbox = sandboxStatus(config.sandbox)
   const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
   const write = Boolean(options.write)
