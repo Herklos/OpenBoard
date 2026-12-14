@@ -1,8 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { ROOT } from "./helpers.ts"
+import { ROOT, tmp } from "./helpers.ts"
 
 test("the typecheck script runs a config that includes src", () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: { typecheck: string } }
@@ -18,4 +19,19 @@ test("the typecheck script runs a config that includes src", () => {
   assert.deepEqual(ts.compilerOptions.types, ["node"])
   assert.ok((ts.compilerOptions.lib ?? []).some((lib) => lib.toLowerCase() === "dom"))
   assert.ok((ts.include ?? []).some((pattern) => pattern.replaceAll("\\", "/").includes("src/**/*.ts")))
+})
+
+test("the src typecheck fails on an undefined identifier", () => {
+  const dir = tmp()
+  writeFileSync(join(dir, "bad.ts"), "export const x = missingImport\n")
+  const config = join(dir, "tsconfig.json")
+  writeFileSync(config, JSON.stringify({
+    extends: join(ROOT, "tsconfig.src.json"),
+    compilerOptions: { typeRoots: [join(ROOT, "node_modules/@types")] },
+    include: ["bad.ts"],
+  }))
+  const tsc = spawnSync(process.execPath, [join(ROOT, "node_modules/typescript/bin/tsc"), "-p", config], { encoding: "utf8" })
+  const out = tsc.stdout + tsc.stderr
+  assert.notEqual(tsc.status, 0, out)
+  assert.match(out, /TS2304/)
 })
