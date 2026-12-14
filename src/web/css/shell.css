@@ -186,8 +186,14 @@ article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
   body:has(#detail:not([hidden]), #help:not([hidden]), #jump:not([hidden])) .utility { z-index: 1; }
   html:has(#nav-host button:not([data-screen="needs"])) { --stick: calc(var(--top-h) + var(--control-h) + var(--space-2)); }
   html:has(#nav-host button:not([data-screen="needs"])):has(#context:not([hidden])) { --stick: calc(var(--top-h) + var(--control-h) + var(--space-2) + 52px); }
-  .top { flex-wrap: wrap; height: auto; min-height: var(--top-h); }
-  .identity { flex: 1 1 0; }
+  .top { flex-wrap: wrap; height: auto; min-height: var(--top-h); gap: var(--space-1); }
+  .identity { flex: 1 1 auto; flex-wrap: nowrap; min-width: min-content; max-width: 100%; gap: var(--space-1); }
+  #domain-host { flex: 1 1 0; min-width: 0; max-width: 100%; }
+  .domain-switch { flex: 1 1 0; min-width: 0; max-width: 100%; }
+  .domain-switch > summary { max-width: 100%; overflow: hidden; }
+  .domain-switch-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #domain-host:not(:empty) + #project:not(:empty)::before { margin-right: var(--space-1); }
+  #project { flex: 0 0 auto; min-width: calc(10ch + var(--space-1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #nav-host { order: 1; flex: 0 0 100%; position: relative; }
   #nav-host .more { position: static; }
   #nav-host .more-panel { left: auto; right: 0; min-width: max-content; }

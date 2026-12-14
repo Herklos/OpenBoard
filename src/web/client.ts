@@ -1508,7 +1508,11 @@ async function reload(chatChanged = true) {
   bannerWhen = stopped ? latestAge(snap.views) : ago(0)
   if (snap.project) {
     const node = document.querySelector("#project")
-    if (node) node.textContent = snap.project
+    if (node) {
+      node.textContent = snap.project
+      node.setAttribute("title", snap.project)
+      node.setAttribute("aria-label", snap.project)
+    }
   }
   if (snap.runner) lastRunner = snap.runner
   writeMode = Boolean(snap.write)
