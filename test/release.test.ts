@@ -127,7 +127,7 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   const r = spawnSync("bash", [join(ROOT, "scripts/release.sh")], { cwd: ROOT, encoding: "utf8", env: { ...process.env, OB_RELEASE_OUT: out } })
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.deepEqual(readdirSync(out).sort(), ["SHA256SUMS", "openboard-0.8.3.tar.gz"])
-  assert.match(readFileSync(join(out, "SHA256SUMS"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.8\.2\.tar\.gz$/m)
+  assert.match(readFileSync(join(out, "SHA256SUMS"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.8\.3\.tar\.gz$/m)
   assert.match(r.stdout, /sha256: [0-9a-f]{64}/)
   assert.match(r.stdout, /doctor ok/)
   const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.8.3.tar.gz")], { encoding: "utf8" })
