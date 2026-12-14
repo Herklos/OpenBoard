@@ -13,7 +13,7 @@ import { projectionFacts, runnerStop, statusData, statusText } from "./status.ts
 import { readActivity } from "./activity.ts"
 import { renderTail, logText } from "./tail.ts"
 import { startUpLog, upLine } from "./up-log.ts"
-import { checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
+import { availableDomains, checkDomainFiles, domainCommand, installedDomains, ownershipMap } from "./domain.ts"
 import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { loginCommand } from "./login.ts"
@@ -1087,8 +1087,10 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       const prev = unique.get(f.path)
       if (!prev || rank[f.state] > rank[prev.state]) unique.set(f.path, f)
     }
+    const installed = new Set<string>()
     for (const { name } of installedDomains(root)) {
       const canonical = canonicalDomain(name)
+      installed.add(canonical)
       if (canonical !== name) line("warn", "domains", `${name} is now ${canonical}; run openboard doctor --fix`)
     }
     const files = [...unique.values()]
@@ -1097,6 +1099,10 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       else if (f.state === "modified") line("warn", "domains", `${f.path} is modified (yours; kept on upgrade)`)
     }
     if (files.every((f) => f.state === "ok")) line("ok", "domains", `${files.length} files match installed.json`)
+    const missing = availableDomains(here("../templates"))
+      .filter(({ name, content }) => content === "full" && !installed.has(name))
+      .map(({ name }) => name).sort()
+    if (missing.length) line("ok", "domains", `available, not installed: ${missing.join(", ")}. Install: ${missing.map((name) => `openboard domain install ${name}`).join(", ")}`)
   }
   try {
     const cfg = loadConfig(join(root, ".board"))

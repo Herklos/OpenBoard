@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync, rmSync, writeFileSync, appendFileSync, symlinkSync } from "node:fs"
+import { readFileSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync, symlinkSync } from "node:fs"
 import { join } from "node:path"
 import { tmpProject } from "./helpers.ts"
 
@@ -11,12 +11,33 @@ function project() {
   return p
 }
 const lines = (out: string) => out.split("\n").filter((l) => /\bdomains:/.test(l))
+const fileMatches = (out: string) => lines(out).filter((l) => l.includes("files match installed.json"))
 
-test("doctor: installed domain files that match installed.json are one ok line", () => {
+test("doctor: with all full domains installed, only the file check is printed", () => {
   const p = project()
+  for (const name of ["product", "projects"]) assert.equal(p.cli(["domain", "install", name]).code, 0)
   const l = lines(p.cli(["doctor"]).out)
   assert.equal(l.length, 1, l.join("\n"))
   assert.match(l[0]!, /^ok\s+domains: \d+ files match installed\.json/)
+})
+
+test("doctor: lists only missing full domains and their install commands without writing board files", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  assert.equal(p.cli(["domain", "install", "projects"]).code, 0)
+  const snapshot = () => readdirSync(join(p.dir, ".board"), { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => {
+      const path = join(e.parentPath, e.name)
+      return { path, contents: readFileSync(path), mtimeMs: statSync(path).mtimeMs }
+    })
+    .sort((a, b) => a.path.localeCompare(b.path))
+  const before = snapshot()
+  const l = lines(p.cli(["doctor"]).out)
+  assert.deepEqual(snapshot(), before)
+  assert.equal(l.length, 2, l.join("\n"))
+  assert.match(l[0]!, /^ok\s+domains: \d+ files match installed\.json/)
+  assert.equal(l[1], "ok    domains: available, not installed: ops, product. Install: openboard domain install ops, openboard domain install product")
 })
 
 test("doctor: a missing domain file is a blocking failure, a modified one a warning that names the file", () => {
@@ -47,7 +68,7 @@ test("doctor: a path shared by two domains is one file, and one missing line", (
   const shared = ".board/workflows/coding-task.yaml"
   assert.ok(listed > paths.size, "engineering and security both list a file")
   assert.ok(Object.hasOwn(manifest.domains.engineering.files, shared) && Object.hasOwn(manifest.domains.security.files, shared))
-  const ok = lines(p.cli(["doctor"]).out)
+  const ok = fileMatches(p.cli(["doctor"]).out)
   assert.equal(ok.length, 1, ok.join("\n"))
   assert.match(ok[0]!, new RegExp(`^ok\\s+domains: ${paths.size} files match installed\\.json`))
   rmSync(join(p.dir, shared))
@@ -67,7 +88,7 @@ test("doctor: a domain file that is a symlink to the same content is ok", () => 
   writeFileSync(aside, readFileSync(full))
   rmSync(full)
   symlinkSync(aside, full)
-  const l = lines(p.cli(["doctor"]).out)
+  const l = fileMatches(p.cli(["doctor"]).out)
   assert.equal(l.length, 1, l.join("\n"))
   assert.match(l[0]!, /^ok\s+domains: \d+ files match installed\.json/)
 })
@@ -79,5 +100,5 @@ test("doctor: no installed.json is not a failure and prints no domains line", ()
   const r = p.cli(["doctor"])
   assert.equal(lines(r.out).length, 0, r.out)
   writeFileSync(join(p.dir, ".board/domains/installed.json"), "{ not json")
-  assert.match(lines(p.cli(["doctor"]).out).join("\n"), /warn\s+domains: .*installed\.json/)
+  assert.deepEqual(lines(p.cli(["doctor"]).out), ["warn  domains: installed.json is unreadable or invalid"])
 })
