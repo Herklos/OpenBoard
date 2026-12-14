@@ -469,6 +469,11 @@ test("init from a linked worktree writes nothing", async () => {
   assert.match(explicit.join("\n"), /linked_worktree/)
   assert.deepEqual(namesIn(root).filter((n) => n !== "plugin.js"), beforeRoot)
   assert.deepEqual(namesIn(wt), beforeWt)
+  const mainFromWt: string[] = []
+  const mainFromWtCode = await run(["init", root], wt, (s) => mainFromWt.push(s), (s) => mainFromWt.push(s))
+  assert.notEqual(mainFromWtCode, 0, mainFromWt.join("\n"))
+  assert.deepEqual(namesIn(root).filter((n) => n !== "plugin.js"), beforeRoot)
+  assert.deepEqual(namesIn(wt), beforeWt)
   const main = await run(["init"], root, (s) => lines.push(s), (s) => lines.push(s))
   assert.equal(main, 0)
   assert.equal(existsSync(join(root, ".board/install.json")), true)

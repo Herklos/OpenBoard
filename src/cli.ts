@@ -139,6 +139,7 @@ export async function run(argv: string[], cwd: string, out: (s: string) => void 
           return 0
         }
         const arg = rest.find((a) => !a.startsWith("--"))
+        assertNotLinkedWorktree(cwd)
         assertNotLinkedWorktree(resolve(cwd, arg ?? "."))
         const target = resolve(root, arg ?? ".")
         const existed = existsSync(target)
