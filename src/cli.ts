@@ -30,7 +30,7 @@ import { cleanText, clearRejected, deposit, isSignalSignature, listInbox, NO_SER
 import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
-import { authProviderNames, credentialState, credentialWarnings, providerGuidance, readCredentialIndex, type CredentialIndex } from "./credentials.ts"
+import { authProviderNames, credentialState, credentialWarnings, doctorOpencodeEnv, opencodeAuthBin, providerGuidance, readCredentialIndex, type CredentialIndex } from "./credentials.ts"
 import { missingModels } from "./models.ts"
 import { auditGit } from "./gitaudit.ts"
 import { startWeb } from "./web/server.ts"
@@ -571,11 +571,6 @@ function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
   for (const d of (env.PATH ?? "").split(delimiter)) {
     try { accessSync(join(d, name), constants.X_OK); return join(d, name) } catch {}
   }
-}
-
-function doctorOpencodeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR } = env
-  return { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR }
 }
 
 function gitRead(cwd: string, args: string[]): { status: number; stdout: string } {
@@ -1301,9 +1296,8 @@ export function providerLine(root: string, env: NodeJS.ProcessEnv): { level: "ok
     .map((file) => file.slice(0, -3))
   const models = Object.entries(readAgentModels(root, agents)).filter(([, model]) => model !== undefined)
   if (models.length === 0) return { level: "ok", detail: `no agent model to check (${note})`, catalogTried: false }
-  const oc = onPath("opencode", env)
   // OpenCode loads project plugins during auth listing. A plugin can write to the board.
-  const found = authProviderNames(doctorOpencodeEnv(env), oc ? resolve(oc) : undefined)
+  const found = authProviderNames(doctorOpencodeEnv(env), opencodeAuthBin(env))
   if (!found.names) return { level: "warn", detail: "unknown (credentials are not in auth.json)", catalog: found.catalog, catalogTried: found.tried }
   const rows = models.map(([agent, model]) => {
     const provider = model!.split("/")[0]!

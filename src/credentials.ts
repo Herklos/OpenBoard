@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
+import { accessSync, constants, existsSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { isAbsolute, join, resolve } from "node:path"
+import { delimiter, isAbsolute, join, resolve } from "node:path"
 import { causeHint, classifyCause, loginGroups } from "./cause.ts"
 import { localTime } from "./clock.ts"
 import { opencodeDirs } from "./sandbox.ts"
@@ -119,6 +119,23 @@ export function credentialState(provider: string, names: Set<string> | undefined
   const id = provider.toLowerCase()
   if (names?.has(id) || (PROVIDER_ENV[id]?.some((key) => Boolean(env[key])) ?? false)) return "present"
   return names ? "missing" : "unknown"
+}
+
+export function doctorOpencodeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR } = env
+  return { PATH, HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR }
+}
+
+function executableOnPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
+  for (const dir of (env.PATH ?? "").split(delimiter)) {
+    try { accessSync(join(dir, name), constants.X_OK); return join(dir, name) } catch {}
+  }
+}
+
+export function opencodeAuthBin(env: NodeJS.ProcessEnv): string | undefined {
+  if (env.OPENBOARD_OPENCODE_BIN) return env.OPENBOARD_OPENCODE_BIN
+  const found = executableOnPath("opencode", env)
+  return found ? resolve(found) : undefined
 }
 
 /** Names stored in opencode's auth.json, or provider ids from `opencode auth list` when that file is absent. */

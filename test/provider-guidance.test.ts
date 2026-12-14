@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import http from "node:http"
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -8,7 +9,7 @@ import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
 import { renderNeeds } from "../src/web/render.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { tmpProject } from "./helpers.ts"
+import { tmp, tmpProject } from "./helpers.ts"
 
 const roles = [
   { role: "builder", model: "xai/grok-4" },
@@ -94,4 +95,102 @@ test("doctor and the needs page use the same provider guidance", () => {
   const html = renderNeeds(view.needs as { items: Record<string, unknown>[] })
   assert.match(html, /run openboard login xai/)
   rmSync(p.dir, { recursive: true, force: true })
+})
+
+function authListBin(dir: string, name: string, id: string) {
+  const bin = join(dir, name)
+  writeFileSync(bin, `#!/bin/sh
+if [ -n "$ANTHROPIC_API_KEY" ]; then exit 1; fi
+case "$*" in
+  'auth list --format json') printf '%s\\n' '[{"id":"${id}","connections":[{"id":"kept"}]}]' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  return bin
+}
+
+test("doctor guidance uses OPENBOARD_OPENCODE_BIN when auth.json is absent", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const pathBin = tmp()
+  const configured = tmp()
+  authListBin(pathBin, "opencode", "openai")
+  const custom = authListBin(configured, "oc", "xai")
+  const data = join(p.dir, "data")
+  mkdirSync(data, { recursive: true })
+  const env = {
+    ...process.env,
+    PATH: pathBin,
+    OPENBOARD_OPENCODE_BIN: custom,
+    XDG_DATA_HOME: data,
+    XDG_CONFIG_HOME: join(p.dir, "config"),
+    XDG_STATE_HOME: join(p.dir, "state"),
+    ANTHROPIC_API_KEY: "sentinel",
+    OPENAI_API_KEY: "",
+    XAI_API_KEY: "",
+  }
+  const out = p.cli(["doctor"], env).out
+  assert.match(out, /providers:.*builder xai present/)
+  assert.match(out, /guidance: xai: credentials present/)
+  assert.doesNotMatch(out, /credentials unknown/)
+  assert.doesNotMatch(out, /credentials are not in auth.json/)
+  rmSync(p.dir, { recursive: true, force: true })
+})
+
+test("web classifies credentials from PATH opencode when auth.json and OPENBOARD_OPENCODE_BIN are absent", async () => {
+  const { startWeb } = await import("../src/web/server.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  board.note("runner_suspended", {
+    role: "builder", failures: 0, until: "2026-12-14T21:00:00.000Z", level: 5,
+    cause: { kind: "auth", status: 401, code: "provider.auth", message: "no", provider: "xai" },
+  })
+  board.close()
+  const pathBin = tmp()
+  authListBin(pathBin, "opencode", "xai")
+  const data = join(p.dir, "data")
+  mkdirSync(data, { recursive: true })
+  const saved = {
+    PATH: process.env.PATH,
+    OPENBOARD_OPENCODE_BIN: process.env.OPENBOARD_OPENCODE_BIN,
+    XDG_DATA_HOME: process.env.XDG_DATA_HOME,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    XDG_STATE_HOME: process.env.XDG_STATE_HOME,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    XAI_API_KEY: process.env.XAI_API_KEY,
+  }
+  process.env.PATH = pathBin
+  delete process.env.OPENBOARD_OPENCODE_BIN
+  process.env.XDG_DATA_HOME = data
+  process.env.XDG_CONFIG_HOME = join(p.dir, "config")
+  process.env.XDG_STATE_HOME = join(p.dir, "state")
+  process.env.ANTHROPIC_API_KEY = "sentinel"
+  process.env.OPENAI_API_KEY = ""
+  process.env.XAI_API_KEY = ""
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  try {
+    const body = await new Promise<string>((resolve, reject) => {
+      const req = http.request({
+        hostname: "127.0.0.1", port: web.port, path: "/api/view/needs", method: "GET",
+        headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` },
+      }, (res) => {
+        const chunks: Buffer[] = []
+        res.on("data", (chunk) => chunks.push(chunk))
+        res.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
+      })
+      req.on("error", reject)
+      req.end()
+    })
+    assert.match(body, /xai: credentials present/)
+    assert.doesNotMatch(body, /credentials unknown/)
+  } finally {
+    await web.close()
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    rmSync(p.dir, { recursive: true, force: true })
+  }
 })
