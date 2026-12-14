@@ -21,7 +21,8 @@ const probeEl = document.querySelector("#layout-probe")
 const toastEl = document.querySelector("#toast")
 const composeSlot = document.querySelector("#compose-slot")
 const composerHost = document.querySelector("#composer-host")
-const rail = document.querySelector("#rail")
+const utilityLinks = document.querySelector("#utility .utility-links")
+const brandHome = document.querySelector(".brand-home")
 const searchOpener = document.querySelector("#search-open")
 const navHost = document.querySelector("#nav-host")
 const domainHost = document.querySelector("#domain-host")
@@ -158,13 +159,10 @@ const searchParam = (key: string) => {
 consumeHash()
 const debugLayout = hashParamsOf(location.hash).get("debug") === "layout"
 function hoistNav(nav: Element | null | undefined): void {
-  for (const selector of [".rail-links", ".rail-overflow"]) {
-    const source = nav?.querySelector(selector)
-    const slot = rail?.querySelector(selector)
-    if (slot?.querySelector("details[open]")) source?.querySelector("details")?.setAttribute("open", "")
-    slot?.replaceChildren(...(source?.childNodes ?? []))
-    source?.remove()
-  }
+  const source = nav?.querySelector(".utility-links")
+  utilityLinks?.replaceChildren(...(source?.childNodes ?? []))
+  source?.remove()
+  if (navHost?.querySelector("details.more[open]")) nav?.querySelector("details.more")?.setAttribute("open", "")
   navHost?.replaceChildren(...(nav ? [nav] : []))
 }
 
@@ -1368,12 +1366,14 @@ function openAgents(): void {
   if (!agentsOpener || agentsOpener.hidden || modalOpen()) return
   agentsPanel = h("div", { class: "agents-stack" })
   agentsKey = ""
-  drawer("agents-drawer", SCREEN_LABEL.agents, agentsOpener, agentsPanel)
+  const dialog = drawer("agents-drawer", SCREEN_LABEL.agents, agentsOpener, agentsPanel)
+  agentsOpener.setAttribute("aria-current", "page")
+  dialog.addEventListener("close", () => agentsOpener.removeAttribute("aria-current"))
   paintAgents()
 }
 
 function paintBrand(): void {
-  const brand = rail?.querySelector(".brand-home")
+  const brand = brandHome
   const home = globalHome(lastDomains)
   brand?.setAttribute("href", home ? homeHref(home) : "#screen=needs")
   if (home && selectedDomain === home.name && domainScreenId === home.id) brand?.setAttribute("aria-current", "page")
@@ -1435,8 +1435,7 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
     appEl?.querySelectorAll("details.col:not(.col-empty)").forEach((node) => node.setAttribute("open", ""))
   }
   bind(navHost)
-  bind(rail?.querySelector(".rail-links") ?? null)
-  bind(rail?.querySelector(".rail-overflow") ?? null)
+  bind(utilityLinks)
   bind(contextHost)
   if (dscreen?.builtin !== "home") bind(appEl)
   if (listCursor >= 0) paintCursor()
@@ -1922,7 +1921,7 @@ document.addEventListener("keydown", (event) => {
     return
   }
   if (action && "open" in action) {
-    if (event.target instanceof HTMLElement && event.target.closest(":is(#rail, .chrome) :is(a, button, summary)")) return
+    if (event.target instanceof HTMLElement && event.target.closest(".chrome :is(a, button, summary)")) return
     event.preventDefault()
     openCursor()
     return
@@ -1990,7 +1989,7 @@ window.addEventListener("popstate", () => {
 agentsOpener?.addEventListener("click", openAgents)
 searchOpener?.addEventListener("click", openJump)
 document.addEventListener("click", (event) => {
-  for (const panel of document.querySelectorAll("details.status-pill[open], #rail .more[open], #domain-host details[open]")) {
+  for (const panel of document.querySelectorAll("details.status-pill[open], .chrome .more[open], #domain-host details[open]")) {
     if (event.target instanceof Node && event.target.isConnected && !panel.contains(event.target)) panel.removeAttribute("open")
   }
 })

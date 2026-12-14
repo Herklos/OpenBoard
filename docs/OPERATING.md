@@ -116,8 +116,8 @@ Checklist for a person, in a browser (a headless capture is not this list):
 6. Stop opencode. The banner says no server is writing and offers `openboard status` with Copy. Open the status pill for connection details and recovery commands. Open the rejected count to see each ID and reason. On a writable board, use Requeue beside a rejected item that has a record ID. Close a panel with its trigger, Escape or an outside click.
 7. Open a card. Wide window: a panel on the right. Narrow window: a full page. Back and Escape close it.
 8. Keys 1 to 8 switch screens. Key 6 opens Activity with Problems selected. j/k move a visible list cursor on Needs me, Board and Activity; Enter opens the card or the session drawer; / opens quick-jump over loaded items; a/r select Approve/Reject and focus the Note; Cmd/Ctrl+Enter submits. ? opens the shortcut sheet.
-9. The desktop rail theme control cycles through dark, light and system and stores the choice as `openboard-scheme` in `localStorage`. Dark is the default.
-10. Below 600 px, use the bottom bar for Home, Needs me, Activity, Stats and Agents. The domain selector and its tabs stay with the header. On wider screens, the left rail also holds the theme control and any overflow destinations. A lone overflow destination appears directly.
+9. The theme control in the top bar cycles through dark, light and system and stores the choice as `openboard-scheme` in `localStorage`. Dark is the default.
+10. Activity, Stats and Agents are icon buttons on the right of the top bar. Below 480 px they move to a bottom bar. The logo, domain selector, its tabs, Home and Needs me stay in the header. More appears only when it has items. A lone overflow destination appears directly.
 
 The real browser check in `npm test` (`test/web_browser.test.ts`) does not run inside an agent sandbox (`OB_SB_PROFILE` or `OB_SB_ARGS` set): Chrome cannot open loopback there. Outside that sandbox it runs when Chrome is installed and skips with `no Chrome` when it is not.
 

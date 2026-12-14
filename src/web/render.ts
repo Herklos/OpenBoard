@@ -1178,21 +1178,26 @@ export function renderNav(
   const badge = needsCount > 0 ? `<span class="badge" aria-hidden="true">${needsCount}</span>` : ""
   const queued = queuedCount > 0 ? queuedCountLabel(queuedCount) : ""
   const domainScreens = opts?.domainScreens ?? []
-  const btn = (name: string, label: string, rail = false, domain = "") => {
+  const btn = (name: string, label: string, domain = "") => {
     const domainAttr = domain ? ` data-domain-screen="${esc(domain)}:${esc(name)}"` : ""
-    const accessible = rail ? ` aria-label="${esc(label)}"${name === "needs" && (needsCount || queued) ? ` aria-description="${needsCount} waiting${queued ? `, ${esc(queued)}` : ""}"` : ""}` : ""
-    const content = rail ? `${iconMarkup(NAV_ICON[name]!)}<span class="nav-label">${esc(label)}${name === "needs" && queued ? ` <span class="nav-queued">· ${esc(queued)}</span>` : ""}</span>` : esc(label)
-    return `<button type="button" data-screen="${esc(name)}"${domainAttr}${accessible}${name === current ? ' aria-current="page"' : ""}>${content}${name === "needs" ? badge : ""}</button>`
+    const queuedMark = name === "needs" && queued ? `<span class="nav-queued">· ${esc(queued)}</span>` : ""
+    const currentAttr = name === current ? ' aria-current="page"' : ""
+    return `<button type="button" data-screen="${esc(name)}"${domainAttr}${currentAttr}>${esc(label)}${name === "needs" ? badge : ""}${queuedMark}</button>`
   }
-  const rail = (["needs", "activity", "stats"] as const).map((name) => btn(name, SCREEN_LABEL[name], true)).join("")
+  const iconBtn = (name: "activity" | "stats") => {
+    const label = SCREEN_LABEL[name]
+    const currentAttr = name === current ? ' aria-current="page"' : ""
+    return `<button type="button" data-screen="${name}" aria-label="${esc(label)}" title="${esc(label)}"${currentAttr}>${iconMarkup(NAV_ICON[name])}</button>`
+  }
   const more = NAV_MORE.filter((name) => !opts?.hideProjects && !domainScreens.some((item) => item.id === name))
   const overflow = more.length > 1
-    ? `<details class="more"><summary aria-label="${moreLabel}">${iconMarkup("more")}<span class="nav-label">${moreLabel}</span></summary><div class="more-panel">${more.map((name) => btn(name, SCREEN_LABEL[name])).join("")}</div></details>`
-    : more.map((name) => btn(name, SCREEN_LABEL[name], true)).join("")
+    ? `<details class="more"><summary aria-label="${moreLabel}">${moreLabel}</summary><div class="more-panel">${more.map((name) => btn(name, SCREEN_LABEL[name])).join("")}</div></details>`
+    : more.map((name) => `<button type="button" data-screen="${esc(name)}" aria-label="${esc(SCREEN_LABEL[name])}"${name === current ? ' aria-current="page"' : ""}>${esc(SCREEN_LABEL[name])}</button>`).join("")
   const tabs = domainScreens.length
-    ? domainScreens.map(({ id, title }) => btn(id, title, false, opts?.domain)).join("")
+    ? domainScreens.map(({ id, title }) => btn(id, title, opts?.domain)).join("")
     : btn("board", SCREEN_LABEL.board)
-  return `<nav aria-label="${esc(screensLabel)}">${tabs}<div class="rail-links">${rail}</div><div class="rail-overflow">${overflow}</div></nav>`
+  const utility = (["activity", "stats"] as const).map((name) => iconBtn(name)).join("")
+  return `<nav aria-label="${esc(screensLabel)}">${tabs}${btn("needs", SCREEN_LABEL.needs)}${overflow}<div class="utility-links">${utility}</div></nav>`
 }
 
 export function renderApp(

@@ -6,18 +6,15 @@
 #nav-host button { padding-inline: var(--space-2); font: 600 var(--t-meta) var(--font-sans); }
 html:has(#context:not([hidden])) { --stick: calc(var(--top-h) + 52px); }
 
-.chrome, .stage { margin-left: var(--rail-w); }
-#rail { position: fixed; z-index: 4; inset: 0 auto 0 0; width: var(--rail-w); display: flex; flex-direction: column; flex-wrap: nowrap; padding: var(--space-1); background: var(--surface-1); border-right: 1px solid var(--border); }
-body:has(#detail:not([hidden]), #help:not([hidden]), #jump:not([hidden])) #rail { z-index: 1; }
-.rail-links { display: contents; }
-.rail-overflow { margin-top: auto; }
-#rail > a, #rail > button, .rail-links > button, .rail-overflow > button, .more > summary { position: relative; display: flex; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h); padding: 0; color: var(--ink-2); border: 0; border-radius: var(--r-sm); }
-#rail > [hidden] { display: none; }
-#rail .brand-home { color: var(--accent); }
-#rail .nav-label { display: none; white-space: nowrap; font: 600 var(--t-micro) var(--font-sans); }
-#rail :is(a, button, summary):is(:hover, :focus-visible) > .nav-label { display: block; position: absolute; z-index: 1; left: calc(100% + var(--space-1)); padding: var(--space-1) var(--space-2); background: var(--surface-2); color: var(--ink); border-radius: var(--r-sm); box-shadow: var(--shadow-card); pointer-events: none; }
-#rail .nav-queued { color: var(--ink-3); }
-#rail .badge { position: absolute; top: var(--space-1); left: calc(50% + var(--space-1)); padding-inline: var(--space-1); }
+.brand-home, .utility button, [data-theme-toggle], #search-open { position: relative; display: inline-flex; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h); padding: 0; color: var(--ink-2); border: 0; border-radius: var(--r-sm); background: transparent; flex: none; }
+.brand-home { color: var(--accent); }
+.nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nav-queued { color: var(--ink-3); font-weight: 450; }
+.utility { display: flex; flex: none; align-items: center; gap: 0; }
+.utility-links { display: flex; align-items: center; }
+.utility :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.utility button[aria-current="page"], .brand-home[aria-current="page"] { background: var(--surface-2); color: var(--ink); }
+#compose-slot, #status, [data-theme-toggle] { flex: none; }
 
 .context { display: flex; align-items: center; min-height: 40px; padding: var(--space-2) var(--gutter); border-top: 1px solid var(--border); overflow-x: auto; }
 
@@ -117,7 +114,7 @@ p .copy button { margin: calc(var(--space-3) * -1) 0; }
 
 nav .more { position: relative; }
 
-nav .more-panel { position: absolute; z-index: 5; bottom: 0; left: 100%; display: flex; flex-direction: column; gap: var(--space-1); min-width: 100%; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--space-1); box-shadow: var(--shadow-drawer); }
+nav .more-panel { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); left: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 100%; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--space-1); box-shadow: var(--shadow-drawer); }
 
 #toast:empty { display: none; }
 
@@ -142,27 +139,20 @@ article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 
 @media (width < 600px) {
   button, summary, input, textarea, .chip { font-size: 16px; }
-  :root { --rail-w: 0px; --bottom-h: 56px; --gutter: var(--space-3); --stick: calc(2 * var(--top-h)); }
-  html:has(#context:not([hidden])) { --stick: calc(2 * var(--top-h) + 52px); }
-  .top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 0; }
-  .identity { max-width: 100%; grid-row: 1; }
-  #status { grid-column: 2 / -1; grid-row: 1; justify-self: end; }
-  #nav-host { grid-column: 1; grid-row: 2; }
-  #compose-slot { grid-column: 2; grid-row: 2; }
-  #search-open { grid-column: 3; grid-row: 2; }
+  :root { --gutter: var(--space-3); }
+  .identity { max-width: 100%; }
   [data-status="connection"] > summary > .banner-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .top:has(#nav-host nav) { height: calc(2 * var(--top-h)); grid-template-rows: repeat(2, var(--top-h)); }
   .status-menu { position: fixed; top: var(--top-h); right: var(--gutter); }
   .status-pill { padding-inline: var(--space-2); }
   [data-compose-open] { width: var(--control-h); padding: 0; justify-content: center; }
   [data-compose-open] .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
-  #rail { inset: auto 0 0; width: auto; height: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0px)); flex-direction: row; justify-content: space-around; padding-bottom: env(safe-area-inset-bottom, 0); border-right: 0; border-top: 1px solid var(--border); }
-  #rail .rail-overflow, #rail > [data-theme-toggle] { display: none; }
-  #rail > a, #rail > button, .rail-links > button { flex: 1 1 0; flex-direction: column; gap: 0; }
-  #rail .nav-label, #rail :is(a, button):is(:hover, :focus-visible) > .nav-label { display: block; position: static; padding: 0; background: transparent; color: inherit; box-shadow: none; }
-  #rail .nav-queued { display: none; }
-  #rail .badge { top: 0; }
+@media (width < 480px) {
+  :root { --bottom-h: 56px; }
+  .utility { position: fixed; z-index: 4; inset: auto 0 0; width: auto; height: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0px)); justify-content: space-around; padding-bottom: env(safe-area-inset-bottom, 0); background: var(--surface-1); border-top: 1px solid var(--border); }
+  body:has(#detail:not([hidden]), #help:not([hidden]), #jump:not([hidden])) .utility { z-index: 1; }
+  .utility button { flex: 1 1 0; }
   body { padding-bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0)); }
   #toast, #help:not([hidden]), #jump:not([hidden]) { bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0) + var(--gutter)); }
   #help:not([hidden]), #jump:not([hidden]) { top: auto; transform: none; left: var(--gutter); right: var(--gutter); width: auto; }
