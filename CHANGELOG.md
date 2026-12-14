@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Needs me free-text cards keep the lead, a disclosure only when it adds text, the note and the actions within the 12px spacing step. A closed Show more or Full summary is the meta line, not a 44px control.
+
 ## 0.8.4 - 2026-12-14
 
 ### Breaking

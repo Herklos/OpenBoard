@@ -36,7 +36,7 @@
 .question { color: var(--ink); font: 450 var(--t-body) var(--font-sans); max-width: 68ch; }
 
 .question-more { margin: var(--space-2) 0 0; }
-.question-more > summary { cursor: pointer; list-style: none; background: transparent; border: 0; box-shadow: none; padding: 0; color: var(--ink-3); font: 450 var(--t-meta) var(--font-sans); }
+.question-more > summary { cursor: pointer; list-style: none; background: transparent; border: 0; box-shadow: none; padding: 0; min-height: 0; min-width: 0; color: var(--ink-3); font: 450 var(--t-meta) var(--font-sans); }
 .question-more > summary::-webkit-details-marker { display: none; }
 
 .actor { display: inline-flex; align-items: center; justify-content: center; width: var(--space-5); height: var(--space-5); border-radius: var(--r-pill); background: var(--surface-3); color: var(--ink-2); font: 600 var(--t-micro) var(--font-sans); flex: none; }

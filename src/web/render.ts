@@ -531,8 +531,11 @@ function questionBlock(summary: unknown): string {
   if (summary === null || summary === undefined || summary === "") return ""
   const { lead, rest } = leadQuestion(summary)
   const head = `<p class="question summary">${escapeProse(lead)}</p>`
-  const more = rest ? `<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>` : ""
-  const full = lead.length > 40 || lead.split("\n").length > 2
+  const extra = rest.trim()
+  const more = extra
+    ? `<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>`
+    : ""
+  const full = extra && (lead.length > 40 || lead.split("\n").length > 2)
     ? `<details class="question-more"><summary>${fullSummaryLabel}</summary><p class="summary">${escapeProse(summary)}</p></details>`
     : ""
   return head + more + full
