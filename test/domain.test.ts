@@ -352,12 +352,8 @@ test("shared domain files are classified in first-match order, and identical one
 test("General installs beside every record domain", () => {
   for (const { name } of availableDomains(T).filter(({ name }) => name !== "general")) {
     const dir = project()
-    removeDomain(dir, "general")
-    if (name !== "engineering") {
-      removeDomain(dir, "engineering")
-      installDomain(dir, name, { templates: T })
-    }
-    installDomain(dir, "general", { templates: T })
-    assert.deepEqual(Object.keys(installed(dir).domains).sort(), [name, "general"].sort())
+    if (name !== "engineering") installDomain(dir, name, { templates: T })
+    assert.ok(installed(dir).domains.general)
+    assert.ok(installed(dir).domains[name])
   }
 })

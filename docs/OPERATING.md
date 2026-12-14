@@ -125,7 +125,7 @@ A phone reaches the page through a tunnel you start yourself (SSH or Tailscale),
 
 ### Pulse and primary chat
 
-`openboard init` installs General. On an existing board, run `openboard domain install general` and restart opencode to load the primary agent. General owns no record kinds. The primary agent reads the board, replies, and proposes actions for the owner to confirm. The runner skips this interactive role.
+`openboard init` installs General, and it is always installed. `openboard domain remove general` is refused. On an existing board where it is missing, `openboard up` installs it once and `openboard doctor --fix` installs it too. Restart opencode to load the primary agent. General owns no record kinds. The primary agent reads the board, replies, and proposes actions for the owner to confirm. The runner skips this interactive role.
 
 Send the web token as an `Authorization: Bearer …` header. Both GET endpoints work with read-only links.
 

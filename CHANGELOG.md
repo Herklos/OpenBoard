@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `general` is always installed. `openboard init` installs it, `openboard domain list` shows it as `always`, `openboard domain remove general` is refused, `openboard doctor` reports it missing, and `openboard doctor --fix` or `openboard up` installs it when an existing board does not have it.
+
 ### Changed
 
 - Home leads with a Today strip of four cells (sessions with a full-width bar, done, failed, and spend as tokens and cost). The strip links to Stats. On a narrow screen it is two columns and sessions span both.
