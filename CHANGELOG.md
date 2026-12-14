@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.7 - 2026-12-14
 
 ### Fixed
 
@@ -10,10 +10,6 @@
 - The status slot is always one icon-sized pill, so Needs me stays put when inbox items are rejected or the plugin drifts. Its menu lists the connection, each rejected reason, and drift.
 - The project name is hidden at 820 px and below. The full name stays on the element's title and aria-label.
 - The rejected inbox notice keeps the Copy icon and its label on one row. The command text wraps.
-
-### Changed
-
-- The top bar right-hand group starts with New, followed by Needs me, the status pill, and the Activity, Stats and Agents icons.
 
 ### Migration
 
