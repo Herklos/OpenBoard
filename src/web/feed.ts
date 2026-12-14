@@ -39,10 +39,14 @@ export function visibleActivity(lines: ActivityLine[], showText: boolean): Activ
   return out.slice(-ACTIVITY_LIMIT)
 }
 
+function activityText(value: unknown): string {
+  return logText(value, 100_000)
+}
+
 export function journalSentence(row: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; action?: string; step?: string }): string {
   if (row.verb === "runner_fallback" || (row.verb === "runner_suspended" && row.detail?.startsWith("Needs you:"))) return row.detail ?? ""
   if (row.verb === "running") return "running"
-  if (row.verb === "submitted" || row.action === "submitted") return `submitted${row.detail ? `: ${logText(row.detail, 160)}` : ""}`
+  if (row.verb === "submitted" || row.action === "submitted") return `submitted${row.detail ? `: ${activityText(row.detail)}` : ""}`
   if (row.verb === "claimed") return row.step ? `claimed (${logText(row.step)})` : "claimed"
   const type = row.verb === "lease_released" || row.verb === "lease_expired" ? "released"
     : row.action === "rejected" ? "advanced" : row.verb
@@ -73,7 +77,7 @@ export function journalSentence(row: { ts: string; verb: string; actor?: string;
   })
   const message = formatted && typeof formatted !== "string" ? formatted.message.replace(/\s+\((?:undefined)?\)/g, "") : ""
   if (message && message !== row.verb) {
-    const detail = reason ? logText(reason, 160) : ""
+    const detail = reason ? activityText(reason) : ""
     if (detail && !message.includes(detail)) return `${message} · ${detail}`
     return message
   }

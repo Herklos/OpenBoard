@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Needs me free-text cards keep the lead, a disclosure only when it adds text, the note and the actions within the 12px spacing step. A closed Show more or Full summary is the meta line, not a 44px control.
+- From 480 px up, Home and Needs me stay in the top bar. Only later domain tabs move into More, and More hides when it is empty.
+- At 390 px and narrower, the project name keeps at least eight characters before the ellipsis, with the full name on the element. The domain label and gaps shrink first.
+- Activity row summaries clamp to two lines instead of cutting a word. The full text stays in the row and in the opened steps.
+
 ## 0.8.4 - 2026-12-14
 
 ### Breaking

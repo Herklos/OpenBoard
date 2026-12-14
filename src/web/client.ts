@@ -1,4 +1,4 @@
-import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRecord, renderSessionDrawer, renderStatusPill, renderToast, resolveBoardKind, SCREENS, screenAlias, selectDecide, type DomainInfo, type DomainScreen, type FeedChip, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, navOverflowOrder, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRecord, renderSessionDrawer, renderStatusPill, renderToast, resolveBoardKind, SCREENS, screenAlias, selectDecide, type DomainInfo, type DomainScreen, type FeedChip, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
 import { ACTIVITY_LIMIT, SCHEME_KEY, canonicalDomain, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
@@ -171,9 +171,14 @@ function hoistNav(nav: Element | null | undefined): void {
   if (!(navHost instanceof HTMLElement)) return
   navHost.style.minWidth = ""
   if (!nav) return
-  const needs = nav.querySelector<HTMLElement>(':scope > [data-screen="needs"]')
   const buttons = Array.from(nav.querySelectorAll<HTMLButtonElement>(":scope > button"))
-  const tabs = buttons.filter((button) => button !== needs)
+  const described = buttons.map((button) => ({
+    screen: button.getAttribute("data-screen") ?? "",
+    label: button.childNodes[0]?.textContent?.trim() || button.textContent?.trim() || "",
+    button,
+  }))
+  const overflowable = navOverflowOrder(described).map((tab) => tab.button)
+  const pinned = described.filter((tab) => !overflowable.includes(tab.button)).map((tab) => tab.button)
   const existing = nav.querySelector<HTMLDetailsElement>(":scope > .more")
   const panel = existing?.querySelector(".more-panel") ?? h("div", { class: "more-panel" })
   const more = existing ?? h("details", { class: "more" }, h("summary", null, moreLabel), panel)
@@ -186,11 +191,12 @@ function hoistNav(nav: Element | null | undefined): void {
     }
     more.hidden = false
     const gap = parseFloat(getComputedStyle(nav).columnGap)
-    const minimum = (needs?.getBoundingClientRect().width ?? 0) + (tabs.length || existing ? more.getBoundingClientRect().width + gap : 0)
+    const pinnedWidth = pinned.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0)
+    const minimum = pinnedWidth + (overflowable.length || existing ? more.getBoundingClientRect().width + gap : 0)
     navHost.style.minWidth = `${Math.ceil(minimum)}px`
     const right = nav.getBoundingClientRect().right
     more.hidden = !existing && buttons.every((button) => button.getBoundingClientRect().right <= right)
-    for (const tab of tabs.slice().reverse()) {
+    for (const tab of overflowable.slice().reverse()) {
       if (more.hidden || more.getBoundingClientRect().right <= right) break
       panel.prepend(tab)
     }
@@ -1502,7 +1508,11 @@ async function reload(chatChanged = true) {
   bannerWhen = stopped ? latestAge(snap.views) : ago(0)
   if (snap.project) {
     const node = document.querySelector("#project")
-    if (node) node.textContent = snap.project
+    if (node) {
+      node.textContent = snap.project
+      node.setAttribute("title", snap.project)
+      node.setAttribute("aria-label", snap.project)
+    }
   }
   if (snap.runner) lastRunner = snap.runner
   writeMode = Boolean(snap.write)

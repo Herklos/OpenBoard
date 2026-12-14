@@ -531,8 +531,11 @@ function questionBlock(summary: unknown): string {
   if (summary === null || summary === undefined || summary === "") return ""
   const { lead, rest } = leadQuestion(summary)
   const head = `<p class="question summary">${escapeProse(lead)}</p>`
-  const more = rest ? `<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>` : ""
-  const full = lead.length > 40 || lead.split("\n").length > 2
+  const extra = rest.trim()
+  const more = extra
+    ? `<details class="question-more"><summary>${esc(showMoreLabel)}</summary><p class="summary">${escapeProse(rest)}</p></details>`
+    : ""
+  const full = extra && (lead.length > 40 || lead.split("\n").length > 2)
     ? `<details class="question-more"><summary>${fullSummaryLabel}</summary><p class="summary">${escapeProse(summary)}</p></details>`
     : ""
   return head + more + full
@@ -1021,7 +1024,8 @@ function groupRow(item: FeedItem, now: number): string {
   const card = item.card ? `<button type="button" class="chip" data-feed-card="${esc(item.card)}">${esc(item.card)}</button>` : ""
   const session = item.session ? `<button type="button" data-session="${esc(item.session)}">${openSessionLabel}</button>` : ""
   const steps = (item.steps?.length ? item.steps : [{ ts: item.ts, role: item.role, sentence: summary || item.sentence }]).map((step) => stepHtml(step)).join("")
-  return `<details class="act-group" data-event="${esc(item.key)}"><summary><span class="ic is-${kind}" style="color:var(--${OUTCOME_COLOR[kind]})">${iconMarkup(OUTCOME_ICON[kind])}</span><span class="mid">${card}${role}<span class="ttl">${esc(title)}</span><span class="out">${esc(outcomeWord(item))}</span></span><time class="t">${esc(activityClock(item.ts, now))}</time><span class="sum">${esc(summary)}</span></summary><div class="act-detail">${session}<ol class="act-steps">${steps}</ol></div></details>`
+  const shown = esc(summary)
+  return `<details class="act-group" data-event="${esc(item.key)}"><summary><span class="ic is-${kind}" style="color:var(--${OUTCOME_COLOR[kind]})">${iconMarkup(OUTCOME_ICON[kind])}</span><span class="mid">${card}${role}<span class="ttl">${esc(title)}</span><span class="out">${esc(outcomeWord(item))}</span></span><time class="t">${esc(activityClock(item.ts, now))}</time><span class="sum" title="${shown}">${shown}</span></summary><div class="act-detail">${session}<ol class="act-steps">${steps}</ol></div></details>`
 }
 
 function chipOk(item: FeedItem, chip?: FeedChip | null): boolean {
@@ -1162,6 +1166,24 @@ const RENDER: Partial<Record<(typeof SCREENS)[number], (view: never, now?: numbe
   failures: renderFailures,
   roadmap: renderRoadmap,
   release: renderRelease,
+}
+
+export type NavTab = { screen: string; label: string }
+
+export function isPinnedNavTab(tab: NavTab): boolean {
+  return tab.screen === "needs" || tab.screen === "home" || tab.label === HOME.title
+}
+
+export function navOverflowOrder<T extends NavTab>(tabs: readonly T[]): T[] {
+  return tabs.filter((tab) => !isPinnedNavTab(tab))
+}
+
+export function selectNavOverflow<T extends NavTab>(tabs: readonly T[], overflowCount: number): { stay: T[]; overflow: T[] } {
+  const candidates = navOverflowOrder(tabs)
+  const n = Math.max(0, Math.min(Math.floor(overflowCount) || 0, candidates.length))
+  const overflow = candidates.slice(candidates.length - n)
+  const leaving = new Set<T>(overflow)
+  return { stay: tabs.filter((tab) => !leaving.has(tab)), overflow }
 }
 
 export function renderNav(
