@@ -12,6 +12,7 @@ import { Board, snapshotSum } from "../src/store.ts"
 import { CLASS_LIMITS, limitsFor, loadConfig, parseRunner, type RunnerConfig } from "../src/config.ts"
 import { hashEvent } from "../src/events.ts"
 import { Runner } from "../src/runner.ts"
+import { readActivity } from "../src/activity.ts"
 import { writeLoginMarker } from "../src/login.ts"
 import { formatEvent } from "../src/tail.ts"
 import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
@@ -2096,4 +2097,85 @@ test("runner signals accept only a non-negative integer threshold", () => {
   assert.equal(parseRunner({ signals: { incident_after: 0 } }).signals?.incident_after, 0)
   for (const signals of [{ incident_after: -1 }, { incident_after: 1.5 }, { incident_after: "1" }, { extra: 1 }, null])
     assert.match(parseRunner({ signals }).error ?? "", /^runner\.signals/)
+})
+
+test("a runner session records activity and usage, and a failed activity write still stops", async () => {
+  const r = rig()
+  const card = readyTask(r.t)
+  const usage = { model: "openai/gpt-test", tokens: { input: 3, output: 4, reasoning: 1, cache: { read: 5, write: 6 } }, cost: 0.02 }
+  const runner = new Runner({
+    ...r.runner.deps,
+    modelOf: async () => "openai/gpt-test",
+    client: { ...r.runner.deps.client, read: async () => ({ get: usage }) },
+  })
+  await runner.trigger()
+  r.t.board.claim("builder", { session: "ses-1", model: "m", agent: "builder" }, card)
+  r.setNow(new Date("2026-12-09T10:00:10Z"))
+  runner.toolCalled("ses-1", "board_claim", true, false)
+  runner.toolCalled("ses-1", "read", true, undefined, { target: "src/app.ts", ms: 12 })
+  r.setNow(new Date("2026-12-09T10:03:00Z"))
+  await runner.sweep()
+  const lines = readActivity(r.boardDir, { session: "ses-1" })
+  assert.deepEqual(lines.map((line) => line.type), ["start", "claim", "tool", "tool", "end"])
+  assert.equal(lines[0]!.model, "openai/gpt-test")
+  assert.equal(lines[1]!.card, card)
+  assert.equal(lines[1]!.step, "builder.implement")
+  assert.equal(lines[3]!.tool, "read")
+  assert.equal(lines[3]!.target, "src/app.ts")
+  assert.equal(lines[3]!.ok, true)
+  assert.equal(lines[3]!.ms, 12)
+  assert.equal(lines[4]!.outcome, "idle")
+  assert.equal(lines[4]!.steps, 2)
+  assert.equal(lines[4]!.model, "openai/gpt-test")
+  assert.deepEqual(lines[4]!.tokens, { input: 3, output: 4, reasoning: 1, cache_read: 5, cache_write: 6 })
+  assert.equal(lines[4]!.cost, 0.02)
+  const [stopped] = events(r.t.board, "runner_stopped")
+  assert.equal(stopped.diag.model, "openai/gpt-test")
+  assert.deepEqual(stopped.diag.tokens, lines[4]!.tokens)
+  assert.equal(stopped.diag.cost, 0.02)
+
+  const bare = rig()
+  readyTask(bare.t)
+  const quiet = new Runner({
+    ...bare.runner.deps,
+    client: { ...bare.runner.deps.client, read: async () => ({ get: { status: "idle" } }) },
+  })
+  await quiet.trigger()
+  bare.setNow(new Date("2026-12-09T10:03:00Z"))
+  await quiet.sweep()
+  const end = readActivity(bare.boardDir, {}).find((line) => line.type === "end")
+  assert.equal(end?.model, undefined)
+  assert.equal(end?.tokens, undefined)
+  assert.equal(end?.cost, undefined)
+  const [quietStop] = events(bare.t.board, "runner_stopped")
+  assert.equal(quietStop.diag.model, undefined)
+  assert.equal(quietStop.diag.tokens, undefined)
+  assert.equal(quietStop.diag.cost, undefined)
+
+  const textOn = rig()
+  readyTask(textOn.t)
+  const talking = new Runner({ ...textOn.runner.deps, activityText: true })
+  await talking.trigger()
+  talking.noteText("ses-1", "one")
+  talking.noteText("ses-1", "two")
+  textOn.setNow(new Date("2026-12-09T10:00:05Z"))
+  talking.noteText("ses-1", "three")
+  talking.noteText("ses-1", "final line", true)
+  assert.deepEqual(readActivity(textOn.boardDir, {}).filter((line) => line.type === "text").map((line) => line.text), ["one", "three", "final line"])
+  const textOff = rig()
+  readyTask(textOff.t)
+  await textOff.runner.trigger()
+  textOff.runner.noteText("ses-1", "hidden")
+  textOff.runner.noteText("ses-1", "hidden", true)
+  assert.equal(readActivity(textOff.boardDir, {}).some((line) => line.type === "text"), false)
+
+  const broken = rig()
+  readyTask(broken.t)
+  mkdirSync(join(broken.boardDir, "state"), { recursive: true })
+  writeFileSync(join(broken.boardDir, "state", "activity"), "not-a-directory")
+  await broken.runner.trigger()
+  assert.equal(broken.created.length, 1)
+  broken.setNow(new Date("2026-12-09T10:03:00Z"))
+  await broken.runner.sweep()
+  assert.equal(events(broken.t.board, "runner_stopped").length, 1)
 })

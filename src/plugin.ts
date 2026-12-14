@@ -14,6 +14,7 @@ import { modelOfMessage } from "./agents.ts"
 import { Projections } from "./projections.ts"
 import { ChatStore } from "./chat.ts"
 import { Primary } from "./primary.ts"
+import { pruneActivity } from "./activity.ts"
 import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
@@ -77,6 +78,36 @@ async function sessionFacts(ctx: any, sessionID: string): Promise<Record<string,
     catch (e) { bag[name] = e instanceof Error ? { message: e.message } : { message: String(e) } }
   }
   return bag
+}
+
+function toolTarget(input: unknown): string | undefined {
+  if (!input || typeof input !== "object") return
+  const row = input as Record<string, unknown>
+  for (const key of ["filePath", "file", "path", "command", "pattern"]) {
+    if (typeof row[key] === "string" && row[key]) return row[key]
+  }
+}
+
+function activityText(ev: { type?: string; data?: any }): { body: string; final: boolean } | undefined {
+  const data = ev?.data
+  if (!data || typeof data !== "object") return
+  const info = data.info
+  const role = info?.role ?? data.role ?? data.part?.role
+  if (role && role !== "assistant") return
+  if (ev.type === "message.part.updated") {
+    const part = data.part
+    if (part?.type && part.type !== "text") return
+    const body = typeof part?.text === "string" ? part.text : typeof data.text === "string" ? data.text : ""
+    return body ? { body, final: false } : undefined
+  }
+  if (ev.type === "message.updated") {
+    const parts = data.parts ?? info?.parts
+    const body = Array.isArray(parts)
+      ? parts.flatMap((part) => part?.type === "text" && typeof part.text === "string" ? [part.text] : []).join(" ")
+      : ""
+    const final = typeof info?.finish === "string" || typeof info?.time?.completed === "number"
+    return final && body ? { body, final: true } : undefined
+  }
 }
 
 const strict = (v: unknown) => JSON.parse(JSON.stringify(v ?? null))
@@ -210,6 +241,10 @@ export default {
       const got = (await ctx.agent.get({ agentID: role }))?.data?.model
       return typeof got?.providerID === "string" ? got.providerID : undefined
     }
+    const modelOf = async (role: string) => {
+      const got = (await ctx.agent.get({ agentID: role }))?.data?.model
+      return typeof got?.providerID === "string" && typeof got?.id === "string" ? `${got.providerID}/${got.id}` : undefined
+    }
     let catalog: { at: number; offered?: Set<string> } | undefined
     const modelProblemOf = async (role: string) => {
       if (config().runner.require_configured_model === false || projectDefinesProviders(root)) return
@@ -297,10 +332,11 @@ export default {
       for (const audit of reconcileAudit(installedDomains(root), board.events)) board.note(audit.type, audit.data)
       projections = new Projections(boardDir, board)
       projections.attach()
+      try { pruneActivity(boardDir, 14, new Date()) } catch {}
       try {
         runner = new Runner({
           board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
-          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, providerOf, modelProblem: modelProblemOf,
+          config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, providerOf, modelOf, modelProblem: modelProblemOf,
         })
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())
@@ -314,7 +350,10 @@ export default {
         for await (const ev of ctx.event.subscribe({ types: ["message.updated", "message.part.updated"], signal: writerStop.signal })) {
           const data = ev?.data as { sessionID?: string; info?: { sessionID?: string } } | undefined
           const id = data?.sessionID ?? data?.info?.sessionID
-          if (typeof id === "string") live.noteActivity(id)
+          if (typeof id !== "string") continue
+          live.noteActivity(id)
+          const text = activityText(ev)
+          if (text) live.noteText(id, text.body, text.final)
         }
       })().catch(() => {})
       void (async () => {
@@ -377,6 +416,7 @@ export default {
           input: def.input,
           options: { codemode: false },
           async execute(input: unknown, c: any) {
+            const activityStarted = Date.now()
             try { checkToolRole(def.name, config().roles[c.agent]) }
             catch (error) {
               if (!(error instanceof BoardError)) throw error
@@ -445,7 +485,7 @@ export default {
             }
             if (runner) try {
               const none = r.ok && def.name === "board_claim" && JSON.parse(r.text).none === true
-              runner.toolCalled(sessionID, def.name, r.ok, none)
+              runner.toolCalled(sessionID, def.name, r.ok, none, { target: toolTarget(input), ms: Date.now() - activityStarted })
             } catch {}
             if (r.ok && def.name === "board_decide") toolBoard.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
             await flush()
@@ -495,6 +535,7 @@ export default {
     // ---- approval forms: a reply decides ---------------------------------------------------------------------------
     // ---- enforcement -------------------------------------------------------------------------------------------------
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
+    const toolStarts = new Map<string, { at: number; target?: string }>()
     const fileRoot = (sid: string) => locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
     const guardsFor = (sid: string) => {
       const base = fileRoot(sid)
@@ -512,10 +553,19 @@ export default {
         runner.noteDenial(sid, { action: String(e.tool ?? ""), resource: writeResource(e.input) })
         throw refusal("outside_project", "A runner session can write only inside its worktree.", "Write inside the worktree.")
       }
-      if (runner) try {
-        if (typeof e.tool === "string" && !e.tool.startsWith("board_")) runner.toolCalled(sid, e.tool, true)
-      } catch {}
+      if (runner && typeof e.tool === "string" && !e.tool.startsWith("board_"))
+        toolStarts.set(`${sid}\0${e.tool}`, { at: Date.now(), target: toolTarget(e.input) })
       if (writesProtected(base, guardsFor(sid), e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
+    })
+    await ctx.tool.hook("execute.after", (e: any) => {
+      const sid = String(e.sessionID ?? "")
+      const runner = locationRunner()
+      if (!runner || typeof e.tool !== "string" || e.tool.startsWith("board_")) return
+      const key = `${sid}\0${e.tool}`
+      const started = toolStarts.get(key)
+      toolStarts.delete(key)
+      const ok = e.ok === false || e.error ? false : true
+      try { runner.toolCalled(sid, e.tool, ok, undefined, { target: started?.target ?? toolTarget(e.input), ...(started ? { ms: Date.now() - started.at } : {}) }) } catch {}
     })
     await ctx.shell.hook("create.before", (e: any) => {
       if (sandbox === "unavailable") throw noSandbox()

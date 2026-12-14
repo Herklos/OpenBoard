@@ -198,7 +198,19 @@ export function lastAssistantText(value: unknown): string | undefined {
   }
 }
 
-export type RunnerDiag = { claimed: boolean; card?: string; steps: number; last_tool?: string; duration_ms: number; reply?: string }
+export type TokenUse = { input?: number; output?: number; reasoning?: number; cache_read?: number; cache_write?: number }
+
+export type RunnerDiag = {
+  claimed: boolean
+  card?: string
+  steps: number
+  last_tool?: string
+  duration_ms: number
+  reply?: string
+  model?: string
+  tokens?: TokenUse
+  cost?: number
+}
 
 export function runnerDiagDetail(diag: RunnerDiag): string {
   const claim = diag.claimed ? `claimed ${diag.card ?? "a card"}` : diag.last_tool ? "" : "no claim yet"
