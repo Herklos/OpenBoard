@@ -1,0 +1,9 @@
+{
+  "version": "0.7.3",
+  "logFormat": 1,
+  "files": {
+    ".opencode/commands/board.md": "9a67cd2c8a21a3f44edcaf1b431d534b15d4c66aa4f8fc6a7e1725df0b303abc",
+    ".opencode/commands/requeue.md": "63cb990a551c4c5827512f0ae443d45665717a51b2917ad780d1b552f5e81b6e",
+    ".opencode/commands/runner.md": "78aaf4ff900bcea84735eefa9594ae0428249aa8c018c24ef77cbbc40e49d8ee"
+  }
+}
