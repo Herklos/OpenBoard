@@ -111,7 +111,7 @@ export function classifyCause(status?: number, code?: string): CauseKind {
   return "unknown"
 }
 
-export function sanitizeProviderText(raw: string, max = 300): string {
+export function sanitizeProviderText(raw: string, max = 300, shortenObjectIds = false): string {
   const clean = stripVTControlCharacters(raw).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
   const redacted = clean
     .replace(/(\b(?:refresh_token|access_token|id_token|client_secret)\b["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;}]+)/gi, "$1[redacted]")
@@ -120,9 +120,10 @@ export function sanitizeProviderText(raw: string, max = 300): string {
     .replace(/(#t=)[^\s&"']+/g, "$1[redacted]")
     .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
     .replace(/\bsk-[A-Za-z0-9_\-]{4,}\b/g, "[redacted]")
+  const target = shortenObjectIds ? redacted.replace(/(?<![\w+/])[\da-f]{40}(?![\w+/=])/gi, (id) => id.slice(0, 7)) : redacted
+  return clip(target
     .replace(/\b[a-fA-F0-9]{32,}\b/g, "[redacted]")
-    .replace(/\b[A-Za-z0-9+/]{40,}={0,2}\b/g, "[redacted]")
-  return clip(redacted, max)
+    .replace(/\b[A-Za-z0-9+/]{40,}={0,2}\b/g, "[redacted]"), max)
 }
 
 export function makeCause(kind: CauseKind, message: string, status?: number, code?: string, models?: { configured?: string; actual?: string }): Cause {

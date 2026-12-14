@@ -14,7 +14,7 @@ export function visibleActivity(lines: ActivityLine[], showText: boolean): Activ
     if (line.type === "text" && !showText) continue
     const next: ActivityLine = { ts: line.ts, session: logText(line.session, 300, secrets), role: logText(line.role, 300, secrets), type: line.type }
     const put = (key: "model" | "card" | "step" | "tool" | "target" | "text" | "outcome", max: number) => {
-      const text = logText(line[key], max, secrets)
+      const text = logText(line[key], max, secrets, line.type === "tool" && key === "target")
       if (text) next[key] = text
     }
     put("model", 300)
@@ -39,8 +39,13 @@ export function visibleActivity(lines: ActivityLine[], showText: boolean): Activ
   return out.slice(-ACTIVITY_LIMIT)
 }
 
-export function journalSentence(row: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string }): string {
-  const type = row.verb === "lease_released" || row.verb === "lease_expired" ? "released" : row.verb
+export function journalSentence(row: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; action?: string; step?: string }): string {
+  if (row.verb === "claimed") return row.step ? `claimed (${logText(row.step)})` : "claimed"
+  if (row.action === "submitted") return `submitted: ${logText(row.detail, 160)}`
+  const type = row.verb === "lease_released" || row.verb === "lease_expired" ? "released"
+    : row.action === "rejected" ? "advanced" : row.verb
+  const reason = row.action === "rejected" && row.verb === "held"
+    ? row.detail?.replace(/^(rejected|loop_exhausted):\s*/, "") || row.detail : row.detail
   const event = {
     ts: row.ts || "2000-01-01T00:00:00.000Z",
     seq: 0,
@@ -51,7 +56,7 @@ export function journalSentence(row: { ts: string; verb: string; actor?: string;
       id: row.record ?? undefined,
       role: row.actor,
       title: row.title,
-      reason: row.detail || undefined,
+      reason: type !== "advanced" || row.action === "rejected" ? reason : undefined,
       message: row.detail || undefined,
       summary: row.detail || undefined,
     },
@@ -66,7 +71,7 @@ export function journalSentence(row: { ts: string; verb: string; actor?: string;
   })
   const message = formatted && typeof formatted !== "string" ? formatted.message.replace(/\s+\((?:undefined)?\)/g, "") : ""
   if (message && message !== row.verb) {
-    const detail = row.detail ? logText(row.detail, 160) : ""
+    const detail = reason ? logText(reason, 160) : ""
     if (detail && !message.includes(detail)) return `${message} · ${detail}`
     return message
   }
@@ -184,9 +189,11 @@ export function mergeFeed(
       actor: typeof event.actor === "string" ? event.actor : undefined,
       record: card || null,
       detail: typeof event.detail === "string" ? event.detail : undefined,
+      action: typeof event.action === "string" ? event.action : undefined,
+      step: typeof event.step === "string" ? event.step : undefined,
       title: typeof event.title === "string" ? event.title : undefined,
     })
-    if (!sentence || sentence === verb) continue
+    if (!sentence || (sentence === verb && verb !== "claimed")) continue
     const problem = verb === "runner_refused" || verb === "runner_suspended" || BAD.has(String(event.outcome ?? "")) || BAD.has(String(event.detail ?? ""))
       || ["blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error"].includes(verb)
     items.push({

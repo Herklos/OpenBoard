@@ -5,6 +5,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { appendActivity, pruneActivity, readActivity, shortenTarget } from "../src/activity.ts"
 
+import { sanitizeProviderText } from "../src/cause.ts"
+import { sessionView, visibleActivity } from "../src/web/feed.ts"
+
 const dayStamp = (at: Date) => {
   const m = String(at.getMonth() + 1).padStart(2, "0")
   const d = String(at.getDate()).padStart(2, "0")
@@ -73,4 +76,27 @@ test("shortenTarget keeps paths inside the project or worktree relative and shor
   assert.equal(shortenTarget(`cat ${project}/.board/records/S-1.md`, [project, worktree]), "cat .board/records/S-1.md")
   assert.equal(shortenTarget(`cd ${project} && npm test`, [project]), "cd . && npm test")
   assert.equal(shortenTarget(`echo ${project}-other`, [project]), `echo ${project}-other`)
+})
+
+test("tool targets abbreviate Git object ids and keep credentials redacted", () => {
+  const board = mkdtempSync(join(tmpdir(), "activity-targets-"))
+  const sha = "73ee846" + "a".repeat(33)
+  const other = "abcdef0" + "b".repeat(33)
+  const targets = [
+    [`git show ${sha}:index.js`, "git show 73ee846:index.js"],
+    [`git diff ${sha} ${other}`, "git diff 73ee846 abcdef0"],
+    [`sk-${sha}`, "[redacted]"],
+    [`Bearer ${sha}`, "Bearer [redacted]"],
+    ["a".repeat(32), "[redacted]"],
+    ["a".repeat(64), "[redacted]"],
+    [`refresh_token=${sha}`, "refresh_token=[redacted]"],
+  ]
+  const now = new Date()
+  const lines = targets.map(([target]) => ({ session: "s", role: "builder", type: "tool" as const, tool: "shell", target }))
+  for (const line of lines) appendActivity(board, line, now)
+  const expected = targets.map(([, target]) => target)
+  assert.deepEqual(readActivity(board).map((line) => line.target), expected)
+  const visible = visibleActivity(lines.map((line) => ({ ...line, ts: now.toISOString() })), false)
+  assert.deepEqual(sessionView(visible).events.map((line) => line.sentence), expected.map((target) => `shell ${target}`))
+  assert.equal(sanitizeProviderText(sha), "[redacted]")
 })

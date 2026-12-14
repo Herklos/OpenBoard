@@ -28,6 +28,7 @@ test("web-shots exits 1 when chrome publishes no debug port", { timeout: 60_000 
   child.stderr.setEncoding("utf8")
   child.stderr.on("data", (chunk) => { err += chunk })
   const code = await new Promise<number | null>((resolve) => child.on("exit", resolve))
+  assert.doesNotMatch(err, /fixture:/)
   assert.equal(code, 1)
   assert.match(err, /chrome started without a debug port/)
 })

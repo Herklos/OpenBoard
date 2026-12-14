@@ -62,6 +62,7 @@ function seedRefused(boardDir, needsId) {
 
 async function fill(dir) {
   if (await cli(dir, ["init"]) !== 0) throw new Error("init failed")
+  if (await cli(dir, ["domain", "install", "projects"]) !== 0) throw new Error("domain projects failed")
   if (await cli(dir, ["domain", "install", "growth"]) !== 0) throw new Error("domain growth failed")
   if (await cli(dir, ["domain", "install", "ops"]) !== 0) throw new Error("domain ops failed")
   writeFileSync(join(dir, ".board/workflows/fail-task.yaml"), "name: fail-task\napplies_to: task\nflow:\n  - step: builder.implement\n  - step: reviewer.verify\n    max_loops: 1\n    on_exhausted: fail\n")
@@ -112,21 +113,28 @@ async function fill(dir) {
   board.file({ kind: "release", title: "0.1.0", workflow: "release-initial" }, "releaser")
   board.note("runner_stopped", { role: "builder", outcome: "failed", session: "s-old", cause: { kind: "tests_failed", message: "npm test exited 1" } })
   board.note("runner_suspended", { role: "builder", failures: 3, until: new Date(Date.now() + 3600_000).toISOString(), level: 1, cause: { kind: "tests_failed", message: "npm test exited 1" }, fingerprint: { config: "demo", model: "demo" } })
-  const record = board.get(needs.id)
+  board.submit("s-split", spec.id, { summary: "Filed the implementation tasks" })
+  const approval = board.file({ kind: "spec_row", title: "Approve the release copy" }, "planner")
+  board.claim("planner", { ...plan, session: "s-gate-plan" }, approval.id)
+  board.submit("s-gate-plan", approval.id, { summary: "Ready for approval" })
+  board.claim("reviewer", { session: "s-gate-review", model: "openai/gpt-6.2-sol", agent: "reviewer" }, approval.id)
+  const record = board.verify("s-gate-review", approval.id, { verdict: "accept" })
   const seen = {
     phase: record.run.phase,
     step: stepLabel(record.flow[record.run.pos]) ?? "",
     pendingHash: pendingHash(record),
   }
-  const needsId = needs.id
+  const needsId = approval.id
   board.close()
   return { needsId, seen }
 }
 
 const dir = mkdtempSync(join(tmpdir(), "ob-shots-"))
 const boardDir = join(dir, ".board")
-let fixture = { needsId: "", seen: { phase: "awaiting_approval", step: "", pendingHash: "" } }
-try { fixture = await fill(dir) } catch (error) { console.error(`fixture: ${error instanceof Error ? error.message : error}`) }
+const fixture = await fill(dir).catch((error) => {
+  console.error(`fixture: ${error instanceof Error ? error.message : error}`)
+  process.exit(1)
+})
 
 const web = spawn(process.execPath, [join(root, "src/main.ts"), "web", "--port", "0"], { cwd: dir })
 let out = ""
@@ -142,7 +150,7 @@ if (!match) {
   web.kill("SIGTERM")
   process.exit(1)
 }
-const page = `${match[0]}&debug=layout&scheme=light`
+const page = `${match[0]}&debug=layout&scheme=light&screen=needs`
 function redactHref(href) {
   return href.replace(/([?#&])(t|token)=[^&#]*/g, "$1$2=<redacted>")
 }
@@ -338,14 +346,23 @@ for (const scheme of schemes) {
       const until = Date.now() + 8000
       let heading = ""
       let inner = 0
+      const route = name === "roadmap" || name === "release"
+        ? `domain=projects&dscreen=${name === "release" ? "releases" : name}`
+        : `screen=${name}`
+      await read(`location.hash = ${JSON.stringify(`debug=layout&scheme=${scheme}&${route}`)}`)
+      const headingSelector = name === "agents" ? "#agents-drawer[open] h2" : "h1"
+      const expected = name === "failures" ? "Activity" : label
+      let ready = false
       while (Date.now() < until) {
         inner = Number(await read("window.innerWidth") ?? 0)
-        await read(`document.querySelector('[data-screen="${name}"]')?.click()`)
-        heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
-        if (heading.includes(label) && inner === width) break
+        if (name === "activity") await read(`document.querySelector('[data-activity-filter="all"][aria-pressed="false"]')?.click()`)
+        heading = String(await read(`document.querySelector(${JSON.stringify(headingSelector)})?.textContent || ''`) ?? "")
+        ready = heading.includes(expected) && inner === width &&
+          (name !== "failures" || await read(`!!document.querySelector('[data-activity-filter="problems"][aria-pressed="true"]')`))
+        if (ready) break
         await new Promise((resolve) => setTimeout(resolve, 150))
       }
-      if (!heading.includes(label)) shotFailed = true
+      if (!ready) shotFailed = true
       const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
       let probe = null
       try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
@@ -354,6 +371,7 @@ for (const scheme of schemes) {
       if (verdict !== "ok") shotFailed = true
       results.push({ file, width, scheme, heading, verdict, probe })
       console.log(`${file} ${verdict} ${heading}`)
+      if (name === "agents") await read(`document.querySelector('#agents-drawer[open]')?.close()`)
     }
 
     await gotoNeeds(width)

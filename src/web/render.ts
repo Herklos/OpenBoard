@@ -1006,7 +1006,11 @@ export type SessionDrawer = {
 }
 
 export function renderSessionDrawer(view: SessionDrawer): string {
-  const events = view.events.map((line) => `<li><time>${esc(clock(line.ts))}</time> ${esc(line.sentence)}</li>`).join("")
+  const events = view.events.map((line) => {
+    const at = new Date(line.ts)
+    const time = Number.isFinite(at.getTime()) ? at.toLocaleTimeString("en-GB") : line.ts
+    return `<li><time>${esc(time)}</time> ${esc(line.sentence)}</li>`
+  }).join("")
   const parts = view.parts ?? []
   const transcript = parts.length
     ? `<ol>${parts.map((part) => `<li>${esc(part.type === "tool" ? [part.name, part.text].filter(Boolean).join(" ") : part.text)}</li>`).join("")}</ol>`
