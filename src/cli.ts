@@ -30,7 +30,7 @@ import { cleanText, clearRejected, deposit, isSignalSignature, listInbox, NO_SER
 import { renderViews, viewsFromBoard } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { readAgentModels } from "./agent-models.ts"
-import { authProviderNames, credentialState, credentialWarnings, doctorOpencodeEnv, opencodeAuthBin, providerGuidance, readCredentialIndex, type CredentialIndex } from "./credentials.ts"
+import { credentialState, credentialWarnings, doctorOpencodeEnv, providerGuidance, readCredentialIndex, resolveAuthProviders, type CredentialIndex } from "./credentials.ts"
 import { missingModels } from "./models.ts"
 import { auditGit } from "./gitaudit.ts"
 import { startWeb } from "./web/server.ts"
@@ -1297,7 +1297,7 @@ export function providerLine(root: string, env: NodeJS.ProcessEnv): { level: "ok
   const models = Object.entries(readAgentModels(root, agents)).filter(([, model]) => model !== undefined)
   if (models.length === 0) return { level: "ok", detail: `no agent model to check (${note})`, catalogTried: false }
   // OpenCode loads project plugins during auth listing. A plugin can write to the board.
-  const found = authProviderNames(doctorOpencodeEnv(env), opencodeAuthBin(env))
+  const found = resolveAuthProviders(env)
   if (!found.names) return { level: "warn", detail: "unknown (credentials are not in auth.json)", catalog: found.catalog, catalogTried: found.tried }
   const rows = models.map(([agent, model]) => {
     const provider = model!.split("/")[0]!

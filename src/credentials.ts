@@ -138,6 +138,10 @@ export function opencodeAuthBin(env: NodeJS.ProcessEnv): string | undefined {
   return found ? resolve(found) : undefined
 }
 
+export function resolveAuthProviders(env: NodeJS.ProcessEnv): { names: Set<string> | undefined; catalog?: CredentialIndex; tried: boolean } {
+  return authProviderNames(doctorOpencodeEnv(env), opencodeAuthBin(env))
+}
+
 /** Names stored in opencode's auth.json, or provider ids from `opencode auth list` when that file is absent. */
 export function authProviderNames(env: NodeJS.ProcessEnv, bin: string | undefined): { names: Set<string> | undefined; catalog?: CredentialIndex; tried: boolean } {
   const file = join(opencodeDirs(env)[1]!, "auth.json")
