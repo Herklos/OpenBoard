@@ -88,7 +88,7 @@ const HELP = `openboard ${version}
   openboard cancel <id> --note "…" [--wait <s>]
   openboard start <role> [<id>] [--wait <s>]
   openboard runner stop [--wait <s>]
-  openboard runner resume <role> [--wait <s>]
+  openboard runner resume <role>|usage [--wait <s>]
   openboard inbox [--clear-rejected]
   openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--open]
                                         board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; --open opens the printed URL in the default browser; default port 0, host 127.0.0.1
@@ -817,7 +817,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     }
     if (sub === "resume") {
       const role = rest.filter((arg) => !arg.startsWith("-") && arg !== "resume" && arg !== flagValue(rest, "--wait") && arg !== flagValue(rest, "--note"))[0]
-      if (!role) throw new InitError("usage", `Usage: openboard runner resume <role>\n\n${HELP}`)
+      if (!role) throw new InitError("usage", `Usage: openboard runner resume <role>|usage\n\n${HELP}`)
       const { name } = deposit(boardDir, "runner_resume", { role })
       return finish(boardDir, name, wait, out, err)
     }

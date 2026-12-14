@@ -5,7 +5,10 @@ import { loadConfig } from "../src/config.ts"
 import test from "node:test"
 import { EventLog, type BoardEvent } from "../src/events.ts"
 import { localTime } from "../src/clock.ts"
-import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, type RoleStats } from "../src/stats.ts"
+import { projectionFacts, statusData, statusText } from "../src/status.ts"
+import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, usageStopReport, type RoleStats } from "../src/stats.ts"
+import { viewsFromBoard } from "../src/views.ts"
+import { Board } from "../src/store.ts"
 import { renderStats } from "../src/web/stats-html.ts"
 import { statsRoleMeta } from "../src/web/text.ts"
 import { tmp, tmpProject } from "./helpers.ts"
@@ -384,6 +387,10 @@ test("usage config is optional and validates both warning thresholds", () => {
   assert.deepEqual(loadConfig(dir).usage, { warn: { tokens: 2_000_000, cost: 5 } })
   writeFileSync(path, "usage: { warn: { cost: 0.5 } }")
   assert.deepEqual(loadConfig(dir).usage, { warn: { cost: 0.5 } })
+  writeFileSync(path, "usage: { stop: { tokens: 1000, cost: 2 } }")
+  assert.deepEqual(loadConfig(dir).usage, { warn: {}, stop: { tokens: 1000, cost: 2 } })
+  writeFileSync(path, "usage: { stop: { cost: 0.25 } }")
+  assert.deepEqual(loadConfig(dir).usage, { warn: {}, stop: { cost: 0.25 } })
   for (const [yaml, field] of [
     ["usage: []", "usage"],
     ["usage: { extra: 1 }", "usage.extra"],
@@ -393,6 +400,11 @@ test("usage config is optional and validates both warning thresholds", () => {
     ["usage: { warn: { cost: -1 } }", "usage.warn.cost"],
     ["usage: { warn: { cost: '5' } }", "usage.warn.cost"],
     ["usage: { warn: { cost: .inf } }", "usage.warn.cost"],
+    ["usage: { stop: null }", "usage.stop"],
+    ["usage: { stop: { extra: 1 } }", "usage.stop.extra"],
+    ["usage: { stop: { tokens: 0 } }", "usage.stop.tokens"],
+    ["usage: { stop: { cost: -1 } }", "usage.stop.cost"],
+    ["usage: { stop: { cost: '5' } }", "usage.stop.cost"],
   ]) {
     writeFileSync(path, yaml!)
     assert.throws(() => loadConfig(dir), (error: Error) => error.message.includes(field!))
@@ -429,6 +441,64 @@ test("usage warnings compare all roles on the local day and skip unknown cost", 
   } finally { process.env.TZ = previousZone }
 })
 
+test("usage stop reaches a threshold, ignores n/a, and clears on resume or a higher limit", () => {
+  const previousZone = process.env.TZ
+  process.env.TZ = "Europe/Paris"
+  try {
+    const day = new Date("2026-06-02T12:00:00+02:00")
+    const next = new Date("2026-06-03T00:00:00+02:00")
+    const stop = (seq: number, ts: string, data: Record<string, unknown>) => ({ ...ev(seq, 0, "runner_stopped", data), ts })
+    const mark = (seq: number, ts: string, type: string, data: Record<string, unknown>) => ({ ...ev(seq, 0, type, data), ts })
+    const limits = { tokens: 100, cost: 5 }
+    const known = stop(1, "2026-06-02T01:00:00+02:00", { role: "builder", session: "s1", diag: { tokens: { input: 100 }, cost: 5 } })
+    const reached = usageStopReport([known], limits, day)
+    assert.equal(reached.stopped, true)
+    assert.deepEqual(reached.journal, [{ key: "tokens", limit: 100, used: 100 }, { key: "cost", limit: 5, used: 5 }])
+    const journaled = [
+      known,
+      mark(2, "2026-06-02T01:01:00+02:00", "runner_usage_stopped", { key: "tokens", limit: 100, used: 100 }),
+      mark(3, "2026-06-02T01:01:01+02:00", "runner_usage_stopped", { key: "cost", limit: 5, used: 5 }),
+    ]
+    const held = usageStopReport(journaled, limits, day)
+    assert.deepEqual(
+      { stopped: held.stopped, key: held.key, limit: held.limit, used: held.used, since: held.since },
+      { stopped: true, key: "tokens", limit: 100, used: 100, since: "2026-06-02T01:01:00+02:00" },
+    )
+    assert.deepEqual(held.journal, [])
+    const resumed = usageStopReport([
+      ...journaled,
+      mark(4, "2026-06-02T02:00:00+02:00", "runner_usage_resumed", {}),
+    ], limits, day)
+    assert.equal(resumed.stopped, false)
+    assert.deepEqual(resumed.journal, [])
+    const raised = usageStopReport(journaled, { tokens: 150, cost: 9 }, day)
+    assert.equal(raised.stopped, false)
+    assert.deepEqual(raised.journal, [])
+    const otherKey = usageStopReport(journaled, { tokens: 150, cost: 5 }, day)
+    assert.equal(otherKey.stopped, true)
+    assert.equal(otherKey.key, "cost")
+    const crossedAgain = usageStopReport([
+      ...journaled,
+      mark(4, "2026-06-02T02:00:00+02:00", "runner_usage_resumed", {}),
+      stop(5, "2026-06-02T03:00:00+02:00", { role: "builder", session: "s2", diag: { tokens: { input: 80 }, cost: 1 } }),
+    ], { tokens: 150 }, day)
+    assert.deepEqual(crossedAgain.journal, [{ key: "tokens", limit: 150, used: 180 }])
+    assert.equal(usageStopReport(journaled, undefined, day).stopped, false)
+    assert.equal(usageStopReport(journaled, limits, next).stopped, false)
+    const missing = stop(6, "2026-06-02T04:00:00+02:00", { role: "builder", session: "s3", diag: { cost: 9 } })
+    const na = usageStopReport([missing], { tokens: 1 }, day)
+    assert.equal(na.stopped, false)
+    assert.deepEqual(na.journal, [])
+    assert.deepEqual(na.unknown, { tokens: "n/a" })
+    const stay = usageStopReport([...journaled, missing], { tokens: 100 }, day)
+    assert.equal(stay.stopped, true)
+    assert.deepEqual(stay.unknown, { tokens: "n/a" })
+    assert.equal(usageStopReport([
+      stop(7, "2026-06-02T05:00:00+02:00", { role: "builder", session: "s4", diag: { tokens: { input: 10 } } }),
+    ], { tokens: 100 }, day).stopped, false)
+  } finally { process.env.TZ = previousZone }
+})
+
 test("status puts today's usage warning under Needs attention", () => {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
@@ -438,4 +508,34 @@ test("status puts today's usage warning under Needs attention", () => {
   assert.doesNotMatch(project.cli(["status"]).out, /Usage today/)
   appendFileSync(join(project.dir, ".board/config.yaml"), "\nusage: { warn: { tokens: 2000000 } }\n")
   assert.match(project.cli(["status"]).out, /Needs attention:\n- Usage today: 2\.1M tokens \(warn at 2M\)/)
+})
+
+test("status and the needs view expose a usage stop, including n/a", () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  appendFileSync(join(project.dir, ".board/config.yaml"), "\nusage: { stop: { tokens: 1000, cost: 2 } }\n")
+  const log = EventLog.open(project.log)
+  const ts = new Date().toISOString()
+  log.append("runner_stopped", { role: "builder", session: "s", diag: { tokens: { input: 1000 } } }, ts)
+  log.append("runner_usage_stopped", { key: "tokens", limit: 1000, used: 1000 }, ts)
+  log.close()
+  const text = project.cli(["status"]).out
+  assert.match(text, /Usage stop: tokens reached 1000 \(used 1000\)/)
+  assert.match(text, /cost n\/a/)
+  const board = Board.openReadOnly(project.log, loadConfig(join(project.dir, ".board")))
+  try {
+    const facts = projectionFacts(board)
+    facts.now = new Date()
+    const data = statusData(board, facts)
+    assert.equal(data.usageStop?.stopped, true)
+    assert.equal(data.usageStop?.key, "tokens")
+    assert.equal(data.usageStop?.limit, 1000)
+    assert.equal(data.usageStop?.used, 1000)
+    assert.equal(data.usageStop?.since, ts)
+    assert.deepEqual(data.usageStop?.unknown, { cost: "n/a" })
+    assert.match(statusText(data), /openboard runner resume usage/)
+    const needs = viewsFromBoard(board, { now: new Date(), view: "needs" }) as { needs: { usageStop?: { stopped: boolean; key?: string } } }
+    assert.equal(needs.needs.usageStop?.stopped, true)
+    assert.equal(needs.needs.usageStop?.key, "tokens")
+  } finally { board.close() }
 })

@@ -385,6 +385,12 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
       board.note("inbox_applied", { item: item.id, action: item.action, result })
       return result
     }
+    if (item.action === "runner_resume" && item.args.role === "usage") {
+      board.runnerResume("usage", item.via ?? "cli")
+      const result = { resumed: "usage" }
+      board.note("inbox_applied", { item: item.id, action: item.action, result })
+      return result
+    }
     if (item.action === "runner_resume") {
       const stopPath = join(hooks.boardDir, "runner.stop")
       let cleared = false

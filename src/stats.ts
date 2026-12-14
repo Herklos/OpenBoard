@@ -224,7 +224,7 @@ export function recordUsage(events: readonly Pick<BoardEvent, "type" | "data">[]
   return result
 }
 
-export function todayUsage(events: readonly BoardEvent[], now: Date): UsageRow {
+export function todayUsage(events: readonly Pick<BoardEvent, "type" | "ts" | "data">[], now: Date): UsageRow {
   const start = localDayStart(now)
   const end = now.getTime()
   const samples: UsageSample[] = []
@@ -236,6 +236,80 @@ export function todayUsage(events: readonly BoardEvent[], now: Date): UsageRow {
     if (at !== undefined && at >= start && at <= end) samples.push(usageSample(role, event.data))
   }
   return usageRow(samples)
+}
+
+export type UsageStopKey = "tokens" | "cost"
+export type UsageStopReport = {
+  stopped: boolean
+  key?: UsageStopKey
+  limit?: number
+  used?: number
+  since?: string
+  unknown?: Partial<Record<UsageStopKey, "n/a">>
+  journal: { key: UsageStopKey; limit: number; used: number }[]
+}
+
+const USAGE_STOP_KEYS: UsageStopKey[] = ["tokens", "cost"]
+
+function usageAmount(usage: UsageRow, key: UsageStopKey): number | "n/a" {
+  const value = key === "tokens" ? usage.total : usage.cost
+  return typeof value === "number" ? value : "n/a"
+}
+
+/** Today's hard stop. A resume holds until the local day ends unless that key's limit is raised and reached again. n/a never trips or clears a stop. */
+export function usageStopReport(events: readonly Pick<BoardEvent, "type" | "ts" | "data">[], limits: UsageWarn | undefined, now: Date): UsageStopReport {
+  const empty: UsageStopReport = { stopped: false, journal: [] }
+  if (limits?.tokens === undefined && limits?.cost === undefined) return empty
+  const start = localDayStart(now)
+  const end = now.getTime()
+  const inDay = (ts: string) => {
+    const at = msOf(ts)
+    return at !== undefined && at >= start && at <= end
+  }
+  const stops: { key: UsageStopKey; limit: number; used: number; since: string }[] = []
+  let resumeAfter = false
+  for (const event of events) {
+    if (!inDay(event.ts)) continue
+    if (event.type === "runner_usage_stopped") {
+      const key = event.data.key
+      const limit = event.data.limit
+      const used = event.data.used
+      if ((key === "tokens" || key === "cost") && typeof limit === "number" && typeof used === "number") {
+        stops.push({ key, limit, used, since: event.ts })
+        resumeAfter = false
+      }
+      continue
+    }
+    if (event.type === "runner_usage_resumed") resumeAfter = true
+  }
+  const usage = todayUsage(events, now)
+  const unknown: Partial<Record<UsageStopKey, "n/a">> = {}
+  const journal: UsageStopReport["journal"] = []
+  for (const key of USAGE_STOP_KEYS) {
+    const limit = limits?.[key]
+    if (limit === undefined) continue
+    const used = usageAmount(usage, key)
+    if (used === "n/a") {
+      unknown[key] = "n/a"
+      continue
+    }
+    const prior = stops.findLast((item) => item.key === key)
+    if (prior && limit <= prior.limit) continue
+    if (used >= limit) journal.push({ key, limit, used })
+  }
+  const active = resumeAfter ? [] : stops.filter((item) => {
+    const limit = limits?.[item.key]
+    return limit !== undefined && limit <= item.limit
+  })
+  const primary = active[0]
+  const pending = journal[0]
+  const hit = primary ?? pending
+  return {
+    stopped: !!hit,
+    ...(hit ? { key: hit.key, limit: hit.limit, used: hit.used, ...(primary ? { since: primary.since } : {}) } : {}),
+    ...(Object.keys(unknown).length ? { unknown } : {}),
+    journal,
+  }
 }
 
 export function usageWarnings(events: readonly BoardEvent[], warn: UsageWarn | undefined, now: Date) {

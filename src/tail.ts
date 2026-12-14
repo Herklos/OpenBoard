@@ -431,6 +431,12 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
       if (d.via === "login_refreshed") return up ? entry("runner", `login refreshed: resuming ${role}`) : `${t} login refreshed: resuming ${d.role}`
       return up ? entry("runner", `${role} resumed (${value(d.via) || "owner"})`)
         : `${t} runner ${d.role} resumed (${d.via ?? "owner"})`
+    case "runner_usage_stopped":
+      return up ? entry("runner", `usage stop: ${value(d.key)} reached ${value(d.limit)} (used ${value(d.used)}). Resume with openboard runner resume usage`, "error")
+        : `${t} usage stop ${d.key} reached ${d.limit} (used ${d.used})`
+    case "runner_usage_resumed":
+      return up ? entry("runner", "usage stop resumed")
+        : `${t} usage stop resumed (${d.via ?? "owner"})`
     case "runner_breaker_tripped":
       return up ? entry("runner", `breaker tripped at ${value(d.count)} (${cause()}). Resume with openboard runner resume ${role}`, "error")
         : `${t} runner breaker tripped at ${d.count}: openboard runner resume ${d.role}`

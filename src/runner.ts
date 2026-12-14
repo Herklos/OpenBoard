@@ -5,6 +5,7 @@ import { appendActivity, shortenTarget } from "./activity.ts"
 import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { familyOf, limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
+import { usageStopReport } from "./stats.ts"
 import { mergeWaits, openRunnerSessions } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
 import type { Board, BoardRecord } from "./store.ts"
@@ -211,8 +212,20 @@ export class Runner {
     return true
   }
 
+  /** Journal a crossing and refuse new sessions. A session already running is left to finish. */
+  private blockNewSessions(): boolean {
+    const limits = this.deps.board.config.usage?.stop
+    if (!limits) return false
+    const now = this.deps.now()
+    let report = usageStopReport(this.deps.board.events, limits, now)
+    for (const item of report.journal) this.deps.board.note("runner_usage_stopped", item)
+    if (report.journal.length) report = usageStopReport(this.deps.board.events, limits, now)
+    return report.stopped
+  }
+
   private async run(cfg: RunnerConfig) {
     if (!await this.allowed(cfg)) return
+    if (this.blockNewSessions()) return
     const due = await this.resumeDue()
     const { board, now, familyOfAgent } = this.deps
     const families = new Map<string, string | undefined>()
@@ -270,6 +283,8 @@ export class Runner {
       const message = gate.refused ?? gate.why
       return { ok: false, code: "runner_refused", message, next: gate.stop === "stop_file" ? "Remove .board/runner.stop, then retry openboard start." : "Fix the runner gate, then retry openboard start." }
     }
+    if (this.blockNewSessions())
+      return { ok: false, code: "usage_stopped", message: "Today's usage reached a stop threshold.", next: "Resume with openboard runner resume usage." }
     const { board, now } = this.deps
     const suspended = board.runner.suspended[role]
     if (suspended) return { ok: false, code: "suspended", message: `Role ${role} is suspended until ${suspended.until}.`, next: `Resume with openboard runner resume ${role}.` }

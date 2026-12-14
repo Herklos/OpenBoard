@@ -1,5 +1,5 @@
 import { readActivity, type ActivityLine } from "./activity.ts"
-import { recordUsage } from "./stats.ts"
+import { recordUsage, usageStopReport } from "./stats.ts"
 // Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
 import { basename, dirname } from "node:path"
 import type { BoardEvent } from "./events.ts"
@@ -630,7 +630,10 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const visible = items.filter((item) => !grouped.has(item))
     const capped = capList(visible, BOUNDS.needs)
     noteCut(capped.truncated)
-    out.needs = { items: capped.items, ...(opts.needsIds ? { ids: visible.map(({ id }) => id) } : {}), ...(capped.truncated ? { truncated: true } : {}) }
+    const usageStop = usageStopReport(state.events, state.config.usage?.stop, now)
+    const { journal: _usageJournal, ...shownStop } = usageStop
+    const exposeStop = shownStop.stopped || shownStop.unknown ? shownStop : undefined
+    out.needs = { items: capped.items, ...(opts.needsIds ? { ids: visible.map(({ id }) => id) } : {}), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}) }
   }
 
   if (!want || want === "board") {

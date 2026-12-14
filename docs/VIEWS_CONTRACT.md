@@ -36,6 +36,8 @@ Card data is additive. `board.cards` and `records.items` may include `ageSeconds
 
 A structured blocker projects as `{kind,cause,since,ref?,unblock?}`. The engine stamps `since` when it writes the waiting transition. In views, older objects without a stamp use that transition time and legacy strings become `{kind: "other", cause, since}` with the item’s `sinceUtc`. An option can set `needs_note` to require a note. Existing records keep their text body and legacy acceptance. These fields do not require a journal migration.
 
+`needs` may include `usageStop` when `usage.stop` is configured and today's usage is stopped or a configured key is `n/a`. The object is `{ stopped, key?, limit?, used?, since?, unknown? }`. `unknown` maps a key to `n/a`. The same object is `usageStop` on `openboard status`. It is omitted when the stop is off. `GET /api/snapshot` returns it on `views.needs`.
+
 `seen` on a needs item is `{ phase, step, pendingHash }` only while the record is `awaiting_approval` and has `run.pending`; otherwise it is `null`. `step` is the current step label and `pendingHash` is the approval hash from `src/inbox.ts`. `requeueable` is true for a `held` record or an `awaiting_approval` record whose pending step is not a gate, the records `openboard requeue` accepts.
 
 Column ids and the labels `openboard board` prints:
