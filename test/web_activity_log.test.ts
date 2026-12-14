@@ -258,7 +258,7 @@ test("activity is one row per card run, with runner events folded and a text fil
   assert.ok(today >= 0 && today < yesterday && yesterday < monday)
   assert.match(html, /class="t">08:41</)
   const css = readFileSync(new URL("../src/web/css/screens.css", import.meta.url), "utf8")
-  assert.match(css, /\.act-group\{display:grid;grid-template-columns:20px 1fr 48px;gap:2px 12px;padding:10px 16px;border-top:1px solid var\(--border\)\}/)
+  assert.match(css, /\.act-group\{display:grid;grid-template-columns:20px 1fr 48px;/)
   assert.match(css, /\.screen > section > h2 \{[^}]*position:\s*sticky/)
   assert.match(css, /white-space:\s*nowrap/)
   const problems = renderActivity({

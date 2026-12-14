@@ -251,8 +251,7 @@ test("renderActivity draws newest first from ascending input", () => {
       { ts: "2026-12-10T12:00:00.000Z", actor: "b", verb: "filed", record: "T-2", detail: "new" },
     ],
   }, Date.parse("2026-12-10T12:00:05.000Z"))
-  assert.ok(html.indexOf("new") < html.indexOf("old"))
-  assert.match(html, /data-ts="\d+"/)
+  assert.deepEqual([...html.matchAll(/data-feed-card="([^"]+)"/g)].map((match) => match[1]), ["T-2", "T-1"])
 })
 
 test("activity groups by local calendar day across a midnight boundary", () => {
@@ -269,7 +268,7 @@ test("activity groups by local calendar day across a midnight boundary", () => {
     assert.match(html, /Yesterday/)
     assert.ok(html.indexOf("Today") < html.indexOf("Yesterday"))
     assert.ok(html.indexOf("after") < html.indexOf("before"))
-    assert.match(html, /title="[^"]*UTC/)
+    assert.match(html, /class="sr">[^<]*UTC/)
   } finally {
     if (prev === undefined) delete process.env.TZ
     else process.env.TZ = prev
@@ -291,13 +290,13 @@ test("relativeFromTs and refreshRelativeLabels update text when now advances", (
   assert.equal(later.anyUnder60s, false)
 })
 
-test("activity times carry data-ts", () => {
+test("recent Activity rows show elapsed minutes and steps include the absolute timestamp", () => {
   const now = Date.parse("2026-12-11T12:00:00.000Z")
   const activity = renderActivity({
     events: [{ ts: "2026-12-11T11:59:00.000Z", actor: "a", verb: "filed", record: "T-1", detail: "x" }],
   }, now)
-  assert.match(activity, /<time[^>]*data-ts="\d+"/)
-
+  assert.match(activity, /<time class="t">1m<\/time>/)
+  assert.match(activity, /class="when">[^<]*2026-12-11T11:59:00\.000Z/)
 })
 
 test("toast wording says waiting for the board server", () => {

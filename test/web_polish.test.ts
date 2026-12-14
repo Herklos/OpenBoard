@@ -15,15 +15,15 @@ const server = readFileSync(new URL("../src/web/server.ts", import.meta.url), "u
 const FRENCH = ["il y a", "Afficher", "Pour répondre", "Tâches", "Reconnexion", "Aucun", "Retour", "Copier", "Rien ne", "jeton", "Tous", "attend", "en attente", "depuis", "chez"]
 const ACCENT = /[ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝàáâãäåæçèéêëìíîïðñòóôõöøùúûüýÿŒœ]/
 
-test("relative times are English and absolute titles say UTC", () => {
+test("relative times are English and Activity includes UTC times", () => {
   assert.equal(ago(0), "just now")
   assert.equal(ago(4 * 60), "4 min ago")
   assert.equal(ago(2 * 3600), "2 h ago")
   assert.equal(ago(3 * 86400), "3 d ago")
   assert.equal(formatUtc(Date.parse("2026-12-10T16:20:45.000Z")), "2026-12-10 16:20 UTC")
   const html = renderActivity({ events: [{ ts: "2026-12-10T16:20:45.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" }] }, Date.parse("2026-12-10T16:20:45.000Z"))
-  assert.match(html, /title="2026-12-10 16:20 UTC"/)
-  assert.match(html, /16:20:45/)
+  assert.match(html, /2026-12-10 16:20 UTC/)
+  assert.match(html, /class="when">[^<]*2026-12-10T16:20:45\.000Z/)
 })
 
 test("one text module owns visible copy, and rendered screens stay in English", () => {
