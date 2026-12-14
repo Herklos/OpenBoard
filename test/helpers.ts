@@ -1,6 +1,6 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, cpSync } from "node:fs"
+import { mkdtempSync, mkdirSync, cpSync, readdirSync, readFileSync } from "node:fs"
 import { execFileSync, spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -115,3 +115,28 @@ export function toGate(t: TB, id: string, who: typeof RM | typeof REL = RM, fiel
   assert.equal(t.board.get(id).run.phase, "awaiting_approval")
 }
 export const approveAll = (t: TB, id: string, who: typeof RM | typeof REL = RM) => { toGate(t, id, who); t.board.decide(id, "approve") }
+
+export function fixturePids(...args: string[]): number[] {
+  const pids: number[] = []
+  for (const entry of readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) continue
+    try {
+      const argv = readFileSync(join("/proc", entry, "cmdline"), "utf8").split("\0")
+      if (args.some((arg) => argv.includes(arg))) pids.push(Number(entry))
+    } catch {}
+  }
+  return pids
+}
+
+export async function killFixtureChildren(...args: string[]): Promise<void> {
+  const deadline = Date.now() + 5_000
+  for (let pids = fixturePids(...args); pids.length; pids = fixturePids(...args)) {
+    for (const pid of pids) {
+      try { process.kill(pid, "SIGKILL") } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error
+      }
+    }
+    assert.ok(Date.now() < deadline, "fixture processes did not exit")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+}
