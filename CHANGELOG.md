@@ -17,6 +17,10 @@
 - Plan, build, verify and draft skills require structured needs when a record waits for the owner, with one complete call example. The tool schema says needs is required at an owner gate.
 - The top bar New button is the first control in the right-hand group, before the status pill and the Activity, Stats and Agents icons.
 
+### Changed
+
+- A card worktree symlinks a git-ignored, untracked project `node_modules`. An existing worktree `node_modules` path is left as it is.
+
 ## 0.8.4 - 2026-12-14
 
 ### Breaking

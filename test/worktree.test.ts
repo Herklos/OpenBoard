@@ -782,6 +782,65 @@ test("a card branch commit does not record .opencode, and show names a real .ope
   rmSync(bare, { recursive: true, force: true })
 })
 
+test("ensureWorktree links a gitignored node_modules and creates none when the project has none", () => {
+  const project = mkdtempSync(join(tmpdir(), "ob19-nm-"))
+  gitInit(project)
+  writeFileSync(join(project, ".gitignore"), "node_modules\n")
+  spawnSync("git", ["add", ".gitignore"], { cwd: project, env: gitEnv() })
+  spawnSync("git", ["commit", "-qm", "ignore"], { cwd: project, env: gitEnv() })
+  mkdirSync(join(project, "node_modules"))
+  writeFileSync(join(project, "node_modules", "pkg.js"), "module.exports = 1\n")
+  const made = ensureWorktree({ id: "T-1", title: "Link modules", project })
+  assert.equal(made.ok, true)
+  if (!made.ok) return
+  const link = join(made.tree.path, "node_modules")
+  assert.equal(lstatSync(link).isSymbolicLink(), true)
+  assert.equal(realpathSync(link), realpathSync(join(project, "node_modules")))
+  rmSync(link)
+  const again = ensureWorktree({ id: "T-1", title: "Link modules", project, existing: made.tree })
+  assert.equal(again.ok, true)
+  assert.equal(realpathSync(link), realpathSync(join(project, "node_modules")))
+  rmSync(link)
+  writeFileSync(link, "leave\n")
+  const left = ensureWorktree({ id: "T-1", title: "Link modules", project, existing: made.tree })
+  assert.equal(left.ok, true)
+  assert.equal(lstatSync(link).isSymbolicLink(), false)
+  assert.equal(readFileSync(link, "utf8"), "leave\n")
+
+  const bare = mkdtempSync(join(tmpdir(), "ob19-nm0-"))
+  gitInit(bare)
+  const none = ensureWorktree({ id: "T-2", title: "No modules", project: bare })
+  assert.equal(none.ok, true)
+  if (!none.ok) return
+  assert.equal(existsSync(join(none.tree.path, "node_modules")), false)
+
+  const tracked = mkdtempSync(join(tmpdir(), "ob19-nmt-"))
+  gitInit(tracked)
+  mkdirSync(join(tracked, "node_modules"))
+  writeFileSync(join(tracked, "node_modules", "keep.js"), "1\n")
+  spawnSync("git", ["add", "-A"], { cwd: tracked, env: gitEnv() })
+  spawnSync("git", ["commit", "-qm", "track"], { cwd: tracked, env: gitEnv() })
+  const kept = ensureWorktree({ id: "T-3", title: "Tracked modules", project: tracked })
+  assert.equal(kept.ok, true)
+  if (!kept.ok) return
+  const keptPath = join(kept.tree.path, "node_modules")
+  assert.equal(lstatSync(keptPath).isSymbolicLink(), false)
+  assert.equal(readFileSync(join(keptPath, "keep.js"), "utf8"), "1\n")
+
+  const open = mkdtempSync(join(tmpdir(), "ob19-nmu-"))
+  gitInit(open)
+  mkdirSync(join(open, "node_modules"))
+  const unignored = ensureWorktree({ id: "T-4", title: "Unignored modules", project: open })
+  assert.equal(unignored.ok, true)
+  if (!unignored.ok) return
+  assert.equal(existsSync(join(unignored.tree.path, "node_modules")), false)
+
+  for (const [repo, tree] of [[project, made.tree.path], [bare, none.tree.path], [tracked, kept.tree.path], [open, unignored.tree.path]] as const) {
+    spawnSync("git", ["worktree", "remove", "--force", tree], { cwd: repo, env: gitEnv() })
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
 test("ensureWorktree passes a hostile title and id as one git argument", () => {
   const project = mkdtempSync(join(tmpdir(), "ob19-argv-"))
   gitInit(project)
