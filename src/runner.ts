@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { loginRefreshedAt } from "./login.ts"
-import { appendActivity } from "./activity.ts"
+import { appendActivity, shortenTarget } from "./activity.ts"
 import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag, type TokenUse } from "./cause.ts"
 import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
@@ -550,9 +550,10 @@ export class Runner {
         session.noneInARow = none ? session.noneInARow + 1 : 0
         if (!none) this.noteClaim(id)
       }
+      const target = extra?.target ? shortenTarget(extra.target, [this.deps.project, this.directoryOf(id)]) : undefined
       this.act({
         session: id, role: session.role, type: "tool", tool, ok,
-        ...(extra?.target ? { target: extra.target } : {}),
+        ...(target ? { target } : {}),
         ...(typeof extra?.ms === "number" ? { ms: extra.ms } : {}),
       })
       const reason = session.noneInARow >= 2 ? "claim_none"

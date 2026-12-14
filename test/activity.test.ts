@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { appendActivity, pruneActivity, readActivity } from "../src/activity.ts"
+import { appendActivity, pruneActivity, readActivity, shortenTarget } from "../src/activity.ts"
 
 const dayStamp = (at: Date) => {
   const m = String(at.getMonth() + 1).padStart(2, "0")
@@ -62,4 +62,15 @@ test("activity appends and reads local day files, filters, redacts, truncates an
     if (prev === undefined) delete process.env.OPENCODE_SERVER_PASSWORD
     else process.env.OPENCODE_SERVER_PASSWORD = prev
   }
+})
+
+test("shortenTarget keeps paths inside the project or worktree relative and shortens a shell root", () => {
+  const project = "/Users/me/proj"
+  const worktree = "/Users/me/trees/T-1"
+  assert.equal(shortenTarget(`${project}/.board/records/S-1.md`, [project]), ".board/records/S-1.md")
+  assert.equal(shortenTarget(`${worktree}/src/app.ts`, [project, worktree]), "src/app.ts")
+  assert.equal(shortenTarget("/Users/me/other/file.ts", [project, worktree]), "/Users/me/other/file.ts")
+  assert.equal(shortenTarget(`cat ${project}/.board/records/S-1.md`, [project, worktree]), "cat .board/records/S-1.md")
+  assert.equal(shortenTarget(`cd ${project} && npm test`, [project]), "cd . && npm test")
+  assert.equal(shortenTarget(`echo ${project}-other`, [project]), `echo ${project}-other`)
 })

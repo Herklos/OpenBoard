@@ -15,7 +15,7 @@ import { modelOfMessage } from "./agents.ts"
 import { Projections } from "./projections.ts"
 import { ChatStore } from "./chat.ts"
 import { Primary } from "./primary.ts"
-import { pruneActivity } from "./activity.ts"
+import { pruneActivity, shortenTarget } from "./activity.ts"
 import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { createPush } from "./push.ts"
@@ -82,11 +82,11 @@ async function sessionFacts(ctx: any, sessionID: string): Promise<Record<string,
   return bag
 }
 
-function toolTarget(input: unknown): string | undefined {
+function toolTarget(input: unknown, roots: Array<string | undefined> = []): string | undefined {
   if (!input || typeof input !== "object") return
   const row = input as Record<string, unknown>
   for (const key of ["filePath", "file", "path", "command", "pattern"]) {
-    if (typeof row[key] === "string" && row[key]) return row[key]
+    if (typeof row[key] === "string" && row[key]) return shortenTarget(row[key], roots)
   }
 }
 
@@ -417,6 +417,7 @@ export default {
     if (isPrincipal) publishPrincipal(principal, async () => { await presence.claim(); return presence.board })
     await notice.sync("start")
 
+    const fileRoot = (sid: string) => locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
     // ---- tools -------------------------------------------------------------------------------------------------------
     await ctx.tool.transform((editor: any) => {
       for (const def of [...TOOLS, ...OWNER_TOOLS])
@@ -495,7 +496,7 @@ export default {
             }
             if (runner) try {
               const none = r.ok && def.name === "board_claim" && JSON.parse(r.text).none === true
-              runner.toolCalled(sessionID, def.name, r.ok, none, { target: toolTarget(input), ms: Date.now() - activityStarted })
+              runner.toolCalled(sessionID, def.name, r.ok, none, { target: toolTarget(input, [fileRoot(sessionID), root]), ms: Date.now() - activityStarted })
             } catch {}
             if (r.ok && def.name === "board_decide") toolBoard.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
             await flush()
@@ -546,7 +547,6 @@ export default {
     // ---- enforcement -------------------------------------------------------------------------------------------------
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     const toolStarts = new Map<string, { at: number; target?: string }>()
-    const fileRoot = (sid: string) => locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
     const guardsFor = (sid: string) => {
       const base = fileRoot(sid)
       if (base === root || base === principal) return guarded
@@ -564,7 +564,7 @@ export default {
         throw refusal("outside_project", "A runner session can write only inside its worktree.", "Write inside the worktree.")
       }
       if (runner && typeof e.tool === "string" && !e.tool.startsWith("board_"))
-        toolStarts.set(`${sid}\0${e.tool}`, { at: Date.now(), target: toolTarget(e.input) })
+        toolStarts.set(`${sid}\0${e.tool}`, { at: Date.now(), target: toolTarget(e.input, [base, root]) })
       if (writesProtected(base, guardsFor(sid), e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
     })
     await ctx.tool.hook("execute.after", (e: any) => {
@@ -575,7 +575,7 @@ export default {
       const started = toolStarts.get(key)
       toolStarts.delete(key)
       const ok = e.ok === false || e.error ? false : true
-      try { runner.toolCalled(sid, e.tool, ok, undefined, { target: started?.target ?? toolTarget(e.input), ...(started ? { ms: Date.now() - started.at } : {}) }) } catch {}
+      try { runner.toolCalled(sid, e.tool, ok, undefined, { target: started?.target ?? toolTarget(e.input, [fileRoot(sid), root]), ...(started ? { ms: Date.now() - started.at } : {}) }) } catch {}
     })
     await ctx.shell.hook("create.before", (e: any) => {
       if (sandbox === "unavailable") throw noSandbox()
