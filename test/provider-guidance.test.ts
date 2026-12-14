@@ -97,6 +97,30 @@ test("doctor and the needs page use the same provider guidance", () => {
   rmSync(p.dir, { recursive: true, force: true })
 })
 
+test("needs you shows model_unavailable guidance when the suspension cause has no provider", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  board.note("runner_suspended", {
+    role: "planner", failures: 0, until: "2026-12-14T21:00:00.000Z", level: 1,
+    cause: { kind: "model_unavailable", message: "xai/grok-0-missing is not offered" },
+  })
+  board.close()
+  const opened = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+  const view = viewsFromBoard(opened, {
+    now: new Date(), view: "needs",
+    models: { planner: "xai/grok-0-missing" },
+    credentialNames: new Set(["xai"]),
+  })
+  opened.close()
+  const items = (view.needs as { items: { id: string; title: string; summary: string | null }[] }).items
+  const shown = items.filter((item) => item.id === "provider:xai" || (item.summary ?? "").includes("model_unavailable"))
+  assert.equal(shown.length, 1)
+  assert.match(shown[0]!.title, /^xai: credentials present; last failure model_unavailable at .+ \(roles planner\); pick a model opencode lists for xai$/)
+  assert.equal(shown[0]!.summary, shown[0]!.title)
+  rmSync(p.dir, { recursive: true, force: true })
+})
+
 function authListBin(dir: string, name: string, id: string) {
   const bin = join(dir, name)
   writeFileSync(bin, `#!/bin/sh

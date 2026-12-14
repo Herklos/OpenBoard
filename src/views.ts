@@ -518,10 +518,10 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         seen: null, requeueable: false, gate: false, domain: null, untrusted: true,
       })
     }
-    for (const held of Object.values(state.runner.suspended)) {
+    for (const [role, held] of Object.entries(state.runner.suspended)) {
       const kind = held.cause?.kind
       if (kind !== "quota" && kind !== "model_unavailable") continue
-      const provider = held.cause?.provider
+      const provider = held.cause?.provider || opts.models?.[role]?.split("/")[0]
       if (!provider) continue
       const text = guidanceFor(provider)
       if (!text || items.some((item) => item.id === `provider:${provider.toLowerCase()}` || item.summary === text)) continue
