@@ -282,6 +282,14 @@ export function readToolAllow(): string[] {
   return []
 }
 
+export function worktreeReadPermissions(directory: string): Rule[] {
+  const dir = directory.replace(/[\\/]+$/, "")
+  const resources = [dir, `${dir}/*`, `${dir}/**`]
+  return ["read", "grep", "glob", "external_directory"].flatMap((action) =>
+    resources.map((resource) => ({ action, resource, effect: "allow" as const })),
+  )
+}
+
 export type ReadProbe = {
   lstat(path: string): { isSymbolicLink(): boolean; isDirectory(): boolean; isFile(): boolean }
   readdir(path: string): string[]

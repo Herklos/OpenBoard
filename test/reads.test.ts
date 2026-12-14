@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process"
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
-import { confineReadEffect, enforceReadTools, readConfinementLine, readToolAllow, sandboxUsable, type ReadProbe } from "../src/sandbox.ts"
+import { confineReadEffect, enforceReadTools, readConfinementLine, readToolAllow, sandboxUsable, worktreeReadPermissions, type ReadProbe } from "../src/sandbox.ts"
 
 const roles = ["builder", "reviewer", "planner"] as const
 const tools = ["read", "grep", "glob"] as const
@@ -182,4 +182,18 @@ test("doctor prints the same confinement line, and does not claim confinement wh
     assert.equal(on.split("\n").filter((line) => line.includes("read, grep and glob")).length, 1, on)
     assert.ok(on.includes(onLine), on)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("a worktree session may read, grep and glob only inside its own worktree", () => {
+  const dir = "/repo.worktrees/T-1"
+  const rules = worktreeReadPermissions(dir)
+  const covers = (action: string, resource: string) => rules.some((rule) => rule.effect === "allow" && rule.action === action && rule.resource === resource)
+  for (const action of ["read", "grep", "glob", "external_directory"]) {
+    assert.equal(covers(action, dir), true, action)
+    assert.equal(covers(action, `${dir}/*`), true, action)
+    assert.equal(covers(action, `${dir}/**`), true, action)
+  }
+  assert.equal(rules.every((rule) => rule.effect === "allow" && ["read", "grep", "glob", "external_directory"].includes(rule.action)), true)
+  assert.equal(rules.every((rule) => rule.resource === dir || rule.resource.startsWith(`${dir}/`)), true)
+  assert.equal(worktreeReadPermissions(`${dir}/`).some((rule) => rule.resource.endsWith("//") || rule.resource.endsWith("//**")), false)
 })
