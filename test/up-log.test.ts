@@ -356,7 +356,7 @@ test("a real tool call clears no claim yet on the live pulse", async (t) => {
   let now = new Date(ts)
   const board = tmpBoard(() => now)
   const lines: string[] = []
-  const log = startUpLog({ root: board.dir, logPath: board.logPath, level: "info", out: (s) => lines.push(s), now: () => now })
+  const log = startUpLog({ root: board.dir, logPath: board.logPath, level: "verbose", out: (s) => lines.push(s), now: () => now })
   t.after(() => { log.stop(); board.board.close(); rmSync(board.dir, { recursive: true, force: true }) })
   readyTask(board)
   const waits = new Map<string, () => void>()
@@ -380,7 +380,7 @@ test("a real tool call clears no claim yet on the live pulse", async (t) => {
     },
   })
   await runner.trigger()
-  await delay(100)
+  await waitForLine(lines, "claimed")
   now = new Date(now.getTime() + 60_000)
   board.board.note("heartbeat", {})
   await waitForLine(lines, "builder ·")
