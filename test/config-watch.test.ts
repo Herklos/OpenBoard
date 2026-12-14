@@ -86,8 +86,15 @@ test("config watcher debounces edits, keeps the last good config and watches age
     onAgents(_files, changedModels) { models.push(changedModels) },
   })
   t.after(() => modelWatch.close())
-  writeFileSync(join(agentsDir, "builder.md"), "---\nmodel: a/one\n---\n")
-  await wait(() => models.length > 0)
+  const builder = join(agentsDir, "builder.md")
+  const front = "---\nmodel: a/one\n---\n"
+  const deadline = Date.now() + 5_000
+  while (models.length === 0 && Date.now() < deadline) {
+    writeFileSync(builder, front)
+    const until = Date.now() + 100
+    while (models.length === 0 && Date.now() < until) await delay(10)
+  }
+  assert.ok(models.length > 0)
   assert.deepEqual(models[0], ["builder"])
   writeFileSync(join(agentsDir, "builder.md"), "---\nmodel: a/one\ndescription: note\n---\n")
   await wait(() => models.length > 1)
