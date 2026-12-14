@@ -1,8 +1,12 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { A, PASS, RM, codeOf, readyTask, tmpBoard } from "./helpers.ts"
+import { A, B, PASS, RM, codeOf, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { copyFileSync, mkdirSync } from "node:fs"
+import { dirname } from "node:path"
 import { TOOLS, runTool } from "../src/tools.ts"
 
+import { views } from "../src/views.ts"
+import { renderViews } from "../clients/shared/render.ts"
 const planner = { session: "p", model: "anthropic/claude-opus-5-5", agent: "planner" }
 const tool = (name: string) => TOOLS.find((item) => item.name === name)!
 const call = (t: ReturnType<typeof tmpBoard>, name: string, who: { session: string; model: string; agent: string }, input: Record<string, unknown> = {}) => {
@@ -112,7 +116,6 @@ test("each cap and unknown key is refused with the rule, on file and on submit",
     [{ evidence: { links: [{ label: "l", url: "ftp://example.com/a" }] } }, /fields\.evidence\.links\[0\]\.url must be an http or https url/],
     [{ evidence: { links: [{ label: "l", record: "T-999" }] } }, /fields\.evidence\.links\[0\]\.record must be an existing record id/],
     [{ evidence: { links: [{ label: "l", record: spec.id, note: "x" }] } }, /fields\.evidence\.links\[0\] has unknown key note/],
-    [{ evidence: { verdict: "approved" } }, /fields\.evidence has unknown key verdict/],
   ]
   for (const [fields, pattern] of cases) {
     const filed = refusal(() => t.board.file({ kind: "idea", title: "bad", fields }, "roadmapper"))
@@ -209,4 +212,111 @@ test("boundary timestamps, urls and a full file list are accepted", () => {
   }, "roadmapper")
   assert.equal((filed.fields.evidence as { files: unknown[] }).files.length, 200)
   assert.equal(codeOf(() => t.board.file({ kind: "release", title: "bad date", workflow: "release-prepare", fields: { date: "2026-02-30", goal: "ok" } }, "releaser")), "schema_invalid")
+})
+
+test("derived fields are refused on file and submit", () => {
+  const t = tmpBoard()
+  const id = readyTask(t)
+  const task = t.board.get(id)
+  t.board.claim("builder", A, id)
+  for (const [key, fields] of Object.entries({
+    usage: { usage: {} }, branch: { branch: {} }, schema: { schema: 1 },
+    owner_role: { owner_role: "planner" }, "evidence.verdict": { evidence: { verdict: {} } },
+  })) {
+    for (const result of [
+      call(t, "board_file", planner, { kind: "task", title: "derived", cites: task.cites, fields }),
+      call(t, "board_submit", A, { id, evidence: PASS, fields }),
+    ]) {
+      assert.equal(result.ok, false)
+      assert.ok(result.body.message?.includes(`${key} is computed by OpenBoard; do not write it`))
+    }
+  }
+})
+
+test("structured needs validate references and actions, stamp objects and project legacy strings", () => {
+  const now = new Date("2026-12-14T16:45:20.030Z")
+  const t = tmpBoard(() => now)
+  const id = readyTask(t)
+  t.board.claim("builder", A, id)
+  const blocker = { kind: "dependency", cause: "Waiting", ref: t.board.get(id).cites[0], unblock: { action: "approve" } }
+  const reason = { summary: "Help", options: [{ id: "approve", label: "Continue" }] }
+  for (const blockers of [
+    [{ ...blocker, since: now.toISOString() }],
+    [{ ...blocker, ref: "S-missing" }],
+    [{ ...blocker, unblock: { action: "reject", hint: "Try again" } }],
+    Array.from({ length: 6 }, () => blocker),
+  ]) assert.equal(call(t, "board_request_approval", A, { id, reason: { ...reason, blockers } }).body.error, "invalid_reason")
+  const external = { ...blocker, unblock: { action: "external" } }
+  const legacy = ["One", "Two", "Three", "Four", "Five"]
+  assert.equal(call(t, "board_request_approval", A, { id, reason: { ...reason, blockers: [blocker, external, ...legacy] } }).ok, true)
+  const since = now.toISOString()
+  const record = t.board.get(id)
+  assert.deepEqual(record.run.pending?.reason?.blockers, [{ ...blocker, since }, { ...external, since }, ...legacy])
+  const result = views({ records: [record], history: () => t.board.history(id), events: [], runner: t.board.runner, config: t.board.config }, { now, view: "needs" }) as any
+  assert.deepEqual(result.needs.items[0].blockers[2], { kind: "other", cause: "One", since })
+  assert.ok(renderViews(result, 200).includes(`dependency · Waiting · ${since}`))
+})
+
+test("verification persists verdicts and record views expose structured metadata", () => {
+  const t = tmpBoard()
+  const id = readyTask(t)
+  const fields = { goal: "Ship", acceptance: [item("1")], risks: [{ text: "Open" }], evidence: { tests: { total: 1, passed: 1, failed: 0 } } }
+  for (const [verdict, result] of [["reject", "changes"], ["blocked", "blocked"], ["accept", "approved"]] as const) {
+    if (verdict !== "accept") {
+      t.board.claim("builder", A, id)
+      t.board.submit(A.session, id, { evidence: PASS, fields })
+    }
+    t.board.claim("reviewer", B, id)
+    assert.equal(call(t, "board_verify", B, { id, verdict, minors: -1, reason: "A clause" }).ok, false)
+    assert.deepEqual(call(t, "board_verify", B, { id, verdict, minors: 2, reason: "A clause" }).body.fields?.evidence,
+      { ...fields.evidence, verdict: { by: "reviewer", result, minors: 2 } })
+    if (verdict === "blocked") t.board.requeue(id, "Retry")
+  }
+  t.board.close()
+  const replay = t.reopen()
+  try {
+    const record = replay.get(id)
+    assert.deepEqual(record.fields.evidence, { ...fields.evidence, verdict: { by: "reviewer", result: "approved", minors: 2 } })
+    const now = new Date()
+    const input = {
+      records: [record], history: () => replay.history(id), runner: replay.runner, config: replay.config,
+      events: [{ ts: now.toISOString(), type: "runner_stopped", data: { record: id, role: "builder", diag: { tokens: { input: 7 }, cost: 0.02, duration_ms: 301 } } }],
+    }
+    const detail = views(input, { now, view: "record", id }).record as Record<string, unknown>
+    assert.deepEqual((detail.evidence as Record<string, unknown>).verdict, { by: "reviewer", result: "approved", minors: 2 })
+    assert.equal(detail.schema, 1)
+    assert.equal(detail.owner_role, "reviewer")
+    assert.deepEqual(detail.usage, { tokens: 7, cost_usd: 0.02, duration_ms: 301, sessions: 1 })
+    assert.ok(!Object.hasOwn(views({ ...input, events: [] }, { now, view: "record", id }).record as object, "usage"))
+    const rows = views(input, { now, view: "records" }).records as any
+    assert.deepEqual(rows.items[0].fields, { goal: "Ship", acceptance: 1, risks: 1 })
+  } finally { replay.close() }
+})
+
+test("show prints structured fields and preserves legacy acceptance and body", () => {
+  const t = tmpBoard()
+  const board = t.board
+  const structured = board.file({ kind: "idea", title: "structured", fields: {
+    goal: "Ship", acceptance: [{ id: "a", text: "Works", state: "pass" }, item("b", "Pending")],
+    scope: { in: ["here"], out: ["there"] }, risks: [{ text: "Delay", level: "med" }],
+    evidence: { checks: [{ name: "test", result: "pass" }], tests: { passed: 1, failed: 0, total: 1 }, files: [{ path: "a", change: "add" }] },
+  } }, "roadmapper")
+  const legacy = board.file({ kind: "idea", title: "legacy", body: "Old body", fields: { acceptance: "Old criteria" } }, "roadmapper")
+  const plain = board.file({ kind: "idea", title: "plain" }, "roadmapper")
+  board.claim("roadmapper", RM, structured.id)
+  board.requestApproval(RM.session, structured.id, undefined, { summary: "Help", blockers: [{ kind: "decision", cause: "Pick a date" }] })
+  const since = board.history(structured.id).updated
+  board.close()
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  mkdirSync(dirname(project.log), { recursive: true })
+  copyFileSync(t.logPath, project.log)
+  const shown = project.cli(["show", structured.id])
+  assert.equal(shown.code, 0, shown.out)
+  for (const line of ["goal: Ship", "[pass] a: Works", "[todo] b: Pending", "scope in: here", "scope out: there", "[med] Delay", "test: pass", "1 passed, 0 failed, 1 total", "files: 1"])
+    assert.ok(shown.out.includes(line), shown.out)
+  for (const result of [shown, project.cli(["list", "--needs-you"]), project.cli(["tail", "--once", "--card", structured.id])])
+    assert.ok(result.out.includes(`decision · Pick a date · ${since}`), result.out)
+  assert.match(project.cli(["show", legacy.id]).out, /acceptance: Old criteria[\s\S]*Old body/)
+  assert.doesNotMatch(project.cli(["show", plain.id]).out, /goal:|acceptance:|scope |risks:|evidence:/)
 })

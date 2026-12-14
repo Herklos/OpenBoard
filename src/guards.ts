@@ -42,17 +42,6 @@ export function acceptanceCheckRefusal(texts: readonly string[], check: string |
   }
 }
 
-const shortText = (value: unknown, max: number): value is string =>
-  typeof value === "string" && value.trim().length > 0 && value.length <= max
-
-function onlyFields(value: unknown, keys: string[]): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).every((key) => keys.includes(key))
-}
-
-function shortList(value: unknown, max: number, check: (item: unknown) => boolean): value is unknown[] {
-  return Array.isArray(value) && value.length <= max && [...value].every(check)
-}
-
 export function acceptanceText(value: unknown): string[] {
   if (typeof value === "string") return value.trim() ? [value] : []
   return Array.isArray(value) ? value.map((item) => item?.text).filter((text) => typeof text === "string") : []

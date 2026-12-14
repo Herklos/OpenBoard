@@ -24,6 +24,7 @@
 - `openboard cancel` without `--note` prints an example command.
 - A runner session claims only records whose kind matches `runner.triggers`.
 - `openboard status` says a role is not triggered when no trigger matches its records, even if every session slot is full.
+- Records can include a goal, an acceptance list, scope, risks and structured evidence. Verification records the verdict and optional minor count. Typed blockers carry the request time, and record views show attributed runner usage. Migration requires no journal changes. Existing records stay valid, and string acceptance and string blockers are still accepted.
 
 ## 0.8.5 - 2026-12-14
 

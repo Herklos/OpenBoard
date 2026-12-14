@@ -31,7 +31,7 @@ const bounded = (max: number) => ({ type: "string", maxLength: max })
 const textList = (maxItems: number, maxLength: number) => ({ type: "array", maxItems, items: bounded(maxLength) })
 const recordFields = {
   type: "object",
-  description: "Optional record fields. Other keys are kept. Unknown keys inside these objects are refused.",
+  description: "Optional record fields. Other keys are kept. Unknown keys inside these objects are refused. OpenBoard computes usage, branch, owner_role, schema and evidence.verdict.",
   properties: {
     goal: bounded(280),
     acceptance: {
@@ -78,16 +78,16 @@ const recordFields = {
 }
 
 const needs = {
-  description: "Required when the next step is an owner gate (human.approve). summary is one line up to 200 characters; blockers is an array and may be empty; options is 2 or 3 items with id and label and exactly one recommended true; groupKey when other cards share the decision.",
+  description: "Required when the next step is an owner gate (human.approve). summary is one line up to 200 characters; blockers is an array with at most 5 objects and 10 entries total; options is 2 or 3 items with id and label and exactly one recommended true; groupKey when other cards share the decision.",
   ...obj({
     summary: str("The owner's decision in one line, up to 200 characters"),
-    blockers: { type: "array", maxItems: 10, items: { anyOf: [
+    blockers: { type: "array", maxItems: 10, contains: { type: "object" }, minContains: 0, maxContains: 5, items: { anyOf: [
       { type: "string", maxLength: 200 },
       obj({
         kind: { enum: ["dependency", "conflict", "limit", "failure", "decision", "merge", "other"] },
         cause: { type: "string", maxLength: 120 },
         ref: { type: "string", maxLength: 64 },
-        unblock: obj({ action: { type: "string", maxLength: 32 }, hint: { type: "string", maxLength: 100 } }, ["action", "hint"]),
+        unblock: obj({ action: { type: "string", maxLength: 32, description: "An option id from this reason, or external" }, hint: { type: "string", maxLength: 100 } }, ["action"]),
       }, ["kind", "cause"]),
     ] } },
     options: { type: "array", maxItems: 3, items: obj({
@@ -195,8 +195,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: "board_verify",
     description: "Verify a submitted record you claimed as a verifier: accept, reject (with the failing clause quoted) or blocked.",
-    input: obj({ id: str("Record id"), verdict: { type: "string", enum: ["accept", "reject", "blocked"] }, reason: str("Required for reject"), needs }, ["id", "verdict"]),
-    run: (b, who, i) => view(b.verify(who.session, i.id, { verdict: i.verdict, reason: i.reason, needs: i.needs })),
+    input: obj({ id: str("Record id"), verdict: { type: "string", enum: ["accept", "reject", "blocked"] }, reason: str("Required for reject"), minors: { type: "integer", minimum: 0 }, needs }, ["id", "verdict"]),
+    run: (b, who, i) => view(b.verify(who.session, i.id, { verdict: i.verdict, reason: i.reason, needs: i.needs, minors: i.minors })),
   },
   {
     name: "board_request_approval",

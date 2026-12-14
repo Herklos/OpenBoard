@@ -40,6 +40,12 @@ MUST: every `board_submit` or `board_verify` that leaves the record waiting for 
 
 ## Step: verify an implementation (`reviewer.verify`)
 
+Pass `minors` to `board_verify` when reporting a count of minor findings. OpenBoard records the verdict in evidence.
+
+```json
+{"id":"T-1","verdict":"accept","minors":1}
+```
+
 1. Find the exact submitted commit in `last_submission.commit`. Use a clean checkout. Confirm the commit hash matches what was submitted.
 2. Run the check command from your role's `check` in `.board/config.yaml` yourself on that commit. Record the exit code and whether tests relevant to the bar were actually run (not skipped, filtered or ignored).
 3. Build a clause-by-clause table in your notes: for each spec row and criterion clause, which test or code shows it is met, and whether you saw it fail without the change when that is feasible.

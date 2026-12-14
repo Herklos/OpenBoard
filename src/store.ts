@@ -62,14 +62,16 @@ export type BoardRecord = {
   seq: number
 }
 
+export type Blocker = { kind: string; cause: string; since?: string; ref?: string; unblock?: { action: string; hint?: string } }
+
 export type NeedsReason = {
   summary: string
-  blockers?: (string | { kind: string; cause: string; ref?: string; unblock?: { action: string; hint: string } })[]
+  blockers?: (string | Blocker)[]
   options?: { id: string; label: string; recommended?: boolean; needs_note?: boolean }[]
   groupKey?: string
 }
 
-function checkedNeedsReason(value: unknown): NeedsReason | undefined {
+function checkedNeedsReason(value: unknown, exists: FieldExists): NeedsReason | undefined {
   if (value === undefined) return
   const invalid = (field: string): never => { throw new BoardError("invalid_reason", `Invalid structured reason ${field}.`) }
   if (!isObject(value)) return invalid("object")
@@ -77,17 +79,6 @@ function checkedNeedsReason(value: unknown): NeedsReason | undefined {
   const line = (text: unknown): text is string =>
     typeof text === "string" && !!text.trim() && !/[\p{Cc}\u2028\u2029]/u.test(text)
   if (!line(summary) || summary.length > 200) return invalid("summary")
-  const structured = (item: unknown) => {
-    if (!isObject(item) || !["dependency", "conflict", "limit", "failure", "decision", "merge", "other"].includes(String(item.kind))
-      || !line(item.cause) || item.cause.length > 120 || Object.keys(item).some((key) => !["kind", "cause", "ref", "unblock"].includes(key))) return false
-    if (item.ref !== undefined && (!line(item.ref) || item.ref.length > 64)) return false
-    const hint = item.unblock
-    return hint === undefined || (isObject(hint) && line(hint.action) && hint.action.length <= 32
-      && line(hint.hint) && hint.hint.length <= 100 && Object.keys(hint).every((key) => key === "action" || key === "hint"))
-  }
-  if (blockers !== undefined && (!Array.isArray(blockers) || blockers.length > 10
-    || (blockers.some((item) => typeof item !== "string") && blockers.length > 5)
-    || ![...blockers].every((item) => typeof item === "string" ? item.length <= 200 : structured(item)))) return invalid("blockers")
   if (groupKey !== undefined && (typeof groupKey !== "string" || !/^[A-Za-z0-9:_-]{1,64}$/.test(groupKey))) return invalid("groupKey")
   const checked: NonNullable<NeedsReason["options"]> = []
   if (options !== undefined) {
@@ -101,6 +92,25 @@ function checkedNeedsReason(value: unknown): NeedsReason | undefined {
         checked.some((other) => other.id === id || (other.recommended && recommended))) return invalid("option")
       checked.push({ id, label, ...(recommended === undefined ? {} : { recommended }), ...(needs_note === undefined ? {} : { needs_note }) })
     }
+  }
+  const structured = (item: unknown) => {
+    if (isObject(item) && Object.hasOwn(item, "since"))
+      throw new BoardError("invalid_reason", "since is computed by OpenBoard; do not write it.")
+    if (!isObject(item) || !["dependency", "conflict", "limit", "failure", "decision", "merge", "other"].includes(item.kind as string)
+      || !line(item.cause) || item.cause.length > 120 || Object.keys(item).some((key) => !["kind", "cause", "ref", "unblock"].includes(key))) return false
+    if (item.ref !== undefined && (!line(item.ref) || item.ref.length > 64 || !exists(item.ref))) return invalid("blockers.ref (use an existing record id)")
+    const hint = item.unblock
+    if (hint === undefined) return true
+    if (!isObject(hint)) return invalid("blockers.unblock")
+    if (hint.action !== "external" && !checked.some(({ id }) => id === hint.action))
+      return invalid("blockers.unblock.action (use an option id or external)")
+    return (hint.hint === undefined || (line(hint.hint) && hint.hint.length <= 100))
+      && Object.keys(hint).every((key) => key === "action" || key === "hint")
+  }
+  if (blockers !== undefined) {
+    if (!Array.isArray(blockers) || blockers.length > 10) return invalid("blockers (use at most 10 entries)")
+    if (blockers.filter((item) => typeof item !== "string").length > 5) return invalid("blockers (use at most 5 objects)")
+    if (![...blockers].every((item) => typeof item === "string" ? item.length <= 200 : structured(item))) return invalid("blockers")
   }
   return {
     summary, ...(blockers === undefined ? {} : { blockers: structuredClone(blockers) }),
@@ -619,8 +629,9 @@ function structuredFields(fields: Record<string, unknown>, subject: string, exis
 function checkedFields(fields: unknown, subject: string, exists: FieldExists): Fields {
   if (!isObject(fields)) throw new BoardError("schema_invalid", `${subject}: fields must be an object.`, "Provide a fields object.")
   if (Object.hasOwn(fields, "tags")) throw new BoardError("tags_owner_only", "Tags are managed by the owner.", "Ask the owner to use board_tag.")
-  for (const key of ["usage", "branch", "owner_role"]) {
-    if (Object.hasOwn(fields, key)) throw new BoardError("schema_invalid", `${subject}: ${key} is derived by the board.`)
+  for (const key of ["usage", "branch", "owner_role", "schema", "evidence.verdict"]) {
+    if (key === "evidence.verdict" ? isObject(fields.evidence) && Object.hasOwn(fields.evidence, "verdict") : Object.hasOwn(fields, key))
+      throw new BoardError("schema_invalid", `${key} is computed by OpenBoard; do not write it`)
   }
   const error = checkFieldTypes(fields, subject)
   if (error) throw new BoardError(error.code, error.message, error.next)
@@ -1018,7 +1029,15 @@ export class Board {
     if (!this.log.writable) throw new BoardError("read_only", "This board was opened read-only.", "Run the command from the server, or use openboard list/show/verify/doctor.")
     const merged: Record<string, unknown> = { ...this.stamp, ...data }
     for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key]
-    const e = this.log.append(type, merged, this.now().toISOString())
+    const ts = this.now().toISOString()
+    const pending = merged.pending as BoardRecord["run"]["pending"]
+    const reason = pending?.reason
+    if (reason?.blockers?.some((blocker) => typeof blocker !== "string")) {
+      merged.pending = { ...pending, reason: {
+        ...reason, blockers: reason.blockers.map((blocker) => typeof blocker === "string" ? blocker : { ...blocker, since: ts }),
+      } }
+    }
+    const e = this.log.append(type, merged, ts)
     this.apply(e)
     try { this.onCommit?.(e) } catch {}
     return e
@@ -1302,6 +1321,11 @@ export class Board {
         this.handoffsBusy = true
         try {
           const { tags: _tags, ...fields } = source.fields
+          if (isObject(fields.evidence) && Object.hasOwn(fields.evidence, "verdict")) {
+            const { verdict: _verdict, ...evidence } = fields.evidence
+            if (Object.keys(evidence).length) fields.evidence = evidence
+            else delete fields.evidence
+          }
           const sections = [`From ${source.id} (${source.kind}): ${source.title}`]
           if (source.body) sections.push(source.body)
           const acceptance = acceptanceText(fields.acceptance)
@@ -1606,21 +1630,28 @@ export class Board {
     const error = this.guardRefusal(submitted, e, "submit", this.config.roles[l.role]?.check, input.evidence, l.role)
     if (error) throw new BoardError(error.code, error.message, error.next)
     const last: Submission = { commit: input.commit, evidence: input.evidence, summary: input.summary, session, role: l.role, model: l.model, family: l.family }
-    const transition = this.advanceFrom(r, r.run.pos, last, checkedNeedsReason(input.needs))
+    const transition = this.advanceFrom(r, r.run.pos, last, checkedNeedsReason(input.needs, (recordId) => this.state.records.has(recordId)))
     return this.land(id, l.role, transition, fields && { fields })
   }
 
-  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown }): BoardRecord {
+  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number }): BoardRecord {
     this.sweep()
     this.touch(session)
     const r = this.rec(id)
     const l = this.holder(r, session)
     if (!this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is not at a verification stage.`, "Use board_submit.")
     const e = this.entry(r) as Extract<FlowEntry, { step: string }>
-    const needs = checkedNeedsReason(v.needs)
+    const needs = checkedNeedsReason(v.needs, (recordId) => this.state.records.has(recordId))
     const pending = needs ? { gate: false, reason: needs } : undefined
+    if (v.minors !== undefined && !isCount(v.minors))
+      throw new BoardError("schema_invalid", "minors must be a non-negative integer.")
+    const verdict = {
+      by: l.role, result: { accept: "approved", reject: "changes", blocked: "blocked" }[v.verdict],
+      ...(v.minors === undefined ? {} : { minors: v.minors }),
+    }
+    const fields = { ...r.fields, evidence: { ...(isObject(r.fields.evidence) ? r.fields.evidence : {}), verdict } }
     if (v.verdict === "blocked") {
-      this.commit("held", { id, phase: "held", reason: `blocked: ${v.reason ?? ""}`, pending })
+      this.commit("held", { id, phase: "held", reason: `blocked: ${v.reason ?? ""}`, pending, fields })
       return this.rec(id)
     }
     if (v.verdict === "accept") {
@@ -1628,20 +1659,20 @@ export class Board {
         throw new BoardError("same_family", `The work was produced by the ${l.family} family; its verifier must be a different family.`, "Reject or release; another family must accept.")
       if (r.run.last && r.run.last.session === session) throw new BoardError("self_verify", "A session cannot verify its own work.", "Release the record.")
       const transition = this.advanceFrom(r, r.run.pos, undefined, needs)
-      return this.land(id, l.role, transition)
+      return this.land(id, l.role, transition, { fields })
     }
     // reject
     if (!v.reason) throw new BoardError("reason_required", "A reject needs a reason quoting the failing clause.", "Add reason.")
     const loops = r.run.loops + 1
     const max = e.max_loops ?? 3
     if (loops >= max) {
-      if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}` })
-      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, pending })
+      if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}`, fields })
+      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, pending, fields })
       return this.rec(id)
     }
     const target = e.on_reject ? r.flow.findIndex((x) => "step" in x && x.step === e.on_reject) : r.run.pos - 1
     if (target < 0) throw new BoardError("bad_workflow", `on_reject target ${e.on_reject} not found.`)
-    this.commit("advanced", { id, pos: target, phase: "queued", loops, reason: v.reason })
+    this.commit("advanced", { id, pos: target, phase: "queued", loops, reason: v.reason, fields })
     return this.rec(id)
   }
 
@@ -1651,7 +1682,7 @@ export class Board {
     this.touch(session)
     const r = this.rec(id)
     this.holder(r, session)
-    const reason = checkedNeedsReason(structured)
+    const reason = checkedNeedsReason(structured, (recordId) => this.state.records.has(recordId))
     if (typeof summary !== "string" && !reason) throw new BoardError("invalid_reason", "Pass a summary or a structured reason.")
     this.commit("held", { id, phase: "awaiting_approval", pending: {
       gate: false, summary: summary ?? reason?.summary, ...(reason ? { reason } : {}),

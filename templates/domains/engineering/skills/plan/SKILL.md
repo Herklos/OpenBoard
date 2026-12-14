@@ -41,6 +41,12 @@ MUST: every `board_submit` or `board_verify` that leaves the record waiting for 
 
 ## How to draft a spec row
 
+Fill `fields.goal`, `fields.acceptance`, `fields.scope` and `fields.risks` when filing or submitting a spec.
+
+```json
+{"fields":{"goal":"Bound retries","acceptance":[{"id":"retry","text":"Stop after three attempts"}],"scope":{"in":["Worker retries"],"out":["Client retries"]},"risks":[{"text":"More transient errors reach callers","level":"med"}]}}
+```
+
 A spec row is ONE line. It states one observable behaviour and how to see it. Tests belong inside the same spec. Do not file a separate spec for them.
 
 - Shape: `<who or what> <does/returns/refuses> <observable result> when <condition>`; add the number, limit or status code when there is one.

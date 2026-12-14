@@ -8,7 +8,7 @@ import { env } from "node:process"
 import { clearInterval, clearTimeout, setInterval, setTimeout } from "node:timers"
 import type { Plugin } from "@opencode/plugin/tui"
 import { BoardRpc } from "../../src/rpc.ts"
-import { COLUMN_LABELS, renderViews, VIEW_MENU } from "../shared/render.ts"
+import { blockerText, COLUMN_LABELS, renderViews, VIEW_MENU } from "../shared/render.ts"
 
 const VIEWS = VIEW_MENU
 const HINT = "r refresh · esc back"
@@ -396,6 +396,7 @@ export default {
           `ageSeconds: ${str(item.ageSeconds)}`,
           `decision: ${str(item.decision)}`,
           `summary: ${str(item.summary)}`,
+          ...(Array.isArray(item.blockers) ? item.blockers.map((blocker) => clip(blockerText(blocker), widthOf())) : []),
           `evidence: ${JSON.stringify(item.evidence ?? null)}`,
           `submitter: ${str(row(item.submitter)?.role)} ${str(row(item.submitter)?.family)}`.trim(),
           `reply: ${str(item.reply)}`,
