@@ -15,7 +15,7 @@ function compactCount(n: number): string {
 
 export type WorkWaiting = { role: string; reason: string }
 export type WorkModel =
-  | { kind: "running"; rows: { session: string; role: string; card?: string; title?: string; step?: string; model?: string; elapsedMs: number; elapsed: string; steps: number; tools: { label: string; running: boolean }[]; text?: string }[] }
+  | { kind: "running"; rows: { session: string; role: string; card?: string; title?: string; step?: string; model?: string; elapsedMs: number; elapsed: string; interrupted?: boolean; steps: number; tools: { label: string; running: boolean }[]; text?: string }[] }
   | { kind: "idle"; shared: boolean; lines: WorkWaiting[] }
 
 export function workingNow(lines: ActivityLine[], opts: {
@@ -30,8 +30,11 @@ export function workingNow(lines: ActivityLine[], opts: {
     rows.push(line)
     bySession.set(line.session, rows)
   }
+  const latest = new Map([...bySession.values()].map(([first]) => [first!.role, first!.session]))
   const rows = [...bySession.values()].flatMap((rows) => {
-    if (rows.some((line) => line.type === "end")) return []
+    const end = rows.find((line) => line.type === "end")
+    const interrupted = end?.outcome === "interrupted" && latest.get(end.role) === end.session
+    if (end && !interrupted) return []
     const start = rows.find((line) => line.type === "start") ?? rows[0]!
     const claim = [...rows].reverse().find((line) => line.type === "claim")
     const tools = rows.filter((line) => line.type === "tool").slice(-3)
@@ -44,6 +47,7 @@ export function workingNow(lines: ActivityLine[], opts: {
       title: card ? opts.titles[card] : undefined,
       step: claim?.step,
       model: start.model,
+      interrupted,
       elapsedMs: Date.parse(start.ts),
       elapsed: duration(opts.now - Date.parse(start.ts)),
       steps: rows.filter((line) => line.type === "tool").length,
@@ -65,6 +69,7 @@ export function renderWorking(model: WorkModel): string {
       const bits = [row.card ? `<b>${esc(row.card)}</b>` : "", row.title ? esc(row.title) : "", row.step ? esc(row.step) : "", row.model ? `<span class="mono">${esc(row.model)}</span>` : ""].filter(Boolean).join(" ")
       const tools = row.tools.map((tool) => `<span class="tool${tool.running ? " now" : ""}">${esc(tool.label)}</span>`).join("")
       const text = row.text ? `<span class="work-text">${esc(row.text)}</span>` : ""
+      if (row.interrupted) return `${open}<span>${esc(row.role)} · interrupted</span><span>${bits}</span>${close}`
       return `${open}<span class="work-live">${esc(row.role)}</span><span>${bits}</span><span class="quiet" data-start="${row.elapsedMs}" data-steps="${row.steps}">${esc(row.elapsed)} · ${row.steps} ${HOME.stepCount}</span><span class="tools">${tools}</span>${text}${close}`
     }).join("")
   }

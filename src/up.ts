@@ -1,3 +1,4 @@
+import { interruptActivity } from "./activity.ts"
 import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { existsSync } from "node:fs"
@@ -166,7 +167,11 @@ export async function runUp(opts: UpOptions): Promise<number> {
       while (Date.now() < deadline) {
         let live: ReturnType<typeof readLock>
         try { live = readLock(logDir) } catch { break }
-        if (!live || live.pid !== child.pid) break
+        if (!live) {
+          interruptActivity(boardDir, new Date())
+          break
+        }
+        if (live.pid !== child.pid) break
         await new Promise((r) => setTimeout(r, 50))
       }
     }
@@ -227,6 +232,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
       const cmd = processCommand(holder.pid)
       opencodeLine = () => `opencode: already running here (pid ${clean(holder.pid)}${cmd ? `, ${clean(cmd)}` : ""}); not starting another`
     } else {
+      interruptActivity(boardDir, new Date())
       const port = opts.opencodePort !== undefined && opts.opencodePort > 0 ? opts.opencodePort : await freePort()
       const bin = process.env.OPENBOARD_OPENCODE_BIN || "opencode"
       const password = randomBytes(12).toString("hex")

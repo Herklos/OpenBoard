@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
+import { views } from "../src/views.ts"
+import { tmpBoard } from "./helpers.ts"
 import { BoardRpc } from "../src/rpc.ts"
 import { sessionParts, SESSION_PART_BYTES, SESSION_PART_LIMIT } from "../src/session_view.ts"
 import { mergeFeed, sessionView } from "../src/web/feed.ts"
@@ -153,30 +155,56 @@ test("BoardRpc session is read-only and parts stay within the bounds", () => {
   assert.deepEqual(withText.map((part) => part.type), ["text", "tool"])
 })
 
-test("activity rows use one card id, no unknown claim mark, and keep sent-back text whole", () => {
-  const smile = "\uD83D\uDE42"
-  const reason = `index.js.\r\n${"word ".repeat(30)}${smile}1.`
-  const html = renderActivity({
+test("Activity shows submissions and sends back only rejected advances or holds", () => {
+  const { board } = tmpBoard()
+  const ts = "2026-12-11T12:00:00.000Z"
+  const reason = `index.js.\r\n${"word ".repeat(30)}🙂`
+  const { activity } = views({
+    records: [], history: () => undefined, runner: board.runner, config: board.config,
     events: [
-      { ts: "2026-12-11T12:00:00.000Z", verb: "claimed", record: "S-5" },
-      { ts: "2026-12-11T12:01:00.000Z", actor: "builder", verb: "claimed", record: "S-6" },
-      { ts: "2026-12-11T12:02:00.000Z", verb: "advanced", record: "S-5" },
-      { ts: "2026-12-11T12:03:00.000Z", verb: "advanced", record: "S-8", detail: reason },
+      { ts, type: "advanced", data: { id: "S-1", last: { role: "planner", summary: "Drafted the spec" } } },
+      { ts, type: "advanced", data: { id: "T-1", last: { role: "builder", summary: "Added shout" } } },
+      { ts, type: "advanced", data: { id: "T-2", reason, last: { summary: "old submit" } } },
+      { ts, type: "held", data: { id: "T-3", reason: "rejected: missing a check" } },
+      { ts, type: "held", data: { id: "T-4", reason: "loop_exhausted: check failed" } },
+      { ts, type: "held", data: { id: "T-5", reason: "blocked: wait" } },
     ],
-  }, Date.parse("2026-12-11T12:04:00.000Z"))
-  const row = (needle: string) => html.split('class="feed-line').find((part) => part.includes(needle)) ?? ""
-  const claim = row("claimed S-5")
-  assert.match(claim, /claimed S-5/)
-  assert.doesNotMatch(claim, /\?/)
-  assert.match(row("S-6"), /builder claimed S-6/)
-  const advanced = html.split('class="feed-line').find((part) => part.includes('data-feed-card="S-5"') && !part.includes("claimed")) ?? ""
-  const visible = advanced.replace(/data-[\w-]+="[^"]*"/g, "")
-  assert.match(visible, />advanced</)
-  assert.equal((visible.match(/S-5/g) ?? []).length, 1)
-  const sent = row("index.js")
-  assert.match(sent, /index\.js\. word/)
-  assert.doesNotMatch(sent, /\uFFFD|\uD83D(?![\uDC00-\uDFFF])/)
-  assert.doesNotMatch(sent, /\r|\n/)
+  }, { now: new Date(ts), view: "activity" }) as { activity: { events: Record<string, unknown>[] } }
+  const sentences = Object.fromEntries(mergeFeed(activity.events, []).map((row) => [row.card, row.sentence]))
+  assert.equal(sentences["S-1"], "submitted: Drafted the spec")
+  assert.equal(sentences["T-1"], "submitted: Added shout")
+  assert.match(sentences["T-2"]!, /sent back.*index\.js\. word/)
+  assert.doesNotMatch(sentences["T-2"]!, /\uFFFD|\uD83D(?![\uDC00-\uDFFF])|\r|\n/)
+  assert.match(sentences["T-3"]!, /sent back.*missing a check/)
+  assert.match(sentences["T-4"]!, /sent back.*check failed/)
+  assert.match(sentences["T-5"]!, /held: blocked: wait/)
+})
+
+test("Activity claim rows show the record and role once and include the claimed step", () => {
+  const { board } = tmpBoard()
+  const ts = "2026-12-11T12:00:00.000Z"
+  const { activity } = views({
+    records: [], history: () => undefined, runner: board.runner, config: board.config,
+    events: [
+      { ts, type: "claimed", data: { id: "T-1", lease: { role: "reviewer" }, step: "reviewer.verify" } },
+      { ts, type: "claimed", data: { id: "T-2" } },
+    ],
+  }, { now: new Date(ts), view: "activity" }) as { activity: { events: Record<string, unknown>[] } }
+  const html = renderActivity(activity, Date.parse(ts))
+  assert.match(html, /data-feed-role="reviewer">reviewer</)
+  assert.match(html, /data-feed-card="T-1">T-1</)
+  assert.match(html, /class="feed-sentence">claimed \(reviewer\.verify\)</)
+  assert.match(html, /data-feed-card="T-2">T-2<\/button> <span class="feed-sentence">claimed</)
+})
+
+test("the session drawer shows tool times in the local timezone", (t) => {
+  const tz = process.env.TZ
+  process.env.TZ = "Europe/Paris"
+  t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz })
+  const html = renderSessionDrawer(sessionView([
+    { ts: "2026-12-11T05:03:59.000Z", session: "s", role: "builder", type: "tool", tool: "shell", target: "npm test" },
+  ]))
+  assert.match(html, /<time>06:03:59<\/time> shell npm test/)
 })
 
 test("the default activity feed omits system events", () => {

@@ -6,6 +6,9 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "../src/config.ts"
 import { acquireLock, processStart, readLock } from "../src/lock.ts"
+import { appendActivity, readActivity } from "../src/activity.ts"
+import { mergeFeed } from "../src/web/feed.ts"
+import { renderWorking, workingNow } from "../src/web/live.ts"
 import { Board } from "../src/store.ts"
 import { runOpencodeReload } from "../src/up.ts"
 import { ROOT, tmp, tmpProject } from "./helpers.ts"
@@ -73,17 +76,33 @@ test("openboard up spawns fake opencode, prints the status block, and SIGTERM re
   const pidMatch = /opencode: pid (\d+)/.exec(out())
   assert.ok(pidMatch)
   const ocPid = Number(pidMatch[1])
+  const boardDir = join(p.dir, ".board")
+  appendActivity(boardDir, { type: "start", session: "s-stopped", role: "planner" }, new Date())
   child.kill("SIGTERM")
   await waitFor(() => child.exitCode !== null || child.signalCode !== null)
   assert.equal(child.exitCode, 0)
   await waitFor(() => readLock(join(p.dir, ".board/log")) === undefined)
   try { process.kill(ocPid, 0); assert.fail("child still alive") } catch { /* expected */ }
 
+  assert.equal(readActivity(boardDir, { session: "s-stopped" }).at(-1)?.outcome, "interrupted")
+
+  const now = new Date()
+  appendActivity(boardDir, { type: "start", session: "s-interrupted", role: "builder" }, now)
+  appendActivity(boardDir, { type: "start", session: "s-done", role: "reviewer" }, now)
+  appendActivity(boardDir, { type: "end", session: "s-done", role: "reviewer", outcome: "done" }, now)
   const again = runUp(p.dir, [], { OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_UP_TIMEOUT_MS: "10000" })
   t.after(() => { try { again.child.kill("SIGTERM") } catch { /* gone */ } })
   await waitFor(() => /web: http:\/\//.test(again.out()) && /opencode: pid /.test(again.out()))
   assert.match(again.out(), /opencode: pid \d+ on http:\/\/127\.0\.0\.1:\d+ \(started by openboard up\)/)
   assert.doesNotMatch(again.out(), /already running here/)
+  const activity = readActivity(boardDir)
+  assert.deepEqual(activity.filter((row) => row.type === "end").map((row) => [row.session, row.outcome]),
+    [["s-stopped", "interrupted"], ["s-done", "done"], ["s-interrupted", "interrupted"]])
+  assert.match(mergeFeed([], activity).find((row) => row.session === "s-interrupted")!.sentence, /interrupted/)
+  const working = renderWorking(workingNow(activity, { now: Date.now(), showText: false, titles: {}, waiting: [] }))
+  assert.match(working, /interrupted/)
+  assert.doesNotMatch(working, /work-live/)
+
   const secondPid = Number(/opencode: pid (\d+)/.exec(again.out())![1])
   assert.notEqual(secondPid, ocPid)
   assert.ok(readLock(join(p.dir, ".board/log")))

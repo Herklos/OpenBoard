@@ -39,11 +39,11 @@ export function groupAuthSuspensions(events: BoardEvent[]): BoardEvent[] {
   return out
 }
 
-export function logText(value: unknown, max = 300, secrets: readonly string[] = []): string {
+export function logText(value: unknown, max = 300, secrets: readonly string[] = [], shortenObjectIds = false): string {
   let text = typeof value === "string" || typeof value === "number" ? String(value) : ""
   text = oneLine(stripVTControlCharacters(text)).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
   for (const secret of secrets) if (secret) text = text.replaceAll(secret, "[redacted]")
-  return sanitizeProviderText(text, max)
+  return sanitizeProviderText(text, max, shortenObjectIds)
 }
 
 export function duration(ms: number): string {
@@ -134,7 +134,7 @@ function formatActivity(line: ActivityLine, up?: UpContext): string | LogEntry |
     message = `▶ ${card}${title ? ` “${title}”` : ""}${step ? ` · ${step}` : ""}${model ? ` · ${model}` : ""}`
   } else if (line.type === "tool") {
     group = "tools"
-    message = [value(line.tool, 80), value(line.target, 80)].filter(Boolean).join(" ") || "tool"
+    message = [value(line.tool, 80), logText(line.target, 80, up?.secrets, true)].filter(Boolean).join(" ") || "tool"
   } else if (line.type === "text") {
     group = "text"
     message = `“${value(line.text, 200)}”`
@@ -241,7 +241,7 @@ export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilte
       const buf = toolBuf.get(item.session)
       if (buf && when - buf.lastAt > 5_000) flushTools(item.session)
       const next = toolBuf.get(item.session) ?? { role: item.role, calls: [], lastAt: when, lastTs: item.ts }
-      next.calls.push({ tool: logText(item.tool, 80), target: logText(item.target, 80) })
+      next.calls.push({ tool: logText(item.tool, 80), target: logText(item.target, 80, [], true) })
       next.lastAt = when
       next.lastTs = item.ts
       next.role = item.role

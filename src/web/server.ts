@@ -228,7 +228,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const part = viewsFromBoard(board, { ...opts, view: name })
         views[name] = part[name]
         if (name === "activity") {
-          const activity = part[name] as { events?: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; sentence?: string }[]; lines?: unknown }
+          const activity = part[name] as { events?: (Parameters<typeof journalSentence>[0] & { sentence?: string })[]; lines?: unknown }
           for (const event of activity.events ?? []) event.sentence = journalSentence(event)
           const showText = board.config.observability.show.includes("text")
           const lines = visibleActivity(readActivity(boardDir), showText)

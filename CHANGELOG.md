@@ -9,6 +9,12 @@
 - While nothing is running, `openboard up` prints a status line only when its text changes. A running line still prints each minute.
 - Token totals use one form: `725`, `12.3k`, `725k`, `1.3M`, in the terminal, the activity feed, the session drawer and the Home Today strip.
 - `openboard approve` prints the full summary, omits an empty evidence line, and without a terminal refuses before the card with `Run: openboard approve <id> --yes`.
+- Activity labels submissions with their summaries and reserves “sent back” for rejections.
+- Activity claim rows show the record and role once, alongside the claimed step.
+- Session drawer tool times use the browser’s local timezone.
+- Activity tool targets abbreviate 40-character Git object IDs to seven characters and continue to redact credentials.
+- Open sessions are marked interrupted when `openboard up` stops its server or starts a replacement. Activity and Home Working now show the interruption.
+- The web screenshot fixture installs the Projects domain so it can file a release.
 
 ## 0.8.0 - 2026-12-14
 

@@ -808,10 +808,15 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const live = recordId ? byId.get(recordId) : undefined
       const title = typeof data.title === "string" && data.title ? data.title : live?.title
       const item = typeof data.item === "string" ? data.item : undefined
+      const rejected = typeof data.reason === "string" && (event.type === "advanced"
+        ? Boolean(data.reason) : event.type === "held" && /^(rejected|loop_exhausted):/.test(data.reason))
+      const submitted = !rejected && event.type === "advanced" && isObject(data.last) && typeof data.last.summary === "string" && data.last.summary
       rows.push({
         ts: event.ts,
         actor,
         verb: event.type,
+        ...(rejected ? { action: "rejected" } : submitted ? { action: "submitted" } : {}),
+        ...(event.type === "claimed" && typeof data.step === "string" ? { step: data.step } : {}),
         record: recordId,
         domain: live ? domainOf(live, state.config) : null,
         ...(title ? { title } : {}),

@@ -76,9 +76,9 @@ export function shortenTarget(target: string, roots: Array<string | undefined>):
   return target.slice(0, best.at) + (slash ? "" : ".") + target.slice(best.at + best.len + (slash ? 1 : 0))
 }
 
-const clean = (value: string | undefined, max: number) => {
+const clean = (value: string | undefined, max: number, shortenObjectIds = false) => {
   if (value === undefined) return
-  const text = logText(value, max, secrets())
+  const text = logText(value, max, secrets(), shortenObjectIds)
   return text ? text : undefined
 }
 
@@ -86,7 +86,7 @@ export function appendActivity(boardDir: string, line: Omit<ActivityLine, "ts">,
   try {
     const out: ActivityLine = { ts: now.toISOString(), session: clean(line.session, 300) ?? "", role: clean(line.role, 300) ?? "", type: line.type }
     const put = (key: "model" | "card" | "step" | "tool" | "target" | "text" | "outcome", max = 300) => {
-      const text = clean(line[key], max)
+      const text = clean(line[key], max, key === "target")
       if (text) out[key] = text
     }
     if (line.type === "start") put("model")
@@ -142,6 +142,23 @@ export function readActivity(boardDir: string, opts: { since?: Date; session?: s
     }
   }
   return lines
+}
+
+export function interruptActivity(boardDir: string, now: Date): void {
+  const open = new Map<string, { start: ActivityLine; steps: number }>()
+  for (const line of readActivity(boardDir)) {
+    if (line.type === "start") open.set(line.session, { start: line, steps: 0 })
+    if (line.type === "end") open.delete(line.session)
+    const active = open.get(line.session)
+    if (active && line.type === "tool" && typeof line.ok === "boolean") active.steps++
+  }
+  for (const { start: { session, role, ts }, steps } of open.values()) {
+    const started = Date.parse(ts)
+    appendActivity(boardDir, {
+      type: "end", session, role, outcome: "interrupted", steps,
+      ...(Number.isFinite(started) ? { duration_ms: Math.max(0, now.getTime() - started) } : {}),
+    }, now)
+  }
 }
 
 export function pruneActivity(boardDir: string, keepDays = 14, now = new Date()): void {
