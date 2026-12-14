@@ -414,6 +414,7 @@ export function domainCommand(args: string[], root: string, templates: string, o
   } else if (cmd === "install" && name && (args.length === 2 || (args.length === 3 && force === "--force"))) {
     const r = installDomain(root, name, { templates, force: force === "--force", replaceForeign: force === "--force" })
     out(`${name}: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.skipped.length} left alone`)
+    for (const { path, domain } of r.sharedUnchanged) out(`  unchanged  ${path}: shared with ${domain}, unchanged`)
     lines(r.skipped, "left alone")
   } else if (cmd === "remove" && name && args.length === 2) {
     const r = removeDomain(root, name)

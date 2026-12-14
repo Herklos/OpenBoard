@@ -1,8 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { A, B, PASS, REL, RM, approveAll, approvedSpecAndTask, codeOf, doneTask, openTask, tmpBoard, ROOT } from "./helpers.ts"
+import { A, B, PASS, REL, RM, approveAll, approvedSpecAndTask, codeOf, doneTask, openTask, readyTask, tmpBoard, ROOT } from "./helpers.ts"
 import { EVALUATORS, GUARD_NAMES } from "../src/guards.ts"
 import { KINDS } from "../src/store.ts"
 import { EventLog } from "../src/events.ts"
@@ -244,4 +244,142 @@ test("release_content_done resolves tasks through spec rows", () => {
       t.board.close()
     }
   }
+})
+
+const PLAN = { session: "s-plan-check", model: "anthropic/claude-opus-5-5", agent: "planner" }
+const PING = "evidence check `ping`, exit 0"
+const MATCH = "evidence check `npm test`, exit 0"
+const quoted = (check: string) => new RegExp("`" + check.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "`")
+
+function reload(t: TB, edit: (boardDir: string) => void) {
+  edit(join(t.dir, "b"))
+  t.board.close()
+  return { ...t, board: t.reopen() }
+}
+
+test("evidence check: filing a task or spec row refuses a declaration that is not the role check", () => {
+  const t = tmpBoard()
+  const file = (kind: "task" | "spec_row", extra: { body?: string; fields?: Record<string, unknown> }) =>
+    refusal(() => t.board.file({ kind, title: kind, ...extra }, "planner"))
+  for (const kind of ["task", "spec_row"] as const) {
+    for (const source of ["body", "acceptance"] as const) {
+      const bad = file(kind, source === "body" ? { body: PING } : { fields: { acceptance: PING } })
+      assert.equal(bad.code, "check_mismatch", `${kind} ${source}`)
+      assert.match(bad.message, quoted("npm test"), bad.message)
+      assert.ok(bad.next)
+      const other = source === "body" ? { body: PING, fields: { acceptance: MATCH } } : { body: MATCH, fields: { acceptance: PING } }
+      assert.equal(file(kind, other).code, "check_mismatch", `${kind} other source`)
+    }
+    assert.equal(file(kind, { body: "evidence check `npm test` and evidence check `ping`" }).code, "check_mismatch")
+    assert.equal(file(kind, { body: "Run `npm test` first; evidence check `ping`, exit 0" }).code, "check_mismatch")
+    assert.equal(file(kind, { body: "EVIDENCE CHECK `ping`" }).code, "check_mismatch")
+    assert.equal(file(kind, { body: "evidence check `NPM test`" }).code, "check_mismatch")
+  }
+  assert.match(refusal(() => t.board.file({
+    kind: "spec_row", title: "parent",
+    links: [{ type: "related_to", new: { title: "bad task", kind: "task", criterion: PING } }],
+  }, "planner")).message, quoted("npm test"))
+  assert.equal(codeOf(() => t.board.file({ kind: "epic", title: "e", body: PING }, "roadmapper")), "no_error")
+})
+
+test("evidence check: an exact match, an unrelated command, or no declaration is filed", () => {
+  const t = tmpBoard()
+  const ok = (kind: "task" | "spec_row", extra: { body?: string; fields?: Record<string, unknown> }) =>
+    codeOf(() => t.board.file({ kind, title: kind, ...extra }, "planner"))
+  for (const kind of ["task", "spec_row"] as const) {
+    assert.equal(ok(kind, {}), "no_error")
+    assert.equal(ok(kind, { body: MATCH }), "no_error")
+    assert.equal(ok(kind, { fields: { acceptance: MATCH } }), "no_error")
+    assert.equal(ok(kind, { body: MATCH, fields: { acceptance: "Evidence Check `npm test`" } }), "no_error")
+    assert.equal(ok(kind, { body: "Run `npm run lint` first; evidence check `npm test`, exit 0" }), "no_error")
+    assert.equal(ok(kind, { body: "Run `ping` first" }), "no_error")
+    assert.equal(ok(kind, { body: "evidence check: `ping`" }), "no_error")
+    assert.equal(ok(kind, { fields: { acceptance: "evidence check `npm test` and evidence check `npm test`" } }), "no_error")
+  }
+})
+
+test("evidence check: submit refuses a mismatch in the body or the acceptance field and still checks evidence JSON", () => {
+  const filed = tmpBoard()
+  const spec = filed.board.file({ kind: "spec_row", title: "spec", body: MATCH }, "planner")
+  filed.board.claim("planner", PLAN, spec.id)
+  const badField = refusal(() => filed.board.submit(PLAN.session, spec.id, { summary: "draft", fields: { acceptance: "evidence check `npm test` and evidence check `ping`" } }))
+  assert.equal(badField.code, "check_mismatch")
+  assert.match(badField.message, quoted("npm test"))
+  assert.equal(refusal(() => filed.board.submit(PLAN.session, spec.id, { summary: "draft", fields: { acceptance: MATCH } })).code, "no_error")
+
+  const taskId = readyTask(filed, "submit fields")
+  filed.board.claim("builder", A, taskId)
+  assert.equal(codeOf(() => filed.board.submit(A.session, taskId, { evidence: { check: "true", exit_code: 0 }, fields: { acceptance: MATCH } })), "wrong_check")
+  const badTask = refusal(() => filed.board.submit(A.session, taskId, { evidence: PASS, fields: { acceptance: PING } }))
+  assert.equal(badTask.code, "check_mismatch")
+  assert.match(badTask.message, quoted("npm test"))
+  assert.equal(refusal(() => filed.board.submit(A.session, taskId, { evidence: PASS, fields: { acceptance: MATCH } })).code, "no_error")
+
+  const changed = reload(tmpBoard(), (dir) => {
+    writeFileSync(join(dir, "workflows/bare-build.yaml"), "name: bare-build\napplies_to: task\nflow:\n  - step: builder.implement\n    requires: [tests_pass]\n")
+  })
+  const bodySpec = changed.board.file({ kind: "spec_row", title: "body", body: MATCH }, "planner")
+  const bodyTask = changed.board.file({ kind: "task", title: "body", body: MATCH, workflow: "bare-build" }, "planner")
+  const next = reload(changed, (dir) => {
+    const path = join(dir, "config.yaml")
+    writeFileSync(path, readFileSync(path, "utf8").replaceAll('check: "npm test"', 'check: "bun test"'))
+  })
+  next.board.claim("planner", PLAN, bodySpec.id)
+  const specBody = refusal(() => next.board.submit(PLAN.session, bodySpec.id, { summary: "draft" }))
+  assert.equal(specBody.code, "check_mismatch")
+  assert.match(specBody.message, quoted("bun test"), specBody.message)
+  next.board.claim("builder", A, bodyTask.id)
+  const taskBody = refusal(() => next.board.submit(A.session, bodyTask.id, { evidence: { check: "bun test", exit_code: 0 } }))
+  assert.equal(taskBody.code, "check_mismatch")
+  assert.match(taskBody.message, quoted("bun test"), taskBody.message)
+})
+
+test("evidence check: a missing workflow, step, or check is not a mismatch and does not fall back", () => {
+  const noStep = reload(tmpBoard(), (dir) => {
+    writeFileSync(join(dir, "workflows/coding-task.yaml"), "name: coding-task\napplies_to: task\nflow:\n  - step: builder.implement\n")
+  })
+  assert.equal(codeOf(() => noStep.board.file({ kind: "task", title: "no step", body: PING }, "planner")), "no_error")
+  assert.equal(codeOf(() => noStep.board.file({ kind: "spec_row", title: "no step", body: PING }, "planner")), "no_error")
+
+  const later = reload(tmpBoard(), (dir) => {
+    writeFileSync(join(dir, "workflows/coding-task.yaml"), "name: coding-task\napplies_to: task\nflow:\n  - step: planner.draft\n    requires: [tests_pass]\n  - step: builder.implement\n    requires: [tests_pass]\n")
+  })
+  assert.equal(codeOf(() => later.board.file({ kind: "task", title: "later step", body: PING }, "planner")), "no_error")
+  assert.equal(codeOf(() => later.board.file({ kind: "spec_row", title: "later step", fields: { acceptance: PING } }, "planner")), "no_error")
+
+  const byName = reload(tmpBoard(), (dir) => {
+    writeFileSync(join(dir, "workflows/coding-task.yaml"), "name: coding-task\napplies_to: task\nflow:\n  - step: planner.draft\n")
+    writeFileSync(join(dir, "workflows/zeta-task.yaml"), "name: zeta-task\napplies_to: task\nflow:\n  - step: planner.draft\n    requires: [tests_pass]\n")
+    writeFileSync(join(dir, "workflows/alpha-task.yaml"), "name: alpha-task\napplies_to: task\nflow:\n  - step: builder.implement\n    requires: [tests_pass]\n")
+    const domain = join(dir, "domains/engineering.yaml")
+    writeFileSync(domain, readFileSync(domain, "utf8").replace(/workflows: \[[^\]]*\]/, "workflows: [zeta-task, alpha-task, spec-change, decision-record]"))
+  })
+  const named = refusal(() => byName.board.file({ kind: "spec_row", title: "first name", body: PING }, "planner"))
+  assert.equal(named.code, "check_mismatch")
+  assert.match(named.message, quoted("npm test"))
+  assert.equal(codeOf(() => byName.board.file({ kind: "spec_row", title: "first name ok", body: MATCH }, "planner")), "no_error")
+  assert.equal(codeOf(() => byName.board.file({ kind: "task", title: "own zeta", body: PING, workflow: "zeta-task" }, "planner")), "no_error")
+  assert.equal(refusal(() => byName.board.file({ kind: "task", title: "own alpha", body: PING, workflow: "alpha-task" }, "planner")).code, "check_mismatch")
+
+  const preferred = reload(tmpBoard(), (dir) => {
+    const cfg = join(dir, "config.yaml")
+    writeFileSync(cfg, readFileSync(cfg, "utf8").replace(
+      "    independent_of: builder\n    check: \"npm test\"\n",
+      "    independent_of: builder\n    check: \"npm test\"\n  altbuilder:\n    class: executor\n    writes: [task]\n    check: \"bun test\"\n",
+    ))
+    writeFileSync(join(dir, "workflows/alt-task.yaml"), "name: alt-task\napplies_to: task\nflow:\n  - step: altbuilder.implement\n    requires: [tests_pass]\n")
+    const domain = join(dir, "domains/engineering.yaml")
+    writeFileSync(domain, readFileSync(domain, "utf8").replace(/workflows: \[[^\]]*\]/, "workflows: [alt-task, coding-task, spec-change, decision-record]"))
+    writeFileSync(join(dir, "domains/other.yaml"), "version: 1\ncontent: skeleton\ntitle: Other\nsummary: Other domain.\nicon: code\nworkflows: [other-task, other-spec]\nready: Ready.\ndone: Done.\nskills: {manager: plan, executor: build, validator: verify}\ngrants: {tools: [read], reads: [spec_row, task], writes: [spec_row, task]}\n")
+    writeFileSync(join(dir, "workflows/other-spec.yaml"), "name: other-spec\napplies_to: spec_row\nflow:\n  - step: planner.draft_spec\n")
+    writeFileSync(join(dir, "workflows/other-task.yaml"), "name: other-task\napplies_to: task\nflow:\n  - step: altbuilder.implement\n    requires: [tests_pass]\n")
+  })
+  const preferCoding = refusal(() => preferred.board.file({ kind: "spec_row", title: "prefer coding", body: "evidence check `bun test`" }, "planner"))
+  assert.equal(preferCoding.code, "check_mismatch")
+  assert.match(preferCoding.message, quoted("npm test"), preferCoding.message)
+  assert.equal(codeOf(() => preferred.board.file({ kind: "spec_row", title: "prefer ok", body: MATCH }, "planner")), "no_error")
+  const other = refusal(() => preferred.board.file({ kind: "spec_row", title: "other domain", body: MATCH, domain: "other" }, "planner"))
+  assert.equal(other.code, "check_mismatch")
+  assert.match(other.message, quoted("bun test"), other.message)
+  assert.equal(codeOf(() => preferred.board.file({ kind: "spec_row", title: "other ok", body: "evidence check `bun test`", domain: "other" }, "planner")), "no_error")
 })

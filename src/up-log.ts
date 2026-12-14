@@ -1,10 +1,11 @@
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, watch, type FSWatcher } from "node:fs"
 import { basename, dirname, isAbsolute, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import type { ActivityLine } from "./activity.ts"
 import { localDayStart } from "./clock.ts"
 import { watchConfig } from "./config-watch.ts"
 import { loadConfig, type UsageWarn } from "./config.ts"
-import { ownershipMap } from "./domain.ts"
+import { listDomains, ownershipMap } from "./domain.ts"
 import type { BoardEvent } from "./events.ts"
 import { usageWarnings } from "./stats.ts"
 import { waitingLine } from "./status.ts"
@@ -199,7 +200,13 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
         }
       }
       if (entry && (entry.level !== "verbose" || level === "verbose")) {
-        emit(Number.isFinite(at) ? new Date(at) : now(), entry.tag, entry.message)
+        const when = Number.isFinite(at) ? new Date(at) : now()
+        emit(when, entry.tag, entry.message)
+        if (type === "config_reloaded" && /\bdomains [+-]/.test(entry.message)) {
+          const titles = listDomains(root, fileURLToPath(new URL("../templates", import.meta.url)))
+            .filter((domain) => domain.installed).map((domain) => logText(domain.title, 80, secrets))
+          emit(when, "domains", titles.join(" · ") || "none")
+        }
         if (type === "runner_stopped" && session && (d.reason === "step_limit" || d.outcome === "failed" || d.outcome === "idle"))
           outcomePrinted.add(session)
       }

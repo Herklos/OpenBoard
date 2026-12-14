@@ -27,6 +27,15 @@ function modelLine(path: string): string {
   } catch { return "" }
 }
 
+function domainDelta(before: Config["domains"], after: Config["domains"]): string {
+  const prev = new Set(Object.keys(before))
+  const next = new Set(Object.keys(after))
+  const added = [...next].filter((name) => !prev.has(name)).sort()
+  const removed = [...prev].filter((name) => !next.has(name)).sort()
+  if (!added.length && !removed.length) return "domains"
+  return `domains ${[...added.map((name) => `+${name}`), ...removed.map((name) => `-${name}`)].join(" ")}`
+}
+
 function hashes(paths: string[]): Map<string, string> {
   const result = new Map<string, string>()
   for (const path of paths) {
@@ -100,7 +109,7 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
     failure = undefined
     const changed = (Object.keys(loaded) as (keyof Config)[])
       .filter((key) => !isDeepStrictEqual(config[key], loaded[key]))
-      .map((key) => key === "leaseMinutes" ? "lease_minutes" : key === "lockRetrySeconds" ? "server" : key)
+      .map((key) => key === "leaseMinutes" ? "lease_minutes" : key === "lockRetrySeconds" ? "server" : key === "domains" ? domainDelta(config.domains, loaded.domains) : key)
     if (!changed.length && !recovered) return
     config = loaded
     options.onConfig(loaded, changed, recovered)

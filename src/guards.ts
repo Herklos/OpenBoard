@@ -25,6 +25,23 @@ export const validDate = (value: unknown): value is string => {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
+/** Commands named by `evidence check \`command\``. Other backticked commands are not declarations. */
+function evidenceCheckDeclarations(text: string): string[] {
+  return [...text.matchAll(/evidence check\s*`([^`]*)`/gi)].map((match) => match[1] ?? "")
+}
+
+/** Refusal when a declared evidence check is not the resolved role check. No check and no declaration are not a mismatch. */
+export function acceptanceCheckRefusal(texts: readonly string[], check: string | undefined): Refusal | null {
+  if (!check) return null
+  const declared = texts.flatMap(evidenceCheckDeclarations)
+  if (!declared.length || declared.every((command) => command === check)) return null
+  return {
+    code: "check_mismatch",
+    message: `Acceptance must name the role's check: \`${check}\`.`,
+    next: "Quote that exact command after evidence check, or remove the declaration.",
+  }
+}
+
 export function checkFieldTypes(fields: Record<string, unknown>, id: string): Refusal | null {
   for (const [field, valid, expected] of [
     ["acceptance", (value: unknown) => typeof value === "string", "a string"],
