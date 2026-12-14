@@ -459,7 +459,7 @@ Screens are Deployments (list), Incidents (board), Audits (list) and Reports (ti
 
 ## Gate
 
-`scripts/gate.sh` runs `npm run typecheck`, `npm test`, `npm run conformance`, then `node --check` on every `.mjs` outside `node_modules` and `spikes/oc`. It stops at the first failure and does not use the network. There is no GitHub Actions workflow for this.
+`scripts/gate.sh` runs `npm run typecheck`, `npm test`, `npm run conformance`, then `node --check` on every `.mjs` outside `node_modules` and `spikes/oc`. It stops at the first failure and does not use the network. There is no GitHub Actions workflow for this. The gate requires Chrome for the browser tests, with `CHROME` for a custom executable path or `GATE_ALLOW_NO_CHROME=1` to allow a deliberate skip.
 
 ## Backup
 

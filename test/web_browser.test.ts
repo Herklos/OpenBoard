@@ -715,18 +715,22 @@ test("sticky Activity day headings clear the sticky chrome after scroll", { skip
     assert.ok(await until(`!!document.querySelector("#nav-host nav")`), "nav hoisted")
     await read(`document.querySelector('[data-screen="activity"]')?.click()`)
     assert.ok(await until(`!!document.querySelector(".screen > section > h2")`), "activity day heading")
-    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false })
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 330, deviceScaleFactor: 1, mobile: false })
     await new Promise((resolve) => setTimeout(resolve, 120))
-    await read(`window.scrollTo(0, 400)`)
+    const initialTop = await read(`document.querySelector(".act-day > h2").getBoundingClientRect().top`) as number
+    await read(`window.scrollTo(0, 120)`)
     await new Promise((resolve) => setTimeout(resolve, 80))
     const geom = await read(`(() => {
       const chrome = document.querySelector(".chrome")?.getBoundingClientRect()
-      const heading = [...document.querySelectorAll(".screen > section > h2")].map((node) => node.getBoundingClientRect()).find((box) => box.top >= 0 && box.bottom > 0)
-      return { chromeBottom: chrome?.bottom ?? null, headingTop: heading?.top ?? null, stick: getComputedStyle(document.documentElement).getPropertyValue("--stick").trim() }
-    })()`) as { chromeBottom: number | null; headingTop: number | null; stick: string }
-    assert.ok(geom.chromeBottom != null && geom.headingTop != null, `missing geometry: ${JSON.stringify(geom)}`)
-    assert.ok(geom.headingTop! + 0.5 >= geom.chromeBottom!, `heading under chrome: ${JSON.stringify(geom)}`)
-    assert.match(geom.stick, /^\d+(\.\d+)?px$/)
+      const heading = document.querySelector(".act-day > h2")
+      const style = getComputedStyle(heading)
+      return { chromeBottom: chrome?.bottom, headingTop: heading.getBoundingClientRect().top, top: style.top, position: style.position, scrollY }
+    })()`) as { chromeBottom: number; headingTop: number; top: string; position: string; scrollY: number }
+    assert.equal(geom.position, "sticky")
+    assert.match(geom.top, /^\d+(\.\d+)?px$/)
+    assert.ok(initialTop - geom.scrollY < parseFloat(geom.top) - 1, `heading must reach its sticky inset: ${JSON.stringify(geom)}`)
+    assert.ok(Math.abs(geom.headingTop - parseFloat(geom.top)) <= 1, `heading did not stick: ${JSON.stringify(geom)}`)
+    assert.ok(geom.headingTop + 0.5 >= geom.chromeBottom, `heading under chrome: ${JSON.stringify(geom)}`)
   } finally {
     await page.close()
     await web.close()
