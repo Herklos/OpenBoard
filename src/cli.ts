@@ -18,7 +18,7 @@ import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { loginCommand } from "./login.ts"
 import { foreignOpencodeHold, holderMessage, stopBoard } from "./stop.ts"
-import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, desktopPluginStatus, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
+import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, desktopPluginStatus, devPluginEntry, devPluginWarning, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readConfinementLine, readDenies, readToolAllow, sandboxReadsCheck, sandboxStatus, opencodeDirs } from "./sandbox.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
@@ -493,6 +493,7 @@ Next:
         if (opencodePort !== undefined && opencodePort > 65535) throw new InitError("usage", `Port must be 0-65535.\n\n${HELP}`)
         const pluginBuf = readFileSync(here("../dist/plugin.js"))
         warnPluginDrift(root, version, pluginBuf, err)
+        if (devPluginEntry(root)) out(devPluginWarning(version))
         return await runUp({
           root,
           logDir,
@@ -965,6 +966,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   { const b = doctorBuild(here("..")); line(b.level, "build", b.detail) }
   const runnerFrom = selfHostRunner(root)
   if (runnerFrom) line("warn", "self-hosting", `runner from ${runnerFrom}`)
+  if (devPluginEntry(root)) line("warn", "plugin", `.opencode/plugins/board.ts ${devPluginWarning(version)}`)
 
   let sandboxOpts: { network: "allow" | "deny"; env_allow: string[] } = { network: "allow", env_allow: [] }
   try { const loaded = loadConfig(join(root, ".board")).sandbox; sandboxOpts = { network: loaded.network, env_allow: loaded.env_allow } } catch { /* the sandbox-reads line reports a missing config */ }

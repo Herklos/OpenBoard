@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `openboard up` prints one line at start, and `openboard doctor` warns, when `.opencode/plugins/board.ts` re-exports this checkout's `src/plugin.ts` instead of the installed plugin.
+- `npm run sync:skills` copies `templates/domains/engineering/skills` over `.opencode/skills`.
+
 ### Changed
 
 - Home and board lists show compact record rows. Needs me cards have one Details disclosure and ask for a note when you choose Reject or Requeue. Record drawers show structured sections, evidence and collapsed History in one scroll.
