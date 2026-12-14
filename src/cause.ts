@@ -137,7 +137,7 @@ export function makeCause(kind: CauseKind, message: string, status?: number, cod
 
 const UNKNOWN: Cause = { kind: "unknown", message: "cause not available from opencode" }
 
-type Found = { status?: number; code?: string; message?: string; named?: { name: string; message: string }; typed?: { type: string; message: string } }
+type Found = { blocked?: "sandbox" | "permission_denied"; status?: number; code?: string; message?: string; named?: { name: string; message: string }; typed?: { type: string; message: string } }
 
 function take(found: Found, value: unknown, depth: number) {
   if (value === null || value === undefined || depth > 8) return
@@ -153,6 +153,14 @@ function take(found: Found, value: unknown, depth: number) {
   }
   const o = value as Record<string, unknown>
   const message = objectOf(o.data)?.message ?? o.message
+  if (!found.blocked) {
+    for (const tag of [o.type, o.kind, o.code, o.name]) {
+      if (typeof tag !== "string") continue
+      if (/^sandbox/i.test(tag)) found.blocked = "sandbox"
+      else if (/^(permission|EACCES$|EPERM$)/i.test(tag)) found.blocked = "permission_denied"
+      if (found.blocked) break
+    }
+  }
   if (!found.named && typeof o.name === "string" && o.name && typeof message === "string")
     found.named = { name: o.name, message }
   if (!found.typed && typeof o.type === "string" && o.type.startsWith("provider.") && typeof message === "string")
@@ -167,10 +175,12 @@ function take(found: Found, value: unknown, depth: number) {
   if (Array.isArray(value)) for (const item of value.slice(-30).reverse()) take(found, item, depth + 1)
 }
 
-export function extractCause(value: unknown): Cause | undefined {
+export function extractCause(value: unknown, providerOnly = false): Cause | undefined {
   const found: Found = {}
   take(found, value, 0)
   const typed = found.typed
+  if (found.blocked && !typed) return providerOnly ? undefined
+    : makeCause(found.blocked, found.message ?? found.blocked, found.status, found.code)
   if (typed && found.status === undefined) {
     const status = Number(/\((\d{3})\)/.exec(typed.message)?.[1])
     if (status >= 400 && status <= 599) found.status = status
@@ -186,6 +196,9 @@ export function extractCause(value: unknown): Cause | undefined {
     else if (kind === "unknown") kind = "provider_error"
   }
   if (kind === "unknown") return undefined
+  if (providerOnly && !typed && !(found.status && (kind !== "provider_error" || found.status >= 500)) && !QUOTA_CODES.has(found.code ?? "")
+    && !AUTH_CODES.has(found.code ?? "") && !MODEL_CODES.has(found.code ?? "") && found.code !== "resource_exhausted"
+    && !/^(?:ProviderAuthError|QuotaError|RateLimitError|APIError)$/.test(found.named?.name ?? "")) return undefined
   const cause = makeCause(kind, found.named?.message ?? typed?.message ?? found.message ?? kind, found.status, found.code)
   const provider = /^([A-Za-z][\w.-]{0,30}) request failed/.exec(typed?.message ?? "")?.[1]
   if (provider) cause.provider = provider

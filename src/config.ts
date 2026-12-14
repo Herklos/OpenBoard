@@ -8,6 +8,7 @@ import { canonicalDomain } from "./domain-alias.ts"
 export type RoleClass = "manager" | "executor" | "validator"
 export type RoleLimits = { max_steps_per_session: number; idle_stop_seconds: number }
 export type Role = {
+  providers?: string[]
   class: RoleClass
   mode?: "interactive"
   description?: string
@@ -248,12 +249,18 @@ export function parseRunner(raw: unknown): RunnerConfig {
   return out
 }
 
+function validProviders(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((model) => typeof model === "string" && /^[^/\s]+\/\S+$/.test(model))
+}
+
 const ROLE_KEYS = ["description", "skill", "independent_of", "check"] as const
 
 /** Role fields the board keeps. `isolation: worktree` is only valid on an executor. */
 export function parseRole(name: string, r: any): Role & { error?: string } {
   if (!r || !["manager", "executor", "validator"].includes(r.class))
     return { class: "executor", writes: [], error: `invalid role ${name}` }
+  if (r.providers !== undefined && !validProviders(r.providers))
+    return { class: r.class, writes: [], error: `roles.${name}.providers must be a list of provider/model strings` }
   if (r.mode !== undefined && r.mode !== "interactive")
     return { class: r.class, writes: [], error: `roles.${name}.mode is unknown` }
   if (r.isolation !== undefined && r.isolation !== "worktree")
@@ -292,6 +299,7 @@ export function parseRole(name: string, r: any): Role & { error?: string } {
     class: r.class, description: r.description, skill: r.skill, writes: r.writes ?? [], independent_of: r.independent_of, check: r.check,
     ...(r.max_children !== undefined ? { max_children: r.max_children as number } : {}),
     ...(children ? { children } : {}),
+    ...(r.providers !== undefined ? { providers: r.providers } : {}),
     ...(r.mode ? { mode: "interactive" as const } : {}), ...(runner ? { runner } : {}), ...(r.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
   }
 }
@@ -418,6 +426,7 @@ function parseUsage(raw: unknown): Config["usage"] {
 }
 
 export type Config = {
+  providers?: string[]
   push: { enabled: boolean }
   sandbox: SandboxConfig
   domains: Record<string, Domain>
@@ -668,7 +677,7 @@ export function loadConfig(boardDir: string): Config {
   const roles: Record<string, Role> = Object.assign(Object.create(null), ...Object.values(domains).map((d) => d.roles))
   let roleError: string | undefined
   for (const [name, r] of Object.entries<any>(raw.roles ?? {})) {
-    const parsed = parseRole(name, r)
+    const parsed = parseRole(name, r?.class === undefined && r?.providers !== undefined && roles[name] ? { ...roles[name], ...r } : r)
     if (parsed.error) roleError ??= parsed.error
     const { error: _e, ...role } = parsed
     roles[name] = role
@@ -686,13 +695,14 @@ export function loadConfig(boardDir: string): Config {
   const approvals = parseApprovals(raw.approvals)
   const runner = parseRunner(raw.runner)
   if (roleError && !runner.error) runner.error = roleError
+  if (raw.providers !== undefined && !validProviders(raw.providers)) runner.error ??= "providers must be a list of provider/model strings"
   const sandbox = parseSandbox(raw.sandbox)
   if (sandbox.error && !runner.error) runner.error = sandbox.error
   const { error: _sandboxError, ...sandboxConfig } = sandbox
   const server = raw.server
   const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
   const observability = parseObservability(raw.observability)
-  return { push: { enabled }, sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
+  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

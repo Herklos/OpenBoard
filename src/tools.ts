@@ -139,13 +139,13 @@ export const TOOLS: ToolDef[] = [
         return parked ? { ...view(r), parked } : view(r)
       }),
       ...(i.needs_you === true ? [
-        ...loginGroups(b.suspendedRoles()).map((group) => ({
+        ...loginGroups(b.suspendedRoles().filter(({ reason }) => !reason?.startsWith("Needs you:"))).map((group) => ({
           id: `login:${group.provider.toLowerCase()}`, kind: "runner",
           title: loginNeededLine(group.provider, group.roles),
           phase: "suspended", status: "held", resume: `openboard login ${group.provider}`,
         })),
-        ...b.suspendedRoles().filter(({ role, cause }) => !(cause?.kind === "auth" && cause.provider)).map(({ role, failures, until, cause, reason }) => ({
-          id: `runner:${role}`, kind: "runner", title: suspensionLine(role, failures, until, cause),
+        ...b.suspendedRoles().filter(({ cause, reason }) => reason?.startsWith("Needs you:") || !(cause?.kind === "auth" && cause.provider)).map(({ role, failures, until, cause, reason }) => ({
+          id: `runner:${role}`, kind: "runner", title: reason?.startsWith("Needs you:") ? reason : suspensionLine(role, failures, until, cause),
           phase: "suspended", status: "held", reason, resume: "board_runner_resume",
         })),
         ...(b.runner.breaker?.tripped?.day === b.utcDay() ? [{

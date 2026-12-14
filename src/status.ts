@@ -104,7 +104,7 @@ export function waitingLine(root: string, logPath: string, now: Date, startupRun
       return line === "waiting to start" ? [] : [{ role, line }]
     })
     const auth = Object.entries(board.runner.suspended).flatMap(([role, held]) =>
-      held.cause?.kind === "auth" && held.cause.provider ? [{ role, cause: held.cause }] : [])
+      !held.reason?.startsWith("Needs you:") && held.cause?.kind === "auth" && held.cause.provider ? [{ role, cause: held.cause }] : [])
     const authGroups = loginGroups(auth).filter((group) => group.roles.some((role) => roles.includes(role)))
     const authRoles = new Set(authGroups.flatMap((group) => group.roles))
     const rest = actionable.filter((item) => !authRoles.has(item.role))
@@ -328,7 +328,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   const merge = mergeLines(board)
   const leases = board.records().filter((record) => record.run.leaseExpired).map((record) => `${record.id} lease expired (not yet recorded)`)
   const rejected = (facts.inbox?.rejected ?? []).map((item) => `rejected inbox ${item.name}: ${item.message}`)
-  const login = loginGroups(Object.entries(board.runner.suspended).map(([role, held]) => ({ role, cause: held.cause })))
+  const login = loginGroups(Object.entries(board.runner.suspended).filter(([, held]) => !held.reason?.startsWith("Needs you:")).map(([role, held]) => ({ role, cause: held.cause })))
     .map((group) => loginNeededLine(group.provider, group.roles))
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
