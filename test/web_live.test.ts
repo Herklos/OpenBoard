@@ -60,9 +60,13 @@ test("working now renders a running row, idle reasons, and text only when enable
       { role: "reviewer", reason: "waiting: no eligible records" },
     ],
   }))
-  assert.match(same, /Idle/)
+  assert.match(same, /Nothing running\./)
   assert.match(same, /no eligible records/)
   assert.doesNotMatch(same, /builder/)
+  const quiet = renderWorking(workingNow([], { now, showText: false, titles, waiting: [] }))
+  assert.match(quiet, /Nothing running\./)
+  assert.equal(quiet.match(/work-idle/g)?.length, 1)
+  assert.doesNotMatch(quiet, /<button/)
 })
 
 test("today strip counts sessions, done cards, failures and tokens", () => {
@@ -97,8 +101,23 @@ test("today strip counts sessions, done cards, failures and tokens", () => {
   assert.match(html, /3/)
   assert.match(html, /1/)
   assert.match(html, /412k/)
-  const unknown = renderToday(todayNumbers({ now: new Date(now), sessions: 0, limit: 20, events: [], activity: [{ ts: day, type: "end" }] }))
-  assert.match(unknown, /n\/a/)
+  const unknown = renderToday(todayNumbers({ now: new Date(now), sessions: 0, limit: 20, events: [], activity: [] }))
+  assert.match(unknown, /0\/20/)
+  assert.match(unknown, /cards done/)
+  assert.match(unknown, /failed/)
+  assert.doesNotMatch(unknown, /tokens/)
+  assert.doesNotMatch(unknown, /cost/)
+  assert.doesNotMatch(unknown, /n\/a/)
+  const priced = todayNumbers({
+    now: new Date(now), sessions: 1, limit: 20, events: [],
+    activity: [{ ts: day, type: "end", tokens: { output: 10 }, cost: 0.02 }],
+  })
+  assert.equal(priced.cost, 0.02)
+  const pricedHtml = renderToday(priced)
+  assert.match(pricedHtml, /10/)
+  assert.match(pricedHtml, /tokens/)
+  assert.match(pricedHtml, /\$0\.02/)
+  assert.match(pricedHtml, /cost/)
   const started = journalSentence({ ts: day, verb: "runner_started", actor: "Runner", record: "T-1" })
   const released = journalSentence({ ts: day, verb: "lease_released", actor: "builder", record: "T-1", detail: "server_restart" })
   assert.match(started, /started/)

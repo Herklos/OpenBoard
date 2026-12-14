@@ -495,11 +495,11 @@ export const HOME = {
   today: "Today",
   noActivity: "No activity yet.",
   working: "Working now",
-  idle: "Idle",
+  idle: "Nothing running.",
   sessions: "sessions",
   cardsDone: "cards done",
   failed: "failed",
   tokens: "tokens",
-  unavailable: "n/a",
+  cost: "cost",
   stepCount: "steps",
 } as const

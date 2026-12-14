@@ -1,7 +1,7 @@
 import type { Message, Proposal } from "../../chat.ts"
 import type { ActivityLine } from "../../activity.ts"
 import { domainLabel } from "../domains.ts"
-import { renderToday, renderWorking, type TodayNumbers, type WorkWaiting } from "../live.ts"
+import { renderToday, renderWorking, workingNow, type TodayNumbers, type WorkWaiting } from "../live.ts"
 import { ago, HOME, kindLabel } from "../text.ts"
 import { button, h } from "./dom.ts"
 
@@ -183,7 +183,7 @@ export function home(actions: {
     if (data.live) live = data.live
     if (data.today) todayNumbers = data.today
     paintWork()
-    const strip = todayNumbers ? renderToday(todayNumbers) : ""
+    const strip = renderToday(todayNumbers ?? { sessions: 0, limit: 0, done: 0, failures: 0, tokens: null, cost: null, cells: 0 })
     const recent = data.activity.length ? data.activity.map((event) => h("p", { class: "home-line" },
       h("time", { class: "quiet" }, ago((Date.now() - Date.parse(String(event.ts))) / 1000)), " ",
       String(event.sentence ?? ""))) : [h("p", { class: "quiet" }, HOME.noActivity)]

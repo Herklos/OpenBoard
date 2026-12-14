@@ -81,10 +81,10 @@ export type TodayInput = {
   sessions: number
   limit: number
   events: { ts: string; type: string; id?: string; phase?: string; status?: string; outcome?: string }[]
-  activity: { ts: string; type: string; tokens?: { input?: number; output?: number; reasoning?: number; cache_read?: number; cache_write?: number } }[]
+  activity: { ts: string; type: string; tokens?: { input?: number; output?: number; reasoning?: number; cache_read?: number; cache_write?: number }; cost?: number }[]
 }
 
-export function todayNumbers(input: TodayInput): { sessions: number; limit: number; done: number; failures: number; tokens: number | null; cells: number } {
+export function todayNumbers(input: TodayInput): { sessions: number; limit: number; done: number; failures: number; tokens: number | null; cost: number | null; cells: number } {
   const day = input.now.toISOString().slice(0, 10)
   const today = (ts: string) => ts.slice(0, 10) === day
   const done = new Set<string>()
@@ -96,22 +96,32 @@ export function todayNumbers(input: TodayInput): { sessions: number; limit: numb
   }
   let tokens = 0
   let known = false
+  let cost = 0
+  let costKnown = false
   for (const line of input.activity) {
-    if (line.type !== "end" || !today(line.ts) || !line.tokens) continue
-    for (const value of Object.values(line.tokens)) {
-      if (typeof value === "number") { known = true; tokens += value }
+    if (line.type !== "end" || !today(line.ts)) continue
+    if (line.tokens) {
+      for (const value of Object.values(line.tokens)) {
+        if (typeof value === "number") { known = true; tokens += value }
+      }
     }
+    if (typeof line.cost === "number") { costKnown = true; cost += line.cost }
   }
   const cells = input.limit > 0 ? Math.max(0, Math.min(20, Math.round(input.sessions / input.limit * 20))) : 0
-  return { sessions: input.sessions, limit: input.limit, done: done.size, failures, tokens: known ? tokens : null, cells }
+  return { sessions: input.sessions, limit: input.limit, done: done.size, failures, tokens: known ? tokens : null, cost: costKnown ? cost : null, cells }
 }
 
 export type TodayNumbers = ReturnType<typeof todayNumbers>
 
+function money(n: number): string {
+  return `$${n >= 100 ? String(Math.round(n)) : n.toFixed(2)}`
+}
+
 export function renderToday(numbers: TodayNumbers): string {
-  const tokens = numbers.tokens === null ? HOME.unavailable : compactCount(numbers.tokens)
   const cells = Array.from({ length: 20 }, (_, index) => `<i class="${index < numbers.cells ? "today-on" : ""}"></i>`).join("")
-  return `<div class="today-strip"><div class="today-k"><b>${numbers.sessions}/${numbers.limit}</b><span class="quiet">${HOME.sessions}</span><span class="today-bar">${cells}</span></div><div class="today-k"><b>${numbers.done}</b><span class="quiet">${HOME.cardsDone}</span></div><div class="today-k"><b>${numbers.failures}</b><span class="quiet">${HOME.failed}</span></div><div class="today-k"><b>${esc(tokens)}</b><span class="quiet">${HOME.tokens}</span></div></div>`
+  const tokens = numbers.tokens == null ? "" : `<div class="today-k"><b>${esc(compactCount(numbers.tokens))}</b><span class="quiet">${HOME.tokens}</span></div>`
+  const cost = numbers.cost == null ? "" : `<div class="today-k"><b>${esc(money(numbers.cost))}</b><span class="quiet">${HOME.cost}</span></div>`
+  return `<div class="today-strip"><div class="today-k"><b>${numbers.sessions}/${numbers.limit}</b><span class="quiet">${HOME.sessions}</span><span class="today-bar">${cells}</span></div><div class="today-k"><b>${numbers.done}</b><span class="quiet">${HOME.cardsDone}</span></div><div class="today-k"><b>${numbers.failures}</b><span class="quiet">${HOME.failed}</span></div>${tokens}${cost}</div>`
 }
 
 export type AgentRole = {
