@@ -213,3 +213,13 @@ progress::-moz-progress-bar { background: var(--accent); }
   .record-list.dense .record-row { grid-template-columns: auto minmax(0, 1fr); }
   .record-list .refs { grid-column: 2; grid-row: 2; justify-self: start; }
 }
+
+.card[data-need] { border-left: 0; border-top: 1px solid var(--border); opacity: 1; }
+.need-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.need-head .card-open { position: relative; display: block; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
+.need-head .age { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+[data-need] .question { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.need-line, [data-option] { white-space: nowrap; overflow-x: auto; max-width: 100%; }
+.need-line { color: var(--ink-2); margin: 0; }
+.need-blockers { margin: 0; padding: 0; }
+.need-blockers li::before { content: "• "; }

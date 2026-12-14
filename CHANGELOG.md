@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Approval requests and held cards can include a structured reason with blockers and recommended choices. Needs me groups cards with the same cause and confirms which cards the choice applies to. The CLI shows the reason and accepts `openboard choose`.
+
 ## 0.8.3 - 2026-12-14
 
 ### Added

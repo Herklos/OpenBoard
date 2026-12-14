@@ -358,7 +358,7 @@ function restoreDrafts(root: ParentNode | null): void {
 }
 
 function captureNeeds(root: ParentNode | null): void {
-  root?.querySelectorAll("article[data-need] > [data-need-toggle]").forEach((node) => {
+  root?.querySelectorAll("article[data-need] [data-need-toggle]").forEach((node) => {
     const card = node.closest("article[data-need]")
     const id = (card as HTMLElement | null)?.dataset.need ?? ""
     if (id) needOpen.set(id, node.getAttribute("aria-expanded") !== "false")
@@ -375,7 +375,7 @@ function setNeedExpanded(card: HTMLElement, toggle: Element, open: boolean): voi
 }
 
 function applyNeeds(root: ParentNode | null): void {
-  root?.querySelectorAll("article[data-need] > [data-need-toggle]").forEach((node) => {
+  root?.querySelectorAll("article[data-need] [data-need-toggle]").forEach((node) => {
     const card = node.closest("article[data-need]")
     if (!(card instanceof HTMLElement)) return
     const id = card.dataset.need ?? ""
@@ -846,6 +846,13 @@ function bind(root: ParentNode | null) {
           return
         }
       }
+      if (el.dataset.act === "choose") {
+        if (el.dataset.option === "reject" && note instanceof HTMLTextAreaElement && note.required && !note.reportValidity()) return
+        const applies = card?.querySelector("[data-applies]")?.textContent
+        if (applies && !window.confirm(applies)) return
+        payload.option = el.dataset.option
+        payload.hash = el.dataset.hash
+      }
       if (note instanceof HTMLTextAreaElement && note.value) payload.note = note.value
       const buttons = card?.querySelectorAll("[data-act]") ?? []
       buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = true })
@@ -968,7 +975,7 @@ async function postAction(payload: Record<string, unknown>, opts: { toast?: bool
       clearDraft("file:title")
       clearDraft("file:body")
     }
-    if (id && (action === "approve" || action === "reject" || action === "requeue")) clearDraft(`note:${id}`)
+    if (id && (action === "approve" || action === "reject" || action === "requeue" || action === "choose")) clearDraft(`note:${id}`)
   }
   if (opts.toast !== false && outcome !== "note_required") showToast(action, id, outcome, role)
   return { status: res.status, outcome, queued }

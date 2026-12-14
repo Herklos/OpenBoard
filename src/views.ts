@@ -5,10 +5,10 @@ import { breakerLine, loginGroups, loginNeededLine, sanitizeProviderText } from 
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { providerGuidance } from "./credentials.ts"
 import { published } from "./guards.ts"
-import { pendingHash } from "./inbox.ts"
+import { decisionSeen, groupHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
-import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type RunnerState } from "./store.ts"
+import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type NeedsReason, type RunnerState } from "./store.ts"
 import { clip } from "./text.ts"
 import { branchView } from "./worktree.ts"
 
@@ -23,7 +23,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   held: "Held",
   failed: "Failed",
 }
-export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate", "domain"] as const
+export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate", "domain", "blockers", "options", "groupKey", "sameAs", "sameAsHash"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit", "roleSessions"] as const
 export const DOMAIN_FIELDS = ["name", "title", "icon", "owns", "screens", "badge"] as const
@@ -110,7 +110,9 @@ type Card = {
   work: WorkView | null
   untrusted?: true
 }
-type NeedsItem = {
+type NeedsItem = Omit<NeedsReason, "summary"> & {
+  sameAs?: string[]
+  sameAsHash?: string
   id: string
   title: string
   kind: string
@@ -223,16 +225,15 @@ export function pulseFromBoard(board: Board, now: Date) {
   }
 }
 
-function sinceOf(record: BoardRecord, history: ViewsHistory | undefined): string {
+function waitingEntry(record: BoardRecord, history: ViewsHistory | undefined): HistoryEntry | undefined {
   const entries = history?.entries ?? []
   const want = record.run.phase === "awaiting_approval"
     ? ["approval_requested", "submitted", "accepted", "approved"]
     : ["held", "failed"]
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i]!
-    if (want.includes(entry.event)) return entry.ts
+    if (want.includes(entry.event)) return entry
   }
-  return history?.updated ?? history?.created ?? ""
 }
 
 function ageSeconds(sinceUtc: string, now: Date): number {
@@ -445,9 +446,13 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
 
   if (!want || want === "needs") {
     const items: NeedsItem[] = []
+    const waitingSeq = new Map<string, number>()
     for (const record of [...phaseOf(index, "awaiting_approval"), ...phaseOf(index, "held")]) {
       const history = state.history(record.id)
-      const sinceUtc = sinceOf(record, history)
+      const entry = waitingEntry(record, history)
+      const sinceUtc = entry?.ts ?? history?.updated ?? history?.created ?? ""
+      const reason = record.run.pending?.reason
+      if (reason?.groupKey) waitingSeq.set(record.id, entry?.seq ?? record.seq)
       const last = record.run.last
       items.push({
         id: record.id,
@@ -455,15 +460,14 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         kind: record.kind,
         sinceUtc,
         ageSeconds: ageSeconds(sinceUtc, now),
-        decision: record.run.pending?.summary ?? record.run.reason ?? (record.run.phase === "awaiting_approval" ? "approve or reject" : NOT_SET),
+        decision: reason?.summary ?? record.run.pending?.summary ?? record.run.reason ?? (record.run.phase === "awaiting_approval" ? "approve or reject" : NOT_SET),
         summary: record.run.pending ? (record.run.pending.summary ?? record.run.last?.summary ?? null) : null,
+        ...(reason ? { ...reason, blockers: reason.blockers ?? [] } : {}),
         evidence: last?.evidence ?? null,
         submitter: last ? { role: last.role, family: last.family } : null,
         reply: replyOf(record),
         commands: commandsOf(record),
-        seen: record.run.phase === "awaiting_approval" && record.run.pending
-          ? { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: pendingHash(record) }
-          : null,
+        seen: record.run.pending && (reason || record.run.phase === "awaiting_approval") ? decisionSeen(record) : null,
         requeueable: record.run.phase === "held" || (record.run.phase === "awaiting_approval" && record.run.pending?.gate !== true),
         gate: parkGate(record),
         domain: domainOf(record, state.config),
@@ -546,7 +550,23 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       })
     }
     items.sort((a, b) => a.sinceUtc < b.sinceUtc ? -1 : a.sinceUtc > b.sinceUtc ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-    const capped = capList(items, BOUNDS.needs)
+    const groups = new Map<string, NeedsItem[]>()
+    for (const item of items) {
+      if (!item.groupKey) continue
+      const group = groups.get(item.groupKey) ?? []
+      group.push(item)
+      groups.set(item.groupKey, group)
+    }
+    const grouped = new Set<NeedsItem>()
+    for (const group of groups.values()) {
+      if (group.length < 2) continue
+      group.sort((a, b) => a.sinceUtc.localeCompare(b.sinceUtc) || (waitingSeq.get(a.id)! - waitingSeq.get(b.id)!))
+      const [lead, ...others] = group
+      lead!.sameAs = others.map(({ id }) => id)
+      lead!.sameAsHash = groupHash(group)
+      for (const item of others) grouped.add(item)
+    }
+    const capped = capList(items.filter((item) => !grouped.has(item)), BOUNDS.needs)
     noteCut(capped.truncated)
     out.needs = { items: capped.items, ...(capped.truncated ? { truncated: true } : {}) }
   }

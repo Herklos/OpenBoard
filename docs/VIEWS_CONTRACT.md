@@ -17,7 +17,7 @@ Stable names. A test fails if this block and `NAME_LOCK` in `src/views.ts` disag
 ```names
 views: needs, board, agents, failures, roadmap, release, activity, record, domains, records
 columns: queued, in_progress, in_review, needs_you, done, held, failed
-needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands, seen, requeueable, gate, domain
+needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands, seen, requeueable, gate, domain, blockers, options, groupKey, sameAs, sameAsHash
 card: id, title, step, role, tags, openDependsOn, blocked, lease, work
 lease: role, session, expiresAt
 agent: role, class, family, model, state, held, lastExit, consecutiveFailures, startsToday, dailyLimit, roleSessions
@@ -107,6 +107,8 @@ An unknown view name throws `unknown_view` and lists the valid names. `record` f
 `records` row: `{id, title, kind, status, column, step, role, refs, domain, untrusted}` plus optional additive `fields` (`date`, `order` when set on the record). Filter with `kind` (comma-separated) and optional `status` (comma-separated). Bound 100.
 
 Needs items also carry additive `domain` (from the record or the owning domain; null on a single-domain board is fine).
+
+When a needs item has a structured reason, its `summary` and `blockers` carry that reason. `options` contains the supplied choices, and `groupKey` groups cards under the oldest waiting item. The lead lists the other card IDs in `sameAs` and carries a `sameAsHash` for checking the group at confirmation.
 
 OB14b changes how the page draws these objects. The names, fields and bounds in this contract are the lock; new views and fields are additive.
 
