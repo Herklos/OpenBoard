@@ -32,10 +32,18 @@ const needs = {
   description: "Required when the next step is an owner gate (human.approve). summary is one line up to 200 characters; blockers is an array and may be empty; options is 2 or 3 items with id and label and exactly one recommended true; groupKey when other cards share the decision.",
   ...obj({
     summary: str("The owner's decision in one line, up to 200 characters"),
-    blockers: { ...strings, maxItems: 10, items: { type: "string", maxLength: 200 } },
+    blockers: { type: "array", maxItems: 10, items: { anyOf: [
+      { type: "string", maxLength: 200 },
+      obj({
+        kind: { enum: ["dependency", "conflict", "limit", "failure", "decision", "merge", "other"] },
+        cause: { type: "string", maxLength: 120 },
+        ref: { type: "string", maxLength: 64 },
+        unblock: obj({ action: { type: "string", maxLength: 32 }, hint: { type: "string", maxLength: 100 } }, ["action", "hint"]),
+      }, ["kind", "cause"]),
+    ] } },
     options: { type: "array", maxItems: 3, items: obj({
       id: { type: "string", pattern: "^[a-z0-9_-]{1,32}$" },
-      label: str("Short action label"), recommended: { type: "boolean" },
+      label: str("Short action label"), recommended: { type: "boolean" }, needs_note: { type: "boolean" },
     }, ["id", "label"]) },
     groupKey: { type: "string", pattern: "^[A-Za-z0-9:_-]{1,64}$" },
   }, ["summary"]),

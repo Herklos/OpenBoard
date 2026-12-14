@@ -93,9 +93,12 @@ test("the JSX note ends the build skill", () => {
   assert.ok(read("templates/domains/engineering/skills/build/SKILL.md").endsWith(note))
 })
 
-test("the repo skills are the engineering domain skills", () => {
-  for (const skill of ["plan", "build", "verify"])
-    assert.equal(read(`.opencode/skills/${skill}/SKILL.md`), read(`templates/domains/engineering/skills/${skill}/SKILL.md`), skill)
+test("the repo skills are the engineering domain skills", async (t) => {
+  for (const skill of ["plan", "build", "verify"]) {
+    await t.test(skill, () => {
+      assert.equal(read(`.opencode/skills/${skill}/SKILL.md`), read(`templates/domains/engineering/skills/${skill}/SKILL.md`))
+    })
+  }
 })
 
 test("plan and build skills each tell the worker to quote the check shown by claim or get", () => {

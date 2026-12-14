@@ -55,7 +55,7 @@ test("one text module owns visible copy, and rendered screens stay in English", 
   assert.match(renderNeeds(views.needs), /Reply/)
   assert.match(renderNeeds(views.needs), /This page is read-only\. Run this in your terminal or in opencode:/)
   assert.doesNotMatch(renderNeeds(views.needs), /Read only\./)
-  const record = renderRecord({ id: "T-1", title, reply: "openboard approve T-1", history: [{ ts: "2026-12-10T16:20:00.000Z", event: "filed" }] })
+  const record = renderRecord({ id: "T-1", title, reply: "openboard approve T-1", history: [{ ts: "2026-12-10T16:20:00.000Z", event: "claimed" }] })
   assert.match(record, /Reply/)
   assert.match(record, /2026-12-10 16:20 UTC/)
 })

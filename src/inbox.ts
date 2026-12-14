@@ -62,6 +62,7 @@ export function groupHash(members: { id: string; seen: InboxItem["seen"] | null 
 export function choiceOf(record: BoardRecord, optionId: string, note?: string) {
   const option = record.run.pending?.reason?.options?.find(({ id }) => id === optionId)
   if (!option) throw new BoardError("unknown_option", `No option ${optionId} for ${record.id}.`)
+  if (option.needs_note && !note?.trim()) throw new BoardError("note_required", `Provide a note for ${option.label}.`)
   if (optionId === "approve" || optionId === "requeue") return { action: optionId, note }
   if (optionId === "reject") return { action: optionId, note: note?.trim() ? note : option.label }
   return { action: "approve" as const, note: `chose ${option.label}${note ? `: ${note}` : ""}` }

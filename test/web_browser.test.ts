@@ -312,7 +312,7 @@ test("in write mode a note draft survives a re-render, the action toast outlasts
   assert.equal(p.cli(["init"]).code, 0)
   const boardDir = join(p.dir, ".board")
   const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
-  const { id } = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  const { id } = board.file({ kind: "spec_row", title: "Needs a decision", fields: { goal: "Keep one disclosure" } }, "planner")
   board.claim("planner", { ...A, session: "s-plan", agent: "planner" })
   board.submit("s-plan", id, { summary: "draft" })
   board.claim("reviewer", { ...B, session: "s-rev", agent: "reviewer" })
@@ -323,13 +323,15 @@ test("in write mode a note draft survives a re-render, the action toast outlasts
   try {
     await send("Page.navigate", { url: `${web.url}&screen=needs` })
     assert.ok(await until(`!!document.querySelector('[data-act="reject"]')`), "write controls")
-    await read(`(() => { const note = document.querySelector('textarea[data-draft="note:${id}"]'); note.focus(); note.value = "keep this note"; note.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#app").firstElementChild.dataset.old = "1" })()`)
-    assert.equal(await read(`document.querySelector("details.reply-commands").open`), false)
-    await read(`document.querySelector("details.reply-commands > summary").click()`)
-    assert.equal(await read(`document.querySelector("details.reply-commands").open`), true)
+    assert.equal(await read(`document.querySelector("textarea[data-note]").getClientRects().length`), 0)
+    await read(`document.querySelector('[data-act="reject"]').click()`)
+    await read(`(() => { const note = document.querySelector('textarea[data-draft="note:${id}"]'); note.value = "keep this note"; note.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#app").firstElementChild.dataset.old = "1" })()`)
+    assert.equal(await read(`document.querySelector("details.record-details").open`), false)
+    await read(`document.querySelector("details.record-details > summary").click()`)
+    assert.equal(await read(`document.querySelector("details.record-details").open`), true)
     board.file({ kind: "task", title: "Trigger a re-render" }, "planner")
     assert.ok(await until(`!document.querySelector("#app").firstElementChild?.dataset.old`), "re-rendered")
-    assert.equal(await read(`document.querySelector("details.reply-commands").open`), true)
+    assert.equal(await read(`document.querySelector("details.record-details").open`), true)
     assert.equal(await read(`document.querySelector('textarea[data-draft="note:${id}"]')?.value`), "keep this note")
     await read(`document.querySelector('[data-act="reject"]').click()`)
     assert.ok(await until(`/Reject/.test(document.querySelector("#toast")?.textContent || "")`), "toast shown")
@@ -493,8 +495,21 @@ test("a 401 from /api/action or inbox DELETE kills auth and schedules no further
       form.requestSubmit()
     })()`)
     assert.ok(await until(`!!document.querySelector('[data-act="approve"]')`), "re-authed")
-    await read(`document.querySelector('[data-act="approve"]').click()`)
+    assert.equal(await read(`document.querySelector("[data-note-field]").hidden`), true)
+    assert.equal(await read(`document.querySelector("[data-add-note]")?.textContent`), "Add note")
+    await read(`document.querySelector("[data-add-note]").click()`)
+    assert.equal(await read(`document.activeElement.matches("textarea[data-note]:optional")`), true)
+    await read(`(() => {
+      const note = document.querySelector("textarea[data-note]")
+      note.value = "Approved with a follow-up"
+      window.fetch = (url, init) => {
+        if (url === "/api/action") window.approval = JSON.parse(init.body)
+        return window.__realFetch(url, init)
+      }
+      document.querySelector('[data-act="approve"]').click()
+    })()`)
     assert.ok(await until(`!!document.querySelector("[data-cancel]")`), "queued cancel")
+    assert.equal(await read("window.approval?.note"), "Approved with a follow-up")
     await read(`(() => {
       window.afterAuth = []
       window.armed = false

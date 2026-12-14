@@ -28,6 +28,10 @@ domain: name, title, icon, owns, screens, badge
 recordRow: id, title, kind, status, column, step, role, refs, domain, untrusted, fields
 ```
 
+Card data is additive. `board.cards` and `records.items` may include `ageSeconds`, `owner_role`, `acceptance`, `risks` and `usage`. The Needs me and record views also expose `goal`, `scope`, `depends_on`, `notes` and `legacyAcceptance` when present. `scope` has `in` and `out` lists. `acceptance` is a list of `{id,text,state?}` and `risks` is a list of `{text,level?}`. `usage` exposes known `tokens` and `cost_usd` from runner exits attributed to the record. The record view can also include epic `progress`, release `included` items and verdict evidence. The web record endpoint adds a tool-call count and up to 50 tool names for History.
+
+A structured blocker projects as `{kind,cause,since,ref?,unblock?}`. The view derives `since` from the waiting transition. Older string blockers still work. An option can set `needs_note` to require a note. Existing records keep their text body and legacy acceptance. These fields do not require a journal migration.
+
 `seen` on a needs item is `{ phase, step, pendingHash }` only while the record is `awaiting_approval` and has `run.pending`; otherwise it is `null`. `step` is the current step label and `pendingHash` is the approval hash from `src/inbox.ts`. `requeueable` is true for a `held` record or an `awaiting_approval` record whose pending step is not a gate, the records `openboard requeue` accepts.
 
 Column ids and the labels `openboard board` prints:

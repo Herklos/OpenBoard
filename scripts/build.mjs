@@ -21,6 +21,7 @@ const page = await build({
   legalComments: "none",
   minifyWhitespace: true,
   minifySyntax: true,
+  minifyIdentifiers: true,
   define: { FILE_KINDS: JSON.stringify(KINDS) },
   logLevel: "warning",
 })

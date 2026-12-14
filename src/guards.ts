@@ -42,9 +42,36 @@ export function acceptanceCheckRefusal(texts: readonly string[], check: string |
   }
 }
 
+const shortText = (value: unknown, max: number): value is string =>
+  typeof value === "string" && value.trim().length > 0 && value.length <= max
+
+function onlyFields(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).every((key) => keys.includes(key))
+}
+
+function shortList(value: unknown, max: number, check: (item: unknown) => boolean): value is unknown[] {
+  return Array.isArray(value) && value.length <= max && [...value].every(check)
+}
+
+export function acceptanceText(value: unknown): string[] {
+  if (typeof value === "string") return value.trim() ? [value] : []
+  return Array.isArray(value) ? value.map((item) => item?.text).filter((text) => typeof text === "string") : []
+}
+
 export function checkFieldTypes(fields: Record<string, unknown>, id: string): Refusal | null {
   for (const [field, valid, expected] of [
-    ["acceptance", (value: unknown) => typeof value === "string", "a string"],
+    ["goal", (value: unknown) => shortText(value, 280), "text of 280 characters or fewer"],
+    ["acceptance", (value: unknown) => typeof value === "string" || shortList(value, 12, (item) =>
+      onlyFields(item, ["id", "text", "state"]) && shortText(item.id, 64) && shortText(item.text, 140)
+      && (item.state === undefined || ["todo", "pass", "fail", "na"].includes(String(item.state)))),
+    "a list of 12 items or fewer with id, text of up to 140 characters and optional todo, pass, fail or na state"],
+    ["scope", (value: unknown) => onlyFields(value, ["in", "out"]) &&
+      [value.in, value.out].every((items) => items === undefined || shortList(items, 8, (text) => shortText(text, 100))),
+    "in and out lists of up to 8 entries of 100 characters each"],
+    ["risks", (value: unknown) => shortList(value, 5, (item) =>
+      onlyFields(item, ["text", "level"]) && shortText(item.text, 140) &&
+      (item.level === undefined || ["low", "med", "high"].includes(String(item.level)))),
+    "a list of up to 5 risks with text of up to 140 characters and optional low, med or high level"],
     ["date", validDate, "a real YYYY-MM-DD date"],
   ] as const) {
     if (Object.hasOwn(fields, field) && !valid(fields[field]))
@@ -127,7 +154,7 @@ export const EVALUATORS: Record<GuardName, { at: "claim" | "submit"; evaluate(ct
     at: "submit",
     evaluate({ record }) {
       const acceptance = record.fields.acceptance
-      if (record.kind !== "epic" || (typeof acceptance === "string" && acceptance.trim())) return null
+      if (record.kind !== "epic" || acceptanceText(acceptance).length) return null
       return { code: "epic_acceptance_missing", message: `${record.id} needs acceptance criteria.`, next: "Submit a non-blank acceptance field." }
     },
   },

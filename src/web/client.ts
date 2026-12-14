@@ -234,6 +234,7 @@ const dismissedRefused = new Set<string>()
 const optimisticQueued = new Map<string, { requestId: string; action: string; at: number }>()
 const needOpen = new Map<string, boolean>()
 const drafts = new Map<string, { value: string; start: number | null; end: number | null; focus: boolean }>()
+const noteChoices = new Map<string, string>()
 const noteErrors = new Map<string, string>()
 
 function rememberDepositedAt(items: OverlayItem[], receiptNow: number): void {
@@ -402,6 +403,13 @@ function restoreDrafts(root: ParentNode | null): void {
       return
     }
     node.value = saved.value
+    const choice = noteChoices.get(node.dataset.draft ?? "")
+    const field = choice ? node.closest<HTMLElement>("[data-note-field]") : null
+    if (field && choice) {
+      field.hidden = false
+      field.dataset.choice = choice
+      if (node instanceof HTMLTextAreaElement) node.required = choice === "reject"
+    }
     if (!saved.focus) return
     node.focus()
     if (!(node instanceof HTMLSelectElement) && saved.start !== null && saved.end !== null) node.setSelectionRange(saved.start, saved.end)
@@ -416,41 +424,30 @@ function restoreDrafts(root: ParentNode | null): void {
   })
 }
 
-function captureNeeds(root: ParentNode | null): void {
-  root?.querySelectorAll("article[data-need] [data-need-toggle]").forEach((node) => {
-    const card = node.closest("article[data-need]")
-    const id = (card as HTMLElement | null)?.dataset.need ?? ""
-    if (id) needOpen.set(id, node.getAttribute("aria-expanded") !== "false")
-  })
-  root?.querySelectorAll("details[data-need]").forEach((node) => {
-    if (node instanceof HTMLDetailsElement) needOpen.set(node.dataset.need ?? "", node.open)
-  })
-}
+const cardClamps = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measureCards)
 
-function setNeedExpanded(card: HTMLElement, toggle: Element, open: boolean): void {
-  toggle.setAttribute("aria-expanded", open ? "true" : "false")
-  card.classList.toggle("is-open", open)
-  needOpen.set(card.dataset.need ?? "", open)
+function measureCards(): void {
+  for (const card of appEl?.querySelectorAll("article[data-need]") ?? []) {
+    const details = card.querySelector<HTMLDetailsElement>(".record-details[data-measure]")
+    if (!details || details.open) continue
+    details.hidden = ![...card.querySelectorAll(".record-summary, .blocker-cause, .title a, .record-reason")]
+      .some((node) => node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth)
+  }
 }
 
 function applyNeeds(root: ParentNode | null): void {
-  root?.querySelectorAll("article[data-need] [data-need-toggle]").forEach((node) => {
-    const card = node.closest("article[data-need]")
-    if (!(card instanceof HTMLElement)) return
-    const id = card.dataset.need ?? ""
-    const open = needOpen.has(id) ? needOpen.get(id)! : true
-    setNeedExpanded(card, node, open)
-    node.addEventListener("click", (event) => {
-      event.stopPropagation()
-      setNeedExpanded(card, node, node.getAttribute("aria-expanded") !== "true")
-    })
-  })
-  root?.querySelectorAll("details[data-need]").forEach((node) => {
-    if (!(node instanceof HTMLDetailsElement)) return
+  cardClamps?.disconnect()
+  root?.querySelectorAll<HTMLDetailsElement>(".record-details").forEach((node) => {
     const id = node.dataset.need ?? ""
-    if (needOpen.has(id)) node.open = needOpen.get(id)!
-    node.addEventListener("toggle", () => needOpen.set(id, node.open))
+    node.open = needOpen.get(id) === true
+    if (node.open) node.hidden = false
+    node.addEventListener("toggle", () => {
+      needOpen.set(id, node.open)
+      measureCards()
+    })
+    if (node.parentElement) cardClamps?.observe(node.parentElement)
   })
+  measureCards()
 }
 
 function showToast(action: string, id: string, outcome: string, role = ""): void {
@@ -462,6 +459,7 @@ function showToast(action: string, id: string, outcome: string, role = ""): void
 
 function clearDraft(key: string): void {
   drafts.delete(key)
+  noteChoices.delete(key)
   document.querySelectorAll(`[data-draft="${key}"]`).forEach((node) => {
     if (node instanceof HTMLInputElement && node.type === "radio") {
       node.checked = node.value === "spec_row"
@@ -526,16 +524,6 @@ function setStatus(text: string) {
 
 function show(html: string, target: Element | null = appEl) {
   if (target) target.innerHTML = html
-}
-
-function selectTab(host: Element | null, name: string): void {
-  if (!host || !name) return
-  host.querySelectorAll("[data-tab]").forEach((tab) => {
-    tab.setAttribute("aria-selected", (tab as HTMLElement).dataset.tab === name ? "true" : "false")
-  })
-  host.querySelectorAll("[data-tab-panel]").forEach((panel) => {
-    if (panel instanceof HTMLElement) panel.hidden = panel.dataset.tabPanel !== name
-  })
 }
 
 function composerDialog(): HTMLDialogElement | null {
@@ -832,9 +820,11 @@ function bind(root: ParentNode | null) {
     void reload().catch(() => setStatus("reconnecting"))
   })
   onClick(root, "[data-id]", (el, event) => {
+    if (event instanceof MouseEvent && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return
+    event.preventDefault()
     event.stopPropagation()
     const id = el.dataset.id
-    if (id) void openRecord(id, el.dataset.openTab).catch(() => setStatus("reconnecting"))
+    if (id) void openRecord(id).catch(() => setStatus("reconnecting"))
   })
   const query = root?.querySelector<HTMLInputElement>("[data-activity-query]")
   const commitActivityQuery = (raw: string) => {
@@ -893,10 +883,6 @@ function bind(root: ParentNode | null) {
     needsFilter = node.dataset.needsFilter || "all"
     paintLast()
   })
-  onClick(root, "[data-tab]", (node) => {
-    const name = node.dataset.tab
-    if (name) selectTab(node.closest(".panel, #detail, article"), name)
-  })
   onClick(root, "[data-more]", (node) => {
     const col = node.closest(".col")
     const hidden = [...(col?.querySelectorAll("article[hidden]") ?? [])].slice(0, 50)
@@ -907,7 +893,7 @@ function bind(root: ParentNode | null) {
   })
   bindCopy(root)
   onClick(root, "[data-back]", () => closeDetail())
-  onClick(root, "[data-act]", (el) => {
+  onClick(root, "[data-act], [data-add-note]", (el) => {
       if (el instanceof HTMLButtonElement && el.disabled) return
       const form = el.closest("form[data-decide]")
       if (form && el.dataset.act) {
@@ -923,6 +909,21 @@ function bind(root: ParentNode | null) {
       if (el.dataset.phase) payload.seen = { phase: el.dataset.phase, step: el.dataset.step ?? "", pendingHash: el.dataset.hash ?? "" }
       const card = el.closest("article")
       const note = card?.querySelector("textarea[data-note]")
+      const field = note?.closest<HTMLElement>("[data-note-field]")
+      const addNote = el.hasAttribute("data-add-note")
+      const choice = addNote ? "approve" : el.dataset.option ?? el.dataset.act
+      if (field && (addNote || ((choice === "reject" || choice === "requeue" || el.hasAttribute("data-needs-note")) && (field.hidden || field.dataset.choice !== choice)))) {
+        field.hidden = false
+        if (!choice) return
+        field.dataset.choice = choice
+        if (note instanceof HTMLTextAreaElement) {
+          if (note.dataset.draft) noteChoices.set(note.dataset.draft, choice)
+          note.required = choice === "reject" || el.hasAttribute("data-needs-note")
+          note.focus()
+        }
+        return
+      }
+      if (addNote) return
       if (el.dataset.act === "reject") {
         const decision = decideShortcut("reject", note instanceof HTMLTextAreaElement ? note.value : "")
         if (decision.kind === "error") {
@@ -931,14 +932,14 @@ function bind(root: ParentNode | null) {
         }
       }
       if (el.dataset.act === "choose") {
-        if (el.dataset.option === "reject" && note instanceof HTMLTextAreaElement && note.required && !note.reportValidity()) return
+        if (field?.dataset.choice === choice && note instanceof HTMLTextAreaElement && note.required && !note.reportValidity()) return
         const applies = card?.querySelector("[data-applies]")?.textContent
         if (applies && !window.confirm(applies)) return
         payload.option = el.dataset.option
         payload.hash = el.dataset.hash
       }
-      if (note instanceof HTMLTextAreaElement && note.value) payload.note = note.value
-      const buttons = card?.querySelectorAll("[data-act]") ?? []
+      if (note instanceof HTMLTextAreaElement && note.value && field?.dataset.choice === choice) payload.note = note.value
+      const buttons = card?.querySelectorAll("[data-act], [data-add-note]") ?? []
       buttons.forEach((btn) => { if (btn instanceof HTMLButtonElement) btn.disabled = true })
       void postAction(payload)
         .catch(() => setStatus("reconnecting"))
@@ -964,6 +965,13 @@ function bind(root: ParentNode | null) {
           btn.setAttribute("aria-pressed", btn.dataset.act === node.value ? "true" : "false")
         }
       })
+      const note = form?.querySelector<HTMLTextAreaElement>("textarea[data-note]")
+      const field = note?.closest<HTMLElement>("[data-note-field]")
+      if (field && note && node.value === "reject") {
+        field.hidden = false
+        field.dataset.choice = node.value
+        if (note.dataset.draft) noteChoices.set(note.dataset.draft, node.value)
+      }
       const hint = form?.querySelector("[data-decide-hint]")
       if (hint instanceof HTMLElement) hint.hidden = true
     })
@@ -1427,7 +1435,6 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   const scrollY = window.scrollY
   noteActivityIncoming(model.views)
   captureDrafts(appEl)
-  captureNeeds(appEl)
   const write = Boolean(model.write)
   const overlay = overlayForPaint()
   const refused = Object.fromEntries(refusedById)
@@ -1580,13 +1587,14 @@ async function openSession(id: string) {
   detailEl.setAttribute("aria-modal", "true")
   setBackdrop(true)
   activityText = body.text === true
+  detailEl.removeAttribute("aria-labelledby")
   show(renderSessionDrawer(body.drawer), detailEl)
   bind(detailEl)
   const closeBtn = detailEl.querySelector<HTMLElement>("[data-back], [data-detail-close]")
   closeBtn?.focus()
 }
 
-async function openRecord(id: string, tab?: string) {
+async function openRecord(id: string) {
   const res = await api(`/api/record/${encodeURIComponent(id)}`)
   if (!res.ok || !detailEl) return
   if (document.activeElement instanceof HTMLElement) detailReturn = document.activeElement
@@ -1594,9 +1602,14 @@ async function openRecord(id: string, tab?: string) {
   detailEl.setAttribute("role", "dialog")
   detailEl.setAttribute("aria-modal", "true")
   setBackdrop(true)
-  show(renderRecord(await res.json() as Record<string, unknown>), detailEl)
+  const record = await res.json() as Record<string, unknown>
+  const needs = lastViews?.needs as { items?: { id: string; sameAs?: string[]; sameAsHash?: string }[] } | undefined
+  const group = needs?.items?.find((item) => item.sameAs?.length && (item.id === id || item.sameAs.includes(id)))
+  if (group?.id === id) Object.assign(record, { sameAs: group.sameAs, sameAsHash: group.sameAsHash })
+  else if (group) record.options = []
+  detailEl.setAttribute("aria-labelledby", "record-title")
+  show(renderRecord(record, writeMode, Date.now()), detailEl)
   bind(detailEl)
-  if (tab) selectTab(detailEl, tab)
   const params = hashParamsOf(location.hash)
   if (params.get("record") !== id) {
     params.set("record", id)

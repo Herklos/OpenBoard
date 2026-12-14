@@ -45,8 +45,11 @@ test("structured approval and blocked verification replay and group under the ol
     assert.deepEqual(result.items[0].options, reason.options)
     const html = renderNeeds(result, true)
     assert.match(html, /Use local storage \(recommended\)/i)
-    assert.match(html, /\+1 more/)
-    assert.match(html, /<details class="question-more"><summary>\+1 more<\/summary>.*Fourth.*<\/details>/)
+    const [preview, details] = html.split('<details class="record-details"')
+    assert.match(preview, /First.*Second.*Third/)
+    assert.doesNotMatch(preview, /Fourth/)
+    assert.match(details, /<summary>Details<\/summary>.*Fourth.*<\/details>/)
+    assert.equal(html.match(/<details\b/g)?.length, 1)
     assert.ok(html.includes(`${task.id} · ${other.id} same cause`))
     assert.ok(html.includes(`Applies to ${task.id} and ${other.id}`))
   } finally { replay.close() }
