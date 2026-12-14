@@ -693,11 +693,84 @@ test("top chrome hosts nav and context filters without page overflow across the 
       assert.equal(box.moreVisible, box.moreItems > 0, `More at ${width}`)
     }
     assert.equal(new Set(needsWidths).size, 1, `Needs me widths: ${needsWidths.join(", ")}`)
-    assert.deepEqual(labels, [[true, true], [true, true], [false, false], [false, false]])
+    assert.deepEqual(labels, [[true, true], [true, true], [false, false], [true, false]])
   } finally {
     await page.close()
     await web.close()
     board.close()
+  }
+})
+
+test("Home and Needs me fit their phone header on one row", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(findChrome()!)
+  const { send, read, until } = page
+  try {
+    await send("Page.navigate", { url: `${web.url}&screen=home` })
+    assert.ok(await until(`!!document.querySelector("[data-compose-open]")`))
+    for (const [width, height] of [[390, 844], [360, 780]]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true })
+      for (const screen of ["home", "needs"]) {
+        await read(`document.querySelector('#utility [data-screen="${screen}"], #needs-slot [data-screen="${screen}"]').click()`)
+        assert.ok(await until(`document.body.dataset.screen === "${screen}"`))
+        const layout = await read(`(() => {
+          const header = document.querySelector(".top")
+          const project = header.querySelector("#project")
+          const controls = [...header.querySelectorAll("button, summary, a, #project")]
+            .filter(el => !el.closest("#utility") && el.checkVisibility())
+          const boxes = controls.map(el => el.getBoundingClientRect()).sort((a, b) => a.left - b.left)
+          const centers = boxes.map(box => box.top + box.height / 2)
+          const newButton = header.querySelector("[data-compose-open]")
+          return {
+            short: header.offsetHeight <= 64,
+            row: Math.max(...centers) - Math.min(...centers) <= 1,
+            fits: boxes.every((box, i) => box.left >= (boxes[i - 1]?.right ?? 0) && box.right <= innerWidth),
+            overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+            project: project.checkVisibility() && getComputedStyle(project).textOverflow === "ellipsis",
+            newButton: [newButton.offsetWidth, newButton.offsetHeight, /New/.test(newButton.getAttribute("aria-label"))],
+            needs: document.querySelectorAll('.chrome [data-screen="needs"]').length,
+            utility: [...document.querySelectorAll('#utility button')].map(button => button.getAttribute("aria-label")),
+            menu: !!header.querySelector('summary[aria-label="More options"]')?.checkVisibility(),
+          }
+        })()`)
+        assert.deepEqual(layout, {
+          short: true, row: true, fits: true, overflow: false, project: true,
+          newButton: [44, 44, true], needs: 1, utility: ["Home", "Activity", "Stats", "Agents"], menu: true,
+        }, `${screen} at ${width}x${height}`)
+      }
+    }
+    const key = async (key: string, windowsVirtualKeyCode: number) => {
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode, text: key === "Enter" ? "\r" : "" })
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode })
+    }
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true })
+    await read('document.querySelector("#status summary").focus()')
+    await key("Tab", 9)
+    assert.equal(await read("document.activeElement.getAttribute('aria-label')"), "More options")
+    await key("Enter", 13)
+    assert.equal(await read('document.querySelector("#phone-options").open'), true)
+    assert.equal(await read(`(() => {
+      const panel = document.querySelector(".phone-options-panel")
+      const buttons = [...panel.querySelectorAll("button")]
+      return buttons.length === 2 && buttons.every(button =>
+        button.clientWidth === panel.clientWidth - 8 && button.scrollWidth <= button.clientWidth)
+    })()`), true)
+    await key("Tab", 9)
+    assert.equal(await read('document.activeElement.matches("button[data-theme-toggle]")'), true)
+    const theme = await read("document.documentElement.dataset.theme")
+    await key("Enter", 13)
+    assert.notEqual(await read("document.documentElement.dataset.theme"), theme)
+    await key("Enter", 13)
+    await key("Tab", 9)
+    await key("Tab", 9)
+    assert.equal(await read('document.activeElement.matches(`button#search-open[aria-label="Search (/)"]`)'), true)
+    await key("Enter", 13)
+    assert.equal(await read('document.activeElement.matches("#jump input")'), true)
+  } finally {
+    await page.close()
+    await web.close()
   }
 })
 

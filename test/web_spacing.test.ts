@@ -740,7 +740,7 @@ test("spacing polish: structured cards and drawer fit at desktop, tablet and pho
 
 const headerControlsScript = `(() => {
   const selectors = [
-    ".identity", "#status .status-pill", "[data-compose-open]", "[data-agents-open]", "[data-theme-toggle]",
+    ".identity", "#status .status-pill", "[data-compose-open]", "[data-agents-open]", innerWidth < 480 ? "#phone-options > summary" : "[data-theme-toggle]",
     ".top [data-screen=needs]", "#search-open", "#nav-host nav > button", "nav > .more > summary", "#utility button[data-screen]",
   ]
   const controls = selectors.flatMap(selector => [...document.querySelectorAll(selector)]

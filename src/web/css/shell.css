@@ -7,7 +7,8 @@
 #nav-host button, #nav-host summary { padding-inline: var(--space-2); font: 600 var(--t-meta) var(--font-sans); }
 html:has(#context:not([hidden])) { --stick: calc(var(--top-h) + 52px); }
 
-.brand-home, .utility button, [data-theme-toggle], #search-open { position: relative; display: inline-flex; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h); padding: 0; color: var(--ink-2); border: 0; border-radius: var(--r-sm); background: transparent; flex: none; }
+.brand-home, .utility button, [data-theme-toggle], #search-open, #phone-options > summary { position: relative; display: inline-flex; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h); padding: 0; color: var(--ink-2); border: 0; border-radius: var(--r-sm); background: transparent; flex: none; }
+#phone-options { display: none; }
 .brand-home { color: var(--accent); }
 .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .utility { display: flex; flex: none; align-items: center; gap: 0; }
@@ -144,8 +145,12 @@ nav .more-panel { position: absolute; z-index: 5; top: calc(100% + var(--space-1
 .card.is-cursor,
 article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 
+@media (480px <= width <= 820px) {
+  #project { display: none; }
+}
+
 @media (width <= 820px) {
-  #project, .needs-label { display: none; }
+  .needs-label { display: none; }
   #needs-slot { position: relative; }
   #needs-slot button:focus-visible::after { content: attr(title); position: absolute; z-index: 5; top: 100%; right: 0; padding: var(--space-1) var(--space-2); background: var(--surface-2); color: var(--ink-2); border-radius: var(--r-sm); }
 }
@@ -182,7 +187,18 @@ article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 
 @media (width < 480px) {
   :root { --bottom-h: 56px; --bottom-inset: env(safe-area-inset-bottom, 0px); }
+  .top { --control-h: 44px; flex-wrap: nowrap; height: var(--top-h); }
   .brand-home { display: none; }
+  .chrome > #nav-host:not(:empty) { margin-inline: var(--gutter); }
+  .identity { gap: var(--space-1); }
+  #domain-host:not(:empty) + #project:not(:empty)::before { content: none; }
+  #phone-options { display: block; position: relative; flex: none; }
+  #phone-options > summary { list-style: none; cursor: pointer; font-size: 22px; }
+  #phone-options > summary::-webkit-details-marker { display: none; }
+  #phone-options:not([open]) .phone-options-panel { display: none; }
+  .phone-options-panel { position: absolute; z-index: 5; top: 100%; right: 0; min-width: max-content; padding: var(--space-1); background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--r-sm); box-shadow: var(--shadow-drawer); }
+  #phone-options .phone-options-panel button { justify-content: flex-start; gap: var(--space-2); width: 100%; padding-inline: var(--space-2); font: 600 var(--t-meta) var(--font-sans); }
+  .phone-options-panel .nav-label { position: static; width: auto; height: auto; clip-path: none; }
   .utility [data-screen="home"] { display: inline-flex; }
   .utility { position: fixed; z-index: 4; inset: auto 0 0; justify-content: center; height: calc(var(--bottom-h) + var(--bottom-inset)); padding-bottom: var(--bottom-inset); background: var(--surface-1); border-top: 1px solid var(--border); }
   body:has(#detail:not([hidden]), #help:not([hidden]), #jump:not([hidden])) .utility { z-index: 1; }

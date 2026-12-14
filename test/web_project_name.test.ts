@@ -7,9 +7,9 @@ const shell = readFileSync(new URL("../src/web/css/shell.css", import.meta.url),
 const client = readFileSync(new URL("../src/web/client.ts", import.meta.url), "utf8")
 const css = pageAssets["/app.css"]!.body
 
-test("compact headers hide the project name and the desktop retains its full label", () => {
+test("intermediate headers hide the project name and other widths retain its full label", () => {
   for (const source of [shell, css]) {
-    assert.match(source, /@media\s*\(width\s*<=\s*820px\)\s*\{\s*#project,\s*\.needs-label\s*\{\s*display:\s*none/)
+    assert.match(source, /@media\s*\(480px\s*<=\s*width\s*<=\s*820px\)\s*\{\s*#project\s*\{\s*display:\s*none/)
   }
   const assign = client.slice(client.indexOf("if (snap.project)"), client.indexOf("if (snap.runner)"))
   assert.match(assign, /textContent = snap\.project/)

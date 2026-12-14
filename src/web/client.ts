@@ -348,8 +348,36 @@ function toggleScheme(): void {
   schemeLabel()
 }
 
+const themeToggle = document.querySelector("[data-theme-toggle]")
+const phoneOptions = document.querySelector<HTMLDetailsElement>("#phone-options")
+const phoneOptionsPanel = phoneOptions?.querySelector(".phone-options-panel")
+const topBar = phoneOptions?.parentElement
+if (topBar && navHost && phoneOptions && phoneOptionsPanel && themeToggle && searchOpener) {
+  const phone = window.matchMedia("(width < 480px)")
+  const searchLabel = searchOpener.getAttribute("aria-label") ?? ""
+  const layoutHeader = () => {
+    if (phone.matches) {
+      topBar.after(navHost)
+      phoneOptionsPanel.append(themeToggle, searchOpener)
+    } else {
+      composeSlot?.before(navHost)
+      topBar.append(themeToggle, searchOpener)
+      phoneOptions.open = false
+    }
+    searchOpener.setAttribute("aria-label", phone.matches ? "Search (/)" : searchLabel)
+    fitNav?.()
+  }
+  layoutHeader()
+  phone.addEventListener("change", layoutHeader)
+}
 schemeLabel()
-document.querySelector("[data-theme-toggle]")?.addEventListener("click", () => toggleScheme())
+themeToggle?.addEventListener("click", () => {
+  toggleScheme()
+  if (phoneOptions?.open) {
+    phoneOptions.open = false
+    phoneOptions.querySelector("summary")?.focus()
+  }
+})
 
 let since = "7d"
 const searchSince = searchParam("since")
@@ -2039,6 +2067,11 @@ document.addEventListener("keydown", (event) => {
       setBackdrop(false)
       return
     }
+    if (phoneOptions?.open) {
+      phoneOptions.open = false
+      phoneOptions.querySelector("summary")?.focus()
+      return
+    }
     statusEl?.querySelectorAll("details[open]").forEach((panel) => panel.removeAttribute("open"))
     document.querySelector("nav details.more[open]")?.removeAttribute("open")
     domainHost?.querySelector("details[open]")?.removeAttribute("open")
@@ -2155,9 +2188,12 @@ window.addEventListener("popstate", () => {
 })
 
 agentsOpener?.addEventListener("click", openAgents)
-searchOpener?.addEventListener("click", openJump)
+searchOpener?.addEventListener("click", () => {
+  if (phoneOptions) phoneOptions.open = false
+  openJump()
+})
 document.addEventListener("click", (event) => {
-  for (const panel of document.querySelectorAll("details.status-pill[open], .chrome .more[open], #domain-host details[open]")) {
+  for (const panel of document.querySelectorAll("details.status-pill[open], .chrome .more[open], #domain-host details[open], #phone-options[open]")) {
     if (event.target instanceof Node && event.target.isConnected && !panel.contains(event.target)) panel.removeAttribute("open")
   }
 })
