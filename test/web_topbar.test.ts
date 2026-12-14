@@ -4,7 +4,7 @@ import { test } from "node:test"
 import { pageAssets } from "../src/web/generated.ts"
 import { globalHome, homeHref } from "../src/web/domains.ts"
 import { renderActivity } from "../src/web/activity-screen.ts"
-import { resolveBoardKind, renderApp, renderBoard, renderNav, renderNeeds, renderStatusPill } from "../src/web/render.ts"
+import { resolveBoardKind, renderApp, renderBoard, renderNav, renderNeeds, renderShellStatus, renderStatusPill } from "../src/web/render.ts"
 import { renderStats } from "../src/web/stats-html.ts"
 
 const css = pageAssets["/app.css"]!.body
@@ -146,6 +146,40 @@ test("configured tabs contain only the domain's screens", () => {
   const nav = renderNav("needs", { domainScreens: [{ id: "roadmap", title: "Roadmap" }] })
   assert.doesNotMatch(nav, /class="more"|data-screen="release"|data-screen="needs"/)
   assert.match(nav, /data-screen="roadmap"/)
+})
+
+test("the status host is one pill and its menu lists connection, rejected items and drift", () => {
+  const refused = [
+    { id: "T-1", reason: "stale", target: "T-1" },
+    { id: "T-2", reason: "locked", target: "T-2" },
+  ]
+  const drift = { installed: "0.8.5", current: "0.8.6" }
+  const cases = [
+    renderShellStatus({ state: "live", when: "1 s ago" }),
+    renderShellStatus({ state: "live", when: "1 s ago", refused, write: true }),
+    renderShellStatus({ state: "live", when: "1 s ago", drift }),
+  ]
+  for (const html of cases) assert.equal(html.match(/class="status-pill/g)?.length, 1)
+  const rejected = cases[1]!
+  assert.match(rejected, /is-missing/)
+  assert.match(rejected, /aria-label="2 rejected"/)
+  assert.match(rejected, /Live · updated 1 s ago/)
+  assert.match(rejected, /<strong>T-1<\/strong><span>stale<\/span>[\s\S]*data-status-requeue="T-1"/)
+  assert.match(rejected, /<strong>T-2<\/strong><span>locked<\/span>[\s\S]*data-status-requeue="T-2"/)
+  assert.match(rejected, /openboard inbox --clear-rejected/)
+  const drifted = cases[2]!
+  assert.match(drifted, /is-stopped/)
+  assert.match(drifted, /aria-label="Plugin drift"/)
+  assert.match(drifted, /Live · updated 1 s ago/)
+  assert.match(drifted, /Installed 0\.8\.5, CLI 0\.8\.6\./)
+  assert.match(drifted, /openboard doctor --fix/)
+  const offline = renderShellStatus({ state: "reconnecting", refused, write: true, drift })
+  assert.equal(offline.match(/class="status-pill/g)?.length, 1)
+  assert.match(offline, /is-reconnecting/)
+  assert.match(offline, /aria-label="Offline"/)
+  assert.match(offline, /data-status-requeue="T-2"/)
+  assert.match(offline, /openboard inbox --clear-rejected/)
+  assert.match(offline, /openboard doctor --fix/)
 })
 
 test("rejected status lists escaped ids and reasons with a requeue action when writable", () => {

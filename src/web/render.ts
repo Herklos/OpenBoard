@@ -286,7 +286,16 @@ function statusLabel(state: string): string {
   return state
 }
 
-export function renderStatusPill(opts: { severity: string; label: string; key?: string; detail?: string; command?: string; rejected?: { id: string; reason: string; target?: string }[]; write?: boolean }): string {
+export function renderStatusPill(opts: {
+  severity: string
+  label: string
+  key?: string
+  detail?: string
+  command?: string
+  rejected?: { id: string; reason: string; target?: string }[]
+  write?: boolean
+  follow?: { detail?: string; command?: string }[]
+}): string {
   const cls = opts.severity === "live" ? "live"
     : opts.severity === "reconnecting" || opts.severity === "offline" ? "reconnecting"
     : opts.severity === "stopped" || opts.severity === "drift" ? "stopped"
@@ -297,15 +306,36 @@ export function renderStatusPill(opts: { severity: string; label: string; key?: 
         `<li><strong>${esc(id)}</strong><span>${esc(reason)}</span>${opts.write && target ? `<button type="button" class="ghost" data-status-requeue="${esc(target)}">${esc(actionVerb("requeue"))}</button>` : ""}</li>`).join("")}</ul>`
     : ""
   const command = opts.command ? copyBlock(opts.command) : ""
+  const follow = (opts.follow ?? []).map((item) => `${item.detail ? `<p class="banner-text">${esc(item.detail)}</p>` : ""}${item.command ? copyBlock(item.command) : ""}`).join("")
   const icon = cls === "live" ? '<span class="live-dot" aria-hidden="true"></span>' : statusIcon(cls)
-  return `<details class="status-pill banner is-${cls}" data-status="${esc(opts.key ?? opts.severity)}"><summary aria-label="${esc(opts.label)}">${icon}<span class="banner-text${cls === "live" ? " sr" : ""}" role="status" aria-live="polite">${esc(opts.label)}</span></summary><div class="status-menu">${detail}${reasons}${command}</div></details>`
+  return `<details class="status-pill banner is-${cls}" data-status="${esc(opts.key ?? opts.severity)}"><summary aria-label="${esc(opts.label)}">${icon}<span class="banner-text sr" role="status" aria-live="polite">${esc(opts.label)}</span></summary><div class="status-menu">${detail}${command}${reasons}${follow}</div></details>`
 }
 
-export function renderBanner(state: string, when = ""): string {
-  const entry = STATE_TEXT[state] ?? { text: state, command: "" }
-  const text = entry.text.replaceAll("{when}", when || unknownWhen)
-  const severity = state === "journal stopped" ? "stopped" : state === "live" || state === "reconnecting" ? state : "auth"
-  return renderStatusPill({ severity, key: "connection", label: statusLabel(state), detail: text + (entry.after ? ` ${entry.after}` : ""), command: entry.command })
+export function renderShellStatus(opts: {
+  state: string
+  when?: string
+  refused?: { id: string; reason: string; target?: string }[]
+  write?: boolean
+  drift?: { installed: string; current: string }
+}): string {
+  const entry = STATE_TEXT[opts.state] ?? { text: opts.state, command: "" }
+  const text = entry.text.replaceAll("{when}", opts.when || unknownWhen)
+  const connection = opts.state === "journal stopped" ? "stopped" : opts.state === "live" || opts.state === "reconnecting" ? opts.state : "auth"
+  const refused = opts.refused ?? []
+  const severity = connection !== "live" ? connection : refused.length ? "rejected" : opts.drift ? "drift" : "live"
+  const label = severity === "rejected" ? `${refused.length} rejected` : severity === "drift" ? "Plugin drift" : statusLabel(opts.state)
+  const follow = [
+    ...(refused.length ? [{ command: clearRejectedHint }] : []),
+    ...(opts.drift ? [{ detail: `Installed ${opts.drift.installed}, CLI ${opts.drift.current}.`, command: "openboard doctor --fix" }] : []),
+  ]
+  return renderStatusPill({
+    severity, key: "connection", label, detail: text + (entry.after ? ` ${entry.after}` : ""), command: entry.command,
+    rejected: refused.length ? refused : undefined, write: opts.write, follow,
+  })
+}
+
+export function renderBanner(state: string, when = "", extra?: { refused?: { id: string; reason: string; target?: string }[]; write?: boolean; drift?: { installed: string; current: string } }): string {
+  return renderShellStatus({ state, when, ...extra })
 }
 
 function pill(cls: string, icon: string, label: string): string {
