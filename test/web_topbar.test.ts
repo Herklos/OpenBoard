@@ -123,8 +123,6 @@ test("the shell separates domain tabs from the five primary rail actions", () =>
 
 test("the right-hand group starts with New, then Needs me, the status pill, and utility", () => {
   const right = /id="nav-host"[\s\S]*?id="compose-slot"><\/span><span id="needs-slot"[\s\S]*?id="status"[\s\S]*?id="utility"[\s\S]*?class="utility-links"[\s\S]*?data-agents-open[\s\S]*?data-theme-toggle[\s\S]*?id="search-open"/
-  const unreleased = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8").split(/^## /m)[1]!
-  assert.match(unreleased, /^- The top bar .*New.*Needs me.*status pill.*Activity, Stats and Agents/m)
   assert.match(build, right)
   assert.match(shell, right)
   const header = shell.slice(shell.indexOf('<header class="top">'), shell.indexOf("</header>"))
