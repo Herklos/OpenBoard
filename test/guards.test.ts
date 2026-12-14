@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { A, B, PASS, REL, RM, approveAll, approvedSpecAndTask, codeOf, doneTask, openTask, readyTask, tmpBoard, ROOT } from "./helpers.ts"
 import { EVALUATORS, GUARD_NAMES } from "../src/guards.ts"
 import { KINDS } from "../src/store.ts"
+import { TOOLS, runTool } from "../src/tools.ts"
 import { EventLog } from "../src/events.ts"
 import { loadConfig } from "../src/config.ts"
 
@@ -246,6 +247,7 @@ test("release_content_done resolves tasks through spec rows", () => {
   }
 })
 
+<<<<<<< HEAD
 const PLAN = { session: "s-plan-check", model: "anthropic/claude-opus-5-5", agent: "planner" }
 const PING = "evidence check `ping`, exit 0"
 const MATCH = "evidence check `npm test`, exit 0"
@@ -382,4 +384,43 @@ test("evidence check: a missing workflow, step, or check is not a mismatch and d
   assert.equal(other.code, "check_mismatch")
   assert.match(other.message, quoted("bun test"), other.message)
   assert.equal(codeOf(() => preferred.board.file({ kind: "spec_row", title: "other ok", body: "evidence check `bun test`", domain: "other" }, "planner")), "no_error")
+=======
+const tool = (name: string) => TOOLS.find((t) => t.name === name)!
+const callTool = (t: TB, name: string, who: { session: string; model: string; agent: string }, input: Record<string, unknown> = {}) => {
+  const r = runTool(tool(name), t.board, who, input)
+  return { ok: r.ok, body: JSON.parse(r.text) as Record<string, unknown> }
+}
+const planner = { session: "p-check", model: "anthropic/claude-opus-5-5", agent: "planner" }
+
+test("board_claim and board_get name the leased step's configured check, and do not invent one", () => {
+  const custom = "node --test test/custom-check.test.ts"
+  const line = `evidence must name check \`${custom}\` with exit_code 0`
+  const shown = tmpBoard()
+  shown.board.config.roles.builder!.check = custom
+  const id = openTask(shown, "show the check")
+  assert.equal(callTool(shown, "board_get", A, { id }).body.evidence_check, undefined) // queued, not leased
+  const claimed = callTool(shown, "board_claim", A)
+  assert.equal(claimed.body.id, id)
+  assert.equal(claimed.body.evidence_check, line)
+  assert.equal(callTool(shown, "board_get", A, { id }).body.evidence_check, line)
+  assert.equal(callTool(shown, "board_get", B, { id }).body.evidence_check, line) // the step role's check, not the caller's
+
+  shown.board.config.roles.planner!.check = custom
+  const spec = callTool(shown, "board_file", planner, { kind: "spec_row", title: "no tests_pass" }).body
+  const drafted = callTool(shown, "board_claim", planner)
+  assert.equal(drafted.body.id, spec.id)
+  assert.equal(drafted.body.step, "planner.draft_spec")
+  assert.equal(drafted.body.evidence_check, undefined)
+  assert.equal(callTool(shown, "board_get", planner, { id: spec.id }).body.evidence_check, undefined)
+
+  const bare = tmpBoard()
+  delete bare.board.config.roles.builder!.check
+  const bareId = openTask(bare, "no check configured")
+  const bareClaim = callTool(bare, "board_claim", A)
+  assert.equal(bareClaim.body.id, bareId)
+  assert.equal(bareClaim.body.evidence_check, undefined)
+  assert.equal(callTool(bare, "board_get", A, { id: bareId }).body.evidence_check, undefined)
+  assert.doesNotMatch(JSON.stringify(bareClaim.body), /evidence must name check/)
+  assert.doesNotMatch(JSON.stringify(callTool(bare, "board_get", A, { id: bareId }).body), /evidence must name check/)
+>>>>>>> 2390792 (Show the configured evidence check on claim and get)
 })

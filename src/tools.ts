@@ -38,6 +38,15 @@ const stepName = (r: BoardRecord) => {
   return e ? ("step" in e ? e.step : "gate" in e ? `gate:${e.gate}` : undefined) : undefined
 }
 
+/** The leased step's required evidence line, or nothing when tests_pass does not apply or the role has no check. */
+function evidenceCheck(b: Board, r: BoardRecord): string | undefined {
+  if (r.run.phase !== "leased") return
+  const step = r.flow[r.run.pos]
+  if (!step || !("step" in step) || !step.requires?.includes("tests_pass")) return
+  const check = b.config.roles[step.step.split(".")[0]!]?.check
+  return check ? `evidence must name check \`${check}\` with exit_code 0` : undefined
+}
+
 const detailedView = (b: Board, r: BoardRecord) => {
   const links = b.linksOf(r.id)
   return {
@@ -98,8 +107,10 @@ export const TOOLS: ToolDef[] = [
     input: obj({}),
     run: (b, who) => {
       const r = b.claim(who.agent ?? "", who)
-      return "none" in r ? { none: true } : {
-        ...view(r.record), you_are_verifying: r.verifies, owner_notes: b.ownerNotes(r.record.id),
+      if ("none" in r) return { none: true }
+      const evidence_check = evidenceCheck(b, r.record)
+      return {
+        ...view(r.record), ...(evidence_check ? { evidence_check } : {}), you_are_verifying: r.verifies, owner_notes: b.ownerNotes(r.record.id),
         review_notes: b.reviewNotes(r.record.id),
         ...(r.resumed_from ? { resumed_from: r.resumed_from } : {}),
       }
@@ -160,7 +171,11 @@ export const TOOLS: ToolDef[] = [
     name: "board_get",
     description: "Read one record.",
     input: obj({ id: str("Record id") }, ["id"]),
-    run: (b, _who, i) => ({ ...detailedView(b, b.get(i.id)), review_notes: b.reviewNotes(i.id) }),
+    run: (b, _who, i) => {
+      const r = b.get(i.id)
+      const evidence_check = evidenceCheck(b, r)
+      return { ...detailedView(b, r), ...(evidence_check ? { evidence_check } : {}), review_notes: b.reviewNotes(i.id) }
+    },
   },
   {
     name: "board_status",

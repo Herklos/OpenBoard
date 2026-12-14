@@ -98,6 +98,14 @@ test("the repo skills are the engineering domain skills", () => {
     assert.equal(read(`.opencode/skills/${skill}/SKILL.md`), read(`templates/domains/engineering/skills/${skill}/SKILL.md`), skill)
 })
 
+test("plan and build skills each tell the worker to quote the check shown by claim or get", () => {
+  const sentence = "Quote and use the configured role check shown by `board_claim` or `board_get`."
+  for (const skill of ["plan", "build"]) {
+    const text = read(`templates/domains/engineering/skills/${skill}/SKILL.md`)
+    assert.equal(text.split(sentence).length - 1, 1, skill)
+  }
+})
+
 test("the plan skill files tasks in more calls and never asks for a split after approval", () => {
   const plan = read("templates/domains/engineering/skills/plan/SKILL.md")
   assert.doesNotMatch(plan, /ask for the spec to be split/)
