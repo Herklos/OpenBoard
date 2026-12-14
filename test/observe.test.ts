@@ -29,6 +29,11 @@ test("formatEvent renders each activity line, groups tools, and stays quiet", ()
   assert.equal(formatEvent(act("text", { text: "looking" }) as never, { ...ctx, show: ["text"] })?.message, "“looking”")
   assert.equal(formatEvent(act("end", { outcome: "advanced", steps: 4, duration_ms: 90_000, tokens: { input: 30_000, output: 1_000 } }) as never, { ...ctx, card: "T-1" })?.message, "✓ T-1 advanced in 1m30s · 4 steps · 31k tokens")
   assert.equal(formatEvent(act("end", { outcome: "advanced", steps: 1, duration_ms: 1000 }) as never, ctx)?.message, "✓ advanced in 1s · 1 steps")
+  assert.equal(formatEvent(act("end", { outcome: "failed", steps: 2, duration_ms: 5000 }) as never, { ...ctx, level: "verbose" })?.message, "✗ failed in 5s · 2 steps")
+  assert.equal(formatEvent(act("end", { outcome: "idle", steps: 0, duration_ms: 1000 }) as never, { ...ctx, level: "verbose" })?.message, "✗ idle in 1s · 0 steps")
+  assert.equal(formatEvent(act("end", { outcome: "neutral", steps: 1, duration_ms: 1000 }) as never, ctx)?.message, "neutral in 1s · 1 steps")
+  assert.equal(formatEvent(act("end", { outcome: "failed", steps: 2, duration_ms: 5000 }) as never, ctx), undefined)
+  assert.equal(formatEvent(act("end", { outcome: "limit", steps: 30, duration_ms: 1000 }) as never, ctx), undefined)
   assert.equal(formatEvent(act("start", { model: "m" }) as never, { ...ctx, level: "quiet" }), undefined)
   assert.equal(formatEvent(act("tool", { tool: "read", target: "a.ts" }) as never, { ...ctx, level: "verbose" })?.message, "read a.ts")
   const reject = { ts, type: "advanced", data: { id: "T-1", phase: "queued", loops: 1, reason: "clause 2" } } as BoardEvent
@@ -102,6 +107,42 @@ test("tail filters by role, card and session and prints raw ndjson", () => {
   assert.equal(json.length, 1)
   assert.equal(JSON.parse(json[0]!).tool, "read")
   assert.equal(renderTail(items, { level: "normal", session: "ses_2" }).some((s) => s.includes("pulse")), false)
+})
+
+test("tail groups tool activity within 5s and keeps one stop line", () => {
+  const tool = (at: string, name: string, target: string, session = "ses_1") =>
+    ({ ts: at, session, role: "builder", type: "tool", tool: name, target, card: "T-1" })
+  const grouped = renderTail([
+    tool("2026-12-12T10:00:01.000Z", "read", "a.ts"),
+    tool("2026-12-12T10:00:01.500Z", "read", "b.ts", "ses_2"),
+    tool("2026-12-12T10:00:02.000Z", "edit", "a.ts"),
+    tool("2026-12-12T10:00:03.000Z", "edit", "a.ts"),
+    tool("2026-12-12T10:00:08.001Z", "bash", "npm test"),
+  ], { level: "normal" })
+  assert.deepEqual(grouped, [
+    "10:00:03  builder  read a.ts · edit a.ts (2)",
+    "10:00:01  builder  read b.ts",
+    "10:00:08  builder  bash npm test",
+  ])
+  const exact = renderTail([
+    tool("2026-12-12T10:00:00.000Z", "read", "a.ts"),
+    tool("2026-12-12T10:00:05.000Z", "edit", "a.ts"),
+  ], { level: "normal" })
+  assert.deepEqual(exact, ["10:00:05  builder  read a.ts · edit a.ts"])
+  const verbose = renderTail([
+    tool("2026-12-12T10:00:01.000Z", "read", "a.ts"),
+    tool("2026-12-12T10:00:02.000Z", "edit", "a.ts"),
+  ], { level: "verbose" })
+  assert.equal(verbose.length, 2)
+  const stopped = {
+    ts: "2026-12-12T10:00:10.000Z", type: "runner_stopped",
+    data: { role: "builder", session: "ses_1", outcome: "failed", reason: "ended", cause: { kind: "auth", message: "nope" } },
+  } as BoardEvent
+  const end = { ts: "2026-12-12T10:00:10.000Z", session: "ses_1", role: "builder", type: "end", outcome: "failed", steps: 2, duration_ms: 5000, card: "T-1" }
+  const lines = renderTail([end, stopped], { level: "normal" })
+  assert.equal(lines.length, 1)
+  assert.match(lines[0]!, /✗ builder failed: auth nope/)
+  assert.equal(lines[0]!.includes("✓"), false)
 })
 
 test("observability config is validated and hot-reloaded", async (t) => {

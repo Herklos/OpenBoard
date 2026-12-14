@@ -144,7 +144,11 @@ function formatActivity(line: ActivityLine, up?: UpContext): string | LogEntry |
   } else if (line.type === "end") {
     const card = value(up?.card ?? line.card)
     const tokens = compactTokens(line.tokens)
-    message = `✓${card ? ` ${card}` : ""} ${value(line.outcome) || "done"} in ${duration(line.duration_ms ?? 0)} · ${line.steps ?? 0} steps${tokens ? ` · ${tokens} tokens` : ""}`
+    const outcome = value(line.outcome) || "done"
+    const bad = line.outcome === "failed" || line.outcome === "idle" || line.outcome === "limit"
+    if (bad && up && rank(up.level) !== "verbose") return undefined
+    const mark = bad ? "✗" : line.outcome === "advanced" || !line.outcome ? "✓" : ""
+    message = `${[mark, card, outcome].filter(Boolean).join(" ")} in ${duration(line.duration_ms ?? 0)} · ${line.steps ?? 0} steps${tokens ? ` · ${tokens} tokens` : ""}`
   } else return undefined
   if (up && !shown(group, up)) return undefined
   if (!up) return `${timeOf(line.ts)} ${message}`
@@ -199,6 +203,17 @@ export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilte
   }
   const out: string[] = []
   let agentMark: { files: string; at: number } | undefined
+  const toolBuf = new Map<string, { role: string; calls: { tool?: string; target?: string }[]; lastAt: number; lastTs: string }>()
+  const paint = (ts: string, tag: string, message: string) =>
+    opts.paint ? opts.paint(new Date(ts), tag, message) : `${timeOf(ts)}  ${tag}  ${message}`
+  const toolsShown = rank(opts.level) !== "quiet" && (rank(opts.level) === "verbose" || (opts.show ?? DEFAULT_SHOW).includes("tools"))
+  const flushTools = (session: string) => {
+    const buf = toolBuf.get(session)
+    if (!buf) return
+    toolBuf.delete(session)
+    if (!toolsShown || rank(opts.level) === "verbose") return
+    out.push(paint(buf.lastTs, buf.role || "runner", formatToolGroup(buf.calls)))
+  }
   for (const item of slice) {
     if ("data" in item && item.type === "agents_changed") {
       const at = Date.parse(item.ts)
@@ -207,6 +222,21 @@ export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilte
       if (repeat.skip) continue
     }
     if (opts.json) { out.push(JSON.stringify(item)); continue }
+    if (!("data" in item) && item.type === "tool" && rank(opts.level) !== "verbose") {
+      const at = Date.parse(item.ts)
+      const when = Number.isFinite(at) ? at : 0
+      const buf = toolBuf.get(item.session)
+      if (buf && when - buf.lastAt > 5_000) flushTools(item.session)
+      const next = toolBuf.get(item.session) ?? { role: item.role, calls: [], lastAt: when, lastTs: item.ts }
+      next.calls.push({ tool: logText(item.tool, 80), target: logText(item.target, 80) })
+      next.lastAt = when
+      next.lastTs = item.ts
+      next.role = item.role
+      toolBuf.set(item.session, next)
+      continue
+    }
+    const session = "data" in item ? String((item.data as { session?: string }).session ?? "") : item.session
+    if (session && !("data" in item && item.type === "runner_tool")) flushTools(session)
     if (!("data" in item)) {
       if (item.type === "start" && item.model) models.set(item.session, item.model)
       if (item.type === "claim" && item.card) {
@@ -226,7 +256,6 @@ export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilte
         roles.set(data.id, stack)
       }
     }
-    const session = "data" in item ? String((item.data as { session?: string }).session ?? "") : item.session
     const card = "data" in item ? tailKeys(item).card : item.card ?? held.get(item.session)
     const stack = card ? roles.get(card) : undefined
     const entry = formatEvent(item, {
@@ -240,9 +269,9 @@ export function renderTail(items: (BoardEvent | ActivityLine)[], opts: TailFilte
       sentTo: stack && stack.length >= 2 ? stack.at(-2) : stack?.at(-1),
     })
     if (!entry || typeof entry === "string") continue
-    const at = new Date(item.ts)
-    out.push(opts.paint ? opts.paint(at, entry.tag, entry.message) : `${timeOf(item.ts)}  ${entry.tag}  ${entry.message}`)
+    out.push(paint(item.ts, entry.tag, entry.message))
   }
+  for (const session of [...toolBuf.keys()]) flushTools(session)
   return out
 }
 
