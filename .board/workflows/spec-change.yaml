@@ -5,3 +5,5 @@ flow:
   - step: reviewer.critique
   - gate: human.approve
     then: { status: approved }
+  - step: planner.split_tasks
+    requires: [tasks_cite_spec]

@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "domains": {
+    "engineering": {
+      "version": 2,
+      "content": "full",
+      "files": {
+        ".board/domains/engineering.yaml": "44b37e24aaa6cfaaa88100a5e7e89935becd254828284613d3d2e2b5513a1989",
+        ".board/workflows/coding-task.yaml": "79ed750c0229d24d340590eec9482c6d1fc9c48a64824cc4f3edfa54aa916322",
+        ".board/workflows/decision-record.yaml": "fd898989c27dcc2f6f845756e56dede37dc657c0676a5556046bcd71fc7ca580",
+        ".opencode/skills/build/SKILL.md": "6e18c3959dbd44b372547be6203752dfeee8ee4e3511248036501f0cc5616fb8",
+        ".opencode/skills/plan/SKILL.md": "1b637374430f5d8538edd9d860b755d7ee45db54b8d115c3cf92da31778e4f30",
+        ".opencode/skills/verify/SKILL.md": "008748be4d36d4cf44a297ce90a2b3c189a8967516f1036f38b609822c81a0a6"
+      }
+    },
+    "general": {
+      "version": 1,
+      "content": "full",
+      "files": {
+        ".board/domains/general.yaml": "d0f6133e127d36c3f9512834ea993fa9c84280afaa649d818f187626d3edc1c4",
+        ".opencode/agents/primary.md": "27f127c92ba151cc5b1aae45e0c2fa9fe099a9b4610f8b9c167ae458d198eeda",
+        ".opencode/skills/orchestrate/SKILL.md": "3974e529077523eac45db65652a6093e82fcbd87dc89f233e318a7412c407b3d"
+      }
+    },
+    "product": {
+      "version": 1,
+      "content": "full",
+      "files": {
+        ".board/domains/product.yaml": "0a826daaa54e4b677808ddcce6c4325bb49a2d924be0f4bda000a22a2c224ebd",
+        ".board/workflows/discovery.yaml": "458f3c244cd8735a5caf24f5006fcf6b37c5c92ff7ec5122caf1a5bdf7b2115d",
+        ".board/workflows/product-change.yaml": "312866d7e7fbde31a82d6dcff68fe5a22f81dd31f85b74d33357b1b281fc8c97",
+        ".opencode/agents/analyst.md": "6d0489d29a7ab10768c99ea6daaa664a48da592248ca96b58ed20e82f5242c97",
+        ".opencode/agents/critic.md": "070a7521561298a3cc0b3024774e998116a08d74dab6ff59467e1d55d3078ff6",
+        ".opencode/agents/strategist.md": "eea627b61de5af2103e23ac507de19b2fd84a724834a04d7b1e5988d30121cc0",
+        ".opencode/skills/build/SKILL.md": "6e18c3959dbd44b372547be6203752dfeee8ee4e3511248036501f0cc5616fb8",
+        ".opencode/skills/draft/SKILL.md": "ebe44203b13e6ebd2b5c441a3abe0f9c5f4cd445f4150d3770db05c75b95d818",
+        ".opencode/skills/verify/SKILL.md": "008748be4d36d4cf44a297ce90a2b3c189a8967516f1036f38b609822c81a0a6"
+      }
+    }
+  }
+}

@@ -4,10 +4,11 @@ release-out/
 .board/state/
 .board/records/
 .board/BOARD.md
-.board/log/
 .board/runner.stop
 .board/inbox/
 .board/chat/
 .board/.domain-*/
 .board/**/*.bak-*
 .gitignore.bak-*
+.board/log/*.tmp
+.board/log/.lock
