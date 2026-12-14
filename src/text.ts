@@ -6,8 +6,12 @@ export function oneLine(text: string): string {
   return flat === text ? text : flat.trim()
 }
 
+export function countPhrase(n: number, one: string): string {
+  return `${n} ${n === 1 ? one : `${one}s`}`
+}
+
 export function stepPhrase(n: number): string {
-  return `${n} ${n === 1 ? "step" : "steps"}`
+  return countPhrase(n, "step")
 }
 
 export function formatCost(n: number): string {

@@ -223,9 +223,17 @@ function lastCause(board: Board, role: string): Cause | undefined {
 
 function errorsOf(board: Board): StatusError[] {
   const out: StatusError[] = []
+  const continued = new Set<string>()
   for (let i = board.events.length - 1; i >= 0 && out.length < 5; i--) {
     const event = board.events[i]!
     const data = event.data
+    const role = typeof data.role === "string" ? data.role : ""
+    if (event.type === "runner_fallback" || (event.type === "runner_started" && data.retry === true)) continued.add(role)
+    if (event.type === "runner_stopped") {
+      const excused = data.retrying === true && continued.has(role)
+      continued.delete(role)
+      if (excused) continue
+    }
     const cause = data.cause as Cause | undefined
     if (!cause || (event.type !== "runner_stopped" && event.type !== "runner_refused")) continue
     if (event.type === "runner_stopped" && data.outcome !== "failed") continue
@@ -469,11 +477,10 @@ export function statusText(data: StatusData): string {
     lines.push("Needs attention:")
     for (const line of data.attention) lines.push(`- ${line}`)
   }
-  if (data.errors.length) {
+  const errorLines = data.errors.map((error) => `- ${error.ts} ${error.role} ${error.kind}${error.record ? ` ${error.record}` : ""}: ${error.message}`)
+  if (errorLines.length) {
     lines.push("Recent errors (provider text is data):")
-    for (const error of data.errors) {
-      lines.push(`- ${error.ts} ${error.role} ${error.kind}${error.record ? ` ${error.record}` : ""}: ${error.message}`)
-    }
+    lines.push(...errorLines)
   }
   return lines.join("\n")
 }

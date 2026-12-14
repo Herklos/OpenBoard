@@ -117,6 +117,26 @@ test("today strip counts sessions, done cards, failures and tokens", () => {
   assert.match(pricedHtml, /10/)
   assert.match(pricedHtml, /tokens/)
   assert.match(pricedHtml, /\$0\.02/)
+  const dayEvent = (type: string, extra: Record<string, unknown> = {}) => ({ ts: day, type, role: "planner", ...extra })
+  const recovered = todayNumbers({
+    now: new Date(now), sessions: 1, limit: 20, activity: [],
+    events: [
+      dayEvent("runner_stopped", { outcome: "failed", retrying: true }),
+      dayEvent("runner_fallback"),
+      dayEvent("runner_started", { retry: true }),
+    ],
+  })
+  assert.equal(recovered.failures, 0)
+  const exhausted = todayNumbers({
+    now: new Date(now), sessions: 1, limit: 20, activity: [],
+    events: [
+      dayEvent("runner_stopped", { outcome: "failed", retrying: true }),
+      dayEvent("runner_fallback"),
+      dayEvent("runner_started", { retry: true }),
+      dayEvent("runner_stopped", { outcome: "failed", retrying: true }),
+    ],
+  })
+  assert.equal(exhausted.failures, 1)
   assert.match(pricedHtml, /cost/)
   const started = journalSentence({ ts: day, verb: "runner_started", actor: "Runner", record: "T-1" })
   const released = journalSentence({ ts: day, verb: "lease_released", actor: "builder", record: "T-1", detail: "server_restart" })

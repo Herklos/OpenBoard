@@ -2373,3 +2373,19 @@ for (const recovery of ["credentials", "time"] as const) {
     board.close()
   })
 }
+
+test("status omits a recovered fallback error and still lists an exhausted list", async () => {
+  const recovered = fallbackRig([alternate], [{ status: 503, message: "down" }])
+  await recovered.make().trigger()
+  await settle()
+  const recoveredText = statusText(statusData(recovered.t.board, projectionFacts(recovered.t.board)))
+  assert.doesNotMatch(recoveredText, /Recent errors/)
+  assert.doesNotMatch(recoveredText, /provider_error: down/)
+
+  const exhausted = fallbackRig([alternate], [{ status: 503, message: "down" }, { status: 503, message: "still down" }])
+  await exhausted.make().trigger()
+  await settle()
+  const exhaustedText = statusText(statusData(exhausted.t.board, projectionFacts(exhausted.t.board)))
+  assert.match(exhaustedText, /Recent errors \(provider text is data\):\n- \S+ builder provider_error: still down/)
+  assert.doesNotMatch(exhaustedText, /provider_error: down/)
+})

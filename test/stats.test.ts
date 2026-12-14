@@ -7,6 +7,7 @@ import { EventLog, type BoardEvent } from "../src/events.ts"
 import { localTime } from "../src/clock.ts"
 import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, type RoleStats } from "../src/stats.ts"
 import { renderStats } from "../src/web/stats-html.ts"
+import { statsRoleMeta } from "../src/web/text.ts"
 import { tmp, tmpProject } from "./helpers.ts"
 
 const T0 = Date.parse("2026-06-01T00:00:00.000Z")
@@ -94,6 +95,11 @@ test("two overlapping builders, exact task durations, and human wait kept out of
   const again = JSON.parse(JSON.stringify(stats))
   assert.deepEqual(again, stats)
   assert.match(formatStats(stats), /n\/a \(no claim\)/)
+  assert.match(formatStats(stats), /reviewer: 1 session, occupied/)
+  assert.match(formatStats(stats), /builder: 2 sessions, occupied/)
+  assert.equal(statsRoleMeta("1", "0", "0", "none"), "1 session, 0 idle, limit 0, failures none")
+  assert.equal(statsRoleMeta("2", "0", "0", "none"), "2 sessions, 0 idle, limit 0, failures none")
+  assert.match(renderStats(stats as unknown as Record<string, unknown>), /1 session, 0 idle/)
   const doc = readFileSync(new URL("../docs/STATS.md", import.meta.url), "utf8")
   for (const key of [...STATS_KEYS, ...TASK_KEYS, ...ROLE_KEYS, ...PARALLEL_KEYS]) assert.ok(doc.includes(key), key)
 })

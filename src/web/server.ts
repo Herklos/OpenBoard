@@ -269,6 +269,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             phase: typeof event.data.phase === "string" ? event.data.phase : undefined,
             status: typeof event.data.status === "string" ? event.data.status : undefined,
             outcome: typeof event.data.outcome === "string" ? event.data.outcome : undefined,
+            role: typeof event.data.role === "string" ? event.data.role : undefined,
+            retrying: event.data.retrying === true ? true : undefined,
+            retry: event.data.retry === true ? true : undefined,
           })),
           activity,
         }))
