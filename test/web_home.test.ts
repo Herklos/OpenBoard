@@ -89,12 +89,12 @@ test("home update paints working now and a today strip with no activity", () => 
   const idle = page.root.text()
   assert.match(idle, /Nothing running\./)
   assert.match(idle, /0\/0/)
-  assert.match(idle, /No activity yet/)
+  assert.doesNotMatch(idle, /No activity yet/)
   assert.doesNotMatch(idle, /tokens/)
   page.update({
     write: false,
     needs: [],
-    activity: [],
+    activity: [{ ts: "2026-12-14T12:00:00.000Z", sentence: "just now Runner" }],
     live: {
       lines: [],
       showText: false,
@@ -108,6 +108,8 @@ test("home update paints working now and a today strip with no activity", () => 
   assert.match(painted, /no eligible records/)
   assert.match(painted, /0\/20/)
   assert.match(painted, /cards done/)
+  assert.doesNotMatch(painted, /just now Runner/)
+  assert.doesNotMatch(painted, /No activity yet/)
   assert.doesNotMatch(painted, /tokens/)
   page.stop()
 })

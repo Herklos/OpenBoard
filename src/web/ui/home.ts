@@ -184,10 +184,7 @@ export function home(actions: {
     if (data.today) todayNumbers = data.today
     paintWork()
     const strip = renderToday(todayNumbers ?? { sessions: 0, limit: 0, done: 0, failures: 0, tokens: null, cost: null, cells: 0 })
-    const recent = data.activity.length ? data.activity.map((event) => h("p", { class: "home-line" },
-      h("time", { class: "quiet" }, ago((Date.now() - Date.parse(String(event.ts))) / 1000)), " ",
-      String(event.sentence ?? ""))) : [h("p", { class: "quiet" }, HOME.noActivity)]
-    today.replaceChildren(h("div", { class: "today-slot" }), ...recent)
+    today.replaceChildren(h("div", { class: "today-slot" }))
     const slot = today.querySelector(".today-slot")
     if (slot) slot.innerHTML = strip
   }
