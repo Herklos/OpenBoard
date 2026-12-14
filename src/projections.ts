@@ -84,7 +84,7 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
     }
   }
   lines.push("", "## Runner: what runs, what failed and why", "", runnerSection, "", "## Records")
-  for (const status of ["open", "approved", "held", "failed", "done"]) {
+  for (const status of ["open", "approved", "held", "failed", "done", "cancelled"]) {
     const group = records.filter((r) => r.status === status)
     if (!group.length) continue
     lines.push("", `### ${status} (${group.length})`, "", "| ID | Kind | Title | Phase | Step | Domain | Tags |", "| --- | --- | --- | --- | --- | --- | --- |")

@@ -187,6 +187,7 @@ function workOf(record: BoardRecord, runner: RunnerState): WorkView | null {
 }
 
 function columnOf(record: BoardRecord, roles: Config["roles"], now: Date): ColumnId {
+  if (record.run.phase === "cancelled" || record.status === "cancelled") return "done"
   if (record.run.phase === "leased" && !leaseActive(record, now)) return "queued"
   if (record.run.phase === "queued") return "queued"
   if (record.run.phase === "awaiting_approval") return "needs_you"

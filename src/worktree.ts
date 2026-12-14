@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, resolve, sep } from "node:path"
 import { gitBin, gitCommonDir, gitEnv } from "./root.ts"
 
@@ -103,6 +103,7 @@ export function ensureWorktree(opts: {
     if (held) return held
     if (opts.existing) {
       linkOpencode(project, path)
+      copyAgentFiles(project, path)
       return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
     }
     return { ok: false, message: `path ${path} already exists`, remedy: "Remove that directory, or set runner.worktrees_dir to a free location." }
@@ -117,6 +118,7 @@ export function ensureWorktree(opts: {
     const bad = pathHeld(project, dir, opts.id, path)
     if (bad) return bad
     linkOpencode(project, path)
+    copyAgentFiles(project, path)
     return { ok: true, created: false, tree: { path, branch, base: opts.existing.base, head: headOf(path) ?? opts.existing.head } }
   }
   const taken = git(project, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])
@@ -131,8 +133,28 @@ export function ensureWorktree(opts: {
   const bad = pathHeld(project, dir, opts.id, path)
   if (bad) return bad
   linkOpencode(project, path)
+  copyAgentFiles(project, path)
   const head = headOf(path) ?? ""
   return { ok: true, created: true, tree: { path, branch, base, head } }
+}
+
+function copyAgentFiles(project: string, worktree: string): void {
+  const from = join(project, ".opencode", "agents")
+  const to = join(worktree, ".opencode", "agents")
+  if (!existsSync(from)) return
+  mkdirSync(to, { recursive: true })
+  let names: string[]
+  try { names = readdirSync(from) } catch { return }
+  for (const name of names) {
+    if (!name.endsWith(".md")) continue
+    const src = join(from, name)
+    const dest = join(to, name)
+    try {
+      if (!lstatSync(src).isFile()) continue
+      if (existsSync(dest) && realpathSync(src) === realpathSync(dest)) continue
+      copyFileSync(src, dest)
+    } catch { /* a linked tree already has this file */ }
+  }
 }
 
 function pathHeld(project: string, dir: string, id: string, path: string): Ensured | undefined {

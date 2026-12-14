@@ -83,6 +83,7 @@ const HELP = `openboard ${version}
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
   openboard reject <id> --note "…" [--wait <s>]
   openboard requeue <id> [--note "…"] [--wait <s>]
+  openboard cancel <id> --note "…" [--wait <s>]
   openboard start <role> [<id>] [--wait <s>]
   openboard runner stop [--wait <s>]
   openboard runner resume <role> [--wait <s>]
@@ -92,7 +93,7 @@ const HELP = `openboard ${version}
   openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose | -v]
                                         start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|normal|verbose overrides .board/config.yaml observability.terminal (default normal)
 
-file, signal, approve, reject, requeue, start and runner write .board/inbox/ and do not call a model.
+file, signal, approve, reject, requeue, cancel, start and runner write .board/inbox/ and do not call a model. An approve or reject note is at most 2000 characters.
 list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
 up starts opencode serve here (the server writes the journal) and web; it never writes .board/log/ itself.
 doctor only reads; doctor --fix writes only the files listed in its plan.
@@ -280,7 +281,7 @@ Next:
             const known = new Set(["--needs-you", "--status"])
             for (const a of rest) if (a.startsWith("-") && !known.has(a)) throw new InitError("usage", `Unknown flag ${a}.\n\n${HELP}`)
             const status = value("--status")
-            if (rest.includes("--status") && (!status || status.startsWith("-") || !["open", "approved", "done", "held", "failed"].includes(status)))
+            if (rest.includes("--status") && (!status || status.startsWith("-") || !["open", "approved", "done", "held", "failed", "cancelled"].includes(status)))
               throw new InitError("usage", `Unknown status ${status ?? ""}.\n\n${HELP}`)
             for (const r of board.list({ needsYou: flag("--needs-you"), status })) {
               const step = r.run.phase === "done" ? "done" : (stepLabel(r.flow[r.run.pos]) ?? "")
@@ -437,6 +438,7 @@ Next:
       case "approve":
       case "reject":
       case "requeue":
+      case "cancel":
       case "start":
       case "inbox":
       case "runner":
@@ -811,7 +813,9 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
   const id = positional[0]
   if (!id) throw new InitError("usage", `Usage: openboard ${cmd} <id>\n\n${HELP}`)
   const note = flagValue(rest, "--note")
-  if (cmd === "reject" && (!note || !note.trim())) throw new InitError("usage", "reject needs --note.")
+  if ((cmd === "reject" || cmd === "cancel") && (!note || !note.trim())) throw new InitError("usage", `${cmd} needs --note.`)
+  if ((cmd === "approve" || cmd === "reject" || cmd === "cancel") && note && note.length > Board.DECISION_NOTE_MAX)
+    throw new InitError("too_large", `A decision note is at most ${Board.DECISION_NOTE_MAX} characters.`, "Shorten the note.")
   let seen: { phase: string; step: string; pendingHash: string } | undefined
   if (cmd === "approve" || cmd === "reject") {
     const board = Board.openReadOnly(logPath, loadConfig(boardDir))
@@ -832,7 +836,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
 }
 const QUEUED_LINE = "queued for the server (not applied yet); openboard inbox shows it"
 function decisionText(boardDir: string, cmd: string, text: string, name = ""): string {
-  if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue" && cmd !== "file") return text
+  if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue" && cmd !== "cancel" && cmd !== "file") return text
   if (text.startsWith("queued ")) return QUEUED_LINE
   let body: { id?: unknown; phase?: unknown; step?: unknown; already?: unknown; kind?: unknown; title?: unknown }
   try { body = JSON.parse(text) } catch { return text }
@@ -861,6 +865,7 @@ function decisionText(boardDir: string, cmd: string, text: string, name = ""): s
   if (cmd === "file") return `filed ${id}${filed ? ` · ${filed}` : ""}${step ? ` · next ${step} (${phase})` : ""}`
   if (cmd === "approve") return `approved ${id} · now ${step || phase} (${phase})`
   if (cmd === "reject") return `rejected ${id} · back to ${phase}${step ? ` (${step})` : ""}`
+  if (cmd === "cancel") return `cancelled ${id}`
   return step ? `requeued ${id} · ${step} (${phase})` : `requeued ${id}`
 }
 function storedDecision(boardDir: string, name: string): { id?: unknown; phase?: unknown; step?: unknown } | undefined {
@@ -899,7 +904,7 @@ function storedDecision(boardDir: string, name: string): { id?: unknown; phase?:
 }
 async function finish(boardDir: string, name: string, wait: number, out: (s: string) => void, err: (s: string) => void, cmd = ""): Promise<number> {
   const result = await waitForItem(boardDir, name, wait)
-  const decision = cmd === "approve" || cmd === "reject" || cmd === "requeue"
+  const decision = cmd === "approve" || cmd === "reject" || cmd === "requeue" || cmd === "cancel"
   if (decision && result.text.startsWith("timed out waiting for ")) {
     out(QUEUED_LINE)
     return 0

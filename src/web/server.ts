@@ -495,7 +495,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       proposal = stored
     }
     const action = actionFrom(payload)
-    if ("error" in action) return json(res, 400, { error: action.error })
+    if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}) })
     if (action.action === "approve" || action.action === "reject") {
       const id = String(action.args.id)
       const board = Board.openReadOnly(logPath, config)
