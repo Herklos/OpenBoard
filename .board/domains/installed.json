@@ -36,6 +36,24 @@
         ".opencode/skills/draft/SKILL.md": "ebe44203b13e6ebd2b5c441a3abe0f9c5f4cd445f4150d3770db05c75b95d818",
         ".opencode/skills/verify/SKILL.md": "008748be4d36d4cf44a297ce90a2b3c189a8967516f1036f38b609822c81a0a6"
       }
+    },
+    "projects": {
+      "version": 2,
+      "content": "full",
+      "files": {
+        ".board/domains/projects.yaml": "305956082656a691497eb8e90126212f900da5f2ff1f10f2f12c220306566bff",
+        ".board/workflows/release-initial.yaml": "5ff3867cc3c903cc9213ffcb1566bcb2d65bcb271f472e8144d942608e01564c",
+        ".board/workflows/release-prepare.yaml": "51d455c3f5d43b4aac30df5d977c246f8d6430152635140bc031e7a7f908cfff",
+        ".board/workflows/release-run.yaml": "85a273666d2061860f8e77f2e531912115acdc5a2499e18a520040d398880008",
+        ".board/workflows/roadmap-change.yaml": "4846de7ef90623a15e2f97733a8b3d8bf64cbd5ec0a5d081dbf7fb1461ce91c8",
+        ".board/workflows/roadmap-planning.yaml": "451f5b2c6650cb2d7cd5a10024d268c238b9eff895df0b412acb8904b20324dc",
+        ".board/workflows/roadmap-review.yaml": "0dfba4bdd21a9b329c883f3ceb9f9a3ebfbec42194efdf78e499b10bd8b50208",
+        ".opencode/agents/challenger.md": "54fdf850b275809e6cbe3265eef9cbafbee9f74115722d9f1da4e1c659a515fd",
+        ".opencode/agents/releaser.md": "49b61f916d2507a38ad1300babeba04e1ec1671fd1ff0726f970bb5c3ade632a",
+        ".opencode/agents/roadmapper.md": "ee97538e6b7b508223b5a517ce40ef61d7574a721c5685e9b5671addd71e93aa",
+        ".opencode/skills/build/SKILL.md": "6e18c3959dbd44b372547be6203752dfeee8ee4e3511248036501f0cc5616fb8",
+        ".opencode/skills/verify/SKILL.md": "008748be4d36d4cf44a297ce90a2b3c189a8967516f1036f38b609822c81a0a6"
+      }
     }
   }
 }
