@@ -16,7 +16,7 @@ html:has(#context:not([hidden])) { --stick: calc(var(--top-h) + 52px); }
 .utility :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .utility button[aria-current="page"], .brand-home[aria-current="page"] { background: var(--surface-2); color: var(--ink); }
 #compose-slot, #needs-slot, #status, [data-theme-toggle] { flex: none; }
-#needs-slot button { display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: var(--control-h); padding: 0 var(--space-2); background: transparent; border: 0; color: var(--ink-2); white-space: nowrap; font: 600 var(--t-meta) var(--font-sans); }
+#needs-slot button { min-width: 136px; display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: var(--control-h); padding: 0 var(--space-2); background: transparent; border: 0; color: var(--ink-2); white-space: nowrap; font: 600 var(--t-meta) var(--font-sans); }
 #needs-slot [aria-current="page"] { background: var(--surface-2); }
 .needs-badge { width: var(--space-7); min-width: var(--space-6); text-align: center; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-ink); font: 600 var(--t-micro) var(--font-sans); font-variant-numeric: tabular-nums; }
 .needs-badge:empty { visibility: hidden; }
@@ -144,10 +144,13 @@ nav .more-panel { position: absolute; z-index: 5; top: calc(100% + var(--space-1
 .card.is-cursor,
 article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 
-@media (width < 900px) {
+@media (width <= 820px) {
   #project, .needs-label { display: none; }
   #needs-slot { position: relative; }
   #needs-slot button:focus-visible::after { content: attr(title); position: absolute; z-index: 5; top: 100%; right: 0; padding: var(--space-1) var(--space-2); background: var(--surface-2); color: var(--ink-2); border-radius: var(--r-sm); }
+}
+
+@media (width < 900px) {
   .top .status-pill { padding-inline: 0; }
   .top .status-pill > summary { width: var(--control-h); justify-content: center; }
   .top .status-pill > summary > .banner-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -187,7 +190,7 @@ article[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
   .domain-switch, .domain-switch > summary { max-width: 100%; }
   .domain-switch > summary { padding-inline: var(--space-2); }
   .domain-switch-label { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-  #needs-slot button { padding-inline: var(--space-1); }
+  #needs-slot button { min-width: 60px; padding-inline: var(--space-1); }
   .utility { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .utility-links { display: contents; }
   .utility button, .utility .phone-nav { display: inline-flex; flex-direction: column; gap: var(--space-1); width: 100%; }

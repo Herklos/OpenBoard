@@ -615,7 +615,7 @@ test("Open <ID> after filing binds to the new record of the filed kind, not an o
   }
 })
 
-test("top chrome hosts nav and context filters without page overflow at 820 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("top chrome hosts nav and context filters without page overflow across the compact breakpoint and on phones", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
@@ -634,7 +634,9 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
     assert.ok(await until(`!!document.querySelector("#context .filters [data-kind]")`), "board filters in context")
     assert.equal(await read(`document.querySelector("#context").hidden`), false)
     assert.ok(await until(`document.querySelector("#context [data-kind][aria-pressed='true']")?.textContent?.includes("All") || document.querySelector("#context [aria-pressed='true']")?.getAttribute("data-kind") === "a"`), "defaults to All when only a spec exists")
-    for (const width of [1280, 820, 390]) {
+    const needsWidths = []
+    const labels = []
+    for (const width of [1280, 821, 820, 390]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 })
       await new Promise((resolve) => setTimeout(resolve, 120))
       const box = await read(`(() => {
@@ -658,8 +660,13 @@ test("top chrome hosts nav and context filters without page overflow at 820 and 
       assert.equal(box.fits, true, `nav fits at ${width}`)
       assert.equal(box.needsVisible, true, `Needs me in the top bar at ${width}`)
       assert.equal(box.needsInTabs, false)
+      labels.push(await read(`["#project", ".needs-label"].map(selector =>
+        getComputedStyle(document.querySelector(selector)).display !== "none")`))
+      if (width >= 480) needsWidths.push(await read('document.querySelector("#needs-slot button").getBoundingClientRect().width'))
       assert.equal(box.moreVisible, box.moreItems > 0, `More at ${width}`)
     }
+    assert.equal(new Set(needsWidths).size, 1, `Needs me widths: ${needsWidths.join(", ")}`)
+    assert.deepEqual(labels, [[true, true], [true, true], [false, false], [false, false]])
   } finally {
     await page.close()
     await web.close()
