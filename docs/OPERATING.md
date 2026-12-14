@@ -241,6 +241,19 @@ opencode unloads an idle project after about 60 minutes. That unload was not mea
 
 The runner is on by default. Set `runner.enabled: false` in `.board/config.yaml`, set `OPENBOARD_RUNNER=0`, or create `.board/runner.stop` to stop it. `OPENBOARD_RUNNER=1` is ignored.
 
+To enable ordered provider fallback, add model IDs to `.board/config.yaml`.
+
+```yaml
+providers: [xai/grok-4.7, openai/gpt-6.2-sol]
+roles:
+  reviewer:
+    providers: [mistral/zai-glm-5-4, openai/gpt-6.2-sol]
+```
+
+The role's agent model comes first. A role's `providers` replaces the global list for that role. Omit both lists to keep fallback off, or set a role's list to `[]` to opt that role out. The runner tries each model at most once per start, in order, and skips models that would violate the verifier's family independence. Authentication errors, quota or rate limits, provider outages and missing models can trigger a switch. Task failures, idle or step limits, sandbox failures and permission problems do not.
+
+An authentication failure pauses that provider across restarts until credentials change, a login refresh is recorded, or the pause expires. The terminal and Activity show each switch, and exhaustion produces one Needs you line naming the role and models tried. All attempts within one start use a single slot in the daily session cap. The activity start line and `runner_stopped` record the model used by each attempt.
+
 Each runner session appends a local line to `.board/state/activity/<date>.ndjson` when it starts, claims a card, finishes a tool call, and stops. A tool target inside the project or the card worktree is stored relative to that root (`read .board/records/S-1.md`). A path outside stays absolute. A shell command is unchanged except that the first absolute project or worktree root in it is shortened the same way. The target is then cut at 80 characters. Assistant text is off unless the recorder is created with it enabled. The directory sits under `.board/state/`, so it is gitignored with the rest of `state/`, and the writer drops day files older than 14 days. It is not the journal. When the session info includes them, the stop line and `runner_stopped` `diag` also carry `model`, `tokens` (`input`, `output`, `reasoning`, `cache_read`, `cache_write`) and `cost`. A missing value is left out.
 
 ### Usage

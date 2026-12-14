@@ -40,6 +40,7 @@ export function visibleActivity(lines: ActivityLine[], showText: boolean): Activ
 }
 
 export function journalSentence(row: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; action?: string; step?: string }): string {
+  if (row.verb === "runner_fallback" || (row.verb === "runner_suspended" && row.detail?.startsWith("Needs you:"))) return row.detail ?? ""
   if (row.verb === "claimed") return row.step ? `claimed (${logText(row.step)})` : "claimed"
   if (row.action === "submitted") return `submitted: ${logText(row.detail, 160)}`
   const type = row.verb === "lease_released" || row.verb === "lease_expired" ? "released"
@@ -180,7 +181,7 @@ export function mergeFeed(
     if (session && covered.has(session) && verb.startsWith("runner_")) continue
     const card = typeof event.record === "string" ? event.record : ""
     if (card && verb.startsWith("runner_") && items.some((item) => item.card === card && item.session && covered.has(item.session))) continue
-    if (verb.startsWith("runner_") && !BAD.has(String(event.outcome ?? "")) && verb !== "runner_refused" && verb !== "runner_suspended"
+    if (verb.startsWith("runner_") && !BAD.has(String(event.outcome ?? "")) && verb !== "runner_refused" && verb !== "runner_suspended" && verb !== "runner_fallback"
       && !BAD.has(String(event.detail ?? ""))) continue
     if (["server_started", "server_demoted", "domain_installed", "lease_release_skipped", "inbox_applied"].includes(verb)) continue
     const sentence = journalSentence({
@@ -204,7 +205,7 @@ export function mergeFeed(
       card: card || undefined,
       verb,
       problem,
-      key: `${event.ts ?? ""}|${verb}|${card}`,
+      key: `${event.ts ?? ""}|${verb}|${verb === "runner_fallback" ? event.eventIndex : card}`,
     })
   }
   return items.sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)

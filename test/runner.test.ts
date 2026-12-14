@@ -19,6 +19,7 @@ import { formatEvent } from "../src/tail.ts"
 import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
 import { Projections, compareProjections, projectionFiles, snapshotOf } from "../src/projections.ts"
 import { deposit, drainInbox } from "../src/inbox.ts"
+import { renderActivity } from "../src/web/activity-screen.ts"
 import { viewsFromBoard } from "../src/views.ts"
 
 type TB = ReturnType<typeof tmpBoard>
@@ -2224,3 +2225,151 @@ test("a runner session records activity and usage, and a failed activity write s
   await broken.runner.sweep()
   assert.equal(events(broken.t.board, "runner_stopped").length, 1)
 })
+
+const primary = "xai/grok-4.7"
+const alternate = "openai/gpt-6.2-sol"
+const third = "mistral/zai-glm-5-4"
+const loginError = { type: "provider.auth", message: "xAI request failed (400): invalid_grant" }
+
+function fallbackRig(providers: string[], errors: unknown[], rejectPrompt = false) {
+  const r = rig({ max_sessions_per_day: 1 })
+  const id = readyTask(r.t)
+  r.t.board.config.providers = providers
+  const tried: string[] = []
+  const prompts: unknown[] = []
+  const creates: unknown[] = []
+  const pending = new Map<string, unknown>()
+  let credentials = "old"
+  const make = (board = r.t.board) => new Runner({
+    ...r.runner.deps, board, modelOf: async () => primary, providerOf: async () => "xai",
+    credentialFingerprint: async () => credentials,
+    client: {
+      ...r.runner.deps.client,
+      async create(agent: string, title: string, directory?: string, model?: { providerID: string; id: string }) {
+        creates.push({ agent, title, ...(directory ? { location: { directory } } : {}), ...(model ? { model } : {}) })
+        tried.push(model ? `${model.providerID}/${model.id}` : primary)
+        return r.runner.deps.client.create(agent, title, directory)
+      },
+      async prompt(session: string, _text: string, model?: { providerID: string; id: string }) {
+        prompts.push(model)
+        const failure = errors.shift()
+        if (failure && rejectPrompt) throw failure
+        pending.set(session, failure)
+      },
+      async wait(session) {
+        const error = pending.get(session)
+        pending.delete(session)
+        if (error) return failedIdle(error)
+        return new Promise(() => {})
+      },
+    },
+  })
+  return { ...r, id, make, tried, prompts, creates, refresh: () => { credentials = "new" } }
+}
+
+for (const [label, error, kind] of [
+  ["auth", loginError, "auth"],
+  ["quota", { status: 402, code: "insufficient_quota", message: "pay" }, "quota"],
+  ["rate limit", { status: 429, message: "slow down" }, "quota"],
+  ["outage", { status: 503, message: "down" }, "provider_error"],
+  ["model missing", { type: "provider.no-route", message: "Model unavailable" }, "model_unavailable"],
+] as const) {
+  test(`provider fallback advances on ${label}`, async () => {
+    const r = fallbackRig([alternate, third], [error], label === "model missing")
+    const runner = r.make()
+    await runner.trigger()
+    await settle()
+    assert.deepEqual(r.tried, [primary, alternate])
+    assert.equal(r.t.board.runner.days["2026-12-09"], 1)
+    assert.deepEqual(r.interrupted, ["ses-1"])
+    assert.equal(events(r.t.board, "runner_stopped")[0].model, primary)
+    const line = `builder: ${primary} failed (${kind}), using ${alternate}`
+    assert.ok(r.t.board.events.some((event) => formatEvent(event)?.includes(line)))
+    const activity = readActivity(r.boardDir)
+    const views = viewsFromBoard(r.t.board, { view: "activity", now: r.clock() }) as { activity: { events: Record<string, unknown>[] } }
+    assert.equal(renderActivity({ ...views.activity, lines: activity }, r.clock().getTime()).split(`>${line}<`).length - 1, 1)
+    assert.equal(runner.checkModel("ses-2", alternate, primary), "ok")
+    assert.ok(activity.some((row) => row.type === "start" && row.model === alternate))
+    await runner.halt(true)
+    assert.equal(events(r.t.board, "runner_stopped").at(-1).model, alternate)
+  })
+}
+
+test("provider fallback passes { providerID, id } to session create and not to prompt", async () => {
+  const r = fallbackRig([alternate], [{ type: "provider.no-route", message: "Model unavailable" }], true)
+  await r.make().trigger()
+  await settle()
+  assert.deepEqual(r.creates[0], { agent: "builder", title: "OpenBoard runner: builder" })
+  assert.deepEqual(r.creates[1], { agent: "builder", title: "OpenBoard runner: builder", model: { providerID: "openai", id: "gpt-6.2-sol" } })
+  assert.deepEqual(r.prompts, [undefined, undefined])
+})
+
+test("provider fallback does not advance on task failure", async () => {
+  for (const error of [new Error("task failed"), { type: "permission.denied", status: 403 }, { code: "sandbox_unavailable", status: 503 }]) {
+    const r = fallbackRig([alternate], [error])
+    await r.make().trigger()
+    await settle()
+    assert.deepEqual(r.tried, [primary])
+  }
+})
+
+test("provider fallback uses the role override in order and skips the submitting family", async () => {
+  const down = { status: 503, message: "down" }
+  const r = fallbackRig(["google/gemini"], [down, down])
+  writeFileSync(join(r.boardDir, "config.yaml"), `providers: [google/gemini]
+roles:
+  reviewer:
+    providers: [${alternate}, ${third}, anthropic/claude]
+`)
+  Object.assign(r.t.board.config, loadConfig(r.boardDir))
+  assert.deepEqual(r.t.board.config.providers, ["google/gemini"])
+  r.t.board.claim("builder", A, r.id)
+  r.t.board.submit(A.session, r.id, { evidence: PASS })
+  await r.make().trigger()
+  await settle()
+  assert.deepEqual(r.tried, [primary, third, "anthropic/claude"])
+})
+
+test("provider fallback exhausts unique entries once and reports one Needs you line", async () => {
+  const down = { status: 503, message: "down" }
+  const r = fallbackRig([primary, third, alternate, third], [down, down, down])
+  const runner = r.make()
+  await runner.trigger()
+  await settle()
+  await runner.trigger()
+  assert.deepEqual(r.tried, [primary, third, alternate])
+  assert.deepEqual(runner.live(), [])
+  assert.deepEqual(r.interrupted, ["ses-1", "ses-2", "ses-3"])
+  assert.equal(r.t.board.runner.days["2026-12-09"], 1)
+  const lines = r.t.board.events.map((event) => formatEvent(event)).filter((line) => line && /Needs you.*tried/.test(line))
+  assert.equal(lines.length, 1)
+  for (const word of ["builder", ...r.tried]) assert.ok(lines[0]!.includes(word))
+  const reader = Board.openReadOnly(r.t.logPath, r.t.board.config, r.clock, false)
+  assert.equal(reader.runner.days["2026-12-09"], 1)
+  reader.close()
+  const needs = viewsFromBoard(r.t.board, { view: "needs", now: r.clock() }) as { needs: { items: { title: string }[] } }
+  assert.equal(needs.needs.items.filter((item) => item.title.startsWith("Needs you:")).length, 1)
+})
+
+for (const recovery of ["credentials", "time"] as const) {
+  test(`provider fallback replays an auth pause and recovers after ${recovery}`, async () => {
+    const r = fallbackRig([alternate], [loginError])
+    r.cfg.max_sessions_per_day = 4
+    const runner = r.make()
+    await runner.trigger()
+    await settle()
+    await runner.halt(true)
+    r.t.board.close()
+    const board = Board.open(r.t.logPath, r.t.board.config, r.clock)
+    const restarted = r.make(board)
+    await restarted.trigger()
+    await settle()
+    assert.deepEqual(r.tried, [primary, alternate, alternate])
+    await restarted.halt(true)
+    if (recovery === "credentials") r.refresh()
+    else r.setNow(new Date("2026-12-09T16:00:01Z"))
+    await r.make(board).trigger()
+    assert.equal(r.tried.at(-1), primary)
+    board.close()
+  })
+}

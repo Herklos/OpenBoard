@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The runner can try an ordered list of provider models after provider failures. Roles can override the list, verification keeps its family independence, and switches appear in the terminal and Activity.
+
 ## 0.8.1 - 2026-12-14
 
 ### Added

@@ -13,7 +13,7 @@ export function repeatedAgentChange(mark: { files: string; at: number } | undefi
 }
 
 function authProvider(event: BoardEvent): string | undefined {
-  if (event.type !== "runner_suspended") return
+  if (event.type !== "runner_suspended" || String(event.data.reason ?? "").startsWith("Needs you:")) return
   const cause = event.data.cause as { kind?: string; provider?: string } | undefined
   return cause?.kind === "auth" && cause.provider ? cause.provider : undefined
 }
@@ -366,11 +366,18 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
     case "requeued":
       if (up && !shown("flow", up)) return undefined
       return up ? entry("flow", `${id} requeued by owner`) : `${t} ${d.id} requeued by owner`
+    case "runner_fallback":
+      return up ? entry("runner", value(d.message), "warn") : `${t} ${value(d.message)}`
+    case "runner_provider_resumed":
+    case "runner_provider_paused":
+      return up ? undefined : ""
     case "runner_started":
+      if (d.session === null) return up ? undefined : ""
       if (up && rank(up.level) !== "verbose") return undefined
       return up ? entry("runner", `${role} started${card ? ` ${card}` : ""} (${value(d.session)})`, "verbose")
         : `${t} runner ${d.role} started (${d.session})`
     case "runner_stopped": {
+      if (d.retrying === true) return up ? undefined : ""
       const diag = d.diag as RunnerDiag | undefined
       if (diag && ["failed", "idle", "limit"].includes(d.outcome)) {
         const failed = d.outcome === "failed"
@@ -405,6 +412,7 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
       return entry("runner", [`${role} done${card ? ` ${card}` : ""}`, ...details.filter(Boolean)].join(" · "), "verbose")
     }
     case "runner_suspended":
+      if (String(d.reason ?? "").startsWith("Needs you:")) return up ? entry("runner", value(d.reason, 1000), "error") : `${t} ${value(d.reason, 1000)}`
       if (d.cause?.kind === "auth" && d.cause?.provider && Array.isArray(d.loginRoles)) {
         const names = d.loginRoles.filter((item: unknown): item is string => typeof item === "string")
         const line = loginNeededLine(String(d.cause.provider), names)

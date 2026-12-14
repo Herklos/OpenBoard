@@ -3,14 +3,16 @@ import { join } from "node:path"
 import { loginRefreshedAt } from "./login.ts"
 import { appendActivity, shortenTarget } from "./activity.ts"
 import { extractCause, lastAssistantText, makeCause, runnerDiagDetail, sanitizeProviderText, sessionFinished, unknownCause, type Cause, type RunnerDiag, type TokenUse } from "./cause.ts"
-import { limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
+import { familyOf, limitsFor, loadRunnerConfig, triggerMatches, type RunnerConfig } from "./config.ts"
 import { dependencies } from "./guards.ts"
 import { mergeWaits } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
 import type { Board, BoardRecord } from "./store.ts"
 
+export type ModelOverride = { providerID: string; id: string }
+
 export type SessionClient = {
-  create(agent: string, title: string, directory?: string): Promise<string>
+  create(agent: string, title: string, directory?: string, model?: ModelOverride): Promise<string>
   prompt(session: string, text: string): Promise<void>
   wait(session: string): Promise<unknown>
   interrupt(session: string): Promise<void>
@@ -52,7 +54,27 @@ export function runnerAvailability(cfg: RunnerConfig, env: Record<string, string
   return { runner: "on", why: "on" }
 }
 
+type Fallback = {
+  models: (string | undefined)[]
+  tried: string[]
+  counted: boolean
+  card?: string
+  preferId?: string
+  skill?: string
+  probe?: string
+}
+
+const isProviderFailure = (cause?: Cause): cause is Cause =>
+  cause !== undefined && ["auth", "quota", "provider_error", "model_unavailable"].includes(cause.kind)
+
+function modelOverride(model: string): ModelOverride {
+  const slash = model.indexOf("/")
+  return { providerID: model.slice(0, slash), id: model.slice(slash + 1) }
+}
+
 type ActiveSession = {
+  fallback?: Fallback
+  override?: ModelOverride
   role: string
   lastActivity: number
   startedAt: number
@@ -280,29 +302,67 @@ export class Runner {
     return { ok: true, session }
   }
 
-  private async start(role: string, skill?: string, probe?: string, preferId?: string): Promise<string | false> {
+  private async start(role: string, skill?: string, probe?: string, preferId?: string, fallback?: Fallback, previous?: Cause): Promise<string | false> {
     const { board, client, now } = this.deps
+    const roleDef = board.config.roles[role]
+    const providers = this.providersFor(role)
+    const primary = fallback ? undefined : await this.deps.modelOf?.(role).catch(() => undefined)
+    if (!fallback && providers.length)
+      fallback = { models: [...new Set([primary, ...providers])], tried: [], counted: false, preferId, skill, probe }
+    const verifierTarget = fallback && roleDef?.independent_of
+      ? board.eligible(role).find((record) => record.run.last && (fallback.card || preferId
+        ? record.id === (fallback.card ?? preferId)
+        : ![...this.reserved.values()].includes(record.id) && triggerMatches(record, this.config().triggers)))
+      : undefined
     const startedAt = now().getTime()
-    const bounds = limitsFor(this.config(), board.config.roles[role])
+    const bounds = limitsFor(this.config(), roleDef)
+    let model = primary
+    let provider = fallback && previous ? undefined : await this.deps.providerOf?.(role).catch(() => undefined)
+    let override: ModelOverride | undefined
+    while (fallback) {
+      if (!fallback.models.length) {
+        const tried = fallback.tried.join(", ") || "none (providers paused or unavailable)"
+        await this.suspend(role, previous, `Needs you: ${role} tried ${tried}.`)
+        return false
+      }
+      model = fallback.models.shift()
+      const candidate = model ? modelOverride(model) : undefined
+      provider = candidate?.providerID ?? provider
+      const paused = provider ? await this.providerPause(provider) : undefined
+      if (paused) {
+        previous ??= paused
+        continue
+      }
+      if (previous && roleDef?.independent_of && (!model || !verifierTarget?.run.last
+        || verifierTarget.run.last.family === familyOf(model, board.config.families))) continue
+      if (previous) override = candidate
+      if (previous && override) {
+        const from = fallback.tried.at(-1) ?? primary ?? "the configured model"
+        board.note("runner_fallback", { role, message: `${role}: ${from} failed (${previous.kind}), using ${model}` })
+      }
+      fallback.tried.push(model ?? provider ?? "the configured model")
+      break
+    }
     const session: ActiveSession = {
       role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false, stepLimit: bounds.max_steps_per_session,
-      denials: new Map(),
-      provider: await this.deps.providerOf?.(role).catch(() => undefined),
+      denials: new Map(), provider, model, fallback, override, card: override ? verifierTarget?.id : undefined,
     }
-    const problem = await this.deps.modelProblem?.(role).catch(() => undefined)
+    const problem = override ? undefined : await this.deps.modelProblem?.(role).catch(() => undefined)
     if (problem) {
-      await this.suspend(role, makeCause("model_unavailable", problem))
+      const cause = makeCause("model_unavailable", problem)
+      if (fallback) return this.retryStart(session, cause)
+      await this.suspend(role, cause)
       return false
     }
     let id: string | undefined
     let directory: string | undefined
-    const roleDef = board.config.roles[role]
     if (roleDef?.isolation === "worktree") {
       const cfg = this.config()
       const taken = new Set(this.reserved.values())
       const pool = board.eligible(role).filter((record) => !taken.has(record.id) && !this.dependencyWait(record, cfg))
-      const card = preferId
-        ? pool.find((record) => record.id === preferId)
+      const target = fallback?.card ?? preferId
+      const card = target
+        ? pool.find((record) => record.id === target)
         : pool.find((record) => triggerMatches(record, cfg.triggers))
       if (!card) return false
       const project = this.deps.project
@@ -320,18 +380,16 @@ export class Runner {
       directory = ensured.tree.path
       board.note(ensured.created ? "worktree_created" : "worktree_reused", { id: card.id, path: ensured.tree.path, branch: ensured.tree.branch, base: ensured.tree.base, head: ensured.tree.head })
       session.card = card.id
+      if (fallback) fallback.card = card.id
     }
     try {
-      id = await client.create(role, `OpenBoard runner: ${role}`, directory)
+      id = await client.create(role, `OpenBoard runner: ${role}`, directory, override)
       if (session.card) this.reserved.set(id, session.card)
       this.active.set(id, session)
-      board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}) })
-      let model: string | undefined
-      try { model = await this.deps.modelOf?.(role) } catch {}
-      if (model) session.model = model
+      this.noteStart(session, id, probe)
       this.act({ session: id, role, type: "start", ...(model ? { model } : {}) })
       if (preferId) {
-        const claimed = board.claim(role, { session: id, model: "cli", agent: role, ...(session.card ? { card: session.card } : {}) }, preferId)
+        const claimed = board.claim(role, { session: id, model: (fallback && model) || "cli", agent: role, ...(session.card ? { card: session.card } : {}) }, preferId)
         if ("none" in claimed) throw new Error(`${preferId} is not eligible for ${role}.`)
         this.noteClaim(id)
       }
@@ -348,6 +406,8 @@ export class Runner {
       return id
     } catch (error) {
       const unavailable = extractCause(error)
+      const providerFailure = fallback ? extractCause(error, true) : undefined
+      if (isProviderFailure(providerFailure)) return this.retryStart(session, providerFailure, id)
       if (unavailable?.kind === "model_unavailable") {
         if (id === undefined) await this.suspend(role, unavailable)
         else await this.stop(id, session, "ended", unavailable)
@@ -358,6 +418,34 @@ export class Runner {
       else await this.stop(id, session, "start_failed", cause, undefined, probe !== undefined)
       return false
     }
+  }
+
+  private providersFor(role: string): string[] {
+    const { config } = this.deps.board
+    return config.roles[role]?.providers ?? config.providers ?? []
+  }
+
+  private noteStart(session: ActiveSession, id: string | null, probe?: string) {
+    const { role, fallback } = session
+    this.deps.board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}), ...(fallback?.counted ? { retry: true } : {}) })
+    if (fallback) fallback.counted = true
+  }
+
+  private async retryStart(session: ActiveSession, cause: Cause, id?: string, facts?: unknown): Promise<string | false> {
+    const { role, fallback } = session
+    if (!fallback) return false
+    if (id !== undefined && !session.stopping) {
+      session.stopping = true
+      try { await this.deps.client.interrupt(id) } catch {}
+    }
+    if (id !== undefined && this.deps.board.config.roles[role]?.independent_of)
+      fallback.card ??= this.deps.board.heldBy(id)
+    if (!fallback.counted) this.noteStart(session, null, fallback.probe)
+    await this.finish(id ?? null, session, "ended", cause, undefined, false, facts, true)
+    if (cause.kind === "auth") await this.pauseProvider(role, cause, true)
+    if (this.gate().runner === "on" && this.deps.board.writable)
+      return this.start(role, fallback.skill, fallback.probe, fallback.preferId, fallback, cause)
+    return false
   }
 
   /** Unmerged dependency work, journaled only when the wait appears, changes, or clears. */
@@ -409,6 +497,12 @@ export class Runner {
     let cause = this.causeOf(value, rejected)
     if (!session.progress && session.lastDenial && (!cause || cause.kind === "unknown"))
       cause = denialCause(session.lastDenial)
+    const providerFailure = session.fallback ? extractCause(value, true) : undefined
+    if (isProviderFailure(providerFailure)) {
+      await this.retryStart(session, providerFailure, id, value)
+      void this.trigger()
+      return
+    }
     await this.finish(id, session, cause?.kind === "permission_denied" ? "permission_denied" : "ended", cause, undefined, false, value)
   }
 
@@ -470,6 +564,7 @@ export class Runner {
     if (session.modelChecked) return "skip"
     session.modelChecked = true
     if (this.config().require_configured_model === false) return "off"
+    configured = session.override ? session.model : configured
     if (!actual || !configured) {
       this.deps.board.note("runner_model", {
         role: session.role, session: id, kind: "unknown",
@@ -590,7 +685,13 @@ export class Runner {
     session.stopping = true
     try { await this.deps.client.interrupt(id) } catch {}
     const facts = !cause && reason !== "permission_pending" ? await this.readSession(id) ?? session.waited?.value : session.waited?.value
-    await this.finish(id, session, reason, cause ?? this.causeOf(facts, false), why, probe, facts)
+    const found = cause ?? this.causeOf(facts, false)
+    const providerFailure = session.fallback && reason === "idle" ? extractCause(facts, true) : undefined
+    if (isProviderFailure(providerFailure)) {
+      await this.retryStart(session, providerFailure, id, facts)
+      return
+    }
+    await this.finish(id, session, reason, found, why, probe, facts)
   }
 
   private async resumeDue(): Promise<Map<string, string>> {
@@ -605,16 +706,8 @@ export class Runner {
           else if (next.model !== suspended.fingerprint.model) via = "model_changed"
         } catch { /* keep the suspension; the next sweep tries again */ }
       }
-      const refreshed = suspended.cause?.kind === "auth" && suspended.cause.provider ? loginRefreshedAt(this.deps.boardDir, suspended.cause.provider) : undefined
-      if (!via && refreshed && Date.parse(refreshed) > Date.parse(suspended.ts)) via = "login_refreshed"
-      const cred = this.deps.credentialFingerprint
-      const stored = suspended.fingerprint?.credentials
-      if (!via && cred && stored && suspended.cause?.kind === "auth" && suspended.cause.provider) {
-        try {
-          const next = await cred(suspended.cause.provider)
-          if (next && next !== stored) via = "credentials_changed"
-        } catch { /* the next sweep tries again */ }
-      }
+      if (!via && suspended.cause?.kind === "auth" && suspended.cause.provider)
+        via = await this.providerReset(suspended.cause.provider, suspended.ts, suspended.fingerprint?.credentials)
       if (!via && Date.parse(suspended.until) <= now().getTime()) via = "backoff"
       if (via) {
         board.note("runner_resumed", { role, via })
@@ -624,18 +717,50 @@ export class Runner {
     return due
   }
 
+  private async providerReset(provider: string, ts: string, credentials?: string): Promise<string | undefined> {
+    const refreshed = loginRefreshedAt(this.deps.boardDir, provider)
+    if (refreshed && Date.parse(refreshed) > Date.parse(ts)) return "login_refreshed"
+    if (credentials) {
+      const current = await this.deps.credentialFingerprint?.(provider).catch(() => undefined)
+      if (current && current !== credentials) return "credentials_changed"
+    }
+  }
+
+  private async providerPause(provider: string): Promise<Cause | undefined> {
+    const { board, now } = this.deps
+    const event = board.events.findLast(({ type, data }) => (type === "runner_provider_paused" || type === "runner_provider_resumed")
+      && typeof data.provider === "string" && sameProvider(data.provider, provider))
+    if (event?.type === "runner_provider_resumed") return
+    if (event) {
+      const via = await this.providerReset(String(event.data.provider), event.ts, event.data.credentials as string | undefined)
+        ?? (Date.parse(String(event.data.until)) <= now().getTime() ? "backoff" : undefined)
+      if (!via) return event.data.cause as Cause
+      board.note("runner_provider_resumed", { provider, via })
+      return
+    }
+    const held = Object.values(board.runner.suspended).find(({ cause }) => cause?.kind === "auth" && sameProvider(cause.provider, provider))
+    if (held && Date.parse(held.until) > now().getTime() && !await this.providerReset(held.cause!.provider!, held.ts, held.fingerprint?.credentials))
+      return held.cause
+  }
+
   /** A login problem pauses every role on that provider, with no retries until the login is refreshed. */
-  private async pauseProvider(role: string, cause: Cause) {
+  private async pauseProvider(role: string, cause: Cause, fallback = false) {
     const { board, providerOf } = this.deps
     const provider = cause.provider
     if (!provider) {
+      if (fallback) return
       const held = board.runner.suspended[role]
       if (!(held?.cause?.kind === "auth")) await this.suspend(role, cause)
       return
     }
+    if (fallback || Object.keys(board.config.roles).some((other) => this.providersFor(other).length)) {
+      const credentials = await this.deps.credentialFingerprint?.(provider).catch(() => undefined)
+      const until = new Date(this.deps.now().getTime() + SUSPEND_MS.at(-1)!).toISOString()
+      board.note("runner_provider_paused", { provider, cause, until, credentials })
+    }
     const peers: string[] = []
     for (const other of Object.keys(board.config.roles)) {
-      if (other === "owner" || board.config.roles[other]?.mode === "interactive") continue
+      if (other === "owner" || board.config.roles[other]?.mode === "interactive" || this.providersFor(other).length) continue
       const current = providerOf ? await providerOf(other).catch(() => undefined) : other === role ? provider : undefined
       if (sameProvider(current, provider)) peers.push(other)
     }
@@ -646,7 +771,7 @@ export class Runner {
     }
   }
 
-  private async suspend(role: string, cause: Cause | undefined) {
+  private async suspend(role: string, cause: Cause | undefined, reason?: string) {
     const { board, now, fingerprint } = this.deps
     const auth = cause?.kind === "auth" || cause?.kind === "model_unavailable"
     const level = auth ? Math.max(board.runner.level[role] ?? 0, 0) : Math.min((board.runner.level[role] ?? -1) + 1, SUSPEND_MS.length - 1)
@@ -661,11 +786,11 @@ export class Runner {
     }
     const failures = board.runner.failures[role] ?? 0
     board.note("runner_suspended", {
-      role, failures, until, level, cause: cause ?? unknownCause(), fingerprint: fp,
+      role, failures, until, level, cause: cause ?? unknownCause(), fingerprint: fp, ...(reason ? { reason } : {}),
     })
   }
 
-  private async finish(id: string | null, session: ActiveSession, reason: string, fromSession?: Cause, why?: string, probeAttempt = false, facts?: unknown) {
+  private async finish(id: string | null, session: ActiveSession, reason: string, fromSession?: Cause, why?: string, probeAttempt = false, facts?: unknown, retrying = false) {
     const { board } = this.deps
     const { role, steps, progress, claimedAny } = session
     const probe = probeAttempt || typeof board.runner.probe[role] === "string"
@@ -689,7 +814,7 @@ export class Runner {
     const quietStop = (reason === "idle" || reason === "step_limit") && !progress
     const outcome = reason === "disabled" || reason === "stop_file" || reason === "demoted" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
       : reason === "permission_pending" || reason === "permission_denied" ? "failed"
-      : fromSession?.kind === "auth" ? "failed"
+      : retrying || fromSession?.kind === "auth" ? "failed"
       : progress ? "advanced"
       : reason === "idle" ? "idle"
       : reason === "step_limit" ? "limit"
@@ -740,9 +865,11 @@ export class Runner {
       ...(reason === "step_limit" ? { limit: session.stepLimit } : {}),
       ...(reason === "idle" ? { idle_seconds: Math.round((session.idleMs ?? 0) / 1000), last_tool: session.lastTool ?? null } : {}),
       ...(claimMs === undefined ? {} : { claimMs }),
+      ...(session.fallback?.counted ? { counted: true } : {}), ...(retrying ? { retrying: true } : {}),
       ...(why ? { why } : {}), ...(cause ? { cause } : {}), ...(record ? { record } : {}),
       ...(resume && record ? { resume_for: record, resume } : {}),
     })
+    if (retrying) return
     const cfg = this.config()
     this.armBreaker(cfg)
     if (cause?.kind === "auth") await this.pauseProvider(role, cause)
@@ -768,7 +895,7 @@ export class Runner {
       if (board.ownerOfKind("incident") !== "ops") return
       const { kind } = cause
       const count = board.events.filter(({ ts, type, data }) =>
-        type === "runner_stopped" && ts.startsWith(day) && data.outcome === "failed"
+        type === "runner_stopped" && data.retrying !== true && ts.startsWith(day) && data.outcome === "failed"
         && data.role === role && (data.cause as Cause | undefined)?.kind === kind).length
       if (count < threshold) return
       const command = Object.hasOwn(board.runner.suspended, role) ? `openboard runner resume ${role}` : "openboard status"

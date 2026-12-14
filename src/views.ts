@@ -6,7 +6,7 @@ import { familyOf, type Config, type FlowEntry } from "./config.ts"
 import { published } from "./guards.ts"
 import { pendingHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
-import { loginGroups, loginNeededLine } from "./cause.ts"
+import { loginGroups, loginNeededLine, sanitizeProviderText } from "./cause.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type RunnerState } from "./store.ts"
 import { clip } from "./text.ts"
@@ -302,6 +302,7 @@ export function actorOf(type: string, data: Record<string, unknown>, hist?: Hist
     if (data.actor.role === "owner") return ownerLabel(data.via)
     return data.actor.role
   }
+  if (type === "runner_fallback" && typeof data.role === "string") return data.role
   if (type.startsWith("runner_")) return "Runner"
   if (SYSTEM_EVENTS.has(type)) return "System"
   const role = hist?.role
@@ -487,25 +488,23 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         untrusted: true,
       })
     }
-    for (const group of loginGroups(Object.entries(state.runner.suspended).map(([role, held]) => ({ role, cause: held.cause })))) {
-      const sinceUtc = state.runner.suspended[group.roles[0]!]?.ts ?? now.toISOString()
+    const suspensions = Object.entries(state.runner.suspended)
+    const login = loginGroups(suspensions.filter(([, held]) => !held.reason?.startsWith("Needs you:")).map(([role, held]) => ({ role, cause: held.cause })))
+    const runnerNeeds = [
+      ...login.map(({ provider, roles }) => ({
+        id: `login:${provider.toLowerCase()}`, title: loginNeededLine(provider, roles),
+        sinceUtc: state.runner.suspended[roles[0]!]!.ts, command: `openboard login ${provider}`,
+      })),
+      ...suspensions.flatMap(([role, held]) => held.reason?.startsWith("Needs you:") ? [{
+        id: `runner:${role}`, title: sanitizeProviderText(held.reason, 1000), sinceUtc: held.ts,
+        command: held.cause?.kind === "auth" && held.cause.provider ? `openboard login ${held.cause.provider}` : `openboard runner resume ${role}`,
+      }] : []),
+    ]
+    for (const { id, title, sinceUtc, command } of runnerNeeds) {
       items.push({
-        id: `login:${group.provider.toLowerCase()}`,
-        title: loginNeededLine(group.provider, group.roles),
-        kind: "runner",
-        sinceUtc,
-        ageSeconds: ageSeconds(sinceUtc, now),
-        decision: `openboard login ${group.provider}`,
-        summary: null,
-        evidence: null,
-        submitter: null,
-        reply: "",
-        commands: [`openboard login ${group.provider}`],
-        seen: null,
-        requeueable: false,
-        gate: false,
-        domain: null,
-        untrusted: true,
+        id, title, sinceUtc, kind: "runner", ageSeconds: ageSeconds(sinceUtc, now), decision: command,
+        summary: null, evidence: null, submitter: null, reply: "", commands: [command],
+        seen: null, requeueable: false, gate: false, domain: null, untrusted: true,
       })
     }
     items.sort((a, b) => a.sinceUtc < b.sinceUtc ? -1 : a.sinceUtc > b.sinceUtc ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -563,7 +562,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const dailyLimit = state.config.runner.max_sessions_per_day
     const roleSessions = new Map<string, number>()
     for (const event of state.events) {
-      if (event.type !== "runner_started" || !event.ts.startsWith(day)) continue
+      if (event.type !== "runner_started" || event.data.retry === true || !event.ts.startsWith(day)) continue
       const role = event.data.role
       if (typeof role === "string" && role) roleSessions.set(role, (roleSessions.get(role) ?? 0) + 1)
     }
@@ -756,14 +755,14 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     for (let i = 0; i < index.events.length;) {
       const event = index.events[i]!
       const cause = isObject(event.data.cause) ? event.data.cause : undefined
-      const provider = event.type === "runner_suspended" && cause?.kind === "auth" && typeof cause.provider === "string" ? cause.provider : ""
+      const provider = event.type === "runner_suspended" && !String(event.data.reason ?? "").startsWith("Needs you:") && cause?.kind === "auth" && typeof cause.provider === "string" ? cause.provider : ""
       if (!provider) { i++; continue }
       const roles: string[] = []
       let j = i
       while (j < index.events.length) {
         const next = index.events[j]!
         const nextCause = isObject(next.data.cause) ? next.data.cause : undefined
-        const nextProvider = next.type === "runner_suspended" && nextCause?.kind === "auth" && typeof nextCause.provider === "string" ? nextCause.provider : ""
+        const nextProvider = next.type === "runner_suspended" && !String(next.data.reason ?? "").startsWith("Needs you:") && nextCause?.kind === "auth" && typeof nextCause.provider === "string" ? nextCause.provider : ""
         if (nextProvider.toLowerCase() !== provider.toLowerCase()) break
         if (typeof next.data.role === "string") roles.push(next.data.role)
         j++
@@ -799,7 +798,10 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         if (actor !== opts.role && filterRole !== opts.role && !loginRoles?.includes(opts.role)) continue
       }
       if (opts.type && event.type !== opts.type) continue
-      const reload = event.type === "config_reloaded" ? configReloadDetail(data) : undefined
+      if (event.type === "runner_provider_paused" || event.type === "runner_provider_resumed") continue
+      const reload = event.type === "config_reloaded" ? configReloadDetail(data)
+        : event.type === "runner_fallback" && typeof data.message === "string" ? sanitizeProviderText(data.message)
+        : event.type === "runner_suspended" && typeof data.reason === "string" && data.reason.startsWith("Needs you:") ? sanitizeProviderText(data.reason, 1000) : undefined
       const loginDetail = loginRoles && isObject(data.cause) && typeof data.cause.provider === "string"
         ? loginNeededLine(data.cause.provider, loginRoles) : undefined
       const found = reload === undefined && loginDetail === undefined ? providerText(data) : undefined
@@ -815,6 +817,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         ts: event.ts,
         actor,
         verb: event.type,
+        ...(event.type === "runner_fallback" ? { eventIndex: indexOf } : {}),
         ...(rejected ? { action: "rejected" } : submitted ? { action: "submitted" } : {}),
         ...(event.type === "claimed" && typeof data.step === "string" ? { step: data.step } : {}),
         record: recordId,

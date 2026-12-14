@@ -804,7 +804,7 @@ const SYSTEM_VERBS = new Set([
 
 export function isSystemActivityEvent(event: Record<string, unknown>): boolean {
   const verb = String(event.verb ?? "")
-  return SYSTEM_VERBS.has(verb) || verb.startsWith("runner_")
+  return SYSTEM_VERBS.has(verb) || (verb.startsWith("runner_") && verb !== "runner_fallback")
 }
 
 export function isYouActor(actor: unknown): boolean {

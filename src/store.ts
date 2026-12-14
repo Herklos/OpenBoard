@@ -228,6 +228,7 @@ function rollBreaker(runner: RunnerState, ts: string | undefined) {
 function applyBreaker(runner: RunnerState, e: BoardEvent) {
   const d = e.data as Record<string, any>
   if (e.type === "runner_stopped") {
+    if (d.retrying === true) return
     rollBreaker(runner, e.ts)
     const failedStart = d.reason === "start_failed" && d.outcome === "failed"
     const exhausted = !failedStart && isObject(d.cause) && d.cause.code === "resource_exhausted"
@@ -272,18 +273,18 @@ const startsOf = (runner: RunnerState) => {
 function accountDays(runner: RunnerState, e: BoardEvent) {
   const d = e.data as Record<string, any>
   if (e.type === "runner_started") {
-    if (!e.ts) return
+    if (!e.ts || d.retry === true) return
     const day = e.ts.slice(0, 10)
     setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
     if (typeof d.session === "string") startsOf(runner).set(d.session, day)
     return
   }
   if (e.type !== "runner_stopped") return
-  if (d.reason === "start_failed" && d.outcome === "failed" && (d.session === null || d.session === undefined) && e.ts) {
+  if (d.counted !== true && d.reason === "start_failed" && d.outcome === "failed" && (d.session === null || d.session === undefined) && e.ts) {
     const day = e.ts.slice(0, 10)
     setRunnerValue(runner.days, day, countFor(runner.days, day) + 1)
   }
-  if (isObject(d.cause) && (d.cause.kind === "auth" || d.cause.kind === "model_unavailable") && e.ts) {
+  if (d.counted !== true && isObject(d.cause) && (d.cause.kind === "auth" || d.cause.kind === "model_unavailable") && e.ts) {
     const started = typeof d.session === "string" ? startsOf(runner).get(d.session) : undefined
     const day = started ?? e.ts.slice(0, 10)
     const left = countFor(runner.days, day) - 1
@@ -318,6 +319,7 @@ function applyRunner(runner: RunnerState, e: BoardEvent) {
       if (typeof d.probe === "string") setRunnerValue(runner.probe, d.role, d.probe)
       break
     case "runner_stopped": {
+      if (d.retrying === true) { accountDays(runner, e); break }
       if (d.outcome === "failed") {
         const n = countFor(runner.failures, d.role) + 1
         setRunnerValue(runner.failures, d.role, n)

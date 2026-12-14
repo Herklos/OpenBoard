@@ -16,7 +16,7 @@ import { Projections } from "./projections.ts"
 import { ChatStore } from "./chat.ts"
 import { Primary } from "./primary.ts"
 import { pruneActivity, shortenTarget } from "./activity.ts"
-import { attachRunner, Runner, runnerAvailability } from "./runner.ts"
+import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
@@ -200,13 +200,13 @@ export default {
       return family
     }
     const runnerClient = {
-      create: async (agent: string, title: string, directory?: string) =>
-        (await ctx.session.create({ agent, title, ...(directory ? { location: { directory } } : {}) })).id as string,
+      create: async (agent: string, title: string, directory?: string, model?: ModelOverride) =>
+        (await ctx.session.create({ agent, title, ...(directory ? { location: { directory } } : {}), ...(model ? { model } : {}) })).id as string,
       prompt: (sessionID: string, text: string) => ctx.session.prompt({ sessionID, text }),
       wait: async (sessionID: string) => {
         const bag: Record<string, unknown> = {}
         try { bag.waited = await ctx.session.wait({ sessionID }) }
-        catch (e) { bag.failed = e instanceof Error ? { message: e.message, name: e.name } : { message: String(e) } }
+        catch (e) { bag.failed = e && typeof e === "object" ? e : { message: String(e) } }
         Object.assign(bag, await sessionFacts(ctx, sessionID))
         return bag
       },

@@ -164,7 +164,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
         emit(Number.isFinite(at) ? new Date(at) : now(), entry.tag, entry.message)
     }
 
-    if (type === "runner_started" || (type === "runner_stopped" && d.reason === "start_failed" && !session && d.outcome === "failed")) {
+    if ((type === "runner_started" && d.retry !== true) || (type === "runner_stopped" && d.counted !== true && d.reason === "start_failed" && !session && d.outcome === "failed")) {
       if (Number.isFinite(at)) {
         const day = new Date(at).toISOString().slice(0, 10)
         daily.set(day, (daily.get(day) ?? 0) + 1)
@@ -257,14 +257,14 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
       let i = 0
       while (!json && i < batch.length) {
         const row = batch[i]!
-        const provider = row.live && row.event.type === "runner_suspended"
+        const provider = row.live && row.event.type === "runner_suspended" && !String(row.event.data.reason ?? "").startsWith("Needs you:")
           && (row.event.data.cause as { kind?: string; provider?: string } | undefined)?.kind === "auth"
           ? (row.event.data.cause as { provider?: string }).provider : undefined
         if (!provider) { consume(row.event, row.live); i++; continue }
         let j = i + 1
         while (j < batch.length) {
           const next = batch[j]!
-          const nextProvider = next.live && next.event.type === "runner_suspended"
+          const nextProvider = next.live && next.event.type === "runner_suspended" && !String(next.event.data.reason ?? "").startsWith("Needs you:")
             ? (next.event.data.cause as { kind?: string; provider?: string } | undefined)?.provider : undefined
           if (nextProvider?.toLowerCase() !== provider.toLowerCase()) break
           j++
