@@ -392,6 +392,31 @@ export function parseObservability(raw: unknown): ObservabilityConfig {
   return { terminal, show, keep_days: keep, log_file: typeof row.log_file === "string" ? row.log_file : "" }
 }
 
+const USAGE_WARN_KEYS = ["tokens", "cost"] as const
+export type UsageWarn = Partial<Record<(typeof USAGE_WARN_KEYS)[number], number>>
+
+function parseUsage(raw: unknown): Config["usage"] {
+  if (raw === undefined) return
+  const mapping = (value: unknown, path: string, keys: readonly string[]) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${path} must be an object.`)
+    for (const key of Object.keys(value)) {
+      if (!keys.includes(key)) throw new Error(`${path}.${key} is unknown.`)
+    }
+    return value as Record<string, unknown>
+  }
+  const row = mapping(raw, "usage", ["warn"])
+  const values = mapping(row.warn === undefined ? {} : row.warn, "usage.warn", USAGE_WARN_KEYS)
+  const warn: UsageWarn = {}
+  for (const key of USAGE_WARN_KEYS) {
+    const value = values[key]
+    if (value === undefined) continue
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+      throw new Error(`usage.warn.${key} must be a positive number.`)
+    warn[key] = value
+  }
+  return { warn }
+}
+
 export type Config = {
   push: { enabled: boolean }
   sandbox: SandboxConfig
@@ -399,6 +424,7 @@ export type Config = {
   runner: RunnerConfig
   approvals: ApprovalsConfig
   observability: ObservabilityConfig
+  usage?: { warn: UsageWarn }
   lockRetrySeconds: number
   leaseMinutes: number
   roles: Record<string, Role>
@@ -666,7 +692,7 @@ export function loadConfig(boardDir: string): Config {
   const server = raw.server
   const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
   const observability = parseObservability(raw.observability)
-  return { push: { enabled }, sandbox: sandboxConfig, approvals, observability, leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
+  return { push: { enabled }, sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

@@ -1,10 +1,12 @@
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, watch, type FSWatcher } from "node:fs"
 import { basename, dirname, isAbsolute, join } from "node:path"
 import type { ActivityLine } from "./activity.ts"
+import { localDayStart } from "./clock.ts"
 import { watchConfig } from "./config-watch.ts"
-import { loadConfig } from "./config.ts"
+import { loadConfig, type UsageWarn } from "./config.ts"
 import { ownershipMap } from "./domain.ts"
 import type { BoardEvent } from "./events.ts"
+import { usageWarnings } from "./stats.ts"
 import { waitingLine } from "./status.ts"
 import { formatEvent, formatStatus, formatToolGroup, groupAuthSuspensions, logText, repeatedAgentChange, tailMatch, type TailFilter } from "./tail.ts"
 import { clip } from "./text.ts"
@@ -47,6 +49,11 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
   const running = new Map<string, Run>()
   const tools = new Map<string, ToolBuf>()
   const daily = new Map<string, number>()
+  let usageEvents: BoardEvent[] = []
+  const warned = new Set<keyof UsageWarn>()
+  const warnUsage = !filter && !json
+  let usageDay = localDayStart(now())
+  let warn: UsageWarn | undefined
   const domainTitle = (name: string) => domainTitles?.get(name) ?? name
   let agentMark: { files: string; at: number } | undefined
   let reloadedAt = -Infinity
@@ -54,6 +61,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
   let limit: number | undefined
   let owners: ReadonlyMap<string, string> | undefined
   const applyConfig = (config: ReturnType<typeof loadConfig>) => {
+    warn = config.usage?.warn
     limit = config.runner.max_sessions_per_day
     owners = ownershipMap(Object.values(config.domains))
     if (!pinned && config.observability) level = config.observability.terminal
@@ -163,7 +171,10 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
       }
     }
     if (type === "runner_started" && session && !running.has(session)) running.set(session, { role: typeof d.role === "string" ? d.role : "?", at: Number.isFinite(at) ? at : now().getTime(), card: held.get(session), steps: 0 })
-    if (type === "runner_stopped") running.delete(session)
+    if (type === "runner_stopped") {
+      running.delete(session)
+      if (warnUsage && at >= usageDay) usageEvents.push(event)
+    }
     if (type === "server_started") { running.clear(); engaged.clear() }
     const tool = typeof d.tool === "string" ? d.tool : typeof d.last_tool === "string" ? d.last_tool : ""
     const actor = session || leaseSession
@@ -216,6 +227,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
         running.clear()
         tools.clear()
         daily.clear()
+        usageEvents.length = 0
       }
       const batch: { event: BoardEvent; live: boolean }[] = []
       let pending: Buffer = Buffer.alloc(0)
@@ -402,9 +414,24 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
   read(false)
   readActivity(false)
   function refresh() {
+    if (warnUsage) {
+      const day = localDayStart(now())
+      if (day !== usageDay) {
+        usageDay = day
+        warned.clear()
+        usageEvents = usageEvents.filter((event) => Date.parse(event.ts) >= day)
+      }
+    }
     read(true)
     readActivity(true)
     const at = now()
+    if (warnUsage && ((warn?.tokens !== undefined && !warned.has("tokens")) || (warn?.cost !== undefined && !warned.has("cost")))) {
+      for (const { key, text } of usageWarnings(usageEvents, warn, at)) {
+        if (warned.has(key)) continue
+        warned.add(key)
+        emit(at, "status", text)
+      }
+    }
     for (const session of [...tools.keys()]) flushTools(session, at.getTime(), false)
     if (at.getTime() - lastOut < 60_000) return
     const text = statusText(at)

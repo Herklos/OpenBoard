@@ -9,11 +9,12 @@ import { readAgentModels } from "../agent-models.ts"
 import { watchConfig } from "../config-watch.ts"
 import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
+import { localDayStart } from "../clock.ts"
 import { acquireLock, readLock, LockHeld } from "../lock.ts"
 import { cancelInboxItem, deposit, inboxOverlay, inboxSignature, pendingHash, waitingItems } from "../inbox.ts"
 import { pluginDrift } from "../install.ts"
 import { Board, BoardError, stepLabel } from "../store.ts"
-import { boardStats, verifierRoles } from "../stats.ts"
+import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
 import { runnerAvailability } from "../runner.ts"
 import { sandboxUsable } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
@@ -229,6 +230,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         }
         const part = viewsFromBoard(board, { ...opts, view: name })
         views[name] = part[name]
+        if (name === "needs") {
+          const warnings = usageWarnings(board.events, board.config.usage?.warn, new Date())
+          if (warnings.length) views.needs = { ...(part.needs as object), usageWarnings: warnings.map(({ text }) => text) }
+        }
         if (name === "activity") {
           const activity = part[name] as { events?: (Parameters<typeof journalSentence>[0] & { sentence?: string })[]; lines?: unknown }
           for (const event of activity.events ?? []) event.sentence = journalSentence(event)
@@ -750,11 +755,15 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       return `${stat.ino}:${stat.size}:${stat.mtimeMs}`
     } catch { return "" }
   }
-  const pollState = { key: stamp(), chat: chatStamp() }
+  const pollState = { key: stamp(), chat: chatStamp(), day: localDayStart(new Date()) }
   poll = setInterval(() => {
     try {
       const key = stamp()
       if (key !== pollState.key) { pollState.key = key; schedule() }
+      if (config.usage?.warn.tokens !== undefined || config.usage?.warn.cost !== undefined) {
+        const day = localDayStart(new Date())
+        if (day !== pollState.day) { pollState.day = day; publish(true) }
+      }
       armActivity()
       publishActivity()
       const chatKey = chatStamp()

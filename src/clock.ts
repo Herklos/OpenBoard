@@ -23,3 +23,7 @@ export function localTime(iso: string, includeDate = false): string {
   const utc = stamp(at, includeDate, "UTC")
   return local === utc ? local : `${local} (${stamp(at, false, "UTC")})`
 }
+
+export function localDayStart(at: Date): number {
+  return new Date(at).setHours(0, 0, 0, 0)
+}

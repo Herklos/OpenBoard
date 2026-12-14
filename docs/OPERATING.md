@@ -78,6 +78,15 @@ By default, `up` follows new journal entries and the activity log and prints one
 
 `openboard tail` prints the same lines. `--role`, `--card` and `--session` filter them. `--json` prints the raw journal events and activity lines as NDJSON. `-v` is verbose. Unknown `observability` keys or bad values are config errors. Saves reload while `up` is running. `--quiet`, `--verbose` and `OPENBOARD_LOG` win over the file.
 
+The optional `usage` block in `.board/config.yaml` sets warning thresholds for tokens and cost in US dollars. Either threshold can be omitted. With both omitted, usage warnings are off.
+
+```yaml
+usage:
+  warn: { tokens: 2000000, cost: 5 }
+```
+
+OpenBoard uses the same session usage as `openboard stats` and totals it across all roles from local midnight. A total must exceed its threshold to trigger a warning. A total with missing usage is reported as `n/a` and cannot trigger a warning. Warnings appear under Needs attention in `openboard status` and under Needs you on web Home. `openboard up` prints each threshold warning once per local day. The thresholds reload after config saves and never interrupt work. Unknown keys and values other than positive numbers are config errors.
+
 ### Live configuration
 
 The opencode plugin and the web server reload `.board/config.yaml`, `.board/workflows/*.yaml`, and `.board/domains/*.yaml` after saves settle. Roles, model families, lease duration, approval policy, runner settings, push notifications, server retry settings, and sandbox read rules update live. Workflows already pinned to records keep their original steps. The journal writer logs the changed sections and wakes the runner. If the save is invalid, the last good settings stay active and the writer logs the error. After a valid save, the writer logs recovery even if the settings match the last good configuration.
