@@ -286,6 +286,28 @@ setInterval(() => {}, 1e9);
   off.child.kill("SIGTERM")
 })
 
+test("openboard up exits 0 when SIGTERM arrives with the web line", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  const bin = fakeOpencode(p.dir)
+  for (let i = 0; i < 5; i++) {
+    const { child, out } = runUp(t, p.dir, ["--no-opencode"], { OPENBOARD_OPENCODE_BIN: bin })
+    const stop = () => {
+      if (!/web: http:\/\//.test(out())) return
+      child.stdout?.off("data", stop)
+      child.stderr?.off("data", stop)
+      child.kill("SIGTERM")
+    }
+    child.stdout?.on("data", stop)
+    child.stderr?.on("data", stop)
+    stop()
+    await waitFor(() => child.exitCode !== null || child.signalCode !== null)
+    assert.equal(child.signalCode, null, out())
+    assert.equal(child.exitCode, 0, out())
+  }
+})
+
 test("openboard up prints a plugin drift warning and keeps running", async (t) => {
   const p = tmpProject()
   t.after(() => rmSync(p.dir, { recursive: true, force: true }))

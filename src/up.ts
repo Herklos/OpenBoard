@@ -346,6 +346,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
   startup()
   if (opencodeLine) out(opencodeLine())
   journal = startUpLog({ root, logPath: join(logDir, "events.ndjson"), level: logLevel, pinned: opts.logPinned === true, out, now: () => new Date(), domainTitles, secrets, reloadModels: () => runOpencodeReload(process.env) })
+  if (!removeSignals) watchExit()
   out(`web: ${web.url}`)
   out(spawned
     ? "Ctrl+C stops both"
@@ -353,7 +354,6 @@ export async function runUp(opts: UpOptions): Promise<number> {
 
   return await new Promise<number>((resolve) => {
     finish = resolve
-    if (!removeSignals) watchExit()
     if (spawned && child) {
       const gone = (code: number | null) => {
         if (stopping) return
