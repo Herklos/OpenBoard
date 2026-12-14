@@ -55,7 +55,10 @@ const HELP = `openboard ${version}
   openboard domain                          manage domain templates
   openboard domain list                     list domains and installation status
   openboard domain show <name>              show a domain and its files
-  openboard domain install <name> [--force]  install a domain
+  openboard domain install <name> [--force]  install a domain; safe to rerun
+                                            Unchanged files are left alone.
+                                            --force can replace only unmodified OpenBoard originals with a newer template, or files OpenBoard did not install.
+                                            Modified OpenBoard-tracked files are reported as left alone, even with --force.
   openboard domain remove <name>            remove an installed domain
   openboard list [--needs-you] [--status s] records, one per line
   ${STATS_USAGE}
