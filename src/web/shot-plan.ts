@@ -13,6 +13,13 @@ export const SHOT_HOME_SIZES = [
   [1280, 800],
 ] as const
 
+export const SHOT_ACTIVITY = ["all", "problems", "drawer"] as const
+
+export const SHOT_ACTIVITY_SIZES = [
+  [390, 844],
+  [1280, 800],
+] as const
+
 export const SHOT_SCREENS = [
   ["needs", "Needs me"],
   ["board", "Board"],

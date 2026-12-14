@@ -20,6 +20,7 @@ const dismissKey = (id: string) => `openboard-dismissed:${id}`
 export function home(actions: {
   navigate: (screen: string, domain?: string) => void
   record: (id: string) => void
+  session?: (id: string) => void
   send: (text: string) => Promise<boolean>
   confirm: (proposal: ListedProposal) => Promise<boolean>
   edit: (proposal: ListedProposal) => void
@@ -35,7 +36,9 @@ export function home(actions: {
   const today = h("div", null)
   const working = h("div", null)
   working.addEventListener("click", (event) => {
-    const row = (event.target as Element | null)?.closest<HTMLElement>("[data-record]")
+    const row = (event.target as Element | null)?.closest<HTMLElement>("[data-session], [data-record]")
+    const session = row?.dataset.session
+    if (session && actions.session) { actions.session(session); return }
     const id = row?.dataset.record
     if (id) actions.record(id)
   })

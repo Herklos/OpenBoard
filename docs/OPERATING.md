@@ -103,10 +103,10 @@ Checklist for a person, in a browser (a headless capture is not this list):
 2. A card shows its title on its own line and the meta (role, step, wait) under it.
 3. On Board, an empty column is a short header with 0, and Needs you is first when it has a card.
 4. Filters say Tasks and Spec rows with a count, not the raw kind names.
-5. Agents, Failures, Roadmap, Release, Activity and Stats each show a sentence when they are empty.
+5. Agents, Roadmap, Release, Activity and Stats each show a sentence when they are empty. Failures is not a screen: `#screen=failures` and key 6 open Activity with Problems selected.
 6. Stop opencode. The banner says no server is writing and offers `openboard status` with Copy.
 7. Open a card. Wide window: a panel on the right. Narrow window: a full page. Back and Escape close it.
-8. Keys 1 to 8 switch screens. j/k move a visible list cursor on Needs me, Board and Activity; Enter opens the card; / opens quick-jump over loaded items; a/r select Approve/Reject and focus the Note; Cmd/Ctrl+Enter submits. ? opens the shortcut sheet.
+8. Keys 1 to 8 switch screens. Key 6 opens Activity with Problems selected. j/k move a visible list cursor on Needs me, Board and Activity; Enter opens the card or the session drawer; / opens quick-jump over loaded items; a/r select Approve/Reject and focus the Note; Cmd/Ctrl+Enter submits. ? opens the shortcut sheet.
 9. The theme control switches light and dark and stores the choice in `localStorage` as `openboard-scheme`. With no stored choice the page follows the system. Amber is only the needs state and the Needs me count.
 10. At a phone width the tabs sit on one line at the bottom and the page does not scroll sideways. Headless Chrome captures were seen at 390, 768 and 1280. Not seen: a real phone, a tunnel, the journal-stopped banner after stopping opencode, and the keyboard in a real browser.
 

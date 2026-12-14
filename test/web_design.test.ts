@@ -40,8 +40,12 @@ test("an openable card contains a focusable control and no positive tabindex", (
       records: [{ id: "T-2", title: "Bad", reason: "broken" }],
     }),
     renderRelease({ releases: [{ id: "R-1", title: "0.1", blockers: [], checklist: [], ships: [] }] }),
-    renderActivity({ events: [{ ts: "2026-01-01T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" }] }),
   ]
+  const activity = renderActivity({ events: [{ ts: "2026-01-01T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" }] })
+  assert.match(activity, /class="feed-line"/)
+  assert.match(activity, /data-feed-role="builder"/)
+  assert.match(activity, /data-feed-card="T-1"/)
+  assert.doesNotMatch(activity, /tabindex="[1-9]/)
   const opener = /<button\b[^>]*\bclass="card-open"[^>]*\bdata-id="[^"]+"|<a\b[^>]*\bhref="[^"]+"[^>]*\bdata-id="[^"]+"/
   for (const html of samples) {
     assert.doesNotMatch(html, /tabindex="[1-9]/)

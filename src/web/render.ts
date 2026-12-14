@@ -1,9 +1,10 @@
 import {
   ACTION_TEXT, COLUMN_LABEL, EMPTY, KIND_KEYS, NAV_BAR, NAV_MORE, SCREEN_LABEL, STAT_COL, ago, actionVerb, activityAgents, activityProblems, activityYou, allLabel, approvalType, blockedType,
   blockersTitle, cancelLabel, clearRejectedHint, closeLabel, composerBodyHint, composerFileAnother, composerQueued, composerReadOnly, composerSubmit, composerTitleError, copyLabel, countText, decideHint, doneStep, domainAutomatic, domainOptionalLabel, driftBanner, duration, emptyNeeds, filtersLabel, formatUtc, historyTitle, kindLabel, kpiHeld, kpiRate, kpiRequeued, kpiWindow, latestTitle, listCut, localDayHeading, localDayKey, localDayTitle, modelLabel,
-  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel, showSystemEvents,
+  ACTIVITY_LIMIT, loadOlderLabel, moreCaret, moreLabel, newEventsLabel, newLabel, noDetail, noteRequired, nothingHereYet, readOnlyNewTitle, occupancyTitle, oldestWaitingLine, parallelTitle, percentText, progressLabel, questionType, queuedCountLabel, refusedLine, relativeFromTs, remedyLead, remedyTitle, replyLead, replyTitle, commandsLabel, commandsLead, rejectedStatusLine, screensLabel, showMore, showMoreLabel,
   stalledNoWriter, stats7d, stats30d, statsRoleMeta, statsSpan, statusLive, statusOffline, statusStopped, tabEvidence, tabHistory, tabSpec, tabSummary, tabTasks, tabWorktree, takingLonger, taskIdLabel, todoStep, toastExpired, toastQueued, toastRefused, unknownDate, unknownWhen, unreadableLine, upCommand, waitingChip, STATE_TEXT,
 } from "./text.ts"
+import type { ActivityLine } from "../activity.ts"
 import { iconMarkup } from "./icons.ts"
 import { domainLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
 
@@ -821,8 +822,33 @@ const PROBLEM_VERBS = new Set([
   "blocked", "held", "rejected", "refused", "inbox_refused", "failed", "error", "runner_refused",
 ])
 
+const STOP_OUTCOMES = new Set(["failed", "idle", "limit"])
+
 export function isProblemActivity(event: Record<string, unknown>): boolean {
-  return PROBLEM_VERBS.has(String(event.verb ?? "").toLowerCase())
+  const verb = String(event.verb ?? "").toLowerCase()
+  if (PROBLEM_VERBS.has(verb) || verb === "runner_suspended") return true
+  if (verb !== "runner_stopped" && verb !== "end") return false
+  const outcome = String(event.outcome ?? "").toLowerCase()
+  const detail = String(event.detail ?? "").toLowerCase()
+  return STOP_OUTCOMES.has(outcome) || STOP_OUTCOMES.has(detail)
+}
+
+export function screenAlias(name: string): { screen: string; filter?: "problems" } {
+  if (name === "failures") return { screen: "activity", filter: "problems" }
+  return { screen: name }
+}
+
+export type FeedChip = { kind: "role" | "card"; value: string }
+
+export function feedMatches(event: Record<string, unknown>, filter: string, chip?: FeedChip | null): boolean {
+  const row = { ...event, actor: event.actor ?? event.role, record: event.record ?? event.card }
+  const problem = event.problem === true || isProblemActivity(row)
+  if (filter === "problems" || filter === "failures") {
+    if (!problem) return false
+  } else if (!activityMatchesFilter(row, filter, false)) return false
+  if (!chip) return true
+  if (chip.kind === "role") return String(row.actor ?? "") === chip.value
+  return String(row.record ?? "") === chip.value
 }
 
 export function countNewActivity(
@@ -846,9 +872,9 @@ export function countNewActivity(
   return accumulated.size
 }
 
-export function activityMatchesFilter(event: Record<string, unknown>, filter: string, showSystem: boolean): boolean {
+export function activityMatchesFilter(event: Record<string, unknown>, filter: string, _showSystem = false): boolean {
   if (filter === "problems" || filter === "failures") return isProblemActivity(event)
-  if (!showSystem && isSystemActivityEvent(event)) return false
+  if (isSystemActivityEvent(event) && !isProblemActivity(event)) return false
   if (filter === "all") return true
   if (filter === "you") return isYouActor(event.actor)
   if (filter === "agents") return isAgentActor(event.actor)
@@ -887,36 +913,136 @@ export function mergeRefusedIntoActivity(
   return extra.length ? [...events, ...extra] : events
 }
 
+function clock(ts: string): string {
+  const parsed = Date.parse(ts)
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString().slice(11, 19) : ts
+}
+
+function speak(event: Record<string, unknown>): string {
+  if (typeof event.sentence === "string" && event.sentence && event.sentence !== event.verb) return event.sentence
+  const verb = String(event.verb ?? "")
+  const say = verb === "inbox_refused" || verb === "runner_refused" ? "refused"
+    : verb === "runner_stopped" ? String(event.outcome || event.detail || "stopped")
+    : verb.replaceAll("_", " ")
+  return [event.record, event.actor, say, event.detail].filter(Boolean).join(" ")
+}
+
+function lineSpeak(line: ActivityLine & { sentence?: string }, showText: boolean): string {
+  if (line.sentence) return line.sentence
+  if (line.type === "text") return showText && line.text ? `“${line.text}”` : ""
+  if (line.type === "tool") {
+    const bit = typeof line.ms === "number" ? (line.ms < 1000 ? `${line.ms}ms` : duration(line.ms)) : ""
+    return [[line.tool, line.target].filter(Boolean).join(" "), bit].filter(Boolean).join(" · ")
+  }
+  if (line.type === "end") {
+    const bad = line.outcome === "failed" || line.outcome === "idle" || line.outcome === "limit"
+    const tokens = line.tokens ? Object.values(line.tokens).reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0
+    const tokenText = tokens >= 1000 ? `${Math.round(tokens / 1000)}k tokens` : tokens ? `${tokens} tokens` : ""
+    return [bad ? "✗" : "✓", line.card, line.outcome || "done", duration(line.duration_ms ?? 0), `${line.steps ?? 0} steps`, tokenText].filter(Boolean).join(" ")
+  }
+  if (line.type === "claim") return ["▶", line.card, line.step, line.model].filter(Boolean).join(" ")
+  if (line.type === "start") return line.model ? `▶ started · ${line.model}` : "▶ started"
+  return ""
+}
+
+function localFeed(events: Record<string, unknown>[], lines: ActivityLine[], showText: boolean): FeedItem[] {
+  const bySession = new Map<string, ActivityLine[]>()
+  for (const line of lines) {
+    const rows = bySession.get(line.session) ?? []
+    rows.push(line)
+    bySession.set(line.session, rows)
+  }
+  const items: FeedItem[] = []
+  const covered = new Set<string>()
+  for (const [session, rows] of bySession) {
+    const end = rows.find((line) => line.type === "end")
+    const claim = [...rows].reverse().find((line) => line.type === "claim")
+    const card = end?.card ?? claim?.card
+    const role = claim?.role || rows[0]!.role
+    if (end) {
+      covered.add(session)
+      const stop = events.find((event) => event.verb === "runner_stopped" && (event.session === session || (card && event.record === card)))
+      let sentence = lineSpeak(end, showText)
+      const cause = typeof stop?.detail === "string" ? stop.detail : ""
+      if (cause && !sentence.includes(cause)) sentence += ` · ${cause}`
+      const next = `opencode session export ${session}`
+      if ((end.outcome === "failed" || end.outcome === "idle" || end.outcome === "limit") && !sentence.includes(next)) sentence += ` · ${next}`
+      items.push({ ts: end.ts, role, sentence, session, card, verb: "end", problem: end.outcome === "failed" || end.outcome === "idle" || end.outcome === "limit", key: `session|${session}` })
+      continue
+    }
+    for (const line of rows) {
+      if (line.type === "text" && !showText) continue
+      const sentence = lineSpeak(line, showText)
+      if (!sentence) continue
+      items.push({ ts: line.ts, role: line.role, sentence, session, card: line.card ?? card, verb: line.type, problem: false, key: `line|${line.ts}|${line.type}|${session}` })
+    }
+  }
+  for (const event of events) {
+    const verb = String(event.verb ?? "")
+    if (["server_started", "server_demoted", "domain_installed", "lease_release_skipped", "inbox_applied"].includes(verb)) continue
+    if (verb.startsWith("runner_") && !isProblemActivity(event)) continue
+    const session = typeof event.session === "string" ? event.session : ""
+    const card = typeof event.record === "string" ? event.record : ""
+    if ((session && covered.has(session)) || (card && items.some((item) => item.card === card && item.session && covered.has(item.session)))) {
+      if (verb.startsWith("runner_")) continue
+    }
+    const sentence = speak(event)
+    if (!sentence || sentence === verb) continue
+    items.push({
+      ts: String(event.ts ?? ""), role: String(event.actor ?? ""), sentence, session: session || undefined, card: card || undefined, verb,
+      problem: isProblemActivity(event), key: `${event.ts ?? ""}|${verb}|${card}`,
+    })
+  }
+  return items.sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)
+}
+
+function feedRow(item: FeedItem): string {
+  const parsed = Date.parse(item.ts)
+  const tip = Number.isFinite(parsed) ? formatUtc(parsed) : ""
+  const dataTs = Number.isFinite(parsed) ? ` data-ts="${parsed}"` : ""
+  const tone = item.problem ? (String(item.verb).includes("fail") || item.sentence.includes("✗") ? " is-err" : " is-warn") : ""
+  const role = item.role
+    ? `<button type="button" class="feed-role" data-feed-role="${esc(item.role)}">${esc(item.role)}</button>`
+    : ""
+  const card = item.card
+    ? `<button type="button" class="feed-card" data-feed-card="${esc(item.card)}">${esc(item.card)}</button> `
+    : ""
+  const sentence = item.session
+    ? `<button type="button" class="feed-sentence" data-session="${esc(item.session)}">${esc(item.sentence)}</button>`
+    : `<span class="feed-sentence">${esc(item.sentence)}</span>`
+  return `<div class="feed-line${tone}" data-event="${esc(item.key)}"><time${dataTs} title="${esc(tip)}">${esc(clock(item.ts))}</time>${role}<span class="feed-body">${card}${sentence}</span></div>`
+}
+
 export function renderActivity(
-  view: { events?: Record<string, unknown>[]; truncated?: boolean } | undefined,
+  view: { events?: Record<string, unknown>[]; lines?: ActivityLine[]; truncated?: boolean } | undefined,
   now = 0,
   filter = "all",
-  opts?: { newCount?: number; showSystem?: boolean; multiDomain?: boolean; domainTitles?: Record<string, string> },
+  opts?: { newCount?: number; showSystem?: boolean; showText?: boolean; chip?: FeedChip | null; multiDomain?: boolean; domainTitles?: Record<string, string> },
 ): string {
-  const showSystem = opts?.showSystem === true
-  const allEvents = [...(view?.events ?? [])]
-  const problemEvents = allEvents.filter((event) => activityMatchesFilter(event, "problems", showSystem))
-  const problemCount = problemEvents.length
-  const events = allEvents.filter((event) => activityMatchesFilter(event, filter, showSystem))
-    .sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
+  const merged = Array.isArray((view as { feed?: FeedItem[] } | undefined)?.feed)
+    ? (view as { feed: FeedItem[] }).feed
+    : localFeed(view?.events ?? [], view?.lines ?? [], opts?.showText === true)
+  const problemCount = merged.filter((item) => feedMatches(item, "problems")).length
+  const events = merged.filter((item) => feedMatches(item, filter, opts?.chip))
   const limited = events.length > ACTIVITY_LIMIT
   const shown = limited ? events.slice(0, ACTIVITY_LIMIT) : events
   const chip = (id: string, label: string, badge = 0) => {
     const mark = badge > 0 ? ` <span class="badge">${badge}</span>` : ""
     return `<button type="button" data-activity-filter="${id}" aria-pressed="${filter === id ? "true" : "false"}">${esc(label)}${mark}</button>`
   }
-  const systemToggle = `<label class="activity-system"><input type="checkbox" data-activity-system${showSystem ? " checked" : ""}> ${esc(showSystemEvents)}</label>`
-  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("problems", activityProblems, problemCount)}${systemToggle}</div>`
+  const extra = opts?.chip
+    ? `<button type="button" data-feed-clear>${esc(opts.chip.value)} ✕</button>`
+    : ""
+  const filters = `<div class="filters" role="group" aria-label="${esc(filtersLabel)}">${chip("all", allLabel)}${chip("you", activityYou)}${chip("agents", activityAgents)}${chip("problems", activityProblems, problemCount)}${extra}</div>`
   const newCount = opts?.newCount ?? 0
   const newPill = newCount > 0
     ? `<button type="button" class="activity-new" data-activity-new>${esc(newEventsLabel(newCount))}</button>`
     : ""
   if (!shown.length) return `${filters}${newPill}${empty("activity")}${flag(view)}`
-  const groups = new Map<string, { heading: string; title: string; list: Record<string, unknown>[] }>()
+  const groups = new Map<string, { heading: string; title: string; list: FeedItem[] }>()
   const order: string[] = []
   for (const event of shown) {
-    const ts = String(event.ts ?? "")
-    const parsed = Date.parse(ts)
+    const parsed = Date.parse(event.ts)
     const key = Number.isFinite(parsed) ? localDayKey(parsed) : unknownDate
     let group = groups.get(key)
     if (!group) {
@@ -932,28 +1058,29 @@ export function renderActivity(
   }
   const body = order.map((key) => {
     const group = groups.get(key)!
-    return `<section><h2 title="${esc(group.title)}">${esc(group.heading)}</h2>${group.list.map((event) => {
-      const ts = String(event.ts ?? "")
-      const parsed = Date.parse(ts)
-      const when = Number.isFinite(parsed) ? esc(ago((now - parsed) / 1000)) : esc(ts)
-      const tip = Number.isFinite(parsed) ? formatUtc(parsed) : ""
-      const dataTs = Number.isFinite(parsed) ? ` data-ts="${parsed}"` : ""
-      const recordBit = event.record
-        ? `${esc(event.record)}${event.title ? ` · ${esc(event.title)}` : ""} · `
-        : ""
-      const domain = typeof event.domain === "string" ? event.domain : ""
-      const chip = opts?.multiDomain && domain ? renderDomainChip(domain, opts.domainTitles?.[domain]) : ""
-      const headline = `${recordBit}${esc(event.actor)} · ${esc(event.verb)}`
-      const open = event.record
-        ? openButton(event.record, `${event.record}${event.title ? ` · ${event.title}` : ""} · ${event.actor} · ${event.verb}`)
-        : `<span>${headline}</span>`
-      return `<article class="card" data-event="${esc(activityEventKey(event))}"><div class="event-head">${activityIcon(event.verb)}${actorBadge(event.actor)}${chip}<time${dataTs} title="${esc(tip)}">${when}</time></div><p class="title">${open}</p><p>${esc(event.detail)}</p></article>`
-    }).join("")}</section>`
+    return `<section><h2 title="${esc(group.title)}">${esc(group.heading)}</h2>${group.list.map((event) => feedRow(event)).join("")}</section>`
   }).join("")
   const older = view?.truncated || limited
     ? `<button type="button" class="ghost activity-older" data-activity-older>${esc(loadOlderLabel)}</button>`
     : ""
   return filters + newPill + body + older + flag(view)
+}
+
+export type SessionDrawer = {
+  title: string
+  meta: string
+  events: { ts: string; sentence: string }[]
+  parts?: { type: string; name?: string; text: string }[]
+  exportCommand?: string
+}
+
+export function renderSessionDrawer(view: SessionDrawer): string {
+  const events = view.events.map((line) => `<li><time>${esc(clock(line.ts))}</time> ${esc(line.sentence)}</li>`).join("")
+  const parts = view.parts ?? []
+  const transcript = parts.length
+    ? `<ol>${parts.map((part) => `<li>${esc(part.type === "tool" ? [part.name, part.text].filter(Boolean).join(" ") : part.text)}</li>`).join("")}</ol>`
+    : view.exportCommand ? `<p class="quiet"><span class="mono">${esc(view.exportCommand)}</span></p>` : ""
+  return `<article class="panel card" role="dialog" aria-modal="true"><div class="drawer-head"><h2 class="title">${esc(view.title)}</h2><button type="button" class="ghost" data-back aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><p class="quiet">${esc(view.meta)}</p><ol>${events}</ol>${transcript}</article>`
 }
 
 function tabButton(id: string, label: string, selected: boolean): string {
@@ -1110,6 +1237,8 @@ export function renderApp(
   activityNewCount = 0,
   opts?: {
     showSystem?: boolean
+    showText?: boolean
+    chip?: FeedChip | null
     runnerOn?: boolean
     multiDomain?: boolean
     domain?: string
@@ -1137,7 +1266,7 @@ export function renderApp(
   if (opts?.domainScreen) {
     body = renderDomainScreen(opts.domainScreen, opts.domainRecords ?? [], builtins)
   } else if (name === "agents") body = empty("agents")
-  else if (name === "activity") body = renderActivity(view, now, activityFilter, { newCount: activityNewCount, showSystem: opts?.showSystem, multiDomain: isMulti, domainTitles })
+  else if (name === "activity") body = renderActivity(view, now, activityFilter, { newCount: activityNewCount, showText: opts?.showText, chip: opts?.chip, multiDomain: isMulti, domainTitles })
   else if (name === "needs") body = renderNeeds(view, write, overlay, now, refused, dismissedRefused, needsFilter, runnerOn, isMulti, domainTitles)
   else if (name === "stats") body = renderStats(view as Record<string, unknown> | undefined, since)
   else if (name === "board") body = renderBoard(view, now)

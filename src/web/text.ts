@@ -13,7 +13,7 @@ export const SCREEN_LABEL: Record<ScreenName, string> = {
 }
 
 export const NAV_BAR = ["needs", "board", "activity"] as const
-export const NAV_MORE = ["failures", "roadmap", "release"] as const
+export const NAV_MORE = ["roadmap", "release"] as const
 
 export const KIND_LABEL: Record<string, string> = {
   task: "Tasks",

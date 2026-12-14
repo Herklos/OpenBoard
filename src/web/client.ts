@@ -1,4 +1,4 @@
-import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRecord, renderStatusPill, renderToast, resolveBoardKind, SCREENS, selectDecide, type DomainInfo, type DomainScreen, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
+import { ago, activityEventKey, copyBlock, countNewActivity, decideShortcut, depositAtOf, esc, isQueuedStalled, jumpQuery, keyAction, KIND_KEYS, kindFromCode, mergeBoardColumns, mergeRefusedIntoActivity, nextListCursor, openListItem, paintListCursor, refreshRelativeLabels, rejectNoteError, renderApp, renderBanner, renderComposer, renderDomainSwitcher, renderNewButton, renderRecord, renderSessionDrawer, renderStatusPill, renderToast, resolveBoardKind, SCREENS, screenAlias, selectDecide, type DomainInfo, type DomainScreen, type FeedChip, type InboxOverlay, type JumpItem, type OverlayItem, type RecordRow } from "./render.ts"
 import { iconMarkup } from "./icons.ts"
 import { ACTIVITY_LIMIT, SCHEME_KEY, canonicalDomain, actionVerb, alreadyQueuedLine, authOrRun, authPasteHint, toastExpired, composerOpenId, composerQueuedLine, composerQueuing, composerSubmit, composerTitleError, invalidTokenText, missingTokenText, nextThemeMode, pasteUrlLabel, pasteUrlSubmit, schemeChoice, schemeFromHash, schemeToDark, schemeToLight, schemeToSystem, searchLoadedLabel, showMore, staleApprovalReason, themeMode, tokenFromPastedUrl, unknownWhen } from "./text.ts"
 
@@ -52,7 +52,8 @@ let needsFilter = "all"
 let activityN = 50
 let activityNewCount = 0
 let activityHoldScroll = false
-let activityShowSystem = false
+let activityChip: FeedChip | null = null
+let activityText = false
 const seenEvents = new Set<string>()
 let activityBaseline: Set<string> | null = null
 const activityNewKeys = new Set<string>()
@@ -116,7 +117,9 @@ function consumeHash(): void {
   }
   selectedDomain = canonicalDomain(hashParams.get("domain") ?? "")
   domainScreenId = dscreen ?? ""
-  screen = requested ?? domainScreenId
+  const alias = screenAlias(requested ?? domainScreenId)
+  if (alias.filter) activityFilter = alias.filter
+  screen = alias.screen
 }
 
 function syncDomainHash() {
@@ -718,9 +721,11 @@ function bindCopy(root: ParentNode | null) {
 
 function navigate(name: string, domain?: string, domainScreen = ""): void {
   if (name === "agents") { openAgents(); return }
+  const alias = screenAlias(name)
+  if (alias.filter) activityFilter = alias.filter
   if (domain) selectedDomain = domain
   domainScreenId = domainScreen
-  screen = name
+  screen = alias.screen
   syncDomainHash()
   listCursor = -1
   closeDetail()
@@ -777,12 +782,22 @@ function bind(root: ParentNode | null) {
       paintLast()
     })
   })
-  root?.querySelector("[data-activity-system]")?.addEventListener("change", (event) => {
-    const input = event.target
-    activityShowSystem = input instanceof HTMLInputElement && input.checked
-    activityNewCount = 0
-    activityNewKeys.clear()
+  root?.querySelector("[data-feed-clear]")?.addEventListener("click", () => {
+    activityChip = null
     paintLast()
+  })
+  root?.querySelectorAll<HTMLElement>("[data-feed-role], [data-feed-card]").forEach((node) => {
+    node.addEventListener("click", () => {
+      if (node.dataset.feedRole) activityChip = { kind: "role", value: node.dataset.feedRole }
+      else if (node.dataset.feedCard) activityChip = { kind: "card", value: node.dataset.feedCard }
+      paintLast()
+    })
+  })
+  root?.querySelectorAll<HTMLElement>("[data-session]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const id = node.dataset.session
+      if (id) void openSession(id).catch(() => setStatus("reconnecting"))
+    })
   })
   root?.querySelector("[data-activity-new]")?.addEventListener("click", () => {
     activityNewCount = 0
@@ -1212,7 +1227,7 @@ function noteActivityIncoming(views: Record<string, unknown> | undefined): void 
   }
   if (!primed) return
   if (!activityBaseline) activityBaseline = new Set(seenEvents)
-  activityNewCount = countNewActivity(events, activityBaseline, activityNewKeys, activityShowSystem, activityFilter)
+  activityNewCount = countNewActivity(events, activityBaseline, activityNewKeys, false, activityFilter)
   if (activityNewCount > 0) activityHoldScroll = true
 }
 
@@ -1263,6 +1278,7 @@ function paintHome() {
   homePage ??= home({
     navigate: (name, domain) => navigate(name, domain, domain ? name : ""),
     record: (id) => { void openRecord(id).catch(() => setStatus("reconnecting")) },
+    session: (id) => { void openSession(id).catch(() => setStatus("reconnecting")) },
     send: sendChat,
     confirm: async (proposal) => {
       try {
@@ -1347,7 +1363,8 @@ function paint(model: { views?: Record<string, unknown>; journal?: string; write
   } else if (domainHost) domainHost.innerHTML = ""
   const dscreen = currentDomainScreen()
   const appOpts = {
-    showSystem: activityShowSystem,
+    showText: activityText,
+    chip: activityChip,
     runnerOn,
     multiDomain: multi,
     domain: selectedDomain,
@@ -1461,6 +1478,22 @@ async function reload(chatChanged = true) {
   } else paint(snap)
 }
 
+async function openSession(id: string) {
+  const res = await api(`/api/session/${encodeURIComponent(id)}`)
+  const body = res.ok ? await res.json() as { drawer?: Parameters<typeof renderSessionDrawer>[0]; text?: boolean } : {}
+  if (!detailEl || !body.drawer) return
+  if (document.activeElement instanceof HTMLElement) detailReturn = document.activeElement
+  detailEl.removeAttribute("hidden")
+  detailEl.setAttribute("role", "dialog")
+  detailEl.setAttribute("aria-modal", "true")
+  setBackdrop(true)
+  activityText = body.text === true
+  show(renderSessionDrawer(body.drawer), detailEl)
+  bind(detailEl)
+  const closeBtn = detailEl.querySelector<HTMLElement>("[data-back], [data-detail-close]")
+  closeBtn?.focus()
+}
+
 async function openRecord(id: string, tab?: string) {
   const res = await api(`/api/record/${encodeURIComponent(id)}`)
   if (!res.ok || !detailEl) return
@@ -1528,9 +1561,17 @@ async function stream() {
         const dataLine = part.split("\n").find((line) => line.startsWith("data: "))
         if (dataLine) {
           try {
-            const body = JSON.parse(dataLine.slice(6)) as { html?: string }
+            const body = JSON.parse(dataLine.slice(6)) as { html?: string; lines?: Record<string, unknown>[]; text?: boolean }
             if (lastViews && typeof body.html === "string") lastViews.work = body.html
+            if (lastViews && Array.isArray(body.lines)) {
+              const activity = (lastViews.activity && typeof lastViews.activity === "object" ? lastViews.activity : { events: [] }) as { lines?: Record<string, unknown>[] }
+              activity.lines = [...(activity.lines ?? []), ...body.lines].slice(-200)
+              delete (activity as { feed?: unknown }).feed
+              lastViews.activity = activity
+              if (typeof body.text === "boolean") activityText = body.text
+            }
             if (homePage) paintHome()
+            else if (screen === "activity") paintLast()
           } catch { /* the next snapshot replaces the rows */ }
         }
       } else if (part.includes("event: reset") || part.includes("event: changed")) {
@@ -1614,7 +1655,7 @@ function cursorItems(): HTMLElement[] {
   if (!appEl) return []
   if (screen === "needs") return [...appEl.querySelectorAll<HTMLElement>("article[data-need]")]
   if (screen === "board") return [...appEl.querySelectorAll<HTMLElement>(".board article.card:not([hidden])")]
-  if (screen === "activity") return [...appEl.querySelectorAll<HTMLElement>("article.card[data-event]")]
+  if (screen === "activity") return [...appEl.querySelectorAll<HTMLElement>(".feed-line[data-event]")]
   return []
 }
 
@@ -1634,7 +1675,10 @@ function moveCursor(delta: number): void {
 }
 
 function openCursor(): void {
-  openListItem(cursorItems()[listCursor])
+  const item = cursorItems()[listCursor]
+  const session = item?.querySelector<HTMLElement>("[data-session]")
+  if (session) { session.click(); return }
+  openListItem(item)
 }
 
 function decideOnCursor(action: "approve" | "reject"): void {

@@ -8,6 +8,8 @@
 
 ### Added
 
+- Activity is one log: journal events and session lines share a clock, a role and a sentence. Finished and failed sessions are a single line that opens the session drawer. Problems includes failures, idle stops, step-limit stops and runner refusals, with the cause and the next command. The Failures screen is gone from the web navigation; `#screen=failures` and its key open Activity with Problems selected. The session drawer reuses the record drawer. When opencode is reachable, the read-only `session` RPC returns that session's tool parts (text parts only when `observability.show` contains `text`), at most 200 parts and 2 KB each. Otherwise the drawer reads the activity file and shows `opencode session export <id>`. Home Working now rows open the same drawer.
+
 - The web Home page shows a Working now panel (one row per running session, or each role's waiting reason) and a Today strip (sessions, cards done, failures, tokens). The agents drawer lists running roles first, with that role's sessions today. `GET /api/activity` and an `activity` event on `/api/stream` follow `.board/state/activity/`. Assistant text is included only when `observability.show` contains `text`.
 
 - `openboard up` and `openboard tail` share one live stream: session, tool, flow and status lines at `quiet`, `normal` or `verbose`. Optional `.board/config.yaml` `observability` sets the level, the groups (add `text` to record and show model text), activity retention and an NDJSON copy of the lines. `tail` adds `--role`, `--card`, `--session` and `--json`.

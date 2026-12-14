@@ -62,8 +62,8 @@ export function workingNow(lines: ActivityLine[], opts: {
 export function renderWorking(model: WorkModel): string {
   if (model.kind === "running") {
     return model.rows.map((row) => {
-      const open = row.card ? `<button type="button" class="home-link work-row" data-record="${esc(row.card)}">` : `<div class="work-row">`
-      const close = row.card ? "</button>" : "</div>"
+      const open = `<button type="button" class="home-link work-row" data-session="${esc(row.session)}"${row.card ? ` data-record="${esc(row.card)}"` : ""}>`
+      const close = "</button>"
       const bits = [row.card ? `<b>${esc(row.card)}</b>` : "", row.title ? esc(row.title) : "", row.step ? esc(row.step) : "", row.model ? `<span class="mono">${esc(row.model)}</span>` : ""].filter(Boolean).join(" ")
       const tools = row.tools.map((tool) => `<span class="tool${tool.running ? " now" : ""}">${esc(tool.label)}</span>`).join("")
       const text = row.text ? `<span class="work-text">${esc(row.text)}</span>` : ""

@@ -41,7 +41,7 @@ test("renderApp moves filters into context and hides the screen title", () => {
     views: { activity: { events: [{ ts: "2026-12-10T00:00:00.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "x" }] } },
   }, "activity")
   assert.match(activity, /<div class="context"><div class="filters"/)
-  assert.match(activity, /data-activity-system/)
+  assert.doesNotMatch(activity, /data-activity-system/)
   assert.match(activity, /<h1 class="sr">Activity<\/h1>/)
 
   const needs = renderApp({

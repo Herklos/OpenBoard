@@ -131,7 +131,7 @@ test("counter line and approve command use the contract text", () => {
   assert.deepEqual(COLUMN_LABELS, {
     queued: "Queued", in_progress: "In progress", in_review: "In review", needs_you: "Needs you", done: "Done", held: "Held", failed: "Failed",
   })
-  assert.deepEqual(Object.keys(BoardRpc.methods).sort(), ["get", "list", "status", "view"])
+  assert.deepEqual(Object.keys(BoardRpc.methods).sort(), ["get", "list", "session", "status", "view"])
   const src = readFileSync(join(ROOT, "clients/tui/index.ts"), "utf8")
   assert.equal(src.includes(".board/"), false)
   assert.equal(src.includes("readFile"), false)

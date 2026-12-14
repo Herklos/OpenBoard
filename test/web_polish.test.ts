@@ -22,7 +22,7 @@ test("relative times are English and absolute titles say UTC", () => {
   assert.equal(formatUtc(Date.parse("2026-12-10T16:20:45.000Z")), "2026-12-10 16:20 UTC")
   const html = renderActivity({ events: [{ ts: "2026-12-10T16:20:45.000Z", actor: "builder", verb: "filed", record: "T-1", detail: "ok" }] }, Date.parse("2026-12-10T16:20:45.000Z"))
   assert.match(html, /title="2026-12-10 16:20 UTC"/)
-  assert.match(html, /just now/)
+  assert.match(html, /16:20:45/)
 })
 
 test("one text module owns visible copy, and rendered screens stay in English", () => {

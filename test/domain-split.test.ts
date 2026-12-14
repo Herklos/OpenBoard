@@ -451,7 +451,7 @@ test("manifest screens: three layouts render, Projects Roadmap/Releases leave Mo
   assert.match(nav, /nav-desk domain-tab[^>]*data-screen="roadmap"/)
   assert.match(nav, /nav-desk domain-tab[^>]*data-screen="releases"/)
   const more = nav.match(/<div class="more-panel">([\s\S]*?)<\/div>/)?.[1] ?? ""
-  assert.match(more, /data-screen="failures"/)
+  assert.doesNotMatch(more, /data-screen="failures"/)
   assert.doesNotMatch(more, /data-screen="release"/)
   assert.ok([...more.matchAll(/<button\b[^>]*data-screen="roadmap"[^>]*>/g)].every((m) => m[0].includes("data-domain-screen")))
   const dir = project()

@@ -19,7 +19,7 @@ import { sandboxUsable } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
-import { journalSentence, visibleActivity } from "./feed.ts"
+import { journalSentence, mergeFeed, sessionView, visibleActivity } from "./feed.ts"
 import { renderToday, renderWorking, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
 import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./render.ts"
@@ -228,8 +228,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const part = viewsFromBoard(board, { ...opts, view: name })
         views[name] = part[name]
         if (name === "activity") {
-          const activity = part[name] as { events?: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; sentence?: string }[] }
+          const activity = part[name] as { events?: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; sentence?: string }[]; lines?: unknown }
           for (const event of activity.events ?? []) event.sentence = journalSentence(event)
+          const showText = board.config.observability.show.includes("text")
+          const lines = visibleActivity(readActivity(boardDir), showText)
+          activity.lines = lines
+          ;(activity as { feed?: unknown }).feed = mergeFeed(activity.events ?? [], lines, { showText })
         }
       }
       if (!filters?.view) {
@@ -615,6 +619,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if ("missing" in snap || "broken" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
         return send(res, 200, JSON.stringify(snap.views.record), "application/json; charset=utf-8")
       }
+      const sessionPath = /^\/api\/session\/([^/]{1,200})$/.exec(decoded)
+      if (sessionPath) {
+        try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }
+        const showText = config.observability.show.includes("text")
+        const id = decodeURIComponent(sessionPath[1]!)
+        const lines = visibleActivity(readActivity(boardDir, { session: id }), showText)
+        return json(res, 200, { id, text: showText, drawer: sessionView(lines, { showText, now: Date.now() }) })
+      }
       if (path === "/api/activity") {
         try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }
         const sinceRaw = search.get("since")
@@ -708,7 +720,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       now: Date.now(), showText, titles: workTitles, waiting: workWaiting,
     }))
     for (const res of clients) {
-      try { writeEvent(res, "activity", { lines, html }) } catch { clients.delete(res) }
+      try { writeEvent(res, "activity", { lines, html, text: showText }) } catch { clients.delete(res) }
     }
   }
   takeActivity()

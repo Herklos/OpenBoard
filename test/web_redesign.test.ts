@@ -195,7 +195,7 @@ test("stats is a screen with throughput, parallelism, occupancy and task duratio
 test("the nav keeps four screens plus More on the phone bar; Stats is desktop-main and mobile-More", () => {
   const html = renderApp({ views: { needs: { items: [need] } } }, "stats")
   const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>") + 6)
-  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]), ["needs", "board", "activity", "stats", "stats", "failures", "roadmap", "release"])
+  assert.deepEqual([...nav.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]), ["needs", "board", "activity", "stats", "stats", "roadmap", "release"])
   assert.match(nav, /class="nav-desk"[^>]*data-screen="stats" aria-current="page"/)
   assert.match(nav, /class="nav-phone"[^>]*data-screen="stats" aria-current="page"/)
   assert.equal(nav.slice(0, nav.indexOf("<details")).match(/<button/g)?.length, 4)
@@ -325,23 +325,19 @@ test("activity filters hide system events unless showSystem is on", () => {
   assert.equal(activityMatchesFilter(you, "you", false), true)
   assert.equal(activityMatchesFilter(agent, "agents", false), true)
   assert.equal(activityMatchesFilter(system, "all", false), false)
-  assert.equal(activityMatchesFilter(system, "all", true), true)
-  assert.equal(activityMatchesFilter(runner, "all", false), false)
+  assert.equal(activityMatchesFilter(system, "all", true), false)
+  assert.equal(activityMatchesFilter(runner, "problems", false), true)
   assert.equal(activityMatchesFilter(problem, "problems", false), true)
   assert.equal(activityMatchesFilter(refused, "problems", false), true)
   assert.equal(activityMatchesFilter(refused, "all", false), true)
   const hidden = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "all")
   assert.doesNotMatch(hidden, /inbox_applied|runner_stopped/)
   assert.match(hidden, /You \(web\)|builder/)
-  assert.match(hidden, /data-activity-system/)
-  assert.match(hidden, /Show system events/)
+  assert.doesNotMatch(hidden, /data-activity-system/)
   assert.match(hidden, /inbox_refused/)
-  const shown = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "all", { showSystem: true })
-  assert.match(shown, /inbox_applied/)
-  assert.match(shown, /runner_stopped/)
   const problems = renderActivity({ events: [you, agent, system, runner, problem, refused] }, Date.parse("2026-12-11T12:06:00.000Z"), "problems")
-  assert.match(problems, /Problems[^<]*<span class="badge">2<\/span>/)
-  assert.equal([...problems.matchAll(/data-event=/g)].length, 2)
+  assert.match(problems, /Problems[^<]*<span class="badge">3<\/span>/)
+  assert.equal([...problems.matchAll(/data-event=/g)].length, 3)
   assert.match(problems, /held/)
   assert.match(problems, /inbox_refused/)
 })
@@ -369,7 +365,7 @@ test("countNewActivity skips hidden system events when showSystem is off", () =>
   const baseline = new Set([activityEventKey(filed), activityEventKey(applied)])
   const wave = [filed, applied, filed2, applied2]
   assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
-  assert.equal(countNewActivity(wave, baseline, new Set(), true), 2)
+  assert.equal(countNewActivity(wave, baseline, new Set(), true), 1)
   assert.equal(countNewActivity(wave, baseline, new Set(), false), 1)
   assert.match(client, /activityNewCount = countNewActivity\(events, activityBaseline, activityNewKeys/)
   assert.doesNotMatch(client, /const n = countNewActivity\(/)
@@ -382,9 +378,9 @@ test("countNewActivity drops system keys from the accumulated set when showSyste
   const filed = { ts: "2026-12-11T12:01:00.000Z", verb: "filed", record: "T-1", actor: "You (cli)" }
   const applied = { ts: "2026-12-11T12:01:01.000Z", verb: "inbox_applied", record: null, actor: "System" }
   const wave = [seed, filed, applied]
-  assert.equal(countNewActivity(wave, baseline, accumulated, true, "all"), 2)
+  assert.equal(countNewActivity(wave, baseline, accumulated, true, "all"), 1)
   assert.equal(countNewActivity(wave, baseline, accumulated, false, "all"), 1)
-  assert.match(client, /data-activity-system[\s\S]*?activityNewKeys\.clear\(\)/s)
+  assert.doesNotMatch(client, /data-activity-system/)
 })
 
 test("merged refused rows keep stable keys across refreshes so the pill only counts real journal events", () => {
@@ -465,7 +461,7 @@ test("countNewActivity matches rendered Activity rows for filed+inbox_applied+ru
   assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "agents"), newRendered(withHeld, "agents", false))
   assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "problems"), 1)
   assert.equal(countNewActivity(withHeld, baseline, new Set(), false, "problems"), newRendered(withHeld, "problems", false))
-  assert.match(client, /countNewActivity\(events, activityBaseline, activityNewKeys, activityShowSystem, activityFilter\)/)
+  assert.match(client, /countNewActivity\(events, activityBaseline, activityNewKeys, false, activityFilter\)/)
 })
 
 test("loadOlder historical rows do not inflate the new-events pill", () => {
@@ -609,7 +605,7 @@ test("Problems uses an explicit verb set and excludes worktree_unblocked", () =>
     assert.equal(activityMatchesFilter({ verb, actor: "builder" }, "problems", false), true, verb)
   }
   assert.equal(activityMatchesFilter({ verb: "runner_refused", actor: "Runner" }, "problems", false), true)
-  assert.equal(activityMatchesFilter({ verb: "runner_refused", actor: "Runner" }, "all", false), false)
+  assert.equal(activityMatchesFilter({ verb: "runner_refused", actor: "Runner" }, "all", false), true)
   assert.equal(isProblemActivity({ verb: "worktree_unblocked" }), false)
   assert.equal(activityMatchesFilter({ verb: "worktree_unblocked", actor: "System", record: "T-1" }, "problems", false), false)
   assert.equal(isProblemActivity({ verb: "worktree_waiting" }), false)
@@ -627,7 +623,7 @@ test("Problems uses an explicit verb set and excludes worktree_unblocked", () =>
   const html = renderActivity({ events }, Date.parse("2026-12-11T12:20:00.000Z"), "problems")
   assert.match(html, new RegExp(`Problems[^<]*<span class="badge">${included.length}</span>`))
   assert.equal([...html.matchAll(/data-event=/g)].length, included.length)
-  assert.match(html, /runner_refused/)
+  assert.match(html, /refused/)
   assert.doesNotMatch(html, /worktree_unblocked/)
 })
 
