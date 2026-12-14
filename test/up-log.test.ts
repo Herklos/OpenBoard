@@ -176,8 +176,8 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       ["runner", "builder started (ses_ab12)"],
       ["flow", "builder claimed E-1 (builder.build)"],
       ["flow", "released E-1"],
-      ["runner", "builder done E-1 · advanced · 14 steps · 3m12s"],
     ]
+    const laterStop = [["runner", "builder done E-1 · advanced · 14 steps · 3m12s"]]
     const failures = [
       ["runner", "✗ builder timed out: no activity for 120s"],
       ["runner", "✗ builder hit the 30 step limit"],
@@ -195,7 +195,7 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       ["inbox", "rejected: stale_approval"],
       ["flow", `filed T-5 task “${"long ".repeat(12)}” by owner`],
     ]
-    const expected = level === "quiet" ? failures : [...flow, ...(level === "verbose" ? verboseOnly : []), ...failures, ...rest]
+    const expected = level === "quiet" ? failures : [...flow, ...(level === "verbose" ? verboseOnly : []), ...failures, ...rest, ...(level === "verbose" ? laterStop : [])]
     const stamp = (iso: string) => new Date(iso).toTimeString().slice(0, 8)
     assert.deepEqual(lines.filter((s) => !/  (status|tick:)/.test(s)), expected.map(([tag, message]) =>
       `${stamp(message!.includes("3m12s") ? "2026-12-12T10:03:12.000Z" : ts)}  ${tag!.padEnd(8)}  ${message}`))
@@ -507,4 +507,161 @@ test("up hot-reloads usage thresholds and prints each status warning once per lo
   assert.deepEqual(lines.filter((row) => row.includes("Usage today")).map((row) => row.split(/  status +/)[1]), [
     tokens, cost, tokens, cost,
   ])
+})
+
+const t0 = "2026-12-12T10:00:00.000Z"
+const t1 = "2026-12-12T10:00:01.000Z"
+const t2 = "2026-12-12T10:00:02.000Z"
+const t3 = "2026-12-12T10:00:03.000Z"
+const t4 = "2026-12-12T10:00:04.000Z"
+
+function tailHarness(t: { after(fn: () => void): void }, level: "normal" | "verbose" = "normal") {
+  const root = tmp()
+  const logPath = join(root, "events.ndjson")
+  const activityDir = join(root, ".board", "state", "activity")
+  mkdirSync(activityDir, { recursive: true })
+  const activity = join(activityDir, "2026-12-12.ndjson")
+  writeFileSync(logPath, "")
+  writeFileSync(activity, "")
+  const lines: string[] = []
+  let clock = Date.parse(t0)
+  const log = startUpLog({
+    root, logPath, level, pinned: true, out: (s) => lines.push(s), now: () => new Date(clock),
+  })
+  t.after(() => { log.stop(); rmSync(root, { recursive: true, force: true }) })
+  const shown = () => lines.filter((s) => !/  (status|tick:)/.test(s))
+  return { logPath, activity, lines, shown }
+}
+
+const journal = (seq: number, at: string, type: string, data: Record<string, unknown>) =>
+  JSON.stringify({ seq, ts: at, type, data }) + "\n"
+const activityRow = (at: string, session: string, extra: Record<string, unknown>) =>
+  JSON.stringify({ ts: at, session, role: "builder", ...extra }) + "\n"
+
+test("terminal merge prints interleaved journal and activity in timestamp order, journal first on ties", async (t) => {
+  const h = tailHarness(t)
+  appendFileSync(h.logPath, [
+    journal(8, t4, "held", { id: "T-9", phase: "held", reason: "later" }),
+    journal(4, t2, "filed", { id: "T-1", kind: "task", title: "Work" }),
+    journal(1, t0, "server_started", { runner: "on" }),
+    journal(3, t4, "filed", { id: "T-9", kind: "task", title: "Tie" }),
+  ].join(""))
+  appendFileSync(h.activity, [
+    activityRow(t4, "ses_g", { type: "start", model: "gamma" }),
+    activityRow(t1, "ses_a", { type: "start", model: "alpha" }),
+    activityRow(t1, "ses_b", { type: "start", model: "beta" }),
+  ].join(""))
+  await waitForLine(h.lines, "gamma")
+  const parts = [
+    "server ready · runner on",
+    "▶ started · alpha",
+    "▶ started · beta",
+    "filed T-1 task “Work” by owner",
+    "filed T-9 task “Tie” by owner",
+    "T-9 · held: later",
+    "▶ started · gamma",
+  ]
+  const shown = h.shown()
+  assert.equal(shown.length, parts.length, shown.join("\n"))
+  for (const [i, part] of parts.entries()) assert.ok(shown[i]!.includes(part), shown.join("\n"))
+})
+
+test("a later refresh prints an older new entry once, in batch order, without replaying prior lines", async (t) => {
+  const h = tailHarness(t)
+  appendFileSync(h.logPath, journal(1, t3, "server_started", { runner: "on" }))
+  await waitForLine(h.lines, "server ready")
+  appendFileSync(h.activity, activityRow(t1, "ses_old", { type: "start", model: "older" }))
+  appendFileSync(h.logPath, journal(2, t2, "filed", { id: "T-2", kind: "task", title: "Next" }))
+  await waitForLine(h.lines, "filed T-2")
+  await waitForLine(h.lines, "older")
+  const shown = h.shown()
+  assert.equal(shown.filter((s) => s.includes("server ready")).length, 1)
+  const ready = shown.findIndex((s) => s.includes("server ready"))
+  const older = shown.findIndex((s) => s.includes("▶ started · older"))
+  const next = shown.findIndex((s) => s.includes("filed T-2"))
+  assert.ok(ready < older && older < next, shown.join("\n"))
+})
+
+test("a session that hits the step limit without advancing prints that outcome once", async (t) => {
+  const h = tailHarness(t)
+  appendFileSync(h.logPath, journal(1, t2, "runner_stopped", {
+    role: "builder", session: "ses_lim", reason: "step_limit", limit: 30, outcome: "limit",
+  }))
+  appendFileSync(h.activity, activityRow(t1, "ses_lim", { type: "end", outcome: "limit", steps: 30, duration_ms: 1000 }))
+  await waitForLine(h.lines, "step limit")
+  await delay(80)
+  const outcomes = h.shown().filter((s) => s.includes("ses_lim") || s.includes("step limit") || s.includes("✓") || s.includes("✗"))
+  assert.equal(outcomes.length, 1, outcomes.join("\n"))
+  assert.match(outcomes[0]!, /hit the 30 step limit/)
+})
+
+test("a session that advances prints no separate failure outcome", async (t) => {
+  const h = tailHarness(t)
+  appendFileSync(h.logPath, [
+    journal(1, t1, "runner_stopped", {
+      role: "builder", session: "ses_ok", outcome: "failed", reason: "ended",
+      cause: { kind: "auth", message: "nope" },
+    }),
+    journal(2, t3, "runner_stopped", {
+      role: "reviewer", session: "ses_other", outcome: "failed", reason: "ended",
+      cause: { kind: "auth", message: "other" },
+    }),
+  ].join(""))
+  appendFileSync(h.activity, activityRow(t2, "ses_ok", { type: "end", outcome: "advanced", steps: 2, duration_ms: 5000 }))
+  await waitForLine(h.lines, "✓")
+  await waitForLine(h.lines, "reviewer failed")
+  await delay(80)
+  const shown = h.shown()
+  assert.equal(shown.filter((s) => s.includes("✓") && s.includes("advanced")).length, 1)
+  assert.equal(shown.some((s) => s.includes("builder failed")), false)
+  assert.equal(shown.filter((s) => s.includes("reviewer failed")).length, 1)
+})
+
+test("a session that advances and then hits the step limit prints one combined outcome", async (t) => {
+  const h = tailHarness(t)
+  appendFileSync(h.activity, activityRow(t1, "ses_both", { type: "end", outcome: "advanced", steps: 4, duration_ms: 5000 }))
+  appendFileSync(h.logPath, journal(1, t2, "runner_stopped", {
+    role: "builder", session: "ses_both", reason: "step_limit", limit: 30, outcome: "advanced", steps: 4,
+  }))
+  await waitForLine(h.lines, "step limit")
+  await delay(80)
+  const shown = h.shown()
+  const outcomes = shown.filter((s) => s.includes("advanced") || s.includes("step limit") || s.includes("✓") || s.includes("✗"))
+  assert.equal(outcomes.length, 1, shown.join("\n"))
+  assert.match(outcomes[0]!, /advanced, then hit the 30 step limit/)
+})
+
+test("a tool line after its session end in the same sorted batch is not printed", async (t) => {
+  const h = tailHarness(t, "verbose")
+  appendFileSync(h.logPath, journal(1, t2, "runner_stopped", {
+    role: "builder", session: "ses_tie", reason: "step_limit", limit: 30, outcome: "limit",
+  }))
+  appendFileSync(h.activity, [
+    activityRow(t1, "ses_end", { type: "tool", tool: "read", target: "before.ts" }),
+    activityRow(t2, "ses_end", { type: "end", outcome: "advanced", steps: 1, duration_ms: 1000 }),
+    activityRow(t3, "ses_end", { type: "tool", tool: "read", target: "after.ts" }),
+    activityRow(t2, "ses_tie", { type: "tool", tool: "read", target: "tied.ts" }),
+  ].join(""))
+  await waitForLine(h.lines, "before.ts")
+  await waitForLine(h.lines, "advanced")
+  await waitForLine(h.lines, "step limit")
+  await delay(80)
+  const shown = h.shown()
+  const before = shown.findIndex((s) => s.includes("before.ts"))
+  const end = shown.findIndex((s) => s.includes("advanced"))
+  const limit = shown.findIndex((s) => s.includes("step limit"))
+  assert.ok(before >= 0 && before < end, shown.join("\n"))
+  assert.ok(limit >= 0, shown.join("\n"))
+  assert.equal(shown.some((s) => s.includes("after.ts") || s.includes("tied.ts")), false)
+})
+
+test("a tool line discovered after its session end was printed is suppressed", async (t) => {
+  const h = tailHarness(t, "verbose")
+  appendFileSync(h.activity, activityRow(t2, "ses_prior", { type: "end", outcome: "advanced", steps: 1, duration_ms: 1000 }))
+  await waitForLine(h.lines, "advanced")
+  appendFileSync(h.activity, activityRow(t1, "ses_prior", { type: "tool", tool: "read", target: "late.ts" }))
+  appendFileSync(h.logPath, journal(1, t3, "filed", { id: "T-8", kind: "task", title: "Marker" }))
+  await waitForLine(h.lines, "filed T-8")
+  await delay(80)
+  assert.equal(h.shown().some((s) => s.includes("late.ts")), false)
 })
