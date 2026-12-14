@@ -6,7 +6,7 @@ import { once } from "node:events"
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { acquireLock, formatProcessStart, lockedMessage, processCommand, processStart, readLock, LockHeld } from "../src/lock.ts"
+import { acquireLock, formatProcessStart, lockedMessage, parsePsLstart, processCommand, processStart, readLock, LockHeld } from "../src/lock.ts"
 import { EventLog } from "../src/events.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
@@ -294,6 +294,20 @@ test("status with a live lock and runner.stop reports Runner: off (stop file)", 
   assert.match(status, /Runner: off \(stop file\)/)
   assert.match(status, /stopped: stop file/)
   assert.doesNotMatch(status, /^Runner: on /m)
+})
+
+test("macOS lstart is local wall time, not UTC", () => {
+  const zone = process.env.TZ
+  process.env.TZ = "Europe/Paris"
+  try {
+    const at = parsePsLstart("Mon Dec 14 01:09:05 2026")
+    assert.equal(at?.toISOString(), "2026-12-14T00:09:05.000Z")
+    assert.equal(parsePsLstart("Dec 14 01:09:05 2026")?.toISOString(), "2026-12-14T00:09:05.000Z")
+    assert.equal(formatProcessStart("Mon Dec 14 01:09:05 2026"), "01:09 CET (00:09 UTC)")
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
 })
 
 test("linux start ticks display as a UTC clock and the raw field stays the identity", () => {

@@ -69,8 +69,24 @@ export function formatProcessStart(start: string, procStat?: string, clk = 100):
     }
   }
   if (/^\d{4}-\d{2}-\d{2}T/.test(start)) return localTime(start)
+  const parsed = parsePsLstart(start)
+  if (parsed) return localTime(parsed.toISOString())
   const clock = /\b(\d{2}:\d{2}):\d{2}\b/.exec(start)
   return clock ? `${clock[1]} UTC` : start.slice(0, 40)
+}
+
+const PS_MONTHS: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 }
+
+export function parsePsLstart(line: string): Date | undefined {
+  const match = /^(?:[A-Za-z]{3}\s+)?([A-Za-z]{3})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})$/.exec(line.trim())
+  if (!match) return
+  const month = PS_MONTHS[match[1]!]
+  if (month === undefined) return
+  const year = Number(match[6])
+  const day = Number(match[2])
+  const date = new Date(year, month, day, Number(match[3]), Number(match[4]), Number(match[5]))
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) return
+  return date
 }
 
 /** `"unknown"` when the macOS sandbox denies `/bin/ps`: the holder is then matched by pid alone, which a reused pid can fool. */
@@ -80,7 +96,9 @@ export function processStart(pid: number): string | undefined {
     return stat?.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[19]
   }
   if (process.platform === "darwin") {
-    const ps = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 1000, env: { LC_ALL: "C", TZ: "UTC" } })
+    const env: NodeJS.ProcessEnv = { LC_ALL: "C" }
+    if (process.env.TZ !== undefined) env.TZ = process.env.TZ
+    const ps = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 1000, env })
     if (ps.error) {
       if (isError(ps.error, "EPERM")) return "unknown"
       throw ps.error

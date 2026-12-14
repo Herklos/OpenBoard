@@ -1,6 +1,7 @@
 import type { ActivityLine } from "../activity.ts"
 import type { BoardEvent } from "../events.ts"
 import { duration, formatEvent, logText } from "../tail.ts"
+import { formatTokenCount } from "../text.ts"
 
 export const ACTIVITY_LIMIT = 200
 
@@ -223,7 +224,7 @@ export function sessionView(lines: ActivityLine[], opts?: { showText?: boolean; 
   const steps = end?.steps ?? visible.filter((line) => line.type === "tool").length
   const tokens = end?.tokens
   const tokenSum = tokens ? Object.values(tokens).reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0
-  const tokenText = tokenSum ? `${tokenSum >= 1000 ? `${Math.round(tokenSum / 1000)}k` : tokenSum} tokens` : ""
+  const tokenText = tokenSum ? `${formatTokenCount(tokenSum)} tokens` : ""
   const meta = [model, state, Number.isFinite(elapsedMs) ? duration(elapsedMs) : "", `${steps} steps`, tokenText, typeof end?.cost === "number" ? `$${end.cost.toFixed(2)}` : ""].filter(Boolean).join(" · ")
   const events = visible.map((line) => ({ ts: line.ts, sentence: activityLineSentence(line, showText) }))
   const parts = (opts?.parts ?? []).filter((part) => showText || part.type !== "text")

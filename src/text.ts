@@ -6,6 +6,18 @@ export function oneLine(text: string): string {
   return flat === text ? text : flat.trim()
 }
 
+export function formatTokenCount(n: number): string {
+  const sign = n < 0 ? "-" : ""
+  const abs = Math.abs(Math.trunc(n))
+  if (abs < 1000) return String(Math.trunc(n))
+  const unit = abs < 1_000_000 ? 1000 : 1_000_000
+  const suffix = unit === 1000 ? "k" : "M"
+  const scaled = Math.round((abs / unit) * 10) / 10
+  if (suffix === "k" && scaled >= 1000) return `${sign}1M`
+  const text = Number.isInteger(scaled) ? String(scaled) : scaled.toFixed(1)
+  return `${sign}${text}${suffix}`
+}
+
 /** Cut to at most max UTF-16 units without leaving half of a surrogate pair. */
 export function clip(text: string, max: number): string {
   if (text.length <= max) return text

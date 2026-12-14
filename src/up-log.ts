@@ -11,17 +11,9 @@ import { clip } from "./text.ts"
 
 export type UpLogLevel = "quiet" | "info" | "normal" | "verbose"
 
-const isoLocal = (at: Date) => {
-  const pad = (n: number, width = 2) => String(Math.trunc(Math.abs(n))).padStart(width, "0")
-  const off = -at.getTimezoneOffset()
-  const sign = off >= 0 ? "+" : "-"
-  const abs = Math.abs(off)
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}.${pad(at.getMilliseconds(), 3)}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
-}
-
 export function upLine(at: Date, tag: string, message: string, max = 200): string {
   const tty = process.stdout.isTTY
-  const time = tty ? at.toTimeString().slice(0, 8) : isoLocal(at)
+  const time = at.toTimeString().slice(0, 8)
   const line = clip(`${time}  ${tag.padEnd(8)}  ${message}`, max)
   return tty ? `\x1b[2m${time}\x1b[0m${clip(line.slice(time.length), max - 8 - time.length)}` : line
 }
@@ -416,7 +408,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
     for (const session of [...tools.keys()]) flushTools(session, at.getTime(), false)
     if (at.getTime() - lastOut < 60_000) return
     const text = statusText(at)
-    if (!text || (level === "quiet" && text === lastStatus)) return
+    if (!text || text === lastStatus) return
     lastStatus = text
     emit(at, "status", text, 540)
   }

@@ -47,6 +47,20 @@ test("plain tail includes runner diagnostics", () => {
   assert.equal(formatEvent({ ts, type: "runner_stopped", data: failed } as BoardEvent), `10:00:00 ✗ ${failedLine}`)
 })
 
+test("a redirected up line uses the short local clock without colour", () => {
+  const previous = process.stdout.isTTY
+  Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true })
+  try {
+    const at = new Date("2026-12-14T04:48:54.366Z")
+    const line = upLine(at, "planner", "working")
+    assert.equal(line.includes("\x1b"), false)
+    assert.match(line, /^\d{2}:\d{2}:\d{2}  planner   working$/)
+    assert.equal(line.includes(at.toISOString().slice(0, 10)), false)
+  } finally {
+    Object.defineProperty(process.stdout, "isTTY", { value: previous, configurable: true })
+  }
+})
+
 test("a redirected up line keeps the full session id in the export hint", () => {
   const previous = process.stdout.isTTY
   Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true })
@@ -182,14 +196,7 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       ["flow", `filed T-5 task “${"long ".repeat(12)}” by owner`],
     ]
     const expected = level === "quiet" ? failures : [...flow, ...(level === "verbose" ? verboseOnly : []), ...failures, ...rest]
-    const stamp = (iso: string) => {
-      const at = new Date(iso)
-      const pad = (n: number, w = 2) => String(Math.trunc(Math.abs(n))).padStart(w, "0")
-      const off = -at.getTimezoneOffset()
-      const sign = off >= 0 ? "+" : "-"
-      const abs = Math.abs(off)
-      return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}.${pad(at.getMilliseconds(), 3)}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
-    }
+    const stamp = (iso: string) => new Date(iso).toTimeString().slice(0, 8)
     assert.deepEqual(lines.filter((s) => !/  (status|tick:)/.test(s)), expected.map(([tag, message]) =>
       `${stamp(message!.includes("3m12s") ? "2026-12-12T10:03:12.000Z" : ts)}  ${tag!.padEnd(8)}  ${message}`))
     assert.ok(lines.every((s) => s.length <= 200 && !/secret|[\x00-\x1f]/.test(s)))
@@ -223,6 +230,26 @@ test("status prints after a minute of silence and never says pulse", async (t) =
   appendFileSync(logPath, line("heartbeat", { n: 2 }))
   await waitForLine(lines, "builder · T-2 · builder.build")
   assert.equal(lines.some((s) => s.includes("pulse")), false)
+})
+
+test("an unchanged idle status line is not printed again", async (t) => {
+  const root = tmp()
+  const logPath = join(root, "events.ndjson")
+  let clock = Date.parse(ts)
+  const lines: string[] = []
+  const log = startUpLog({ root, logPath, level: "normal", out: (s) => lines.push(s), now: () => new Date(clock) })
+  t.after(() => { log.stop(); rmSync(root, { recursive: true, force: true }) })
+  appendFileSync(logPath, line("filed", { id: "T-1", kind: "task", title: "Work" }))
+  await waitForLine(lines, "filed T-1")
+  clock += 60_000
+  appendFileSync(logPath, line("heartbeat", {}))
+  await waitForLine(lines, "0 running · 0 need you · 1 queued · 0 sessions today")
+  const count = () => lines.filter((s) => s.includes("0 running · 0 need you · 1 queued · 0 sessions today")).length
+  assert.equal(count(), 1)
+  clock += 60_000
+  appendFileSync(logPath, line("heartbeat", { n: 2 }))
+  await delay(80)
+  assert.equal(count(), 1)
 })
 
 

@@ -1,4 +1,5 @@
 import type { ActivityLine } from "../activity.ts"
+import { formatTokenCount } from "../text.ts"
 import { esc } from "./render.ts"
 import { HOME } from "./text.ts"
 
@@ -9,10 +10,7 @@ function duration(ms: number): string {
 }
 
 function compactCount(n: number): string {
-  if (n < 1000) return String(n)
-  const k = n / 1000
-  const text = k >= 10 || Number.isInteger(k) ? String(Math.round(k)) : String(Math.round(k * 10) / 10)
-  return `${text}k`
+  return formatTokenCount(n)
 }
 
 export type WorkWaiting = { role: string; reason: string }
