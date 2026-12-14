@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
+import { existsSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { isAbsolute, resolve } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
+import { causeHint, classifyCause, loginGroups } from "./cause.ts"
+import { localTime } from "./clock.ts"
+import { opencodeDirs } from "./sandbox.ts"
 
 export type CredentialIndex = {
   fingerprints: Record<string, string>
@@ -96,4 +100,118 @@ export function providerFingerprint(index: CredentialIndex, provider: string): s
 export function missingCredentials(root: string, models: Record<string, string | undefined>, bin: string, env: NodeJS.ProcessEnv): string[] {
   void root
   return credentialWarnings(models, readCredentialIndex(bin, env))
+}
+
+const PROVIDER_ENV: Record<string, readonly string[]> = {
+  anthropic: ["ANTHROPIC_API_KEY"],
+  openai: ["OPENAI_API_KEY"],
+  google: ["GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
+  xai: ["XAI_API_KEY"],
+  groq: ["GROQ_API_KEY"],
+  mistral: ["MISTRAL_API_KEY"],
+  openrouter: ["OPENROUTER_API_KEY"],
+  cohere: ["COHERE_API_KEY"],
+  deepseek: ["DEEPSEEK_API_KEY"],
+  perplexity: ["PERPLEXITY_API_KEY"],
+}
+
+export function credentialState(provider: string, names: Set<string> | undefined, env: NodeJS.ProcessEnv): "present" | "missing" | "unknown" {
+  const id = provider.toLowerCase()
+  if (names?.has(id) || (PROVIDER_ENV[id]?.some((key) => Boolean(env[key])) ?? false)) return "present"
+  return names ? "missing" : "unknown"
+}
+
+/** Names stored in opencode's auth.json, or provider ids from `opencode auth list` when that file is absent. */
+export function authProviderNames(env: NodeJS.ProcessEnv, bin: string | undefined): { names: Set<string> | undefined; catalog?: CredentialIndex; tried: boolean } {
+  const file = join(opencodeDirs(env)[1]!, "auth.json")
+  if (!existsSync(file)) {
+    if (!bin) return { names: undefined, tried: false }
+    const catalog = readCredentialIndex(bin, env)
+    return { names: catalog?.names, catalog, tried: true }
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"))
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { names: new Set(), tried: false }
+    const names = new Set<string>()
+    for (const [name, value] of Object.entries(parsed)) {
+      if (value === null || value === undefined || value === "") continue
+      names.add(name.toLowerCase())
+    }
+    return { names, tried: false }
+  } catch { return { names: new Set(), tried: false } }
+}
+
+export type GuidanceEvent = { ts: string; type: string; data: Record<string, unknown> }
+
+const FAILURE_TYPES = new Set(["runner_stopped", "runner_suspended", "runner_refused"])
+
+function causeRecord(data: Record<string, unknown>): Record<string, unknown> | undefined {
+  const cause = data.cause
+  return cause && typeof cause === "object" && !Array.isArray(cause) ? cause as Record<string, unknown> : undefined
+}
+
+function reportedKind(cause: Record<string, unknown>): string | undefined {
+  const kind = typeof cause.kind === "string" ? cause.kind : ""
+  const status = typeof cause.status === "number" ? cause.status : undefined
+  const code = typeof cause.code === "string" ? cause.code : undefined
+  if (kind === "auth" || code === "invalid_grant" || code === "provider.auth" || status === 401) return "auth"
+  if (kind === "quota" || status === 429 || code === "quota") return "quota"
+  if (kind === "model_unavailable") return "model_unavailable"
+  const classified = classifyCause(status, code)
+  if (classified === "auth" || classified === "quota" || classified === "model_unavailable") return classified
+  if (kind === "provider_error") return kind
+  return
+}
+
+function nextStep(provider: string, kind: string | undefined, reset: string | undefined, state: "present" | "missing" | "unknown"): string {
+  if (kind === "auth" || (!kind && state === "missing")) {
+    const hint = causeHint("auth", { provider })
+    const command = /openboard login [^`\s]+/.exec(hint)?.[0] ?? `openboard login ${provider}`
+    return `run ${command}`
+  }
+  if (kind === "quota") return reset ? `wait until ${localTime(reset)} or switch the role's model` : "wait and retry"
+  if (kind === "model_unavailable") return `pick a model opencode lists for ${provider}`
+  if (kind === "provider_error") return causeHint(kind, { provider })
+  return "nothing to do"
+}
+
+/** One line per provider used by a configured role, shared by doctor and the web. */
+export function providerGuidance(roles: { role: string; model?: string }[], events: readonly GuidanceEvent[], names: Set<string> | undefined, env: NodeJS.ProcessEnv): string[] {
+  const roleProvider = new Map<string, string>()
+  const providers: { provider: string }[] = []
+  for (const row of roles) {
+    const provider = row.model?.split("/")[0]
+    if (!provider || !row.role) continue
+    roleProvider.set(row.role, provider)
+    if (!providers.some((item) => item.provider.toLowerCase() === provider.toLowerCase())) providers.push({ provider })
+  }
+  return providers.map(({ provider }) => {
+    const state = credentialState(provider, names, env)
+    let last: { ts: string; kind: string; reset?: string; roles: string[] } | undefined
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]!
+      if (!FAILURE_TYPES.has(event.type)) continue
+      const cause = causeRecord(event.data)
+      if (!cause) continue
+      const kind = reportedKind(cause)
+      if (!kind) continue
+      const named = typeof cause.provider === "string" && cause.provider ? cause.provider : roleProvider.get(String(event.data.role ?? ""))
+      if (!named || named.toLowerCase() !== provider.toLowerCase()) continue
+      const cluster = events.filter((item) => {
+        if (item.ts !== event.ts || !FAILURE_TYPES.has(item.type)) return false
+        const itemCause = causeRecord(item.data)
+        if (!itemCause || reportedKind(itemCause) !== kind) return false
+        const itemProvider = typeof itemCause.provider === "string" && itemCause.provider ? itemCause.provider : roleProvider.get(String(item.data.role ?? ""))
+        return itemProvider?.toLowerCase() === provider.toLowerCase()
+      })
+      const grouped = loginGroups(cluster.map((item) => ({ role: String(item.data.role ?? ""), cause: causeRecord(item.data) })))
+      const affected = grouped.find((group) => group.provider.toLowerCase() === provider.toLowerCase())?.roles
+        ?? [...new Set(cluster.map((item) => String(item.data.role ?? "")).filter(Boolean))].sort()
+      const resetAt = typeof cause.reset === "string" ? cause.reset : undefined
+      last = { ts: event.ts, kind, ...(resetAt ? { reset: resetAt } : {}), roles: affected.length ? affected : [String(event.data.role ?? "")] }
+      break
+    }
+    const failure = last ? `last failure ${last.kind} at ${localTime(last.ts)} (roles ${last.roles.join(", ")})` : "no provider failure"
+    return `${provider}: credentials ${state}; ${failure}; ${nextStep(provider, last?.kind, last?.reset, state)}`
+  })
 }

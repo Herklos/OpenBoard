@@ -1,12 +1,12 @@
 // Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
 import { basename, dirname } from "node:path"
 import type { BoardEvent } from "./events.ts"
-import { breakerLine } from "./cause.ts"
+import { breakerLine, loginGroups, loginNeededLine, sanitizeProviderText } from "./cause.ts"
 import { familyOf, type Config, type FlowEntry } from "./config.ts"
+import { providerGuidance } from "./credentials.ts"
 import { published } from "./guards.ts"
 import { pendingHash } from "./inbox.ts"
 import { boardRoot } from "./root.ts"
-import { loginGroups, loginNeededLine, sanitizeProviderText } from "./cause.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type RunnerState } from "./store.ts"
 import { clip } from "./text.ts"
@@ -92,6 +92,8 @@ export type ViewsOpts = {
   live?: StatusFacts["live"]
   /** Role lines from statusData. viewsFromBoard fills this. */
   roleLines?: { role: string; line: string; claimMs?: number }[]
+  /** Provider ids from opencode auth. Omit when the store could not be read. */
+  credentialNames?: Set<string>
 }
 
 type LeaseView = { role: string; session: string; expiresAt: string }
@@ -488,23 +490,58 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         untrusted: true,
       })
     }
+    const guidance = providerGuidance(
+      Object.entries(opts.models ?? {}).map(([role, model]) => ({ role, model })),
+      state.events,
+      opts.credentialNames,
+      process.env,
+    )
+    const guidanceFor = (provider: string) => guidance.find((text) => text.toLowerCase().startsWith(`${provider.toLowerCase()}: `))
     const suspensions = Object.entries(state.runner.suspended)
     const login = loginGroups(suspensions.filter(([, held]) => !held.reason?.startsWith("Needs you:")).map(([role, held]) => ({ role, cause: held.cause })))
     const runnerNeeds = [
       ...login.map(({ provider, roles }) => ({
         id: `login:${provider.toLowerCase()}`, title: loginNeededLine(provider, roles),
         sinceUtc: state.runner.suspended[roles[0]!]!.ts, command: `openboard login ${provider}`,
+        summary: guidanceFor(provider) ?? null,
       })),
       ...suspensions.flatMap(([role, held]) => held.reason?.startsWith("Needs you:") ? [{
         id: `runner:${role}`, title: sanitizeProviderText(held.reason, 1000), sinceUtc: held.ts,
         command: held.cause?.kind === "auth" && held.cause.provider ? `openboard login ${held.cause.provider}` : `openboard runner resume ${role}`,
+        summary: null as string | null,
       }] : []),
     ]
-    for (const { id, title, sinceUtc, command } of runnerNeeds) {
+    for (const { id, title, sinceUtc, command, summary } of runnerNeeds) {
       items.push({
         id, title, sinceUtc, kind: "runner", ageSeconds: ageSeconds(sinceUtc, now), decision: command,
-        summary: null, evidence: null, submitter: null, reply: "", commands: [command],
+        summary, evidence: null, submitter: null, reply: "", commands: [command],
         seen: null, requeueable: false, gate: false, domain: null, untrusted: true,
+      })
+    }
+    for (const held of Object.values(state.runner.suspended)) {
+      const kind = held.cause?.kind
+      if (kind !== "quota" && kind !== "model_unavailable") continue
+      const provider = held.cause?.provider
+      if (!provider) continue
+      const text = guidanceFor(provider)
+      if (!text || items.some((item) => item.id === `provider:${provider.toLowerCase()}` || item.summary === text)) continue
+      items.push({
+        id: `provider:${provider.toLowerCase()}`,
+        title: text,
+        kind: "runner",
+        sinceUtc: held.ts,
+        ageSeconds: ageSeconds(held.ts, now),
+        decision: text,
+        summary: text,
+        evidence: null,
+        submitter: null,
+        reply: "",
+        commands: [],
+        seen: null,
+        requeueable: false,
+        gate: false,
+        domain: null,
+        untrusted: true,
       })
     }
     items.sort((a, b) => a.sinceUtc < b.sinceUtc ? -1 : a.sinceUtc > b.sinceUtc ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
