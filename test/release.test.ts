@@ -10,12 +10,14 @@ import { sandboxUsable } from "../src/sandbox.ts"
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8")
 const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.md", "docs/PLAN-STATUS.md", "docs/DESIGN.md", "docs/REUSE.md", "README.md", "CHANGELOG.md", "conformance/README.md"]
 
-test("version 0.9.0 and a dated changelog with Known limitations", () => {
+test("version 0.9.1 and a dated changelog with Known limitations", () => {
   const version = JSON.parse(read("package.json")).version as string
   assert.match(version, /^\d+\.\d+\.\d+$/)
   const c = read("CHANGELOG.md")
   assert.match(c, new RegExp(`^## ${version.replaceAll(".", "\\.")} - \\d{4}-\\d{2}-\\d{2}$`, "m"))
-  assert.match(c, /^## 0\.9\.0 - 2026-12-15\n[\s\S]*?^## 0\.8\.8 - 2026-12-15\n[\s\S]*?^## 0\.8\.7 - 2026-12-14\n[\s\S]*?^## 0\.8\.6 - 2026-12-14\n[\s\S]*?^## 0\.8\.5 - 2026-12-14\n[\s\S]*?^## 0\.8\.4 - 2026-12-14\n[\s\S]*?^## 0\.8\.3 - 2026-12-14\n[\s\S]*?^## 0\.8\.2 - 2026-12-14\n[\s\S]*?^## 0\.8\.1 - 2026-12-14\n[\s\S]*?^## 0\.8\.0 - 2026-12-14\n[\s\S]*?^## 0\.7\.4 - 2026-12-14\n[\s\S]*?^## 0\.7\.3 - 2026-12-14\n[\s\S]*?^## 0\.7\.2 - 2026-12-13\n[\s\S]*?^## 0\.7\.1 - 2026-12-13\n[\s\S]*?^## 0\.7\.0 - 2026-12-13\n[\s\S]*?^## 0\.6\.1 - 2026-12-13\n[\s\S]*?^## 0\.6\.0 - 2026-12-13\n[\s\S]*?^## 0\.5\.0 - 2026-12-13\n[\s\S]*?^## 0\.4\.2 - 2026-12-13\n[\s\S]*?^## 0\.4\.1 - 2026-12-12\n[\s\S]*?^## 0\.4\.0 - 2026-12-12\n[\s\S]*?^## 0\.3\.4 - 2026-12-12\n[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
+  assert.match(c, /^## 0\.9\.1 - 2026-12-15\n[\s\S]*?^## 0\.9\.0 - 2026-12-15\n[\s\S]*?^## 0\.8\.8 - 2026-12-15\n[\s\S]*?^## 0\.8\.7 - 2026-12-14\n[\s\S]*?^## 0\.8\.6 - 2026-12-14\n[\s\S]*?^## 0\.8\.5 - 2026-12-14\n[\s\S]*?^## 0\.8\.4 - 2026-12-14\n[\s\S]*?^## 0\.8\.3 - 2026-12-14\n[\s\S]*?^## 0\.8\.2 - 2026-12-14\n[\s\S]*?^## 0\.8\.1 - 2026-12-14\n[\s\S]*?^## 0\.8\.0 - 2026-12-14\n[\s\S]*?^## 0\.7\.4 - 2026-12-14\n[\s\S]*?^## 0\.7\.3 - 2026-12-14\n[\s\S]*?^## 0\.7\.2 - 2026-12-13\n[\s\S]*?^## 0\.7\.1 - 2026-12-13\n[\s\S]*?^## 0\.7\.0 - 2026-12-13\n[\s\S]*?^## 0\.6\.1 - 2026-12-13\n[\s\S]*?^## 0\.6\.0 - 2026-12-13\n[\s\S]*?^## 0\.5\.0 - 2026-12-13\n[\s\S]*?^## 0\.4\.2 - 2026-12-13\n[\s\S]*?^## 0\.4\.1 - 2026-12-12\n[\s\S]*?^## 0\.4\.0 - 2026-12-12\n[\s\S]*?^## 0\.3\.4 - 2026-12-12\n[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
+  const v091 = c.split(/^## 0\.9\.1 - 2026-12-15\n/m)[1]!.split(/^## 0\.9\.0/m)[0]!
+  for (const w of ["quota", "doctor", "No board server", "Migration"]) assert.ok(v091.includes(w), w)
   const v090 = c.split(/^## 0\.9\.0 - 2026-12-15\n/m)[1]!.split(/^## 0\.8\.8/m)[0]!
   for (const w of ["/api/health", "board_next", "handoff", "/next", "usage.stop", "Migration"]) assert.ok(v090.includes(w), w)
   const v088 = c.split(/^## 0\.8\.8 - 2026-12-15\n/m)[1]!.split(/^## 0\.8\.7/m)[0]!
@@ -155,15 +157,15 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   rmSync(out, { recursive: true, force: true })
 })
 
-test("RELEASE.md prepares 0.9.0 and does not wait on a visual check", () => {
+test("RELEASE.md prepares 0.9.1 and does not wait on a visual check", () => {
   const t = read("docs/RELEASE.md")
   assert.match(t, /does nothing/)
   assert.match(t, /scripts\/release\.sh/)
   assert.match(t, /sh scripts\/gate\.sh/)
   assert.match(t, /spikes\/run_all\.sh/)
-  assert.match(t, /Release 0\.9\.0/)
-  assert.match(t, /git tag -a v0\.9\.0/)
-  assert.match(t, /git push origin v0\.9\.0/)
+  assert.match(t, /Release 0\.9\.1/)
+  assert.match(t, /git tag -a v0\.9\.1/)
+  assert.match(t, /git push origin v0\.9\.1/)
   assert.match(t, /Not verified/)
   assert.match(t, /desktop panel/)
   assert.doesNotMatch(t, /Do them only after the visual check/)
