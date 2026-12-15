@@ -19,6 +19,7 @@ import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
 import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
+import { boardHealth, boardNext } from "../health.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { cardEvents } from "../observe.ts"
@@ -279,6 +280,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         views.work = renderWorking(workingNow(visibleActivity(activity, showText), {
           now: now.getTime(), showText, titles: workTitles, waiting: workWaiting,
         }))
+        views.health = boardHealth(board, now)
+        views.nextUp = { items: boardNext(board, now) }
       }
       return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views }
     } finally { board.close() }
@@ -680,6 +683,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
+      if (path === "/api/health" || path === "/api/next") {
+        const board = Board.openReadOnly(logPath, config)
+        try {
+          const now = new Date()
+          return json(res, 200, path === "/api/health" ? boardHealth(board, now) : { items: boardNext(board, now) })
+        } finally { board.close() }
+      }
       if (path === "/api/pulse") {
         const board = Board.openReadOnly(logPath, config)
         try { return json(res, 200, pulseFromBoard(board, new Date())) } finally { board.close() }

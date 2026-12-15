@@ -8,6 +8,8 @@ permission:
   board_list: allow
   board_get: allow
   board_status: allow
+  board_health: allow
+  board_next: allow
   board_say: allow
   board_propose: allow
   edit: deny

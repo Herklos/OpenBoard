@@ -427,8 +427,13 @@ test("the plugin serves current reads and refuses writes while another writer ho
     const call = (name: string, input = {}) => registered.get(name)!(input, { sessionID: "reader", agent: "builder" })
     assert.match((await call("board_list")).content, /Filed after startup/)
     assert.match((await call("board_get", { id: record.id })).content, /Filed after startup/)
+    const health = JSON.parse((await call("board_health")).content)
+    assert.ok(["Healthy", "At risk", "Unhealthy"].includes(health.tag))
+    assert.ok(Array.isArray(health.checks))
+    const next = JSON.parse((await call("board_next")).content)
+    assert.ok(Array.isArray(next.items))
     for (const [name] of registered) {
-      if (name === "board_list" || name === "board_get" || name === "board_status") continue
+      if (name === "board_list" || name === "board_get" || name === "board_status" || name === "board_health" || name === "board_next") continue
       await assert.rejects(call(name), (e: Error) => {
         const r = JSON.parse(e.message)
         if (name === "board_say" || name === "board_propose") return r.error === "interactive_only"

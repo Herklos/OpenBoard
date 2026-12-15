@@ -6,6 +6,7 @@ import type { Role } from "./config.ts"
 import { breakerLine, loginGroups, loginNeededLine, suspensionLine } from "./cause.ts"
 import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, statusData, statusText, type StatusFacts } from "./status.ts"
+import { boardHealth, boardNext } from "./health.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 
 const statusFacts = new WeakMap<Board, () => StatusFacts>()
@@ -136,7 +137,7 @@ const detailedView = (b: Board, r: BoardRecord) => {
   }
 }
 
-export const READ_TOOLS = new Set(["board_list", "board_get", "board_status"])
+export const READ_TOOLS = new Set(["board_list", "board_get", "board_status", "board_health", "board_next"])
 
 export const CHAT_TOOLS: ToolDef[] = [
   {
@@ -301,6 +302,18 @@ export const TOOLS: ToolDef[] = [
       if (encoded.length <= 16_000) return payload
       return { ...payload, errors: data.errors.map((error) => ({ ...error, message: error.message.slice(0, 80) })), truncated: true }
     },
+  },
+  {
+    name: "board_health",
+    description: "Read-only board health from fixed rules. Does not call a model, renew a lease, or write the journal.",
+    input: obj({}),
+    run: (b) => boardHealth(b, new Date()),
+  },
+  {
+    name: "board_next",
+    description: "Read-only next claims in the runner's claim order, at most 5, each with a reason. Does not write the journal.",
+    input: obj({}),
+    run: (b) => ({ items: boardNext(b, new Date()) }),
   },
 ]
 

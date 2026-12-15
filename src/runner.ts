@@ -8,7 +8,77 @@ import { dependencies } from "./guards.ts"
 import { usageStopReport } from "./stats.ts"
 import { mergeWaits, openRunnerSessions } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
-import { BoardError, type Board, type BoardRecord } from "./store.ts"
+import { BoardError, claimOrder, type Board, type BoardRecord } from "./store.ts"
+
+export type RunnerNext = { role: string; skill?: string; seq: number; record: BoardRecord }
+
+export type WorktreeNote =
+  | { type: "worktree_waiting"; id: string; target: string; branch: string; base: string }
+  | { type: "worktree_unblocked"; id: string }
+
+/** Cards the runner would start, oldest first, plus wait notes the runner loop may journal. Suspended and retrying roles are out. Worktree dependency waits and a verifier's own family are out. */
+export function runnerNextSessions(board: Board, now: Date, opts: {
+  cfg?: RunnerConfig
+  families?: Readonly<Record<string, string | undefined>>
+  project?: string
+  active?: ReadonlyArray<{ role: string; session: string; held?: boolean }>
+} = {}): { next: RunnerNext[]; notes: WorktreeNote[] } {
+  const cfg = opts.cfg ?? board.config.runner
+  const active = opts.active ?? []
+  const rows: RunnerNext[] = []
+  const notes: WorktreeNote[] = []
+  for (const [role, def] of Object.entries(board.config.roles)) {
+    if (role === "owner" || def.mode === "interactive" || Object.hasOwn(board.runner.suspended, role)) continue
+    const retryAt = board.runner.retryUntil[role]
+    if (retryAt && Date.parse(retryAt) > now.getTime()) continue
+    const sessions = active.filter((session) => session.role === role)
+    const cap = def.class === "executor" && def.isolation !== "worktree" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
+    if (sessions.length >= cap) continue
+    let eligible = claimOrder(board, role, cfg.triggers, { readonly: true })
+    if (def.isolation === "worktree") {
+      eligible = eligible.filter((record) => {
+        if (!opts.project) return !mergeWaits(board).has(record.id)
+        const found = cardDependencyWait(board, record, opts.project, cfg)
+        if (found.note) notes.push(found.note)
+        return !found.wait
+      })
+    }
+    const unheld = sessions.filter((session) => !session.held).length
+    if (eligible.length <= unheld) continue
+    if (def.independent_of) {
+      const family = opts.families?.[role]
+      if (family === undefined) continue
+      eligible = eligible.filter(({ run }) => run.last && run.last.family !== family)
+    }
+    if (eligible.length <= unheld) continue
+    for (const record of eligible.slice(unheld)) rows.push({ role, skill: def.skill, seq: record.seq, record })
+  }
+  const seen = new Set<string>()
+  const next = rows.filter((row) => {
+    if (seen.has(row.record.id)) return false
+    seen.add(row.record.id)
+    return true
+  }).sort((a, b) => a.seq - b.seq || (a.record.id < b.record.id ? -1 : a.record.id > b.record.id ? 1 : 0))
+  return { next, notes }
+}
+
+/** Unmerged dependency work. `note` is set when a wait appears, changes, or clears. Callers journal it. */
+export function cardDependencyWait(board: Board, record: BoardRecord, project: string | undefined, cfg: { base_branch?: string }): { wait?: Unmerged; note?: WorktreeNote } {
+  const ids = dependencies(record)
+  if (!project || !ids.length) return {}
+  const existing = board.worktree(record.id)
+  const base = cfg.base_branch || existing?.base || currentBranch(project)
+  const wait = unmergedDependency(project, base, ids.map((id) => ({ id, tree: board.worktree(id), commit: board.get(id).run.last?.commit })))
+  const current = mergeWaits(board).get(record.id)
+  if (wait) {
+    const note = !current || current.target !== wait.target || current.branch !== wait.branch || current.base !== wait.base
+      ? { type: "worktree_waiting" as const, id: record.id, target: wait.target, branch: wait.branch, base: wait.base }
+      : undefined
+    return note ? { wait, note } : { wait }
+  }
+  if (current) return { note: { type: "worktree_unblocked", id: record.id } }
+  return {}
+}
 
 export type ModelOverride = { providerID: string; id: string }
 
@@ -227,36 +297,23 @@ export class Runner {
     if (!await this.allowed(cfg)) return
     if (this.blockNewSessions()) return
     const due = await this.resumeDue()
-    const { board, now, familyOfAgent } = this.deps
-    const families = new Map<string, string | undefined>()
+    const { board, now } = this.deps
+    const families: Record<string, string | undefined> = {}
+    for (const [role, def] of Object.entries(board.config.roles)) {
+      if (!def.independent_of) continue
+      families[role] = await this.deps.familyOfAgent(role).catch(() => undefined)
+    }
     while (board.writable && this.active.size < cfg.max_concurrent
       && (board.runner.days[now().toISOString().slice(0, 10)] ?? 0) < cfg.max_sessions_per_day) {
-      let next: { role: string; skill?: string; seq: number } | undefined
-      for (const [role, def] of Object.entries(board.config.roles)) {
-        if (role === "owner" || def.mode === "interactive" || Object.hasOwn(board.runner.suspended, role)) continue
-        const retryAt = board.runner.retryUntil[role]
-        if (retryAt && Date.parse(retryAt) > now().getTime()) continue
-        const sessions = [...this.active.entries()].filter(([, session]) => session.role === role)
-        const cap = def.class === "executor" && def.isolation !== "worktree" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
-        if (sessions.length >= cap) continue
-        let eligible = board.eligible(role).filter((record) => triggerMatches(record, cfg.triggers))
-        if (def.isolation === "worktree") eligible = eligible.filter((record) => !this.dependencyWait(record, cfg))
-        const unheld = sessions.filter(([id]) => !board.heldBy(id)).length
-        if (eligible.length <= unheld) continue
-        if (def.independent_of) {
-          if (!families.has(role)) families.set(role, await familyOfAgent(role).catch(() => undefined))
-          const family = families.get(role)
-          if (family === undefined) continue
-          eligible = eligible.filter(({ run }) => run.last && run.last.family !== family)
-        }
-        const oldest = eligible[0]
-        if (oldest && eligible.length > unheld && (!next || oldest.seq < next.seq))
-          next = { role, skill: def.skill, seq: oldest.seq }
-      }
+      const active = [...this.active.entries()].map(([session, row]) => ({ role: row.role, session, held: !!board.heldBy(session) }))
+      board.sweep()
+      const plan = runnerNextSessions(board, now(), { cfg, families, project: this.deps.project, active })
+      for (const note of plan.notes) this.journalWait(note)
+      const next = plan.next[0]
       if (!next || !board.writable) return
       const probe = due.get(next.role)
       if (probe) due.delete(next.role)
-      if (!await this.start(next.role, next.skill, probe)) {
+      if (!await this.start(next.role, next.skill, probe, undefined, undefined, undefined, next.record.id)) {
         if (Object.hasOwn(board.runner.suspended, next.role)) continue
         return
       }
@@ -348,17 +405,17 @@ export class Runner {
     if (at >= 0) slots.splice(at, 1)
   }
 
-  private async start(role: string, skill?: string, probe?: string, preferId?: string, fallback?: Fallback, previous?: Cause): Promise<string | false> {
+  private async start(role: string, skill?: string, probe?: string, preferId?: string, fallback?: Fallback, previous?: Cause, intend?: string): Promise<string | false> {
     const slot = this.takeSlot(role)
     if (!slot) return false
     try {
-      return await this.startBody(role, skill, probe, preferId, fallback, previous)
+      return await this.startBody(role, skill, probe, preferId, fallback, previous, intend)
     } finally {
       this.dropSlot(slot)
     }
   }
 
-  private async startBody(role: string, skill?: string, probe?: string, preferId?: string, fallback?: Fallback, previous?: Cause): Promise<string | false> {
+  private async startBody(role: string, skill?: string, probe?: string, preferId?: string, fallback?: Fallback, previous?: Cause, intend?: string): Promise<string | false> {
     const { board, client, now } = this.deps
     const roleDef = board.config.roles[role]
     const providers = this.providersFor(role)
@@ -416,7 +473,7 @@ export class Runner {
       const cfg = this.config()
       const taken = new Set(this.reserved.values())
       const pool = board.eligible(role).filter((record) => !taken.has(record.id) && !this.dependencyWait(record, cfg))
-      const target = fallback?.card ?? preferId
+      const target = fallback?.card ?? preferId ?? intend
       const card = target
         ? pool.find((record) => record.id === target)
         : pool.find((record) => triggerMatches(record, cfg.triggers))
@@ -441,8 +498,8 @@ export class Runner {
     }
     if (!session.intended) {
       const taken = new Set(this.reserved.values())
-      const pool = board.eligible(role).filter((record) => !taken.has(record.id) && triggerMatches(record, this.config().triggers))
-      session.intended = (fallback?.card ?? preferId) || pool[0]?.id
+      const pool = claimOrder(board, role, this.config().triggers, { readonly: false, skip: taken })
+      session.intended = (fallback?.card ?? preferId ?? intend) || pool[0]?.id
     }
     try {
       id = await client.create(role, `OpenBoard runner: ${role}`, directory, override)
@@ -511,20 +568,20 @@ export class Runner {
     return false
   }
 
-  /** Unmerged dependency work, journaled only when the wait appears, changes, or clears. */
+  private journalWait(note: WorktreeNote) {
+    const { board } = this.deps
+    if (!board.writable) return
+    const current = mergeWaits(board).get(note.id)
+    if (note.type === "worktree_waiting") {
+      if (current && current.target === note.target && current.branch === note.branch && current.base === note.base) return
+      board.note("worktree_waiting", { id: note.id, target: note.target, branch: note.branch, base: note.base })
+    } else if (current) board.note("worktree_unblocked", { id: note.id })
+  }
+
   private dependencyWait(record: BoardRecord, cfg: RunnerConfig): Unmerged | undefined {
-    const project = this.deps.project
-    const ids = dependencies(record)
-    if (!project || !ids.length) return
-    const existing = this.deps.board.worktree(record.id)
-    const base = cfg.base_branch || existing?.base || currentBranch(project)
-    const wait = unmergedDependency(project, base, ids.map((id) => ({ id, tree: this.deps.board.worktree(id), commit: this.deps.board.get(id).run.last?.commit })))
-    const current = mergeWaits(this.deps.board).get(record.id)
-    if (wait) {
-      if (!current || current.target !== wait.target || current.branch !== wait.branch || current.base !== wait.base)
-        this.deps.board.note("worktree_waiting", { id: record.id, target: wait.target, branch: wait.branch, base: wait.base })
-    } else if (current) this.deps.board.note("worktree_unblocked", { id: record.id })
-    return wait
+    const found = cardDependencyWait(this.deps.board, record, this.deps.project, cfg)
+    if (found.note) this.journalWait(found.note)
+    return found.wait
   }
 
   private ended(id: string, session: ActiveSession, value: unknown, rejected: boolean) {

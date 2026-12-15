@@ -457,13 +457,13 @@ export default {
                 try { claimed = shared?.claim ? await shared.claim() : shared?.board }
                 catch (e) {
                   if (!(e instanceof BoardError) || e.code !== "board_locked") throw e
-                  throw refusal("board_locked", `${e.message} This server is read-only: only board_list, board_get and board_status are available.`, e.next!)
+                  throw refusal("board_locked", `${e.message} This server is read-only: only board_list, board_get, board_status, board_health and board_next are available.`, e.next!)
                 }
               } else {
                 try { await presence.claim() }
                 catch (e) {
                   if (!(e instanceof BoardError) || e.code !== "board_locked") throw e
-                  throw refusal("board_locked", `${e.message} This server is read-only: only board_list, board_get and board_status are available.`, e.next!)
+                  throw refusal("board_locked", `${e.message} This server is read-only: only board_list, board_get, board_status, board_health and board_next are available.`, e.next!)
                 }
               }
             }
