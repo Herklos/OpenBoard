@@ -1,4 +1,5 @@
 import { readActivity, type ActivityLine } from "./activity.ts"
+import { activityPage } from "./activity-page.ts"
 import { recordUsage, usageStopReport } from "./stats.ts"
 // Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
 import { basename, dirname } from "node:path"
@@ -92,6 +93,14 @@ export type ViewsOpts = {
   n?: number
   /** Activity event type. Not the board kind filter. */
   type?: string
+  /** Activity page window: 24h, 7d or 30d. Default 24h. */
+  range?: string
+  /** Activity page filter: all, you, agents or problems. */
+  filter?: string
+  /** Activity page text query. */
+  q?: string
+  /** Activity page cursor for the next older page. */
+  cursor?: string
   /** Main checkout, for a read-only git view of a card branch. */
   project?: string
   /** Role -> "provider/id". Missing or unreadable becomes the plain text "modèle illisible". */
@@ -966,10 +975,26 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const window = rows.slice(-requested)
     const windowCut = rows.length > requested
     if (windowCut) cut = true
+    const page = activityPage({
+      events: index.events,
+      lines: opts.activity,
+      titles: new Map(index.records.map((record) => [record.id, record.title])),
+      now,
+      range: opts.range,
+      filter: opts.filter,
+      q: opts.q,
+      cursor: opts.cursor,
+    })
     out.activity = {
       events: window,
       ...(windowCut ? { truncated: true } : {}),
       ...(detailCut ? { detailTruncated: true } : {}),
+      range: page.range,
+      filter: page.filter,
+      summary: page.summary,
+      problems: page.problems,
+      rows: page.rows,
+      ...(page.cursor ? { cursor: page.cursor } : {}),
     }
   }
 
@@ -1249,7 +1274,7 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
     roleLines,
     project,
     boardDir,
-    ...(opts.view === "record" ? { activity: readActivity(boardDir), roots: [project] } : {}),
+    ...(opts.view === "record" || opts.view === "activity" ? { activity: opts.activity ?? readActivity(boardDir), roots: [project] } : {}),
   })
 }
 
