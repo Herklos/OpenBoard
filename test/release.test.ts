@@ -1,10 +1,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, readFileSync, writeFileSync, statSync, readdirSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, readdirSync, mkdtempSync, rmSync } from "node:fs"
 import { execFileSync, spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ROOT } from "./helpers.ts"
+import { ROOT, built } from "./helpers.ts"
 import { sandboxUsable } from "../src/sandbox.ts"
 
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8")
@@ -159,6 +159,36 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   assert.doesNotMatch(`${extract.stdout}${extract.stderr}`, /LIBARCHIVE\.xattr|SCHILY\.xattr|Ignoring unknown extended header/i)
   assert.equal(refs(), before)
   rmSync(out, { recursive: true, force: true })
+})
+
+test("release.sh inits and runs doctor from a linked worktree, in that worktree's own temp project", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+  const base = mkdtempSync(join(tmpdir(), "openboard-rel-wt-"))
+  const repo = join(base, "repo")
+  const wt = join(base, "wt")
+  mkdirSync(repo)
+  const git = (args: string[], cwd = repo) => spawnSync("git", args, { cwd, encoding: "utf8" })
+  try {
+    assert.equal(git(["init", "-q"]).status, 0, "git init")
+    writeFileSync(join(repo, "README"), "x\n")
+    assert.equal(git(["add", "README"]).status, 0)
+    assert.equal(git(["-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-qm", "init"]).status, 0)
+    const added = git(["worktree", "add", "--detach", wt, "HEAD"])
+    assert.equal(added.status, 0, added.stderr)
+    const proj = mkdtempSync(join(wt, "proj-"))
+    const home = mkdtempSync(join(tmpdir(), "openboard-rel-home-"))
+    const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: wt, encoding: "utf8" }).trim()
+    const r = spawnSync("bash", [join(ROOT, "scripts/release.sh"), "--smoke", join(built(), "cli.js"), proj, home], {
+      cwd: wt,
+      encoding: "utf8",
+      env: { ...process.env, TMPDIR: wt, GIT_DIR: gitDir, GIT_WORK_TREE: wt },
+    })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.match(r.stdout, /doctor ok/)
+    assert.doesNotMatch(r.stdout + r.stderr, /linked_worktree/)
+  } finally {
+    spawnSync("git", ["worktree", "remove", "--force", wt], { cwd: repo })
+    rmSync(base, { recursive: true, force: true })
+  }
 })
 
 test("RELEASE.md prepares 0.9.3 and does not wait on a visual check", () => {

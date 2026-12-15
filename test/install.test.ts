@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
-import { join, dirname } from "node:path"
+import { join, dirname, basename } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
 import { execFile, spawnSync } from "node:child_process"
 import { createServer } from "node:http"
@@ -10,6 +10,7 @@ import { init, applyPlan, checkInstall, InitError, journalCommit, missingIgnoreL
 import { planFix } from "../src/fix.ts"
 
 const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex")
+const copyDist = (src: string, dest: string) => cpSync(src, dest, { recursive: true, filter: (source) => !basename(source).startsWith(".stage-") })
 const opts = () => ({ templates: join(ROOT, "templates"), plugin: join(built(), "plugin.js"), version: "0.0.1" })
 const tree = (d: string): string[] => readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(d.length)).sort()
 const code = (f: () => unknown) => {
@@ -250,13 +251,24 @@ test("the journal is ignored unless journal.commit is on, and the ignore set pin
   assert.equal(spawnSync("git", ["add", "--", ".board/log/events.ndjson"], { cwd: anchoredFix }).status, 0)
 })
 
+test("copying a built dist skips .stage-* so a release build can remove that directory mid-copy", () => {
+  const src = tmp()
+  writeFileSync(join(src, "plugin.js"), "plugin")
+  mkdirSync(join(src, ".stage-dead"))
+  writeFileSync(join(src, ".stage-dead", "cli.js"), "partial")
+  const dest = join(tmp(), "dist")
+  copyDist(src, dest)
+  assert.equal(existsSync(join(dest, "plugin.js")), true)
+  assert.equal(existsSync(join(dest, ".stage-dead")), false)
+})
+
 test("install.sh notes a node under /.nvm/ and stays quiet for a node that is not a shell-init manager", async () => {
   const version = "0.9.0"
   const out = tmp()
   const stage = tmp()
   const top = join(stage, `openboard-${version}`)
   mkdirSync(top)
-  cpSync(built(), join(top, "dist"), { recursive: true })
+  copyDist(built(), join(top, "dist"))
   for (const p of ["bin", "templates", "docs", "LICENSE", "README.md", "CHANGELOG.md"]) cpSync(join(ROOT, p), join(top, p), { recursive: true })
   writeFileSync(join(top, "package.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")), version }))
   const name = `openboard-${version}.tar.gz`

@@ -45,7 +45,7 @@ SCOPE: <files a fix would touch, or ->
 | `file:` workflow entries | Custom workflows with `file:` flow entries are refused with `workflow_unsupported`. In the Projects workflow `roadmap-planning`, the roadmapper drafts, the challenger reviews, and the owner approves. |
 | Relative XDG paths | Empty or relative `XDG_*_HOME` falls back to the default under `HOME` (`test/sandbox.test.ts`). A change that trusts a relative value leaves opencode's directories unprotected, because opencode uses that value as a path from the working directory. |
 | The tests-first rule | The test that encodes the behaviour exists and was not weakened to match the code. If a test looks wrong, say so and leave it. |
-| `scripts/release.sh` or the version | The script has no tag, push, `gh`, `curl`, `wget` or `npm publish`. It builds an archive and runs `doctor` in a temp project (`test/release.test.ts`). |
+| `scripts/release.sh` or the version | The script has no tag, push, `gh`, `curl`, `wget` or `npm publish`. It builds an archive and runs `doctor` in a temp project that is its own git repo, so the check still passes from a linked worktree (`test/release.test.ts`). |
 
 ## What a reviewer must not do
 

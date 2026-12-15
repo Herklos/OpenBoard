@@ -5,6 +5,29 @@ set -euo pipefail
 export COPYFILE_DISABLE=1
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+# Init and doctor in a project that is not this checkout. `openboard init` refuses a linked
+# worktree, including when the process cwd is the worktree and the target path is not.
+smoke_extracted() {
+  local BIN="$1" PROJ="$2" HOME_TMP="$3"
+  env -u GIT_DIR -u GIT_WORK_TREE git -C "$PROJ" init -q
+  (
+    cd "$PROJ"
+    unset GIT_DIR GIT_WORK_TREE
+    HOME="$HOME_TMP" node "$BIN" init "$PROJ"
+    if ! HOME="$HOME_TMP" node "$BIN" doctor; then
+      echo "doctor failed in the extracted install under $PROJ" >&2
+      exit 1
+    fi
+  )
+}
+
+if [[ "${1:-}" == "--smoke" ]]; then
+  smoke_extracted "$2" "$3" "$4"
+  echo "doctor ok"
+  exit 0
+fi
+
 OUT=${OB_RELEASE_OUT:-$ROOT/release-out}
 VERSION=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version' "$ROOT/package.json")
 NAME="openboard-${VERSION}"
@@ -49,10 +72,6 @@ echo "sha256: $HEX"
 
 tar -xzf "$OUT/$NAME.tar.gz" -C "$EXTRACT"
 BIN="$EXTRACT/$NAME/bin/openboard"
-HOME="$HOME_TMP" node "$BIN" init "$PROJ"
-if ! (cd "$PROJ" && HOME="$HOME_TMP" node "$BIN" doctor); then
-  echo "doctor failed in the extracted install under $PROJ" >&2
-  exit 1
-fi
+smoke_extracted "$BIN" "$PROJ" "$HOME_TMP"
 echo "doctor ok"
 echo "$OUT/$NAME.tar.gz"
