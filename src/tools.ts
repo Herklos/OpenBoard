@@ -150,7 +150,7 @@ export const CHAT_TOOLS: ToolDef[] = [
   },
   {
     name: "board_propose",
-    description: "Propose file, approve, reject, requeue, start, runner_stop or runner_resume for the owner to confirm.",
+    description: "Propose one change for the owner to confirm. At most 6 proposals between owner messages. Cancel and any change to more than one card must be a proposal with one step per card.",
     input: obj({ action: str("Web action name"), fields, title: str("Short proposal title"), steps: strings }, ["action", "fields", "title", "steps"]),
     run: (board, _, input) => new ChatStore(dirname(dirname(board.logPath))).propose(board, input, new Date()),
   },

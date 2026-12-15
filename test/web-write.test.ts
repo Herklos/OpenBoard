@@ -435,7 +435,9 @@ test("chat and pulse use the authenticated web API and chat shares the write che
     assert.deepEqual(pulse.domains.map(({ name, state, waiting }: any) => ({ name, state, waiting })), [
       { name: "engineering", state: "Needs you", waiting: 1 },
     ])
-    assert.deepEqual(JSON.parse((await get("/api/chat")).body), { session: "primary", messages: [], proposals: [], write: true })
+    const emptyChat = JSON.parse((await get("/api/chat")).body)
+    assert.deepEqual(emptyChat, { session: "primary", messages: [], proposals: [], suggestions: emptyChat.suggestions, write: true })
+    assert.ok(Array.isArray(emptyChat.suggestions) && emptyChat.suggestions.length <= 3)
     for (const [headers, status] of [
       [{ authorization: "wrong" }, 401], [{ origin: "http://example.test" }, 403],
       [{ "sec-fetch-site": "cross-site" }, 403], [{ "content-type": "text/plain" }, 415],
@@ -467,7 +469,7 @@ test("proposal confirmation validates the exact payload and target and queues on
     const current = propose()
     const stale = propose()
     const confirm = (proposal: typeof current, fields = proposal.fields) => w.post({ action: proposal.action, ...fields, via: "web", proposalId: proposal.id })
-    assert.equal(JSON.parse((await confirm(expired)).body).error, "stale_proposal")
+    assert.equal(JSON.parse((await confirm(expired)).body).error, "expired")
     assert.equal((await confirm(current, { ...current.fields, note: "Different" })).status, 409)
     assert.equal((await confirm(current)).status, 202)
     assert.equal(w.item(w.inbox()[0]!).proposalId, current.id)

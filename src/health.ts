@@ -183,6 +183,34 @@ function reasonOf(record: BoardRecord, byId: Map<string, BoardRecord>): string {
   return parts.join(" · ") || "next in claim order"
 }
 
+export type ChatSuggestion = { title: string; action: string; fields: Record<string, unknown> }
+
+export function chatSuggestions(board: Board, now: Date): ChatSuggestion[] {
+  const out: ChatSuggestion[] = []
+  const seen = new Set<string>()
+  const take = (id: string, title: string, action: string, fields: Record<string, unknown>) => {
+    if (seen.has(id) || out.length >= 3) return
+    seen.add(id)
+    out.push({ title, action, fields })
+  }
+  for (const check of boardHealth(board, now).checks) {
+    if (check.state !== "warn" && check.state !== "fail") continue
+    for (const id of check.ids ?? []) {
+      if (out.length >= 3) return out
+      let record: BoardRecord
+      try { record = board.get(id) } catch { continue }
+      const role = roleOf(record)
+      if (record.run.phase === "queued" && role) take(id, record.title, "start", { id, role })
+      else take(id, record.title, "requeue", { id })
+    }
+  }
+  for (const item of boardNext(board, now)) {
+    if (out.length >= 3) break
+    take(item.id, item.title, "start", item.role ? { id: item.id, role: item.role } : { id: item.id })
+  }
+  return out
+}
+
 export function boardNext(board: Board, now: Date): NextItem[] {
   const byId = new Map(board.records().map((record) => [record.id, record]))
   const project = projectOf(board)

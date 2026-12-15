@@ -36,6 +36,14 @@ const isId = (value: unknown) => typeof value === "string" && /^[0-9a-f]{16}$/.t
 const clip = (text: string, maximum: number) => [...text].slice(0, maximum).join("")
 const lineText = (value: unknown) => typeof value === "string" ? clip(sanitizeChat(value).replace(/[\n\t]/g, " ").trim(), 200) : ""
 const invalid = (code = "invalid") => new BoardError(code, "Invalid chat tool input.")
+const PROPOSALS_PER_TURN = 6
+
+function proposalCards(fields: Record<string, unknown>): string[] {
+  const ids = new Set<string>()
+  if (typeof fields.id === "string" && fields.id) ids.add(fields.id)
+  if (Array.isArray(fields.ids)) for (const id of fields.ids) if (typeof id === "string" && id) ids.add(id)
+  return [...ids]
+}
 
 export class ChatStore {
   readonly session = "primary"
@@ -73,7 +81,9 @@ export class ChatStore {
     if (Buffer.byteLength(JSON.stringify(input.fields)) > 4096) throw invalid("too_large")
     const title = lineText(input.title)
     const steps = Array.isArray(input.steps) ? input.steps.map(lineText) : []
-    if (!title || steps.length < 1 || steps.length > 4 || steps.some((step) => !step)) throw invalid()
+    if (!title || steps.length < 1 || steps.length > PROPOSALS_PER_TURN || steps.some((step) => !step)) throw invalid()
+    if (this.read().turnProposals >= PROPOSALS_PER_TURN)
+      throw new BoardError("proposal_limit", "At most 6 changes per message.")
     const { action, fields } = input
     const targeted = ["approve", "reject", "requeue", "start"].includes(action)
     const record = targeted && typeof fields.id === "string" && fields.id.trim() ? board.get(fields.id.trim()) : undefined
@@ -84,6 +94,8 @@ export class ChatStore {
     const payload: Record<string, unknown> = { ...validated.args }
     if (validated.seen) payload.seen = validated.seen
     if (Buffer.byteLength(JSON.stringify(payload)) > 4096) throw invalid("too_large")
+    if (proposalCards(payload).length > 1 && steps.length !== proposalCards(payload).length)
+      throw new BoardError("proposal_steps", "A proposal that changes more than one card needs one step for each card.")
     const kind = record?.kind ?? (action === "file" ? String(payload.kind) : null)
     const domain = record?.domain ?? (typeof payload.domain === "string" ? payload.domain : kind ? Object.values(board.config.domains).find((candidate) => candidate.owns?.includes(kind))?.name ?? null : null)
     const proposal: Proposal = {
@@ -103,11 +115,12 @@ export class ChatStore {
     const messages: Message[] = []
     const proposals: Proposal[] = []
     const resolutions = new Map<string, Resolution>()
+    let turnProposals = 0
     let contents: string
     try { contents = readFileSync(this.path, "utf8") }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-      return { messages, proposals, resolutions }
+      return { messages, proposals, resolutions, turnProposals }
     }
     const lines = contents.split("\n")
     lines.pop()
@@ -120,18 +133,20 @@ export class ChatStore {
         && (row.role !== "user" || row.text.length > 0) && isTime(row.at)
         && (row.refs === undefined || (Array.isArray(row.refs) && row.refs.length <= 8 && row.refs.every(isRecordId)))) {
         messages.push(row as Message)
+        if (row.role === "user") turnProposals = 0
       } else if (row.type === "proposal" && (row.domain === null || typeof row.domain === "string") && (row.kind === null || typeof row.kind === "string")
         && typeof row.title === "string" && lineText(row.title) === row.title && row.title
-        && Array.isArray(row.steps) && row.steps.length >= 1 && row.steps.length <= 4 && row.steps.every((step) => step && lineText(step) === step)
+        && Array.isArray(row.steps) && row.steps.length >= 1 && row.steps.length <= PROPOSALS_PER_TURN && row.steps.every((step) => step && lineText(step) === step)
         && isTime(row.createdAt) && isTime(row.expiresAt) && (row.targetHash === undefined || (typeof row.targetHash === "string" && /^[a-f0-9]{64}$/.test(row.targetHash)))
         && isObject(row.fields) && Buffer.byteLength(JSON.stringify(row.fields)) <= 4096 && !("error" in actionFrom({ ...row.fields, action: row.action }))) {
         const { type, ...proposal } = row
         proposals.push(proposal as Proposal)
+        turnProposals++
       } else if (row.type === "resolution" && (row.state === "Applied" || row.state === "Refused") && (row.reason === undefined || typeof row.reason === "string")) {
         resolutions.set(String(row.id), row as Resolution)
       }
     }
-    return { messages, proposals, resolutions }
+    return { messages, proposals, resolutions, turnProposals }
   }
 }
 
