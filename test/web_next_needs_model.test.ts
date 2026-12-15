@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
+  blockerAge,
   cardActions,
   cardIdQuery,
   cardTitle,
@@ -21,6 +22,17 @@ import {
 } from "../src/web/app/model.ts"
 
 const seen = { phase: "awaiting_approval", step: "human.approve", pendingHash: "ab" }
+
+test("two blockers keep their own since", () => {
+  const now = Date.parse("2026-12-14T12:02:00Z")
+  const rows = [
+    { kind: "conflict", cause: "Waiting for merge", since: "2026-12-14T12:00:00Z" },
+    { kind: "question", cause: "Which port", since: "2026-12-14T10:02:00Z" },
+  ]
+  const ages = rows.map((row) => blockerAge(row.since, 99999, now))
+  assert.deepEqual(ages, ["2 min ago", "2 h ago"])
+  assert.notEqual(ages[0], ages[1])
+})
 
 test("needs filters keep only kinds that have cards", () => {
   const items = [

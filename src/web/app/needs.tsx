@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks"
 import { inboxRefused, needs, openId } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { ageLabel, cardTitle, groupTag, kindFilters, needSection, oldestLine, sectionLabel, whyText, type NeedRow, type SectionId } from "./model.ts"
+import { ageLabel, blockerAge, cardTitle, groupTag, kindFilters, needSection, oldestLine, sectionLabel, whyText, type NeedRow, type SectionId } from "./model.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
@@ -60,7 +60,7 @@ function Body({ item }: { item: NeedRow }) {
         <li>
           <span class="pill pill-neutral">{String(row.kind ?? "other")}</span>
           <span>{String(row.cause ?? "")}</span>
-          <span class="meta">{ageLabel(item.ageSeconds)}</span>
+          <span class="meta">{blockerAge(row.since ?? item.sinceUtc, item.ageSeconds)}</span>
         </li>
       ))}
     </ul>

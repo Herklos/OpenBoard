@@ -35,6 +35,7 @@ let inbox: { items: { state?: string; targetId?: string }[] } = { items: [] }
 globalThis.fetch = (async (input: string | URL) => {
   const path = String(input)
   const body = path.startsWith("/api/snapshot") ? snap
+    : path.startsWith("/api/record/") ? { id: "T-9", title: "Ledger drawer title" }
     : path.startsWith("/api/inbox") ? inbox
     : path.startsWith("/api/pulse") ? pulse
     : path.startsWith("/api/home") ? snap.views.home
@@ -71,6 +72,11 @@ test("home, needs and agents signals follow the views", async () => {
   assert.equal(data.agentRunning.value, false)
   assert.equal(data.home.value.today, "0")
   assert.deepEqual(data.agents.value.roles, [{ state: { kind: "waiting" } }])
+})
+
+test("loadRecord reads GET /api/record/:id", async () => {
+  const record = await data.loadRecord("T-9")
+  assert.equal(record?.title, "Ledger drawer title")
 })
 
 test("needs count skips a row that has a queued inbox action", async () => {

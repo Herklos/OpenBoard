@@ -111,6 +111,33 @@ test("needs me, search and composer fit 1280, 820 and 390", async (t) => {
   }
 })
 
+test("the card drawer loads the record title from the live server", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const card = board.file({ kind: "task", title: "Ledger drawer title" }, "planner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const browser = await openChrome(chrome)
+  try {
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&record=${card.id}` })
+    const readyAt = Date.now()
+    let title = ""
+    while (Date.now() - readyAt < 30_000) {
+      title = String(await browser.read(`document.querySelector(".drawer-body h2")?.textContent ?? ""`) ?? "")
+      if (title.includes("Ledger drawer title")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(title, "Ledger drawer title")
+  } finally {
+    await browser.close()
+    await web.close()
+  }
+})
+
 test("needs me omits empty spec sections, shows a question reason once, and separates sections", async (t) => {
   const chrome = findChrome()
   if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }

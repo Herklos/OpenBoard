@@ -124,8 +124,7 @@ export async function postAction(payload: Record<string, unknown>): Promise<{ st
 }
 
 export async function loadRecord(id: string): Promise<Record<string, unknown> | null> {
-  const snap = await api(`/api/snapshot?view=record&id=${encodeURIComponent(id)}`) as { views?: { record?: Record<string, unknown> } }
-  return snap.views?.record ?? null
+  return await api(`/api/record/${encodeURIComponent(id)}`) as Record<string, unknown>
 }
 
 export async function loadCardEvents(id: string, after?: number): Promise<{ events: { seq: number; t: string; session?: string; verb: string; target?: string; durationMs?: number; kind?: string }[]; next?: number; truncated?: boolean }> {

@@ -103,6 +103,12 @@ export function ageLabel(seconds: unknown): string {
   return typeof seconds === "number" ? ago(seconds) : ""
 }
 
+export function blockerAge(since: unknown, cardSeconds: unknown, now = Date.now()): string {
+  const stamp = typeof since === "string" ? Date.parse(since) : NaN
+  const seconds = Number.isFinite(stamp) ? Math.max(0, (now - stamp) / 1000) : cardSeconds
+  return ageLabel(seconds)
+}
+
 export function oldestLine(items: NeedRow[]): string {
   let max = -1
   for (const item of items) if (typeof item.ageSeconds === "number" && item.ageSeconds > max) max = item.ageSeconds
