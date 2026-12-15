@@ -1020,7 +1020,7 @@ export class Runner {
       ...(reason === "idle" ? { idle_seconds: Math.round((session.idleMs ?? 0) / 1000), last_tool: session.lastTool ?? null } : {}),
       ...(claimMs === undefined ? {} : { claimMs }),
       ...(session.fallback?.counted ? { counted: true } : {}), ...(retrying ? { retrying: true } : {}),
-      ...(why ? { why } : {}), ...(cause ? { cause } : {}), ...(record ? { record } : {}),
+      ...(why ? { why } : {}), ...(cause ? { cause } : {}), ...(card ? { record: card } : {}),
       ...(resume && record ? { resume_for: record, resume } : {}),
     })
     if (retrying) return

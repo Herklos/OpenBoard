@@ -1,4 +1,4 @@
-import { countPhrase } from "../text.ts"
+
 export { canonicalDomain, DOMAIN_ALIASES } from "../domain-alias.ts"
 export type ScreenName = "needs" | "board" | "agents" | "failures" | "roadmap" | "release" | "activity" | "stats"
 
@@ -88,7 +88,6 @@ export const replyTitle = "Reply"
 export const replyLead = "This page is read-only. Run this in your terminal or in opencode:"
 export const remedyTitle = "Remedy"
 export const remedyLead = "Read the cause, then run"
-export const filtersLabel = "Filters"
 export const screensLabel = "Screens"
 export const historyTitle = "History"
 export const blockersTitle = "Blockers"
@@ -159,8 +158,6 @@ export const composerParentRemoved = "Parent removed for this kind."
 export const showMoreLabel = "Show more"
 export const nothingHereYet = "Nothing here yet"
 export const activityYou = "You"
-export const stats7d = "7 d"
-export const stats30d = "30 d"
 export const activityAgents = "Agents"
 export const activityFailures = "Failures"
 export const activityProblems = "Problems"
@@ -186,9 +183,6 @@ export const timeYou = "Waiting on you"
 export const timeMerge = "Waiting on a merge"
 export const timeHeld = "Held"
 export const usageByModel = "Usage by model"
-export const statsDetails = "Details"
-export const statsEmptyCharts = "Not enough data for charts yet."
-export const maxParallelLabel = "Max parallelism"
 export const statusLive = "Live"
 export const statusOffline = "Offline"
 export const statusStopped = "Runner stopped"
@@ -239,10 +233,6 @@ export const STAT_COL = {
 } as const
 
 const amountFormat = new Intl.NumberFormat("en", { maximumFractionDigits: 2 })
-
-export function countText(value: number): string {
-  return amountFormat.format(value)
-}
 
 export function percentText(value: number): string {
   return `${amountFormat.format(value * 100)}%`
@@ -478,16 +468,6 @@ export function relativeFromTs(dataTs: string, now: number): string | null {
   const ms = Number(dataTs)
   if (!Number.isFinite(ms)) return null
   return ago((now - ms) / 1000)
-}
-
-export function statsSpan(since: string, until: string): string {
-  return `since ${since} until ${until}`
-}
-
-export function statsRoleMeta(sessions: string, idle: string, limit: string, failures: string): string {
-  const n = Number(sessions)
-  const label = Number.isInteger(n) && sessions === String(n) ? countPhrase(n, "session") : `${sessions} sessions`
-  return `${label}, ${idle} idle, limit ${limit}, failures ${failures}`
 }
 
 export function schemeFromHash(hash: string): "" | "light" | "dark" {

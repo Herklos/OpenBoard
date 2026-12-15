@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { viewsFromBoard } from "../src/views.ts"
 import { readyTask, tmpBoard } from "./helpers.ts"
 import { homePill } from "../src/web/app/model.ts"
-import { cycleReason, epicGroups, eventLabel, hourBars, kindChips, medianMs, metaLine, moveRow, pillKind, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, tokenHeadline, usageName, windowRange } from "../src/web/app/present.ts"
+import { epicGroups, eventLabel, hourBars, kindChips, metaLine, moveRow, pillKind, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, usageName, windowRange } from "../src/web/app/present.ts"
 
 test("board columns map engine columns and hide zero kind chips", () => {
   assert.equal(placeColumn({ column: "queued", status: "open" }), "draft")
@@ -75,17 +75,10 @@ test("an hourly chart is bars, and an empty hour is not a dash", () => {
   assert.deepEqual(bars?.map((bar) => bar.height), [0, 100, 0])
 })
 
-test("missing usage is n/a and a missing model is not reported", () => {
-  assert.equal(tokenHeadline({ byModel: { "n/a (not reported)": { total: "n/a (not reported)" } } }).text, "n/a")
-  assert.notEqual(tokenHeadline({ byModel: { "n/a (not reported)": { total: "n/a (not reported)" } } }).text, "0")
-  assert.equal(tokenHeadline({ byModel: {} }).text, "n/a")
-  assert.equal(tokenHeadline({ byModel: { "xai/grok": { total: 0 } } }).text, "0")
+test("a missing model is not reported", () => {
   assert.deepEqual(usageName("n/a (not reported)"), { model: "not reported", provider: "not reported" })
   assert.equal(usageName("a (not reported)").model, "not reported")
   assert.equal(usageName("n").provider, "not reported")
-  assert.equal(medianMs([0, "n/a (no claim)"]), undefined)
-  assert.equal(medianMs([]), undefined)
-  assert.equal(medianMs([60_000]), 60_000)
   assert.equal(timeEmpty([0, 0, 0, 0]), true)
   assert.equal(timeEmpty([5_000, 0, 0, 0]), false)
 })
@@ -96,13 +89,6 @@ test("queued and blocked cards show the engine waiting sentence", () => {
   assert.equal(metaLine({ id: "T-2", column: "held", owner_role: "builder", ageSeconds: 90, waitingReason: { text: "Held until the dependency finishes." } }), "Held until the dependency finishes.")
   assert.equal(metaLine({ id: "T-3", column: "queued", owner_role: "builder", ageSeconds: 120 }), "builder · 2 min")
   assert.equal(metaLine({ id: "T-4", column: "in_progress", owner_role: "builder", ageSeconds: 120, waitingReason: { text: "No runner is on." } }), "builder · 2 min")
-})
-
-test("a missing median cycle uses the engine reason when the stats view has one", () => {
-  assert.equal(cycleReason(["n/a (no claim)"]), "no claim")
-  assert.equal(cycleReason([]), undefined)
-  assert.equal(cycleReason(["n/a (no claim)", "n/a (no filed)"]), undefined)
-  assert.equal(cycleReason([60_000]), undefined)
 })
 
 test("a domain list asks records for the screen statuses", () => {

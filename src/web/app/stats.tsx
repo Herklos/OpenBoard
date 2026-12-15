@@ -2,17 +2,17 @@ import { useEffect, useState } from "preact/hooks"
 import { formatCost, formatTokenCount } from "../../text.ts"
 import { duration, kpiCards, kpiCycle, kpiSpend, kpiTokens, occupancyTitle, throughputTitle, timeHeld, timeMerge, timeTitle, timeWorking, timeYou, usageByModel } from "../text.ts"
 import { connected, getJson, revision } from "./data.ts"
-import { cycleReason, medianMs, shownStat, timeEmpty, tokenHeadline, usageName, usagePartial } from "./present.ts"
+import { shownStat, statsTiles, timeEmpty, usageName, usagePartial } from "./present.ts"
 import { Segmented } from "./ui/segmented.tsx"
 
 type UsageRow = Record<string, unknown>
 type View = {
   window?: { since?: string; until?: string } | string
-  tasks?: { totalMs?: unknown }[]
+  finished?: { count?: number; medianMs?: unknown; byKind?: Record<string, number> }
   chart?: { days?: number[]; timeMs?: { working?: number; you?: number; merge?: number; held?: number }; occupancy?: number[]; maxParallel?: number }
   held?: unknown
   requeued?: unknown
-  usage?: { byModel?: Record<string, UsageRow> } | string
+  usage?: { byModel?: Record<string, UsageRow>; total?: UsageRow } | string
 }
 
 function amount(value: unknown): string {
@@ -52,15 +52,10 @@ export function StatsScreen() {
     location.hash = `#${params.toString()}`
   }
   const days = Array.isArray(view.chart?.days) ? view.chart.days : []
-  const cards = days.length ? days.reduce((sum, count) => sum + (Number(count) || 0), 0) : (view.tasks?.length ?? 0)
-  const totals = (view.tasks ?? []).map((task) => task.totalMs)
-  const cycle = medianMs(totals)
-  const cycleNote = cycle === undefined ? (cycleReason(totals) ?? "no finished tasks") : undefined
+  const tiles = statsTiles(view)
   const usage = view.usage && typeof view.usage === "object" ? view.usage : undefined
   const models = Object.entries(usage?.byModel ?? {})
-  const tokenStat = tokenHeadline(view.usage)
   const costValues = models.map(([, row]) => row.cost).filter((value): value is number => typeof value === "number")
-  const spend = !usage ? shownStat(view.usage) : costValues.length === models.length && models.length ? { text: formatCost(costValues.reduce((sum, value) => sum + value, 0)) } : { text: "n/a", reason: "no pricing" }
   const partial = models.some(([, row]) => usagePartial(row))
   const peak = Math.max(1, ...days)
   const time = view.chart?.timeMs ?? {}
@@ -83,10 +78,10 @@ export function StatsScreen() {
         <Segmented label="Stats range" value={since} options={[{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }]} onChange={setRange} />
       </header>
       <div class="kpis">
-        <p><span>{kpiCards}</span><strong>{cards}</strong></p>
-        <p><span>{kpiCycle}</span><strong>{cycle === undefined ? "n/a" : duration(cycle)}</strong>{cycleNote ? <small>{cycleNote}</small> : null}</p>
-        <p><span>{kpiTokens}</span><strong>{tokenStat.text}</strong>{tokenStat.reason ? <small>{tokenStat.reason}</small> : null}</p>
-        <p><span>{kpiSpend}</span><strong>{spend.text}</strong>{spend.reason ? <small>{spend.reason}</small> : null}{partial ? <small>partial</small> : null}</p>
+        <p><span>{kpiCards}</span><strong>{tiles.cards}</strong>{tiles.kinds ? <small>{tiles.kinds}</small> : null}</p>
+        <p><span>{kpiCycle}</span><strong>{tiles.cycle}</strong>{tiles.cycleNote ? <small>{tiles.cycleNote}</small> : null}</p>
+        <p><span>{kpiTokens}</span><strong>{tiles.tokens}</strong>{tiles.tokenNote ? <small>{tiles.tokenNote}</small> : null}</p>
+        <p><span>{kpiSpend}</span><strong>{tiles.spend}</strong>{tiles.spendNote ? <small>{tiles.spendNote}</small> : null}</p>
       </div>
       <div class="stats-grid">
         <section class="panel">

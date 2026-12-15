@@ -274,6 +274,7 @@ test("a session that advanced a record is a success and resets the failure count
   await settle()
   assert.equal(r.t.board.runner.failures.builder, 0)
   assert.deepEqual(events(r.t.board, "runner_stopped").map((d) => d.outcome), ["failed", "failed", "advanced"])
+  assert.equal(events(r.t.board, "runner_stopped")[2].record, "T-1")
   assert.deepEqual(Object.keys(r.t.board.runner.suspended), [])
 
   const h = rig()
