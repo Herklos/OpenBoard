@@ -80,9 +80,11 @@ export function waitingReason(input: {
   id?: string
   events?: readonly JournalEvent[]
   leaseExpired?: boolean
-}): { code: string; text: string; ids?: string[] } | undefined {
+  guard?: { code: string; text: string }
+}): { kind?: string; code: string; text: string; ids?: string[] } | undefined {
   if (input.column !== "queued" && input.column !== "held" && input.column !== "needs_you") return
   if (input.depends.length) return { code: "blocked_by", text: `waiting on ${input.depends.join(", ")}`, ids: input.depends }
+  if (input.column === "queued" && input.guard) return { kind: "guard", code: input.guard.code, text: input.guard.text }
   if (input.column === "needs_you") return { code: "needs_approval", text: input.approvalText || "Needs approval" }
   if (input.column === "held") return { code: "held", text: input.heldText || "Held" }
   const events = input.events ?? []
@@ -334,6 +336,8 @@ export function liveAgents(input: {
   env?: NodeJS.ProcessEnv
   activity?: readonly ActivityLine[]
   roots?: readonly string[]
+  /** Queued records a claim guard refuses. Same sentences as status. */
+  guardBlocked?: { role: string; id: string; text: string }[]
 }): Record<string, unknown>[] {
   const env = input.env ?? process.env
   const gate = runnerGate(input.config, env, input.boardDir, input.stopFile, input.events, input.now)
@@ -378,8 +382,9 @@ export function liveAgents(input: {
     else if (lastStop.get(role) === "plugin_reloaded") { state = "stopped"; reason = "plugin_reloaded" }
     else {
       state = "idle"
+      const refused = new Set((input.guardBlocked ?? []).filter((row) => row.role === role).map((row) => row.id))
       const claimable = input.records.some((record) => {
-        if (record.run.phase !== "queued") return false
+        if (record.run.phase !== "queued" || refused.has(record.id)) return false
         const entry = record.flow[record.run.pos]
         if (!entry || !("step" in entry) || entry.step.split(".")[0] !== role) return false
         return triggerMatches(record, input.config.runner.triggers)
@@ -415,7 +420,9 @@ export function liveAgents(input: {
     } else if (state === "idle" && decisions.length) {
       why = `Waiting for you: ${nameList(decisions)} ${decisions.length === 1 ? "needs" : "need"} a decision.`
     } else if (state === "idle") {
-      why = reason === "no claimable work" ? "Idle: no claimable work." : reason === "max_concurrent" ? "Idle: the runner is at its session cap." : reason === "waiting" ? "Idle: work is queued." : `Idle: ${reason}.`
+      const blocked = (input.guardBlocked ?? []).filter((row) => row.role === role)
+      why = blocked.length && reason === "no claimable work" ? blocked.map((row) => row.text).join("; ")
+        : reason === "no claimable work" ? "Idle: no claimable work." : reason === "max_concurrent" ? "Idle: the runner is at its session cap." : reason === "waiting" ? "Idle: work is queued." : `Idle: ${reason}.`
     } else if (gate.usageStopped || reason === "usage stop") {
       const report = usageStopReport(input.events, input.config.usage?.stop, input.now)
       if (report.key && typeof report.used === "number" && typeof report.limit === "number") {

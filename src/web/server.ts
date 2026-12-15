@@ -19,6 +19,7 @@ import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
 import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
+import { taskWithoutSpecWarning } from "../guards.ts"
 import { boardHealth, boardNext } from "../health.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
@@ -632,7 +633,16 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       } finally { board.close() }
     }
     const queued = deposit(boardDir, action.action, action.args, seen, new Date(), "web", proposal?.id)
-    return json(res, 202, { queued: queued.name, requestId: queued.item.id })
+    let warning: string | undefined
+    if (action.action === "file" && action.args.kind === "task" && !(Array.isArray(action.args.cites) && action.args.cites.length)) {
+      let next = "T-1"
+      try {
+        const board = Board.openReadOnly(logPath, config)
+        try { next = `T-${board.records().filter((record) => record.kind === "task").length + 1}` } finally { board.close() }
+      } catch { /* the journal is not readable yet */ }
+      warning = taskWithoutSpecWarning(next)
+    }
+    return json(res, 202, { queued: queued.name, requestId: queued.item.id, ...(warning ? { warning } : {}) })
   }
 
   const handleCancel = (req: IncomingMessage, res: ServerResponse, requestId: string) => {

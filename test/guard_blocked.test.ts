@@ -1,0 +1,132 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import http from "node:http"
+import { cpSync, mkdirSync, readdirSync } from "node:fs"
+import { join } from "node:path"
+import { test } from "node:test"
+import { loadConfig } from "../src/config.ts"
+import { run } from "../src/cli.ts"
+import { drainInbox } from "../src/inbox.ts"
+import { statusData, statusText } from "../src/status.ts"
+import { Board } from "../src/store.ts"
+import { runTool, TOOLS } from "../src/tools.ts"
+import { viewsFromBoard } from "../src/views.ts"
+import { afterFile, needSection } from "../src/web/app/model.ts"
+import { metaLine, runningEmpty } from "../src/web/app/present.ts"
+import { ROOT, tmp, tmpBoard } from "./helpers.ts"
+
+const SENTENCE = "T-1 can't start: needs an approved spec (cite S-n, or file it as a spec)"
+const WARNING = "T-1 has no approved spec: the builder will not start it until it cites an approved spec row (S-n) or you file it as a spec"
+
+function rooted() {
+  const t = tmpBoard()
+  const root = tmp()
+  const boardDir = join(root, ".board")
+  mkdirSync(join(boardDir, "log"), { recursive: true })
+  cpSync(join(t.dir, "b"), boardDir, { recursive: true })
+  const logPath = join(boardDir, "log", "events.ndjson")
+  const board = Board.open(logPath, loadConfig(boardDir))
+  return { root, board, boardDir, logPath }
+}
+
+test("status names a queued task a claim guard refuses", () => {
+  const t = tmpBoard()
+  const task = t.board.file({ kind: "task", title: "No spec" }, "owner")
+  assert.equal(task.id, "T-1")
+  const line = statusData(t.board, { now: new Date(), server: { mode: "none" }, runner: { state: "on", why: "enabled" }, readonly: true }).roles.find((role) => role.role === "builder")!.line
+  assert.match(line, /waiting: T-1 can't start: needs an approved spec/)
+  assert.doesNotMatch(line, /no eligible records/)
+  assert.match(statusText(statusData(t.board, { now: new Date(), server: { mode: "none" }, runner: { state: "on", why: "enabled" }, readonly: true })), /builder: waiting: T-1 can't start: needs an approved spec/)
+})
+
+test("views, agents why and show name the refusing guard", async () => {
+  const { root, board } = rooted()
+  const task = board.file({ kind: "task", title: "No spec" }, "owner")
+  const now = new Date()
+  const views = viewsFromBoard(board, { now, view: "board" }) as { board: { columns: { id: string; cards: { id: string; waitingReason?: { kind?: string; code?: string; text?: string } }[] }[] } }
+  const card = views.board.columns.find((column) => column.id === "queued")!.cards.find((row) => row.id === task.id)!
+  assert.equal(card.waitingReason?.kind, "guard")
+  assert.equal(card.waitingReason?.code, "spec_rows_not_approved")
+  assert.equal(card.waitingReason?.text, SENTENCE)
+  const agents = viewsFromBoard(board, { now, view: "agents" }) as { agents: { live: { role: string; why: string }[] } }
+  assert.equal(agents.agents.live.find((row) => row.role === "builder")!.why, SENTENCE)
+  const needs = viewsFromBoard(board, { now, view: "needs" }) as { needs: { items: { id: string; blocked?: string; decision?: string }[] } }
+  const item = needs.needs.items.find((row) => row.id === task.id)!
+  assert.equal(item.blocked, SENTENCE)
+  assert.equal(needSection(item), "blocked")
+  const record = viewsFromBoard(board, { now, view: "record", id: task.id }) as { record: { waitingReason?: { kind?: string; text?: string } } }
+  assert.equal(record.record.waitingReason?.text, SENTENCE)
+  let out = ""
+  const code = await run(["show", task.id], root, (line) => { out += line + "\n" })
+  assert.equal(code, 0)
+  assert.match(out, new RegExp(SENTENCE.replace(/[()]/g, "\\$&")))
+  let status = ""
+  assert.equal(await run(["status"], root, (line) => { status += line + "\n" }), 0)
+  assert.match(status, /builder: waiting: T-1 can't start: needs an approved spec/)
+  assert.equal(metaLine({ id: "T-1", column: "queued", owner_role: "builder", ageSeconds: 10, waitingReason: { text: SENTENCE } }), SENTENCE)
+  assert.equal(runningEmpty([{ state: "idle", why: SENTENCE }]), `No agent is running. ${SENTENCE}`)
+  assert.equal(runningEmpty([{ state: "idle", why: "Idle: no claimable work." }]), "No agent is running.")
+})
+
+test("filing a task without cites warns from the tool, the inbox and the CLI", async () => {
+  const t = tmpBoard()
+  const tool = TOOLS.find((row) => row.name === "board_file")!
+  const filed = JSON.parse(runTool(tool, t.board, { session: "s", model: "openai/gpt", agent: "owner" }, { kind: "task", title: "Bare" }).text)
+  assert.equal(filed.warning, WARNING)
+  assert.equal(filed.id, "T-1")
+  const cited = JSON.parse(runTool(tool, t.board, { session: "s2", model: "openai/gpt", agent: "owner" }, { kind: "task", title: "Cited", cites: ["S-1"] }).text)
+  assert.equal(cited.warning, undefined)
+
+  const { root, board, boardDir } = rooted()
+  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "file", "--kind", "task", "--title", "From cli wait", "--wait", "3"], { cwd: root })
+  let out = ""
+  child.stdout?.setEncoding("utf8")
+  child.stderr?.setEncoding("utf8")
+  child.stdout?.on("data", (chunk) => { out += chunk })
+  child.stderr?.on("data", (chunk) => { out += chunk })
+  for (let i = 0; i < 50; i++) {
+    let names: string[] = []
+    try { names = readdirSync(join(boardDir, "inbox")) } catch { names = [] }
+    if (names.some((entry) => entry.endsWith(".json"))) break
+    if (child.exitCode !== null) break
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  await drainInbox(board, boardDir)
+  const code = await new Promise<number>((resolve) => child.once("exit", (value) => resolve(value ?? 1)))
+  assert.equal(code, 0, out)
+  assert.match(out, /T-1 has no approved spec: the builder will not start it/)
+})
+
+test("POST /api/action returns the file warning and the composer toasts it", async () => {
+  const { root } = rooted()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true })
+  const body = JSON.stringify({ action: "file", kind: "task", title: "From the page" })
+  const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const req = http.request({
+      hostname: "127.0.0.1", port: web.port, path: "/api/action", method: "POST",
+      headers: {
+        host: `127.0.0.1:${web.port}`,
+        authorization: `Bearer ${web.token}`,
+        origin: `http://127.0.0.1:${web.port}`,
+        "content-type": "application/json",
+        "content-length": String(Buffer.byteLength(body)),
+      },
+    }, (response) => {
+      const chunks: Buffer[] = []
+      response.on("data", (chunk) => chunks.push(chunk))
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
+  await web.close()
+  assert.equal(res.status, 202)
+  const parsed = JSON.parse(res.body) as { warning?: string }
+  assert.equal(parsed.warning, WARNING)
+  const notes: string[] = []
+  afterFile(parsed, (text) => notes.push(text))
+  assert.deepEqual(notes, [WARNING])
+  afterFile({}, () => notes.push("no"))
+  assert.deepEqual(notes, [WARNING])
+})

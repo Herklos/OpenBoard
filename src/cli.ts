@@ -10,7 +10,7 @@ import { isLegacyRunnerTrigger, LEGACY_RUNNER_LIMITS, loadConfig, splitsTasks } 
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { localTime } from "./clock.ts"
-import { projectionFacts, runnerStop, statusData, statusText } from "./status.ts"
+import { claimBlockedSentence, projectionFacts, runnerStop, statusData, statusText } from "./status.ts"
 import { readActivity } from "./activity.ts"
 import { renderTail, logText } from "./tail.ts"
 import { startUpLog, upLine } from "./up-log.ts"
@@ -337,6 +337,8 @@ Next:
           const step = r.run.phase === "done" || r.run.pos >= r.flow.length ? "done" : `${r.run.pos + 1}/${r.flow.length}`
           const expired = expiredLease(board, r, now())
           out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r, expired)}   workflow: ${r.workflow}   step: ${step}`)
+          const blocked = claimBlockedSentence(board, r, now())
+          if (blocked) out(blocked)
           if (r.cites.length) out(`cites: ${r.cites.join(", ")}`)
           const dependencies = r.links.filter((link) => link.type === "depends_on").map((link) => link.target)
           if (dependencies.length) out(`depends on: ${dependencies.join(", ")}`)
@@ -962,7 +964,8 @@ function decisionText(boardDir: string, cmd: string, text: string, name = ""): s
       } finally { board.close() }
     } catch { /* the id is still named */ }
   }
-  if (cmd === "file") return `filed ${id}${filed ? ` · ${filed}` : ""}${step ? ` · next ${step} (${phase})` : ""}`
+  const warning = typeof (body as { warning?: unknown }).warning === "string" ? `\n${(body as { warning: string }).warning}` : ""
+  if (cmd === "file") return `filed ${id}${filed ? ` · ${filed}` : ""}${step ? ` · next ${step} (${phase})` : ""}${warning}`
   if (cmd === "approve") return `approved ${id} · now ${step || phase} (${phase})`
   if (cmd === "reject") return `rejected ${id} · back to ${phase}${step ? ` (${step})` : ""}`
   if (cmd === "cancel") return `cancelled ${id}`

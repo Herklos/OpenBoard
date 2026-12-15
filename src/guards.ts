@@ -1,4 +1,5 @@
 // Workflow guard evaluation.
+import type { FlowEntry } from "./config.ts"
 import type { BoardRecord } from "./store.ts"
 
 export const GUARD_NAMES = ["spec_rows_approved", "tests_pass", "links_resolve", "no_dependency_cycle", "dates_ordered", "epic_has_acceptance", "release_content_done", "schema_valid", "tasks_cite_spec"] as const
@@ -71,6 +72,42 @@ export function reaches(starts: string[], goal: string, get: Lookup): boolean {
     for (const target of dependencies(get(id))) pending.push(target)
   }
   return false
+}
+
+export function guardAt(at: "claim" | "submit", record: BoardRecord, entry: FlowEntry, ctx: Omit<Context, "record">): Refusal | null {
+  if (!("step" in entry)) return null
+  for (const name of entry.requires ?? []) {
+    if (!Object.hasOwn(EVALUATORS, name)) continue
+    const guard = EVALUATORS[name as GuardName]
+    if (guard.at !== at) continue
+    const error = guard.evaluate({ ...ctx, record })
+    if (error) return error
+  }
+  return null
+}
+
+/** Claim-time refusal for a queued record a role could otherwise claim. Read-only. */
+export function openClaimGuard(record: BoardRecord, get: Lookup, all: () => Iterable<BoardRecord>, now: Date, filedBy?: Context["filedBy"]): Refusal | null {
+  if (record.run.phase !== "queued") return null
+  const entry = record.flow[record.run.pos]
+  if (!entry) return null
+  if (record.kind === "task" && dependencies(record).some((id) => !published(get(id)))) return null
+  return guardAt("claim", record, entry, { get, all, now, filedBy })
+}
+
+export function guardBlockedSentence(id: string, refusal: Refusal): string {
+  if (refusal.code === "spec_rows_not_approved") return `${id} can't start: needs an approved spec (cite S-n, or file it as a spec)`
+  const detail = refusal.message.replace(/\s+/g, " ").replace(/\.$/, "")
+  return `${id} can't start: ${detail}. ${refusal.next}`
+}
+
+export function taskWithoutSpecWarning(id: string): string {
+  return `${id} has no approved spec: the builder will not start it until it cites an approved spec row (S-n) or you file it as a spec`
+}
+
+export function bareTaskWarning(record: { id: string; kind: string; cites?: string[] }): string | undefined {
+  if (record.kind !== "task" || (record.cites?.length ?? 0) > 0) return
+  return taskWithoutSpecWarning(record.id)
 }
 
 export const EVALUATORS: Record<GuardName, { at: "claim" | "submit"; evaluate(ctx: Context): Refusal | null }> = {

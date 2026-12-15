@@ -7,6 +7,7 @@ import { breakerLine, loginGroups, loginNeededLine, suspensionLine } from "./cau
 import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, statusData, statusText, type StatusFacts } from "./status.ts"
 import { boardHealth, boardNext } from "./health.ts"
+import { bareTaskWarning } from "./guards.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 
 const statusFacts = new WeakMap<Board, () => StatusFacts>()
@@ -169,9 +170,13 @@ export const TOOLS: ToolDef[] = [
         new: obj({ title: str("New record title"), kind: str(KINDS.join(" | ")), criterion: str("New record criterion") }, ["title"]),
       }, ["type"]) },
     }, ["kind", "title"]),
-    run: (b, who, i) => view(b.file({
-      kind: i.kind, title: i.title, body: i.body, cites: i.cites, refs: i.refs, dependsOn: i.depends_on, links: i.links, fields: i.fields, workflow: i.workflow, domain: i.domain,
-    }, who.agent, undefined, who.session)),
+    run: (b, who, i) => {
+      const record = b.file({
+        kind: i.kind, title: i.title, body: i.body, cites: i.cites, refs: i.refs, dependsOn: i.depends_on, links: i.links, fields: i.fields, workflow: i.workflow, domain: i.domain,
+      }, who.agent, undefined, who.session)
+      const warning = bareTaskWarning(record)
+      return { ...view(record), ...(warning ? { warning } : {}) }
+    },
   },
   {
     name: "board_link",

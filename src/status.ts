@@ -11,6 +11,7 @@ import { modelFix } from "./models.ts"
 import { formatProcessStart, holderAdvice, processCommand, sameProcessStart } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { Board, type BoardRecord } from "./store.ts"
+import { guardBlockedSentence, openClaimGuard } from "./guards.ts"
 import { clip } from "./text.ts"
 
 export type StatusFacts = {
@@ -182,8 +183,10 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   }
   const people = board.records().filter(needsPerson)
   const mine = people.filter((record) => spec?.writes.includes(record.kind))
+  const blocked = guardWaiting(board, role, facts.now)
   if (short) {
     if (eligible.length) return "waiting to start"
+    if (blocked.length) return blocked.join("; ")
     return queued.some((record) => board.blockedBy(record.id).some((id) => people.some((person) => person.id === id)))
       ? "needs a person" : "has no eligible records"
   }
@@ -191,7 +194,28 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   if (!queued.length && mine.length) return `waiting: records need a person (${mine.map((record) => record.id).join(", ")})${limited}`
   const ready = readyNotTriggered(board, role, facts.readonly).length
   if (ready) return `waiting: ${ready} ready, not started automatically (no trigger matches)${limited}`
+  if (blocked.length) return `waiting: ${blocked.join("; ")}${limited}`
   return `waiting: no eligible records${limited}`
+}
+
+function guardWaiting(board: Board, role: string, now: Date): string[] {
+  const records = board.records()
+  const byId = new Map(records.map((record) => [record.id, record]))
+  const lines: string[] = []
+  for (const record of records) {
+    const entry = record.flow[record.run.pos]
+    if (!entry || !("step" in entry) || entry.step.split(".")[0] !== role) continue
+    const refusal = openClaimGuard(record, (id) => byId.get(id), () => records, now)
+    if (refusal) lines.push(guardBlockedSentence(record.id, refusal))
+  }
+  return lines
+}
+
+export function claimBlockedSentence(board: Board, record: BoardRecord, now = new Date()): string | undefined {
+  const records = board.records()
+  const byId = new Map(records.map((row) => [row.id, row]))
+  const refusal = openClaimGuard(record, (id) => byId.get(id), () => records, now)
+  return refusal ? guardBlockedSentence(record.id, refusal) : undefined
 }
 
 function withModel(board: Board, role: string, line: string): string {

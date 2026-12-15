@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, go, home, liveAgents, needs } from "./data.ts"
 import { UsageStop } from "./states.tsx"
-import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, spendText } from "./present.ts"
+import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, runningEmpty, spendText } from "./present.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { homePill } from "./model.ts"
@@ -79,7 +79,7 @@ export function HomeScreen() {
                   </div>
                 )
               })}
-              {running.length ? null : <p class="quiet">No agent is running.</p>}
+              {running.length ? null : <p class="quiet">{runningEmpty(liveAgents.value)}</p>}
             </div>
           </Card>
           <Card>

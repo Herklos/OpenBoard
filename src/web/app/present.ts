@@ -286,6 +286,11 @@ export function ageText(seconds: number | undefined): string {
 
 const WAITING_COLUMNS = new Set(["queued", "held", "failed", "needs_you"])
 
+export function runningEmpty(agents: { state?: string; why?: string }[]): string {
+  const why = agents.filter((agent) => agent.state !== "running" && agent.why?.includes("can't start")).map((agent) => agent.why)
+  return why.length ? `No agent is running. ${why.join(" ")}` : "No agent is running."
+}
+
 export function metaLine(item: BoardItem): string {
   const waiting = item.waitingReason?.text?.trim()
   if (waiting && WAITING_COLUMNS.has(item.column ?? "")) return waiting
