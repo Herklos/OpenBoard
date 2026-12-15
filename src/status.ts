@@ -8,7 +8,7 @@ import { localTime, utcTime } from "./clock.ts"
 import { causeDetail, causeHint, loginGroups, loginNeededLine, type Cause } from "./cause.ts"
 import { familyOf, loadConfig, triggerMatches } from "./config.ts"
 import { modelFix } from "./models.ts"
-import { formatProcessStart, holderAdvice, processCommand, sameProcessStart } from "./lock.ts"
+import { formatProcessStart, holderAdvice, processCommand, processStartMs, sameProcessStart } from "./lock.ts"
 import { runnerAvailability } from "./runner.ts"
 import { Board, type BoardRecord } from "./store.ts"
 import { guardBlockedSentence, openClaimGuard } from "./guards.ts"
@@ -277,13 +277,22 @@ function lastCause(board: Board, role: string): Cause | undefined {
   }
 }
 
-function errorsOf(board: Board): StatusError[] {
+function serverFloor(server: StatusFacts["server"]): number | undefined {
+  if (server.mode === "none") return
+  const raw = server.mode === "writer" ? server.since : server.holder?.since
+  return raw ? processStartMs(raw) : undefined
+}
+
+function errorsOf(board: Board, server: StatusFacts["server"]): StatusError[] {
+  const floor = serverFloor(server)
   const out: StatusError[] = []
   const continued = new Set<string>()
+  const succeeded = new Set<string>()
   for (let i = board.events.length - 1; i >= 0 && out.length < 5; i--) {
     const event = board.events[i]!
     const data = event.data
     const role = typeof data.role === "string" ? data.role : ""
+    if (event.type === "runner_stopped" && data.outcome === "advanced" && role) succeeded.add(role)
     if (event.type === "runner_fallback" || (event.type === "runner_started" && data.retry === true)) continued.add(role)
     if (event.type === "runner_stopped") {
       const excused = data.retrying === true && continued.has(role)
@@ -293,6 +302,8 @@ function errorsOf(board: Board): StatusError[] {
     const cause = data.cause as Cause | undefined
     if (!cause || (event.type !== "runner_stopped" && event.type !== "runner_refused")) continue
     if (event.type === "runner_stopped" && data.outcome !== "failed") continue
+    if (role && succeeded.has(role)) continue
+    if (floor !== undefined && Date.parse(event.ts) <= floor) continue
     const row: StatusError = {
       ts: event.ts, role: typeof data.role === "string" ? data.role : "", kind: cause.kind, message: cause.message, untrusted: true,
     }
@@ -400,7 +411,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   const usageToday = partialUsageText(todayUsage(board.events, facts.now))
   const product = productStatusLine(boardDirFromLog(board.logPath))
   return {
-    server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
+    server: facts.server, runner: facts.runner, roles, errors: errorsOf(board, facts.server),
     attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected, ...usageWarnings(board.events, board.config.usage?.warn, facts.now).map(({ text }) => text), ...(board.config.warnings ?? [])],
     ...(exposeStop ? { usageStop: exposeStop } : {}),
     ...(usageToday ? { usageToday } : {}),

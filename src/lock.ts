@@ -86,6 +86,17 @@ export function sameProcessStart(a: string, b: string): boolean {
   return left !== undefined && right !== undefined && left === right
 }
 
+/** Milliseconds for a lock or journal start. Linux clock ticks use btime, the same way the status line does. */
+export function processStartMs(start: string, procStat?: string, clk = 100): number | undefined {
+  if (/^\d+$/.test(start)) {
+    const stat = procStat ?? (process.platform === "linux" ? read("/proc/stat") : undefined)
+    const btime = stat ? Number(/^btime (\d+)/m.exec(stat)?.[1]) : NaN
+    if (Number.isFinite(btime) && btime > 0 && clk > 0) return (btime + Number(start) / clk) * 1000
+    return
+  }
+  return startInstant(start)
+}
+
 function startInstant(start: string): number | undefined {
   const ps = parsePsLstart(start)
   if (ps) return ps.getTime()
