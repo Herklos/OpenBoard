@@ -286,6 +286,8 @@ function applyLink(board: Board, args: Record<string, unknown>, remove: boolean)
   if (args.replace !== undefined && typeof args.replace !== "boolean")
     invalid("schema_invalid", "replace must be true or false.", "Omit replace, or set it to true.")
   const stored = storedRelation(relation, id, target)
+  if (!remove && args.close === true && stored.type !== "duplicates")
+    invalid("close_requires_duplicates", "--close is only for duplicates.", "Omit --close, or link with the duplicates relation.")
   const link = { type: stored.type, target: stored.target }
   const record = remove
     ? board.unlink(stored.id, link, "owner")

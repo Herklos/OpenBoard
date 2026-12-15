@@ -124,6 +124,21 @@ test("duplicates show on the other end, are not claimable, and close cancels wit
   assert.ok(t.board.get(task).links.some((link) => link.type === "duplicates" && link.target === other))
 })
 
+test("close on a link cancels only when the relation is duplicates", async () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  const other = ideas(t, 1)[0]!
+  const task = openTask(t)
+  deposit(boardDir, "link", { id: task, relation: "relates", target: other, close: true })
+  await drainInbox(t.board, boardDir)
+  assert.notEqual(t.board.get(task).status, "cancelled")
+  assert.deepEqual(t.board.get(task).links, [])
+  const rejected = readdirSync(join(boardDir, "inbox", "rejected")).find((name) => name.endsWith(".json"))
+  assert.ok(rejected)
+  const body = JSON.parse(readFileSync(join(boardDir, "inbox", "rejected", rejected!), "utf8"))
+  assert.equal(body.error.code, "close_requires_duplicates")
+})
+
 test("rollup counts leaves, sums known cost, and a cyclic journal still replays", () => {
   const t = tmpBoard()
   const epic = t.board.file({ kind: "epic", title: "Epic", fields: { acceptance: "ok" } }, "roadmapper").id
