@@ -1,10 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { join, dirname } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
-import { spawnSync } from "node:child_process"
+import { execFile, spawnSync } from "node:child_process"
+import { createServer } from "node:http"
 import { init, applyPlan, checkInstall, InitError, journalCommit, missingIgnoreLines, pluginDrift } from "../src/install.ts"
 import { planFix } from "../src/fix.ts"
 
@@ -247,4 +248,54 @@ test("the journal is ignored unless journal.commit is on, and the ignore set pin
   mkdirSync(join(anchoredFix, ".board/log"), { recursive: true })
   writeFileSync(join(anchoredFix, ".board/log/events.ndjson"), "")
   assert.equal(spawnSync("git", ["add", "--", ".board/log/events.ndjson"], { cwd: anchoredFix }).status, 0)
+})
+
+test("install.sh notes a node under /.nvm/ and stays quiet for a node that is not a shell-init manager", async () => {
+  const version = "0.9.0"
+  const out = tmp()
+  const stage = tmp()
+  const top = join(stage, `openboard-${version}`)
+  mkdirSync(top)
+  cpSync(built(), join(top, "dist"), { recursive: true })
+  for (const p of ["bin", "templates", "docs", "LICENSE", "README.md", "CHANGELOG.md"]) cpSync(join(ROOT, p), join(top, p), { recursive: true })
+  writeFileSync(join(top, "package.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")), version }))
+  const name = `openboard-${version}.tar.gz`
+  spawnSync("tar", ["-czf", join(out, name), "-C", stage, `openboard-${version}`], { stdio: "pipe" })
+  const digest = createHash("sha256").update(readFileSync(join(out, name))).digest("hex")
+  writeFileSync(join(out, "SHA256SUMS"), `${digest}  ${name}\n`)
+  const server = createServer((req, res) => {
+    const file = req.url?.endsWith(name) ? join(out, name) : req.url?.endsWith("SHA256SUMS") ? join(out, "SHA256SUMS") : ""
+    if (!file) { res.writeHead(404).end(); return }
+    res.writeHead(200).end(readFileSync(file))
+  })
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok))
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  const run = (path: string) => new Promise<{ code: number; err: string; out: string }>((ok, fail) => {
+    const home = tmp()
+    const prefix = join(tmp(), "prefix")
+    execFile("bash", [join(ROOT, "install.sh"), "install", "--prefix", prefix], {
+      env: { PATH: path, HOME: home, OPENBOARD_RELEASE_BASE: base },
+      encoding: "utf8",
+    }, (error, stdout, stderr) => {
+      if (error && typeof (error as { code?: number }).code !== "number") fail(error)
+      else ok({ code: error ? ((error as { code?: number }).code ?? 1) : 0, err: stderr, out: stdout })
+    })
+  })
+  try {
+    const nvmBin = join(tmp(), ".nvm", "versions", "node", "v22.18.0", "bin")
+    mkdirSync(nvmBin, { recursive: true })
+    symlinkSync(process.execPath, join(nvmBin, "node"))
+    const warned = await run(`${nvmBin}:${process.env.PATH}`)
+    assert.equal(warned.code, 0, warned.err)
+    assert.match(warned.out, /Installed openboard/)
+    const resolved = join(nvmBin, "node")
+    assert.match(warned.err, new RegExp(`node comes from nvm \\(${resolved}\\): programs started without your shell profile will not find it\\. Fix: ln -s ${process.execPath} ~/.local/bin/node, or add ${dirname(resolved)} to PATH for those programs\\.`))
+    const plain = await run(process.env.PATH!)
+    assert.equal(plain.code, 0, plain.err)
+    assert.match(plain.out, /Installed openboard/)
+    assert.doesNotMatch(plain.err, /node comes from/)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
 })
