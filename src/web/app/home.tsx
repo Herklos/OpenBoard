@@ -10,6 +10,7 @@ import { generalContextHash, homePill, needSentences, setupCard } from "./model.
 import { readOnlyReason, setupReadOnlyNote } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 import { Pill } from "./ui/pill.tsx"
+import { AskBar } from "./orchestrator.tsx"
 
 function useNow(): number {
   const [now, setNow] = useState(Date.now())
@@ -128,6 +129,7 @@ export function HomeScreen() {
       {needs.value.usageStop?.stopped ? <UsageStop stop={needs.value.usageStop} /> : null}
       <p class="sub">{pageDate(new Date(now))}</p>
       <SetupChecklist />
+      <AskBar />
       <a class="today" href="#screen=stats" onClick={(event) => { event.preventDefault(); go("#screen=stats") }}>
         <span data-metric="sessions"><b>{facts ? `${facts.sessions} / ${facts.limit}` : "n/a"}</b><span>Sessions</span><span class="meter" aria-hidden="true"><i style={`width:${pct}%`} /></span></span>
         <span data-metric="done"><b>{facts ? facts.done : "n/a"}</b><span>Cards done</span></span>

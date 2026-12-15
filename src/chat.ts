@@ -27,7 +27,7 @@ export type Proposal = {
   targetHash?: string
 }
 
-type Resolution = { type: "resolution"; id: string; state: "Applied" | "Refused"; reason?: string }
+type Resolution = { type: "resolution"; id: string; state: "Applied" | "Refused" | "Rejected"; reason?: string }
 
 const idOf = () => randomBytes(8).toString("hex")
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
@@ -133,7 +133,7 @@ export class ChatStore {
         const { type, ...proposal } = row
         proposals.push(proposal as Proposal)
         turnProposals++
-      } else if (row.type === "resolution" && (row.state === "Applied" || row.state === "Refused") && (row.reason === undefined || typeof row.reason === "string")) {
+      } else if (row.type === "resolution" && (row.state === "Applied" || row.state === "Refused" || row.state === "Rejected") && (row.reason === undefined || typeof row.reason === "string")) {
         resolutions.set(String(row.id), row as Resolution)
       }
     }

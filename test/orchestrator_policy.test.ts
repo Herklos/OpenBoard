@@ -105,6 +105,45 @@ test("an owner web cancel without a proposal still queues and applies", async ()
   } finally { await web.close(); board.close() }
 })
 
+test("proposal_reject records Rejected for a pending proposal and refuses the others", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const { Board } = await import("../src/store.ts")
+  const { loadConfig } = await import("../src/config.ts")
+  const board = Board.open(p.log, loadConfig(p.dir + "/.board"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  const readOnly = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  try {
+    const chat = new ChatStore(p.dir + "/.board")
+    const now = new Date()
+    const pending = chat.propose(board, { action: "runner_stop", fields: {}, title: "Stop", steps: ["Stop the runner"] }, now)
+    const expired = chat.propose(board, { action: "runner_resume", fields: { role: "runner" }, title: "Resume", steps: ["Resume the runner"] }, new Date(now.getTime() - 86_400_001))
+    const origin = `http://127.0.0.1:${web.port}`
+    const auth = { authorization: `Bearer ${web.token}`, origin, "content-type": "application/json" }
+    const post = (port: number, token: string, body: string, host = origin) => call(port, "POST", "/api/action", {
+      authorization: `Bearer ${token}`, origin: host, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)),
+    }, body)
+    const reject = JSON.stringify({ action: "proposal_reject", proposalId: pending.id, via: "web" })
+    const denied = await post(readOnly.port, readOnly.token, reject, `http://127.0.0.1:${readOnly.port}`)
+    assert.equal(denied.status, 403)
+    const missingVia = JSON.stringify({ action: "proposal_reject", proposalId: pending.id })
+    const bad = await post(web.port, web.token, missingVia)
+    assert.equal(bad.status, 400)
+    const ok = await post(web.port, web.token, reject)
+    assert.equal(ok.status, 200)
+    assert.equal(JSON.parse(ok.body).state, "Rejected")
+    const view = JSON.parse((await call(web.port, "GET", "/api/chat", { authorization: `Bearer ${web.token}` })).body)
+    assert.equal(view.proposals.find((row: { id: string }) => row.id === pending.id).state, "Rejected")
+    const again = await post(web.port, web.token, reject)
+    assert.equal(again.status, 409)
+    assert.equal(JSON.parse(again.body).error, "already_queued")
+    const late = await post(web.port, web.token, JSON.stringify({ action: "proposal_reject", proposalId: expired.id, via: "web" }))
+    assert.equal(late.status, 409)
+    assert.equal(JSON.parse(late.body).error, "expired")
+    assert.equal(chat.read().resolutions.get(pending.id)?.state, "Rejected")
+  } finally { await web.close(); await readOnly.close(); board.close() }
+})
+
 test("suggestions are empty after the first message and otherwise at most three from health and next", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)

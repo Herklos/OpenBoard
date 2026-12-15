@@ -9,6 +9,9 @@ import { Screen } from "./screen.tsx"
 import { Composer } from "./composer.tsx"
 import { Search } from "./search.tsx"
 import { CardDrawer, openFromHash } from "./card-drawer.tsx"
+import { Orchestrator } from "./orchestrator.tsx"
+import { isOrchestratorShortcut } from "./orchestrator-model.ts"
+import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { Card } from "./ui/card.tsx"
 import { Dialog } from "./ui/dialog.tsx"
@@ -169,6 +172,7 @@ export function Shell() {
         panel.value = panel.value === "help" ? "" : "help"
         return
       }
+      if (isOrchestratorShortcut(event)) { event.preventDefault(); noteDrawerOpener(document.activeElement); panel.value = "orchestrator"; return }
       if (typing || panel.value || openId.value) return
       if (event.key === "/") { event.preventDefault(); panel.value = "search"; return }
       if (event.key === "n" || event.key === "N") { event.preventDefault(); panel.value = "new"; return }
@@ -284,6 +288,7 @@ export function Shell() {
       {panel.value === "search" ? <Search onClose={() => { panel.value = "" }} /> : null}
       {panel.value === "help" ? <Shortcuts onClose={() => { panel.value = "" }} /> : null}
       {hint && fine ? <p class="list-hint">{helpHint}</p> : null}
+      {panel.value === "orchestrator" ? <Orchestrator onClose={() => { panel.value = "" }} /> : null}
       {panel.value === "new" ? <Composer onClose={() => { panel.value = "" }} /> : null}
       {openId.value ? <CardDrawer id={openId.value} onClose={() => { openId.value = "" }} /> : null}
       <ToastHost />

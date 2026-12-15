@@ -479,11 +479,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const pending = waiting.filter(({ item }) => item.action === "chat" && !used.has(item.id)).map(({ item }) => ({
         type: "message", id: item.id, role: "user", text: item.args.text, at: item.created_at, pending: true,
       }))
-      const audited = new Map<string, { state: "Applied" | "Refused"; reason?: string }>()
+      const audited = new Map<string, { state: "Applied" | "Refused"; reason?: string; recordId?: string }>()
       for (const { type, data } of board.events) {
         if (typeof data.proposalId !== "string") continue
         if (type === "inbox_refused") audited.set(data.proposalId, { state: "Refused", reason: (data.error as { code?: string } | undefined)?.code })
-        else audited.set(data.proposalId, { state: "Applied" })
+        else {
+          const recordId = typeof data.id === "string" && /^[A-Z]{1,4}-\d+$/.test(data.id) ? data.id : audited.get(data.proposalId)?.recordId
+          audited.set(data.proposalId, { state: "Applied", ...(recordId ? { recordId } : {}) })
+        }
       }
       const visible = [...messages, ...pending]
       return {
@@ -491,11 +494,16 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         messages: visible,
         suggestions: visible.length ? [] : chatSuggestions(board, now),
         proposals: proposals.map((proposal) => {
+          const known = typeof proposal.fields.id === "string" && /^[A-Z]{1,4}-\d+$/.test(proposal.fields.id) ? proposal.fields.id : undefined
           const terminal = resolutions.get(proposal.id) ?? audited.get(proposal.id)
-          if (terminal) return { ...proposal, state: terminal.state, ...(terminal.reason ? { reason: terminal.reason } : {}) }
+          if (terminal) {
+            const recorded = "recordId" in terminal ? terminal.recordId : undefined
+            const appliedId = terminal.state === "Applied" ? (recorded ?? known) : undefined
+            return { ...proposal, state: terminal.state, ...(terminal.reason ? { reason: terminal.reason } : {}), ...(appliedId ? { appliedId } : {}) }
+          }
           const queued = overlay.items.find((item) => item.proposalId === proposal.id)
           if (queued?.state === "refused") return { ...proposal, state: "Refused", reason: queued.error?.code }
-          if (queued?.state === "done") return { ...proposal, state: "Applied" }
+          if (queued?.state === "done") return { ...proposal, state: "Applied", ...(known ? { appliedId: known } : {}) }
           if (queued?.state === "queued") {
             if (isQueuedStalled(now.getTime() - queued.ageMs, now.getTime(), overlay.writer.alive)) return { ...proposal, state: "Stalled", reason: "waiting_for_writer" }
             return { ...proposal, state: "Queued" }
@@ -581,6 +589,15 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
 
   const queueAction = (res: ServerResponse, payload: Record<string, unknown>) => {
     const { action: name, proposalId, via, ...fields } = payload
+    if (name === "proposal_reject") {
+      if (via !== "web" || typeof proposalId !== "string" || Object.keys(fields).length !== 0) return json(res, 400, { error: "invalid" })
+      const stored = chatView(new Date()).proposals.find((item) => item.id === proposalId)
+      if (!stored || stored.state === "expired") return json(res, 409, { error: stored ? "expired" : "stale_proposal" })
+      if (stored.state === "Stale") return json(res, 409, { error: "stale_proposal" })
+      if (stored.state !== "Pending") return json(res, 409, { error: "already_queued" })
+      chat.resolve(proposalId, "Rejected")
+      return json(res, 200, { state: "Rejected" })
+    }
     let proposal: Proposal | undefined
     if (proposalId !== undefined) {
       if (typeof proposalId !== "string" || via !== "web") return json(res, 400, { error: "invalid" })

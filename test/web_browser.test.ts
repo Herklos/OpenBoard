@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import vm from "node:vm"
+import { ChatStore } from "../src/chat.ts"
 import { loadConfig } from "../src/config.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
@@ -267,6 +268,103 @@ test("the status pill keeps short text at 390 and 360", { skip: chromeBrowserSki
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     const wide = await page.read(`document.querySelector("[data-status]")?.getBoundingClientRect().height ?? 0`) as number
     assert.ok(Math.abs(wide - 40) <= 1, `wide height ${wide}`)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+
+test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const boardDir = join(project.dir, ".board")
+  const reset = () => { rmSync(join(boardDir, "chat/primary.ndjson"), { force: true }); return new ChatStore(boardDir) }
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
+    await page.read(`document.querySelector(".ask-bar")?.click(); true`)
+    assert.equal(await page.until(`document.activeElement?.tagName === "TEXTAREA"`), true)
+    await page.read(`document.querySelector("[data-slot='search'] button")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector("[role='dialog'] input, [role='dialog'] textarea")`), true)
+    await page.read(`(() => { document.querySelector("[role='dialog'] input, [role='dialog'] textarea")?.focus(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true })); return true })()`)
+    assert.equal(await page.until(`document.querySelector("[data-orchestrator]") && document.activeElement?.tagName === "TEXTAREA"`), true)
+    const hit = await page.read(`(() => {
+      const close = document.querySelector(".drawer [aria-label='Close (Esc)']")
+      const bar = document.querySelector("header.shell")
+      const rect = close.getBoundingClientRect()
+      const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+      return { hit: close.contains(top) || top === close, bar: bar ? Number(getComputedStyle(bar).zIndex) : 0, drawer: Number(getComputedStyle(document.querySelector(".drawer")).zIndex) }
+    })()`) as { hit: boolean; bar: number; drawer: number }
+    assert.equal(hit.hit, true)
+    assert.ok(hit.drawer > hit.bar)
+    await page.read(axeSource)
+    const scenes = ["empty", "reply", "states", "limit"] as const
+    for (const width of [1280, 390] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        for (const scene of scenes) {
+          const chat = reset()
+          const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+          try {
+            if (scene === "reply") chat.message("user", "hello orchestrator", new Date())
+            if (scene === "states" || scene === "limit") {
+              const now = new Date()
+              chat.message("user", "plan", now)
+              chat.message("assistant", "here", now)
+              if (scene === "states") {
+                const filed = board.file({ kind: "decision", title: "Keep" }, "owner")
+                chat.propose(board, { action: "runner_stop", fields: {}, title: "Stop the runner", steps: ["Stop it"] }, now)
+                const expired = chat.propose(board, { action: "runner_resume", fields: {}, title: "Resume later", steps: ["Resume it"] }, new Date(now.getTime() - 86_400_001))
+                assert.ok(expired)
+                const rejected = chat.propose(board, { action: "runner_stop", fields: {}, title: "Do not stop", steps: ["Leave it"] }, now)
+                chat.resolve(rejected.id, "Rejected")
+                const applied = chat.propose(board, { action: "requeue", fields: { id: filed.id }, title: "Send back", steps: ["Requeue it"] }, now)
+                chat.resolve(applied.id, "Applied")
+              } else {
+                for (let n = 1; n <= 6; n++) chat.propose(board, { action: "runner_stop", fields: {}, title: `Stop ${n}`, steps: ["Stop it"] }, now)
+              }
+            }
+          } finally { board.close() }
+          const needle = scene === "empty" ? "Ask about the board" : scene === "reply" ? "Writing a reply" : scene === "limit" ? "Limit reached: 6 proposals this turn" : "Resume later"
+          assert.equal(await page.until(`document.querySelector(".drawer")?.innerText?.includes(${JSON.stringify(needle)})`), true, `${scene} ${theme} ${width}`)
+          if (scene === "states") {
+            const buttons = String(await page.read(`document.querySelector(".drawer")?.innerText || ""`) ?? "")
+            assert.match(buttons, /Confirm/)
+            assert.match(buttons, /Ask again/)
+            assert.equal(await page.read(`Boolean(document.querySelector(".drawer button[aria-label='Stop']"))`), false)
+          }
+          const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help + " " + item.nodes.slice(0, 2).map((node) => node.target.join(" ")).join(" | ")))`) as string[]
+          assert.deepEqual(axe, [], `${scene} ${theme} ${width} ${axe?.join("; ")}`)
+          const contrast = await page.read(`(() => {
+            const lum = (rgb) => {
+              const parts = String(rgb).match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
+              const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+              return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
+            }
+            const failures = []
+            for (const node of document.querySelectorAll(".drawer *")) {
+              if (![...node.childNodes].some((child) => child.nodeType === 3 && (child.textContent || "").trim())) continue
+              const style = getComputedStyle(node)
+              const fg = lum(style.color)
+              let bgNode = node
+              let bg = style.backgroundColor
+              while (bgNode && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) { bgNode = bgNode.parentElement; bg = bgNode ? getComputedStyle(bgNode).backgroundColor : bg }
+              const ratio = (Math.max(fg, lum(bg)) + 0.05) / (Math.min(fg, lum(bg)) + 0.05)
+              if (ratio < 4.5) failures.push((node.textContent || "").trim().slice(0, 40) + " " + ratio.toFixed(2))
+            }
+            return failures
+          })()`) as string[]
+          assert.deepEqual(contrast, [], `${scene} ${theme} ${width}`)
+        }
+      }
+    }
   } finally {
     await page.close()
     await web.close()
