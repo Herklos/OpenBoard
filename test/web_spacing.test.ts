@@ -236,13 +236,48 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
     const closed = Date.now() + 5_000
     while (Date.now() < closed && await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(await page.read(`Boolean(document.querySelector("[data-search]"))`), false)
+    const contrastOf = `(() => {
+      const lum = (rgb) => {
+        const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
+        const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+        return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
+      }
+      const failures = []
+      const seen = { mark: false, tab: false, meta: false }
+      const nodes = [...document.querySelectorAll("[data-search] *")].filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && (child.textContent || "").trim()))
+      for (const node of nodes) {
+        if (node.closest("mark")) seen.mark = true
+        if (node.closest("[role='tab']")) seen.tab = true
+        if (node.classList.contains("search-meta") || node.closest(".search-meta")) seen.meta = true
+        const style = getComputedStyle(node)
+        const fg = lum(style.color)
+        let bgNode = node
+        let bg = getComputedStyle(bgNode).backgroundColor
+        while (bgNode && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) { bgNode = bgNode.parentElement; bg = bgNode ? getComputedStyle(bgNode).backgroundColor : bg }
+        const ratio = (Math.max(fg, lum(bg)) + 0.05) / (Math.min(fg, lum(bg)) + 0.05)
+        if (ratio < 4.5) failures.push((node.textContent || "").trim().slice(0, 40) + " " + ratio.toFixed(2))
+      }
+      if (!seen.mark) failures.push("missing mark")
+      if (!seen.tab) failures.push("missing tab")
+      if (!seen.meta) failures.push("missing meta")
+      return failures
+    })()`
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
         await openSearch(theme, width)
+        await typeQuery("zeta")
+        const painted = Date.now() + 10_000
+        while (Date.now() < painted) {
+          const ready = await page.read(`Boolean(document.querySelector("[data-search] mark") && document.querySelector("[data-search] .search-meta") && document.querySelector("[data-search] [role='tab']"))`)
+          if (ready) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
         const box = await page.read(`(() => { const node = document.querySelector(".dialog"); const bar = document.querySelector(".shell"); const rect = node.getBoundingClientRect(); const hit = document.elementFromPoint(rect.left + 24, rect.top + 24); return { top: rect.top, width: rect.width, sheet: rect.top < 2, above: Boolean(hit && node.contains(hit) && !bar.contains(hit)) } })()`) as { top: number; width: number; sheet: boolean; above: boolean }
         if (width === 1280) assert.ok(Math.abs(box.top - 80) < 2, `${theme} top ${box.top}`)
         if (width === 390) assert.equal(box.sheet, true, theme)
         assert.equal(box.above, true, `${theme} ${width}`)
+        const contrast = await page.read(contrastOf) as string[]
+        assert.deepEqual(contrast, [], `${theme} ${width} ${contrast?.join("; ")}`)
         await page.read(axeSource)
         const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
