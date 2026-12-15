@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
-import { parse } from "yaml"
+import { readContext } from "./context.ts"
 import { installedDomains } from "./domain.ts"
 import { readLock } from "./lock.ts"
 import type { Board } from "./store.ts"
@@ -24,14 +24,7 @@ export function boardLayout(logPath: string): { root: string; boardDir: string; 
 }
 
 function focusSet(boardDir: string): boolean {
-  const path = join(boardDir, "context.yaml")
-  if (!existsSync(path)) return false
-  try {
-    const doc = parse(readFileSync(path, "utf8")) as { focus?: unknown } | null
-    return !!doc && typeof doc.focus === "string" && doc.focus.trim().length > 0
-  } catch {
-    return false
-  }
+  return !!readContext(boardDir).focus
 }
 
 function dismissed(boardDir: string): boolean {
