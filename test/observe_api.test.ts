@@ -93,11 +93,52 @@ test("agents list idle, running and stopped roles without inventing usage", asyn
     assert.match(String(paused?.reason), /runner off/)
     writeFileSync(join(ctx.boardDir, "runner.stop"), "usage\n")
     const usage = (await ctx.get("/api/agents")).agents as Record<string, unknown>[]
-    assert.equal(usage.find((item) => item.role === "reviewer")?.state, "stopped")
-    assert.match(String(usage.find((item) => item.role === "reviewer")?.reason), /usage/)
+    const pausedUsage = usage.find((item) => item.role === "reviewer")
+    assert.equal(pausedUsage?.state, "stopped")
+    assert.match(String(pausedUsage?.reason), /runner off/)
   } finally {
     ctx.board.close()
     await ctx.web.close()
+  }
+})
+
+test("a journaled usage stop shows on agents and queued cards until resume", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  appendFileSync(join(boardDir, "config.yaml"), "\nusage: { stop: { tokens: 1000 } }\n")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  const get = async (path: string) => {
+    const res = await call(web.port, path, auth(web.token))
+    assert.equal(res.status, 200, path + " " + res.body.slice(0, 200))
+    return JSON.parse(res.body) as Record<string, unknown>
+  }
+  try {
+    const id = readyTask({ board }, "Wait on usage")
+    board.note("runner_stopped", { role: "builder", session: "s-usage", outcome: "advanced", diag: { tokens: { input: 1000 } } })
+    board.note("runner_usage_stopped", { key: "tokens", limit: 1000, used: 1000 })
+    const agents = (await get("/api/agents")).agents as { role: string; class?: string; state: string; reason?: string }[]
+    const builder = agents.find((item) => item.role === "builder")
+    assert.equal(builder?.class, "executor")
+    assert.equal(builder?.state, "stopped")
+    assert.equal(builder?.reason, "usage stop")
+    const boardView = await get("/api/view/board?kind=task")
+    const cards = (boardView.columns as { cards: Record<string, unknown>[] }[]).flatMap((column) => column.cards)
+    const waiting = cards.find((card) => card.id === id)?.waitingReason as { code: string }
+    assert.equal(waiting.code, "usage_stopped")
+    board.note("runner_usage_resumed", { via: "cli" })
+    const resumed = (await get("/api/agents")).agents as { role: string; state: string; reason?: string }[]
+    const after = resumed.find((item) => item.role === "builder")
+    assert.notEqual(after?.reason, "usage stop")
+    assert.notEqual(after?.state, "stopped")
+    const again = await get("/api/view/board?kind=task")
+    const againCards = (again.columns as { cards: Record<string, unknown>[] }[]).flatMap((column) => column.cards)
+    const later = againCards.find((card) => card.id === id)?.waitingReason as { code: string }
+    assert.notEqual(later.code, "usage_stopped")
+  } finally {
+    board.close()
+    await web.close()
   }
 })
 

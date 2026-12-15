@@ -462,7 +462,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   const index = indexState(state)
   const byId = index.byId
   const now = opts.now
-  const gate = runnerGate(state.config, process.env, opts.boardDir, opts.stopFile)
+  const gate = runnerGate(state.config, process.env, opts.boardDir, opts.stopFile, state.events, now)
   const signalsOf = (record: BoardRecord) => {
     const column = columnOf(record, state.config.roles, now)
     const depends = record.kind === "task" ? openDepends(record, index.byId) : []
