@@ -12,7 +12,7 @@ const GLOBALS: Record<string, string> = {
   states: "States",
 }
 
-function homeDomain(row: RouteRow): boolean {
+export function homeDomain(row: { screens: { builtin?: string }[] }): boolean {
   return row.screens[0]?.builtin === "home"
 }
 
@@ -21,8 +21,7 @@ function realRow(rows: RouteRow[]): RouteRow | undefined {
 }
 
 function landing(row: RouteRow): RouteScreen | undefined {
-  if (row.screens[0]?.builtin === "home") return row.screens.find((screen) => screen.builtin !== "home")
-  return row.screens[0]
+  return homeDomain(row) ? row.screens.find((screen) => screen.builtin !== "home") : row.screens[0]
 }
 
 function screenRoute(row: RouteRow, tab: RouteScreen): ResolvedRoute {
@@ -68,6 +67,5 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   if (!picked) return fallback(rows)
   const exact = dscreen ? picked.screens.find((item) => item.id === dscreen) : undefined
   const tab = exact ?? landing(picked)
-  if (picked && tab) return screenRoute(picked, tab)
-  return fallback(rows)
+  return tab ? screenRoute(picked, tab) : fallback(rows)
 }
