@@ -100,6 +100,8 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       </header>
       <div class="drawer-body">
         <h2>{String(record?.title ?? "")}</h2>
+        {record?.waitingReason && typeof record.waitingReason === "object" && typeof (record.waitingReason as { text?: unknown }).text === "string"
+          ? <p class="status-line">{(record.waitingReason as { text: string }).text}</p> : null}
         <p class="status-line">{[lease?.role ?? last?.role, lease?.model ?? last?.model, elapsedClock(record?.ageSeconds), lease?.expiresAt ? `lease ${lease.expiresAt}` : ""].filter(Boolean).join(" · ")}</p>
         <p class="meta">{[
           `${metaValue(Array.isArray(record?.acceptance) ? acceptance.length : undefined)} criteria`,

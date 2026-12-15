@@ -3,9 +3,21 @@ import { test } from "node:test"
 import { todayFacts } from "../src/web/live.ts"
 import { homePill } from "../src/web/app/model.ts"
 import { needPillKind } from "../src/web/app/needs.ts"
-import { formatElapsed, isActive, leaseView, metricText, pageDate, pushLiveEvent, spendText } from "../src/web/app/present.ts"
+import { formatElapsed, isActive, leaseView, metricText, pageDate, pushLiveEvent, spendText, timelineLine } from "../src/web/app/present.ts"
+import { journalSentence } from "../src/web/feed.ts"
 
 const now = new Date("2026-12-15T15:00:00.000Z")
+
+test("a system activity row keeps its verb and target, and a blank row stays blank", () => {
+  assert.equal(timelineLine({ sentence: "System", actor: "System", verb: "config_saved", record: "board" }), "config_saved board")
+  assert.equal(timelineLine({ sentence: "System", actor: "System" }), "")
+  assert.equal(timelineLine({ sentence: "filed T-1", verb: "filed", record: "T-1" }), "filed T-1")
+  const bare = journalSentence({ ts: "2026-01-01T00:00:00.000Z", verb: "config_saved", actor: "System", record: "board" })
+  assert.match(bare, /config_saved/)
+  assert.match(bare, /board/)
+  assert.notEqual(bare, "System")
+  assert.equal(journalSentence({ ts: "2026-01-01T00:00:00.000Z", verb: "ping", actor: "System" }), "ping")
+})
 
 test("today facts keep n/a and partial off zero", () => {
   const empty = todayFacts({ now, sessions: 0, limit: 20, events: [], activity: [] })

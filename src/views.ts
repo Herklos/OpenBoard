@@ -8,7 +8,7 @@ import { breakerLine, loginGroups, loginNeededLine, sanitizeProviderText } from 
 import { familyOf, triggerMatches, type Config, type FlowEntry } from "./config.ts"
 import { cardEvents, failureOf, liveAgents, roleIsBusy, runnerGate, waitingReason } from "./observe.ts"
 import { providerGuidance } from "./credentials.ts"
-import { acceptanceText, dependencies, published } from "./guards.ts"
+import { acceptanceText, dependencies, guardBlockedSentence, openClaimGuard, published } from "./guards.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
@@ -194,6 +194,8 @@ type NeedsItem = Omit<NeedsReason, "summary" | "blockers"> & {
   requeueable: boolean
   gate: boolean
   domain: string | null
+  blocked?: string
+  waitingReason?: { kind?: string; code: string; text: string }
   untrusted?: true
 }
 
@@ -511,6 +513,13 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   const index = indexState(state)
   const byId = index.byId
   const now = opts.now
+  const guardById = new Map<string, { role: string; code: string; text: string }>()
+  for (const record of index.records) {
+    const role = expectedRole(record)
+    const refusal = openClaimGuard(record, (id) => byId.get(id), () => index.records, now)
+    if (!role || !refusal) continue
+    guardById.set(record.id, { role, code: refusal.code, text: guardBlockedSentence(record.id, refusal) })
+  }
   const gate = runnerGate(state.config, process.env, opts.boardDir, opts.stopFile, state.events, now)
   const signalsOf = (record: BoardRecord) => {
     const column = columnOf(record, state.config.roles, now)
@@ -529,6 +538,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       id: record.id,
       events: state.events,
       leaseExpired: !!lease && Date.parse(lease.expiresAt) <= now.getTime(),
+      guard: guardById.has(record.id) ? { code: guardById.get(record.id)!.code, text: guardById.get(record.id)!.text } : undefined,
     })
     const failure = failureOf(record, state.events, state.history(record.id)?.updated)
     return { ...(reason ? { waitingReason: reason } : {}), ...(failure ? { failure } : {}) }
@@ -682,6 +692,18 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         domain: domainOf(record, state.config), untrusted: true,
       })
     }
+    for (const [id, guard] of guardById) {
+      if (items.some((item) => item.id === id)) continue
+      const record = byId.get(id)!
+      const sinceUtc = state.history(record.id)?.created ?? ""
+      items.push({
+        id: record.id, title: record.title, kind: record.kind, ...cardFields(record, true),
+        sinceUtc, ageSeconds: ageSeconds(sinceUtc, now), decision: guard.text, summary: guard.text,
+        evidence: null, submitter: null, reply: "", commands: [], seen: null, requeueable: false, gate: false,
+        domain: domainOf(record, state.config), blocked: guard.text,
+        waitingReason: { kind: "guard", code: guard.code, text: guard.text }, untrusted: true,
+      })
+    }
     items.sort((a, b) => a.sinceUtc < b.sinceUtc ? -1 : a.sinceUtc > b.sinceUtc ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     const groups = new Map<string, NeedsItem[]>()
     for (const item of items) {
@@ -809,7 +831,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const usageToday = partialUsageText(todayUsage(state.events, now))
     out.agents = {
       roles: agents,
-      live: liveAgents({ records: state.records, events: state.events, config: state.config, now, models: opts.models, boardDir: opts.boardDir, stopFile: opts.stopFile, activity: opts.activity, roots: opts.roots ?? (opts.project ? [opts.project] : []) }),
+      live: liveAgents({ records: state.records, events: state.events, config: state.config, now, models: opts.models, boardDir: opts.boardDir, stopFile: opts.stopFile, activity: opts.activity, roots: opts.roots ?? (opts.project ? [opts.project] : []), guardBlocked: [...guardById].map(([id, guard]) => ({ id, role: guard.role, text: guard.text })) }),
       ...(usageToday ? { usageToday } : {}),
     }
   }

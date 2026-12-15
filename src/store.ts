@@ -12,7 +12,7 @@ export { KINDS }
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag, publishDecision } from "./decisions.ts"
 
-import { acceptanceCheckRefusal, acceptanceText, checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
+import { acceptanceCheckRefusal, acceptanceText, checkFieldTypes, dependencies, guardAt, published, reaches, type Refusal } from "./guards.ts"
 import { clip } from "./text.ts"
 
 /** Eligible records for a role, in filing order. Empty triggers match every eligible record. */
@@ -1635,17 +1635,10 @@ export class Board {
   }
 
   private guardRefusal(record: BoardRecord, entry: FlowEntry, at: "claim" | "submit", check?: string, evidence?: unknown, role?: string): Refusal | null {
-    for (const name of this.requiresOf(entry)) {
-      if (!Object.hasOwn(EVALUATORS, name)) continue
-      const guard = EVALUATORS[name as GuardName]
-      if (guard.at !== at) continue
-      const error = guard.evaluate({
-        record, get: (id) => this.state.records.get(id), all: () => this.state.records.values(), check, evidence, now: this.now(), role,
-        filedBy: (id) => this.history(id).entries.find((entry) => entry.event === "filed")?.by?.role,
-      })
-      if (error) return error
-    }
-    return null
+    return guardAt(at, record, entry, {
+      get: (id) => this.state.records.get(id), all: () => this.state.records.values(), check, evidence, now: this.now(), role,
+      filedBy: (id) => this.history(id).entries.find((entry) => entry.event === "filed")?.by?.role,
+    })
   }
 
   private *claimable(roleName: string): IterableIterator<BoardRecord> {

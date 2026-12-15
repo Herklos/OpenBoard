@@ -9,6 +9,7 @@ import { canonical } from "./events.ts"
 import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
+import { bareTaskWarning } from "./guards.ts"
 import { clip } from "./text.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
@@ -244,7 +245,7 @@ function applySignal(board: Board, args: Record<string, unknown>) {
   return board.fileSignal({ source, signature, title, body })
 }
 
-function applyFile(board: Board, args: Record<string, unknown>): { id: string; phase: string; step: string; kind: string; title: string } {
+function applyFile(board: Board, args: Record<string, unknown>): { id: string; phase: string; step: string; kind: string; title: string; warning?: string } {
   const title = checkText(args.title, "title")
   const body = checkBody(args.body, "body")
   if (!title || !title.trim()) invalid("schema_invalid", "A title is required.", "Pass --title.")
@@ -262,7 +263,8 @@ function applyFile(board: Board, args: Record<string, unknown>): { id: string; p
   }, "owner")
   const tags = Array.isArray(args.tags) ? args.tags.filter((tag): tag is string => typeof tag === "string") : []
   if (tags.length) board.tag(record.id, { add: tags }, "owner")
-  return { ...decisionState(record), kind: record.kind, title: record.title }
+  const warning = bareTaskWarning(record)
+  return { ...decisionState(record), kind: record.kind, title: record.title, ...(warning ? { warning } : {}) }
 }
 
 function decisionState(record: BoardRecord): { id: string; phase: string; step: string } {

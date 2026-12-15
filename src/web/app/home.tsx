@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, go, home, liveAgents, needs } from "./data.ts"
 import { UsageStop } from "./states.tsx"
-import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, spendText } from "./present.ts"
+import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, runningEmpty, spendText, timelineLine } from "./present.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { homePill } from "./model.ts"
@@ -47,7 +47,7 @@ export function HomeScreen() {
     go(`#card=${encodeURIComponent(handoff.id)}`)
   }
   const items = (needs.value.items ?? []).slice(0, 3)
-  const timeline = activityEvents.value.slice(-5).reverse()
+  const timeline = activityEvents.value.slice(-5).reverse().map((row) => ({ row, line: timelineLine(row) })).filter((item) => item.line)
   return (
     <div data-home>
       <h1 data-screen-name>Home</h1>
@@ -79,7 +79,7 @@ export function HomeScreen() {
                   </div>
                 )
               })}
-              {running.length ? null : <p class="quiet">No agent is running.</p>}
+              {running.length ? null : <p class="quiet">{runningEmpty(liveAgents.value)}</p>}
             </div>
           </Card>
           <Card>
@@ -140,8 +140,8 @@ export function HomeScreen() {
           <Card>
             <header class="row-head"><h2>Today</h2><a href="#screen=activity" onClick={(event) => { event.preventDefault(); go("#screen=activity") }}>Activity</a></header>
             <ul data-timeline>
-              {timeline.length ? timeline.map((row, index) => (
-                <li key={`${row.ts}-${index}`}><span class="quiet">{row.ts?.slice(11, 16)}</span> {row.sentence || row.verb}</li>
+              {timeline.length ? timeline.map(({ row, line }, index) => (
+                <li key={`${row.ts}-${index}`}><span class="quiet">{row.ts?.slice(11, 16)}</span> {line}</li>
               )) : <li class="quiet">No events yet.</li>}
             </ul>
           </Card>

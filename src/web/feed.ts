@@ -76,12 +76,18 @@ export function journalSentence(row: { ts: string; verb: string; actor?: string;
     title: row.title,
   })
   const message = formatted && typeof formatted !== "string" ? formatted.message.replace(/\s+\((?:undefined)?\)/g, "") : ""
-  if (message && message !== row.verb) {
+  if (message && message !== row.verb && message !== row.actor) {
     const detail = reason ? activityText(reason) : ""
     if (detail && !message.includes(detail)) return `${message} · ${detail}`
     return message
   }
-  return [row.record, row.actor, row.detail].filter(Boolean).join(" ")
+  const target = typeof row.record === "string" ? row.record : ""
+  const verb = row.verb && row.verb !== row.actor ? row.verb : ""
+  const text = [verb, target].filter(Boolean).join(" ")
+  if (!text) return ""
+  const detail = row.detail ? activityText(row.detail) : ""
+  if (detail && !text.includes(detail)) return `${text} · ${detail}`
+  return text
 }
 
 const upFor = (showText: boolean) => ({

@@ -49,7 +49,7 @@ export function actionCopy(action: string, state: "queued" | "stalled"): { label
   return { label: `${verb} queued`, detail: "Waiting for the board server." }
 }
 
-export type StatusInput = { connected: boolean; journalLive: boolean; runnerOn: boolean; usage: boolean; rejected: number; running: number }
+export type StatusInput = { connected: boolean; journalLive: boolean; runnerOn: boolean; usage: boolean; rejected: number; running: number; blocked?: number }
 
 export function statusPill(input: StatusInput): { kind: string; text: string } {
   if (!input.connected) return { kind: "offline", text: "Offline · reconnecting" }
@@ -57,6 +57,7 @@ export function statusPill(input: StatusInput): { kind: string; text: string } {
   if (input.usage) return { kind: "usage", text: "Stopped: usage limit" }
   if (input.rejected > 0) return { kind: "rejected", text: `${input.rejected} rejected inbox files` }
   if (input.runnerOn && input.running > 0) return { kind: "running", text: `Running · ${input.running} agents` }
+  if (input.runnerOn && (input.blocked ?? 0) > 0) return { kind: "waiting", text: `Waiting · ${input.blocked} blocked` }
   if (input.runnerOn) return { kind: "idle", text: "Idle · nothing to do" }
   return { kind: "paused", text: "Runner paused · resume" }
 }

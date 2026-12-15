@@ -7,6 +7,7 @@ import { cycleReason, epicGroups, eventLabel, hourBars, kindChips, medianMs, met
 
 test("board columns map engine columns and hide zero kind chips", () => {
   assert.equal(placeColumn({ column: "queued", status: "open" }), "draft")
+  assert.equal(placeColumn({ column: "queued", status: "open", waitingReason: { kind: "guard", text: "T-1 can't start" } }), "needs_you")
   assert.equal(placeColumn({ column: "queued", status: "approved" }), "ready")
   assert.equal(placeColumn({ column: "in_progress" }), "running")
   assert.equal(placeColumn({ column: "in_review" }), "running")

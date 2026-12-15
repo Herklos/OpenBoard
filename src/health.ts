@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import { basename, dirname } from "node:path"
 import { readAgentModels } from "./agent-models.ts"
 import { familyOf } from "./config.ts"
-import { dependencies, published } from "./guards.ts"
+import { dependencies, openClaimGuard, published } from "./guards.ts"
 import { runnerNextSessions } from "./runner.ts"
 import { openRunnerSessions } from "./status.ts"
 import { claimOrder, type Board, type BoardRecord } from "./store.ts"
@@ -23,9 +23,13 @@ function withIds(check: HealthCheck, ids: string[]): HealthCheck {
   return ids.length ? { ...check, ids } : check
 }
 
-function blockedIds(board: Board): string[] {
-  return board.records()
-    .filter((record) => record.run.phase === "held" || (record.kind === "task" && board.blockedBy(record.id).length > 0))
+function blockedIds(board: Board, now: Date): string[] {
+  const records = board.records()
+  const byId = new Map(records.map((record) => [record.id, record]))
+  return records
+    .filter((record) => record.run.phase === "held"
+      || (record.kind === "task" && board.blockedBy(record.id).length > 0)
+      || (record.run.phase === "queued" && openClaimGuard(record, (id) => byId.get(id), () => records, now)))
     .sort((a, b) => a.seq - b.seq)
     .map((record) => record.id)
 }
@@ -75,7 +79,7 @@ function paceOf(board: Board, release: BoardRecord, now: Date): { state: HealthS
 }
 
 export function boardHealth(board: Board, now: Date): BoardHealth {
-  const blocked = blockedIds(board)
+  const blocked = blockedIds(board, now)
   const stalledIds: string[] = []
   for (const session of openRunnerSessions(board.events)) {
     const touched = lastTouch(board, session.session)

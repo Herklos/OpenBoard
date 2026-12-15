@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { composerParent, composerSeed, domainName, domains, panel, postAction, routeKey } from "./data.ts"
-import { fileKindLabel, filePayload } from "./model.ts"
+import { afterFile, fileKindLabel, filePayload } from "./model.ts"
+import { toast } from "./ui/toast.tsx"
 import { composerKindLabel } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
@@ -39,7 +40,7 @@ export function Composer({ onClose }: { onClose: () => void }) {
   const submit = () => {
     if (!title.trim()) return
     try { sessionStorage.setItem(KIND_KEY, kind) } catch { /* ignore */ }
-    void postAction(filePayload({ kind, title: title.trim(), body, domain: domain?.name, parent: parent || undefined }))
+    void postAction(filePayload({ kind, title: title.trim(), body, domain: domain?.name, parent: parent || undefined })).then((res) => afterFile(res, toast))
     composerSeed.value = ""
     panel.value = ""
     onClose()

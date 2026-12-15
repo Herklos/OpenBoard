@@ -292,6 +292,10 @@ export function searchingLabel(n: number): string {
   return searchLoadedLabel(n)
 }
 
+export function afterFile(body: { warning?: unknown }, notify: (text: string) => void): void {
+  if (typeof body.warning === "string" && body.warning) notify(body.warning)
+}
+
 export function fileKindLabel(kind: string): string {
   return `File ${composerKindLabel(kind).toLowerCase()}`
 }
