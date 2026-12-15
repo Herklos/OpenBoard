@@ -6,6 +6,7 @@ const VOCAB: Record<string, { label: string; tone: string; icon?: LucideIcon }> 
   waiting: { label: "Waiting", tone: "warn", icon: Pause },
   approval: { label: "Approval", tone: "warn", icon: Pause },
   decision: { label: "Decision", tone: "warn", icon: Pause },
+  question: { label: "Question", tone: "warn", icon: Pause },
   blocked: { label: "Blocked", tone: "danger", icon: AlertTriangle },
   failed: { label: "Failed", tone: "danger", icon: X },
   limit: { label: "Limit", tone: "info", icon: Gauge },

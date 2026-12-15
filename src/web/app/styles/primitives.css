@@ -31,6 +31,10 @@
 .pill-info { background: var(--info-soft); color: var(--info); }
 .pill-neutral { background: var(--surface-2); color: var(--ink-2); }
 .idchip {
+  display: inline-flex;
+  width: fit-content;
+  flex: none;
+  align-self: center;
   font: 500 var(--t-meta) var(--font-mono);
   padding: 0 6px;
   border-radius: var(--r-chip);

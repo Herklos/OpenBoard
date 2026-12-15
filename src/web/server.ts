@@ -24,7 +24,7 @@ import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { cardEvents } from "../observe.ts"
 import { journalSentence, mergeFeed, sessionView, visibleActivity } from "./feed.ts"
-import { renderToday, renderWorking, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
+import { renderToday, renderWorking, todayFacts, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
 import { renderStats } from "./stats-html.ts"
 import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./render.ts"
@@ -260,11 +260,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         for (const event of (views.activity as { events?: { record?: string; title?: string }[] } | undefined)?.events ?? []) {
           if (event.record && event.title) workTitles[event.record] = event.title
         }
-        views.today = renderToday(todayNumbers({
-          now,
-          sessions: board.runner.days[now.toISOString().slice(0, 10)] ?? 0,
-          limit: board.config.runner.max_sessions_per_day,
-          events: board.events.map((event) => ({
+        const todayEvents = board.events.map((event) => {
+          const cause = event.data.cause
+          const message = cause && typeof cause === "object" && typeof (cause as { message?: unknown }).message === "string"
+            ? (cause as { message: string }).message
+            : typeof event.data.reason === "string" ? event.data.reason : undefined
+          return {
             ts: event.ts,
             type: event.type,
             id: typeof event.data.id === "string" ? event.data.id : undefined,
@@ -274,9 +275,18 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             role: typeof event.data.role === "string" ? event.data.role : undefined,
             retrying: event.data.retrying === true ? true : undefined,
             retry: event.data.retry === true ? true : undefined,
-          })),
+            ...(message ? { cause: message } : {}),
+          }
+        })
+        const todayInput = {
+          now,
+          sessions: board.runner.days[now.toISOString().slice(0, 10)] ?? 0,
+          limit: board.config.runner.max_sessions_per_day,
+          events: todayEvents,
           activity,
-        }))
+        }
+        views.today = renderToday(todayNumbers(todayInput))
+        views.todayFacts = todayFacts(todayInput)
         views.work = renderWorking(workingNow(visibleActivity(activity, showText), {
           now: now.getTime(), showText, titles: workTitles, waiting: workWaiting,
         }))

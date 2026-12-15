@@ -2,6 +2,8 @@ import { useEffect, useState } from "preact/hooks"
 import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search, Sun } from "lucide-preact"
 import { SCHEME_KEY, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
 import { agentRunning, domainName, domains, go, needsCount, newLabel, routeKey, routeName, statusText, statusTone } from "./data.ts"
+import { AgentsScreen } from "./agents.tsx"
+import { HomeScreen } from "./home.tsx"
 import { Button } from "./ui/button.tsx"
 import { Card } from "./ui/card.tsx"
 import { Dialog } from "./ui/dialog.tsx"
@@ -113,7 +115,7 @@ export function Shell() {
         <Tabs row />
       </header>
       <main class="screen">
-        <Card><h1 data-screen-name>{routeName.value}</h1></Card>
+        {routeKey.value === "home" ? <HomeScreen /> : routeKey.value === "agents" ? <AgentsScreen /> : routeKey.value.startsWith("card:") ? <Card><h1 data-screen-name>{routeName.value}</h1><p>Card timeline</p></Card> : <Card><h1 data-screen-name>{routeName.value}</h1></Card>}
       </main>
       <nav class="bottom" data-bottom aria-label="Primary">
         <a href="#screen=home" aria-current={globalOn("home") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=home") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>

@@ -125,6 +125,7 @@ export type TodayEvent = {
   role?: string
   retrying?: boolean
   retry?: boolean
+  cause?: string
 }
 
 export type TodayInput = {
@@ -175,6 +176,63 @@ export function todayNumbers(input: TodayInput): { sessions: number; limit: numb
 }
 
 export type TodayNumbers = ReturnType<typeof todayNumbers>
+
+export type TodayFacts = {
+  sessions: number
+  limit: number
+  done: number
+  failures: number
+  failureNote: string
+  spend: number | "n/a" | "partial"
+  spendReason: string
+  tokens: number | "n/a" | "partial"
+  tokensReason: string
+}
+
+function countedFailure(events: TodayEvent[], index: number, day: string): boolean {
+  const event = events[index]!
+  if (event.ts.slice(0, 10) !== day) return false
+  if (event.type !== "runner_stopped" || event.outcome !== "failed") return false
+  return !(event.retrying === true && fallbackContinued(events, index))
+}
+
+export function todayFacts(input: TodayInput): TodayFacts {
+  const numbers = todayNumbers(input)
+  const day = input.now.toISOString().slice(0, 10)
+  const notes: string[] = []
+  for (let index = 0; index < input.events.length; index++) {
+    const event = input.events[index]!
+    if (!countedFailure(input.events, index, day) || !event.cause || notes.includes(event.cause)) continue
+    notes.push(event.cause)
+  }
+  let ends = 0
+  let tokenEnds = 0
+  let costEnds = 0
+  for (const line of input.activity) {
+    if (line.type !== "end" || line.ts.slice(0, 10) !== day) continue
+    ends++
+    if (line.tokens && Object.values(line.tokens).some((value) => typeof value === "number")) tokenEnds++
+    if (typeof line.cost === "number") costEnds++
+  }
+  const mark = (known: number, value: number | null): { value: number | "n/a" | "partial"; reason: string } => {
+    if (ends === 0 || known === 0 || value == null) return { value: "n/a", reason: "not reported" }
+    if (known < ends) return { value: "partial", reason: "not reported for every session" }
+    return { value, reason: "" }
+  }
+  const tokens = mark(tokenEnds, numbers.tokens)
+  const spend = mark(costEnds, numbers.cost)
+  return {
+    sessions: numbers.sessions,
+    limit: numbers.limit,
+    done: numbers.done,
+    failures: numbers.failures,
+    failureNote: notes.join(" · "),
+    spend: spend.value,
+    spendReason: spend.reason,
+    tokens: tokens.value,
+    tokensReason: tokens.reason,
+  }
+}
 
 function spend(numbers: TodayNumbers): string {
   const bits = [numbers.tokens == null ? "" : compactCount(numbers.tokens), numbers.cost == null ? "" : formatCost(numbers.cost)].filter(Boolean)

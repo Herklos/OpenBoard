@@ -13,6 +13,7 @@ a { color: inherit; text-decoration: none; }
 .screen {
   padding: var(--page-pad-y) var(--page-pad-x) calc(var(--page-pad-y) + var(--bottom-space, 0px));
   max-width: 960px;
+  margin-inline: auto;
 }
 h1 { margin: 0; font: 650 var(--t-page) var(--font-sans); }
 @media (max-width: 479px) {

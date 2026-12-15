@@ -1,0 +1,103 @@
+import { useEffect, useState } from "preact/hooks"
+import { activityEvents, agents, go, home, liveAgents, runner } from "./data.ts"
+import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
+import { Card } from "./ui/card.tsx"
+import { IdChip } from "./ui/id-chip.tsx"
+import { Pill } from "./ui/pill.tsx"
+
+function useNow(): number {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  return now
+}
+
+function pillKind(agent: LiveAgent): string {
+  if (agent.state === "running") return "running"
+  if ((agent.why ?? "").startsWith("Waiting for you")) return "waiting"
+  if (agent.state === "stopped") return "failed"
+  return agent.state || "queued"
+}
+
+export function AgentsScreen() {
+  const now = useNow()
+  const rows = liveAgents.value
+  const active = rows.filter((agent) => isActive(agent))
+  const idle = rows.filter((agent) => !isActive(agent))
+  const facts = home.value.todayFacts
+  const waiting = rows.filter((agent) => (agent.why ?? "").startsWith("Waiting for you"))
+  const running = rows.filter((agent) => agent.state === "running")
+  const cap = agents.value.roles?.[0]
+  const capText = cap?.dailyLimit != null ? `${cap.dailyLimit}-session cap · ${cap.startsToday ?? 0} used` : "n/a"
+  const on = runner.value.state === "on"
+  const runnerRows = activityEvents.value.filter((row) => (row.verb ?? "").startsWith("runner_")).slice(-8).reverse()
+  return (
+    <div data-agents>
+      <h1 data-screen-name>Agents</h1>
+      <p class="sub">Live. Updates as events arrive.</p>
+      <div class="metrics">
+        <Card><span>Running</span><b>{running.length}</b><span class="quiet">{running.map((agent) => agent.role).join(" · ") || "none"}</span></Card>
+        <Card><span>Waiting for you</span><b class={waiting.length ? "hot" : ""}>{waiting.length}</b><span class="quiet">{waiting.map((agent) => agent.role).join(" · ") || "none"}</span></Card>
+        <Card><span>Failed today</span><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? facts.failures : "n/a"}</b><span class="quiet">{facts?.failureNote || (facts ? "" : "not reported")}</span></Card>
+        <Card><span>Runner</span><b class={on ? "ok" : ""}>{on ? "On" : "Off"}</b><span class={capText === "n/a" ? "na" : "quiet"}>{capText}</span></Card>
+      </div>
+      {active.map((agent) => {
+        const lease = leaseView(agent.startedAt, agent.lease?.expiresAt, now)
+        const elapsed = agent.state === "running" && agent.startedAt ? formatElapsed(now - Date.parse(agent.startedAt)) : ""
+        const last = agent.recentEvents?.at(-1)
+        return (
+          <Card key={agent.role}>
+            <article data-agent={agent.role}>
+              <header class="agent-head">
+                <b>{agent.role}</b>
+                <Pill kind={pillKind(agent)} />
+                {agent.card?.id ? <IdChip id={agent.card.id} /> : null}
+                <span>{agent.card?.title}</span>
+                <span class="grow" />
+                <span class="quiet">{agent.model ?? "n/a"} · {agent.provider ?? "n/a"}</span>
+                {elapsed ? <span>{elapsed}</span> : null}
+                <span class={lease.warn ? "lease warn" : "lease"}>{lease.left === "no lease" ? <span>no lease</span> : <><span class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></span><span>{lease.left}</span></>}</span>
+              </header>
+              <p data-why>{agent.why}</p>
+              {last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
+              <ul class="events">
+                {(agent.recentEvents ?? []).slice(-4).map((event) => (
+                  <li key={event.seq ?? event.t}>
+                    <span class="quiet">{eventOffset(event, agent.startedAt)}</span>
+                    <span>{event.verb}</span>
+                    {event.target ? <code>{event.target}</code> : null}
+                  </li>
+                ))}
+              </ul>
+              {agent.card?.id ? (
+                <a href={`#card=${encodeURIComponent(agent.card.id)}`} onClick={(event) => { event.preventDefault(); go(`#card=${encodeURIComponent(agent.card!.id!)}`) }}>Open card timeline</a>
+              ) : null}
+            </article>
+          </Card>
+        )
+      })}
+      <Card>
+        <h2>Not running</h2>
+        <ul data-idle>
+          {idle.map((agent) => (
+            <li key={agent.role}>
+              <b>{agent.role}</b>
+              <span data-why>{agent.why}</span>
+              <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>
+            </li>
+          ))}
+          {idle.length ? null : <li class="quiet">Every role is active.</li>}
+        </ul>
+      </Card>
+      <Card>
+        <h2>Runner events</h2>
+        <ul data-runner-events>
+          {runnerRows.map((row, index) => <li key={`${row.ts}-${index}`}>{row.sentence || row.verb}</li>)}
+          {runnerRows.length ? null : <li class="quiet">No runner events.</li>}
+        </ul>
+      </Card>
+    </div>
+  )
+}
