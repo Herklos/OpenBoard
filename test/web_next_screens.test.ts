@@ -294,14 +294,14 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         let drawerText = ""
         while (Date.now() - drawerAt < 8_000) {
           drawerText = String(await browser.read(`document.querySelector(".drawer")?.innerText ?? ""`))
-          if (drawerText.includes("Chip summary line") && drawerText.includes("Step")) break
+          if (drawerText.includes("Filter chips") && drawerText.includes("History")) break
           await new Promise((resolve) => setTimeout(resolve, 40))
         }
         assert.match(drawerText, /Filter chips/)
-        assert.match(drawerText, /State/)
-        assert.match(drawerText, /Step/)
-        assert.match(drawerText, /Reason/)
-        assert.match(drawerText, /Chip summary line/)
+        assert.match(drawerText, /History/)
+        assert.doesNotMatch(drawerText, /State open/)
+        assert.doesNotMatch(drawerText, /Step /)
+
         probe = await browser.read(PROBE) as typeof probe
         assert.equal(probe.drawer, true)
         await browser.read(`document.querySelector(".drawer .btn")?.click(); true`)

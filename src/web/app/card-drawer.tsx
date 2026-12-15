@@ -1,10 +1,11 @@
 import { useEffect, useState } from "preact/hooks"
 import { liveEvents, loadCardEvents, loadRecord, needs, openId } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { Activity, AlertTriangle, Check, GitBranch, Play, Square } from "lucide-preact"
+import { Activity, AlertTriangle, Check, GitBranch, Play, Square, X } from "lucide-preact"
 import { activityIconName } from "./activity-icon.ts"
-import { commitChip, durationLabel, elapsedClock, eventLine, historyLayout, metaValue, offsetLabel, type TimelineEvent } from "./model.ts"
+import { commitChip, drawerMeta, durationLabel, elapsedClock, eventLine, historyLayout, offsetLabel, type TimelineEvent } from "./model.ts"
 import { Drawer } from "./ui/drawer.tsx"
+import { Button } from "./ui/button.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 
 
@@ -89,6 +90,13 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const last = record?.last && typeof record.last === "object" ? record.last as { model?: string; role?: string } : null
   const usage = record?.usage && typeof record.usage === "object" ? record.usage as { tokens?: unknown; cost_usd?: unknown } : {}
   const branch = record?.branch && typeof record.branch === "object" ? (record.branch as { name?: string }).name : ""
+  const meta = drawerMeta([
+    { value: Array.isArray(record?.acceptance) ? acceptance.length : undefined, label: "criteria" },
+    { value: record?.evidence ? evidence.length : undefined, label: "files" },
+    { value: usage.tokens, label: "tokens" },
+    { value: usage.cost_usd, label: "cost" },
+    { value: branch },
+  ])
   const copy = (path: string) => { void navigator.clipboard?.writeText(path) }
   return (
     <Drawer title={decision ? "Decision" : "Card"} onClose={onClose}>
@@ -96,20 +104,14 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         <IdChip id={id} />
         <p class="meta">{[kind, record?.domain, parentOf(record ?? {})].filter(Boolean).join(" · ")}</p>
         {decision && record?.domainTag ? <span class="pill pill-info">{String(record.domainTag)}</span> : null}
-        <button type="button" class="btn btn-ghost" aria-label="Close" title="Close" onClick={onClose}>Close</button>
+        <Button label="Close" icon={X} iconOnly onClick={onClose} />
       </header>
       <div class="drawer-body">
         <h2>{String(record?.title ?? "")}</h2>
         {record?.waitingReason && typeof record.waitingReason === "object" && typeof (record.waitingReason as { text?: unknown }).text === "string"
           ? <p class="status-line">{(record.waitingReason as { text: string }).text}</p> : null}
         <p class="status-line">{[lease?.role ?? last?.role, lease?.model ?? last?.model, elapsedClock(record?.ageSeconds), lease?.expiresAt ? `lease ${lease.expiresAt}` : ""].filter(Boolean).join(" · ")}</p>
-        <p class="meta">{[
-          `${metaValue(Array.isArray(record?.acceptance) ? acceptance.length : undefined)} criteria`,
-          `${metaValue(record?.evidence ? evidence.length : undefined)} files`,
-          `${metaValue(usage.tokens)} tokens`,
-          `${metaValue(usage.cost_usd)} cost`,
-          metaValue(branch),
-        ].join(" · ")}</p>
+        {meta ? <p class="meta">{meta}</p> : null}
         {chip ? (
           chip.copy
             ? <button type="button" class={`pill pill-${chip.tone}`} aria-label={chip.text} title={chip.text} onClick={() => copy(chip.copy!)}>{chip.text}</button>
@@ -138,7 +140,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
                 {entry.changes.map((change) => ` ${change.field} ${change.from} -> ${change.to}`)}
                 {entry.sessions.map((block) => (
                   <details open={block.open}>
-                    <summary>{`▸ ${block.events.length} events`}</summary>
+                    <summary>{`${block.events.length} events`}</summary>
                     <ol>
                       {block.events.map((event) => (
                         <li><EventIcon event={event} /> {offsetLabel(origin, event.t)} {eventLine(event)} {durationLabel(event.durationMs)}</li>
@@ -158,6 +160,6 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
 
 export function openFromHash(): void {
   const params = new URLSearchParams(location.hash.replace(/^#/, ""))
-  const id = params.get("record")
+  const id = params.get("record") || params.get("card")
   if (id) openId.value = id
 }

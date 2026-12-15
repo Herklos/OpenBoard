@@ -17,6 +17,7 @@ import {
   needSection,
   offsetLabel,
   decisionTag,
+  drawerMeta,
   elapsedClock,
   historyLayout,
   hitRecordId,
@@ -160,10 +161,32 @@ test("history event icons follow the activity verb map", () => {
   assert.equal(activityIconName("Started"), "play")
 })
 
-test("elapsed time is minutes and seconds", () => {
-  assert.equal(elapsedClock(724), "12m 04s")
-  assert.equal(elapsedClock(4), "0m 04s")
-  assert.equal(elapsedClock(undefined), "")
+test("elapsed time is a short human span", () => {
+  const cases: [unknown, string][] = [
+    [12, "12 s"],
+    [45 * 60, "45 min"],
+    [60 * 60 + 20 * 60, "1 h 20 min"],
+    [10 * 60 * 60, "10 h"],
+    [10 * 60 * 60 + 20 * 60, "10 h 20 min"],
+    [13 * 60 * 60 + 31 * 60, "13 h"],
+    [2 * 24 * 60 * 60 + 3 * 60 * 60, "2 d 3 h"],
+    [2 * 24 * 60 * 60, "2 d"],
+    [undefined, ""],
+  ]
+  for (const [seconds, label] of cases) assert.equal(elapsedClock(seconds), label, String(seconds))
+  assert.equal(elapsedClock(811 * 60 + 48).includes("m"), false)
+})
+
+test("drawer meta drops missing values and the empty line", () => {
+  assert.equal(drawerMeta([
+    { value: undefined, label: "criteria" },
+    { value: 2, label: "files" },
+    { value: undefined, label: "tokens" },
+    { value: "", label: "cost" },
+    { value: "board/t" },
+  ]), "2 files · board/t")
+  assert.equal(drawerMeta([{ value: undefined, label: "criteria" }, { value: null, label: "tokens" }]), "")
+  assert.equal(drawerMeta([{ value: 0, label: "criteria" }]), "0 criteria")
 })
 
 test("a read-only card shows the CLI command instead of a live write", () => {

@@ -21,6 +21,37 @@ async function waitFor(lines: string[], text: string) {
   assert.ok(lines.some((s) => s.includes(text)), lines.join("\n") || `missing ${text}`)
 }
 
+test("waiting reasons are sentences, not raw guard names", () => {
+  const gate = { on: true, why: "on", usageStopped: false }
+  const base = { column: "queued", depends: [] as string[], gate, busy: false, leaseActive: false, triggered: true }
+  const rows = [
+    waitingReason({ ...base, busy: true }),
+    waitingReason({ ...base, gate: { on: false, why: "usage stop", usageStopped: true } }),
+    waitingReason({ ...base, leaseActive: true }),
+    waitingReason({ ...base, gate: { on: false, why: "runner off", usageStopped: false } }),
+    waitingReason({ ...base, triggered: false }),
+    waitingReason({ ...base, depends: ["T-2"] }),
+    waitingReason({ ...base, column: "needs_you" }),
+    waitingReason({ ...base, column: "held", heldText: "Held until the dependency finishes." }),
+    waitingReason({ ...base, leaseExpired: true }),
+    waitingReason({ ...base, id: "T-1", events: [{ ts, type: "runner_stopped", data: { id: "T-1", reason: "step_limit" } }] }),
+    waitingReason({ ...base, id: "T-1", events: [{ ts, type: "worktree_waiting", data: { id: "T-1", branch: "board/T-1", base: "main" } }] }),
+    waitingReason({ ...base, id: "T-1", events: [{ ts, type: "runner_stopped", data: { id: "T-1", reason: "provider_error", cause: { status: 503, provider: "openai" } } }] }),
+    waitingReason({ ...base, column: "queued", guard: { code: "spec_rows_not_approved", text: "T-1 can't start: needs an approved spec." } }),
+  ]
+  assert.equal(rows[0]?.code, "role_busy")
+  assert.equal(rows[0]?.text, "The runner is at its session cap.")
+  assert.equal(rows[1]?.code, "usage_stopped")
+  assert.equal(rows[1]?.text, "Stopped: usage limit. New sessions are paused.")
+  assert.equal(rows[2]?.code, "lease_active")
+  assert.equal(rows[2]?.text, "A session is running on this card.")
+  for (const row of rows) {
+    const text = row?.text ?? ""
+    assert.match(text, / /, text)
+    assert.equal(/[a-z]+_[a-z0-9]+/.test(text), false, text)
+  }
+})
+
 test("provider failing waiting text clips a long markup provider name", () => {
   const provider = "\u001b[31m<script>alert(1)</script>\n" + "P".repeat(400)
   const reason = waitingReason({

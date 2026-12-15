@@ -291,7 +291,7 @@ test("the card drawer loads the record title from the live server", async (t) =>
       }
     })()`) as { summaries: string[]; icons: string[] }
     assert.ok(history.summaries.length >= 1, "session disclosure")
-    assert.ok(history.summaries.every((text) => /^▸ \d+ events$/.test(text)), JSON.stringify(history.summaries))
+    assert.ok(history.summaries.every((text) => /^\d+ events$/.test(text) && !text.includes("▸")), JSON.stringify(history.summaries))
     assert.ok(history.icons.length >= 1 && history.icons.every((value) => value === "true"), JSON.stringify(history.icons))
   } finally {
     await browser.close()

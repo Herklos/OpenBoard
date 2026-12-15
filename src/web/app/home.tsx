@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { activityEvents, go, home, liveAgents, needs } from "./data.ts"
+import { activityEvents, go, home, liveAgents, needs, openId } from "./data.ts"
 import { UsageStop } from "./states.tsx"
 import { activityLines } from "../event-label.ts"
 import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, runningEmpty, spendText } from "./present.ts"
@@ -45,7 +45,7 @@ export function HomeScreen() {
     if (!handoff) return
     rememberHandoff(handoff.id, handoff.at)
     setSeen(`${handoff.id}@${handoff.at}`)
-    go(`#card=${encodeURIComponent(handoff.id)}`)
+    openId.value = handoff.id
   }
   const items = (needs.value.items ?? []).slice(0, 3)
   const timeline = activityLines(activityEvents.value.filter((row) => row.verb !== "runner_tool").slice(-5)).map((line, index) => ({ line, index }))
