@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { viewsFromBoard } from "../src/views.ts"
 import { tmpBoard } from "./helpers.ts"
-import { epicGroups, kindChips, moveRow, placeColumn, reviewRows, shownStat, windowRange } from "../src/web/app/present.ts"
+import { epicGroups, eventLabel, hourBars, kindChips, medianMs, moveRow, placeColumn, progressBar, reviewRows, shownStat, timeEmpty, tokenHeadline, usageName, windowRange } from "../src/web/app/present.ts"
 
 test("board columns map engine columns and hide zero kind chips", () => {
   assert.equal(placeColumn({ column: "queued", status: "open" }), "draft")
@@ -44,6 +44,42 @@ test("n/a stays n/a and zero stays zero", () => {
   assert.deepEqual(shownStat(0), { text: "0" })
   assert.deepEqual(shownStat(undefined), { text: "n/a" })
   assert.equal(shownStat("n/a (no leases)").text, "n/a")
+})
+
+test("a list progress mark is a progressbar with a value", () => {
+  const bar = progressBar(1, 4)
+  assert.equal(bar.role, "progressbar")
+  assert.equal(bar["aria-valuemin"], 0)
+  assert.equal(bar["aria-valuemax"], 4)
+  assert.equal(bar["aria-valuenow"], 1)
+  assert.equal(bar["aria-label"], "1 of 4")
+})
+
+test("one activity event is singular", () => {
+  assert.equal(eventLabel(1), "1 event")
+  assert.equal(eventLabel(0), "0 events")
+  assert.equal(eventLabel(2), "2 events")
+})
+
+test("an hourly chart is bars, and an empty hour is not a dash", () => {
+  assert.equal(hourBars([0, 0, 0]), null)
+  const bars = hourBars([0, 2, 0])
+  assert.deepEqual(bars?.map((bar) => bar.height), [0, 100, 0])
+})
+
+test("missing usage is n/a and a missing model is not reported", () => {
+  assert.equal(tokenHeadline({ byModel: { "n/a (not reported)": { total: "n/a (not reported)" } } }).text, "n/a")
+  assert.notEqual(tokenHeadline({ byModel: { "n/a (not reported)": { total: "n/a (not reported)" } } }).text, "0")
+  assert.equal(tokenHeadline({ byModel: {} }).text, "n/a")
+  assert.equal(tokenHeadline({ byModel: { "xai/grok": { total: 0 } } }).text, "0")
+  assert.deepEqual(usageName("n/a (not reported)"), { model: "not reported", provider: "not reported" })
+  assert.equal(usageName("a (not reported)").model, "not reported")
+  assert.equal(usageName("n").provider, "not reported")
+  assert.equal(medianMs([0, "n/a (no claim)"]), undefined)
+  assert.equal(medianMs([]), undefined)
+  assert.equal(medianMs([60_000]), 60_000)
+  assert.equal(timeEmpty([0, 0, 0, 0]), true)
+  assert.equal(timeEmpty([5_000, 0, 0, 0]), false)
 })
 
 test("the window renders the visible rows plus ten", () => {

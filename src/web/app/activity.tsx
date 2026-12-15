@@ -1,8 +1,8 @@
 import { useEffect, useState } from "preact/hooks"
+import { countPhrase } from "../../text.ts"
 import { connected, getJson } from "./data.ts"
-import { shownStat, windowRange } from "./present.ts"
+import { eventLabel, hourBars, sameActor, shownStat, windowRange } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
-import { Field } from "./ui/field.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
@@ -62,7 +62,6 @@ function writeQuery(patch: { range?: string; filter?: string; q?: string }): voi
 export function ActivityScreen() {
   const [query, setQuery] = useState(readQuery())
   const [page, setPage] = useState<Page | null>(null)
-  const [draft, setDraft] = useState("")
   const [scroll, setScroll] = useState(0)
   const [open, setOpen] = useState<Row | null>(null)
   const live = connected.value
@@ -83,7 +82,7 @@ export function ActivityScreen() {
   const height = 520
   const span = windowRange(rows.length, scroll, height, ROW)
   const slice = rows.slice(span.start, span.end)
-  const peak = Math.max(1, ...(page?.summary.perHour ?? [0]))
+  const bars = hourBars(page?.summary.perHour ?? [])
   const sessions = shownStat(page?.summary.sessions)
   const done = shownStat(page?.summary.cardsDone)
   let lastDay = ""
@@ -105,16 +104,15 @@ export function ActivityScreen() {
         <p><span>Sessions</span><strong>{sessions.text}</strong></p>
         <p><span>Cards done</span><strong>{done.text}</strong></p>
         <p><span>Most active role</span><strong>{page?.summary.mostActiveRole ?? "n/a"}</strong></p>
-        <div class="bars" aria-label="Changes per hour">
-          {(page?.summary.perHour ?? []).map((count, index) => <span key={index} style={{ height: `${Math.max(4, Math.round(count / peak * 100))}%` }} title={String(count)} />)}
-        </div>
+        {bars ? <div class="bars" role="img" aria-label={`Changes per hour: ${bars.map((bar) => bar.count).join(", ")}`}>
+          {bars.map((bar, index) => <span key={index} style={{ height: `${bar.height}%` }} title={String(bar.count)} />)}
+        </div> : null}
       </div>
       <div class="filters">
         {tokens.map((token) => (
           <button type="button" class="token" key={token} aria-label={`Remove ${token}`} onClick={() => writeQuery({ q: tokens.filter((item) => item !== token).join(" ") })}>{token} ×</button>
         ))}
-        <Field label="Filter" value={draft} onChange={setDraft} />
-        <button type="button" class="btn" onClick={() => { if (!draft.trim()) return; writeQuery({ q: [...tokens, draft.trim()].join(" ") }); setDraft("") }}>Add filter</button>
+        <input class="search" type="search" placeholder="Filter by role, card or tag" aria-label="Filter by role, card or tag" value={query.q} onInput={(event) => writeQuery({ q: event.currentTarget.value })} />
       </div>
       <div class="window" style={{ height }} onScroll={(event) => setScroll(event.currentTarget.scrollTop)}>
         <div style={{ height: span.start * ROW }} />
@@ -127,12 +125,11 @@ export function ActivityScreen() {
               <li key={`${row.ts}-${span.start + index}`}>
                 {day ? <h2 class="day">{day}</h2> : null}
                 <article class="feed-row">
-                  <span class="feed-icon" aria-hidden="true">{row.problem ? "×" : row.kind === "handoff" ? "↗" : "•"}</span>
                   <div>
                     {runner && row.eventCount > 1
-                      ? <p>{row.eventCount} runner events · {row.summary}</p>
-                      : <p class="feed-line"><span>{row.actor}</span> {row.card ? <IdChip id={row.card} /> : null} <strong>{row.title}</strong> {row.outcome ? <Pill kind={row.outcome} /> : null} <span>{row.role}</span> <time>{row.clock}</time></p>}
-                    {!runner || row.eventCount <= 1 ? <p class="feed-sub">{row.summary} {row.updates && row.updates > 1 ? <span class="chip">{row.updates} updates</span> : null} {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)} <button type="button" class="linkish" onClick={() => setOpen(row)}>{row.eventCount} events</button></p> : null}
+                      ? <p>{countPhrase(row.eventCount, "runner event")} · {row.summary}</p>
+                      : <p class="feed-line"><time>{row.clock}</time> <span>{row.actor}</span> {row.card ? <IdChip id={row.card} /> : null} <strong>{row.title}</strong> <span>{row.summary}</span> {row.outcome ? <Pill kind={row.outcome} /> : null} {sameActor(row.actor, row.role) ? null : <span>{row.role}</span>}</p>}
+                    {!runner || row.eventCount <= 1 ? <p class="feed-sub">{row.updates && row.updates > 1 ? <span class="chip">{row.updates} updates</span> : null} {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)} <button type="button" class="linkish" onClick={() => setOpen(row)}>{eventLabel(row.eventCount)}</button></p> : null}
                   </div>
                 </article>
               </li>

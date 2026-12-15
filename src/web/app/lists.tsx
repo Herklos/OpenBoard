@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { connected, getJson, routeKey } from "./data.ts"
-import { criteriaCount, epicGroups, metaLine, moveRow, pillKind, reviewRows, type BoardItem } from "./present.ts"
+import { criteriaCount, epicGroups, metaLine, moveRow, pillKind, progressBar, reviewRows, type BoardItem } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
@@ -55,7 +55,7 @@ export function RecordList({ title, kinds, reviews }: { title: string; kinds: st
         <section class="epic" key={group.id || "none"}>
           <header class="epic-head">
             <span>{group.id ? <IdChip id={group.id} /> : null} {group.title}</span>
-            <span class="epic-progress"><span class="progress" aria-label={`${group.done} of ${group.total}`}><span style={{ width: `${group.total ? Math.round(group.done / group.total * 100) : 0}%` }} /></span><span>{group.done} of {group.total}</span></span>
+            <span class="epic-progress"><span class="progress" {...progressBar(group.done, group.total)}><span style={{ width: `${group.total ? Math.round(group.done / group.total * 100) : 0}%` }} /></span><span>{group.done} of {group.total}</span></span>
           </header>
           <ul class="rows">
             {group.items.map((row) => {

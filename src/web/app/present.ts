@@ -1,4 +1,4 @@
-import { formatCost, formatTokenCount } from "../../text.ts"
+import { countPhrase, formatCost, formatTokenCount } from "../../text.ts"
 import type { TodayFacts } from "../live.ts"
 
 export type LiveEvent = { seq?: number; t: string; verb: string; target?: string; session?: string; reason?: string }
@@ -168,6 +168,73 @@ export function epicGroups<T extends { epic?: string; status?: string; column?: 
     const done = rows.filter((row) => row.status === "done" || row.column === "done").length
     return { id, title: id ? (titles.get(id) ?? id) : "No epic", done, total: rows.length, items: rows }
   })
+}
+
+export function progressBar(done: number, total: number): {
+  role: "progressbar"
+  "aria-label": string
+  "aria-valuenow": number
+  "aria-valuemin": number
+  "aria-valuemax": number
+} {
+  return {
+    role: "progressbar",
+    "aria-label": `${done} of ${total}`,
+    "aria-valuenow": done,
+    "aria-valuemin": 0,
+    "aria-valuemax": total,
+  }
+}
+
+export function eventLabel(count: number): string {
+  return countPhrase(count, "event")
+}
+
+export function hourBars(counts: number[]): { count: number; height: number }[] | null {
+  if (!counts.length || counts.every((count) => count <= 0)) return null
+  const peak = Math.max(...counts)
+  return counts.map((count) => ({ count, height: Math.round(count / peak * 100) }))
+}
+
+export function sameActor(actor: string, role: string | undefined): boolean {
+  if (!role) return true
+  const left = actor.trim().toLowerCase()
+  const right = role.trim().toLowerCase()
+  return left === right || left.startsWith(`${right} `) || left.startsWith(`${right}(`)
+}
+
+export function usageName(name: string): { model: string; provider: string } {
+  const raw = name.trim()
+  const missing = !raw || /not reported/i.test(raw) || /^n\/a\b/i.test(raw)
+  if (missing) return { model: "not reported", provider: "not reported" }
+  if (!raw.includes("/")) return { model: raw, provider: "not reported" }
+  const slash = raw.indexOf("/")
+  const provider = raw.slice(0, slash).trim()
+  const model = raw.slice(slash + 1).trim()
+  const bad = (part: string) => !part || /^n\/a\b/i.test(part) || /not reported/i.test(part)
+  return {
+    model: bad(model) ? "not reported" : model,
+    provider: bad(provider) ? "not reported" : provider,
+  }
+}
+
+export function tokenHeadline(usage: unknown): { text: string; reason?: string } {
+  if (!usage || typeof usage !== "object") return shownStat(usage)
+  const rows = Object.values((usage as { byModel?: Record<string, { total?: unknown }> }).byModel ?? {})
+  const totals = rows.map((row) => row.total).filter((value): value is number => typeof value === "number" && Number.isFinite(value))
+  if (!totals.length) return { text: "n/a" }
+  return { text: formatTokenCount(totals.reduce((sum, value) => sum + value, 0)) }
+}
+
+export function medianMs(values: unknown[]): number | undefined {
+  const nums = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value > 0).sort((a, b) => a - b)
+  if (!nums.length) return
+  const mid = Math.floor(nums.length / 2)
+  return nums.length % 2 ? nums[mid] : (nums[mid - 1]! + nums[mid]!) / 2
+}
+
+export function timeEmpty(parts: number[]): boolean {
+  return parts.every((part) => part < 1000)
 }
 
 export function shownStat(value: unknown): { text: string; reason?: string } {
