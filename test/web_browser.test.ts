@@ -217,3 +217,59 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
   }
 })
 
+test("the status pill keeps short text at 390 and 360", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    assert.equal(await page.until(`document.querySelector("[data-status]")`), true)
+    for (const width of [390, 360]) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true })
+      const probe = await page.read(`(() => {
+        const bar = document.querySelector(".bar")
+        const pill = document.querySelector("[data-status]")
+        const dot = pill?.querySelector(".status-dot")
+        const labels = [...(pill?.querySelectorAll(".status-text, .status-short") ?? [])]
+        const visible = labels.find((node) => {
+          const style = getComputedStyle(node)
+          return style.display !== "none" && style.visibility !== "hidden" && node.getClientRects().length > 0 && style.position !== "absolute"
+        })
+        const bottom = document.querySelector("[data-bottom]")
+        const present = ["a.brand", ".domain", "[data-slot='status']", "[data-slot='search']", "[data-slot='new']"].map((sel) => Boolean(document.querySelector(sel)))
+        return {
+          text: visible?.textContent ?? "",
+          label: visible ? visible.getBoundingClientRect().width : 0,
+          dot: dot ? dot.getBoundingClientRect().width : 0,
+          font: visible ? parseFloat(getComputedStyle(visible).fontSize) : 0,
+          truncated: visible ? visible.scrollWidth > visible.clientWidth + 1 : true,
+          lines: visible ? visible.getClientRects().length : 0,
+          pillH: pill ? pill.getBoundingClientRect().height : 0,
+          overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          bottom: Boolean(bottom && getComputedStyle(bottom).display !== "none"),
+          present,
+          barW: bar ? bar.getBoundingClientRect().width : 0,
+        }
+      })()`) as { text: string; label: number; dot: number; font: number; truncated: boolean; lines: number; pillH: number; overflow: boolean; bottom: boolean; present: boolean[]; barW: number }
+      assert.equal(probe.text, "No board server", `${width} text`)
+      assert.ok(probe.label > probe.dot, `${width} label ${probe.label} dot ${probe.dot}`)
+      assert.ok(probe.font >= 12, `${width} font ${probe.font}`)
+      assert.equal(probe.truncated, false, `${width} truncated`)
+      assert.equal(probe.lines, 1, `${width} lines`)
+      assert.ok(Math.abs(probe.pillH - 44) <= 1, `${width} height ${probe.pillH}`)
+      assert.equal(probe.overflow, false, `${width} overflow`)
+      assert.equal(probe.bottom, true, `${width} bottom`)
+      assert.deepEqual(probe.present, [true, true, true, true, true], `${width} bar`)
+    }
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    const wide = await page.read(`document.querySelector("[data-status]")?.getBoundingClientRect().height ?? 0`) as number
+    assert.ok(Math.abs(wide - 40) <= 1, `wide height ${wide}`)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+

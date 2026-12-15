@@ -31,8 +31,8 @@ export const STATE_TEXT: Record<string, { text: string; command: string; after?:
   live: { text: "Live · updated {when}", command: "" },
   reconnecting: { text: "Reconnecting… the page updates when the stream returns.", command: "" },
   "journal stopped": {
-    text: "No opencode server is writing this board. You are seeing the last known state (last event {when}). To resume: open opencode in this project, or run",
-    command: "openboard status",
+    text: "Actions queue in .board/inbox and apply when you run",
+    command: "openboard up",
   },
   "token missing": {
     text: "No token. Open the URL printed by",

@@ -118,7 +118,7 @@ test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserS
       if (sheet.includes("Nothing needs you") && sheet.includes("Commit failed")) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    for (const line of ["Nothing needs you", "No cards yet", "No sessions yet", "Could not load the board", "Retry", "Offline", "Retry now", "Server restarted", "This link has expired", "Stopped: usage limit", "Resume until 00:00", "rejected", "Approve queued", "Stalled", "Running", "Idle", "Runner paused", "Journal stopped", "Committing", "Committed", "Commit failed"]) {
+    for (const line of ["Nothing needs you", "No cards yet", "No sessions yet", "Could not load the board", "Retry", "Offline", "Retry now", "Server restarted", "This link has expired", "Stopped: usage limit", "Resume until 00:00", "rejected", "Approve queued", "Stalled", "Running", "Idle", "Runner paused", "No board server", "openboard up", "Committing", "Committed", "Commit failed"]) {
       assert.match(sheet, new RegExp(line), line)
     }
     await page.read(axeSource)

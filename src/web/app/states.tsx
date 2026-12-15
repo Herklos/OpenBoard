@@ -2,6 +2,7 @@ import { panel, postAction, refresh } from "./data.ts"
 import { Button } from "./ui/button.tsx"
 import { Card } from "./ui/card.tsx"
 import { Pill } from "./ui/pill.tsx"
+import { STATE_TEXT } from "../text.ts"
 import { actionCopy, emptyState, expiredLink, offlineBanner, restartStrip, statusPill, usageBanner, viewError } from "./states.ts"
 
 export function EmptyState({ kind }: { kind: "needs" | "board" | "activity" }) {
@@ -51,6 +52,17 @@ export function OfflineBanner({ seconds }: { seconds: number }) {
 
 export function RestartStrip() {
   return <p class="banner banner-info" data-restart role="status"><strong>{restartStrip.title}</strong> {restartStrip.body}</p>
+}
+
+export function StoppedBanner() {
+  const copy = STATE_TEXT["journal stopped"]
+  return (
+    <p class="banner banner-warn" data-no-server role="status">
+      <strong>No board server</strong>
+      <span>{copy.text}</span>
+      <code>{copy.command}</code>
+    </p>
+  )
 }
 
 export function ExpiredLink() {
@@ -112,6 +124,7 @@ export function StatesSheet() {
       <ViewError status={500} path="/api/views/board" />
       <OfflineBanner seconds={4} />
       <RestartStrip />
+      <StoppedBanner />
       <ExpiredLink />
       <UsageStop stop={{ key: "cost", used: 5.02, limit: 5 }} />
       <p class="banner banner-danger" data-rejected role="alert">2 inbox files were rejected</p>
