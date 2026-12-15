@@ -190,7 +190,7 @@ function usageSample(role: string, data: Record<string, unknown>): UsageSample {
 export function partialUsageText(usage: Pick<UsageRow, "total" | "missingTokens">): string | undefined {
   if (typeof usage.total !== "number" || !usage.missingTokens) return
   const sessions = usage.missingTokens === 1 ? "1 session" : `${usage.missingTokens} sessions`
-  return `${usage.total.toLocaleString("en-US")} tokens, partial: ${sessions} without usage`
+  return `${formatTokenCount(usage.total)} tokens, partial: ${sessions} without usage`
 }
 
 function usageRow(samples: UsageSample[]): UsageRow {
@@ -715,13 +715,14 @@ export function formatStats(stats: BoardStats): string {
   const lines: string[] = []
   lines.push(`window: ${windowLabel(stats.window)}`)
   lines.push(`tasks/h: ${stats.tasksPerHour}`)
-  lines.push(`held: ${stats.held}`)
-  lines.push(`requeued: ${stats.requeued}`)
+  const count = (value: StatValue) => typeof value === "number" ? formatTokenCount(value) : value
+  lines.push(`held: ${count(stats.held)}`)
+  lines.push(`requeued: ${count(stats.requeued)}`)
   lines.push("parallelism:")
   if (typeof stats.parallelism === "string") lines.push(`  ${stats.parallelism}`)
   else {
     for (const [role, value] of Object.entries(stats.parallelism)) {
-      lines.push(typeof value === "string" ? `  ${role}: ${value}` : `  ${role}: max ${value.max}, average ${value.average}`)
+      lines.push(typeof value === "string" ? `  ${role}: ${value}` : `  ${role}: max ${formatTokenCount(value.max)}, average ${value.average}`)
     }
   }
   lines.push("tasks:")
@@ -735,23 +736,23 @@ export function formatStats(stats: BoardStats): string {
   if (typeof stats.roles === "string") lines.push(`  ${stats.roles}`)
   else {
     for (const [role, row] of Object.entries(stats.roles)) {
-      const failures = Object.entries(row.failures).map(([kind, n]) => `${kind} ${n}`).join(", ") || "none"
-      lines.push(`  ${role}: ${countPhrase(row.sessions, "session")}, occupied ${row.occupied}, idle ${row.idle}, limit ${row.limit}, failures ${failures}, rejections ${row.rejections}, cycleMs ${row.cycleMs}`)
+      const failures = Object.entries(row.failures).map(([kind, n]) => `${kind} ${formatTokenCount(n)}`).join(", ") || "none"
+      lines.push(`  ${role}: ${countPhrase(row.sessions, "session")}, occupied ${row.occupied}, idle ${formatTokenCount(row.idle)}, limit ${formatTokenCount(row.limit)}, failures ${failures}, rejections ${formatTokenCount(row.rejections)}, cycleMs ${row.cycleMs}`)
     }
   }
   lines.push("ownerFiled:")
   const filings = Object.entries(stats.ownerFiled)
   if (!filings.length) lines.push("  none")
-  for (const [kind, n] of filings) lines.push(`  ${kind}: ${n}`)
+  for (const [kind, n] of filings) lines.push(`  ${kind}: ${formatTokenCount(n)}`)
   lines.push("gates:")
   const gates = Object.entries(stats.gates)
   if (!gates.length) lines.push("  none")
-  for (const [kind, row] of gates) lines.push(`  ${kind}: owner ${row.owner}, policy ${row.policy}`)
+  for (const [kind, row] of gates) lines.push(`  ${kind}: owner ${formatTokenCount(row.owner)}, policy ${formatTokenCount(row.policy)}`)
   lines.push("usage:")
   if (typeof stats.usage === "string") lines.push(`  ${stats.usage}`)
   else {
     const cell = (value: StatValue) => typeof value === "number" ? formatTokenCount(value) : value
-    const line = (name: string, row: UsageRow) => `    ${name}: sessions ${row.sessions}, input ${cell(row.input)}, output ${cell(row.output)}, reasoning ${cell(row.reasoning)}, cache read ${cell(row.cacheRead)}, total ${cell(row.total)}, cost ${typeof row.cost === "number" ? formatCost(row.cost) : row.cost}`
+    const line = (name: string, row: UsageRow) => `    ${name}: sessions ${formatTokenCount(row.sessions)}, input ${cell(row.input)}, output ${cell(row.output)}, reasoning ${cell(row.reasoning)}, cache read ${cell(row.cacheRead)}, total ${cell(row.total)}, cost ${typeof row.cost === "number" ? formatCost(row.cost) : row.cost}`
     for (const [label, rows] of [["role", stats.usage.byRole], ["model", stats.usage.byModel], ["provider", stats.usage.byProvider]] as const) {
       lines.push(`  ${label}:`)
       for (const [name, row] of Object.entries(rows)) lines.push(line(name, row))

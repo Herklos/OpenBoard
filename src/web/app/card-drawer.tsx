@@ -3,6 +3,7 @@ import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, pane
 import { ActionRow } from "./actions.tsx"
 import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Circle, Copy, FileText, GitBranch, Pencil, Play, Search, ShieldCheck, Square, Terminal, X } from "lucide-preact"
 import { activityIconName, childIconName, type ChildIconName } from "./activity-icon.ts"
+import { formatCost, formatTokenCount } from "../../text.ts"
 import { acceptanceLine, blockCopy, childTime, claimLine, commitChip, copyCommand, doneCopy, drawerFace, eventLabel, groupEvents, inlineParts, kindDomain, linkedRows, reviewCopy, runningCopy, stateDwell, summaryText, unblockActions, usageLine, type TimelineEvent, type TimelineGroup } from "./model.ts"
 import { leaseView } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
@@ -310,7 +311,9 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           <section class="drawer-section">
             <h3>Usage</h3>
             <p>
-              {usageLine(usage, 0)}
+              {typeof usage.tokens === "number" ? <span title={String(Math.trunc(usage.tokens))}>{formatTokenCount(usage.tokens)} tokens</span> : null}
+              {typeof usage.tokens === "number" && typeof usage.cost_usd === "number" ? " · " : ""}
+              {typeof usage.cost_usd === "number" ? formatCost(usage.cost_usd) : null}
               {usageLine(usage, 0) && fileLabel ? " · " : ""}
               {fileLabel ? <button type="button" class="usage-files" aria-expanded={filesOpen ? "true" : "false"} onClick={() => setFilesOpen((value) => !value)}><span class="chev"><ChevronRight size={16} aria-hidden="true" /></span>{fileLabel}</button> : null}
             </p>

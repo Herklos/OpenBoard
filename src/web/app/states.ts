@@ -1,3 +1,5 @@
+import { formatTokenCount } from "../../text.ts"
+
 export const SKELETON_AFTER_MS = 300
 
 export function showSkeleton(elapsedMs: number, ready: boolean): boolean {
@@ -29,8 +31,8 @@ export const expiredLink = {
 }
 
 export function usageBanner(stop: { key?: string; used?: number; limit?: number }): { title: string; body: string; action: string } {
-  const used = typeof stop.used === "number" ? String(stop.used) : "n/a"
-  const limit = typeof stop.limit !== "number" ? "n/a" : stop.key === "cost" ? `$${stop.limit}` : String(stop.limit)
+  const used = typeof stop.used !== "number" ? "n/a" : stop.key === "cost" ? String(stop.used) : formatTokenCount(stop.used)
+  const limit = typeof stop.limit !== "number" ? "n/a" : stop.key === "cost" ? `$${stop.limit}` : formatTokenCount(stop.limit)
   return {
     title: "Stopped: usage limit",
     body: `${used} of ${limit} today. Running sessions finish. Resumes at 00:00.`,

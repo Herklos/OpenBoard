@@ -98,7 +98,7 @@ export function formatStatus(input: {
       return bits.filter((bit) => bit !== undefined && bit !== "").join(" · ")
     }).join("; ")
   }
-  const base = `0 running · ${input.needs} need you · ${input.queued} queued · ${input.sessions} sessions today`
+  const base = `0 running · ${formatTokenCount(input.needs)} need you · ${formatTokenCount(input.queued)} queued · ${formatTokenCount(input.sessions)} sessions today`
   return input.waiting ? `${base} · ${input.waiting}` : base
 }
 
@@ -433,8 +433,9 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
       return up ? entry("runner", `${role} resumed (${value(d.via) || "owner"})`)
         : `${t} runner ${d.role} resumed (${d.via ?? "owner"})`
     case "runner_usage_stopped":
-      return up ? entry("runner", `usage stop: ${value(d.key)} reached ${value(d.limit)} (used ${value(d.used)}). Resume with openboard runner resume usage`, "error")
-        : `${t} usage stop ${d.key} reached ${d.limit} (used ${d.used})`
+      const amount = d.key === "cost" ? (n: unknown) => n : (n: unknown) => typeof n === "number" ? formatTokenCount(n) : n
+      return up ? entry("runner", `usage stop: ${value(d.key)} reached ${value(amount(d.limit))} (used ${value(amount(d.used))}). Resume with openboard runner resume usage`, "error")
+        : `${t} usage stop ${d.key} reached ${amount(d.limit)} (used ${amount(d.used)})`
     case "runner_usage_resumed":
       return up ? entry("runner", "usage stop resumed")
         : `${t} usage stop resumed (${d.via ?? "owner"})`

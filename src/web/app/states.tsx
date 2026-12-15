@@ -85,7 +85,7 @@ export function UsageStop({ stop }: { stop: { key?: string; used?: number; limit
   return (
     <p class="banner banner-warn" data-usage-stop role="status">
       <strong>{copy.title}</strong>
-      <span>{copy.body}</span>
+      <span title={stop.key !== "cost" && typeof stop.used === "number" ? String(Math.trunc(stop.used)) : undefined}>{copy.body}</span>
       <Button label={copy.action} variant="accent" onClick={resume} />
     </p>
   )

@@ -329,7 +329,7 @@ test("agent rows add why, step limit, recent events and last tool age", async ()
     board.note("runner_stopped", { role: "builder", session: "s-run", record: id, outcome: "limit", reason: "step_limit" })
     board.note("runner_usage_stopped", { key: "tokens", limit: 100000, used: 102436 })
     const stopped = ((await get("/api/agents")).agents as Record<string, unknown>[]).find((row) => row.role === "builder")
-    assert.equal(stopped?.why, "Stopped: usage limit reached (tokens 102,436 of 100,000).")
+    assert.equal(stopped?.why, "Stopped: usage limit reached (tokens 102k of 100k).")
   } finally {
     board.close()
     await web.close()

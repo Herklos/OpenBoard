@@ -3,6 +3,7 @@ import { Check, Copy } from "lucide-preact"
 import { activityEvents, domains, go, home, liveAgents, needs, openId, panel, postAction, setup, setupHold, writeMode } from "./data.ts"
 import { UsageStop } from "./states.tsx"
 import { activityLines } from "../event-label.ts"
+import { formatTokenCount } from "../../text.ts"
 import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, runningEmpty, spendText } from "./present.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
@@ -19,6 +20,10 @@ function useNow(): number {
     return () => clearInterval(id)
   }, [])
   return now
+}
+
+function count(n: number) {
+  return <span title={String(n)}>{formatTokenCount(n)}</span>
 }
 
 function age(seconds?: number): string {
@@ -131,10 +136,10 @@ export function HomeScreen() {
       <SetupChecklist />
       <AskBar />
       <a class="today" href="#screen=stats" onClick={(event) => { event.preventDefault(); go("#screen=stats") }}>
-        <span data-metric="sessions"><b>{facts ? `${facts.sessions} / ${facts.limit}` : "n/a"}</b><span>Sessions</span><span class="meter" aria-hidden="true"><i style={`width:${pct}%`} /></span></span>
-        <span data-metric="done"><b>{facts ? facts.done : "n/a"}</b><span>Cards done</span></span>
-        <span data-metric="failed"><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? facts.failures : "n/a"}</b><span>Failed</span>{facts?.failureNote ? <span class="subline">{facts.failureNote}</span> : null}</span>
-        <span data-metric="spend"><b class={spend.value === "n/a" || spend.value === "partial" ? "na" : ""}>{spend.value}</b><span>Spend</span><span class="subline">{spend.sub}</span></span>
+        <span data-metric="sessions"><b>{facts ? <>{count(facts.sessions)} / {count(facts.limit)}</> : "n/a"}</b><span>Sessions</span><span class="meter" aria-hidden="true"><i style={`width:${pct}%`} /></span></span>
+        <span data-metric="done"><b>{facts ? count(facts.done) : "n/a"}</b><span>Cards done</span></span>
+        <span data-metric="failed"><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? count(facts.failures) : "n/a"}</b><span>Failed</span>{facts?.failureNote ? <span class="subline">{facts.failureNote}</span> : null}</span>
+        <span data-metric="spend"><b class={spend.value === "n/a" || spend.value === "partial" ? "na" : ""}>{spend.value}</b><span>Spend</span><span class="subline" title={typeof facts?.tokens === "number" ? String(facts.tokens) : undefined}>{spend.sub}</span></span>
       </a>
       <div class="home-grid">
         <div>

@@ -1,5 +1,9 @@
 import assert from "node:assert/strict"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
+import { build } from "esbuild"
 import { todayFacts } from "../src/web/live.ts"
 import { homePill } from "../src/web/app/model.ts"
 import { needPillKind } from "../src/web/app/needs.ts"
@@ -140,3 +144,146 @@ test("home keeps health, next up and the latest handoff from the snapshot", asyn
   assert.equal(data.home.value.latestHandoff?.text, "left a note")
   assert.equal(data.home.value.todayFacts?.tokens, "n/a")
 })
+
+test("a today count over 999 renders compact with the exact value in title", async () => {
+  const doc = installDom()
+  const outfile = join(mkdtempSync(join(tmpdir(), "ob-home-")), "home.mjs")
+  await build({
+    stdin: {
+      contents: `export { render, h } from "preact"
+export { HomeScreen } from "./src/web/app/home.tsx"
+export { home, liveAgents, needs, activityEvents } from "./src/web/app/data.ts"`,
+      resolveDir: new URL("..", import.meta.url).pathname,
+      sourcefile: "home-entry.tsx",
+      loader: "tsx",
+    },
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    outfile,
+    jsx: "automatic",
+    jsxImportSource: "preact",
+  })
+  const ui = await import(outfile)
+  ui.home.value = {
+    todayFacts: {
+      sessions: 1500, limit: 2000, done: 1200, failures: 1000,
+      failureNote: "", spend: "n/a", spendReason: "not reported", tokens: "n/a", tokensReason: "not reported",
+    },
+  }
+  ui.liveAgents.value = []
+  ui.needs.value = { items: [] }
+  ui.activityEvents.value = []
+  const root = doc.createElement("div")
+  doc.body.appendChild(root)
+  ui.render(ui.h(ui.HomeScreen, null), root)
+  try {
+    const metric = (name: string) => root.querySelector(`[data-metric="${name}"]`)
+    const titled = (name: string) => [...metric(name).querySelectorAll("[title]")].map((node) => ({
+      title: node.getAttribute("title"),
+      text: node.textContent,
+    }))
+    assert.deepEqual(titled("sessions"), [
+      { title: "1500", text: "1.5k" },
+      { title: "2000", text: "2k" },
+    ])
+    assert.deepEqual(titled("done"), [{ title: "1200", text: "1.2k" }])
+    assert.deepEqual(titled("failed"), [{ title: "1000", text: "1k" }])
+  } finally {
+    ui.render(null, root)
+  }
+})
+
+type Mini = {
+  nodeType: number
+  nodeName: string
+  parentNode: Mini | null
+  childNodes: Mini[]
+  attributes: Map<string, string>
+  listeners: Map<string, ((event: Record<string, unknown>) => void)[]>
+  style: { cssText: string }
+  textContent: string
+  setAttribute: (name: string, value: string) => void
+  getAttribute: (name: string) => string | null
+  hasAttribute: (name: string) => boolean
+  removeAttribute: (name: string) => void
+  appendChild: (child: Mini) => Mini
+  insertBefore: (child: Mini, ref: Mini | null) => Mini
+  removeChild: (child: Mini) => Mini
+  addEventListener: (name: string, fn: (event: Record<string, unknown>) => void) => void
+  removeEventListener: (name: string, fn: unknown) => void
+  querySelector: (sel: string) => Mini | null
+  querySelectorAll: (sel: string) => Mini[]
+}
+
+function installDom() {
+  function link(parent: Mini): void {
+    let prev: Mini | null = null
+    for (const child of parent.childNodes) {
+      child.parentNode = parent
+      ;(child as Mini & { previousSibling: Mini | null; nextSibling: Mini | null }).previousSibling = prev
+      ;(child as Mini & { nextSibling: Mini | null }).nextSibling = null
+      if (prev) (prev as Mini & { nextSibling: Mini | null }).nextSibling = child
+      prev = child
+    }
+  }
+  const match = (node: Mini, sel: string) => {
+    const one = sel.trim()
+    const attr = /^\[([^\]=]+)(?:="([^"]*)")?\]$/.exec(one)
+    if (!attr) return node.nodeName === one.toUpperCase()
+    return attr[2] === undefined ? node.hasAttribute(attr[1]!) : node.getAttribute(attr[1]!) === attr[2]
+  }
+  function make(doc: { createTextNode: (data: string) => Mini }, name: string, type = 1): Mini {
+    const node = {
+      nodeType: type, nodeName: type === 3 ? "#text" : name.toUpperCase(), parentNode: null as Mini | null, childNodes: [] as Mini[],
+      attributes: new Map<string, string>(), listeners: new Map<string, ((event: Record<string, unknown>) => void)[]>(),
+      style: { cssText: "" }, data: "",
+    } as Mini & { data?: string }
+    const textOf = (current: Mini & { data?: string }): string => current.nodeType === 3 ? current.data ?? "" : current.childNodes.map((child) => textOf(child as Mini & { data?: string })).join("")
+    Object.defineProperty(node, "textContent", {
+      get() { return textOf(node) },
+      set(value: string) { node.childNodes = []; if (value) node.appendChild(doc.createTextNode(value)) },
+    })
+    node.setAttribute = (attr, value) => { node.attributes.set(attr, String(value)) }
+    node.getAttribute = (attr) => node.attributes.get(attr) ?? null
+    node.hasAttribute = (attr) => node.attributes.has(attr)
+    node.removeAttribute = (attr) => { node.attributes.delete(attr) }
+    node.appendChild = (child) => { if (child.parentNode) child.parentNode.removeChild(child); node.childNodes.push(child); link(node); return child }
+    node.insertBefore = (child, ref) => {
+      if (child.parentNode) child.parentNode.removeChild(child)
+      const index = ref ? node.childNodes.indexOf(ref) : -1
+      if (index < 0) node.childNodes.push(child)
+      else node.childNodes.splice(index, 0, child)
+      link(node)
+      return child
+    }
+    node.removeChild = (child) => { node.childNodes = node.childNodes.filter((item) => item !== child); child.parentNode = null; link(node); return child }
+    node.addEventListener = () => {}
+    node.removeEventListener = () => {}
+    node.querySelectorAll = (sel) => {
+      const found: Mini[] = []
+      const walk = (current: Mini) => {
+        if (current !== node && current.nodeType === 1 && match(current, sel)) found.push(current)
+        for (const child of current.childNodes) walk(child)
+      }
+      walk(node)
+      return found
+    }
+    node.querySelector = (sel) => node.querySelectorAll(sel)[0] ?? null
+    return node
+  }
+  const doc = {} as Mini & { body: Mini; createElement: (name: string) => Mini; createElementNS: (ns: string, name: string) => Mini; createTextNode: (data: string) => Mini }
+  Object.assign(doc, make(doc, "document", 9))
+  doc.createElement = (name) => make(doc, name)
+  doc.createElementNS = (_ns, name) => make(doc, name)
+  doc.createTextNode = (data) => { const node = make(doc, "#text", 3) as Mini & { data?: string }; node.data = data; return node }
+  doc.body = doc.createElement("body")
+  const g = globalThis as unknown as { document: typeof doc; HTMLElement: typeof Object; Node: typeof Object; window: typeof doc; requestAnimationFrame: (fn: () => void) => number; cancelAnimationFrame: (id: number) => void }
+  g.document = doc
+  g.HTMLElement = class HTMLElement {}
+  g.Node = class Node {}
+  g.window = doc
+  g.requestAnimationFrame = (fn) => setTimeout(fn, 0) as unknown as number
+  g.cancelAnimationFrame = (id) => clearTimeout(id)
+  return doc
+}
