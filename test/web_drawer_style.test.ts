@@ -124,7 +124,16 @@ test("board and task lists open the styled card drawer", async (t) => {
     assert.equal(fromBoard.closeLabel, "Close (Esc)")
     assert.equal(fromBoard.closePx, 36)
     assert.equal(fromBoard.state, false)
-    assert.match(fromBoard.text, /Step \d+ of \d+/)
+    assert.match(fromBoard.text, /Step \d+ of 4/)
+    const gap = Number(await page.read(`(() => {
+      const head = document.querySelector(".drawer-head")
+      const body = document.querySelector(".drawer-body")
+      const first = body?.firstElementChild
+      if (!head || !body) return -1
+      const top = first ? first.getBoundingClientRect().top : body.getBoundingClientRect().top
+      return Math.round(top - head.getBoundingClientRect().bottom)
+    })()`))
+    assert.equal(gap, 16)
     assert.equal(fromBoard.na, false)
     const layout = await page.read(`(() => {
       const slots = [...document.querySelectorAll("[data-cluster='right'] [data-slot]")].map((node) => node.getAttribute("data-slot"))

@@ -16,6 +16,7 @@ export type TimelineEvent = {
   reason?: string
   ok?: boolean
   role?: string
+  via?: string
 }
 export type TimelineGroup = {
   key: string
@@ -116,6 +117,18 @@ export function cardActions(item: NeedRow): ActionSpec[] {
   }
   if (item.requeueable === true && out.length < 3) out.push({ id: "requeue", label: "Requeue", filled: out.length === 0, needsNote: true })
   return out.slice(0, 3)
+}
+
+export function drawerFooterActions(item: NeedRow): ActionSpec[] {
+  const actions = cardActions(item)
+  if (Array.isArray(item.options) && item.options.length) return actions
+  const face = drawerFace(item)
+  const secondary = actions.filter((row) => row.id === "requeue").map((row) => ({ ...row, filled: false }))
+  if (face.badge === "Needs review" || item.gate === true) return actions.filter((row) => row.id === "approve" || row.id === "reject")
+  if (face.badge === "Blocked") return secondary
+  if (face.badge === "Running") return []
+  if (face.badge === "Done") return secondary
+  return actions.filter((row) => row.id !== "requeue").concat(secondary).slice(0, 3)
 }
 
 export function groupTag(item: NeedRow): string {
@@ -281,7 +294,7 @@ export function drawerFace(record: NeedRow): DrawerFace {
     badge = "Blocked"
     tone = "danger"
     callout = "blocked"
-    stage = column === "queued" && status === "open" ? "Draft" : "Ready"
+    stage = guard || column !== "queued" || status !== "open" ? "Ready" : "Draft"
   } else if (phase.startsWith("leased") || column === "in_progress" || column === "in_review" || status === "running") {
     badge = "Running"
     tone = "accent"
@@ -467,11 +480,56 @@ export function sessionBlocks(events: TimelineEvent[]): SessionBlock[] {
   })
 }
 
+const PHASE_LINE: Record<string, string> = {
+  queued: "Moved to Ready",
+  leased: "Moved to Running",
+  awaiting_approval: "Sent for your approval",
+  done: "Moved to Done",
+  held: "Moved to Needs you",
+  failed: "Marked failed",
+  cancelled: "Cancelled",
+}
+
+const VERB_LINE: Record<string, string> = {
+  advanced: "Moved to the next step",
+  filed: "Filed",
+  claimed: "Claimed",
+  released: "Released",
+  lease_expired: "Lease expired",
+  lease_released: "Session ended",
+  submitted: "Submitted",
+  verified: "Verified",
+  approved: "Approved",
+  accepted: "Approved",
+  rejected: "Rejected",
+  approval_requested: "Sent for your approval",
+  held: "Moved to Needs you",
+  requeued: "Requeued",
+  cancelled: "Cancelled",
+  failed: "Marked failed",
+  decided: "Decided",
+  started: "Started",
+  stopped: "Stopped",
+  blocked: "Blocked",
+}
+
+function statusLine(verb: string): string | undefined {
+  const match = /^Status:\s*([A-Za-z0-9_]+)\s*->\s*([A-Za-z0-9_]+)$/.exec(verb.trim())
+  if (!match) return
+  const from = match[1] ?? ""
+  const to = match[2] ?? ""
+  if (from === "leased" && to === "held") return "Session ended, card held"
+  return PHASE_LINE[to] ?? "Moved to the next step"
+}
+
 export function eventLabel(event: TimelineEvent): string {
+  const status = statusLine(event.verb)
+  if (status) return status
   if (event.verb === "Verified" && event.ok !== false) return event.target ? `Guard check passed: cites ${event.target}` : "Guard check passed"
   const times = event.count && event.count > 1 ? ` ×${event.count}` : ""
   const target = event.target ? ` ${event.target}` : ""
-  const head = `${event.verb}${target}${times}`
+  const mapped = VERB_LINE[event.verb.toLowerCase()]
+  const head = mapped ? `${mapped}${times}` : `${event.verb}${target}${times}`
   const dur = durationLabel(event.durationMs)
   return dur ? `${head} · ${dur}` : head
 }
@@ -535,7 +593,7 @@ export function groupEvents(events: TimelineEvent[]): TimelineGroup[] {
     let outcome = ""
     let single = true
     let open = false
-    if (kind === "filed") label = `Filed by ${who}`
+    if (kind === "filed") label = `Filed by ${who}${event.via ? ` (${event.via})` : ""}`
     else if (kind === "handoff") {
       label = number ? `Handoff from session ${number}` : `Handoff from ${event.target || "the previous session"}`
       single = false
@@ -608,27 +666,45 @@ export function usageLine(usage: { tokens?: unknown; cost_usd?: unknown }, files
   return parts.join(" · ")
 }
 
-export function linkedRows(record: NeedRow): { relation: string; id: string }[] {
-  const out: { relation: string; id: string }[] = []
+export type LinkRow = { relation: string; id: string; title?: string; state?: string; tone?: DrawerTone }
+
+export function linkedRows(record: NeedRow): LinkRow[] {
+  const out: LinkRow[] = []
   const seen = new Set<string>()
+  const spec = specTarget(record)
+  const known = new Map<string, NeedRow>()
+  if (Array.isArray(record.neighbors)) {
+    for (const row of record.neighbors) {
+      if (row && typeof row === "object" && typeof (row as { id?: unknown }).id === "string") known.set((row as { id: string }).id, row as NeedRow)
+    }
+  }
   const add = (relation: string, id: unknown) => {
     if (typeof id !== "string" || !id || seen.has(`${relation}:${id}`)) return
     seen.add(`${relation}:${id}`)
-    out.push({ relation, id })
+    const neighbor = known.get(id)
+    const face = neighbor ? drawerFace(neighbor) : undefined
+    const title = typeof neighbor?.title === "string" ? neighbor.title.trim() : ""
+    out.push({
+      relation,
+      id,
+      ...(title ? { title } : {}),
+      ...(face ? { state: face.badge, tone: face.tone } : {}),
+    })
   }
-  if (Array.isArray(record.cites)) for (const id of record.cites) add("Cites", id)
+  if (Array.isArray(record.cites)) for (const id of record.cites) add(id === spec ? "Spec" : "Cites", id)
   const links = Array.isArray(record.links) ? record.links : []
   for (const link of links) {
     if (!link || typeof link !== "object") continue
     const row = link as { type?: unknown; target?: unknown }
     const type = String(row.type ?? "")
     const target = row.target
-    if (type === "cites") add("Cites", target)
+    if (type === "cites") add(target === spec ? "Spec" : "Cites", target)
     else if (type === "depends_on") add("Depends on", target)
     else if (type === "blocks") add("Blocks", target)
     else if (type === "part_of") add(/^E-/.test(String(target ?? "")) ? "Epic" : "Parent", target)
     else if (type === "related_to") add("Related", target)
   }
+  if (spec) add("Spec", spec)
   return out
 }
 

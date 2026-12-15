@@ -1232,6 +1232,11 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       cites: [...record.cites],
       refs: [...(record.refs ?? [])],
       links: record.links.map((link) => ({ type: link.type, target: link.target })),
+      neighbors: [...new Set([...record.cites, ...record.links.map((link) => link.target)])].map((id) => {
+        const other = byId.get(id)
+        if (!other) return { id }
+        return { id, title: other.title, status: other.status, phase: other.run.phase, column: columnOf(other, state.config.roles, now) }
+      }),
       domain: domainOf(record, state.config),
       lease: (() => {
         const active = leaseActive(record, now)

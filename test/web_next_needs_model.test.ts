@@ -19,11 +19,13 @@ import {
   offsetLabel,
   decisionTag,
   drawerFace,
+  drawerFooterActions,
   drawerMeta,
   runningCopy,
   elapsedClock,
   eventLabel,
   groupEvents,
+  linkedRows,
   humanDuration,
   historyLayout,
   hitRecordId,
@@ -167,6 +169,82 @@ test("history lists milestones newest first with each session nested", () => {
   assert.equal(layout[1]!.sessions[1]!.session, "s1")
   assert.deepEqual(layout[1]!.sessions[1]!.events.map((event) => event.verb), ["Read", "Held"])
   assert.equal(layout[1]!.sessions[1]!.open, true)
+})
+
+test("the stepper counts the stage, not the workflow step", () => {
+  const running = drawerFace({ phase: "leased", column: "in_progress", status: "open", step: "1/2" })
+  assert.equal(running.stage, "Running")
+  assert.equal(running.stepN, 2)
+  assert.equal(running.stepTotal, 4)
+  const blocked = drawerFace({
+    phase: "queued", column: "queued", status: "open", step: "1/2",
+    waitingReason: { kind: "guard", text: "needs an approved spec" },
+  })
+  assert.equal(blocked.stage, "Ready")
+  assert.equal(blocked.stepN, 1)
+  assert.equal(blocked.stepTotal, 4)
+  assert.equal(drawerFace({ phase: "awaiting_approval", column: "needs_you", status: "open", step: "3/8" }).stepN, 3)
+  assert.equal(drawerFace({ phase: "done", status: "done", step: "done" }).stepN, 4)
+  assert.equal(drawerFace({ phase: "queued", column: "queued", status: "open", step: "1/1" }).stepN, 0)
+})
+
+test("timeline labels stay plain for every server status and verb", () => {
+  const phases = ["queued", "leased", "awaiting_approval", "done", "held", "failed", "cancelled"]
+  const verbs = ["Advanced", "Claimed", "Submitted", "Verified", "Started", "Stopped", "filed", "claimed", "released", "lease_expired", "lease_released", "submitted", "advanced", "held", "approved", "requeued", "cancelled", "rejected", "decided", "failed", "approval_requested", "accepted"]
+  const labels = [
+    eventLabel({ seq: 1, t: "2026-01-01T00:00:00.000Z", verb: "Advanced" }),
+    eventLabel({ seq: 1, t: "2026-01-01T00:00:00.000Z", verb: "Status: leased -> held" }),
+    eventLabel({ seq: 1, t: "2026-01-01T00:00:00.000Z", verb: "Status: leased -> awaiting_approval" }),
+    eventLabel({ seq: 1, t: "2026-01-01T00:00:00.000Z", verb: "held" }),
+  ]
+  assert.equal(labels[0], "Moved to the next step")
+  assert.equal(labels[1], "Session ended, card held")
+  assert.equal(labels[2], "Sent for your approval")
+  assert.equal(labels[3], "Moved to Needs you")
+  for (const from of phases) {
+    for (const to of phases) {
+      if (from === to) continue
+      labels.push(eventLabel({ seq: 1, t: "2026-01-01T00:00:00.000Z", verb: `Status: ${from} -> ${to}` }))
+    }
+  }
+  for (const verb of verbs) labels.push(eventLabel({ seq: 1, t: "2026-01-01T00:00:00.000Z", verb }))
+  const filed = groupEvents([{ seq: 1, t: "2026-01-01T00:00:00.000Z", verb: "filed", kind: "history", role: "owner", via: "cli" }])
+  labels.push(filed[0]!.label)
+  assert.equal(filed[0]!.label, "Filed by You (cli)")
+  for (const label of labels) {
+    assert.equal(label.includes("->"), false, label)
+    assert.equal(label.includes("_"), false, label)
+    assert.equal(/^[a-z][a-z0-9]*$/.test(label), false, label)
+  }
+})
+
+test("linked rows carry relation, title and state when the record is known", () => {
+  const rows = linkedRows({
+    kind: "task",
+    cites: ["S-1"],
+    links: [{ type: "blocks", target: "T-5" }],
+    neighbors: [
+      { id: "S-1", title: "Add shout", status: "approved", phase: "done", column: "done" },
+      { id: "T-5", title: "Filter chips", status: "open", phase: "queued", column: "queued" },
+    ],
+  })
+  assert.deepEqual(rows.map((row) => row.relation), ["Spec", "Blocks"])
+  assert.equal(rows[0]!.title, "Add shout")
+  assert.equal(rows[0]!.state, "Done")
+  assert.equal(rows[1]!.title, "Filter chips")
+  assert.equal(rows[1]!.state, "Draft")
+  const bare = linkedRows({ cites: ["S-9"] })
+  assert.equal(bare[0]!.title, undefined)
+  assert.equal(bare[0]!.state, undefined)
+})
+
+test("drawer footer buttons follow the card state", () => {
+  const seen = { phase: "awaiting_approval", step: "review", pendingHash: "h" }
+  assert.deepEqual(drawerFooterActions({ gate: true, seen, requeueable: true }).map((row) => [row.id, row.filled]), [["approve", true], ["reject", false]])
+  assert.deepEqual(drawerFooterActions({ requeueable: true, phase: "held", status: "open", column: "held" }).map((row) => [row.id, row.filled]), [["requeue", false]])
+  assert.deepEqual(drawerFooterActions({ phase: "leased", column: "in_progress", status: "open", requeueable: true }), [])
+  assert.deepEqual(drawerFooterActions({ phase: "done", status: "done", requeueable: true }).map((row) => row.id), ["requeue"])
+  assert.equal(drawerFooterActions({ phase: "done", status: "done" }).length, 0)
 })
 
 test("eventLabel and groupEvents name sessions, guards, verdicts and handoffs", () => {

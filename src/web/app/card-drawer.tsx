@@ -29,7 +29,7 @@ function historyEvents(rows: Record<string, unknown>[]): TimelineEvent[] {
   return rows.flatMap((entry, index) => {
     const verb = typeof entry.event === "string" ? entry.event : typeof entry.milestone === "string" ? entry.milestone : ""
     if (!verb) return []
-    const by = entry.by && typeof entry.by === "object" ? entry.by as { role?: unknown } : {}
+    const by = entry.by && typeof entry.by === "object" ? entry.by as { role?: unknown; via?: unknown } : {}
     return [{
       seq: typeof entry.seq === "number" ? entry.seq : -(index + 1),
       t: typeof entry.ts === "string" ? entry.ts : "",
@@ -37,6 +37,7 @@ function historyEvents(rows: Record<string, unknown>[]): TimelineEvent[] {
       kind: "history",
       ...(typeof entry.reason === "string" ? { reason: entry.reason } : {}),
       ...(typeof by.role === "string" ? { role: by.role } : {}),
+      ...(typeof by.via === "string" ? { via: by.via } : {}),
       ...(typeof entry.milestone === "string" ? { target: entry.milestone } : {}),
     }]
   })
@@ -266,13 +267,14 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           <section class="drawer-section">
             <h3>Linked</h3>
             <ul class="links">{links.map((link) => {
-              const title = boardCards.value.find((card) => card.id === link.id)?.title ?? ""
+              const title = link.title || boardCards.value.find((card) => card.id === link.id)?.title || ""
               return (
                 <li key={`${link.relation}:${link.id}`}>
                   <button type="button" class="link-row" onClick={() => { openId.value = link.id }}>
                     <span>{link.relation}</span>
                     <IdChip id={link.id} />
                     {title ? <span>{title}</span> : null}
+                    {link.state ? <span class={`pill pill-${link.tone ?? "neutral"}`}>{link.state}</span> : null}
                   </button>
                 </li>
               )

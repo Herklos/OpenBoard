@@ -863,6 +863,22 @@ test("activity mapping, failures and a record view", () => {
   assert.equal(record.record.id, "T-1")
   assert.equal(record.record.body, "")
   assert.equal(record.record.history.length, 1)
+  assert.deepEqual(record.record.neighbors, [])
+})
+
+test("a record view names each linked card", () => {
+  const t = tmpBoard(() => NOW)
+  const spec = t.board.file({ kind: "spec_row", title: "Add shout" }, "planner")
+  t.board.claim("planner", { session: "s", model: "openai/gpt", agent: "planner" }, spec.id)
+  t.board.submit("s", spec.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "r", model: "anthropic/claude", agent: "reviewer" }, spec.id)
+  t.board.verify("r", spec.id, { verdict: "accept" })
+  t.board.decide(spec.id, "approve")
+  const task = t.board.file({ kind: "task", title: "Do it", cites: [spec.id] }, "planner")
+  const view = viewsFromBoard(t.board, { now: NOW, view: "record", id: task.id }) as { record: { neighbors: { id: string; title?: string; status?: string }[] } }
+  assert.equal(view.record.neighbors[0]?.id, spec.id)
+  assert.equal(view.record.neighbors[0]?.title, "Add shout")
+  assert.equal(view.record.neighbors[0]?.status, "approved")
 })
 
 test("text render clips to the width and does not interpret a title", () => {

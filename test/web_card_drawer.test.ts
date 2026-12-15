@@ -387,7 +387,7 @@ test("two live events before a re-render are both kept once", async () => {
   const text = root.textContent
   assert.equal(text.split("alpha-mark").length - 1, 1)
   assert.equal(text.split("beta-mark").length - 1, 1)
-  assert.equal(text.split("claimed").length - 1, 1)
+  assert.equal(text.split("Claimed").length - 1, 1)
   drawer.render(null, root)
 })
 
@@ -619,6 +619,7 @@ test("empty drawer sections stay hidden and a linked card opens in the same draw
     acceptance: [{ text: "Tags parse", state: "pass" }, { text: "URL keeps the tag", state: "todo" }],
     cites: ["S-1"],
     links: [{ type: "part_of", target: "E-4" }, { type: "depends_on", target: "T-5" }],
+    neighbors: [{ id: "S-1", title: "Add shout", status: "approved", phase: "done", column: "done" }],
     usage: { tokens: 412_000, cost_usd: 0.09 },
     evidence: { files: [{ path: "src/views.ts", change: "mod" }] },
     history: [{ ts: "2026-01-01T11:52:00.000Z", event: "filed", by: { role: "owner" } }],
@@ -630,7 +631,10 @@ test("empty drawer sections stay hidden and a linked card opens in the same draw
   assert.equal(nodesNamed(root, "STRONG").some((node) => node.textContent === "shout"), true)
   assert.match(root.textContent, /1 of 2 met/)
   assert.match(root.textContent, /412k tokens · \$0\.09 · 1 file/)
-  assert.match(root.textContent, /Cites/)
+  assert.match(root.textContent, /Spec/)
+  assert.match(root.textContent, /Add shout/)
+  assert.match(root.textContent, /Done/)
+  assert.equal(root.textContent.includes("Open spec"), false)
   assert.match(root.textContent, /Epic/)
   assert.match(root.textContent, /Depends on/)
   assert.match(root.textContent, /Filed by You/)

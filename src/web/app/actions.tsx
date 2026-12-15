@@ -1,6 +1,6 @@
 import { useRef, useState } from "preact/hooks"
 import { postAction, writeMode } from "./data.ts"
-import { cardActions, choosePayload, decidePayload, groupApplies, readOnlyCommands, rejectError, specTarget, type NeedRow, type Seen } from "./model.ts"
+import { cardActions, choosePayload, decidePayload, drawerFooterActions, groupApplies, readOnlyCommands, rejectError, specTarget, type NeedRow, type Seen } from "./model.ts"
 import { composerReadOnly, replyLead } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 
@@ -13,8 +13,8 @@ function seenOf(item: NeedRow): Seen | null {
 }
 
 export function ActionRow({ item, place }: { item: NeedRow; place?: "drawer" }) {
-  const actions = cardActions(item)
-  const spec = specTarget(item)
+  const actions = place === "drawer" ? drawerFooterActions(item) : cardActions(item)
+  const spec = place === "drawer" ? "" : specTarget(item)
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
   const [error, setError] = useState("")
