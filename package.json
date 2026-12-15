@@ -32,6 +32,7 @@
     "@anomaly/tear": "0.3.1",
     "@opencode/plugin": "^2.5.0",
     "@preact/signals": "^2.12.0",
+    "axe-core": "^4.14.1",
     "esbuild": "^0.28.2",
     "lucide-preact": "^1.91.0",
     "preact": "^10.29.8",

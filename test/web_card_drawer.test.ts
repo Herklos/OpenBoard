@@ -167,6 +167,7 @@ await build({
   stdin: {
     contents: `export { render, h } from "preact"
 export { CardDrawer } from "./src/web/app/card-drawer.tsx"
+export { UsageStop } from "./src/web/app/states.tsx"
 export { liveEvents, needs, writeMode } from "./src/web/app/data.ts"`,
     resolveDir: new URL("..", import.meta.url).pathname,
     sourcefile: "drawer-entry.tsx",
@@ -251,5 +252,18 @@ test("two live events before a re-render are both kept once", async () => {
   assert.equal(text.split("alpha-mark").length - 1, 1)
   assert.equal(text.split("beta-mark").length - 1, 1)
   assert.equal(text.split("claimed").length - 1, 1)
+  drawer.render(null, root)
+})
+
+test("the usage-stop banner Resume posts runner resume for usage", async () => {
+  const root = (globalThis as { document: { createElement: (name: string) => { childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.UsageStop, { stop: { key: "cost", used: 5.02, limit: 5 } }), root)
+  const resume = buttons(root).find((button) => button.text.includes("Resume"))
+  assert.ok(resume, "Resume")
+  const before = posts.length
+  resume.click()
+  await flush()
+  assert.deepEqual(posts[before], { action: "runner_resume", role: "usage" })
   drawer.render(null, root)
 })

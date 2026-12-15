@@ -19,7 +19,6 @@ export function Search({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Tab") {
-        event.preventDefault()
         setGroup((value) => (value + (event.shiftKey ? SEARCH_GROUPS.length - 1 : 1)) % SEARCH_GROUPS.length)
       } else if (event.key === "ArrowDown") { event.preventDefault(); setCursor((value) => Math.min(rows.length - 1, value + 1)) }
       else if (event.key === "ArrowUp") { event.preventDefault(); setCursor((value) => Math.max(0, value - 1)) }

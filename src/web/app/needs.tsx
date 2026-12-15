@@ -1,12 +1,14 @@
 import { useState } from "preact/hooks"
-import { inboxRefused, needs, needsCount, openId } from "./data.ts"
+import { cancelQueued, inboxItems, inboxRefused, needs, needsCount, openId, writerAlive } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
 import { ageLabel, blockerAge, cardTitle, decisionTag, groupTag, kindFilters, needSection, oldestLine, sectionLabel, whyText, type NeedRow, type SectionId } from "./model.ts"
-import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 import { clearRejectedHint, copyLabel } from "../text.ts"
+import { actionState } from "./states.ts"
+import { PendingAction } from "./states.tsx"
+import { EmptyState } from "./states.tsx"
 
 const PILL: Record<SectionId, string> = { approval: "approval", blocked: "blocked", question: "waiting" }
 
@@ -87,6 +89,12 @@ function NeedCard({ item }: { item: NeedRow }) {
       {meta(item) ? <p class="meta">{meta(item)}</p> : null}
       <Body item={item} />
       <ActionRow item={item} />
+      {(() => {
+        const pending = inboxItems.value.find((row) => row.state === "queued" && row.targetId === id)
+        if (!pending) return null
+        const state = actionState({ writerAlive: writerAlive.value }, Date.now(), Date.now() - (pending.ageMs ?? 0))
+        return <PendingAction action={pending.action} state={state} onCancel={pending.requestId ? () => { void cancelQueued(pending.requestId) } : undefined} />
+      })()}
     </article>
   )
 }
@@ -115,7 +123,7 @@ export function NeedsScreen() {
           <button type="button" aria-label={copyLabel} title={copyLabel} onClick={copy}>{copyLabel}</button>
         </p>
       ) : null}
-      {items.length === 0 ? <Card><p>Nothing needs you.</p></Card> : null}
+      {items.length === 0 ? <EmptyState kind="needs" /> : null}
       <div data-list>
         {sections.map((section) => {
           const rows = visible.filter((item) => needSection(item) === section)

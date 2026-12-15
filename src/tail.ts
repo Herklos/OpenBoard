@@ -422,7 +422,8 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
         const line = loginNeededLine(String(d.cause.provider), names)
         return up ? entry("runner", line, "error") : `${t} ${line}`
       }
-      return up ? entry("runner", `${role} suspended until ${value(localTime(String(d.until ?? "")))}: ${cause()}`, "error")
+      const when = value(localTime(String(d.until ?? "")))
+      return up ? entry("runner", `${role} suspended${when ? ` until ${when}` : ""}: ${cause()}`, "error")
         : `${t} ${suspensionLine(String(d.role ?? ""), Number(d.failures ?? 0), String(d.until ?? ""), d.cause)}`
     case "runner_tool":
       return up ? undefined : ""

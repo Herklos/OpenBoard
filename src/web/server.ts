@@ -27,7 +27,7 @@ import { journalSentence, mergeFeed, sessionView, visibleActivity } from "./feed
 import { renderToday, renderWorking, todayFacts, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
 import { renderStats } from "./stats-html.ts"
 import { pageAssets } from "./generated.ts"
-import { isQueuedStalled } from "./render.ts"
+import { isQueuedStalled } from "./queue.ts"
 import { openUrl } from "./open.ts"
 
 const GENESIS = "0".repeat(64)
@@ -685,6 +685,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const bytes = length === undefined ? 0 : Number(length)
       const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
       if (chunked || (Number.isFinite(bytes) && bytes > 0)) return fail(413)
+      if (path === "/next" || path === "/next.js" || path === "/next.css") {
+        res.writeHead(302, { ...SECURITY, Location: path === "/next" ? "/" : "/app" + path.slice("/next".length), "Cache-Control": "no-store" })
+        res.end()
+        return
+      }
       if (Object.hasOwn(pageAssets, path)) {
         const asset = pageAssets[path]!
         return send(res, 200, asset.body, asset.type)

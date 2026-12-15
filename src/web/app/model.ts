@@ -40,6 +40,13 @@ export function kindFilters(items: NeedRow[]): { id: string; label: string; coun
   return kinds
 }
 
+export function homePill(item: NeedRow): string {
+  if (String(item.kind ?? "") === "decision") return "decision"
+  const section = needSection(item)
+  if (section === "question") return "waiting"
+  return section
+}
+
 export function sectionLabel(id: SectionId): string {
   return SECTION_LABEL[id]
 }

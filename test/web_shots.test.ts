@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -33,16 +33,23 @@ test("web-shots exits 1 when chrome publishes no debug port", { timeout: 60_000 
   assert.match(err, /chrome started without a debug port/)
 })
 
-test("shot plan covers 8 screens, drawer, composer, sizes, themes and Needs me states", () => {
+test("web-shots runs axe on every capture and fails serious or critical violations", () => {
+  const text = readFileSync(join(ROOT, "scripts/web-shots.mjs"), "utf8")
+  assert.match(text, /axe\.run\(document/)
+  assert.match(text, /impact === "serious" \|\| item\.impact === "critical"/)
+  assert.match(text, /capturePng[\s\S]*axe/)
+})
+
+test("shot plan covers the main screens, drawers, composer, search and states", () => {
   assert.equal(SHOT_SCREENS.length, 8)
   assert.deepEqual(SHOT_SCREENS.map(([id]) => id), [
-    "needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats",
+    "home", "needs", "board", "tasks", "specs", "activity", "stats", "agents",
   ])
-  assert.deepEqual([...SHOT_OVERLAYS], ["drawer", "composer"])
-  assert.deepEqual(SHOT_SIZES.map((row) => row.join("x")), ["390x844", "768x1024", "1280x800"])
+  assert.deepEqual([...SHOT_OVERLAYS], ["card", "decision", "composer", "search", "states"])
+  assert.deepEqual(SHOT_SIZES.map((row) => row.join("x")), ["390x844", "820x900", "1280x800"])
   assert.deepEqual([...SHOT_THEMES], ["light", "dark"])
   assert.deepEqual([...SHOT_NEED_STATES], ["queued", "stalled", "refused", "reject-validation"])
   const matrix = SHOT_SCREENS.length + SHOT_OVERLAYS.length
-  assert.equal(matrix * SHOT_SIZES.length * SHOT_THEMES.length, 60)
+  assert.equal(matrix * SHOT_SIZES.length * SHOT_THEMES.length, 78)
   assert.equal(SHOT_HOME.length * SHOT_HOME_SIZES.length * SHOT_THEMES.length, 8)
 })

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, go, home, liveAgents, needs } from "./data.ts"
+import { UsageStop } from "./states.tsx"
 import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, spendText } from "./present.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
-import { needPillKind } from "./needs.ts"
+import { homePill } from "./model.ts"
 import { Pill } from "./ui/pill.tsx"
 
 function useNow(): number {
@@ -50,6 +51,7 @@ export function HomeScreen() {
   return (
     <div data-home>
       <h1 data-screen-name>Home</h1>
+      {needs.value.usageStop?.stopped ? <UsageStop stop={needs.value.usageStop} /> : null}
       <p class="sub">{pageDate(new Date(now))}</p>
       <a class="today" href="#screen=stats" onClick={(event) => { event.preventDefault(); go("#screen=stats") }}>
         <span data-metric="sessions"><b>{facts ? `${facts.sessions} / ${facts.limit}` : "n/a"}</b><span>Sessions</span><span class="meter" aria-hidden="true"><i style={`width:${pct}%`} /></span></span>
@@ -90,7 +92,7 @@ export function HomeScreen() {
                       <a href="#screen=needs" onClick={(event) => { event.preventDefault(); go("#screen=needs") }}>
                         <span class="item-top">
                           {item.id ? <IdChip id={item.id} /> : null}
-                          <Pill kind={needPillKind(item)} />
+                          <Pill kind={homePill(item)} />
                           <span class="grow" />
                           <span class="quiet">{age(item.ageSeconds)}</span>
                         </span>

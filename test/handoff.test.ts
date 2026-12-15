@@ -5,7 +5,7 @@ import { TOOLS, runTool } from "../src/tools.ts"
 import { Runner } from "../src/runner.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { jumpQuery } from "../src/web/render.ts"
+
 
 const tool = (name: string) => TOOLS.find((item) => item.name === name)!
 const call = (t: ReturnType<typeof tmpBoard>, name: string, who: typeof A, input: Record<string, unknown> = {}) => {
@@ -93,7 +93,8 @@ test("views keep the last 3 handoffs and activity and search can find the text",
   const activity = viewsFromBoard(t.board, { now, view: "activity" }).activity as { events: { verb: string; detail: string; text?: string }[] }
   const row = activity.events.find((item) => item.verb === "handoff" && item.text === "four")
   assert.equal(row?.detail, "left a handoff")
-  assert.deepEqual(jumpQuery([{ id, title: "Bound retries", text: row?.text }], "four").map((item) => item.id), [id])
+  const found = [{ id, title: "Bound retries", text: row?.text }].filter((item) => `${item.id} ${item.title} ${item.text ?? ""}`.toLowerCase().includes("four"))
+  assert.deepEqual(found.map((item) => item.id), [id])
   t.board.close()
 })
 

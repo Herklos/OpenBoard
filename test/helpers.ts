@@ -1,6 +1,6 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, cpSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, cpSync } from "node:fs"
 import { execFileSync, spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -23,6 +23,11 @@ export function tmpBoard(now: () => Date = () => new Date()) {
   const open = () => Board.open(logPath, loadConfig(boardDir), now)
   return { dir, logPath, board: open(), reopen: open }
 }
+export function findChrome(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const candidates = [env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter((path): path is string => Boolean(path))
+  return candidates.find((path) => existsSync(path))
+}
+
 export const A = { session: "s-builder", model: "openai/gpt-6.2-sol", agent: "builder" }
 export const B = { session: "s-review", model: "anthropic/claude-opus-5-5", agent: "reviewer" }
 export const PASS = { check: "npm test", exit_code: 0 }

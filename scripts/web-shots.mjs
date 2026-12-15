@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -10,6 +10,7 @@ import { Board, stepLabel } from "../src/store.ts"
 import { SHOT_HOME, SHOT_HOME_SIZES, SHOT_NEED_STATES, SHOT_OVERLAYS, SHOT_SCREENS, SHOT_SIZES, SHOT_THEMES } from "../src/web/shot-plan.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
+const axeSource = readFileSync(join(root, "node_modules/axe-core/axe.min.js"), "utf8")
 const shots = process.env.SHOTS || mkdtempSync(join(tmpdir(), "ob-web-shots-"))
 console.log(shots)
 const sizes = SHOT_SIZES.map((row) => [...row])
@@ -113,6 +114,7 @@ async function fill(dir) {
   board.file({ kind: "release", title: "0.1.0", workflow: "release-initial" }, "releaser")
   board.note("runner_stopped", { role: "builder", outcome: "failed", session: "s-old", cause: { kind: "tests_failed", message: "npm test exited 1" } })
   board.note("runner_suspended", { role: "builder", failures: 3, until: new Date(Date.now() + 3600_000).toISOString(), level: 1, cause: { kind: "tests_failed", message: "npm test exited 1" }, fingerprint: { config: "demo", model: "demo" } })
+  board.file({ kind: "decision", title: "Ship the palette", workflow: "decision-record" }, "owner")
   board.submit("s-split", spec.id, { summary: "Filed the implementation tasks" })
   const approval = board.file({ kind: "spec_row", title: "Approve the release copy" }, "planner")
   board.claim("planner", { ...plan, session: "s-gate-plan" }, approval.id)
@@ -212,13 +214,13 @@ let bootHeading = ""
 while (Date.now() < bootUntil) {
   href = String(await read("location.href") ?? "")
   bootHeading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
-  if (bootHeading.includes("Needs me") && !href.includes("token=") && !/#t=/.test(href)) break
+  if ((bootHeading.includes("Home") || bootHeading.includes("Needs me")) && !href.includes("token=") && !/#t=/.test(href)) break
   await new Promise((resolve) => setTimeout(resolve, 100))
 }
 console.log(`browser href ${redactHref(href)}`)
 console.log(`browser h1 ${bootHeading}`)
-if (!bootHeading.includes("Needs me")) {
-  console.log("initial title is not Needs me")
+if (!bootHeading.includes("Home") && !bootHeading.includes("Needs me")) {
+  console.log("initial title is not Home")
   initialTitleMissing = true
 }
 if (/(?:^|[?#&])(?:t|token)=/.test(href)) {
@@ -241,7 +243,23 @@ async function waitTheme(width, scheme) {
   return inner
 }
 
+async function axeViolations() {
+  if (!await read("typeof axe !== 'undefined'")) await read(axeSource)
+  const message = await send("Runtime.evaluate", {
+    expression: `axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`,
+    awaitPromise: true,
+    returnByValue: true,
+  })
+  const value = message.result?.result?.value
+  return Array.isArray(value) ? value : ["axe did not run"]
+}
+
 async function capturePng(name, width, height, scheme) {
+  const violations = await axeViolations()
+  if (violations.length) {
+    shotFailed = true
+    console.log(`axe ${name} ${width}x${height}-${scheme} ${violations.join("; ")}`)
+  }
   const shot = await send("Page.captureScreenshot", { format: "png" })
   const file = join(shots, `${name}-${width}x${height}-${scheme}.png`)
   writeFileSync(file, Buffer.from(shot.result.data, "base64"))
@@ -253,7 +271,7 @@ async function gotoNeeds(width) {
   let heading = ""
   while (Date.now() < until) {
     const inner = Number(await read("window.innerWidth") ?? 0)
-    await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+    await read(`location.hash = "screen=needs"`)
     heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
     if (heading.includes("Needs me") && inner === width) break
     await new Promise((resolve) => setTimeout(resolve, 150))
@@ -262,6 +280,7 @@ async function gotoNeeds(width) {
 }
 
 async function closeOverlays() {
+  await read(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`)
   await read(`document.querySelector('[data-back]')?.click()`)
   await read(`document.querySelector('[data-compose-close]')?.click()`)
   await read(`(() => { const d = document.querySelector('#composer'); if (d?.open && typeof d.close === 'function') d.close(); const detail = document.querySelector('#detail'); if (detail && !detail.hasAttribute('hidden')) { detail.innerHTML = ''; detail.setAttribute('hidden', ''); detail.removeAttribute('aria-modal'); detail.removeAttribute('role') } })()`)
@@ -329,7 +348,7 @@ for (const scheme of schemes) {
       const probeUntil = Date.now() + 8000
       let probeText = ""
       while (Date.now() < probeUntil) {
-        await read(`document.querySelector('[data-screen="needs"]')?.click()`)
+        await read(`location.hash = "screen=needs"`)
         const heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
         probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
         if (heading.includes("Needs me") && probeText) break
@@ -347,19 +366,18 @@ for (const scheme of schemes) {
       const until = Date.now() + 8000
       let heading = ""
       let inner = 0
-      const route = name === "roadmap" || name === "release"
-        ? `domain=projects&dscreen=${name === "release" ? "releases" : name}`
+      const route = name === "board" || name === "tasks" || name === "specs"
+        ? `domain=engineering&dscreen=${name}`
         : `screen=${name}`
       await read(`location.hash = ${JSON.stringify(`debug=layout&scheme=${scheme}&${route}`)}`)
-      const headingSelector = name === "agents" ? "#agents-drawer[open] h2" : "h1"
-      const expected = name === "failures" ? "Activity" : label
+      const headingSelector = "h1"
+      const expected = label
       let ready = false
       while (Date.now() < until) {
         inner = Number(await read("window.innerWidth") ?? 0)
         if (name === "activity") await read(`document.querySelector('[data-activity-filter="all"][aria-pressed="false"]')?.click()`)
         heading = String(await read(`document.querySelector(${JSON.stringify(headingSelector)})?.textContent || ''`) ?? "")
-        ready = heading.includes(expected) && inner === width &&
-          (name !== "failures" || await read(`!!document.querySelector('[data-activity-filter="problems"][aria-pressed="true"]')`))
+        ready = heading.includes(expected) && inner === width
         if (ready) break
         await new Promise((resolve) => setTimeout(resolve, 150))
       }
@@ -372,16 +390,16 @@ for (const scheme of schemes) {
       if (verdict !== "ok") shotFailed = true
       results.push({ file, width, scheme, heading, verdict, probe })
       console.log(`${file} ${verdict} ${heading}`)
-      if (name === "agents") await read(`document.querySelector('#agents-drawer[open]')?.close()`)
+      if (name === "agents") await read(`document.querySelector('[aria-label="Close"]')?.click()`)
     }
 
     await gotoNeeds(width)
     await closeOverlays()
-    await read(`document.querySelector('.card-open, button[data-id]')?.click()`)
+    await read(`document.querySelector('.bcard, [data-row]')?.click()`)
     const drawerUntil = Date.now() + 8000
     let drawerOpen = false
     while (Date.now() < drawerUntil) {
-      drawerOpen = Boolean(await read(`!!document.querySelector('#detail') && !document.querySelector('#detail').hasAttribute('hidden') && document.querySelector('#detail .panel, #detail .drawer-head')`))
+      drawerOpen = Boolean(await read(`!!document.querySelector('.drawer')`))
       if (drawerOpen) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
@@ -399,11 +417,11 @@ for (const scheme of schemes) {
     }
     await closeOverlays()
 
-    await read(`document.querySelector('[data-compose-open]')?.click()`)
+    await read(`document.querySelector('[data-slot="new"] button')?.click()`)
     const composerUntil = Date.now() + 8000
     let composerOpen = false
     while (Date.now() < composerUntil) {
-      composerOpen = Boolean(await read(`!!document.querySelector('#composer')?.open`))
+      composerOpen = Boolean(await read(`!!document.querySelector('[data-composer]')`))
       if (composerOpen) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
@@ -413,11 +431,28 @@ for (const scheme of schemes) {
       const probeText = String(await read("document.querySelector('#layout-probe')?.textContent || ''") ?? "")
       let probe = null
       try { probe = probeText ? JSON.parse(probeText) : null } catch { probe = null }
-      const file = await capturePng(overlays[1], width, height, scheme)
+      const file = await capturePng("composer", width, height, scheme)
       const verdict = verdictOf(probe, width)
       if (verdict !== "ok") shotFailed = true
-      results.push({ file, width, scheme, heading: overlays[1], verdict, probe })
-      console.log(`${file} ${verdict} ${overlays[1]}`)
+      results.push({ file, width, scheme, heading: "composer", verdict, probe })
+      console.log(`${file} ${verdict} composer`)
+    }
+    await closeOverlays()
+    await read(`location.hash = ${JSON.stringify(`screen=states&scheme=${scheme}`)}`)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await refreshProbe()
+    {
+      const file = await capturePng("states", width, height, scheme)
+      results.push({ file, width, scheme, heading: "states" })
+      console.log(`${file} states`)
+    }
+    await read(`document.querySelector('[data-slot="search"] button')?.click()`)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await refreshProbe()
+    {
+      const file = await capturePng("search", width, height, scheme)
+      results.push({ file, width, scheme, heading: "search" })
+      console.log(`${file} search`)
     }
     await closeOverlays()
   }

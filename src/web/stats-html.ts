@@ -1,6 +1,8 @@
 import { localTime } from "../clock.ts"
 import { formatCost, formatTokenCount } from "../text.ts"
-import { esc } from "./render.ts"
+function esc(value: unknown): string {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+}
 import {
   countText, duration, filtersLabel, kpiCards, kpiCycle, kpiSpend, kpiTokens, maxParallelLabel, occupancyTitle, stats7d, stats30d, statsDetails, statsEmptyCharts, statsSpan, throughputTitle, timeHeld, timeMerge, timeTitle, timeWorking, timeYou, usageByModel,
 } from "./text.ts"

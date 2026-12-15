@@ -7,7 +7,7 @@ import { localTime } from "../src/clock.ts"
 import { providerGuidance, type GuidanceEvent } from "../src/credentials.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
-import { renderNeeds } from "../src/web/render.ts"
+
 import { viewsFromBoard } from "../src/views.ts"
 import { tmp, tmpProject } from "./helpers.ts"
 
@@ -92,8 +92,7 @@ test("doctor and the needs page use the same provider guidance", () => {
   const login = items.find((item) => item.id === "login:xai")
   assert.ok(login)
   assert.equal(login.summary, xai.replace(/^\s*warn\s+guidance:\s*/, ""))
-  const html = renderNeeds(view.needs as { items: Record<string, unknown>[] })
-  assert.match(html, /run openboard login xai/)
+  assert.match(JSON.stringify(login), /run openboard login xai/)
   rmSync(p.dir, { recursive: true, force: true })
 })
 

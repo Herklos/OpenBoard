@@ -9,8 +9,6 @@ import { parse } from "yaml"
 import { familyOf, loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard, NAME_LOCK, VIEW_NAMES } from "../src/views.ts"
-import { renderApp } from "../src/web/render.ts"
-import * as render from "../src/web/render.ts"
 
 const T = join(ROOT, "templates")
 const project = () => {
@@ -340,49 +338,6 @@ test("default web snapshot keeps domains and omits records; /api/view/records st
   }
 })
 
-test("web helpers: multi-domain switcher, single-domain header chip and per-item chips", () => {
-  const switcher = (render as { renderDomainSwitcher?: Function }).renderDomainSwitcher
-  const chip = (render as { renderDomainChip?: Function }).renderDomainChip
-  const { domainLabel } = render
-  assert.equal(typeof switcher, "function")
-  assert.equal(typeof chip, "function")
-  assert.equal(domainLabel("pm"), "Projects")
-  assert.equal(domainLabel("engineering", " Engineering "), "Engineering")
-  const domains = [
-    { name: "engineering", title: "Engineering", icon: "code", owns: ["task"], screens: [{ id: "board", title: "Board", layout: "board", builtin: "board" }], badge: 1 },
-    { name: "projects", title: "Projects", icon: "board", owns: ["epic"], screens: [{ id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["epic"] }], badge: 2 },
-  ]
-  const pmSwitch = switcher!(domains, "projects")
-  assert.match(pmSwitch, /data-domain-switch|domain-switch/)
-  assert.match(pmSwitch, /domain-switch-label">Projects</)
-  assert.match(pmSwitch, /aria-label="Projects"/)
-  assert.match(pmSwitch, /menuitemradio[^>]*>Projects/)
-  assert.match(pmSwitch, /class="caret"/)
-  assert.match(switcher!([domains[0]], "engineering"), /data-domain-chip="engineering"/)
-  const pmChip = chip!("projects", "Projects")
-  assert.match(pmChip, /domain-chip/)
-  assert.match(pmChip, />Projects</)
-  assert.doesNotMatch(pmChip, /title=/)
-  const list = render.renderDomainScreen({ id: "epics", title: "Epics", layout: "list", kinds: ["epic"] }, [
-    { id: "E-1", title: "One", kind: "epic", status: "open", column: "queued", role: "roadmapper", step: "draft" },
-  ])
-  assert.match(list, /class="record-head"[\s\S]*href="#record=E-1"/)
-  assert.match(list, /class="record-status"[\s\S]*Planning[\s\S]*class="meta"><span class="bit">roadmapper</)
-  const timeline = render.renderDomainScreen({ id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["epic"] }, [
-    { id: "E-1", title: "One", kind: "epic", status: "open", column: "queued", fields: { date: "2026-01-01" } },
-  ])
-  assert.match(timeline, /timeline-body[\s\S]*record-body[\s\S]*class="meta"/)
-  const one = renderApp({ views: { needs: { items: [{ id: "T-1", title: "Wait", kind: "task", domain: null, reply: "x", summary: "s" }] } } }, "needs")
-  assert.doesNotMatch(one, /domain-chip|data-domain-switch/)
-  const many = renderApp({
-    views: {
-      needs: { items: [{ id: "T-1", title: "Wait", kind: "task", domain: "engineering", reply: "x", summary: "s" }] },
-      domains: { items: domains },
-    },
-  }, "needs", 0, false, null, {}, new Set(), "all", "7d", "all", 0, { multiDomain: true })
-  assert.match(many, /data-domain-chip="engineering">Engineering</)
-})
-
 test("product install creates strategist, analyst and critic agent files", () => {
   const dir = project()
   installDomain(dir, "product", { templates: T })
@@ -430,53 +385,6 @@ test("engineering + projects: every owned kind files without naming a workflow",
   assert.ok(kinds.includes("roadmap_phase"))
   assert.ok(kinds.includes("task"))
   assert.ok(!kinds.includes("brief"))
-})
-
-test("manifest screens: three layouts render, Projects Roadmap/Releases leave More, timeline orders by date", () => {
-  const rows = [
-    { id: "M-1", title: "Late", kind: "milestone", status: "open", column: "queued", fields: { date: "2026-09-01" } },
-    { id: "P-1", title: "Early", kind: "roadmap_phase", status: "open", column: "queued", fields: { date: "2026-01-01" } },
-    { id: "E-1", title: "Mid", kind: "epic", status: "open", column: "queued", fields: { date: "2026-03-01" } },
-  ]
-  const list = render.renderDomainScreen({ id: "epics", title: "Epics", layout: "list", kinds: ["epic"] }, rows)
-  assert.match(list, /record-list|record-row/)
-  const board = render.renderDomainScreen({ id: "briefs", title: "Briefs", layout: "board", kinds: ["brief"] }, rows)
-  assert.match(board, /domain-board|cols/)
-  const timeline = render.renderDomainScreen({ id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["roadmap_phase", "epic", "milestone"] }, rows)
-  assert.match(timeline, /timeline/)
-  const early = timeline.indexOf("Early")
-  const mid = timeline.indexOf("Mid")
-  const late = timeline.indexOf("Late")
-  assert.ok(early >= 0 && mid > early && late > mid)
-  assert.match(timeline, /2026-01-01/)
-  const pmScreens = [
-    { id: "roadmap", title: "Roadmap" },
-    { id: "epics", title: "Epics" },
-    { id: "releases", title: "Releases" },
-  ]
-  const nav = render.renderNav("roadmap", { domainScreens: pmScreens, domain: "projects" })
-  assert.match(nav, /data-domain-screen="projects:roadmap" aria-current="page">Roadmap/)
-  assert.match(nav, /data-domain-screen="projects:releases">Releases/)
-  const more = nav.match(/<div class="more-panel">([\s\S]*?)<\/div>/)?.[1] ?? ""
-  assert.doesNotMatch(more, /data-screen="failures"/)
-  assert.doesNotMatch(more, /data-screen="release"/)
-  assert.ok([...more.matchAll(/<button\b[^>]*data-screen="roadmap"[^>]*>/g)].every((m) => m[0].includes("data-domain-screen")))
-  const dir = project()
-  installDomain(dir, "projects", { templates: T })
-  const b = boardOf(dir)
-  b.file({ kind: "roadmap_phase", title: "Later", fields: { date: "2026-12-01" } }, "roadmapper")
-  b.file({ kind: "roadmap_phase", title: "Sooner", fields: { date: "2026-02-01" } }, "roadmapper")
-  const records = viewsFromBoard(b, { now: new Date(), view: "records", kind: "roadmap_phase" }) as {
-    records: { items: { id: string; title: string; fields?: { date?: string } }[] }
-  }
-  assert.equal(records.records.items.length, 2)
-  for (const item of records.records.items) assert.ok(item.fields?.date)
-  const html = render.renderDomainScreen(
-    { id: "roadmap", title: "Roadmap", layout: "timeline", kinds: ["roadmap_phase"] },
-    records.records.items.map((item) => ({ ...item, kind: "roadmap_phase", status: "open", column: "queued" })),
-  )
-  assert.ok(html.indexOf("Sooner") < html.indexOf("Later"))
-  b.close()
 })
 
 test("failed handoff is derived pending, reported by doctor, and retried without duplicates", () => {

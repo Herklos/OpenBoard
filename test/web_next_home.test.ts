@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { todayFacts } from "../src/web/live.ts"
+import { homePill } from "../src/web/app/model.ts"
 import { needPillKind } from "../src/web/app/needs.ts"
 import { formatElapsed, isActive, leaseView, metricText, pageDate, pushLiveEvent, spendText } from "../src/web/app/present.ts"
 
@@ -70,10 +71,15 @@ test("home need pills follow the item, including a blocked item and a question",
   const question = { id: "T-4", kind: "task", decision: "which weight?", requeueable: true, seen: { phase: "awaiting_approval" }, gate: false }
   const decision = { id: "D-1", kind: "decision", gate: true, seen: { phase: "awaiting_approval" } }
   const approval = { id: "S-1", kind: "spec_row", gate: true, seen: { phase: "awaiting_approval" } }
+  assert.equal(homePill(blocked), "blocked")
   assert.equal(needPillKind(blocked), "blocked")
+  assert.equal(homePill(question), "waiting")
   assert.equal(needPillKind(question), "question")
+  assert.equal(homePill(decision), "decision")
   assert.equal(needPillKind(decision), "decision")
+  assert.equal(homePill(approval), "approval")
   assert.equal(needPillKind(approval), "approval")
+  assert.notEqual(homePill({ id: "X" }), "approval")
   assert.notEqual(needPillKind({ id: "X" }), "approval")
 })
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun } from "lucide-preact"
 import { SCHEME_KEY, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
-import { agentRunning, domainName, domains, go, needsCount, newLabel, openId, panel, routeKey, routeName, statusText, statusTone } from "./data.ts"
+import { agentRunning, bootState, domainName, domains, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, skeletonOn, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
 import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
@@ -13,6 +13,7 @@ import { Button } from "./ui/button.tsx"
 import { Card } from "./ui/card.tsx"
 import { Menu, MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
+import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, ViewError } from "./states.tsx"
 
 function storedScheme(): string | null {
   try { return localStorage.getItem(SCHEME_KEY) } catch { return null }
@@ -91,6 +92,7 @@ export function Shell() {
     document.documentElement.dataset.theme = schemeChoice(next, prefersLight())
     setScheme(next)
   }
+  if (bootState.value === "expired") return <ExpiredLink />
   const globalOn = (id: string) => routeKey.value === id
   const others = domains.value.filter((item) => item.scope !== "global" && item.name !== domainName.value)
   return (
@@ -137,8 +139,17 @@ export function Shell() {
         </div>
         <Tabs row />
       </header>
-      <main class={routeKey.value.startsWith("domain:") ? "screen screen-wide" : "screen"}>
-        {routeKey.value === "home" ? <HomeScreen /> : routeKey.value === "agents" ? <AgentsScreen /> : routeKey.value.startsWith("card:") ? <Card><h1 data-screen-name>{routeName.value}</h1><p>Card timeline</p></Card> : routeKey.value === "needs" ? <Screen /> : <ScreenView />}
+      {restarted.value ? <RestartStrip /> : null}
+      {offline.value ? <OfflineBanner seconds={retryIn.value} /> : null}
+      <main class="screen" data-dim={offline.value ? "true" : undefined}>
+        {bootState.value === "loading" && skeletonOn.value ? <Skeleton /> : null}
+        {bootState.value === "error" ? <ViewError status={viewErrorStatus.value} path={viewErrorPath.value} /> : null}
+        {bootState.value === "ready" && routeKey.value === "home" ? <HomeScreen /> : null}
+        {bootState.value === "ready" && routeKey.value === "agents" ? <AgentsScreen /> : null}
+        {bootState.value === "ready" && routeKey.value.startsWith("card:") ? <Card><h1 data-screen-name>{routeName.value}</h1><p>Card timeline</p></Card> : null}
+        {bootState.value === "ready" && routeKey.value === "needs" ? <Screen /> : null}
+        {bootState.value === "ready" && routeKey.value === "states" ? <StatesSheet /> : null}
+        {bootState.value === "ready" && !["home", "agents", "needs", "states"].includes(routeKey.value) && !routeKey.value.startsWith("card:") ? <ScreenView /> : null}
       </main>
       <nav class="bottom" data-bottom aria-label="Primary">
         <a href="#screen=home" aria-current={globalOn("home") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=home") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
