@@ -37,6 +37,17 @@ test("node on PATH warns for each shell-init manager and names the shim fix", ()
   }
 })
 
+test("node on PATH decision level is only ok or warn", () => {
+  const hit = nodeOnPathDecision({
+    path: "/usr/bin",
+    execPath,
+    envNodeOk: true,
+    exists: () => false,
+  })
+  const level: "ok" | "warn" = hit.level
+  assert.ok(level === "ok" || level === "warn")
+})
+
 test("node on PATH warns when env node --version fails and names the shim", () => {
   const hit = nodeOnPathDecision({
     path: "/usr/bin",

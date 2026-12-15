@@ -22,7 +22,7 @@ export function nodeOnPathDecision(input: {
   execPath: string
   envNodeOk: boolean
   exists?: (file: string) => boolean
-}): { level: "ok" | "warn" | "FAIL"; detail: string } {
+}): { level: "ok" | "warn"; detail: string } {
   const exists = input.exists ?? executable
   let resolved: string | undefined
   for (const dir of input.path.split(delimiter)) {
