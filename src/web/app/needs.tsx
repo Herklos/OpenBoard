@@ -1,0 +1,127 @@
+import { useState } from "preact/hooks"
+import { inboxRefused, needs, openId } from "./data.ts"
+import { ActionRow } from "./actions.tsx"
+import { ageLabel, cardTitle, groupTag, kindFilters, needSection, oldestLine, sectionLabel, whyText, type NeedRow, type SectionId } from "./model.ts"
+import { Card } from "./ui/card.tsx"
+import { IdChip } from "./ui/id-chip.tsx"
+import { Pill } from "./ui/pill.tsx"
+import { Segmented } from "./ui/segmented.tsx"
+import { clearRejectedHint, copyLabel } from "../text.ts"
+
+const PILL: Record<SectionId, string> = { approval: "approval", blocked: "blocked", question: "waiting" }
+
+function list(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter((row) => row && typeof row === "object") as Record<string, unknown>[] : []
+}
+
+function meta(item: NeedRow): string {
+  const submitter = item.submitter && typeof item.submitter === "object" ? (item.submitter as { role?: unknown }).role : ""
+  const role = item.owner_role ?? item.role ?? submitter
+  const acceptance = list(item.acceptance).length
+  const blockers = list(item.blockers).length
+  return [item.domain, role, acceptance ? `${acceptance} criteria` : "", blockers ? `${blockers} blockers` : ""].filter(Boolean).join(" · ")
+}
+
+function Body({ item }: { item: NeedRow }) {
+  const kind = String(item.kind ?? "")
+  if (kind === "spec" || kind === "spec_row") {
+    const acceptance = list(item.acceptance)
+    return (
+      <div class="split">
+        <section><h3>Goal</h3><p>{typeof item.goal === "string" ? item.goal : ""}</p></section>
+        <section><h3>Acceptance</h3><ul>{acceptance.map((row) => <li>{String(row.text ?? row)}</li>)}</ul></section>
+      </div>
+    )
+  }
+  const options = list(item.options)
+  if (kind === "decision" && options.length) {
+    return (
+      <div class="split">
+        {options.map((option) => (
+          <section class="option">
+            {option.recommended ? <span class="pill pill-ok">Recommended</span> : null}
+            <p>{String(option.label ?? "")}</p>
+          </section>
+        ))}
+      </div>
+    )
+  }
+  const blockers = list(item.blockers)
+  if (!blockers.length) return typeof item.summary === "string" && item.summary ? <p>{item.summary}</p> : null
+  return (
+    <ul class="blockers">
+      {blockers.map((row) => (
+        <li>
+          <span class="pill pill-neutral">{String(row.kind ?? "other")}</span>
+          <span>{String(row.cause ?? "")}</span>
+          <span class="meta">{ageLabel(item.ageSeconds)}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function NeedCard({ item }: { item: NeedRow }) {
+  const id = String(item.id ?? "")
+  const section = needSection(item)
+  const tag = groupTag(item)
+  return (
+    <article class="need" data-row tabIndex={-1} onClick={() => { if (!id.startsWith("provider:") && !id.startsWith("runner:") && !id.startsWith("login:") && !id.startsWith("breaker:")) openId.value = id }}>
+      <header class="need-head">
+        <IdChip id={id} />
+        {item.kind === "decision" && item.domain ? <span class="pill pill-info">{String(item.domain)}</span> : null}
+        <h3>{cardTitle(item)}</h3>
+        <span class="age">{ageLabel(item.ageSeconds)}</span>
+      </header>
+      <div class="status-line">
+        <Pill kind={PILL[section]} />
+        <span>{whyText(item)}</span>
+        {tag ? <span class="pill pill-neutral">{tag}</span> : null}
+      </div>
+      {meta(item) ? <p class="meta">{meta(item)}</p> : null}
+      <Body item={item} />
+      <ActionRow item={item} />
+    </article>
+  )
+}
+
+export function NeedsScreen() {
+  const items = (needs.value.items ?? []) as NeedRow[]
+  const filters = kindFilters(items)
+  const [filter, setFilter] = useState("all")
+  const active = filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
+  const visible = active === "all" ? items : items.filter((item) => needSection(item) === active)
+  const refused = inboxRefused.value
+  const sections: SectionId[] = ["approval", "blocked", "question"]
+  const copy = () => { void navigator.clipboard?.writeText(clearRejectedHint) }
+  return (
+    <div data-needs-page>
+      <header class="page-head">
+        <h1 data-screen-name data-needs-title>Needs me</h1>
+        <span data-needs-count>{items.length}</span>
+        {oldestLine(items) ? <span data-needs-age>{oldestLine(items)}</span> : null}
+      </header>
+      {filters.length > 1 ? <Segmented label="Filters" value={active} options={filters.map((row) => ({ id: row.id, label: `${row.label} ${row.count}` }))} onChange={setFilter} /> : null}
+      {refused.length ? (
+        <p class="banner banner-danger" role="alert">
+          {refused.length} rejected · {refused[refused.length - 1]?.reason}
+          <code>{clearRejectedHint}</code>
+          <button type="button" aria-label={copyLabel} title={copyLabel} onClick={copy}>{copyLabel}</button>
+        </p>
+      ) : null}
+      {items.length === 0 ? <Card><p>Nothing needs you.</p></Card> : null}
+      <div data-list>
+        {sections.map((section) => {
+          const rows = visible.filter((item) => needSection(item) === section)
+          if (!rows.length) return null
+          return (
+            <section>
+              <h2>{sectionLabel(section)}</h2>
+              {rows.map((item) => <NeedCard item={item} />)}
+            </section>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

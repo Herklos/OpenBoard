@@ -1220,12 +1220,37 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       events: cardEvents(state.events, opts.activity ?? [], record.id, { limit: 100, roots: opts.roots ?? (opts.project ? [opts.project] : []), roles: state.config.roles }).events,
       ...signalsOf(record),
       branch,
+      ...(() => {
+        const decisionFile = decisionFileOf(state.events, record.id)
+        return decisionFile ? { decisionFile } : {}
+      })(),
       ...(historyCut ? { truncated: true } : {}),
     }
   }
 
   if (cut) out.truncated = true
   return fitJson(out)
+}
+
+function decisionFileOf(events: readonly { type: string; data: Record<string, unknown> }[], id: string): { state: "committed" | "failed"; path?: string; commit?: string; reason?: string } | undefined {
+  let found: { state: "committed" | "failed"; path?: string; commit?: string; reason?: string } | undefined
+  for (const event of events) {
+    if (event.data.id !== id) continue
+    if (event.type === "decision_recorded") {
+      found = {
+        state: "committed",
+        ...(typeof event.data.path === "string" ? { path: event.data.path } : {}),
+        ...(typeof event.data.commit === "string" ? { commit: event.data.commit } : {}),
+      }
+    } else if (event.type === "decision_file_failed") {
+      found = {
+        state: "failed",
+        ...(typeof event.data.path === "string" ? { path: event.data.path } : {}),
+        ...(typeof event.data.reason === "string" ? { reason: event.data.reason } : {}),
+      }
+    }
+  }
+  return found
 }
 
 function stateFromStatusLine(line: string, suspendedUntil: string | null): { kind: string; detail: string; until: string | null } {

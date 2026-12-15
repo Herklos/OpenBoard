@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact"
 
 const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
 
-export function Dialog(props: { title: string; onClose: () => void; children: ComponentChildren }) {
+export function Dialog(props: { title: string; onClose: () => void; children: ComponentChildren; bare?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const root = ref.current
@@ -31,7 +31,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: Co
       <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" ref={ref}>
         <h2 id="dialog-title">{props.title}</h2>
         {props.children}
-        <button type="button" class="btn btn-ghost" onClick={props.onClose}>Close</button>
+        {props.bare ? null : <button type="button" class="btn btn-ghost" onClick={props.onClose}>Close</button>}
       </div>
     </div>
   )

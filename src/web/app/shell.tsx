@@ -1,13 +1,16 @@
 import { useEffect, useState } from "preact/hooks"
-import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search, Sun } from "lucide-preact"
+import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun } from "lucide-preact"
 import { SCHEME_KEY, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
-import { agentRunning, domainName, domains, go, needsCount, newLabel, routeKey, routeName, statusText, statusTone } from "./data.ts"
+import { agentRunning, domainName, domains, go, needsCount, newLabel, openId, panel, routeKey, routeName, statusText, statusTone } from "./data.ts"
 import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
-import { Card } from "./ui/card.tsx"
+import { Screen } from "./screen.tsx"
+import { Composer } from "./composer.tsx"
+import { Search } from "./search.tsx"
+import { CardDrawer, openFromHash } from "./card-drawer.tsx"
 import { Button } from "./ui/button.tsx"
-import { Dialog } from "./ui/dialog.tsx"
+import { Card } from "./ui/card.tsx"
 import { Menu, MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
 
@@ -43,19 +46,34 @@ function Tabs({ row }: { row?: boolean }) {
   )
 }
 
+function moveList(delta: number): void {
+  const rows = [...document.querySelectorAll<HTMLElement>("[data-needs-page] [data-row]")]
+  if (!rows.length) return
+  const current = rows.findIndex((row) => row.getAttribute("aria-selected") === "true")
+  const next = rows[Math.max(0, Math.min(rows.length - 1, (current < 0 ? 0 : current) + delta))]
+  if (!next) return
+  for (const row of rows) row.removeAttribute("aria-selected")
+  next.setAttribute("aria-selected", "true")
+  next.focus()
+}
+
 export function Shell() {
-  const [menu, setMenu] = useState<"domain" | "more" | "search" | "new" | "">("")
+  const [menu, setMenu] = useState<"domain" | "more" | "">("")
   const [scheme, setScheme] = useState(themeMode(storedScheme()))
+  useEffect(() => { openFromHash() }, [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null
-      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
-      if (event.key === "Escape") setMenu("")
-      if (typing) return
-      if (event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k")) {
-        event.preventDefault()
-        setMenu("search")
-      }
+      const typing = Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"))
+      const metaK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
+      if (event.key === "Escape") { setMenu(""); panel.value = "" }
+      if (metaK) { event.preventDefault(); panel.value = "search"; return }
+      if (typing || panel.value) return
+      if (event.key === "/") { event.preventDefault(); panel.value = "search"; return }
+      if (event.key === "n" || event.key === "N") { event.preventDefault(); panel.value = "new"; return }
+      if (event.key === "j") { event.preventDefault(); moveList(1) }
+      if (event.key === "k") { event.preventDefault(); moveList(-1) }
+      if (event.key === "Enter") document.querySelector<HTMLElement>("[data-needs-page] [data-row][aria-selected='true']")?.click()
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -98,7 +116,7 @@ export function Shell() {
           <Tabs />
           <div class="grow" />
           <div class="cluster" data-cluster="right">
-            <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" onClick={() => setMenu("new")} /></span>
+            <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" onClick={() => { panel.value = "new" }} /></span>
             <button type="button" class="status-ctl slot slot-status" data-slot="status" data-status data-tone={statusTone.value} aria-label={statusText.value} title={statusText.value}>
               <span class="status-dot" aria-hidden="true" />
               <span class="status-text">{statusText.value}</span>
@@ -110,13 +128,13 @@ export function Shell() {
               {agentRunning.value ? <span class="agent-dot" aria-hidden="true" /> : null}
             </span>
             <span class="slot slot-wide" data-slot="theme"><Button label={themeLabel} icon={scheme === "light" ? Sun : Moon} iconOnly onClick={toggleTheme} /></span>
-            <span class="slot slot-search" data-slot="search"><Button label="Search" icon={Search} iconOnly onClick={() => setMenu("search")} /></span>
+            <span class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></span>
           </div>
         </div>
         <Tabs row />
       </header>
       <main class={routeKey.value.startsWith("domain:") ? "screen screen-wide" : "screen"}>
-        {routeKey.value === "home" ? <HomeScreen /> : routeKey.value === "agents" ? <AgentsScreen /> : routeKey.value.startsWith("card:") ? <Card><h1 data-screen-name>{routeName.value}</h1><p>Card timeline</p></Card> : <ScreenView />}
+        {routeKey.value === "home" ? <HomeScreen /> : routeKey.value === "agents" ? <AgentsScreen /> : routeKey.value.startsWith("card:") ? <Card><h1 data-screen-name>{routeName.value}</h1><p>Card timeline</p></Card> : routeKey.value === "needs" ? <Screen /> : <ScreenView />}
       </main>
       <nav class="bottom" data-bottom aria-label="Primary">
         <a href="#screen=home" aria-current={globalOn("home") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=home") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
@@ -134,8 +152,9 @@ export function Shell() {
           ))}
         </ul>
       ) : null}
-      {menu === "search" ? <Dialog title="Search" onClose={() => setMenu("")}><p>Search cards, agents and events.</p></Dialog> : null}
-      {menu === "new" ? <Dialog title={newLabel.value} onClose={() => setMenu("")}><p>{newLabel.value} opens the composer in a later update.</p></Dialog> : null}
+      {panel.value === "search" ? <Search onClose={() => { panel.value = "" }} /> : null}
+      {panel.value === "new" ? <Composer onClose={() => { panel.value = "" }} /> : null}
+      {openId.value ? <CardDrawer id={openId.value} onClose={() => { openId.value = "" }} /> : null}
       <ToastHost />
     </>
   )
