@@ -535,9 +535,11 @@ test("approve, reject and requeue print the new state", async () => {
   const rejected = await finish(["reject", other.id, "--note", "hold it", "--wait", "3"])
   assert.equal(rejected.code, 0, rejected.out)
   assert.match(rejected.out, new RegExp(`rejected ${other.id} · back to held`))
-  const filed = await finish(["file", "--kind", "spec_row", "--title", "Plain output", "--wait", "3"])
+  const longTitle = `Plain output ${"and more detail".repeat(6)}`
+  const filed = await finish(["file", "--kind", "spec_row", "--title", longTitle, "--wait", "3"])
   assert.equal(filed.code, 0, filed.out)
-  assert.match(filed.out, /filed S-\d+ · spec_row “Plain output” · next planner\.draft_spec \(queued\)/)
+  assert.match(filed.out, new RegExp(`filed S-\\d+ · spec_row “${longTitle}” · next planner\\.draft_spec \\(queued\\)`))
+  assert.equal(board.records().find((record) => record.kind === "spec_row" && record.title === longTitle)?.title, longTitle)
   assert.doesNotMatch(filed.out, /\{"id"/)
   const moved = run(["file", "--kind", "spec_row", "--title", "Moved before read", "--wait", "3"])
   const movedInbox = join(boardDir, "inbox")

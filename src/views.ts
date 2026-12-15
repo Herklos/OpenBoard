@@ -1,6 +1,6 @@
 import { readActivity, type ActivityLine } from "./activity.ts"
 import { activityPage } from "./activity-page.ts"
-import { recordUsage, usageStopReport } from "./stats.ts"
+import { partialUsageText, recordUsage, todayUsage, usageStopReport } from "./stats.ts"
 // Pure board views. No mutation, no touch, no journal write. Surfaces draw this; they do not recompute it.
 import { basename, dirname } from "node:path"
 import type { BoardEvent } from "./events.ts"
@@ -705,7 +705,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const { journal: _usageJournal, ...shownStop } = usageStop
     const exposeStop = shownStop.stopped || shownStop.unknown ? shownStop : undefined
     const handoff = latestHandoff(state.events, byId)
-    out.needs = { items: capped.items, ...(opts.needsIds ? { ids: visible.map(({ id }) => id) } : {}), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}), ...(handoff ? { latestHandoff: handoff } : {}) }
+    const usageToday = partialUsageText(todayUsage(state.events, now))
+    out.needs = { items: capped.items, ...(opts.needsIds ? { ids: visible.map(({ id }) => id) } : {}), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}), ...(handoff ? { latestHandoff: handoff } : {}), ...(usageToday ? { usageToday } : {}) }
   }
 
   if (!want || want === "board") {
@@ -804,9 +805,11 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         ...(lined?.claimMs === undefined ? {} : { claimMs: lined.claimMs }),
       }
     })
+    const usageToday = partialUsageText(todayUsage(state.events, now))
     out.agents = {
       roles: agents,
       live: liveAgents({ records: state.records, events: state.events, config: state.config, now, models: opts.models, boardDir: opts.boardDir, stopFile: opts.stopFile, activity: opts.activity, roots: opts.roots ?? (opts.project ? [opts.project] : []) }),
+      ...(usageToday ? { usageToday } : {}),
     }
   }
 

@@ -869,6 +869,79 @@ test("ensureWorktree passes a hostile title and id as one git argument", () => {
   rmSync(project, { recursive: true, force: true })
 })
 
+test("an isolated card session is handed the worktree for read, search, edit and its directory", {
+  skip: !sandboxUsable() && "sandbox not usable",
+}, async () => {
+  const { default: plugin } = await import("../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const project = realpathSync(p.dir)
+  gitInit(project)
+  const boardDir = join(project, ".board")
+  const configPath = join(boardDir, "config.yaml")
+  writeFileSync(configPath, readFileSync(configPath, "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n"))
+  const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+  readyTask({ board } as ReturnType<typeof tmpBoard>, "isolated card")
+  board.close()
+  const created: Record<string, unknown>[] = []
+  const perms: ((e: any) => Promise<void>)[] = []
+  const original = process.env
+  process.env = { ...original, HOME: project, XDG_CONFIG_HOME: join(project, "config"), XDG_DATA_HOME: join(project, "data"), XDG_STATE_HOME: join(project, "state") }
+  delete process.env.OPENBOARD_UNSAFE_NO_SANDBOX
+  let close: (() => Promise<void>) | undefined
+  try {
+    close = await plugin.setup({
+      location: { directory: project },
+      tool: { transform() {}, hook() {} },
+      rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+      shell: { hook() {} },
+      permission: { hook(_name: string, fn: (e: any) => Promise<void>) { perms.push(fn) } },
+      storage: { get: async () => undefined, set: async () => {} },
+      session: {
+        create: async (input: Record<string, unknown>) => { created.push(input); return { id: "ses-iso" } },
+        prompt: async () => {},
+        wait: () => new Promise(() => {}),
+        interrupt: async () => {},
+        list: async () => [],
+        update: async () => {},
+        get: async () => ({}),
+        context: async () => [],
+        form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+      },
+      event: { subscribe: async function* () {} },
+      agent: { get: async () => ({ data: { permissions: [] } }) },
+    })
+    const deadline = Date.now() + 5000
+    let input: Record<string, unknown> | undefined
+    while (!input && Date.now() < deadline) {
+      input = created.find((row) => typeof row.title === "string" && row.title.includes("builder"))
+      if (!input) await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    assert.ok(input, "builder session was not created")
+    const directory = (input.location as { directory?: string } | undefined)?.directory
+    assert.equal(typeof directory, "string")
+    assert.match(directory!, /\.worktrees\//)
+    assert.equal(input.directory, directory)
+    const rules = (Array.isArray(input.permission) ? input.permission : input.permissions) as { action: string; resource: string; effect: string }[]
+    assert.ok(Array.isArray(rules))
+    for (const action of ["read", "grep", "glob", "edit", "external_directory"]) {
+      assert.equal(rules.some((rule) => rule.effect === "allow" && rule.action === action && (rule.resource === directory || rule.resource.startsWith(`${directory}/`))), true, action)
+    }
+    assert.equal(rules.every((rule) => rule.resource === directory || rule.resource!.startsWith(`${directory}/`)), true)
+    const ask: any = { action: "grep", effect: "ask", resources: [directory], sessionID: "ses-iso", agent: "builder" }
+    await perms[0]!(ask)
+    assert.equal(ask.effect, "allow")
+    const outside: any = { action: "grep", effect: "ask", resources: ["/etc/passwd"], sessionID: "ses-iso", agent: "builder" }
+    await perms[0]!(outside)
+    assert.equal(outside.effect, "deny")
+  } finally {
+    await close?.()
+    process.env = original
+    rmSync(project, { recursive: true, force: true })
+    rmSync(project + ".worktrees", { recursive: true, force: true })
+  }
+})
+
 test("the second worktree session claims its own card and reports progress to the principal runner", {
   skip: !sandboxUsable() && "sandbox not usable",
 }, async () => {

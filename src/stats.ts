@@ -40,6 +40,10 @@ export type UsageRow = {
   cacheRead: StatValue
   total: StatValue
   cost: StatValue
+  /** Sessions in the row with no token count. Set only when some other session did report tokens. */
+  missingTokens?: number
+  /** Sessions in the row with no cost. Set only when some other session did report a cost. */
+  missingCost?: number
 }
 export type UsageStats = { byRole: Record<string, UsageRow>; byModel: Record<string, UsageRow>; byProvider: Record<string, UsageRow> }
 export type StatsChart = {
@@ -179,6 +183,21 @@ function usageSample(role: string, data: Record<string, unknown>): UsageSample {
   return { role, model: named, tokens, cost, duration: typeof diag?.duration_ms === "number" ? diag.duration_ms : undefined }
 }
 
+function knownUsage(samples: UsageSample[], kind: "tokens" | "cost"): { value: number | "n/a"; missing: number } {
+  const known = samples.filter((sample) => kind === "tokens" ? sample.tokens : sample.cost !== undefined)
+  if (!known.length) return { value: "n/a", missing: samples.length }
+  const value = kind === "tokens"
+    ? known.reduce((sum, sample) => sum + TOKEN_FIELDS.reduce((part, key) => part + (sample.tokens![key] ?? 0), 0), 0)
+    : known.reduce((sum, sample) => sum + sample.cost!, 0)
+  return { value, missing: samples.length - known.length }
+}
+
+export function partialUsageText(usage: Pick<UsageRow, "total" | "missingTokens">): string | undefined {
+  if (typeof usage.total !== "number" || !usage.missingTokens) return
+  const sessions = usage.missingTokens === 1 ? "1 session" : `${usage.missingTokens} sessions`
+  return `${usage.total.toLocaleString("en-US")} tokens, partial: ${sessions} without usage`
+}
+
 function usageRow(samples: UsageSample[]): UsageRow {
   const withTokens = samples.filter((sample) => sample.tokens)
   const withCost = samples.filter((sample) => sample.cost !== undefined)
@@ -235,7 +254,14 @@ export function todayUsage(events: readonly Pick<BoardEvent, "type" | "ts" | "da
     const at = msOf(event.ts)
     if (at !== undefined && at >= start && at <= end) samples.push(usageSample(role, event.data))
   }
-  return usageRow(samples)
+  const row = usageRow(samples)
+  const tokens = knownUsage(samples, "tokens")
+  const cost = knownUsage(samples, "cost")
+  return {
+    ...row,
+    ...(tokens.value === "n/a" ? {} : { total: tokens.value, ...(tokens.missing ? { missingTokens: tokens.missing } : {}) }),
+    ...(cost.value === "n/a" ? {} : { cost: cost.value, ...(cost.missing ? { missingCost: cost.missing } : {}) }),
+  }
 }
 
 export type UsageStopKey = "tokens" | "cost"

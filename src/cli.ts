@@ -950,13 +950,13 @@ function decisionText(boardDir: string, cmd: string, text: string, name = ""): s
   let step = typeof body.step === "string" ? body.step : ""
   let filed = ""
   if (cmd === "file" && typeof body.kind === "string" && typeof body.title === "string")
-    filed = `${body.kind} “${logText(body.title, 60)}”`
+    filed = `${body.kind} “${logText(body.title, typeof body.title === "string" ? body.title.length : 60)}”`
   if (typeof body.phase !== "string") {
     try {
       const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
       try {
         const record = board.get(id)
-        filed = `${record.kind} “${logText(record.title, 60)}”`
+        filed = `${record.kind} “${logText(record.title, record.title.length)}”`
         phase = record.run.phase
         step = record.run.phase === "done" || record.run.pos >= record.flow.length ? "done" : (stepLabel(record.flow[record.run.pos]) ?? "")
       } finally { board.close() }

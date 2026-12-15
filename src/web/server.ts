@@ -732,8 +732,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const snap = snapshot({ view: "agents" })
         if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
         if ("missing" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
-        const live = (snap.views.agents as { live?: unknown }).live ?? []
-        return json(res, 200, { agents: live })
+        const agentsView = snap.views.agents as { live?: unknown; usageToday?: string }
+        return json(res, 200, { agents: agentsView.live ?? [], ...(agentsView.usageToday ? { usageToday: agentsView.usageToday } : {}) })
       }
       const cardPath = /^\/api\/cards\/([A-Za-z0-9._-]{1,64})\/events$/.exec(decoded)
       if (cardPath) {

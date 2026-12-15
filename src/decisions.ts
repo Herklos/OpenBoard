@@ -24,7 +24,8 @@ export function decisionMarkdown(record: BoardRecord, tag: string | null, approv
   const acceptanceLines = Array.isArray(acceptance)
     ? acceptance.map((item) => {
       const row = item as { id?: string; text?: string; state?: string }
-      return `- [${row.state ?? "todo"}] ${row.id ?? ""}: ${row.text ?? ""}`
+      const state = typeof row.state === "string" && row.state ? row.state : (record.status === "approved" || record.status === "done") ? "x" : "todo"
+      return `- [${state}] ${row.id ?? ""}: ${row.text ?? ""}`
     }).join("\n")
     : typeof acceptance === "string" ? acceptance : ""
   const scope = record.fields.scope as { in?: string[]; out?: string[] } | undefined

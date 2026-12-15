@@ -6,7 +6,7 @@ import test from "node:test"
 import { EventLog, type BoardEvent } from "../src/events.ts"
 import { localTime } from "../src/clock.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
-import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, usageStopReport, type RoleStats } from "../src/stats.ts"
+import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, partialUsageText, todayUsage, usageStopReport, type RoleStats } from "../src/stats.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { Board } from "../src/store.ts"
 import { renderStats } from "../src/web/stats-html.ts"
@@ -436,8 +436,12 @@ test("usage warnings compare all roles on the local day and skip unknown cost", 
     ])
     assert.deepEqual(stats.usageWarnings(events, warn, next), [])
     events.push(stop(5, day.toISOString(), "builder", 0))
-    assert.equal(stats.todayUsage(events, day).cost, "n/a (not reported)")
-    assert.deepEqual(stats.usageWarnings(events, warn, day), [tokens])
+    const partialDay = stats.todayUsage(events, day)
+    assert.equal(partialDay.cost, 5.2)
+    assert.equal(partialDay.missingCost, 1)
+    assert.deepEqual(stats.usageWarnings(events, warn, day), [
+      tokens, { key: "cost", text: "Usage today: $5.20 (warn at $5)" },
+    ])
   } finally { process.env.TZ = previousZone }
 })
 
@@ -492,7 +496,30 @@ test("usage stop reaches a threshold, ignores n/a, and clears on resume or a hig
     assert.deepEqual(na.unknown, { tokens: "n/a" })
     const stay = usageStopReport([...journaled, missing], { tokens: 100 }, day)
     assert.equal(stay.stopped, true)
-    assert.deepEqual(stay.unknown, { tokens: "n/a" })
+    assert.equal(stay.used, 100)
+    assert.equal(stay.unknown, undefined)
+    const partial = usageStopReport([
+      stop(8, "2026-06-02T06:00:00+02:00", { role: "builder", session: "s5", diag: { tokens: { input: 40_000 } } }),
+      stop(9, "2026-06-02T06:01:00+02:00", { role: "builder", session: "s6", diag: { tokens: { input: 62_436 } } }),
+      stop(10, "2026-06-02T06:02:00+02:00", { role: "reviewer", session: "s7", diag: {} }),
+      stop(11, "2026-06-02T06:03:00+02:00", { role: "reviewer", session: "s8" }),
+      stop(12, "2026-06-02T06:04:00+02:00", { role: "planner", session: "s9", diag: { cost: 1 } }),
+    ], { tokens: 100_000 }, day)
+    assert.equal(partial.stopped, true)
+    assert.equal(partial.journal[0]?.used, 102_436)
+    const dayUsage = todayUsage([
+      stop(8, "2026-06-02T06:00:00+02:00", { role: "builder", session: "s5", diag: { tokens: { input: 40_000 } } }),
+      stop(9, "2026-06-02T06:01:00+02:00", { role: "builder", session: "s6", diag: { tokens: { input: 62_436 } } }),
+      stop(10, "2026-06-02T06:02:00+02:00", { role: "reviewer", session: "s7", diag: {} }),
+      stop(11, "2026-06-02T06:03:00+02:00", { role: "reviewer", session: "s8" }),
+      stop(12, "2026-06-02T06:04:00+02:00", { role: "planner", session: "s9", diag: { cost: 1 } }),
+    ], day)
+    assert.equal(dayUsage.missingTokens, 3)
+    assert.equal(partialUsageText(dayUsage), "102,436 tokens, partial: 3 sessions without usage")
+    assert.equal(usageStopReport([
+      stop(13, "2026-06-02T07:00:00+02:00", { role: "builder", session: "s10", diag: {} }),
+      stop(14, "2026-06-02T07:01:00+02:00", { role: "builder", session: "s11" }),
+    ], { tokens: 1 }, day).stopped, false)
     assert.equal(usageStopReport([
       stop(7, "2026-06-02T05:00:00+02:00", { role: "builder", session: "s4", diag: { tokens: { input: 10 } } }),
     ], { tokens: 100 }, day).stopped, false)
@@ -534,6 +561,26 @@ test("status and the needs view expose a usage stop, including n/a", () => {
     assert.equal(data.usageStop?.since, ts)
     assert.deepEqual(data.usageStop?.unknown, { cost: "n/a" })
     assert.match(statusText(data), /openboard runner resume usage/)
+    const partialProject = tmpProject()
+    assert.equal(partialProject.cli(["init"]).code, 0)
+    appendFileSync(join(partialProject.dir, ".board/config.yaml"), "\nusage: { stop: { tokens: 1000 } }\n")
+    const partialLog = EventLog.open(partialProject.log)
+    const day = new Date().toISOString()
+    partialLog.append("runner_stopped", { role: "builder", session: "s1", diag: { tokens: { input: 102_436 } } }, day)
+    partialLog.append("runner_stopped", { role: "reviewer", session: "s2", diag: {} }, day)
+    partialLog.append("runner_stopped", { role: "planner", session: "s3" }, day)
+    partialLog.append("runner_stopped", { role: "reviewer", session: "s4", diag: { cost: 1 } }, day)
+    partialLog.close()
+    const partialBoard = Board.openReadOnly(partialProject.log, loadConfig(join(partialProject.dir, ".board")))
+    try {
+      const partialFacts = projectionFacts(partialBoard)
+      partialFacts.now = new Date()
+      assert.match(statusText(statusData(partialBoard, partialFacts)), /102,436 tokens, partial: 3 sessions without usage/)
+      const needs = viewsFromBoard(partialBoard, { now: new Date(), view: "needs" }) as { needs: { usageToday?: string } }
+      const agents = viewsFromBoard(partialBoard, { now: new Date(), view: "agents" }) as { agents: { usageToday?: string } }
+      assert.equal(needs.needs.usageToday, "102,436 tokens, partial: 3 sessions without usage")
+      assert.equal(agents.agents.usageToday, "102,436 tokens, partial: 3 sessions without usage")
+    } finally { partialBoard.close() }
     const needs = viewsFromBoard(board, { now: new Date(), view: "needs" }) as { needs: { usageStop?: { stopped: boolean; key?: string } } }
     assert.equal(needs.needs.usageStop?.stopped, true)
     assert.equal(needs.needs.usageStop?.key, "tokens")

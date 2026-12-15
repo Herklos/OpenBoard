@@ -20,7 +20,7 @@ import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
-import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeReadPermissions, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
 import { gitWriteRoots } from "./worktree.ts"
@@ -212,7 +212,7 @@ export default {
     }
     const runnerClient = {
       create: async (agent: string, title: string, directory?: string, model?: ModelOverride) =>
-        (await ctx.session.create({ agent, title, ...(directory ? { location: { directory }, permissions: worktreeReadPermissions(directory) } : {}), ...(model ? { model } : {}) })).id as string,
+        (await ctx.session.create({ agent, title, ...(directory ? isolatedSessionConfig(directory) : {}), ...(model ? { model } : {}) })).id as string,
       prompt: (sessionID: string, text: string) => ctx.session.prompt({ sessionID, text }),
       wait: async (sessionID: string) => {
         const bag: Record<string, unknown> = {}
@@ -672,7 +672,12 @@ export default {
         e.message = "outside_project"
         const fromInput = writeResource(e.input)
         deny(String(e.action), fromInput || String(resources[0] ?? ""))
-      } else if (owned && e.effect === "ask") {
+      } else if (owned) {
+        const tree = locationRunner()?.directoryOf(sid)
+        const asked = ["read", "grep", "glob", "edit", "external_directory"]
+        if (tree && asked.includes(String(e.action)) && resources.length > 0 && resources.every((resource) => worktreeResource(tree, String(resource))) && e.effect !== "deny") e.effect = "allow"
+      }
+      if (owned && e.effect === "ask") {
         e.effect = "deny"
         e.message = `not available to unattended sessions: ${e.action}`
         deny(String(e.action ?? ""), String(resources[0] ?? ""))
