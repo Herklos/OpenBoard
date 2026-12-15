@@ -194,6 +194,9 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const lease = row.lease && typeof row.lease === "object" ? row.lease as { expiresAt?: unknown; startedAt?: unknown } : null
   const leaseBar = leaseView(typeof lease?.startedAt === "string" ? lease.startedAt : undefined, typeof lease?.expiresAt === "string" ? lease.expiresAt : undefined, Date.now())
   const unblocks = unblockActions(row)
+  const unblockPrimary = unblocks.find((action) => action.id === "file-spec")?.id ?? unblocks[0]?.id
+  const metLine = acceptanceLine(acceptance)
+  const done = doneCopy(row)
   const runUnblock = (action: string) => {
     if (action.startsWith("open:")) { openId.value = action.slice(5); return }
     if (action === "file-spec") {
@@ -233,7 +236,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           <p class="callout callout-danger" role="alert">
             <strong>Blocked: {blocked.title}</strong>
             {blocked.detail ? <span>{blocked.detail}</span> : null}
-            {unblocks.length ? <span class="actions">{unblocks.map((action) => <Button key={action.id} label={action.label} variant={action.id.startsWith("open:") ? "accent" : "ghost"} onClick={() => runUnblock(action.id)} />)}</span> : null}
+            {unblocks.length ? <span class="actions">{unblocks.map((action) => <Button key={action.id} label={action.label} variant={action.id === unblockPrimary ? "accent" : "ghost"} onClick={() => runUnblock(action.id)} />)}</span> : null}
           </p>
         ) : null}
         {phase === "ready" && face.callout === "running" ? (
@@ -244,7 +247,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           </p>
         ) : null}
         {phase === "ready" && face.callout === "review" ? <p class="callout callout-warn"><strong>{review.title}</strong><span>{review.sentence}</span></p> : null}
-        {phase === "ready" && face.callout === "done" ? <p class="callout callout-ok"><strong>{doneCopy(row)}</strong></p> : null}
+        {phase === "ready" && face.callout === "done" ? <p class="callout callout-ok"><strong>{done.title}</strong>{done.line ? <span>{done.line}</span> : null}</p> : null}
         {phase === "ready" && face.callout === "wait" && row.waitingReason && typeof row.waitingReason === "object" && typeof (row.waitingReason as { text?: unknown }).text === "string"
           ? <p class="callout">{(row.waitingReason as { text: string }).text}</p> : null}
         {chip ? (
@@ -256,7 +259,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         {acceptance.length ? (
           <section class="drawer-section">
             <h3>Acceptance</h3>
-            <p>{acceptanceLine(acceptance)}</p>
+            {metLine ? <p>{metLine}</p> : null}
             <ul class="checks">{acceptance.map((item) => {
               const state = item.state === "pass" ? "met" : item.state === "fail" ? "failed" : "pending"
               const Icon = item.state === "pass" ? Check : item.state === "fail" ? X : Circle

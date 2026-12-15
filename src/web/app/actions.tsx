@@ -26,7 +26,7 @@ export function ActionRow({ item, place }: { item: NeedRow; place?: "drawer" }) 
           <p class="meta">{composerReadOnly}</p>
           {actions.length ? <div class="actions">
             {actions.map((action) => (
-              <Button label={action.label} variant={action.filled ? "accent" : "ghost"} disabled title={composerReadOnly} />
+              <Button label={action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} disabled title={composerReadOnly} />
             ))}
           </div> : null}
         </div>
@@ -47,7 +47,7 @@ export function ActionRow({ item, place }: { item: NeedRow; place?: "drawer" }) 
         <p class="meta">{replyLead}</p>
         <div class="actions">
           {actions.map((action) => (
-            <Button label={action.label} variant={action.filled ? "accent" : "ghost"} disabled title={replyLead} />
+            <Button label={action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} disabled title={replyLead} />
           ))}
         </div>
       </div>
@@ -84,7 +84,7 @@ export function ActionRow({ item, place }: { item: NeedRow; place?: "drawer" }) 
       {error ? <p class="field-error" role="alert">{error}</p> : null}
       <div class="actions">
         {actions.map((action) => (
-          <Button label={action.label} variant={action.filled ? "accent" : "ghost"} onClick={() => send(action)} />
+          <Button label={action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} onClick={() => send(action)} />
         ))}
         {spec ? <a href={`#record=${encodeURIComponent(spec)}`} onClick={(event) => { event.preventDefault(); location.hash = `record=${encodeURIComponent(spec)}` }}>Open spec</a> : null}
       </div>

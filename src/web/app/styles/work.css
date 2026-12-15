@@ -79,6 +79,9 @@ main[data-dim="true"] { opacity: 0.55; }
 .timeline ul { margin: 4px 0 0 24px; display: flex; flex-direction: column; gap: 4px; }
 .clip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .drawer-foot { flex: none; display: flex; align-items: center; gap: 8px; }
+.drawer-foot .actions { flex-wrap: nowrap; }
+.callout .btn { height: 36px; min-height: 36px; }
+.callout .btn-ghost { border-color: var(--border-strong); background: var(--surface-1); }
 .drawer-foot { position: sticky; bottom: 0; background: var(--surface-1); border-top: 1px solid var(--border); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 [data-search] ul { list-style: none; margin: 8px 0; padding: 0; max-height: 320px; overflow: auto; }

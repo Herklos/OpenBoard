@@ -3,7 +3,7 @@ import { ago, composerKindLabel, needsApplies, noteRequired, searchLoadedLabel }
 
 export type NeedRow = Record<string, unknown>
 export type SectionId = "approval" | "blocked" | "question"
-export type ActionSpec = { id: string; label: string; filled: boolean; needsNote: boolean }
+export type ActionSpec = { id: string; label: string; filled: boolean; needsNote: boolean; detail?: string }
 export type TimelineEvent = {
   seq: number
   t: string
@@ -119,8 +119,19 @@ export function cardActions(item: NeedRow): ActionSpec[] {
   return out.slice(0, 3)
 }
 
+function gestureLabel(id: string, label: string): { label: string; filled: boolean } | undefined {
+  const blob = `${id} ${label}`.toLowerCase()
+  if (/send[\s_-]*back/.test(blob)) return { label: "Send back", filled: false }
+  if (/(^|[^a-z])reject([^a-z]|$)/.test(blob)) return { label: "Reject", filled: false }
+  if (/(^|[^a-z])approve([^a-z]|$)/.test(blob)) return { label: "Approve", filled: true }
+}
+
 export function drawerFooterActions(item: NeedRow): ActionSpec[] {
-  const actions = cardActions(item)
+  const actions = cardActions(item).map((row) => {
+    const gesture = gestureLabel(row.id, row.label)
+    if (!gesture || gesture.label === row.label) return row
+    return { ...row, label: gesture.label, filled: gesture.filled, detail: row.label }
+  })
   if (Array.isArray(item.options) && item.options.length) return actions
   const face = drawerFace(item)
   const secondary = actions.filter((row) => row.id === "requeue").map((row) => ({ ...row, label: "Re-queue", filled: false }))
@@ -384,7 +395,8 @@ export function blockCopy(record: NeedRow): { title: string; detail: string } {
   const id = String(record.id ?? "")
   const plain = raw.replace(new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+can't start:\\s*`, "i"), "").replace(/^blocked:\s*/i, "")
   const title = (plain.split(/\s+\(/)[0] ?? plain).replace(/\.$/, "")
-  const detail = plain.includes("(") ? plain.slice(plain.indexOf("(") + 1).replace(/\)\s*$/, "") : ""
+  const rawDetail = plain.includes("(") ? plain.slice(plain.indexOf("(") + 1).replace(/\)\s*$/, "") : ""
+  const detail = rawDetail ? rawDetail.charAt(0).toUpperCase() + rawDetail.slice(1) : ""
   return { title: title || "a guard is holding this card", detail }
 }
 
@@ -441,17 +453,19 @@ export function reviewCopy(record: NeedRow): { title: string; sentence: string }
   return { title, sentence: `${head}${effect}` }
 }
 
-export function doneCopy(record: NeedRow): string {
-  const branch = record.branch && typeof record.branch === "object" ? record.branch as { name?: unknown; merged?: unknown; head?: unknown } : null
+export function doneCopy(record: NeedRow): { title: string; line: string } {
+  const branch = record.branch && typeof record.branch === "object" ? record.branch as { name?: unknown; merged?: unknown; head?: unknown; base?: unknown } : null
   const last = record.last && typeof record.last === "object" ? record.last as { commit?: unknown } : null
   const tests = record.evidence && typeof record.evidence === "object" ? (record.evidence as { tests?: { passed?: unknown; total?: unknown } }).tests : undefined
+  const base = typeof branch?.base === "string" ? branch.base : ""
+  const title = branch?.merged === true && base ? `Merged into ${base}` : "Done"
   const parts: string[] = []
   if (branch?.merged === true && typeof branch.name === "string" && branch.name) parts.push(`Branch ${branch.name} merged`)
   else if (typeof branch?.name === "string" && branch.name) parts.push(`Branch ${branch.name}`)
   if (tests && typeof tests.passed === "number" && typeof tests.total === "number" && tests.total > 0) parts.push(`${tests.passed}/${tests.total} tests passed`)
   const commit = typeof last?.commit === "string" && last.commit ? last.commit.slice(0, 7) : typeof branch?.head === "string" ? branch.head.slice(0, 7) : ""
   if (commit) parts.push(commit)
-  return parts.length ? parts.join(" · ") : "Done"
+  return { title, line: parts.join(" · ") }
 }
 
 export function kindDomain(kind: unknown, domain: unknown): string {
@@ -539,9 +553,20 @@ function statusLine(verb: string): string | undefined {
   return PHASE_LINE[to] ?? "Moved to the next step"
 }
 
+function plainTool(event: TimelineEvent): string | undefined {
+  const times = event.count && event.count > 1 ? ` ×${event.count}` : ""
+  if (event.verb === "Ran" && !event.target?.trim()) return `Ran a command${times}`
+  if (event.verb === "Read" && event.target && /[*?{]/.test(event.target)) return `Searched files${times}`
+}
+
 export function eventLabel(event: TimelineEvent): string {
   const status = statusLine(event.verb)
   if (status) return status
+  const plain = plainTool(event)
+  if (plain) {
+    const dur = durationLabel(event.durationMs)
+    return dur ? `${plain} · ${dur}` : plain
+  }
   if (event.verb === "Verified" && event.ok !== false) return event.target ? `Guard check passed: cites ${event.target}` : "Guard check passed"
   const times = event.count && event.count > 1 ? ` ×${event.count}` : ""
   const target = event.target ? ` ${event.target}` : ""
@@ -683,6 +708,8 @@ export function inlineParts(text: string): InlinePart[] {
 
 export function acceptanceLine(items: { state?: unknown }[]): string {
   const met = items.filter((item) => item.state === "pass").length
+  const failed = items.filter((item) => item.state === "fail").length
+  if (met === 0 && failed === 0) return ""
   return `${met} of ${items.length} met`
 }
 

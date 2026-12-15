@@ -686,6 +686,69 @@ test("more than 20 timeline groups offer Show older", async () => {
 })
 
 
+test("unmeasured acceptance, a done title and a real unblock button", async () => {
+  record = {
+    id: "T-3",
+    kind: "task",
+    title: "Evidence table",
+    status: "done",
+    phase: "done",
+    column: "done",
+    step: "done",
+    acceptance: [
+      { text: "Checks listed", state: "todo" },
+      { text: "Tests summarised", state: "pending" },
+    ],
+    evidence: { tests: { passed: 4, total: 4 } },
+    last: { commit: "e0f1344abc" },
+    branch: { name: "board/T-3", base: "main", merged: true, head: "a1b2c3d" },
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-3", onClose: () => {} }), root)
+  await flush()
+  assert.equal(root.textContent.includes("0 of 2 met"), false)
+  assert.equal(root.textContent.includes("of 2 met"), false)
+  const done = nodesNamed(root, "P").find((node) => (node.attributes.get("class") ?? "").includes("callout-ok"))
+  assert.ok(done, "done callout")
+  assert.equal(nodesNamed(done, "STRONG")[0]?.textContent, "Merged into main")
+  assert.match(done.textContent, /4\/4 tests passed/)
+  assert.match(done.textContent, /e0f1344/)
+  record = {
+    id: "T-1",
+    kind: "task",
+    title: "Add shout",
+    status: "open",
+    phase: "queued",
+    column: "queued",
+    waitingReason: { kind: "guard", text: "T-1 can't start: needs an approved spec (cite S-1, or file it as a spec)" },
+    options: [
+      { id: "approve", label: "Approve S-3 as drafted", recommended: true },
+      { id: "reject", label: "Reject the row", needs_note: true },
+      { id: "revise", label: "Send back to planner with a note", needs_note: true },
+    ],
+  }
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  const alert = nodesNamed(root, "P").find((node) => node.attributes.get("role") === "alert")
+  assert.match(alert?.textContent ?? "", /Cite S-1, or file it as a spec/)
+  const file = nodesNamed(root, "BUTTON").find((node) => node.textContent.includes("File as spec"))
+  assert.ok(file, "file as spec")
+  assert.match(file.attributes.get("class") ?? "", /btn-accent/)
+  const cite = nodesNamed(root, "BUTTON").find((node) => node.textContent.includes("Cite S-1"))
+  assert.match(cite?.attributes.get("class") ?? "", /btn-ghost/)
+  const foot = nodesNamed(root, "FOOTER")[0]
+  assert.ok(foot, "footer")
+  const labels = nodesNamed(foot, "BUTTON").map((node) => node.textContent)
+  assert.deepEqual(labels.filter(Boolean), ["Approve", "Reject", "Send back"])
+  const approve = nodesNamed(foot, "BUTTON").find((node) => node.textContent === "Approve")
+  assert.equal(approve?.attributes.get("title"), "Approve S-3 as drafted")
+  drawer.render(null, root)
+})
+
 test("the usage-stop banner Resume posts runner resume for usage", async () => {
   const root = (globalThis as { document: { createElement: (name: string) => { childNodes: never[] } } }).document.createElement("div")
   ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
