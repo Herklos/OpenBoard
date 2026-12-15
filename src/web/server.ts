@@ -21,7 +21,7 @@ import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { taskWithoutSpecWarning } from "../guards.ts"
 import { readContext, readNotes } from "../context.ts"
-import { boardHealth, boardNext } from "../health.ts"
+import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { cardEvents } from "../observe.ts"
@@ -483,9 +483,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if (type === "inbox_refused") audited.set(data.proposalId, { state: "Refused", reason: (data.error as { code?: string } | undefined)?.code })
         else audited.set(data.proposalId, { state: "Applied" })
       }
+      const visible = [...messages, ...pending]
       return {
         session: chat.session,
-        messages: [...messages, ...pending],
+        messages: visible,
+        suggestions: visible.length ? [] : chatSuggestions(board, now),
         proposals: proposals.map((proposal) => {
           const terminal = resolutions.get(proposal.id) ?? audited.get(proposal.id)
           if (terminal) return { ...proposal, state: terminal.state, ...(terminal.reason ? { reason: terminal.reason } : {}) }
@@ -496,7 +498,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             if (isQueuedStalled(now.getTime() - queued.ageMs, now.getTime(), overlay.writer.alive)) return { ...proposal, state: "Stalled", reason: "waiting_for_writer" }
             return { ...proposal, state: "Queued" }
           }
-          if (Date.parse(proposal.expiresAt) <= now.getTime()) return { ...proposal, state: "Stale", reason: "expired" }
+          if (Date.parse(proposal.expiresAt) <= now.getTime()) return { ...proposal, state: "expired", reason: "expired" }
           if (targetChanged(board, proposal)) return { ...proposal, state: "Stale", reason: "target_changed" }
           return { ...proposal, state: "Pending" }
         }),
@@ -581,7 +583,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (proposalId !== undefined) {
       if (typeof proposalId !== "string" || via !== "web") return json(res, 400, { error: "invalid" })
       const stored = chatView(new Date()).proposals.find((item) => item.id === proposalId)
-      if (!stored || stored.state === "Stale") return json(res, 409, { error: "stale_proposal" })
+      if (!stored || stored.state === "expired") return json(res, 409, { error: stored ? "expired" : "stale_proposal" })
+      if (stored.state === "Stale") return json(res, 409, { error: "stale_proposal" })
       if (stored.state !== "Pending") return json(res, 409, { error: "already_queued" })
       if (stored.action !== name || !isDeepStrictEqual(stored.fields, fields)) return json(res, 409, { error: "proposal_mismatch" })
       proposal = stored

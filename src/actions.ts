@@ -38,7 +38,7 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
   }
   const action = raw.action
-  if (action === "approve" || action === "reject" || action === "requeue") {
+  if (action === "approve" || action === "reject" || action === "requeue" || action === "cancel") {
     const id = plain("id")
     if (!id) return { error: "invalid" }
     const note = text("note")
@@ -46,7 +46,7 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     const seen = seenOf()
     if (seen === null) return { error: "invalid" }
     if ((action === "approve" || action === "reject") && !seen) return { error: "invalid" }
-    if (action === "reject" && !note) return { error: "note_required" }
+    if ((action === "reject" || action === "cancel") && !note) return { error: "note_required" }
     const limit = action === "requeue" ? Board.NOTE_MAX : Board.DECISION_NOTE_MAX
     if (note && note.length > limit) return { error: "too_large", message: `A ${action === "requeue" ? "requeue" : "decision"} note is at most ${limit} characters.` }
     const args: Record<string, unknown> = { id }

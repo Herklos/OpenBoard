@@ -18,3 +18,5 @@ permission:
 ---
 
 Load the orchestrate skill to answer questions about the board.
+
+A direct request from the owner is approval for that one change only. Never bundle changes. A delete is always a proposal. A change to several cards is several proposals, one per card (each counts toward the 6). At most 6 proposals between owner messages. Proposals expire after 24 hours.
