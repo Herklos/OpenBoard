@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.10.0 - 2026-12-15
+
+### Added
+- `board_verify` takes optional `criteria` (`{id, state}` with `pass`, `fail` or `na`) and stores each state on the matching acceptance item, so a reviewed card shows "n of m met".
+- Standing product context in `.board/context.yaml` (`pitch` ≤ 150, `stage` Idea | MVP | Live | Maintenance, `focus` ≤ 140, `guidance` ≤ 4000) and up to 5 agent notes in `.board/notes/<id>.md`, added with the `board_note` tool (agent roles only). The runner's first prompt and a new primary session include them as data. `GET /api/context` returns them, `openboard doctor` warns on an invalid file and `board_status` shows the stage and focus.
+- First-run setup detection with five steps (domain, focus, opencode, spec, runner): `GET /api/setup`, the owner inbox action `setup_dismiss` (stored in `.board/state/setup.json`) and a `Setup: N of 5 done (next: …)` line in `openboard status` until done or dismissed.
+- `GET /api/chat` includes up to three `suggestions` from board health and Next up while the conversation is empty.
+- `POST /api/action` accepts `cancel` from the owner (note required, applied directly without a proposal), alongside approve, reject and requeue.
+- Timeline child rows show a 14 px icon by kind and a time (`+0:41` from the group start, or the clock time). Long labels truncate on one line with the full text in the title.
+
+### Changed
+- An `accept` verdict with a `fail` criterion is refused; use `reject`.
+- Confirming a proposal after its 24 h expiry returns `expired`, and the chat payload reports it as `expired`. The primary agent can store at most six proposals between owner messages; each proposal names one card.
+- Offset times no longer pad the minutes (`+0:41`, not `+00:41`).
+
+### Fixed
+- `openboard status` lists a recent error only when it is newer than the board server start and that role's last successful session, so old quota errors no longer show after a restart.
+- Copying a built `dist` tree ignores `.stage-*` directories, which removes a race in the install archive step.
+- `scripts/release.sh` runs its smoke in its own temporary git project, so it passes from a linked worktree.
+
+### Migration
+- No journal or config migration. Boards without `.board/context.yaml` behave as before.
+- Clients that matched an expired proposal as `Stale` or `stale_proposal` should use state `expired` and error `expired`.
+
+### Known limitations
+- No web UI yet for search, product context, keyboard shortcuts, the orchestrator chat or the setup checklist; the engine and APIs ship first.
+- A direct owner request in chat is not applied automatically; the orchestrator still proposes every change.
+
 ## 0.9.3 - 2026-12-15
 
 ### Changed
