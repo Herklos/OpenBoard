@@ -8,6 +8,9 @@ import {
 import type { FeedItem, FeedStep } from "./feed.ts"
 import { iconMarkup } from "./icons.ts"
 import { domainLabel, renderDomainChip, renderDomainSwitcher, renderDomainScreen, type DomainInfo, type DomainScreen, type RecordRow } from "./domains.ts"
+import { needsCounts } from "./needs-count.ts"
+
+export { needsCounts }
 
 export { renderDomainChip, renderDomainSwitcher, renderDomainScreen, domainLabel }
 export type { DomainInfo, DomainScreen, RecordRow }
@@ -597,24 +600,6 @@ export function renderNewButton(write = false): string {
 export function renderComposer(write: boolean): string {
   const readonly = write ? "" : `<p class="quiet" data-compose-readonly>${esc(composerReadOnly)}</p>`
   return `<dialog id="composer" class="composer composer-drawer" aria-labelledby="composer-title"><form data-file method="dialog" class="composer-card" novalidate><div class="composer-head"><h2 id="composer-title" data-compose-title>${esc(newLabel)}</h2><button type="button" class="ghost" data-compose-close aria-label="${esc(closeLabel)}">${esc(closeLabel)}</button></div><div class="composer-body"><div class="compose-parent" data-compose-parent hidden><span></span><button type="button" class="ghost" data-parent-remove aria-label="${esc(composerRemoveParent)}">${iconMarkup("x")}</button></div><p class="quiet" data-parent-note role="status" hidden>${esc(composerParentRemoved)}</p><label class="field">${ACTION_TEXT.kind}<select name="kind"></select></label><label class="field">${esc(ACTION_TEXT.title)} <input name="title" data-draft="file:title" required maxlength="200" aria-describedby="title-count title-error"><span class="count" id="title-count" data-count="title">0/200</span></label><p class="field-error" id="title-error" data-compose-title-error hidden>${esc(composerTitleError)}</p><label class="field">${esc(ACTION_TEXT.body)} <textarea name="body" data-draft="file:body" rows="6" maxlength="8000" aria-describedby="body-count body-hint"></textarea><span class="count" id="body-count" data-count="body">0/8000</span></label><p class="composer-hint" id="body-hint">${esc(composerBodyHint)}</p>${readonly}<p class="field-error" data-compose-error hidden></p></div><div class="composer-success" data-compose-success hidden><p>${esc(composerQueued)}</p><p data-compose-queued-line></p><p class="quiet" data-compose-queued-name></p><div class="actions"><button type="button" class="primary" data-compose-open-id hidden></button><button type="button" class="ghost" data-compose-another>${esc(composerFileAnother)}</button><button type="button" class="ghost" data-compose-close>${esc(closeLabel)}</button></div></div><div class="composer-actions" data-compose-actions><button type="submit" class="primary" data-compose-submit disabled>${esc(composerSubmit)}</button></div></form></dialog>`
-}
-
-export function needsCounts(items: Record<string, unknown>[], overlay?: InboxOverlay | null, ids?: string[]): { active: number; queued: number; oldestAgeSeconds?: number } {
-  const queuedIds = new Set(
-    (overlay?.items ?? [])
-      .filter((row) => row.state === "queued" && row.targetId)
-      .map((row) => row.targetId!),
-  )
-  let active = 0
-  let oldestAgeSeconds: number | undefined
-  for (const item of items) {
-    const id = String(item.id ?? "")
-    if (queuedIds.has(id)) continue
-    active++
-    const age = typeof item.ageSeconds === "number" ? item.ageSeconds : undefined
-    if (age !== undefined && (oldestAgeSeconds === undefined || age > oldestAgeSeconds)) oldestAgeSeconds = age
-  }
-  return { active: ids ? ids.filter((id) => !queuedIds.has(id)).length : active, queued: queuedIds.size, ...(oldestAgeSeconds !== undefined ? { oldestAgeSeconds } : {}) }
 }
 
 function blockerList(blockers: unknown[], item: Record<string, unknown>, now: number, full = false): string {

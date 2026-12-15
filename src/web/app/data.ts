@@ -1,4 +1,5 @@
 import { computed, signal } from "@preact/signals"
+import { needsCounts } from "../needs-count.ts"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string }
 export type DomainRow = {
@@ -12,7 +13,8 @@ export type DomainRow = {
 }
 
 export type HomeView = { today?: string; work?: string; pulse?: { domains?: { name: string; waiting?: number }[] } }
-export type NeedsView = { items?: unknown[] }
+export type NeedsView = { items?: { id?: unknown; ageSeconds?: unknown }[]; ids?: string[] }
+type InboxView = { items?: { state?: string; targetId?: string }[] }
 export type AgentsView = { roles?: { state?: { kind?: string } }[] }
 
 export const routeName = signal("Home")
@@ -22,7 +24,8 @@ export const domainName = signal("")
 export const home = signal<HomeView>({})
 export const needs = signal<NeedsView>({})
 export const agents = signal<AgentsView>({})
-export const needsCount = computed(() => needs.value.items?.length ?? 0)
+const inbox = signal<InboxView>({})
+export const needsCount = computed(() => needsCounts(needs.value.items ?? [], inbox.value, needs.value.ids).active)
 export const agentRunning = computed(() => (agents.value.roles ?? []).some((role) => role.state?.kind === "running"))
 export const statusText = signal("Offline")
 export const statusTone = signal("muted")
@@ -105,9 +108,9 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
 export async function refresh(): Promise<void> {
   if (!token) { connected.value = false; statusText.value = "Offline"; return }
   try {
-    const [snap, inbox, pulse] = await Promise.all([
+    const [snap, inboxView, pulse] = await Promise.all([
       api("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
-      api("/api/inbox") as Promise<{ items?: { state?: string }[] }>,
+      api("/api/inbox") as Promise<InboxView>,
       api("/api/pulse") as Promise<{ domains?: { name: string; waiting?: number }[] }>,
     ])
     connected.value = true
@@ -138,9 +141,10 @@ export async function refresh(): Promise<void> {
       pulse,
     }
     needs.value = (view.needs as NeedsView | undefined) ?? { items: [] }
+    inbox.value = inboxView
     agents.value = (view.agents as AgentsView | undefined) ?? { roles: [] }
     const running = (agents.value.roles ?? []).filter((role) => role.state?.kind === "running").length
-    const rejected = (inbox.items ?? []).filter((item) => item.state === "refused").length
+    const rejected = (inboxView.items ?? []).filter((item) => item.state === "refused").length
     applyRoute(rows)
     statusFrom(snap, rejected, running)
   } catch {

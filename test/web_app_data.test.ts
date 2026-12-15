@@ -30,11 +30,12 @@ let snap = {
   },
 }
 const pulse = { domains: [{ name: "engineering", waiting: 1 }] }
+let inbox: { items: { state?: string; targetId?: string }[] } = { items: [] }
 
 globalThis.fetch = (async (input: string | URL) => {
   const path = String(input)
   const body = path.startsWith("/api/snapshot") ? snap
-    : path.startsWith("/api/inbox") ? { items: [] }
+    : path.startsWith("/api/inbox") ? inbox
     : path.startsWith("/api/pulse") ? pulse
     : path.startsWith("/api/home") ? snap.views.home
     : path.startsWith("/api/agents") ? snap.views.agents
@@ -70,4 +71,20 @@ test("home, needs and agents signals follow the views", async () => {
   assert.equal(data.agentRunning.value, false)
   assert.equal(data.home.value.today, "0")
   assert.deepEqual(data.agents.value.roles, [{ state: { kind: "waiting" } }])
+})
+
+test("needs count skips a row that has a queued inbox action", async () => {
+  snap = {
+    ...snap,
+    seq: 3,
+    views: {
+      domains: { items: [] },
+      home: { today: "1", work: "" },
+      needs: { items: [{ id: "a" }, { id: "b" }] },
+      agents: { roles: [] },
+    },
+  }
+  inbox = { items: [{ state: "queued", targetId: "a" }, { state: "refused", targetId: "b" }] }
+  await data.refresh()
+  assert.equal(data.needsCount.value, 1)
 })
