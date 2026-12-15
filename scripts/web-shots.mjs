@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.ts"
 import { deposit, pendingHash } from "../src/inbox.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board, stepLabel } from "../src/store.ts"
-import { SHOT_HOME, SHOT_HOME_SIZES, SHOT_NEED_STATES, SHOT_OVERLAYS, SHOT_SCREENS, SHOT_SIZES, SHOT_THEMES } from "../src/web/shot-plan.ts"
+import { SHOT_DRAWER_SIZES, SHOT_DRAWER_STATES, SHOT_HOME, SHOT_HOME_SIZES, SHOT_NEED_STATES, SHOT_OVERLAYS, SHOT_SCREENS, SHOT_SIZES, SHOT_THEMES } from "../src/web/shot-plan.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const axeSource = readFileSync(join(root, "node_modules/axe-core/axe.min.js"), "utf8")
@@ -128,7 +128,7 @@ async function fill(dir) {
   }
   const needsId = approval.id
   board.close()
-  return { needsId, seen }
+  return { needsId, seen, drawerIds: { blocked: held.id, running: progress.id, review: needs.id, done: done.id } }
 }
 
 const dir = mkdtempSync(join(tmpdir(), "ob-shots-"))
@@ -588,6 +588,41 @@ for (const scheme of schemes) {
     results.push({ file: runningFile, width, scheme, heading: "Home", verdict: runningVerdict, probe: runningProbe })
     console.log(`${runningFile} home ${homeStates[1]} ${runningVerdict}`)
     rmSync(activityFile, { force: true })
+  }
+}
+
+for (const scheme of schemes) {
+  for (const [width, height] of SHOT_DRAWER_SIZES) {
+    for (const state of SHOT_DRAWER_STATES) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 480 })
+      await read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(scheme)}); document.documentElement.dataset.theme = ${JSON.stringify(scheme)}; true`)
+      await read(`location.hash = ${JSON.stringify(`debug=layout&scheme=${scheme}&card=${fixture.drawerIds[state]}`)}`)
+      const until = Date.now() + 8000
+      let open = false
+      while (Date.now() < until) {
+        open = Boolean(await read(`!!document.querySelector(".drawer-title")`))
+        if (open) break
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      if (!open) shotFailed = true
+      const fixed = Boolean(await read(`(() => {
+        const head = document.querySelector(".drawer-head")
+        const foot = document.querySelector(".drawer-foot")
+        const body = document.querySelector(".drawer-body")
+        if (!head || !foot || !body) return false
+        const headTop = head.getBoundingClientRect().top
+        const footTop = foot.getBoundingClientRect().top
+        body.scrollTop = 200
+        const still = head.getBoundingClientRect().top === headTop && foot.getBoundingClientRect().top === footTop
+        body.scrollTop = 0
+        return still && footTop > headTop
+      })()`))
+      if (!fixed) shotFailed = true
+      await refreshProbe()
+      const file = await capturePng(`drawer-${state}`, width, height, scheme)
+      results.push({ file, width, scheme, heading: state })
+      console.log(`${file} drawer ${state} ${fixed ? "fixed" : "scroll"}`)
+    }
   }
 }
 

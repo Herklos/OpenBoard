@@ -22,6 +22,8 @@ import {
   drawerMeta,
   runningCopy,
   elapsedClock,
+  eventLabel,
+  groupEvents,
   humanDuration,
   historyLayout,
   hitRecordId,
@@ -165,6 +167,45 @@ test("history lists milestones newest first with each session nested", () => {
   assert.equal(layout[1]!.sessions[1]!.session, "s1")
   assert.deepEqual(layout[1]!.sessions[1]!.events.map((event) => event.verb), ["Read", "Held"])
   assert.equal(layout[1]!.sessions[1]!.open, true)
+})
+
+test("eventLabel and groupEvents name sessions, guards, verdicts and handoffs", () => {
+  const rows: [Parameters<typeof eventLabel>[0], string][] = [
+    [{ seq: 1, t: "2026-01-01T14:02:00.000Z", verb: "Ran", target: "npm test", durationMs: 14_200, kind: "tool" }, "Ran npm test · 14 s"],
+    [{ seq: 2, t: "2026-01-01T14:00:00.000Z", verb: "Edited", target: "src/views.ts", kind: "tool" }, "Edited src/views.ts"],
+    [{ seq: 3, t: "2026-01-01T13:00:00.000Z", verb: "Read", target: "src/views.ts", count: 3, kind: "tool" }, "Read src/views.ts ×3"],
+    [{ seq: 4, t: "2026-01-01T12:00:00.000Z", verb: "Verified", target: "S-1", kind: "status", ok: true }, "Guard check passed: cites S-1"],
+  ]
+  for (const [event, label] of rows) assert.equal(eventLabel(event), label)
+  const groups = groupEvents([
+    { seq: 1, t: "2026-01-01T00:51:00.000Z", verb: "blocked", kind: "history", reason: "no approved spec" },
+    { seq: 2, t: "2026-01-01T11:52:00.000Z", verb: "filed", kind: "history", role: "owner" },
+    { seq: 3, t: "2026-01-01T13:10:00.000Z", verb: "Stopped", kind: "runner", session: "s2", role: "builder", reason: "step limit" },
+    { seq: 4, t: "2026-01-01T13:11:00.000Z", verb: "Read", kind: "tool", session: "s2", role: "builder", target: "src/views.ts" },
+    { seq: 5, t: "2026-01-01T13:12:00.000Z", verb: "Read", kind: "tool", session: "s2", role: "builder", target: "src/views.ts" },
+    { seq: 6, t: "2026-01-01T13:13:00.000Z", verb: "Read", kind: "tool", session: "s2", role: "builder", target: "src/views.ts" },
+    { seq: 7, t: "2026-01-01T13:41:00.000Z", verb: "Advanced", kind: "handoff", target: "s2" },
+    { seq: 8, t: "2026-01-01T14:02:00.000Z", verb: "Ran", kind: "tool", session: "s3", role: "builder", target: "npm test", durationMs: 14_200 },
+  ])
+  assert.deepEqual(groups.map((group) => group.label), [
+    "builder · session 2",
+    "Handoff from session 1",
+    "builder · session 1",
+    "Filed by You",
+    "Guard check: no approved spec",
+  ])
+  assert.equal(groups[0]!.open, true)
+  assert.equal(groups[0]!.outcome, "running")
+  assert.equal(groups[0]!.time, "14:02")
+  assert.equal(groups[0]!.steps, "1 step")
+  assert.equal(groups[1]!.open, false)
+  assert.equal(groups[1]!.single, false)
+  assert.equal(groups[2]!.open, true)
+  assert.equal(groups[2]!.outcome, "failed")
+  assert.equal(eventLabel(groups[2]!.events[0]!), "Read src/views.ts ×3")
+  assert.equal(groups[3]!.single, true)
+  assert.equal(groups[4]!.open, true)
+  assert.equal(groups[4]!.outcome, "blocked")
 })
 
 test("history event icons follow the activity verb map", () => {

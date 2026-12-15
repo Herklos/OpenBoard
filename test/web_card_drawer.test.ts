@@ -171,7 +171,7 @@ await build({
     contents: `export { render, h } from "preact"
 export { CardDrawer } from "./src/web/app/card-drawer.tsx"
 export { UsageStop } from "./src/web/app/states.tsx"
-export { liveEvents, needs, writeMode } from "./src/web/app/data.ts"`,
+export { liveEvents, needs, openId, writeMode } from "./src/web/app/data.ts"`,
     resolveDir: new URL("..", import.meta.url).pathname,
     sourcefile: "drawer-entry.tsx",
     loader: "tsx",
@@ -531,6 +531,154 @@ test("the drawer shows a skeleton only after 300 ms, then an error with Retry, o
   recordStatus = 200
   drawer.render(null, root)
 })
+
+function nodesNamed(node: { nodeType: number; nodeName: string; childNodes?: never[] }, name: string): { nodeName: string; textContent: string; attributes: Map<string, string>; listeners: Map<string, ((event: { key?: string; detail?: number; preventDefault: () => void; target: unknown; currentTarget: unknown }) => void)[]>; focus: () => void; childNodes: never[] }[] {
+  const found: { nodeName: string; textContent: string; attributes: Map<string, string>; listeners: Map<string, ((event: { key?: string; detail?: number; preventDefault: () => void; target: unknown; currentTarget: unknown }) => void)[]>; focus: () => void; childNodes: never[] }[] = []
+  const walk = (current: { nodeType: number; nodeName: string; textContent?: string; attributes?: Map<string, string>; listeners?: Map<string, ((event: { key?: string; detail?: number; preventDefault: () => void; target: unknown; currentTarget: unknown }) => void)[]>; focus?: () => void; childNodes?: never[] }) => {
+    if (current.nodeType === 1 && current.nodeName === name) found.push(current as typeof found[number])
+    for (const child of current.childNodes ?? []) walk(child as typeof current)
+  }
+  walk(node)
+  return found
+}
+
+function press(node: { listeners: Map<string, ((event: { type?: string; key?: string; detail?: number; preventDefault: () => void; target: unknown; currentTarget: unknown }) => void)[]>; focus: () => void }, key: string) {
+  node.focus()
+  for (const name of ["keydown", "KeyDown"]) {
+    const event = { type: name, key, detail: 0, target: node, currentTarget: node, preventDefault() {} }
+    for (const fn of node.listeners.get(name) ?? []) fn.call(node, event)
+  }
+}
+
+test("timeline has one chevron per group and Enter or Space toggles it", async () => {
+  record = {
+    id: "T-4",
+    kind: "task",
+    title: "Parse tags",
+    status: "open",
+    phase: "leased",
+    column: "in_progress",
+    step: "2/4",
+  }
+  eventsBody = Promise.resolve({
+    events: [
+      { seq: 1, t: "2026-01-01T13:10:00.000Z", verb: "Stopped", kind: "runner", session: "s2", role: "builder", reason: "step limit" },
+      { seq: 2, t: "2026-01-01T14:02:00.000Z", verb: "Ran", kind: "tool", session: "s3", role: "builder", target: "npm test", durationMs: 14_200 },
+      { seq: 3, t: "2026-01-01T11:52:00.000Z", verb: "filed", kind: "history", role: "owner" },
+    ],
+  })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-4", onClose: () => {} }), root)
+  await flush()
+  assert.equal(nodesNamed(root, "OL").length, 0)
+  assert.equal(nodesNamed(root, "DETAILS").length, 0)
+  assert.equal(root.textContent.includes("▸"), false)
+  assert.equal(root.textContent.includes("History"), false)
+  const toggles = nodesNamed(root, "BUTTON").filter((node) => node.attributes.has("aria-expanded"))
+  assert.equal(toggles.length, 2)
+  assert.ok(toggles.every((node) => {
+    const marked = nodesNamed(node, "SPAN").filter((svg) => (svg.attributes.get("class") ?? "").includes("chev"))
+    return marked.length === 1 && nodesNamed(marked[0]!, "SVG").length === 1
+  }))
+  const current = toggles.find((node) => node.textContent.includes("session 2"))!
+  assert.equal(current.attributes.get("aria-expanded"), "true")
+  const failed = toggles.find((node) => node.textContent.includes("session 1"))!
+  assert.equal(failed.attributes.get("aria-expanded"), "true")
+  press(current, "Enter")
+  await flush()
+  const closed = nodesNamed(root, "BUTTON").find((node) => node.attributes.has("aria-expanded") && node.textContent.includes("session 2"))!
+  assert.equal(closed.attributes.get("aria-expanded"), "false")
+  assert.equal((globalThis as { document: { activeElement: unknown } }).document.activeElement, closed)
+  press(closed, " ")
+  await flush()
+  const opened = nodesNamed(root, "BUTTON").find((node) => node.attributes.has("aria-expanded") && node.textContent.includes("session 2"))!
+  assert.equal(opened.attributes.get("aria-expanded"), "true")
+  assert.equal((globalThis as { document: { activeElement: unknown } }).document.activeElement, opened)
+  drawer.render(null, root)
+})
+
+test("empty drawer sections stay hidden and a linked card opens in the same drawer", async () => {
+  record = { id: "T-1", kind: "task", title: "Only title", status: "ready", phase: "queued", column: "queued" }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  drawer.openId.value = "T-1"
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  for (const label of ["Summary", "Acceptance", "Linked", "Usage", "Timeline"]) assert.equal(root.textContent.includes(label), false, label)
+  record = {
+    id: "T-4",
+    kind: "task",
+    title: "Parse tags",
+    goal: "Export **shout** from index.js",
+    acceptance: [{ text: "Tags parse", state: "pass" }, { text: "URL keeps the tag", state: "todo" }],
+    cites: ["S-1"],
+    links: [{ type: "part_of", target: "E-4" }, { type: "depends_on", target: "T-5" }],
+    usage: { tokens: 412_000, cost_usd: 0.09 },
+    evidence: { files: [{ path: "src/views.ts", change: "mod" }] },
+    history: [{ ts: "2026-01-01T11:52:00.000Z", event: "filed", by: { role: "owner" } }],
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-4", onClose: () => {} }), root)
+  await flush()
+  assert.match(root.textContent, /Summary/)
+  assert.equal(nodesNamed(root, "STRONG").some((node) => node.textContent === "shout"), true)
+  assert.match(root.textContent, /1 of 2 met/)
+  assert.match(root.textContent, /412k tokens · \$0\.09 · 1 file/)
+  assert.match(root.textContent, /Cites/)
+  assert.match(root.textContent, /Epic/)
+  assert.match(root.textContent, /Depends on/)
+  assert.match(root.textContent, /Filed by You/)
+  const cite = buttons(root).find((button) => button.text.includes("S-1"))
+  assert.ok(cite, "cite")
+  cite.click()
+  assert.equal(drawer.openId.value, "S-1")
+  const files = nodesNamed(root, "BUTTON").find((node) => node.textContent.includes("1 file"))
+  assert.ok(files, "files")
+  assert.equal(files.attributes.get("aria-expanded"), "false")
+  files.click()
+  await flush()
+  const openedFiles = nodesNamed(root, "BUTTON").find((node) => node.textContent.includes("1 file"))!
+  assert.equal(openedFiles.attributes.get("aria-expanded"), "true")
+  assert.match(root.textContent, /src\/views\.ts/)
+  drawer.render(null, root)
+})
+
+test("more than 20 timeline groups offer Show older", async () => {
+  record = { id: "T-9", kind: "task", title: "Long", status: "ready" }
+  eventsBody = Promise.resolve({
+    events: Array.from({ length: 21 }, (_, index) => ({
+      seq: index + 1,
+      t: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+      verb: "Ran",
+      kind: "tool",
+      session: `s${index}`,
+      role: "builder",
+      target: `step-${index}`,
+    })),
+    truncated: true,
+  })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-9", onClose: () => {} }), root)
+  await flush()
+  const toggles = () => nodesNamed(root, "BUTTON").filter((node) => node.attributes.has("aria-expanded") && node.textContent.includes("session"))
+  assert.equal(toggles().length, 20)
+  const older = buttons(root).find((button) => button.text.includes("Show older"))
+  assert.ok(older, "show older")
+  older.click()
+  await flush()
+  assert.equal(toggles().length, 21)
+  drawer.render(null, root)
+})
+
 
 test("the usage-stop banner Resume posts runner resume for usage", async () => {
   const root = (globalThis as { document: { createElement: (name: string) => { childNodes: never[] } } }).document.createElement("div")
