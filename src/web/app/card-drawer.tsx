@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { liveEvents, loadCardEvents, loadRecord, openId } from "./data.ts"
+import { liveEvents, loadCardEvents, loadRecord, needs, openId } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
 import { Activity, AlertTriangle, Check, GitBranch, Play, Square } from "lucide-preact"
 import { activityIconName } from "./activity-icon.ts"
@@ -19,6 +19,17 @@ function EventIcon({ event }: { event: TimelineEvent }) {
   return <Icon size={16} aria-hidden="true" />
 }
 
+function withGroup(record: Record<string, unknown> | null, id: string): Record<string, unknown> {
+  const item = { ...record, id }
+  const group = (needs.value.items ?? []).find((row) => {
+    const same = (row as { sameAs?: unknown }).sameAs
+    return Array.isArray(same) && same.length > 0 && (row.id === id || (same as string[]).includes(id))
+  }) as { id?: string; sameAs?: string[]; sameAsHash?: string } | undefined
+  if (group?.id === id) return { ...item, sameAs: group.sameAs, sameAsHash: group.sameAsHash }
+  if (group) return { ...item, options: [] }
+  return item
+}
+
 function parentOf(record: Record<string, unknown>): string {
   const link = list(record.links).find((row) => row.type === "part_of")
   return typeof link?.target === "string" ? link.target : ""
@@ -33,14 +44,22 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
     void loadRecord(id).then((row) => { if (!stop) setRecord(row) }).catch(() => { if (!stop) setRecord(null) })
     void loadCardEvents(id).then((page) => {
       if (stop) return
-      setEvents(page.events)
+      setEvents((current) => {
+        const seen = new Set(page.events.map((event) => event.seq))
+        const extra = current.filter((event) => !seen.has(event.seq))
+        return extra.length ? [...page.events, ...extra] : page.events
+      })
       setOlder(page.truncated === true)
     }).catch(() => { if (!stop) setEvents([]) })
     return () => { stop = true }
   }, [id])
   useEffect(() => {
-    const extra = liveEvents.value.filter((row) => row.card === id && !events.some((event) => event.seq === row.seq))
-    if (extra.length) setEvents([...events, ...extra])
+    const incoming = liveEvents.value.filter((row) => row.card === id)
+    if (!incoming.length) return
+    setEvents((current) => {
+      const extra = incoming.filter((row) => !current.some((event) => event.seq === row.seq))
+      return extra.length ? [...current, ...extra] : current
+    })
   }, [liveEvents.value, id])
   const loadOlder = () => {
     const min = events.reduce((low, event) => Math.min(low, event.seq), Number.POSITIVE_INFINITY)
@@ -130,7 +149,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           </ol>
         </section>
       </div>
-      <footer class="drawer-foot"><ActionRow item={{ ...record, id }} /></footer>
+      <footer class="drawer-foot"><ActionRow item={withGroup(record, id)} /></footer>
     </Drawer>
   )
 }
