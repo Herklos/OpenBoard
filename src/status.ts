@@ -60,6 +60,8 @@ export type StatusData = {
   /** Today's token total when some sessions reported usage and some did not. */
   usageToday?: string
   product?: string
+  /** First-run line until the checklist is done or dismissed. */
+  setup?: string
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -530,6 +532,7 @@ export function statusText(data: StatusData): string {
     `Server: ${server}`,
     runnerLine,
     ...(data.product ? [data.product] : []),
+    ...(data.setup ? [data.setup] : []),
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...(data.login ?? []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),

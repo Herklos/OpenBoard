@@ -85,7 +85,7 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     if (id) args.id = id
     return { action, args }
   }
-  if (action === "runner_stop") return { action, args: {} }
+  if (action === "runner_stop" || action === "setup_dismiss") return { action, args: {} }
   if (action === "runner_resume") {
     const role = plain("role")
     if (role === null) return { error: "invalid" }

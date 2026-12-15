@@ -10,11 +10,12 @@ import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
+import { dismissSetup } from "./setup.ts"
 import { clip } from "./text.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -349,6 +350,10 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         result = { resumed: role }
         break
       }
+      case "setup_dismiss":
+        dismissSetup(board)
+        result = { dismissed: true }
+        break
       default:
         throw invalid("unknown_action", `Unknown action ${item.action}.`, "Use a known gesture.")
     }

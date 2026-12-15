@@ -11,6 +11,7 @@ import { contextProblems } from "./context.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { localTime } from "./clock.ts"
+import { setupStatusLine, setupView } from "./setup.ts"
 import { claimBlockedSentence, projectionFacts, runnerStop, statusData, statusText } from "./status.ts"
 import { readActivity } from "./activity.ts"
 import { renderTail, logText } from "./tail.ts"
@@ -233,6 +234,7 @@ Next:
           facts.inbox = summaryOf(boardDir, board)
           const data = statusData(board, facts)
           if (process.env.OPENBOARD_RUNNER === "1") data.runnerIgnoreNote = true
+          data.setup = setupStatusLine(setupView(board))
           out(statusText(data))
           return 0
         } finally { board.close() }
