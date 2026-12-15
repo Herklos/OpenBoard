@@ -1,0 +1,241 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { loadConfig } from "../src/config.ts"
+import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
+import { Board } from "../src/store.ts"
+import { findChrome, tmpProject } from "./helpers.ts"
+
+const { startWeb } = await import("../src/web/server.ts")
+const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+
+function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
+  if (!chrome) return "no Chrome"
+  return false
+}
+
+async function openChrome(browser: string) {
+  const profile = mkdtempSync(join(tmpdir(), "ob-keys-"))
+  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+  let debug = ""
+  chrome.stderr.setEncoding("utf8")
+  chrome.stderr.on("data", (chunk) => { debug += chunk })
+  const close = async () => {
+    chrome.kill("SIGTERM")
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
+  }
+  const started = Date.now()
+  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
+  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
+  if (!port) { await close(); assert.fail(debug) }
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
+  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
+  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
+  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  let seq = 0
+  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
+    const done = pending.get(message.id)
+    if (done) { pending.delete(message.id); done(message) }
+  })
+  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
+    const id = ++seq
+    pending.set(id, resolve)
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  await send("Runtime.enable")
+  await send("Page.enable")
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const orig = window.matchMedia.bind(window)
+    window.matchMedia = (query) => {
+      const text = String(query)
+      if (text.includes("pointer") || text.includes("hover")) {
+        const coarse = sessionStorage.getItem("ob-coarse") === "1"
+        const matches = coarse ? text.includes("pointer: coarse") || text.includes("hover: none") : text.includes("pointer: fine") || text.includes("hover: hover")
+        const media = { matches, media: text, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false } }
+        return media
+      }
+      return orig(query)
+    }
+  })()` })
+  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  return { send, read, close: async () => { ws.close(); await close() } }
+}
+
+const key = (name: string, extra = "") => `(() => { const event = new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true${extra} }); (document.activeElement || document.body).dispatchEvent(event); return true })()`
+
+async function ready(page: { read: (expression: string) => Promise<unknown> }, expression: string) {
+  const until = Date.now() + 15_000
+  while (Date.now() < until) {
+    if (await page.read(expression)) return
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  assert.fail(expression)
+}
+
+test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const spec = board.file({ kind: "spec_row", title: "Saved filters" }, "planner")
+  board.file({ kind: "task", title: "Filter chips", cites: [spec.id] }, "owner")
+  board.file({ kind: "task", title: "Export CSV", cites: [spec.id] }, "owner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const contrastOf = `(() => {
+    const lum = (rgb) => {
+      const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
+      const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+      return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
+    }
+    const failures = []
+    const nodes = [...document.querySelectorAll(".dialog *")].filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && (child.textContent || "").trim()))
+    for (const node of nodes) {
+      const style = getComputedStyle(node)
+      const fg = lum(style.color)
+      let bgNode = node
+      let bg = getComputedStyle(bgNode).backgroundColor
+      while (bgNode && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) { bgNode = bgNode.parentElement; bg = bgNode ? getComputedStyle(bgNode).backgroundColor : bg }
+      const ratio = (Math.max(fg, lum(bg)) + 0.05) / (Math.min(fg, lum(bg)) + 0.05)
+      if (ratio < 4.5) failures.push((node.textContent || "").trim().slice(0, 40) + " " + ratio.toFixed(2))
+    }
+    return failures
+  })()`
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    await ready(page, `document.querySelector("h1")?.textContent?.includes("Home")`)
+    await page.read(`sessionStorage.removeItem("openboard-list-hint"); true`)
+    await page.read(key("?"))
+    const sheet = await page.read(`(() => {
+      const dialog = document.querySelector(".dialog")
+      const text = dialog?.innerText ?? ""
+      const groups = [...document.querySelectorAll(".shortcuts h3")].map((node) => (node.textContent || "").trim())
+      const lists = document.querySelectorAll(".shortcuts dl").length
+      const width = dialog ? Math.round(dialog.getBoundingClientRect().width) : 0
+      const close = document.querySelector(".dialog [aria-label='Close']")
+      const shell = document.querySelector(".shell")?.getBoundingClientRect()
+      const hit = shell ? document.elementFromPoint(shell.left + shell.width / 2, shell.top + 8) : null
+      const above = Boolean(hit && (hit.closest(".dialog-back") || hit.closest(".dialog")))
+      return { text, groups, lists, width, close: Boolean(close), above }
+    })()`) as { text: string; groups: string[]; lists: number; width: number; close: boolean; above: boolean }
+    assert.equal(sheet.lists, 3)
+    assert.deepEqual(sheet.groups, ["Anywhere", "Lists", "Dialogs and drawers"])
+    assert.match(sheet.text, /Keyboard shortcuts/)
+    assert.match(sheet.text, /New card/)
+    assert.match(sheet.text, /⌘\s*K\s*or\s*\//)
+    assert.match(sheet.text, /Orchestrator/)
+    assert.match(sheet.text, /⌘\s*J/)
+    assert.match(sheet.text, /Next \/ previous/)
+    assert.match(sheet.text, /Leave the list/)
+    assert.match(sheet.text, /Submit/)
+    assert.match(sheet.text, /Next field/)
+    assert.match(sheet.text, /except ⌘K, ⌘J and Esc/)
+    assert.equal(sheet.width, 600)
+    assert.equal(sheet.close, true)
+    assert.equal(sheet.above, true)
+    await page.read(key("?"))
+    assert.equal(await page.read(`Boolean(document.querySelector(".dialog"))`), false)
+    await page.read(key("?"))
+    await page.read(key("Escape"))
+    assert.equal(await page.read(`Boolean(document.querySelector(".dialog"))`), false)
+
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false })
+        await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+        await page.read(key("?"))
+        await ready(page, `Boolean(document.querySelector(".dialog"))`)
+        const contrast = await page.read(contrastOf) as string[]
+        assert.deepEqual(contrast, [], `${theme} ${width}`)
+        await page.read(axeSource)
+        const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width}`)
+        await page.read(key("Escape"))
+      }
+    }
+
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.read(`location.hash = "#domain=engineering&dscreen=board"; true`)
+    await ready(page, `document.querySelectorAll(".bcard").length >= 2`)
+    await page.read(key("j"))
+    const first = await page.read(`(() => {
+      const card = document.querySelector(".bcard[aria-current='true']")
+      const style = card ? getComputedStyle(card) : null
+      return {
+        title: card?.querySelector(".bcard-title")?.textContent?.trim() ?? "",
+        focus: document.activeElement === card,
+        outline: style?.outlineWidth ?? "",
+        offset: style?.outlineOffset ?? "",
+        hint: document.querySelector(".list-hint")?.textContent?.trim() ?? "",
+      }
+    })()`) as { title: string; focus: boolean; outline: string; offset: string; hint: string }
+    assert.equal(first.title, "Saved filters")
+    assert.equal(first.focus, true)
+    assert.equal(first.outline, "2px")
+    assert.equal(first.offset, "2px")
+    assert.equal(first.hint, "j k move · Enter open · ? all shortcuts")
+    await page.read(`location.reload(); true`)
+    await ready(page, `document.querySelectorAll(".bcard").length >= 2`)
+    await page.read(key("j"))
+    assert.equal(await page.read(`document.querySelector(".list-hint") === null`), true)
+    await page.read(key("j"))
+    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Filter chips")
+    await page.read(key("k"))
+    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Saved filters")
+    await page.read(key("Enter"))
+    await ready(page, `Boolean(document.querySelector(".drawer"))`)
+    await ready(page, `location.hash.includes("card=")`)
+    await page.read(`location.hash = "#domain=engineering&dscreen=board"; true`)
+    await ready(page, `!document.querySelector(".drawer")`)
+    await page.read(key("j"))
+    assert.equal(await page.read(`document.querySelector(".list-hint")?.textContent ?? ""`), "")
+    await page.read(key("Escape"))
+    assert.equal(await page.read(`document.querySelector("[aria-current='true']") === null`), true)
+
+    await page.read(`location.hash = "#screen=activity"; true`)
+    await ready(page, `Boolean(document.querySelector("input.search"))`)
+    await page.read(`document.querySelector("input.search").focus(); true`)
+    await page.read(key("?"))
+    await page.read(key("j"))
+    assert.equal(await page.read(`Boolean(document.querySelector(".dialog"))`), false)
+    assert.equal(await page.read(`document.querySelector("[aria-current='true']") === null`), true)
+    await page.read(key("k", ", ctrlKey: true"))
+    await ready(page, `Boolean(document.querySelector(".dialog"))`)
+    await page.read(key("Escape"))
+
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    await page.read(`sessionStorage.setItem("ob-coarse", "1"); location.hash = "#domain=engineering&dscreen=board"; location.reload(); true`)
+    await ready(page, `document.querySelector("h1")?.textContent?.includes("Board")`)
+    await page.read(`sessionStorage.removeItem("openboard-list-hint"); true`)
+    await page.read(key("?"))
+    await page.read(key("j"))
+    assert.equal(await page.read(`Boolean(document.querySelector(".dialog"))`), false)
+    assert.equal(await page.read(`document.querySelector(".list-hint") === null`), true)
+    await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
+    const coarseMore = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim()).join("|")`) ?? "")
+    assert.equal(coarseMore.includes("Keyboard shortcuts"), false)
+
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.read(`sessionStorage.removeItem("ob-coarse"); location.hash = "#screen=home"; location.reload(); true`)
+    await ready(page, `document.querySelector("h1")?.textContent?.includes("Home")`)
+    await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
+    const fineMore = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim()).join("|")`) ?? "")
+    assert.match(fineMore, /Keyboard shortcuts/)
+    await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].find((node) => (node.textContent || "").includes("Keyboard shortcuts"))?.click(); true`)
+    await ready(page, `Boolean(document.querySelector(".dialog"))`)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
