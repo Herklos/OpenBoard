@@ -52,7 +52,9 @@ export function selectWorkflow(config: Config, input: { kind: string; workflow?:
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag, publishDecision } from "./decisions.ts"
 
-import { acceptanceCheckRefusal, acceptanceText, checkFieldTypes, dependencies, guardAt, published, reaches, type Refusal } from "./guards.ts"
+import { acceptanceCheckRefusal, acceptanceText, checkFieldTypes, dependencies, guardAt, guardBlockedSentence, published, reaches, type Refusal } from "./guards.ts"
+import { failureStreak, isSchedule, parseRepeat, RepeatError, runsBySeries, seriesBlock, type Repeat, type RepeatRun } from "./repeat.ts"
+import { recordUsage } from "./stats.ts"
 import { sharesHierarchy } from "./relations.ts"
 import { clip } from "./text.ts"
 
@@ -128,7 +130,7 @@ export const LINK_TYPES = ["depends_on", "related_to", "part_of", "ships_in", "t
 export type Link = { type: typeof LINK_TYPES[number]; target: string }
 export type LinkInput = { type: string; target: string } | { type: string; new: { title: string; kind?: string; criterion?: string } }
 type Fields = Record<string, unknown>
-type FileInput = { kind: string; title: string; body?: string; cites?: string[]; refs?: string[]; dependsOn?: string[]; links?: LinkInput[]; fields?: Fields; workflow?: string; domain?: string }
+type FileInput = { kind: string; title: string; body?: string; cites?: string[]; refs?: string[]; dependsOn?: string[]; links?: LinkInput[]; fields?: Fields; workflow?: string; domain?: string; repeat?: unknown }
 export type BoardRecord = {
   id: string
   kind: string
@@ -145,6 +147,7 @@ export type BoardRecord = {
   fields: Fields
   run: Run
   seq: number
+  repeat?: Repeat
 }
 
 export type Blocker = { kind: string; cause: string; since?: string; ref?: string; unblock?: { action: string; hint?: string } }
@@ -757,7 +760,7 @@ function structuredFields(fields: Record<string, unknown>, subject: string, exis
 function checkedFields(fields: unknown, subject: string, exists: FieldExists): Fields {
   if (!isObject(fields)) throw new BoardError("schema_invalid", `${subject}: fields must be an object.`, "Provide a fields object.")
   if (Object.hasOwn(fields, "tags")) throw new BoardError("tags_owner_only", "Tags are managed by the owner.", "Ask the owner to use board_tag.")
-  for (const key of ["usage", "branch", "owner_role", "schema", "evidence.verdict"]) {
+  for (const key of ["usage", "branch", "owner_role", "schema", "evidence.verdict", "repeat"]) {
     if (key === "evidence.verdict" ? isObject(fields.evidence) && Object.hasOwn(fields.evidence, "verdict") : Object.hasOwn(fields, key))
       throw new BoardError("schema_invalid", `${key} is computed by OpenBoard; do not write it`)
   }
@@ -1110,8 +1113,17 @@ export class Board {
           cites: d.cites ?? [], ...(Array.isArray(d.refs) && d.refs.length ? { refs: d.refs as string[] } : {}),
           links: d.links ?? (d.dependsOn ?? []).map((target: string) => ({ type: "depends_on", target })),
           tags: [], fields: d.fields ?? {}, run: { pos: 0, phase: "queued", loops: 0 }, seq: e.seq,
+          ...(isSchedule(d.repeat) ? { repeat: d.repeat } : {}),
         })
         break
+      case "repeat_set": {
+        const series = s.records.get(d.id)
+        if (series) {
+          if (isSchedule(d.repeat)) series.repeat = d.repeat
+          else delete series.repeat
+        }
+        break
+      }
       case "linked":
       case "unlinked":
         s.records.get(d.id)!.links = d.links
@@ -1304,6 +1316,7 @@ export class Board {
       }
     }
     this.retryHandoffs()
+    this.spawnRepeats()
     return expired
   }
   releaseOrphanLeases(): string[] {
@@ -1390,6 +1403,9 @@ export class Board {
     }
     const wf = selectWorkflow(this.config, input)
     const domain = filingDomain(this.config, input.domain)
+    if (input.repeat !== undefined && actorRole && actorRole !== "owner")
+      throw new BoardError("repeat_owner_only", "Only the owner can set a repeat.", "Ask the owner to file the series.")
+    const repeat = input.repeat === undefined ? undefined : this.checkedRepeat(input.repeat, input.kind, wf.name)
     const fields = input.fields === undefined ? {} : checkedFields(input.fields, input.title, (recordId) => this.state.records.has(recordId))
     const cites = input.cites ?? []
     for (const id of cites) this.rec(id)
@@ -1406,6 +1422,7 @@ export class Board {
       kind: input.kind, title: input.title, body, workflow: wf.name,
       ...(domain ? { domain: domain.name } : {}), flow: wf.flow, cites,
       ...(refs && refs.length ? { refs } : {}), fields, links: [] as Link[],
+      ...(repeat ? { repeat } : {}),
     }
     this.refuseCheckMismatch(prepared)
     return prepared
@@ -1550,7 +1567,7 @@ export class Board {
     }
   }
 
-  file(input: FileInput, actorRole?: string, metadata?: { handoff: { from: string } } | { signal: { source: string; signature: string } }, session?: string): BoardRecord {
+  file(input: FileInput, actorRole?: string, metadata?: { handoff: { from: string } } | { signal: { source: string; signature: string } } | { repeat: { from: string } }, session?: string): BoardRecord {
     this.refuseForeignChild(input, session)
     const parent = this.prepareFile(input, actorRole)
     if (input.links !== undefined && !Array.isArray(input.links)) throw invalidLink()
@@ -1782,6 +1799,7 @@ export class Board {
     for (const r of [...this.state.records.values()].sort((a, b) => a.seq - b.seq)) {
       const e = this.entry(r)
       if (r.run.phase !== "queued" || !e || roleOfEntry(e) !== roleName) continue
+      if (r.repeat) continue
       if (r.links.some((link) => link.type === "duplicates")) continue
       if ((r.kind === "task" && this.blockedBy(r.id).length) || this.guardRefusal(r, e, "claim")) continue
       yield r
@@ -2031,6 +2049,146 @@ export class Board {
       ...(text ? { note: text } : {}), ...(resume ? { resume } : {}),
     })
     return this.rec(id)
+  }
+
+  private checkedRepeat(value: unknown, kind: string, workflow: string): Repeat {
+    let repeat: Repeat
+    try { repeat = parseRepeat(value) } catch (error) {
+      if (error instanceof RepeatError) throw new BoardError(error.code, error.message, error.next)
+      throw error
+    }
+    const runWorkflow = repeat.run_workflow ?? (kind === "task" ? workflow : undefined)
+    if (!runWorkflow)
+      throw new BoardError("run_workflow_required", "A series that is not a task needs a run workflow.", "Pass a workflow that applies to task, for example chore.")
+    if (repeat.run_workflow) selectWorkflow(this.config, { kind: "task", workflow: repeat.run_workflow })
+    return repeat
+  }
+
+  private filedAtOf(id: string): string {
+    return this.events.find((event) => event.type === "filed" && event.data.id === id)?.ts ?? this.now().toISOString()
+  }
+
+  private seriesRuns(id: string): RepeatRun[] {
+    const usage = recordUsage(this.events)
+    return runsBySeries(this.events, (runId) => {
+      const record = this.state.records.get(runId)
+      if (!record) return
+      const spent = usage.get(runId)
+      return { status: record.status, phase: record.run.phase, column: "", sessions: spent?.sessions ?? 0, ...(spent?.cost_usd === undefined ? {} : { cost_usd: spent.cost_usd }) }
+    }).get(id) ?? []
+  }
+
+  private resumedAt(id: string): string | undefined {
+    let paused = false
+    let at: string | undefined
+    for (const event of this.events) {
+      if (event.type === "filed" && event.data.id === id && isSchedule(event.data.repeat)) paused = !!event.data.repeat.paused
+      if (event.type !== "repeat_set" || event.data.id !== id || !isSchedule(event.data.repeat)) continue
+      const next = !!event.data.repeat.paused
+      if (paused && !next) at = event.ts
+      paused = next
+    }
+    return at
+  }
+
+  private spawnGuard(series: BoardRecord): string | null {
+    const workflowName = series.repeat?.run_workflow ?? (series.kind === "task" ? series.workflow : undefined)
+    if (!workflowName) return null
+    let flow: BoardRecord["flow"]
+    try { flow = selectWorkflow(this.config, { kind: "task", workflow: workflowName }).flow } catch { return null }
+    const cites = series.kind === "spec_row" && series.status === "approved" ? [series.id] : [...series.cites]
+    const shadow: BoardRecord = {
+      ...series, id: `${series.id}#run`, kind: "task", workflow: workflowName, flow, cites, links: [],
+      run: { pos: 0, phase: "queued", loops: 0 }, status: "open",
+    }
+    const entry = flow[0]
+    if (!entry) return null
+    const refusal = this.guardRefusal(shadow, entry, "claim")
+    return refusal ? guardBlockedSentence(series.id, refusal) : null
+  }
+
+  private maybePause(series: BoardRecord) {
+    const repeat = series.repeat
+    if (!repeat || repeat.paused || series.status === "cancelled" || series.run.phase === "cancelled") return
+    const limit = repeat.pause_after_failures ?? 3
+    if (!failureStreak(this.seriesRuns(series.id), limit, this.resumedAt(series.id))) return
+    this.commit("repeat_set", { id: series.id, repeat: { ...repeat, paused: { reason: `paused after ${limit} failed runs`, ts: this.now().toISOString(), auto: true } } })
+  }
+
+  private repeatsBusy = false
+
+  private considerSeries(id: string, manual: boolean): BoardRecord | undefined {
+    const current = this.state.records.get(id)
+    if (!current?.repeat) {
+      if (manual) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
+      return
+    }
+    if (current.status === "cancelled" || current.run.phase === "cancelled") {
+      if (manual) throw new BoardError("repeat_blocked", `${id} is cancelled.`, "File a new series.")
+      return
+    }
+    this.maybePause(current)
+    const series = this.rec(id)
+    const repeat = series.repeat
+    if (!repeat) return
+    const block = seriesBlock(this.now(), this.filedAtOf(id), repeat, this.seriesRuns(id), this.spawnGuard(series))
+    const waiting = !manual && (!block.next_due || Date.parse(block.next_due) > this.now().getTime())
+    if (block.reason || waiting) {
+      if (manual) throw new BoardError("repeat_blocked", block.reason ?? `${id} is not due.`, "Change the series, or wait until the next run is due.")
+      return
+    }
+    const workflow = repeat.run_workflow ?? series.workflow
+    const cites = series.kind === "spec_row" && series.status === "approved" ? [series.id] : [...series.cites]
+    return this.file({
+      kind: "task", title: `${series.title} · ${this.now().toISOString().slice(0, 10)}`, body: series.body, cites, workflow,
+      ...(series.domain ? { domain: series.domain } : {}),
+      links: [{ type: "part_of", target: series.id }],
+    }, undefined, { repeat: { from: series.id } })
+  }
+
+  private spawnRepeats() {
+    if (!this.log.writable || this.repeatsBusy) return
+    this.repeatsBusy = true
+    try {
+      for (const record of [...this.state.records.values()].sort((a, b) => a.seq - b.seq)) {
+        if (!record.repeat) continue
+        this.considerSeries(record.id, false)
+      }
+    } finally { this.repeatsBusy = false }
+  }
+
+  /** Owner only. Replace the schedule. An existing pause stays until resume. */
+  setRepeat(id: string, value: unknown): BoardRecord {
+    const record = this.rec(id)
+    const next = this.checkedRepeat(value, record.kind, record.workflow)
+    if (record.repeat?.paused) next.paused = record.repeat.paused
+    this.commit("repeat_set", { id, repeat: next })
+    return this.rec(id)
+  }
+
+  pauseRepeat(id: string): BoardRecord {
+    const record = this.rec(id)
+    if (!record.repeat) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
+    this.commit("repeat_set", { id, repeat: { ...record.repeat, paused: { reason: "paused by the owner", ts: this.now().toISOString() } } })
+    return this.rec(id)
+  }
+
+  resumeRepeat(id: string): BoardRecord {
+    const record = this.rec(id)
+    if (!record.repeat) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
+    const { paused: _paused, ...rest } = record.repeat
+    this.commit("repeat_set", { id, repeat: rest })
+    return this.rec(id)
+  }
+
+  /** Owner only. File a run now. Due time is ignored; every other rule still applies. */
+  runRepeat(id: string): BoardRecord {
+    this.repeatsBusy = true
+    try {
+      const filed = this.considerSeries(id, true)
+      if (!filed) throw new BoardError("repeat_blocked", `${id} did not file a run.`, "Check the series.")
+      return filed
+    } finally { this.repeatsBusy = false }
   }
 
   /** Owner only. A record that is not done becomes cancelled and is never claimed. */

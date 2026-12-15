@@ -123,7 +123,8 @@ These commands write one file in `.board/inbox/` and do not call a model. The pr
 
 | Gesture | Command | No server |
 | --- | --- | --- |
-| File a record | `openboard file --kind spec_row --title "…"` with optional `--workflow name`, repeatable `--field key=value` and `--ref ID` | exit 2, the file stays queued |
+| File a record | `openboard file --kind spec_row --title "…"` with optional `--workflow name`, repeatable `--field key=value` and `--ref ID`. `--every`, `--until`, `--max-runs`, `--budget` and `--run-workflow` mark it ongoing | exit 2, the file stays queued |
+| Pause, resume, run or edit a series | `openboard repeat pause <id>`, `resume`, `run`, or `set` with the same schedule flags | exit 2, the series is unchanged |
 | Approve what you were shown | `openboard approve S-1 --yes` | exit 2, the record is not decided |
 | Reject | `openboard reject S-1 --note "…"` | exit 2, the record is not decided |
 | Send back | `openboard requeue T-1` | exit 2, the record stays parked |
@@ -175,6 +176,8 @@ A domain bundles roles (agents), skills, workflows, optional screens, and the re
 | `openboard link <id> <relation> <target> [--replace] [--close]` | Queue a typed relation. `--replace` changes the parent. `--close` cancels a duplicate. |
 | `openboard unlink <id> <relation> <target>` | Queue removal of that relation. |
 | `openboard file --parent <id>` | File the record as `part_of` that parent. |
+| `openboard repeat pause\|resume\|run <id>` | Pause, resume, or file one run of an ongoing record. |
+| `openboard repeat set <id> --every <n>h\|<n>d` | Replace the schedule. Optional `--until`, `--max-runs`, `--budget <usd>/<day\|week\|month>`, `--run-workflow`. |
 | `openboard list --parent <id>` | List children of that record. |
 | `openboard list --blocked` | List records with an unsettled dependency. |
 | `openboard tree <id>` | Print the subtree. Read-only. |

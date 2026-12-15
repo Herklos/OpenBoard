@@ -17,7 +17,7 @@ import { resolveRelation } from "./relations.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete", "link", "unlink"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete", "link", "unlink", "repeat"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -263,6 +263,7 @@ function applyFile(board: Board, args: Record<string, unknown>): { id: string; p
     links: Array.isArray(args.links) ? args.links as { type: string; target: string }[] : undefined,
     workflow: typeof args.workflow === "string" ? args.workflow : undefined,
     domain: typeof args.domain === "string" ? args.domain : undefined,
+    ...(args.repeat !== undefined ? { repeat: args.repeat } : {}),
   }, "owner")
   const tags = Array.isArray(args.tags) ? args.tags.filter((tag): tag is string => typeof tag === "string") : []
   if (tags.length) board.tag(record.id, { add: tags }, "owner")
@@ -334,6 +335,18 @@ export type DrainHooks = {
   afterEffect?: () => void
 }
 
+function applyRepeat(board: Board, args: Record<string, unknown>) {
+  const id = args.id
+  const op = args.op
+  if (typeof id !== "string" || !id) invalid("schema_invalid", "An id is required.", "Pass the record id.")
+  if (op !== "set" && op !== "pause" && op !== "resume" && op !== "run")
+    invalid("schema_invalid", "op must be set, pause, resume or run.", "Use openboard repeat pause, resume, run or set.")
+  if (op === "pause") return decisionState(board.pauseRepeat(id))
+  if (op === "resume") return decisionState(board.resumeRepeat(id))
+  if (op === "run") return decisionState(board.runRepeat(id))
+  return decisionState(board.setRepeat(id, args.repeat))
+}
+
 export function applyItem(board: Board, item: InboxItem): unknown {
   const stamp = { via: item.via ?? "cli", item: item.id, by: item.action === "signal" ? undefined : OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
   return board.runStamped(stamp, () => {
@@ -368,6 +381,9 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         break
       case "unlink":
         result = applyLink(board, item.args, true)
+        break
+      case "repeat":
+        result = applyRepeat(board, item.args)
         break
       case "cancel": {
         const id = item.args.id
