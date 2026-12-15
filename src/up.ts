@@ -218,6 +218,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
       for (const problem of missingModels(root, models, bin, process.env)) out(`  warn      ${clean(problem)}`)
       for (const problem of missingCredentials(root, models, bin, process.env)) out(`  warn      ${clean(problem)}`)
     }
+    for (const warning of config.warnings ?? []) out(`  warn      ${clean(warning)}`)
     out(`  runner    ${clean(gate.runner)}${gate.runner === "off" ? ` (${clean(gate.why)})` : ""} · ${clean(max_concurrent)} concurrent · ${clean(max_per_role)} per role · ${clean(max_sessions_per_day)} sessions/day · sandbox ${clean(sandbox)}`)
     try {
       const waiting = waitingLine(root, join(logDir, "events.ndjson"), new Date(), { state: gate.runner, why: gate.why })
