@@ -3,7 +3,7 @@ import { activityEvents, go, home, liveAgents, needs } from "./data.ts"
 import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, spendText } from "./present.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
-import { needPillKind } from "../render.ts"
+import { needPillKind } from "./needs.ts"
 import { Pill } from "./ui/pill.tsx"
 
 function useNow(): number {

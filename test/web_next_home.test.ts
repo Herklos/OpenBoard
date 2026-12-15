@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { todayFacts } from "../src/web/live.ts"
-import { needPillKind } from "../src/web/render.ts"
+import { needPillKind } from "../src/web/app/needs.ts"
 import { formatElapsed, isActive, leaseView, metricText, pageDate, pushLiveEvent, spendText } from "../src/web/app/present.ts"
 
 const now = new Date("2026-12-15T15:00:00.000Z")
