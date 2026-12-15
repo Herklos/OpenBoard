@@ -123,7 +123,7 @@ export function drawerFooterActions(item: NeedRow): ActionSpec[] {
   const actions = cardActions(item)
   if (Array.isArray(item.options) && item.options.length) return actions
   const face = drawerFace(item)
-  const secondary = actions.filter((row) => row.id === "requeue").map((row) => ({ ...row, filled: false }))
+  const secondary = actions.filter((row) => row.id === "requeue").map((row) => ({ ...row, label: "Re-queue", filled: false }))
   if (face.badge === "Needs review" || item.gate === true) return actions.filter((row) => row.id === "approve" || row.id === "reject")
   if (face.badge === "Blocked") return secondary
   if (face.badge === "Running") return []
@@ -390,6 +390,7 @@ export function blockCopy(record: NeedRow): { title: string; detail: string } {
 
 export function runningCopy(record: NeedRow, events: { t?: string }[], now = Date.now()): { work: string; extra: string; leaseLeft: boolean } {
   const face = drawerFace(record)
+  const fraction = stepParts(record.step)
   const last = [...events].reverse().find((event) => event.t && Number.isFinite(Date.parse(event.t)))
   const parts: string[] = []
   if (last?.t) {
@@ -403,10 +404,11 @@ export function runningCopy(record: NeedRow, events: { t?: string }[], now = Dat
     const left = humanDuration(Math.max(0, end - now))
     if (left && end > now) { parts.push(`lease ${left} left`); leaseLeft = true }
   }
-  const fraction = stepParts(record.step)
   const stepN = fraction?.n ?? face.stepN
   const stepTotal = fraction?.total ?? face.stepTotal
-  return { work: `Working: step ${stepN} of ${stepTotal}`, extra: parts.join(" · "), leaseLeft }
+  const fromFraction = fraction ? `Working: step ${fraction.n} of ${fraction.total}` : ""
+  const fromFace = Number.isFinite(stepN) && Number.isFinite(stepTotal) ? `Working: step ${stepN} of ${stepTotal}` : ""
+  return { work: fromFraction || fromFace || "Working", extra: parts.join(" · "), leaseLeft }
 }
 
 export function reviewCopy(record: NeedRow): string {
