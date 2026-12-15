@@ -112,14 +112,14 @@ test("provider failing waiting text clips a long markup provider name", () => {
   assert.match(text, /HTTP 503/)
 })
 
-test("token totals stay under one decimal and use M from a million", () => {
+test("token totals use at most 3 significant digits", () => {
   assert.equal(formatTokenCount(725), "725")
   assert.equal(formatTokenCount(725_000), "725k")
   assert.equal(formatTokenCount(12_300), "12.3k")
   assert.equal(formatTokenCount(12_000), "12k")
   assert.equal(formatTokenCount(1_000_000), "1M")
-  assert.equal(formatTokenCount(1_280_000), "1.3M")
-  assert.equal(formatEvent(act("end", { outcome: "advanced", steps: 1, duration_ms: 1000, tokens: { input: 1_280_000 } }) as never, ctx)?.message, "✓ advanced in 1s · 1 step · 1.3M tokens")
+  assert.equal(formatTokenCount(1_280_000), "1.28M")
+  assert.equal(formatEvent(act("end", { outcome: "advanced", steps: 1, duration_ms: 1000, tokens: { input: 1_280_000 } }) as never, ctx)?.message, "✓ advanced in 1s · 1 step · 1.28M tokens")
 })
 
 test("formatEvent renders each activity line, groups tools, and stays quiet", () => {

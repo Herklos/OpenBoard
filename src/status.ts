@@ -13,7 +13,7 @@ import { runnerAvailability } from "./runner.ts"
 import { Board, type BoardRecord } from "./store.ts"
 import { guardBlockedSentence, openClaimGuard } from "./guards.ts"
 import { boardDirFromLog, productStatusLine } from "./context.ts"
-import { clip } from "./text.ts"
+import { clip, formatTokenCount } from "./text.ts"
 
 export type StatusFacts = {
   now: Date
@@ -429,7 +429,8 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
 function usageStopLine(stop: Omit<UsageStopReport, "journal">): string {
   const na = stop.unknown ? Object.entries(stop.unknown).map(([key, value]) => `${key} ${value}`).join(", ") : ""
   if (!stop.stopped) return na ? `Usage stop: ${na}` : ""
-  return `Usage stop: ${stop.key} reached ${stop.limit} (used ${stop.used})${stop.since ? ` since ${stop.since}` : ""}. Resume: openboard runner resume usage${na ? ` (${na})` : ""}`
+  const amount = (n: number | undefined) => typeof n !== "number" ? n : stop.key === "cost" ? String(n) : formatTokenCount(n)
+  return `Usage stop: ${stop.key} reached ${amount(stop.limit)} (used ${amount(stop.used)})${stop.since ? ` since ${stop.since}` : ""}. Resume: openboard runner resume usage${na ? ` (${na})` : ""}`
 }
 
 function capNote(spec: { class: string; isolation?: string } | undefined, max: number): string {
@@ -550,7 +551,7 @@ export function statusText(data: StatusData): string {
     ...(data.usageStop ? [usageStopLine(data.usageStop)] : []),
     ...(data.usageToday ? [data.usageToday] : []),
     ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),
-    ...(data.inbox ? [`Inbox: ${data.inbox.waiting} waiting, last applied ${data.inbox.lastApplied ?? "none"}`] : []),
+    ...(data.inbox ? [`Inbox: ${formatTokenCount(data.inbox.waiting)} waiting, last applied ${data.inbox.lastApplied ?? "none"}`] : []),
     ...(data.behind ?? []),
     ...(data.merge ?? []),
   ]

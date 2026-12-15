@@ -188,7 +188,7 @@ export function progressBar(done: number, total: number): {
 }
 
 export function problemsLabel(problems: number | undefined): string {
-  return problems === undefined ? "Problems" : `Problems ${problems}`
+  return problems === undefined ? "Problems" : `Problems ${formatTokenCount(problems)}`
 }
 
 export function eventLabel(count: number): string {
@@ -223,12 +223,28 @@ export function usageName(name: string): { model: string; provider: string } {
   }
 }
 
+export function tokenHeadline(usage: unknown): { text: string; reason?: string; exact?: number } {
+  if (!usage || typeof usage !== "object") return shownStat(usage)
+  const rows = Object.values((usage as { byModel?: Record<string, { total?: unknown }> }).byModel ?? {})
+  const totals = rows.map((row) => row.total).filter((value): value is number => typeof value === "number" && Number.isFinite(value))
+  if (!totals.length) return { text: "n/a" }
+  const exact = totals.reduce((sum, value) => sum + value, 0)
+  return { text: formatTokenCount(exact), exact }
+}
+
+export function medianMs(values: unknown[]): number | undefined {
+  const nums = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value > 0).sort((a, b) => a - b)
+  if (!nums.length) return
+  const mid = Math.floor(nums.length / 2)
+  return nums.length % 2 ? nums[mid] : (nums[mid - 1]! + nums[mid]!) / 2
+}
+
 export function timeEmpty(parts: number[]): boolean {
   return parts.every((part) => part < 1000)
 }
 
 export function shownStat(value: unknown): { text: string; reason?: string } {
-  if (typeof value === "number" && Number.isFinite(value)) return { text: String(value) }
+  if (typeof value === "number" && Number.isFinite(value)) return { text: formatTokenCount(value) }
   if (typeof value === "string") {
     const hit = /^n\/a(?:\s*\((.*)\))?$/.exec(value.trim())
     if (hit) return { text: "n/a", ...(hit[1] ? { reason: hit[1] } : {}) }

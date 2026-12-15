@@ -134,7 +134,7 @@ export function HomeScreen() {
         <span data-metric="sessions"><b>{facts ? `${facts.sessions} / ${facts.limit}` : "n/a"}</b><span>Sessions</span><span class="meter" aria-hidden="true"><i style={`width:${pct}%`} /></span></span>
         <span data-metric="done"><b>{facts ? facts.done : "n/a"}</b><span>Cards done</span></span>
         <span data-metric="failed"><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? facts.failures : "n/a"}</b><span>Failed</span>{facts?.failureNote ? <span class="subline">{facts.failureNote}</span> : null}</span>
-        <span data-metric="spend"><b class={spend.value === "n/a" || spend.value === "partial" ? "na" : ""}>{spend.value}</b><span>Spend</span><span class="subline">{spend.sub}</span></span>
+        <span data-metric="spend"><b class={spend.value === "n/a" || spend.value === "partial" ? "na" : ""}>{spend.value}</b><span>Spend</span><span class="subline" title={typeof facts?.tokens === "number" ? String(facts.tokens) : undefined}>{spend.sub}</span></span>
       </a>
       <div class="home-grid">
         <div>

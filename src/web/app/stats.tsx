@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks"
 import { formatCost, formatTokenCount } from "../../text.ts"
 import { duration, kpiCards, kpiCycle, kpiSpend, kpiTokens, occupancyTitle, throughputTitle, timeHeld, timeMerge, timeTitle, timeWorking, timeYou, usageByModel } from "../text.ts"
 import { connected, getJson, revision } from "./data.ts"
-import { shownStat, statsTiles, timeEmpty, usageName, usagePartial } from "./present.ts"
+import { shownStat, statsTiles, timeEmpty, tokenHeadline, usageName, usagePartial } from "./present.ts"
 import { Segmented } from "./ui/segmented.tsx"
 
 type UsageRow = Record<string, unknown>
@@ -54,6 +54,10 @@ export function StatsScreen() {
   const days = Array.isArray(view.chart?.days) ? view.chart.days : []
   const tiles = statsTiles(view)
   const usage = view.usage && typeof view.usage === "object" ? view.usage : undefined
+  const headline = tokenHeadline(view.usage)
+  const tokenTitle = typeof usage?.total?.total === "number" ? String(usage.total.total) : headline.exact === undefined ? undefined : String(headline.exact)
+  const tokenText = usage?.total ? tiles.tokens : headline.text
+  const tokenNote = tiles.tokenNote ?? headline.reason
   const models = Object.entries(usage?.byModel ?? {})
   const costValues = models.map(([, row]) => row.cost).filter((value): value is number => typeof value === "number")
   const partial = models.some(([, row]) => usagePartial(row))
@@ -78,16 +82,16 @@ export function StatsScreen() {
         <Segmented label="Stats range" value={since} options={[{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }]} onChange={setRange} />
       </header>
       <div class="kpis">
-        <p><span>{kpiCards}</span><strong>{tiles.cards}</strong>{tiles.kinds ? <small>{tiles.kinds}</small> : null}</p>
+        <p><span>{kpiCards}</span><strong title={tiles.cards}>{formatTokenCount(Number(tiles.cards) || 0)}</strong>{tiles.kinds ? <small>{tiles.kinds}</small> : null}</p>
         <p><span>{kpiCycle}</span><strong>{tiles.cycle}</strong>{tiles.cycleNote ? <small>{tiles.cycleNote}</small> : null}</p>
-        <p><span>{kpiTokens}</span><strong>{tiles.tokens}</strong>{tiles.tokenNote ? <small>{tiles.tokenNote}</small> : null}</p>
-        <p><span>{kpiSpend}</span><strong>{tiles.spend}</strong>{tiles.spendNote ? <small>{tiles.spendNote}</small> : null}</p>
+        <p><span>{kpiTokens}</span><strong title={tokenTitle}>{tokenText}</strong>{tokenNote ? <small>{tokenNote}</small> : null}</p>
+        <p><span>{kpiSpend}</span><strong>{tiles.spend}</strong>{tiles.spendNote ? <small>{tiles.spendNote}</small> : null}{partial && !tiles.spendNote ? <small>partial</small> : null}</p>
       </div>
       <div class="stats-grid">
         <section class="panel">
           <h2>{throughputTitle}</h2>
           {days.length === 0 ? <p class="empty">n/a</p> : <div class="daybars" aria-label="Cards per day">{days.map((count, index) => <span key={index} style={{ height: `${Math.max(4, Math.round((Number(count) || 0) / peak * 100))}%` }} title={String(count)} />)}</div>}
-          <p>{requeued.text} requeued · {held.text} held</p>
+          <p><span title={typeof view.requeued === "number" ? String(view.requeued) : undefined}>{requeued.text}</span> requeued · <span title={typeof view.held === "number" ? String(view.held) : undefined}>{held.text}</span> held</p>
         </section>
         <section class="panel">
           <h2>{timeTitle}</h2>
@@ -108,7 +112,7 @@ export function StatsScreen() {
                   <tr key={name}>
                     <td>{named.model}</td>
                     <td>{named.provider === "not reported" ? named.provider : <span class="chip">{named.provider}</span>}</td>
-                    <td>{amount(row.total)}</td>
+                    <td title={typeof row.total === "number" ? String(row.total) : undefined}>{amount(row.total)}</td>
                     <td>{cost.text}{cost.reason ? <small>{cost.reason}</small> : null}</td>
                     <td><span class="share"><span style={{ width: `${share}%` }} /></span></td>
                   </tr>

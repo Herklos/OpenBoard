@@ -7,7 +7,7 @@ export function oneLine(text: string): string {
 }
 
 export function countPhrase(n: number, one: string): string {
-  return `${n} ${n === 1 ? one : `${one}s`}`
+  return `${formatTokenCount(n)} ${n === 1 ? one : `${one}s`}`
 }
 
 export function stepPhrase(n: number): string {
@@ -19,16 +19,33 @@ export function formatCost(n: number): string {
   return `$${n.toFixed(2)}`
 }
 
+const COUNT_SUFFIX = ["", "k", "M", "B", "T"]
+
+function countDigits(scaled: number): string {
+  const digits = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2
+  const factor = 10 ** digits
+  const shown = Math.floor(scaled * factor) / factor
+  if (digits === 0 || Number.isInteger(shown)) return String(shown)
+  return shown.toFixed(digits).replace(/0+$/, "").replace(/\.$/, "")
+}
+
 export function formatTokenCount(n: number): string {
+  if (!Number.isFinite(n)) return String(n)
   const sign = n < 0 ? "-" : ""
-  const abs = Math.abs(Math.trunc(n))
-  if (abs < 1000) return String(Math.trunc(n))
-  const unit = abs < 1_000_000 ? 1000 : 1_000_000
-  const suffix = unit === 1000 ? "k" : "M"
-  const scaled = Math.round((abs / unit) * 10) / 10
-  if (suffix === "k" && scaled >= 1000) return `${sign}1M`
-  const text = Number.isInteger(scaled) ? String(scaled) : scaled.toFixed(1)
-  return `${sign}${text}${suffix}`
+  let value = Math.abs(Math.trunc(n))
+  let tier = 0
+  while (value >= 1000 && tier < COUNT_SUFFIX.length - 1) {
+    const scaled = value / 1000
+    const digits = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2
+    const rounded = Math.round(scaled * 10 ** digits) / 10 ** digits
+    if (rounded >= 1000) {
+      value = rounded
+      tier++
+      continue
+    }
+    return `${sign}${countDigits(scaled)}${COUNT_SUFFIX[tier + 1]}`
+  }
+  return `${sign}${value}${COUNT_SUFFIX[tier]}`
 }
 
 /** Cut to at most max UTF-16 units without leaving half of a surrogate pair. */

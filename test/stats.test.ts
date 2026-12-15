@@ -535,7 +535,7 @@ test("usage stop reaches a threshold, ignores n/a, and clears on resume or a hig
       stop(12, "2026-06-02T06:04:00+02:00", { role: "planner", session: "s9", diag: { cost: 1 } }),
     ], day)
     assert.equal(dayUsage.missingTokens, 3)
-    assert.equal(partialUsageText(dayUsage), "102,436 tokens, partial: 3 sessions without usage")
+    assert.equal(partialUsageText(dayUsage), "102k tokens, partial: 3 sessions without usage")
     assert.equal(usageStopReport([
       stop(13, "2026-06-02T07:00:00+02:00", { role: "builder", session: "s10", diag: {} }),
       stop(14, "2026-06-02T07:01:00+02:00", { role: "builder", session: "s11" }),
@@ -567,7 +567,7 @@ test("status and the needs view expose a usage stop, including n/a", () => {
   log.append("runner_usage_stopped", { key: "tokens", limit: 1000, used: 1000 }, ts)
   log.close()
   const text = project.cli(["status"]).out
-  assert.match(text, /Usage stop: tokens reached 1000 \(used 1000\)/)
+  assert.match(text, /Usage stop: tokens reached 1k \(used 1k\)/)
   assert.match(text, /cost n\/a/)
   const board = Board.openReadOnly(project.log, loadConfig(join(project.dir, ".board")))
   try {
@@ -595,11 +595,11 @@ test("status and the needs view expose a usage stop, including n/a", () => {
     try {
       const partialFacts = projectionFacts(partialBoard)
       partialFacts.now = new Date()
-      assert.match(statusText(statusData(partialBoard, partialFacts)), /102,436 tokens, partial: 3 sessions without usage/)
+      assert.match(statusText(statusData(partialBoard, partialFacts)), /102k tokens, partial: 3 sessions without usage/)
       const needs = viewsFromBoard(partialBoard, { now: new Date(), view: "needs" }) as { needs: { usageToday?: string } }
       const agents = viewsFromBoard(partialBoard, { now: new Date(), view: "agents" }) as { agents: { usageToday?: string } }
-      assert.equal(needs.needs.usageToday, "102,436 tokens, partial: 3 sessions without usage")
-      assert.equal(agents.agents.usageToday, "102,436 tokens, partial: 3 sessions without usage")
+      assert.equal(needs.needs.usageToday, "102k tokens, partial: 3 sessions without usage")
+      assert.equal(agents.agents.usageToday, "102k tokens, partial: 3 sessions without usage")
     } finally { partialBoard.close() }
     const needs = viewsFromBoard(board, { now: new Date(), view: "needs" }) as { needs: { usageStop?: { stopped: boolean; key?: string } } }
     assert.equal(needs.needs.usageStop?.stopped, true)

@@ -8,6 +8,7 @@ import { usageStopReport } from "./stats.ts"
 import type { BoardEvent } from "./events.ts"
 import type { BoardRecord } from "./store.ts"
 import { logText } from "./tail.ts"
+import { formatTokenCount } from "./text.ts"
 
 type JournalEvent = Pick<BoardEvent, "ts" | "type" | "data"> & { seq?: number }
 
@@ -318,10 +319,7 @@ function sessionModel(events: readonly JournalEvent[], session: string | undefin
   return configured?.includes("/") ? configured : undefined
 }
 
-const commas = (n: number) => {
-  const sign = n < 0 ? "-" : ""
-  return sign + String(Math.trunc(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-}
+
 
 function decisionCards(records: readonly BoardRecord[], events: readonly JournalEvent[], role: string): string[] {
   const ids: string[] = []
@@ -468,8 +466,9 @@ export function liveAgents(input: {
     } else if (gate.usageStopped || reason === "usage stop") {
       const report = usageStopReport(input.events, input.config.usage?.stop, input.now)
       if (report.key && typeof report.used === "number" && typeof report.limit === "number") {
-        const used = report.key === "tokens" ? commas(report.used) : String(report.used)
-        const limit = report.key === "tokens" ? commas(report.limit) : String(report.limit)
+        const amount = report.key === "cost" ? (n: number) => String(n) : formatTokenCount
+        const used = amount(report.used)
+        const limit = amount(report.limit)
         why = `Stopped: usage limit reached (${report.key} ${used} of ${limit}).`
       } else why = "Stopped: usage limit reached."
     } else if (reason === "interactive") why = "Disabled: this role is interactive."

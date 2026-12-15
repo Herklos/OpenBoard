@@ -239,14 +239,16 @@ export function todayFacts(input: TodayInput): TodayFacts {
 }
 
 function spend(numbers: TodayNumbers): string {
-  const bits = [numbers.tokens == null ? "" : compactCount(numbers.tokens), numbers.cost == null ? "" : formatCost(numbers.cost)].filter(Boolean)
+  const tokens = numbers.tokens == null ? "" : `<span title="${numbers.tokens}">${compactCount(numbers.tokens)}</span>`
+  const bits = [tokens, numbers.cost == null ? "" : formatCost(numbers.cost)].filter(Boolean)
   return bits.length ? bits.join(" · ") : "—"
 }
 
 export function renderToday(numbers: TodayNumbers): string {
   const pct = numbers.limit > 0 ? Math.max(0, Math.min(100, Math.round(numbers.sessions / numbers.limit * 100))) : 0
   const failed = numbers.failures > 0 ? "is-hot" : "is-zero"
-  return `<a class="today-strip" href="#screen=stats"><span class="today-k today-sessions"><b>${numbers.sessions}/${numbers.limit}</b><span class="quiet">${HOME.sessions}</span><progress class="today-bar" value="${pct}" max="100" aria-label="${HOME.sessions}"></progress></span><span class="today-k"><b>${numbers.done}</b><span class="quiet">${HOME.cardsDone}</span></span><span class="today-k"><b class="today-fail ${failed}">${numbers.failures}</b><span class="quiet">${HOME.failed}</span></span><span class="today-k"><b>${esc(spend(numbers))}</b><span class="quiet">${HOME.spend}</span></span></a>`
+  const metric = (n: number) => `<span title="${n}">${formatTokenCount(n)}</span>`
+  return `<a class="today-strip" href="#screen=stats"><span class="today-k today-sessions"><b>${metric(numbers.sessions)}/${metric(numbers.limit)}</b><span class="quiet">${HOME.sessions}</span><progress class="today-bar" value="${pct}" max="100" aria-label="${HOME.sessions}"></progress></span><span class="today-k"><b>${metric(numbers.done)}</b><span class="quiet">${HOME.cardsDone}</span></span><span class="today-k"><b class="today-fail ${failed}">${metric(numbers.failures)}</b><span class="quiet">${HOME.failed}</span></span><span class="today-k"><b>${spend(numbers)}</b><span class="quiet">${HOME.spend}</span></span></a>`
 }
 
 export type AgentRole = {

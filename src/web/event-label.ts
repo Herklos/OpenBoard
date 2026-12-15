@@ -1,3 +1,5 @@
+import { formatTokenCount } from "../text.ts"
+
 const STOP_REASON: Record<string, string> = {
   claim_none: "nothing to claim",
   idle: "went idle",
@@ -85,7 +87,7 @@ export function foldSentences(lines: string[]): { text: string; count: number }[
 }
 
 export function countedSentence(text: string, count: number): string {
-  return count > 1 ? `${text} ×${count}` : text
+  return count > 1 ? `${text} ×${formatTokenCount(count)}` : text
 }
 
 export function activityLines(rows: EventBits[], opts?: { hideTools?: boolean }): string[] {
