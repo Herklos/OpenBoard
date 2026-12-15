@@ -411,19 +411,34 @@ export function runningCopy(record: NeedRow, events: { t?: string }[], now = Dat
   return { work: fromFraction || fromFace || "Working", extra: parts.join(" · "), leaseLeft }
 }
 
-export function reviewCopy(record: NeedRow): string {
-  const verdict = record.lastVerdict && typeof record.lastVerdict === "object" ? record.lastVerdict as { verdict?: unknown; role?: unknown; reason?: unknown } : null
-  const evidence = record.evidence && typeof record.evidence === "object" ? (record.evidence as { verdict?: { result?: unknown; by?: unknown } }).verdict : undefined
-  const result = typeof verdict?.verdict === "string" ? verdict.verdict : typeof evidence?.result === "string" ? evidence.result : ""
-  const who = typeof verdict?.role === "string" ? verdict.role : typeof evidence?.by === "string" ? evidence.by : ""
-  if (result === "accept" || result === "approved") {
-    const reason = typeof verdict?.reason === "string" && verdict.reason ? `: ${verdict.reason}` : ""
-    const name = who ? who.charAt(0).toUpperCase() + who.slice(1) : "Reviewer"
-    return `${name} approved${reason}`
+function nextStepName(record: NeedRow): string {
+  const flow = Array.isArray(record.flow) ? record.flow : []
+  const parts = typeof record.step === "string" ? /^(\d+)\/(\d+)$/.exec(record.step) : null
+  if (!parts || !flow.length) return ""
+  if (parts && flow.length) {
+    const next = flow[Number(parts[1])]
+    if (next && typeof next === "object") {
+      const step = (next as { step?: unknown }).step
+      if (typeof step === "string" && step) return step
+    }
   }
-  const ask = typeof record.pending === "string" ? record.pending : ""
-  if (ask && ask !== "approve or reject") return ask
-  return "Waiting for your approval"
+  if (record.workflow === "spec-change" && (!parts || parts[1] === "3")) return "planner.split_tasks"
+  return ""
+}
+
+export function reviewCopy(record: NeedRow): { title: string; sentence: string } {
+  const title = "Your approval is needed"
+  const verdict = record.lastVerdict && typeof record.lastVerdict === "object" ? record.lastVerdict as { verdict?: unknown; reason?: unknown } : null
+  const evidence = record.evidence && typeof record.evidence === "object" ? (record.evidence as { verdict?: { result?: unknown; minors?: unknown; reason?: unknown } }).verdict : undefined
+  const result = typeof verdict?.verdict === "string" ? verdict.verdict : typeof evidence?.result === "string" ? evidence.result : ""
+  if (result !== "accept" && result !== "approved") return { title, sentence: "Waiting for your approval." }
+  const reason = typeof verdict?.reason === "string" && verdict.reason.trim() ? verdict.reason.trim() : typeof evidence?.reason === "string" && evidence.reason.trim() ? evidence.reason.trim() : ""
+  const minors = typeof evidence?.minors === "number" && evidence.minors > 0 ? evidence.minors : reason ? 1 : 0
+  const head = reason && minors > 0
+    ? `Reviewer approved with ${minors === 1 ? "1 minor" : `${minors} minors`}: ${reason}.`
+    : "Reviewer approved."
+  const effect = nextStepName(record).endsWith("split_tasks") ? " Approve to split it into tasks." : ""
+  return { title, sentence: `${head}${effect}` }
 }
 
 export function doneCopy(record: NeedRow): string {
@@ -579,7 +594,7 @@ export function groupEvents(events: TimelineEvent[], lease?: unknown, now = Date
     return at(a[1]) - at(b[1])
   })
   const sessionNum = new Map(sessionOrder.map(([id], index) => [id, index + 1]))
-  const groups: (TimelineGroup & { at: number })[] = []
+  const groups: (TimelineGroup & { at: number; seq: number })[] = []
   for (const [id, rows] of bySession) {
     const ordered = [...rows].sort((a, b) => a.t.localeCompare(b.t) || a.seq - b.seq)
     const collapsed = collapseRepeats(ordered).reverse()
@@ -598,6 +613,7 @@ export function groupEvents(events: TimelineEvent[], lease?: unknown, now = Date
       single: false,
       events: collapsed,
       at: Date.parse(newest.t),
+      seq: newest.seq,
     })
   }
   for (const event of rest) {
@@ -633,10 +649,12 @@ export function groupEvents(events: TimelineEvent[], lease?: unknown, now = Date
       single,
       events: single ? [] : [event],
       at: Date.parse(event.t),
+      seq: event.seq,
     })
   }
-  groups.sort((a, b) => b.at - a.at || b.key.localeCompare(a.key))
-  return groups.map(({ at: _at, ...group }) => group)
+  const stamp = (value: number) => Number.isFinite(value) ? value : 0
+  groups.sort((a, b) => stamp(b.at) - stamp(a.at) || b.seq - a.seq || b.key.localeCompare(a.key))
+  return groups.map(({ at: _at, seq: _seq, ...group }) => group)
 }
 
 export function summaryText(goal: unknown, body: unknown): string {
@@ -689,7 +707,7 @@ export function linkedRows(record: NeedRow): LinkRow[] {
     }
   }
   const add = (relation: string, id: unknown) => {
-    if (typeof id !== "string" || !id || seen.has(`${relation}:${id}`)) return
+    if (typeof id !== "string" || !id || id === String(record.id ?? "") || seen.has(`${relation}:${id}`)) return
     seen.add(`${relation}:${id}`)
     const neighbor = known.get(id)
     const face = neighbor ? drawerFace(neighbor) : undefined

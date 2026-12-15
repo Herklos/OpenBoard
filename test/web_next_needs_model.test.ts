@@ -26,6 +26,7 @@ import {
   eventLabel,
   groupEvents,
   linkedRows,
+  reviewCopy,
   humanDuration,
   historyLayout,
   hitRecordId,
@@ -236,6 +237,70 @@ test("linked rows carry relation, title and state when the record is known", () 
   const bare = linkedRows({ cites: ["S-9"] })
   assert.equal(bare[0]!.title, undefined)
   assert.equal(bare[0]!.state, undefined)
+})
+
+test("linked rows drop the open card, including a spec that cites itself", () => {
+  const spec = linkedRows({
+    id: "S-2",
+    kind: "spec",
+    links: [{ type: "part_of", target: "E-4" }, { type: "related_to", target: "S-2" }],
+    neighbors: [{ id: "E-4", title: "Board filtering", status: "open", phase: "queued", column: "queued" }],
+  })
+  assert.deepEqual(spec.map((row) => row.id), ["E-4"])
+  const task = linkedRows({ id: "T-1", kind: "task", cites: ["T-1", "S-1"] })
+  assert.deepEqual(task.map((row) => row.id), ["S-1"])
+  assert.equal(task[0]!.relation, "Spec")
+})
+
+test("review callout is a title and one sentence", () => {
+  const flow = [
+    { step: "planner.draft_spec" },
+    { step: "reviewer.critique" },
+    { gate: "human.approve" },
+    { step: "planner.split_tasks" },
+  ]
+  const approved = reviewCopy({ lastVerdict: { verdict: "accept", role: "reviewer" }, step: "3/4", flow })
+  assert.equal(approved.title, "Your approval is needed")
+  assert.equal(approved.sentence, "Reviewer approved. Approve to split it into tasks.")
+  const minor = reviewCopy({
+    lastVerdict: { verdict: "accept", role: "reviewer", reason: "rename the test file" },
+    evidence: { verdict: { result: "approved", minors: 1 } },
+    step: "3/4",
+    flow,
+  })
+  assert.equal(minor.title, "Your approval is needed")
+  assert.equal(minor.sentence, "Reviewer approved with 1 minor: rename the test file. Approve to split it into tasks.")
+  const waiting = reviewCopy({ step: "3/4", flow })
+  assert.equal(waiting.title, "Your approval is needed")
+  assert.equal(waiting.sentence, "Waiting for your approval.")
+})
+
+test("timeline groups are newest first by time then sequence", () => {
+  const at = "2026-01-01T12:00:00.000Z"
+  const session = (n: number, seq: number, t: string) => ({
+    seq, t, verb: "Read", kind: "tool", session: `s${n}`, role: "builder", target: "src/views.ts",
+  })
+  const ordered = groupEvents([1, 2, 3, 4, 5, 6].map((n) => session(n, n, `2026-01-01T1${n}:00:00.000Z`)))
+  assert.deepEqual(ordered.map((group) => group.label), [
+    "builder · session 6",
+    "builder · session 5",
+    "builder · session 4",
+    "builder · session 3",
+    "builder · session 2",
+    "builder · session 1",
+  ])
+  const tied = groupEvents([
+    session(9, 1, at),
+    session(10, 2, at),
+    { seq: 4, t: at, verb: "filed", kind: "history", role: "owner" },
+    { seq: 3, t: at, verb: "blocked", kind: "history", reason: "no approved spec" },
+  ])
+  assert.deepEqual(tied.map((group) => group.label), [
+    "Filed by You",
+    "Guard check: no approved spec",
+    "builder · session 2",
+    "builder · session 1",
+  ])
 })
 
 test("drawer footer buttons follow the card state", () => {
