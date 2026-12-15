@@ -1,4 +1,5 @@
 import { countPhrase, formatCost, formatTokenCount } from "../../text.ts"
+import { eventSentence } from "../event-label.ts"
 import type { TodayFacts } from "../live.ts"
 import { homePill } from "./model.ts"
 
@@ -287,13 +288,14 @@ export function ageText(seconds: number | undefined): string {
 
 const WAITING_COLUMNS = new Set(["queued", "held", "failed", "needs_you"])
 
-export function timelineLine(row: { sentence?: string; verb?: string; record?: string | null; actor?: string }): string {
+export function timelineLine(row: { sentence?: string; verb?: string; record?: string | null; actor?: string; reason?: string }): string {
   const sentence = (row.sentence ?? "").trim()
   const actor = (row.actor ?? "").trim()
-  if (sentence && sentence !== actor) return sentence
   const verb = (row.verb ?? "").trim()
   const target = typeof row.record === "string" ? row.record.trim() : ""
-  return [verb, target].filter(Boolean).join(" ")
+  const raw = sentence && sentence !== actor ? sentence : [verb, target].filter(Boolean).join(" ")
+  if (!raw) return ""
+  return eventSentence({ verb, sentence: raw, record: row.record, reason: row.reason })
 }
 
 export function runningEmpty(agents: { state?: string; why?: string }[]): string {
@@ -323,6 +325,7 @@ export function recordsQuery(kinds: string[], statuses: string[] = []): string {
 }
 
 export function pillKind(item: BoardItem): string {
+  if (item.waitingReason?.kind === "guard") return "blocked"
   if (item.column === "in_review") return "review"
   if (item.column === "held" || item.column === "failed") return "blocked"
   if (item.column === "needs_you") return homePill(item)
