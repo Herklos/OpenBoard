@@ -20,6 +20,7 @@ import {
   matchCardId,
   metaValue,
   needSection,
+  childTime,
   offsetLabel,
   decisionTag,
   drawerFace,
@@ -109,7 +110,12 @@ test("timeline merges repeats and offsets events", () => {
   ])
   assert.equal(rows.length, 2)
   assert.equal(rows[0]!.count, 3)
-  assert.equal(offsetLabel("2026-01-01T00:00:00.000Z", "2026-01-01T00:12:01.000Z"), "+12:01")
+  const origin = "2026-01-01T00:00:00.000Z"
+  assert.equal(offsetLabel(origin, origin), "+0:00")
+  assert.equal(offsetLabel(origin, "2026-01-01T00:00:41.000Z"), "+0:41")
+  assert.equal(offsetLabel(origin, "2026-01-01T00:12:01.000Z"), "+12:01")
+  assert.equal(childTime("", "2026-01-01T14:02:00.000Z"), "14:02")
+  assert.equal(childTime(origin, "2026-01-01T00:00:41.000Z"), "+0:41")
   const blocks = sessionBlocks([
     { seq: 1, t: "2026-01-01T00:00:00.000Z", session: "s", verb: "Claimed", kind: "status" },
     { seq: 2, t: "2026-01-01T00:00:04.000Z", session: "s", verb: "Read", target: "a.ts", kind: "tool", durationMs: 400 },
