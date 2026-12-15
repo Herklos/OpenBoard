@@ -2,6 +2,7 @@ import { computed, signal } from "@preact/signals"
 import { needsCounts } from "../needs-count.ts"
 import type { TodayFacts } from "../live.ts"
 import type { SetupPayload } from "./model.ts"
+import { agentSearchMeta } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
 import { showSkeleton, statusPill, SKELETON_AFTER_MS } from "./states.ts"
 
@@ -81,9 +82,9 @@ export const panel = signal<"" | "search" | "new" | "help" | "orchestrator">("")
 export const openId = signal("")
 export const composerParent = signal("")
 export const composerSeed = signal("")
-export type BoardCard = { id: string; title: string }
-export type AgentHit = { id: string; title: string; record?: string }
-export type EventHit = { id: string; title: string; group: "events"; record?: string }
+export type BoardCard = { id: string; title: string; state?: string }
+export type AgentHit = { id: string; title: string; record?: string; meta?: string }
+export type EventHit = { id: string; title: string; group: "events"; record?: string; role?: string; at?: string }
 export const boardCards = signal<BoardCard[]>([])
 export const agentHits = signal<AgentHit[]>([])
 export const eventHits = signal<EventHit[]>([])
@@ -306,31 +307,43 @@ export async function refresh(): Promise<void> {
     needs.value = needsView
     inbox.value = inboxView
     writeMode.value = (snap as { write?: boolean }).write === true
-    const columns = (view.board as { columns?: { cards?: BoardCard[] }[] } | undefined)?.columns ?? []
+    const columnLabel: Record<string, string> = {
+      queued: "Queued", in_progress: "In progress", in_review: "In review", needs_you: "Needs you", done: "Done", held: "Held", failed: "Failed",
+    }
+    const columns = (view.board as { columns?: { id?: string; cards?: BoardCard[] }[] } | undefined)?.columns ?? []
     const cards: BoardCard[] = []
-    for (const column of columns) for (const card of column.cards ?? []) if (card?.id) cards.push({ id: String(card.id), title: String(card.title ?? "") })
+    for (const column of columns) {
+      const state = columnLabel[String(column.id ?? "")]
+      for (const card of column.cards ?? []) if (card?.id) cards.push({ id: String(card.id), title: String(card.title ?? ""), ...(state ? { state } : {}) })
+    }
     boardCards.value = cards
     const roles = ((view.agents as { roles?: { role?: string; held?: { id?: string } | null }[] } | undefined)?.roles ?? [])
+    const liveByRole = new Map((Array.isArray(agentBody.agents) ? agentBody.agents : []).map((agent) => [agent.role, agent]))
     agentHits.value = roles.filter((role) => role.role).map((role) => ({
       id: String(role.role),
       title: String(role.role),
+      meta: agentSearchMeta(liveByRole.get(String(role.role))),
       ...(role.held?.id ? { record: String(role.held.id) } : {}),
     }))
-    const activity = view.activity as { events?: { record?: string; title?: string; sentence?: string; type?: string }[]; feed?: { key?: string; sentence?: string; card?: string; verb?: string }[] } | undefined
+    const activity = view.activity as { events?: { record?: string; title?: string; sentence?: string; verb?: string; actor?: string; ts?: string }[]; feed?: { key?: string; sentence?: string; card?: string; verb?: string; role?: string; ts?: string }[] } | undefined
     const fromFeed = activity?.feed ?? []
-    const handoff = (view.needs as { latestHandoff?: { id?: string; title?: string; text?: string } } | undefined)?.latestHandoff
-    const hits: EventHit[] = (fromFeed.length ? fromFeed : (activity?.events ?? [])).slice(0, 80).map((row, index) => {
+    const raw = (fromFeed.length ? fromFeed : (activity?.events ?? [])).slice(0, 80)
+    const hits: EventHit[] = []
+    raw.forEach((row, index) => {
+      const verb = String(("verb" in row && row.verb) || "")
+      const sentence = String(("sentence" in row && row.sentence) || ("title" in row && row.title) || verb || "Event")
       const record = String(("card" in row && row.card) || ("record" in row && row.record) || "")
-      return {
+      const role = String(("role" in row && row.role) || ("actor" in row && row.actor) || "")
+      const at = String(("ts" in row && row.ts) || "")
+      hits.push({
         id: String(("key" in row && row.key) || record || index),
-        title: String(("sentence" in row && row.sentence) || ("title" in row && row.title) || ("verb" in row && row.verb) || "Event"),
-        group: "events" as const,
+        title: record ? `${record} · ${sentence}` : sentence,
+        group: "events",
         ...(record ? { record } : {}),
-      }
+        ...(role ? { role } : {}),
+        ...(at ? { at } : {}),
+      })
     })
-    if (handoff?.id && !hits.some((row) => row.record === handoff.id && row.title === (handoff.text || handoff.title))) {
-      hits.unshift({ id: String(handoff.id), title: String(handoff.text || handoff.title || "handoff"), group: "events", record: String(handoff.id) })
-    }
     eventHits.value = hits
     inboxItems.value = inboxView.items ?? []
     writerAlive.value = inboxView.writer?.alive === true
