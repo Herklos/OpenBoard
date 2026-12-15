@@ -486,6 +486,9 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       triggered: triggerMatches(record, state.config.runner.triggers),
       heldText: record.run.reason?.replace(/^rejected:\s*/, "") || record.run.reason || undefined,
       approvalText: record.run.pending?.summary ?? undefined,
+      id: record.id,
+      events: state.events,
+      leaseExpired: !!lease && Date.parse(lease.expiresAt) <= now.getTime(),
     })
     const failure = failureOf(record, state.events, state.history(record.id)?.updated)
     return { ...(reason ? { waitingReason: reason } : {}), ...(failure ? { failure } : {}) }
@@ -743,7 +746,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     })
     out.agents = {
       roles: agents,
-      live: liveAgents({ records: state.records, events: state.events, config: state.config, now, models: opts.models, boardDir: opts.boardDir, stopFile: opts.stopFile }),
+      live: liveAgents({ records: state.records, events: state.events, config: state.config, now, models: opts.models, boardDir: opts.boardDir, stopFile: opts.stopFile, activity: opts.activity, roots: opts.roots ?? (opts.project ? [opts.project] : []) }),
     }
   }
 
@@ -1133,7 +1136,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       last: record.run.last ? { role: record.run.last.role, family: record.run.last.family, model: record.run.last.model, summary: record.run.last.summary ?? null, commit: record.run.last.commit ?? null, evidence: record.run.last.evidence ?? null } : null,
       lastVerdict: verdict ? { verdict: verdict.event === "accepted" ? "accept" : "reject", role: verdict.by?.role ?? null, reason: verdict.reason ?? null, ts: verdict.ts } : null,
       history: entries.slice(-BOUNDS.history),
-      events: cardEvents(state.events, opts.activity ?? [], record.id, { limit: 100, roots: opts.roots ?? (opts.project ? [opts.project] : []) }).events,
+      events: cardEvents(state.events, opts.activity ?? [], record.id, { limit: 100, roots: opts.roots ?? (opts.project ? [opts.project] : []), roles: state.config.roles }).events,
       ...signalsOf(record),
       branch,
       ...(historyCut ? { truncated: true } : {}),
@@ -1274,7 +1277,9 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
     roleLines,
     project,
     boardDir,
-    ...(opts.view === "record" || opts.view === "activity" ? { activity: opts.activity ?? readActivity(boardDir), roots: [project] } : {}),
+    ...((opts.activity !== undefined || opts.view === undefined || opts.view === "record" || opts.view === "activity" || opts.view === "agents")
+      ? { activity: opts.activity ?? readActivity(boardDir), roots: opts.roots ?? [project] }
+      : opts.roots ? { roots: opts.roots } : {}),
   })
 }
 
