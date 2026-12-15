@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { agentHits, boardCards, composerSeed, eventHits, openId, panel } from "./data.ts"
-import { matchCardId, cardIdQuery, searchingLabel, searchHits, SEARCH_GROUPS } from "./model.ts"
+import { matchCardId, cardIdQuery, hitRecordId, searchingLabel, searchHits, SEARCH_GROUPS } from "./model.ts"
 import { Dialog } from "./ui/dialog.tsx"
 
 export function Search({ onClose }: { onClose: () => void }) {
@@ -32,7 +32,8 @@ export function Search({ onClose }: { onClose: () => void }) {
         const row = rows[cursor]
         if (!row) return
         if (!row.id && result.create) { composerSeed.value = q.trim(); panel.value = "new"; onClose(); return }
-        if (row.group === "cards" && row.id) { if (event.metaKey || event.ctrlKey) window.open(`${location.pathname}${location.search}#record=${encodeURIComponent(row.id)}`, "_blank"); else openId.value = row.id; onClose() }
+        const record = hitRecordId(row)
+        if (record) { if (event.metaKey || event.ctrlKey) window.open(`${location.pathname}${location.search}#record=${encodeURIComponent(record)}`, "_blank"); else openId.value = record; onClose() }
       }
     }
     document.addEventListener("keydown", onKey)
@@ -51,8 +52,8 @@ export function Search({ onClose }: { onClose: () => void }) {
           {rows.map((row, index) => (
             <li role="option" aria-selected={index === cursor ? "true" : "false"} data-row onClick={() => {
               if (!row.id) { composerSeed.value = q.trim(); panel.value = "new"; onClose(); return }
-              if (row.group === "cards") openId.value = row.id
-              onClose()
+              const record = hitRecordId(row)
+              if (record) { openId.value = record; onClose() }
             }}>{row.id ? `${row.id} ${row.title}` : row.title}</li>
           ))}
         </ul>

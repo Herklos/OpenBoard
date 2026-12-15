@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { liveEvents, loadCardEvents, loadRecord, openId } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { commitChip, durationLabel, eventLine, metaValue, offsetLabel, sessionBlocks, type TimelineEvent } from "./model.ts"
+import { commitChip, durationLabel, elapsedClock, eventLine, historyLayout, metaValue, offsetLabel, type TimelineEvent } from "./model.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 
@@ -55,8 +55,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const scope = record?.scope && typeof record.scope === "object" ? record.scope as { in?: unknown; out?: unknown } : {}
   const evidence = list(record?.evidence && typeof record.evidence === "object" ? (record.evidence as { files?: unknown }).files : [])
   const handoff = list(record?.handoffs)[0]
-  const history = list(record?.history).slice().reverse()
-  const blocks = sessionBlocks(events)
+  const history = historyLayout(list(record?.history) as { ts?: string; milestone?: string; event?: string; reason?: string }[], events)
   const origin = events[0]?.t ?? ""
   const lease = record?.lease && typeof record.lease === "object" ? record.lease as { role?: string; model?: string; expiresAt?: string } : null
   const last = record?.last && typeof record.last === "object" ? record.last as { model?: string; role?: string } : null
@@ -73,7 +72,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       </header>
       <div class="drawer-body">
         <h2>{String(record?.title ?? "")}</h2>
-        <p class="status-line">{[lease?.role ?? last?.role, lease?.model ?? last?.model, record?.ageSeconds !== undefined ? `${record.ageSeconds}s` : "", lease?.expiresAt ? `lease ${lease.expiresAt}` : ""].filter(Boolean).join(" · ")}</p>
+        <p class="status-line">{[lease?.role ?? last?.role, lease?.model ?? last?.model, elapsedClock(record?.ageSeconds), lease?.expiresAt ? `lease ${lease.expiresAt}` : ""].filter(Boolean).join(" · ")}</p>
         <p class="meta">{[
           `${metaValue(Array.isArray(record?.acceptance) ? acceptance.length : undefined)} criteria`,
           `${metaValue(record?.evidence ? evidence.length : undefined)} files`,
@@ -101,22 +100,22 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         <section>
           <h3>History</h3>
           {older ? <button type="button" class="btn btn-ghost" onClick={loadOlder}>Older</button> : null}
-          {blocks.map((block) => (
-            <details open={block.open}>
-              <summary>{block.verb} ▸ {block.events.length} events</summary>
-              <ol>
-                {block.events.map((event) => (
-                  <li>{offsetLabel(origin, event.t)} {eventLine(event)} {durationLabel(event.durationMs)}</li>
-                ))}
-              </ol>
-            </details>
-          ))}
           <ol>
             {history.map((entry) => (
               <li>
-                {String(entry.milestone ?? entry.event ?? "")}
-                {typeof entry.reason === "string" ? ` ${entry.reason}` : ""}
-                {list(entry.changes).map((change) => ` ${change.field} ${change.from} -> ${change.to}`)}
+                {entry.label}
+                {entry.reason ? ` ${entry.reason}` : ""}
+                {entry.changes.map((change) => ` ${change.field} ${change.from} -> ${change.to}`)}
+                {entry.events.length ? (
+                  <details open={entry.open}>
+                    <summary>{entry.label} ▸ {entry.events.length} events</summary>
+                    <ol>
+                      {entry.events.map((event) => (
+                        <li>{offsetLabel(origin, event.t)} {eventLine(event)} {durationLabel(event.durationMs)}</li>
+                      ))}
+                    </ol>
+                  </details>
+                ) : null}
               </li>
             ))}
           </ol>

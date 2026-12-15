@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks"
-import { postAction } from "./data.ts"
-import { cardActions, choosePayload, decidePayload, groupApplies, rejectError, specTarget, type NeedRow, type Seen } from "./model.ts"
+import { postAction, writeMode } from "./data.ts"
+import { cardActions, choosePayload, decidePayload, groupApplies, readOnlyCommands, rejectError, specTarget, type NeedRow, type Seen } from "./model.ts"
+import { replyLead } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 
 function seenOf(item: NeedRow): Seen | null {
@@ -17,6 +18,28 @@ export function ActionRow({ item }: { item: NeedRow }) {
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
   const [error, setError] = useState("")
+  if (!writeMode.value) {
+    const commands = readOnlyCommands(item)
+    if (!commands.length && !actions.length && !spec) return null
+    if (commands.length) {
+      return (
+        <div class="action-row" onClick={(event) => event.stopPropagation()}>
+          <p class="meta">{replyLead}</p>
+          {commands.map((command) => <code>{command}</code>)}
+        </div>
+      )
+    }
+    return (
+      <div class="action-row" onClick={(event) => event.stopPropagation()}>
+        <p class="meta">{replyLead}</p>
+        <div class="actions">
+          {actions.map((action) => (
+            <Button label={action.label} variant={action.filled ? "accent" : "ghost"} disabled title={replyLead} />
+          ))}
+        </div>
+      </div>
+    )
+  }
   if (!actions.length && !spec) return null
   const send = (action: { id: string; needsNote: boolean }) => {
     if (action.needsNote && noteFor !== action.id) { setNoteFor(action.id); setError(""); return }

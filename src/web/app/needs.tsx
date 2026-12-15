@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks"
 import { inboxRefused, needs, openId } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { ageLabel, blockerAge, cardTitle, groupTag, kindFilters, needSection, oldestLine, sectionLabel, whyText, type NeedRow, type SectionId } from "./model.ts"
+import { ageLabel, blockerAge, cardTitle, decisionTag, groupTag, kindFilters, needSection, oldestLine, sectionLabel, whyText, type NeedRow, type SectionId } from "./model.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
@@ -75,7 +75,7 @@ function NeedCard({ item }: { item: NeedRow }) {
     <article class="need" data-row tabIndex={-1} onClick={() => { if (!id.startsWith("provider:") && !id.startsWith("runner:") && !id.startsWith("login:") && !id.startsWith("breaker:")) openId.value = id }}>
       <header class="need-head">
         <IdChip id={id} />
-        {item.kind === "decision" && item.domain ? <span class="pill pill-info">{String(item.domain)}</span> : null}
+        {decisionTag(item) ? <span class="pill pill-info">{decisionTag(item)}</span> : null}
         <h3>{cardTitle(item)}</h3>
         <span class="age">{ageLabel(item.ageSeconds)}</span>
       </header>

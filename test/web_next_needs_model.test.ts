@@ -16,6 +16,11 @@ import {
   metaValue,
   needSection,
   offsetLabel,
+  decisionTag,
+  elapsedClock,
+  historyLayout,
+  hitRecordId,
+  readOnlyCommands,
   searchHits,
   sessionBlocks,
   whyText,
@@ -116,8 +121,46 @@ test("search opens an id and offers to file when nothing matches", () => {
   const miss = searchHits("nope", cards, [{ id: "builder", title: "builder" }], [{ id: "e1", title: "left a handoff" }])
   assert.equal(miss.hits.length, 0)
   assert.equal(miss.create, "Create task “nope”")
-  const found = searchHits("handoff", cards, [], [{ id: "e1", title: "left a handoff", group: "events" }])
+  const found = searchHits("handoff", cards, [], [{ id: "e1", title: "left a handoff", group: "events", record: "T-4" }])
   assert.equal(found.hits[0]?.group, "events")
+  assert.equal(found.hits[0]?.record, "T-4")
+  assert.equal(hitRecordId({ group: "cards", id: "T-12" }), "T-12")
+  assert.equal(hitRecordId({ group: "agents", id: "builder", record: "T-9" }), "T-9")
+  assert.equal(hitRecordId({ group: "events", id: "e1", record: "T-4" }), "T-4")
+  assert.equal(hitRecordId({ group: "agents", id: "builder" }), "")
+})
+
+test("history lists milestones newest first with that session's events nested", () => {
+  const layout = historyLayout([
+    { ts: "2026-01-01T00:00:00.000Z", milestone: "Claimed", event: "claimed" },
+    { ts: "2026-01-01T00:10:00.000Z", milestone: "Held", event: "held", reason: "needs a person" },
+  ], [
+    { seq: 1, t: "2026-01-01T00:01:00.000Z", session: "s1", verb: "Read", target: "a.ts", kind: "tool" },
+    { seq: 2, t: "2026-01-01T00:09:00.000Z", session: "s1", verb: "Held", kind: "status" },
+  ])
+  assert.deepEqual(layout.map((row) => row.label), ["Held", "Claimed"])
+  assert.equal(layout[0]!.events.length, 0)
+  assert.equal(layout[1]!.events.length, 2)
+  assert.equal(layout[1]!.events[0]!.verb, "Read")
+  assert.equal(layout[1]!.open, true)
+})
+
+test("elapsed time is minutes and seconds", () => {
+  assert.equal(elapsedClock(724), "12m 04s")
+  assert.equal(elapsedClock(4), "0m 04s")
+  assert.equal(elapsedClock(undefined), "")
+})
+
+test("a read-only card shows the CLI command instead of a live write", () => {
+  assert.deepEqual(readOnlyCommands({ commands: ["/approve T-1", "openboard approve T-1"] }), ["/approve T-1", "openboard approve T-1"])
+  assert.deepEqual(readOnlyCommands({ reply: "openboard reject T-1 --note \"…\"" }), ["openboard reject T-1 --note \"…\""])
+  assert.deepEqual(readOnlyCommands({ id: "T-1" }), [])
+})
+
+test("a decision card prefers domainTag and falls back to domain", () => {
+  assert.equal(decisionTag({ kind: "decision", domainTag: "engineering", domain: "product" }), "engineering")
+  assert.equal(decisionTag({ kind: "decision", domainTag: null, domain: "product" }), "product")
+  assert.equal(decisionTag({ kind: "task", domainTag: "engineering", domain: "product" }), "")
 })
 
 test("write payloads match the inbox actions", () => {

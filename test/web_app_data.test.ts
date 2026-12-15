@@ -26,7 +26,9 @@ let snap = {
     domains: { items: [] as unknown[] },
     home: { today: "3 done", work: "building" },
     needs: { items: [{ id: "a" }, { id: "b" }] },
-    agents: { roles: [{ state: { kind: "running" } }, { state: { kind: "waiting" } }] },
+    board: { columns: [{ cards: [{ id: "T-9", title: "Ledger" }] }] },
+    activity: { events: [{ record: "T-9", title: "left a handoff" }] },
+    agents: { roles: [{ role: "builder", state: { kind: "running" }, held: { id: "T-9" } }, { role: "reviewer", state: { kind: "waiting" } }] },
   },
 }
 const pulse = { domains: [{ name: "engineering", waiting: 1 }] }
@@ -55,6 +57,9 @@ test("home, needs and agents signals follow the views", async () => {
   assert.deepEqual(data.agents.value, snap.views.agents)
   assert.equal(data.needsCount.value, 2)
   assert.equal(data.agentRunning.value, true)
+  assert.equal(data.writeMode.value, false)
+  assert.equal(data.agentHits.value.find((row) => row.id === "builder")?.record, "T-9")
+  assert.equal(data.eventHits.value[0]?.record, "T-9")
 
   snap = {
     ...snap,

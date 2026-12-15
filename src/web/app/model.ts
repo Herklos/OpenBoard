@@ -16,7 +16,7 @@ export type TimelineEvent = {
 }
 export type SessionBlock = { session: string; verb: string; open: boolean; events: TimelineEvent[] }
 export type CommitChip = { tone: "info" | "ok" | "danger"; text: string; copy?: string }
-export type SearchHit = { group: "cards" | "agents" | "events"; id: string; title: string }
+export type SearchHit = { group: "cards" | "agents" | "events"; id: string; title: string; record?: string }
 export type Seen = { phase: string; step: string; pendingHash: string }
 
 const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", xai: "xAI" }
@@ -146,6 +146,55 @@ export function durationLabel(ms: unknown): string {
   return typeof ms === "number" && ms >= 1000 ? duration(ms) : ""
 }
 
+export function elapsedClock(seconds: unknown): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds)) return ""
+  const total = Math.max(0, Math.floor(seconds))
+  const minutes = Math.floor(total / 60)
+  const rem = total % 60
+  return `${minutes}m ${String(rem).padStart(2, "0")}s`
+}
+
+export type HistoryMilestone = { ts?: string; milestone?: string; event?: string; reason?: string; changes?: { field?: unknown; from?: unknown; to?: unknown }[] }
+
+export function historyLayout(entries: HistoryMilestone[], events: TimelineEvent[]): { label: string; reason: string; changes: { field?: unknown; from?: unknown; to?: unknown }[]; open: boolean; events: TimelineEvent[] }[] {
+  const ordered = [...entries].reverse()
+  return ordered.map((entry, index) => {
+    const start = Date.parse(entry.ts ?? "")
+    const newer = ordered[index - 1]
+    const end = newer ? Date.parse(newer.ts ?? "") : Number.POSITIVE_INFINITY
+    const nested = events.filter((event) => {
+      const at = Date.parse(event.t)
+      return Number.isFinite(at) && Number.isFinite(start) && at >= start && at < end
+    })
+    const blocks = sessionBlocks(nested)
+    return {
+      label: String(entry.milestone ?? entry.event ?? ""),
+      reason: typeof entry.reason === "string" ? entry.reason : "",
+      changes: Array.isArray(entry.changes) ? entry.changes : [],
+      open: blocks.some((block) => block.open),
+      events: blocks.flatMap((block) => block.events),
+    }
+  })
+}
+
+export function hitRecordId(hit: { group: string; id: string; record?: string }): string {
+  if (hit.group === "cards") return hit.id
+  return hit.record ?? ""
+}
+
+export function readOnlyCommands(item: NeedRow): string[] {
+  if (Array.isArray(item.commands) && item.commands.length && item.commands.every((part) => typeof part === "string")) return item.commands as string[]
+  if (typeof item.reply === "string" && item.reply) return [item.reply]
+  return []
+}
+
+export function decisionTag(item: NeedRow): string {
+  if (item.kind !== "decision") return ""
+  if (typeof item.domainTag === "string" && item.domainTag) return item.domainTag
+  if (typeof item.domain === "string" && item.domain) return item.domain
+  return ""
+}
+
 const OPEN_VERBS = /held|failed|limit/i
 
 export function sessionBlocks(events: TimelineEvent[]): SessionBlock[] {
@@ -196,11 +245,15 @@ export function matchCardId(cards: { id: string }[], token: string): string | nu
   return cards.find((card) => card.id.toLowerCase() === token.toLowerCase())?.id ?? null
 }
 
+function asHit(group: SearchHit["group"], row: { id: string; title: string; record?: string }): SearchHit {
+  return { group, id: row.id, title: row.title, ...(row.record ? { record: row.record } : {}) }
+}
+
 export function searchHits(
   q: string,
-  cards: { id: string; title: string }[],
-  agents: { id: string; title: string }[],
-  events: { id: string; title: string; group?: "events" }[],
+  cards: { id: string; title: string; record?: string }[],
+  agents: { id: string; title: string; record?: string }[],
+  events: { id: string; title: string; group?: "events"; record?: string }[],
 ): { hits: SearchHit[]; create?: string } {
   const query = q.trim().toLowerCase()
   const token = cardIdQuery(q)
@@ -208,23 +261,23 @@ export function searchHits(
     const id = matchCardId(cards, token)
     if (id) {
       const card = cards.find((row) => row.id === id)!
-      return { hits: [{ group: "cards", id: card.id, title: card.title }] }
+      return { hits: [asHit("cards", card)] }
     }
   }
   if (!query) {
     return {
       hits: [
-        ...cards.slice(0, 8).map((row) => ({ group: "cards" as const, id: row.id, title: row.title })),
-        ...agents.slice(0, 8).map((row) => ({ group: "agents" as const, id: row.id, title: row.title })),
-        ...events.slice(0, 8).map((row) => ({ group: "events" as const, id: row.id, title: row.title })),
+        ...cards.slice(0, 8).map((row) => asHit("cards", row)),
+        ...agents.slice(0, 8).map((row) => asHit("agents", row)),
+        ...events.slice(0, 8).map((row) => asHit("events", row)),
       ],
     }
   }
   const has = (id: string, title: string) => `${id} ${title}`.toLowerCase().includes(query)
   const hits: SearchHit[] = [
-    ...cards.filter((row) => has(row.id, row.title)).map((row) => ({ group: "cards" as const, id: row.id, title: row.title })),
-    ...agents.filter((row) => has(row.id, row.title)).map((row) => ({ group: "agents" as const, id: row.id, title: row.title })),
-    ...events.filter((row) => has(row.id, row.title)).map((row) => ({ group: "events" as const, id: row.id, title: row.title })),
+    ...cards.filter((row) => has(row.id, row.title)).map((row) => asHit("cards", row)),
+    ...agents.filter((row) => has(row.id, row.title)).map((row) => asHit("agents", row)),
+    ...events.filter((row) => has(row.id, row.title)).map((row) => asHit("events", row)),
   ]
   if (!hits.length) return { hits, create: `Create task “${q.trim()}”` }
   return { hits }

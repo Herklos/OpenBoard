@@ -69,8 +69,8 @@ export const openId = signal("")
 export const composerParent = signal("")
 export const composerSeed = signal("")
 export type BoardCard = { id: string; title: string }
-export type AgentHit = { id: string; title: string }
-export type EventHit = { id: string; title: string; group: "events" }
+export type AgentHit = { id: string; title: string; record?: string }
+export type EventHit = { id: string; title: string; group: "events"; record?: string }
 export const boardCards = signal<BoardCard[]>([])
 export const agentHits = signal<AgentHit[]>([])
 export const eventHits = signal<EventHit[]>([])
@@ -233,15 +233,28 @@ export async function refresh(): Promise<void> {
     const cards: BoardCard[] = []
     for (const column of columns) for (const card of column.cards ?? []) if (card?.id) cards.push({ id: String(card.id), title: String(card.title ?? "") })
     boardCards.value = cards
-    const roles = ((view.agents as { roles?: { role?: string }[] } | undefined)?.roles ?? [])
-    agentHits.value = roles.filter((role) => role.role).map((role) => ({ id: String(role.role), title: String(role.role) }))
+    const roles = ((view.agents as { roles?: { role?: string; held?: { id?: string } | null }[] } | undefined)?.roles ?? [])
+    agentHits.value = roles.filter((role) => role.role).map((role) => ({
+      id: String(role.role),
+      title: String(role.role),
+      ...(role.held?.id ? { record: String(role.held.id) } : {}),
+    }))
     const activity = view.activity as { events?: { record?: string; title?: string; sentence?: string; type?: string }[]; feed?: { key?: string; sentence?: string; card?: string; verb?: string }[] } | undefined
     const fromFeed = activity?.feed ?? []
-    eventHits.value = (fromFeed.length ? fromFeed : (activity?.events ?? [])).slice(0, 80).map((row, index) => ({
-      id: String(("key" in row && row.key) || ("record" in row && row.record) || index),
-      title: String(("sentence" in row && row.sentence) || ("title" in row && row.title) || ("verb" in row && row.verb) || "Event"),
-      group: "events" as const,
-    }))
+    const handoff = (view.needs as { latestHandoff?: { id?: string; title?: string; text?: string } } | undefined)?.latestHandoff
+    const hits: EventHit[] = (fromFeed.length ? fromFeed : (activity?.events ?? [])).slice(0, 80).map((row, index) => {
+      const record = String(("card" in row && row.card) || ("record" in row && row.record) || "")
+      return {
+        id: String(("key" in row && row.key) || record || index),
+        title: String(("sentence" in row && row.sentence) || ("title" in row && row.title) || ("verb" in row && row.verb) || "Event"),
+        group: "events" as const,
+        ...(record ? { record } : {}),
+      }
+    })
+    if (handoff?.id && !hits.some((row) => row.record === handoff.id && row.title === (handoff.text || handoff.title))) {
+      hits.unshift({ id: String(handoff.id), title: String(handoff.text || handoff.title || "handoff"), group: "events", record: String(handoff.id) })
+    }
+    eventHits.value = hits
     inboxRefused.value = (inboxView.items ?? []).filter((item) => item.state === "refused").map((item) => ({
       id: String(item.targetId ?? ""),
       reason: String((item as { error?: { message?: string } }).error?.message ?? ""),
