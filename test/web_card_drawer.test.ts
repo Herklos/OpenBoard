@@ -153,7 +153,10 @@ function installDom(): DocumentNode {
 function buttons(node: { childNodes: { nodeType: number; nodeName: string; childNodes: never[]; textContent: string; click: () => void }[] }): { text: string; click: () => void }[] {
   const found: { text: string; click: () => void }[] = []
   const walk = (current: { nodeType: number; nodeName: string; childNodes: typeof node.childNodes; textContent: string; click: () => void }) => {
-    if (current.nodeType === 1 && current.nodeName === "BUTTON") found.push({ text: current.textContent, click: () => current.click() })
+    if (current.nodeType === 1 && current.nodeName === "BUTTON") {
+      const label = current.textContent || (current as { getAttribute?: (name: string) => string | null }).getAttribute?.("aria-label") || ""
+      found.push({ text: label, click: () => current.click() })
+    }
     for (const child of current.childNodes ?? []) walk(child)
   }
   walk(node as unknown as { nodeType: number; nodeName: string; childNodes: typeof node.childNodes; textContent: string; click: () => void })
@@ -199,6 +202,135 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
 function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 80))
 }
+
+function textNodes(node: { nodeType: number; data?: string; childNodes?: { nodeType: number; data?: string; childNodes?: never[] }[] }): string[] {
+  const found: string[] = []
+  const walk = (current: { nodeType: number; data?: string; childNodes?: { nodeType: number; data?: string }[] }) => {
+    if (current.nodeType === 3) found.push(current.data ?? "")
+    for (const child of current.childNodes ?? []) walk(child)
+  }
+  walk(node)
+  return found
+}
+
+function attr(node: { nodeType: number; nodeName: string; attributes?: Map<string, string>; childNodes?: never[] }, name: string, value?: string): { textContent: string; click: () => void; focus: () => void }[] {
+  const found: { textContent: string; click: () => void; focus: () => void }[] = []
+  const walk = (current: { nodeType: number; nodeName: string; attributes?: Map<string, string>; textContent?: string; childNodes?: never[]; click?: () => void; focus?: () => void }) => {
+    if (current.nodeType === 1 && current.attributes?.get(name) === (value ?? current.attributes?.get(name)) && current.attributes?.has(name)) {
+      if (value === undefined || current.attributes.get(name) === value) found.push(current as { textContent: string; click: () => void; focus: () => void })
+    }
+    for (const child of current.childNodes ?? []) walk(child as typeof current)
+  }
+  walk(node as unknown as { nodeType: number; nodeName: string; childNodes: never[] })
+  return found
+}
+
+test("a sparse record does not print n/a, undefined or NaN", async () => {
+  record = { id: "T-1", kind: "task", title: "Only title", state: "ready" }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  const text = textNodes(root).join(" ").replace(/\s+/g, " ")
+  assert.equal(text.includes("n/a"), false)
+  assert.equal(text.includes("undefined"), false)
+  assert.equal(text.includes("NaN"), false)
+  assert.match(text, /Only title/)
+  assert.match(text, /Ready/)
+  assert.match(text, /Step \d+ of \d+/)
+  drawer.render(null, root)
+})
+
+test("a guard block is an alert with the cite action", async () => {
+  record = {
+    id: "T-1",
+    kind: "task",
+    title: "Add shout",
+    status: "open",
+    phase: "queued",
+    column: "queued",
+    step: "1/4",
+    waitingReason: { kind: "guard", code: "spec_rows_not_approved", text: "T-1 can't start: needs an approved spec (cite S-1, or file it as a spec)" },
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  const alert = attr(root, "role", "alert")
+  assert.equal(alert.length, 1)
+  assert.match(alert[0]!.textContent, /Blocked:/)
+  assert.match(alert[0]!.textContent, /approved spec/)
+  const cite = buttons(root).find((button) => button.text.includes("Cite S-1"))
+  assert.ok(cite, "unblock")
+  cite.click()
+  await flush()
+  assert.equal(posts.length, 0)
+  drawer.render(null, root)
+})
+
+test("reject with an empty note sends nothing and focuses the note", async () => {
+  record = {
+    id: "S-2",
+    kind: "spec_row",
+    title: "Add whisper",
+    status: "open",
+    phase: "awaiting_approval",
+    column: "needs_you",
+    step: "3/4",
+    gate: true,
+    seen: { phase: "awaiting_approval", step: "review", pendingHash: "h" },
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "S-2", onClose: () => {} }), root)
+  await flush()
+  const names = buttons(root).map((button) => button.text)
+  assert.ok(names.some((text) => text.includes("Approve")))
+  assert.ok(names.some((text) => text.includes("Reject")))
+  assert.equal(names.some((text) => text.includes("Comment")), false)
+  const before = posts.length
+  buttons(root).find((button) => button.text.includes("Reject"))!.click()
+  await flush()
+  buttons(root).find((button) => button.text.includes("Reject"))!.click()
+  await flush()
+  assert.equal(posts.length, before)
+  const active = (globalThis as { document: { activeElement: { nodeName?: string; getAttribute?: (name: string) => string | null } | null } }).document.activeElement
+  assert.equal(active?.nodeName, "TEXTAREA")
+  drawer.render(null, root)
+})
+
+test("footer follows the state and copy uses the show command", async () => {
+  record = { id: "T-4", kind: "task", title: "Parse tags", status: "open", phase: "leased", column: "in_progress", step: "2/4", lease: { role: "builder", model: "xai/grok-4.7", expiresAt: new Date(Date.now() + 180_000).toISOString() } }
+  eventsBody = Promise.resolve({ events: [{ seq: 1, t: new Date(Date.now() - 14_000).toISOString(), verb: "Ran" }] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const copied: string[] = []
+  ;(globalThis as { navigator: { clipboard: { writeText: (value: string) => Promise<void> } } }).navigator.clipboard.writeText = async (value: string) => { copied.push(value) }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-4", onClose: () => {} }), root)
+  await flush()
+  const text = root.textContent
+  assert.match(text, /Working:/)
+  assert.match(text, /builder/)
+  assert.match(text, /grok-4\.7 \(xai\)/)
+  assert.equal(buttons(root).some((button) => button.text.includes("Approve")), false)
+  const copy = buttons(root).find((button) => button.text.includes("Copy CLI"))
+  assert.ok(copy, "copy")
+  copy.click()
+  await flush()
+  assert.equal(copied.at(-1), "openboard show T-4")
+  drawer.render(null, root)
+})
 
 test("drawer actions use the needs group hash and confirm the group", async () => {
   record = {

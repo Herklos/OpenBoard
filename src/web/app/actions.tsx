@@ -1,7 +1,7 @@
-import { useState } from "preact/hooks"
+import { useRef, useState } from "preact/hooks"
 import { postAction, writeMode } from "./data.ts"
 import { cardActions, choosePayload, decidePayload, groupApplies, readOnlyCommands, rejectError, specTarget, type NeedRow, type Seen } from "./model.ts"
-import { replyLead } from "../text.ts"
+import { composerReadOnly, replyLead } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 
 function seenOf(item: NeedRow): Seen | null {
@@ -12,13 +12,26 @@ function seenOf(item: NeedRow): Seen | null {
   return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
 }
 
-export function ActionRow({ item }: { item: NeedRow }) {
+export function ActionRow({ item, place }: { item: NeedRow; place?: "drawer" }) {
   const actions = cardActions(item)
   const spec = specTarget(item)
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
   const [error, setError] = useState("")
+  const noteRef = useRef<HTMLTextAreaElement>(null)
   if (!writeMode.value) {
+    if (place === "drawer") {
+      return (
+        <div class="action-row" onClick={(event) => event.stopPropagation()}>
+          <p class="meta">{composerReadOnly}</p>
+          {actions.length ? <div class="actions">
+            {actions.map((action) => (
+              <Button label={action.label} variant={action.filled ? "accent" : "ghost"} disabled title={composerReadOnly} />
+            ))}
+          </div> : null}
+        </div>
+      )
+    }
     const commands = readOnlyCommands(item)
     if (!commands.length && !actions.length && !spec) return null
     if (commands.length) {
@@ -45,7 +58,7 @@ export function ActionRow({ item }: { item: NeedRow }) {
     if (action.needsNote && noteFor !== action.id) { setNoteFor(action.id); setError(""); return }
     if (action.needsNote && action.id === "reject") {
       const problem = rejectError(note)
-      if (problem) { setError(problem); return }
+      if (problem) { setError(problem); noteRef.current?.focus(); return }
     }
     const applies = groupApplies(item)
     if (applies && !window.confirm(applies)) return
@@ -65,7 +78,7 @@ export function ActionRow({ item }: { item: NeedRow }) {
     <div class="action-row" onClick={(event) => event.stopPropagation()}>
       {noteFor ? (
         <label class="field">Note
-          <textarea value={note} aria-label="Note" onInput={(event) => setNote(event.currentTarget.value)} />
+          <textarea ref={noteRef} value={note} aria-label="Note" onInput={(event) => setNote(event.currentTarget.value)} />
         </label>
       ) : null}
       {error ? <p class="field-error" role="alert">{error}</p> : null}

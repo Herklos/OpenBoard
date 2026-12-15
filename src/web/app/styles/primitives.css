@@ -79,18 +79,35 @@
   box-shadow: var(--shadow-dialog);
   padding: 16px 18px;
 }
+.drawer-back { background: rgb(0 0 0 / 45%); }
+:root[data-theme="light"] .drawer-back { background: rgb(16 24 40 / 32%); }
 .drawer {
   position: fixed;
   z-index: 41;
   top: 0;
   right: 0;
   height: 100%;
-  width: min(600px, 100%);
+  width: 480px;
+  max-width: 100%;
   background: var(--surface-1);
+  color: var(--ink);
   border-left: 1px solid var(--border-strong);
   box-shadow: var(--shadow-dialog);
-  padding: 16px 18px;
-  overflow: auto;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: drawer-in 160ms ease;
+}
+@keyframes drawer-in {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 479px) {
+  .drawer { width: 100vw; height: 100dvh; }
+  .drawer .btn { min-height: var(--control-h-touch); }
+  .drawer .btn-icon { width: var(--control-h-touch); height: var(--control-h-touch); }
+  .drawer-foot { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
 .menu {
   position: absolute;

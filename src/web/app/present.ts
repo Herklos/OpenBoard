@@ -1,7 +1,7 @@
 import { countPhrase, formatCost, formatTokenCount } from "../../text.ts"
 import { eventSentence } from "../event-label.ts"
 import type { TodayFacts } from "../live.ts"
-import { homePill } from "./model.ts"
+import { homePill, humanDuration } from "./model.ts"
 
 export type LiveEvent = { seq?: number; t: string; verb: string; target?: string; session?: string; reason?: string }
 export type LiveAgent = {
@@ -31,15 +31,7 @@ export function spendText(facts: TodayFacts): { value: string; sub: string } {
 }
 
 export function formatElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  const minutes = Math.floor(seconds / 60)
-  if (minutes >= 60) {
-    const hours = Math.floor(minutes / 60)
-    const rest = minutes % 60
-    return rest ? `${hours}h ${rest}m` : `${hours}h`
-  }
-  if (minutes) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`
-  return `${seconds}s`
+  return humanDuration(ms)
 }
 
 export function pageDate(now: Date): string {

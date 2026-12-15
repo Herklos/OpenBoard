@@ -64,7 +64,8 @@ export function Shell() {
   useEffect(() => {
     openFromHash()
     window.addEventListener("hashchange", openFromHash)
-    return () => window.removeEventListener("hashchange", openFromHash)
+    window.addEventListener("popstate", openFromHash)
+    return () => { window.removeEventListener("hashchange", openFromHash); window.removeEventListener("popstate", openFromHash) }
   }, [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -73,7 +74,7 @@ export function Shell() {
       const metaK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
       if (event.key === "Escape") { setMenu(""); panel.value = "" }
       if (metaK) { event.preventDefault(); panel.value = "search"; return }
-      if (typing || panel.value) return
+      if (typing || panel.value || openId.value) return
       if (event.key === "/") { event.preventDefault(); panel.value = "search"; return }
       if (event.key === "n" || event.key === "N") { event.preventDefault(); panel.value = "new"; return }
       if (event.key === "j") { event.preventDefault(); moveList(1) }

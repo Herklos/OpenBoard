@@ -79,7 +79,7 @@ test("lease bar warns under a quarter left and elapsed stays clock text", () => 
   const high = leaseView(new Date(now.getTime() - 10_000).toISOString(), new Date(now.getTime() + 90_000).toISOString(), now.getTime())
   assert.equal(high.warn, false)
   assert.equal(leaseView(undefined, undefined, now.getTime()).left, "no lease")
-  assert.equal(formatElapsed(64_000), "1m 04s")
+  assert.equal(formatElapsed(64_000), "1 min")
   assert.match(pageDate(now), /15 December/)
 })
 

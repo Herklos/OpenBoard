@@ -1,11 +1,9 @@
 import { useEffect, useState } from "preact/hooks"
 import type { LucideIcon } from "lucide-preact"
 import { Activity, AlertTriangle, ArrowRightLeft, Check, Clock, Pencil, Play, User, X } from "lucide-preact"
-import { connected, getJson, revision } from "./data.ts"
+import { connected, getJson, openId, revision } from "./data.ts"
 import { countedSentence, eventSentence } from "../event-label.ts"
 import { eventLabel, hourBars, problemsLabel, sameActor, shownStat, windowRange } from "./present.ts"
-import { Drawer } from "./ui/drawer.tsx"
-import { Button } from "./ui/button.tsx"
 import { EmptyState } from "./states.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
@@ -94,7 +92,7 @@ export function ActivityScreen() {
   const [rows, setRows] = useState<Row[]>([])
   const [cursor, setCursor] = useState<string | undefined>()
   const [scroll, setScroll] = useState(0)
-  const [open, setOpen] = useState<Row | null>(null)
+
   const live = connected.value
   const tick = revision.value
   useEffect(() => {
@@ -174,7 +172,7 @@ export function ActivityScreen() {
                     {runner && row.eventCount > 1
                       ? <p class="feed-line">{row.icon ? <RowIcon name={row.icon} /> : null} {countedSentence(eventSentence({ sentence: row.summary }), row.eventCount)}</p>
                       : <p class="feed-line">{row.icon ? <RowIcon name={row.icon} /> : null} <time>{row.clock}</time> <span>{row.actor}</span> {row.card ? <IdChip id={row.card} /> : null} <strong>{row.title}</strong> <span>{row.summary}</span> {row.outcome ? <Pill kind={row.outcome} /> : null} {sameActor(row.actor, row.role) ? null : <span>{row.role}</span>}</p>}
-                    {!runner || row.eventCount <= 1 ? <p class="feed-sub">{row.updates && row.updates > 1 ? <span class="chip">{row.updates} updates</span> : null} {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)} <button type="button" class="linkish" onClick={() => setOpen(row)}>{eventLabel(row.eventCount)}</button></p> : null}
+                    {!runner || row.eventCount <= 1 ? <p class="feed-sub">{row.updates && row.updates > 1 ? <span class="chip">{row.updates} updates</span> : null} {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)} {row.card ? <button type="button" class="linkish" onClick={() => { openId.value = row.card! }}>{eventLabel(row.eventCount)}</button> : <span class="quiet">{eventLabel(row.eventCount)}</span>}</p> : null}
                   </div>
                 </article>
               </li>
@@ -186,12 +184,6 @@ export function ActivityScreen() {
       {cursor ? <button type="button" class="btn" onClick={loadMore}>Load more</button> : null}
       {rows.length === 0 ? <p class="empty">Nothing here</p> : null}
       {rows.length === 0 ? <EmptyState kind="activity" /> : null}
-      {open ? (
-        <Drawer title={open.card ?? open.actor} onClose={() => setOpen(null)}>
-          <header class="drawer-head"><h2>{open.card ?? open.actor}</h2><Button label="Close" icon={X} iconOnly onClick={() => setOpen(null)} /></header>
-          <div class="drawer-body"><p>{open.summary}</p></div>
-        </Drawer>
-      ) : null}
     </section>
   )
 }

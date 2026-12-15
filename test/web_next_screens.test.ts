@@ -145,7 +145,7 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
         assert.ok(text.includes(running.card!.id))
         assert.ok(text.includes(running.model!))
         assert.ok(text.includes(running.provider!))
-        assert.match(text, /\d+s|\dm/)
+        assert.match(text, /\d+ s|\d+ min|\d+ h|\d+ day/)
         assert.match(text, /left|no lease/)
         assert.match(text, /Domain installed/)
         assert.match(text, /Filed T-3 from the inbox/)
@@ -300,7 +300,7 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.match(drawerText, /Filter chips/)
         assert.match(drawerText, /History/)
         assert.doesNotMatch(drawerText, /State open/)
-        assert.doesNotMatch(drawerText, /Step /)
+        assert.match(drawerText, /Step \d+ of \d+/)
 
         probe = await browser.read(PROBE) as typeof probe
         assert.equal(probe.drawer, true)

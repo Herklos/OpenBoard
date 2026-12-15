@@ -126,6 +126,18 @@ export function drawerMeta(parts: { value: unknown; label?: string }[]): string 
   }).join(" · ")
 }
 
+export function humanDuration(ms: number): string {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return ""
+  const seconds = Math.floor(ms / 1000)
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} h`
+  const days = Math.floor(hours / 24)
+  return days === 1 ? "1 day" : `${days} days`
+}
+
 export function humanSpan(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds))
   if (total < 60) return `${total} s`
@@ -220,10 +232,201 @@ export function hitRecordId(hit: { group: string; id: string; record?: string })
   return hit.record ?? ""
 }
 
+const STAGES = ["Draft", "Ready", "Running", "Review", "Done"] as const
+const STATE_EVENTS = new Set(["filed", "claimed", "released", "advanced", "held", "approved", "accepted", "rejected", "done", "failed", "submitted"])
+
+export type DrawerTone = "danger" | "accent" | "warn" | "ok" | "neutral"
+export type DrawerFace = {
+  badge: string
+  tone: DrawerTone
+  stage: (typeof STAGES)[number]
+  stepN: number
+  stepTotal: number
+  callout: "" | "blocked" | "running" | "review" | "done" | "wait"
+}
+
+function stepParts(step: unknown): { n: number; total: number } | null {
+  if (typeof step !== "string") return null
+  const match = /^(\d+)\/(\d+)$/.exec(step)
+  if (!match) return null
+  const total = Number(match[2])
+  if (!total) return null
+  return { n: Number(match[1]), total }
+}
+
+export function drawerFace(record: NeedRow): DrawerFace {
+  const phase = String(record.phase ?? "")
+  const column = String(record.column ?? "")
+  const status = String(record.status ?? record.state ?? "")
+  const waiting = record.waitingReason
+  const guard = Boolean(waiting && typeof waiting === "object" && (waiting as { kind?: unknown }).kind === "guard")
+  const fraction = stepParts(record.step)
+  let stage: DrawerFace["stage"] = "Draft"
+  let badge = "Draft"
+  let tone: DrawerTone = "neutral"
+  let callout: DrawerFace["callout"] = ""
+  if (guard || status === "blocked") {
+    badge = "Blocked"
+    tone = "danger"
+    callout = "blocked"
+    stage = column === "queued" && status === "open" ? "Draft" : "Ready"
+  } else if (phase.startsWith("leased") || column === "in_progress" || column === "in_review" || status === "running") {
+    badge = "Running"
+    tone = "accent"
+    callout = "running"
+    stage = "Running"
+  } else if (phase === "awaiting_approval" || column === "needs_you" || status === "review") {
+    badge = "Needs review"
+    tone = "warn"
+    callout = "review"
+    stage = "Review"
+  } else if (phase === "done" || column === "done" || status === "done" || record.step === "done") {
+    badge = "Done"
+    tone = "ok"
+    callout = "done"
+    stage = "Done"
+  } else if (phase === "held" || column === "held" || column === "failed") {
+    badge = "Blocked"
+    tone = "danger"
+    callout = waiting ? "blocked" : ""
+    stage = "Ready"
+  } else if (status === "ready" || record.state === "ready" || (column === "queued" && status !== "open")) {
+    badge = "Ready"
+    tone = "neutral"
+    stage = "Ready"
+    callout = waiting ? "wait" : ""
+  } else {
+    callout = waiting ? "wait" : ""
+  }
+  const index = STAGES.indexOf(stage) + 1
+  return {
+    badge,
+    tone,
+    stage,
+    stepN: fraction?.n ?? (stage === "Done" ? 4 : index),
+    stepTotal: fraction?.total ?? 4,
+    callout,
+  }
+}
+
+export function claimLine(record: NeedRow): string {
+  const lease = record.lease && typeof record.lease === "object" ? record.lease as { role?: unknown; model?: unknown; provider?: unknown } : null
+  const last = record.last && typeof record.last === "object" ? record.last as { role?: unknown; model?: unknown; provider?: unknown } : null
+  const text = (value: unknown) => typeof value === "string" ? value.trim() : ""
+  const role = text(lease?.role) || text(last?.role)
+  let model = text(lease?.model) || text(last?.model)
+  let provider = text(lease?.provider) || text(last?.provider)
+  if (model.includes("/")) {
+    const [head, rest] = model.split("/", 2)
+    if (!provider && head) provider = head
+    model = rest || ""
+  }
+  if (!role && !model) return ""
+  const modelText = model ? (provider ? `${model} (${provider})` : model) : ""
+  return [role, modelText].filter(Boolean).join(" · ")
+}
+
+export function stateDwell(record: NeedRow, now = Date.now()): string {
+  const face = drawerFace(record)
+  const history = Array.isArray(record.history) ? record.history as { ts?: unknown; event?: unknown }[] : []
+  let ms: number | null = null
+  for (let i = history.length - 1; i >= 0; i--) {
+    const entry = history[i]
+    if (!entry || !STATE_EVENTS.has(String(entry.event ?? ""))) continue
+    const at = Date.parse(String(entry.ts ?? ""))
+    if (Number.isFinite(at)) { ms = Math.max(0, now - at); break }
+  }
+  if (ms == null && typeof record.ageSeconds === "number" && Number.isFinite(record.ageSeconds)) ms = record.ageSeconds * 1000
+  if (ms == null) return ""
+  const dur = humanDuration(ms)
+  if (!dur) return ""
+  return face.badge === "Done" ? `Done ${dur} ago` : `${dur} in ${face.stage}`
+}
+
+export function unblockActions(record: NeedRow): { id: string; label: string }[] {
+  const waiting = record.waitingReason
+  if (!waiting || typeof waiting !== "object" || (waiting as { kind?: unknown }).kind !== "guard") return []
+  const text = String((waiting as { text?: unknown }).text ?? "")
+  const out: { id: string; label: string }[] = []
+  const cite = /\b(S-\d+)\b/.exec(text)
+  if (cite?.[1]) out.push({ id: `open:${cite[1]}`, label: `Cite ${cite[1]}` })
+  if (/file (it )?as a spec/i.test(text)) out.push({ id: "file-spec", label: "File as spec" })
+  return out.slice(0, 2)
+}
+
+export function blockCopy(record: NeedRow): { title: string; detail: string } {
+  const waiting = record.waitingReason
+  const raw = waiting && typeof waiting === "object" && typeof (waiting as { text?: unknown }).text === "string" ? (waiting as { text: string }).text : ""
+  const id = String(record.id ?? "")
+  const plain = raw.replace(new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+can't start:\\s*`, "i"), "")
+  const title = (plain.split(/\s+\(/)[0] ?? plain).replace(/\.$/, "")
+  const detail = plain.includes("(") ? plain.slice(plain.indexOf("(") + 1).replace(/\)\s*$/, "") : ""
+  return { title: title || "a guard is holding this card", detail }
+}
+
+export function runningCopy(record: NeedRow, events: { t?: string }[], now = Date.now()): { work: string; extra: string; leaseLeft: boolean } {
+  const face = drawerFace(record)
+  const last = [...events].reverse().find((event) => event.t && Number.isFinite(Date.parse(event.t)))
+  const parts: string[] = []
+  if (last?.t) {
+    const age = humanDuration(Math.max(0, now - Date.parse(last.t)))
+    if (age) parts.push(`Last event ${age} ago`)
+  }
+  const lease = record.lease && typeof record.lease === "object" ? record.lease as { expiresAt?: unknown } : null
+  const end = typeof lease?.expiresAt === "string" ? Date.parse(lease.expiresAt) : NaN
+  let leaseLeft = false
+  if (Number.isFinite(end)) {
+    const left = humanDuration(Math.max(0, end - now))
+    if (left && end > now) { parts.push(`lease ${left} left`); leaseLeft = true }
+  }
+  return { work: `Working: step ${face.stepN} of ${face.stepTotal}`, extra: parts.join(" · "), leaseLeft }
+}
+
+export function reviewCopy(record: NeedRow): string {
+  const verdict = record.lastVerdict && typeof record.lastVerdict === "object" ? record.lastVerdict as { verdict?: unknown; role?: unknown; reason?: unknown } : null
+  const evidence = record.evidence && typeof record.evidence === "object" ? (record.evidence as { verdict?: { result?: unknown; by?: unknown } }).verdict : undefined
+  const result = typeof verdict?.verdict === "string" ? verdict.verdict : typeof evidence?.result === "string" ? evidence.result : ""
+  const who = typeof verdict?.role === "string" ? verdict.role : typeof evidence?.by === "string" ? evidence.by : ""
+  if (result === "accept" || result === "approved") {
+    const reason = typeof verdict?.reason === "string" && verdict.reason ? `: ${verdict.reason}` : ""
+    const name = who ? who.charAt(0).toUpperCase() + who.slice(1) : "Reviewer"
+    return `${name} approved${reason}`
+  }
+  const ask = typeof record.pending === "string" ? record.pending : ""
+  if (ask && ask !== "approve or reject") return ask
+  return "Waiting for your approval"
+}
+
+export function doneCopy(record: NeedRow): string {
+  const branch = record.branch && typeof record.branch === "object" ? record.branch as { name?: unknown; merged?: unknown; head?: unknown } : null
+  const last = record.last && typeof record.last === "object" ? record.last as { commit?: unknown } : null
+  const tests = record.evidence && typeof record.evidence === "object" ? (record.evidence as { tests?: { passed?: unknown; total?: unknown } }).tests : undefined
+  const parts: string[] = []
+  if (branch?.merged === true && typeof branch.name === "string" && branch.name) parts.push(`Branch ${branch.name} merged`)
+  else if (typeof branch?.name === "string" && branch.name) parts.push(`Branch ${branch.name}`)
+  if (tests && typeof tests.passed === "number" && typeof tests.total === "number" && tests.total > 0) parts.push(`${tests.passed}/${tests.total} tests passed`)
+  const commit = typeof last?.commit === "string" && last.commit ? last.commit.slice(0, 7) : typeof branch?.head === "string" ? branch.head.slice(0, 7) : ""
+  if (commit) parts.push(commit)
+  return parts.length ? parts.join(" · ") : "Done"
+}
+
+export function kindDomain(kind: unknown, domain: unknown): string {
+  const kindText = typeof kind === "string" && kind ? composerKindLabel(kind) : ""
+  const domainText = typeof domain === "string" && domain ? domain.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase()) : ""
+  return [kindText, domainText].filter(Boolean).join(" · ")
+}
+
 export function readOnlyCommands(item: NeedRow): string[] {
   if (Array.isArray(item.commands) && item.commands.length && item.commands.every((part) => typeof part === "string")) return item.commands as string[]
   if (typeof item.reply === "string" && item.reply) return [item.reply]
   return []
+}
+
+export function copyCommand(item: NeedRow): string {
+  const listed = readOnlyCommands(item)
+  if (listed[0]) return listed[0]
+  const id = String(item.id ?? "").trim()
+  return id ? `openboard show ${id}` : ""
 }
 
 export function decisionTag(item: NeedRow): string {

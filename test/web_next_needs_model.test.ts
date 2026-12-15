@@ -20,6 +20,7 @@ import {
   decisionTag,
   drawerMeta,
   elapsedClock,
+  humanDuration,
   historyLayout,
   hitRecordId,
   readOnlyCommands,
@@ -165,6 +166,15 @@ test("history event icons follow the activity verb map", () => {
   assert.equal(activityIconName("approved"), "check")
   assert.equal(activityIconName("merge"), "branch")
   assert.equal(activityIconName("Started"), "play")
+})
+
+test("humanDuration is one short unit", () => {
+  assert.equal(humanDuration(45_000), "45 s")
+  assert.equal(humanDuration(48_708_000), "13 h")
+  assert.equal(humanDuration(720_000), "12 min")
+  assert.equal(humanDuration(172_800_000), "2 days")
+  assert.equal(humanDuration(86_400_000), "1 day")
+  assert.equal(humanDuration(Number.NaN), "")
 })
 
 test("elapsed time is a short human span", () => {
