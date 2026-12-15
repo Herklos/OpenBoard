@@ -159,7 +159,7 @@ export function Shell() {
       const typing = Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"))
       const meta = event.metaKey || event.ctrlKey
       const metaK = meta && event.key.toLowerCase() === "k"
-      if (event.key === "Escape") { setMenu(""); panel.value = ""; clearList(); return }
+      if (event.key === "Escape") { setMenu(""); panel.value = ""; if (!event.defaultPrevented) clearList(); return }
       if (metaK) { event.preventDefault(); panel.value = "search"; return }
       if (!typing && !openId.value && !meta && !event.altKey && event.key === "?" && finePointer() && (panel.value === "" || panel.value === "help")) {
         event.preventDefault()
