@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { parseDomain } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { tmpProject } from "./helpers.ts"
 
@@ -13,6 +14,9 @@ const STATE_CEILING_MS = 30_000
 const WIDTHS = [1440, 820, 390] as const
 const ORDER = ["new", "status", "activity", "stats", "agents", "theme", "search"]
 const SCREENS = ["#screen=home", "#screen=needs", "#screen=activity", "#screen=stats", "#screen=agents", "#domain=engineering&dscreen=board"]
+const ENGINEERING_TABS = (parseDomain("engineering", readFileSync(new URL("../templates/domains/engineering/domain.yaml", import.meta.url), "utf8")).screens ?? [])
+  .filter((screen) => screen.builtin !== "agents" && screen.builtin !== "home")
+  .map((screen) => screen.title)
 
 function findChrome(): string | undefined {
   const candidates = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter((path): path is string => Boolean(path))
@@ -170,7 +174,7 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
         assert.equal(probe.domainAria, "Engineering", `domain name at ${width}`)
         if (probe.domainShown) assert.equal(probe.domainShown, probe.domainAria, `clipped domain at ${width}: ${probe.domainShown}`)
         else assert.equal(probe.domainChip, true, `domain chip at ${width}`)
-        if (hash.includes("domain=engineering")) assert.deepEqual(probe.tabs, ["Board", "Tasks", "Specs", "Reviews"], `tabs at ${width}`)
+        if (hash.includes("domain=engineering")) assert.deepEqual(probe.tabs, ENGINEERING_TABS, `tabs at ${width}`)
         if (width < 480) {
           assert.deepEqual(probe.bottomItems.map((item) => item.text), ["Home", "Needs me", "Activity", "Agents", "More"])
           for (const item of probe.bottomItems) {
