@@ -20,6 +20,7 @@ import {
   decisionTag,
   drawerFace,
   drawerMeta,
+  runningCopy,
   elapsedClock,
   humanDuration,
   historyLayout,
@@ -209,7 +210,43 @@ test("drawer meta drops missing values and the empty line", () => {
     { value: "board/t" },
   ]), "2 files · board/t")
   assert.equal(drawerMeta([{ value: undefined, label: "criteria" }, { value: null, label: "tokens" }]), "")
-  assert.equal(drawerMeta([{ value: 0, label: "criteria" }]), "0 criteria")
+  assert.equal(drawerMeta([{ value: 0, label: "criteria" }, { value: 0, label: "files" }, { value: "board/t" }]), "board/t")
+})
+
+test("a coding-task header counts the lifecycle stage, not the workflow fraction", () => {
+  const running = drawerFace({
+    kind: "task",
+    workflow: "coding-task",
+    status: "running",
+    phase: "leased",
+    column: "in_progress",
+    step: "1/2",
+  })
+  assert.equal(running.stage, "Running")
+  assert.equal(running.stepN, 2)
+  assert.equal(running.stepTotal, 4)
+  assert.equal(`Step ${running.stepN} of ${running.stepTotal}: ${running.stage}`, "Step 2 of 4: Running")
+  assert.equal(runningCopy({ step: "1/2", status: "running", phase: "leased" }, []).work, "Working: step 1 of 2")
+  const blocked = drawerFace({
+    kind: "task",
+    workflow: "coding-task",
+    status: "open",
+    column: "queued",
+    step: "1/2",
+    waitingReason: { kind: "guard", text: "needs an approved spec" },
+  })
+  assert.equal(blocked.badge, "Blocked")
+  assert.equal(blocked.stage, "Draft")
+  assert.equal(blocked.stepN, 0)
+  assert.equal(blocked.stepTotal, 4)
+  const waiting = drawerFace({
+    status: "ready",
+    step: "1/2",
+    waitingReason: { kind: "guard", text: "waiting" },
+  })
+  assert.equal(waiting.stage, "Ready")
+  assert.equal(waiting.stepN, 1)
+  assert.equal(waiting.stepTotal, 4)
 })
 
 test("a read-only card shows the CLI command instead of a live write", () => {

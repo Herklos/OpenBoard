@@ -121,7 +121,7 @@ export function metaValue(value: unknown): string {
 
 export function drawerMeta(parts: { value: unknown; label?: string }[]): string {
   return parts.flatMap((part) => {
-    if (part.value === undefined || part.value === null || part.value === "") return []
+    if (part.value === undefined || part.value === null || part.value === "" || part.value === 0) return []
     return [part.label ? `${part.value} ${part.label}` : String(part.value)]
   }).join(" · ")
 }
@@ -260,7 +260,6 @@ export function drawerFace(record: NeedRow): DrawerFace {
   const status = String(record.status ?? record.state ?? "")
   const waiting = record.waitingReason
   const guard = Boolean(waiting && typeof waiting === "object" && (waiting as { kind?: unknown }).kind === "guard")
-  const fraction = stepParts(record.step)
   let stage: DrawerFace["stage"] = "Draft"
   let badge = "Draft"
   let tone: DrawerTone = "neutral"
@@ -298,13 +297,12 @@ export function drawerFace(record: NeedRow): DrawerFace {
   } else {
     callout = guard ? "wait" : ""
   }
-  const index = STAGES.indexOf(stage) + 1
   return {
     badge,
     tone,
     stage,
-    stepN: fraction?.n ?? (stage === "Done" ? 4 : index),
-    stepTotal: fraction?.total ?? 4,
+    stepN: STAGES.indexOf(stage),
+    stepTotal: 4,
     callout,
   }
 }
@@ -379,7 +377,10 @@ export function runningCopy(record: NeedRow, events: { t?: string }[], now = Dat
     const left = humanDuration(Math.max(0, end - now))
     if (left && end > now) { parts.push(`lease ${left} left`); leaseLeft = true }
   }
-  return { work: `Working: step ${face.stepN} of ${face.stepTotal}`, extra: parts.join(" · "), leaseLeft }
+  const fraction = stepParts(record.step)
+  const stepN = fraction?.n ?? face.stepN
+  const stepTotal = fraction?.total ?? face.stepTotal
+  return { work: `Working: step ${stepN} of ${stepTotal}`, extra: parts.join(" · "), leaseLeft }
 }
 
 export function reviewCopy(record: NeedRow): string {
