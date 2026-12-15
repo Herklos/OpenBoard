@@ -86,6 +86,11 @@ test("every top-bar status is a word, not colour alone", () => {
   assert.match(rejected.text, /2 rejected/)
   const offline = statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
   assert.match(offline.text, /Offline/)
+  assert.match(offline.text, /reconnecting/)
+  const journal = statusPill({ connected: true, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
+  assert.match(journal.text, /stopped/i)
+  assert.doesNotMatch(journal.text, /Offline/)
+  assert.notEqual(journal.kind, "offline")
 })
 
 test("commit chips stay committing, committed, or failed", () => {

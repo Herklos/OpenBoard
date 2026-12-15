@@ -244,6 +244,14 @@ test("needs me omits empty spec sections, shows a question reason once, and sepa
     assert.equal(probe.headings.includes("Acceptance"), false)
     assert.equal(probe.reasonCount, 1)
     assert.ok(probe.gap >= 28, `section gap ${probe.gap}`)
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    const countGap = Number(await browser.read(`(() => {
+      const title = document.querySelector("[data-needs-title]")
+      const count = document.querySelector("[data-needs-count]")
+      if (!title || !count) return 999
+      return count.getBoundingClientRect().left - title.getBoundingClientRect().right
+    })()`))
+    assert.ok(countGap >= 0 && countGap < 24, `needs count gap ${countGap}`)
   } finally {
     await browser.close()
     await web.close()

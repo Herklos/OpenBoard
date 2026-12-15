@@ -143,6 +143,9 @@ test("today strip counts sessions, done cards, failures and tokens", () => {
   assert.doesNotMatch(started, /runner_started/)
   assert.match(released, /released/)
   assert.doesNotMatch(released, /lease_released/)
+  const suspended = journalSentence({ ts: day, verb: "runner_suspended", actor: "Runner" })
+  assert.equal(suspended, "Runner suspended: unknown")
+  assert.doesNotMatch(suspended, /until/)
 })
 
 test("today strip is four cells and working now merges the same wait", () => {

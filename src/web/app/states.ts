@@ -52,7 +52,8 @@ export function actionCopy(action: string, state: "queued" | "stalled"): { label
 export type StatusInput = { connected: boolean; journalLive: boolean; runnerOn: boolean; usage: boolean; rejected: number; running: number }
 
 export function statusPill(input: StatusInput): { kind: string; text: string } {
-  if (!input.connected || !input.journalLive) return { kind: "offline", text: "Offline · reconnecting" }
+  if (!input.connected) return { kind: "offline", text: "Offline · reconnecting" }
+  if (!input.journalLive) return { kind: "stopped", text: "Journal stopped" }
   if (input.usage) return { kind: "usage", text: "Stopped: usage limit" }
   if (input.rejected > 0) return { kind: "rejected", text: `${input.rejected} rejected inbox files` }
   if (input.runnerOn && input.running > 0) return { kind: "running", text: `Running · ${input.running} agents` }

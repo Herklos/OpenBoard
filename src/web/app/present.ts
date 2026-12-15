@@ -1,5 +1,6 @@
 import { countPhrase, formatCost, formatTokenCount } from "../../text.ts"
 import type { TodayFacts } from "../live.ts"
+import { homePill } from "./model.ts"
 
 export type LiveEvent = { seq?: number; t: string; verb: string; target?: string; session?: string; reason?: string }
 export type LiveAgent = {
@@ -106,6 +107,9 @@ export type BoardItem = {
   blocked?: string | null
   waitingReason?: { text?: string }
   fields?: { acceptance?: number }
+  gate?: boolean
+  requeueable?: boolean
+  seen?: { phase?: string } | null
 }
 
 export const BOARD_COLUMNS = [
@@ -306,7 +310,7 @@ export function recordsQuery(kinds: string[], statuses: string[] = []): string {
 export function pillKind(item: BoardItem): string {
   if (item.column === "in_review") return "review"
   if (item.column === "held" || item.column === "failed") return "blocked"
-  if (item.column === "needs_you") return "approval"
+  if (item.column === "needs_you") return homePill(item)
   if (item.column === "in_progress") return "running"
   if (item.column === "done" || item.status === "done") return "done"
   if (item.status === "approved") return "approved"

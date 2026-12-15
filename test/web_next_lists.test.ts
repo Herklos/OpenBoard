@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { viewsFromBoard } from "../src/views.ts"
-import { tmpBoard } from "./helpers.ts"
-import { cycleReason, epicGroups, eventLabel, hourBars, kindChips, medianMs, metaLine, moveRow, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, tokenHeadline, usageName, windowRange } from "../src/web/app/present.ts"
+import { readyTask, tmpBoard } from "./helpers.ts"
+import { homePill } from "../src/web/app/model.ts"
+import { cycleReason, epicGroups, eventLabel, hourBars, kindChips, medianMs, metaLine, moveRow, pillKind, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, tokenHeadline, usageName, windowRange } from "../src/web/app/present.ts"
 
 test("board columns map engine columns and hide zero kind chips", () => {
   assert.equal(placeColumn({ column: "queued", status: "open" }), "draft")
@@ -116,6 +117,27 @@ test("the window renders the visible rows plus ten", () => {
   assert.equal(moveRow(3, 4, "j"), 3)
   assert.equal(moveRow(2, 4, "k"), 1)
   assert.equal(moveRow(0, 4, "k"), 0)
+})
+
+test("needs-you board cards use the same pill as home", () => {
+  const t = tmpBoard()
+  const parked = t.board.file({ kind: "spec_row", title: "Approve the release copy" }, "planner")
+  t.board.claim("planner", { session: "s-gate-plan", model: "anthropic/claude", agent: "planner" }, parked.id)
+  t.board.submit("s-gate-plan", parked.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "s-gate-review", model: "openai/gpt", agent: "reviewer" }, parked.id)
+  t.board.verify("s-gate-review", parked.id, { verdict: "accept" })
+  const taskId = readyTask(t, "Decide the empty copy")
+  t.board.claim("builder", { session: "s-need", model: "openai/gpt", agent: "builder" }, taskId)
+  t.board.requestApproval("s-need", taskId, "The empty board needs a sentence.")
+  const items = (viewsFromBoard(t.board, { now: new Date(), view: "records" }).records as { items: { id: string; column?: string; kind?: string; gate?: boolean; requeueable?: boolean; seen?: { phase?: string } }[] }).items
+  const question = items.find((row) => row.id === taskId)!
+  const approval = items.find((row) => row.id === parked.id)!
+  assert.equal(question.column, "needs_you")
+  assert.equal(approval.column, "needs_you")
+  assert.equal(pillKind(question), homePill(question))
+  assert.equal(pillKind(question), "waiting")
+  assert.equal(pillKind(approval), homePill(approval))
+  assert.equal(pillKind(approval), "approval")
 })
 
 test("a record names its epic when it is part of one", () => {
