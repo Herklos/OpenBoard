@@ -100,7 +100,7 @@ export function Shell() {
     <>
       <header class="shell">
         <div class="bar">
-          <a class="brand" href="#screen=home" aria-label="Home" title="Home" onClick={(event) => { event.preventDefault(); go("#screen=home") }}>
+          <a class="brand" href="#screen=home" aria-label="OpenBoard" title="Home" onClick={(event) => { event.preventDefault(); go("#screen=home") }}>
             <Mark />
             <span class="wordmark">OpenBoard</span>
           </a>
