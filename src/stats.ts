@@ -613,7 +613,8 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
   const byKind: Record<string, number> = {}
   const cycles: number[] = []
   let finishedCount = 0
-  for (const [id, t] of [...doneAt.entries()].filter(([, t]) => inWindow(t)).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+  const finishedCards = [...doneAt.entries()].filter(([, t]) => inWindow(t)).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  for (const [id, t] of finishedCards) {
     finishedCount++
     const kind = kinds.get(id)
     if (kind) byKind[kind] = (byKind[kind] ?? 0) + 1
@@ -648,9 +649,9 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     t = next.getTime()
   }
   if (!days.length) { days.push(0); mids.push(dayStart.getTime()) }
-  for (const task of finishedTasks) {
+  for (const [, done] of finishedCards) {
     let index = 0
-    while (index + 1 < mids.length && task.done! >= mids[index + 1]!) index++
+    while (index + 1 < mids.length && done >= mids[index + 1]!) index++
     days[index] = (days[index] ?? 0) + 1
   }
   const intervals: [number, number][] = []
