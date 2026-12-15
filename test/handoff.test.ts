@@ -131,13 +131,13 @@ test("work log tools journal decisions, blocks and submit files, and reject unkn
   assert.equal(path.ok, false)
   assert.match(path.body.message, /repo-relative/)
   const summary = "s".repeat(501)
-  const submitted = call(t, "board_submit", builder, { id, evidence: PASS, summary, files_changed: ["src/index.js"] })
+  const submitted = call(t, "board_submit", builder, { id, evidence: PASS, summary, files_changed: ["a.js", "b.js"] })
   assert.equal(submitted.ok, true)
   const after = viewsFromBoard(t.board, { now, view: "record", id }).record as { history: { milestone?: string; summary?: string; files_changed?: string[] }[] }
   const line = after.history.find((entry) => entry.files_changed)
-  assert.deepEqual(line?.files_changed, ["src/index.js"])
+  assert.deepEqual(line?.files_changed, ["a.js", "b.js"])
   assert.equal(line?.summary, summary)
-  assert.equal(line?.milestone, `${summary} · src/index.js`)
+  assert.equal(line?.milestone, `${summary} · a.js · b.js`)
   t.board.close()
 })
 

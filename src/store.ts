@@ -913,7 +913,7 @@ export class Board {
           Object.assign(entry, { event: "submitted", summary, commit, evidence })
           if (Array.isArray(files_changed)) {
             entry.files_changed = files_changed
-            entry.milestone = [typeof summary === "string" ? summary : "", files_changed.join(", ")].filter(Boolean).join(" · ")
+            entry.milestone = [typeof summary === "string" ? summary : "", ...files_changed].filter(Boolean).join(" · ")
           }
         } else {
           entry.event = lease ? d.reason ? "rejected" : "accepted" : "approved"
