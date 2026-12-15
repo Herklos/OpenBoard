@@ -196,16 +196,29 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
     assert.match(body, /Handoff on/)
     assert.match(body, /Handoff · builder ·/)
     assert.equal(await page.read(`[...document.querySelectorAll("[data-search] [role='tab']")].some((node) => node.textContent.startsWith("Cards"))`), false)
-    const before = String(await page.read(`document.querySelector("[data-search] [role='tab'][aria-selected='true']")?.textContent || ""`) ?? "")
-    await page.read(`document.querySelector("[data-search] input").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }))`)
+    const selectedTab = () => page.read(`document.querySelector("[data-search] [role='tab'][aria-selected='true']")?.textContent || ""`)
+    const before = String(await selectedTab() ?? "")
+    const pressTab = async (shift = false) => {
+      await page.read(`document.querySelector("[data-search] input").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: ${shift}, bubbles: true }))`)
+    }
+    await pressTab()
     let after = before
     const moved = Date.now() + 2_000
     while (Date.now() < moved) {
-      after = String(await page.read(`document.querySelector("[data-search] [role='tab'][aria-selected='true']")?.textContent || ""`) ?? "")
+      after = String(await selectedTab() ?? "")
       if (after !== before) break
       await new Promise((resolve) => setTimeout(resolve, 30))
     }
     assert.notEqual(after, before)
+    await pressTab(true)
+    let back = after
+    const returned = Date.now() + 2_000
+    while (Date.now() < returned) {
+      back = String(await selectedTab() ?? "")
+      if (back === before) break
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    assert.equal(back, before)
     await typeQuery("<b>zeta</b>")
     const marked = Date.now() + 5_000
     let mark = { text: "", html: "" }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { ArrowRightLeft, Bot, FileText, Search as SearchIcon, Square } from "lucide-preact"
 import { agentHits, boardCards, composerSeed, domains, eventHits, getJson, go, home, openId, panel, writeMode } from "./data.ts"
 import { contextHash, cycleSearchGroup, cardIdQuery, hitRecordId, matchCardId, searchingLabel, searchHits, searchTabs, snippetParts, type SearchHit, type SearchNote } from "./model.ts"
@@ -84,11 +84,13 @@ export function Search({ onClose }: { onClose: () => void }) {
     else openId.value = record
     onClose()
   }
+  const onKeyRef = useRef(onKey)
+  onKeyRef.current = onKey
   useEffect(() => {
-    const onDoc = (event: KeyboardEvent) => onKey(event)
+    const onDoc = (event: KeyboardEvent) => onKeyRef.current(event)
     document.addEventListener("keydown", onDoc, true)
     return () => document.removeEventListener("keydown", onDoc, true)
-  })
+  }, [])
   const openRow = (row: SearchHit | { group: "cards"; id: string; title: string }) => {
     if (!row.id && result.create) {
       if (!writeMode.value) return
