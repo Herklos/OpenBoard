@@ -379,7 +379,7 @@ test("record.branch is the git view of the card worktree without a passed projec
   const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: wt, encoding: "utf8", env: gitEnv() }).stdout.trim()
   board.note("worktree_created", { id: filed.id, path: wt, branch, base, head })
   const open = viewsFromBoard(board, { now: new Date(), view: "record", id: filed.id })
-  assert.deepEqual((open as { record: { branch: unknown } }).record.branch, { name: branch, head, ahead: 1, merged: false })
+  assert.deepEqual((open as { record: { branch: unknown } }).record.branch, { name: branch, head, ahead: 1, merged: false, base })
   assert.equal(spawnSync("git", ["merge", "--no-ff", branch, "-m", "merge card"], { cwd: project, env: gitEnv() }).status, 0)
   const merged = viewsFromBoard(board, { now: new Date(), view: "record", id: filed.id })
   assert.equal((merged as { record: { branch: { merged: boolean } } }).record.branch.merged, true)

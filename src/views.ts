@@ -1178,12 +1178,12 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const verdict = [...entries].reverse().find((entry) => entry.event === "accepted" || entry.event === "rejected")
     if (historyCut) cut = true
     const tree = state.runner.worktrees?.[record.id]
-    let branch: { name: string; head: string; ahead: number; merged: boolean } | null = null
+    let branch: { name: string; head: string; ahead: number; merged: boolean; base?: string } | null = null
     if (tree && opts.project) {
       try {
         const seen = branchView(opts.project, tree)
-        branch = { name: seen.name, head: seen.head.slice(0, 64), ahead: seen.ahead, merged: seen.merged }
-      } catch { branch = { name: tree.branch, head: tree.head.slice(0, 64), ahead: 0, merged: false } }
+        branch = { name: seen.name, head: seen.head.slice(0, 64), ahead: seen.ahead, merged: seen.merged, ...(tree.base ? { base: tree.base } : {}) }
+      } catch { branch = { name: tree.branch, head: tree.head.slice(0, 64), ahead: 0, merged: false, ...(tree.base ? { base: tree.base } : {}) } }
     }
     const pending = record.run.pending
     const waiting = record.run.phase === "held" || record.run.phase === "awaiting_approval"

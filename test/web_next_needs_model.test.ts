@@ -1,8 +1,12 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
+  acceptanceLine,
+  blockCopy,
   blockerAge,
   cardActions,
+  doneCopy,
   cardIdQuery,
   cardTitle,
   needSentences,
@@ -301,6 +305,75 @@ test("timeline groups are newest first by time then sequence", () => {
     "builder · session 2",
     "builder · session 1",
   ])
+})
+
+test("drawer footer uses short review labels and keeps the long text", () => {
+  const actions = drawerFooterActions({
+    phase: "awaiting_approval",
+    column: "needs_you",
+    gate: true,
+    options: [
+      { id: "approve", label: "Approve S-3 as drafted", recommended: true },
+      { id: "reject", label: "Reject the row", needs_note: true },
+      { id: "revise", label: "Send back to planner with a note", needs_note: true },
+    ],
+  })
+  assert.deepEqual(actions.map((row) => [row.id, row.label, row.filled, row.detail]), [
+    ["approve", "Approve", true, "Approve S-3 as drafted"],
+    ["reject", "Reject", false, "Reject the row"],
+    ["revise", "Send back", false, "Send back to planner with a note"],
+  ])
+  assert.equal(actions.length, 3)
+  const two = drawerFooterActions({
+    gate: true,
+    options: [
+      { id: "approve", label: "Approve S-3 as drafted", recommended: true },
+      { id: "reject", label: "Reject the row", needs_note: true },
+    ],
+  })
+  assert.deepEqual(two.map((row) => row.label), ["Approve", "Reject"])
+})
+
+test("tool rows name a missing command and a glob read", () => {
+  assert.equal(eventLabel({ seq: 1, t: "2026-01-01T00:00:00.000Z", verb: "Ran", kind: "tool" }), "Ran a command")
+  assert.equal(eventLabel({ seq: 2, t: "2026-01-01T00:00:00.000Z", verb: "Ran", kind: "tool", count: 2 }), "Ran a command ×2")
+  assert.equal(eventLabel({ seq: 3, t: "2026-01-01T00:00:00.000Z", verb: "Read", kind: "tool", target: "**/*.{js,ts,mjs,cjs,json,md}" }), "Searched files")
+  assert.equal(eventLabel({ seq: 4, t: "2026-01-01T00:00:00.000Z", verb: "Read", kind: "tool", target: "**/*.ts", count: 2 }), "Searched files ×2")
+  assert.equal(eventLabel({ seq: 5, t: "2026-01-01T00:00:00.000Z", verb: "Ran", kind: "tool", target: "npm test", durationMs: 14_200 }), "Ran npm test · 14 s")
+})
+
+test("a blocked cause starts with a capital", () => {
+  const copy = blockCopy({
+    id: "T-1",
+    waitingReason: { kind: "guard", text: "T-1 can't start: needs an approved spec (cite S-1, or file it as a spec)" },
+  })
+  assert.equal(copy.detail, "Cite S-1, or file it as a spec")
+})
+
+test("acceptance count is omitted until an item is met or failed", () => {
+  assert.equal(acceptanceLine([{ state: "todo" }, { state: "pending" }, {}, { state: "todo" }]), "")
+  assert.equal(acceptanceLine([{ state: "pass" }, { state: "todo" }, { state: "todo" }, { state: "todo" }]), "1 of 4 met")
+  assert.equal(acceptanceLine([{ state: "fail" }, { state: "todo" }]), "0 of 2 met")
+})
+
+test("a done callout titles a merge and keeps tests and the commit on the next line", () => {
+  const merged = doneCopy({
+    branch: { name: "board/T-3", base: "main", merged: true, head: "a1b2c3d4" },
+    evidence: { tests: { passed: 4, total: 4 } },
+    last: { commit: "e0f1344abc" },
+  })
+  assert.equal(merged.title, "Merged into main")
+  assert.equal(merged.line, "Branch board/T-3 merged · 4/4 tests passed · e0f1344")
+  const plain = doneCopy({ evidence: { tests: { passed: 4, total: 4 } }, last: { commit: "e0f1344" } })
+  assert.equal(plain.title, "Done")
+  assert.equal(plain.line, "4/4 tests passed · e0f1344")
+})
+
+test("the drawer footer stays one row and a blocked action is a 36 px button", () => {
+  const css = readFileSync(new URL("../src/web/app/styles/work.css", import.meta.url), "utf8")
+  assert.match(css, /\.drawer-foot \.actions \{[^}]*flex-wrap:\s*nowrap/)
+  assert.match(css, /\.callout \.btn \{[^}]*min-height:\s*36px/)
+  assert.match(css, /\.callout \.btn-ghost \{[^}]*border-color:\s*var\(--border-strong\)/)
 })
 
 test("drawer footer buttons follow the card state", () => {

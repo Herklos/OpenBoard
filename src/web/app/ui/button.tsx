@@ -9,6 +9,7 @@ export function Button(props: {
   current?: boolean
   disabled?: boolean
   title?: string
+  detail?: string
   class?: string
   textClass?: string
   onClick?: () => void
@@ -19,7 +20,8 @@ export function Button(props: {
       type="button"
       class={`btn ${props.variant === "accent" ? "btn-accent" : "btn-ghost"} ${props.iconOnly ? "btn-icon" : ""} ${props.class ?? ""}`}
       aria-label={props.label}
-      title={props.title ?? props.label}
+      aria-description={props.detail}
+      title={props.title ?? props.detail ?? props.label}
       disabled={props.disabled}
       aria-pressed={props.pressed ? "true" : undefined}
       aria-current={props.current ? "page" : undefined}
