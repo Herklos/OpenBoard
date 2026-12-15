@@ -1,0 +1,129 @@
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-h);
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  border: 1px solid transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+.btn-accent { background: var(--accent); color: var(--accent-ink); }
+.btn-ghost { background: transparent; color: var(--ink); }
+.btn-icon { width: var(--control-h); padding: 0; }
+.btn[aria-pressed="true"], .btn[aria-current="page"] { background: var(--surface-3); }
+.btn-accent[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  font: 600 var(--t-meta) var(--font-sans);
+}
+.pill-accent { background: var(--accent-soft); color: var(--accent); }
+.pill-ok { background: var(--ok-soft); color: var(--ok); }
+.pill-warn { background: var(--warn-soft); color: var(--warn); }
+.pill-danger { background: var(--danger-soft); color: var(--danger); }
+.pill-info { background: var(--info-soft); color: var(--info); }
+.pill-neutral { background: var(--surface-2); color: var(--ink-2); }
+.idchip {
+  font: 500 var(--t-meta) var(--font-mono);
+  padding: 0 6px;
+  border-radius: var(--r-chip);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+  padding: 16px 18px;
+}
+.field { display: flex; flex-direction: column; gap: 4px; font: 500 var(--t-meta) var(--font-sans); color: var(--ink-2); }
+.field input, .field textarea {
+  height: var(--control-h);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-control);
+  background: var(--surface-1);
+  padding: 0 10px;
+}
+.segmented { display: inline-flex; padding: 2px; gap: 2px; background: var(--surface-2); border-radius: var(--r-control); }
+.segmented button { height: 32px; border: 0; background: transparent; border-radius: 6px; padding: 0 10px; }
+.segmented button[aria-pressed="true"] { background: var(--surface-1); color: var(--ink); }
+.dialog-back, .drawer-back {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
+  z-index: 40;
+}
+.dialog {
+  position: fixed;
+  z-index: 41;
+  top: 12vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(600px, calc(100% - 32px));
+  background: var(--surface-1);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-dialog);
+  box-shadow: var(--shadow-dialog);
+  padding: 16px 18px;
+}
+.drawer {
+  position: fixed;
+  z-index: 41;
+  top: 0;
+  right: 0;
+  height: 100%;
+  width: min(600px, 100%);
+  background: var(--surface-1);
+  border-left: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-dialog);
+  padding: 16px 18px;
+  overflow: auto;
+}
+.menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 180px;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-control);
+  box-shadow: var(--shadow-dialog);
+}
+.menu button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 12px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 0 8px;
+}
+.menu button[aria-checked="true"] { background: var(--surface-3); }
+.toast {
+  position: fixed;
+  z-index: 50;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--surface-3);
+  color: var(--ink);
+  border-radius: var(--r-pill);
+  padding: 8px 14px;
+}
+@media (max-width: 479px) {
+  .btn, .field input, .field textarea { height: var(--control-h-touch); }
+  .btn-icon { width: var(--control-h-touch); }
+}
