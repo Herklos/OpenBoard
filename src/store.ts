@@ -1722,8 +1722,6 @@ export class Board {
     this.touch(session)
     const handoff = this.handoffText(input.handoff)
     const files = this.repoPaths(input.files_changed)
-    if (input.summary !== undefined && (typeof input.summary !== "string" || input.summary.length > Board.SUMMARY_MAX))
-      throw new BoardError("too_large", `A submit summary is at most ${Board.SUMMARY_MAX} characters.`, `Shorten the summary to ${Board.SUMMARY_MAX} characters or fewer.`)
     const r = this.rec(id)
     const l = this.holder(r, session)
     if (this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is at a verification stage.`, "Use board_verify with accept, reject or blocked.")

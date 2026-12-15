@@ -199,8 +199,8 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "board_submit",
-    description: "Submit your work on the claimed record. Evidence is a JSON object {check, exit_code} when the step requires passing tests. summary is at most 500 characters. files_changed lists repo-relative paths. handoff is markdown of at most 4000 characters for the next session.",
-    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done, at most 500 characters"), fields: recordFields, needs, files_changed: strings, handoff: str("Markdown for the next session, at most 4000 characters") }, ["id"]),
+    description: "Submit your work on the claimed record. Evidence is a JSON object {check, exit_code} when the step requires passing tests. files_changed lists repo-relative paths. handoff is markdown of at most 4000 characters for the next session.",
+    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields: recordFields, needs, files_changed: strings, handoff: str("Markdown for the next session, at most 4000 characters") }, ["id"]),
     run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary, fields: i.fields, needs: i.needs, files_changed: i.files_changed, handoff: i.handoff })),
   },
   {

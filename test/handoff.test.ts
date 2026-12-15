@@ -127,19 +127,17 @@ test("work log tools journal decisions, blocks and submit files, and reject unkn
   const cleared = viewsFromBoard(t.board, { now, view: "record", id }).record as { blockers?: unknown[]; history: { milestone?: string }[] }
   assert.equal(cleared.blockers, undefined)
   assert.ok(cleared.history.some((entry) => entry.milestone === "Unblocked"))
-  const long = call(t, "board_submit", builder, { id, evidence: PASS, summary: "s".repeat(501) })
-  assert.equal(long.ok, false)
-  assert.match(long.body.message, /500/)
   const path = call(t, "board_submit", builder, { id, evidence: PASS, files_changed: ["/etc/passwd"] })
   assert.equal(path.ok, false)
   assert.match(path.body.message, /repo-relative/)
-  const submitted = call(t, "board_submit", builder, { id, evidence: PASS, summary: "Ship the retry cap", files_changed: ["src/index.js"] })
+  const summary = "s".repeat(501)
+  const submitted = call(t, "board_submit", builder, { id, evidence: PASS, summary, files_changed: ["src/index.js"] })
   assert.equal(submitted.ok, true)
   const after = viewsFromBoard(t.board, { now, view: "record", id }).record as { history: { milestone?: string; summary?: string; files_changed?: string[] }[] }
   const line = after.history.find((entry) => entry.files_changed)
   assert.deepEqual(line?.files_changed, ["src/index.js"])
-  assert.equal(line?.summary, "Ship the retry cap")
-  assert.equal(line?.milestone, "Ship the retry cap · src/index.js")
+  assert.equal(line?.summary, summary)
+  assert.equal(line?.milestone, `${summary} · src/index.js`)
   t.board.close()
 })
 
