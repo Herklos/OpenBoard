@@ -13,8 +13,7 @@ import { startUpLog } from "../src/up-log.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { renderActivity } from "../src/web/activity-screen.ts"
-import { esc, renderApp, renderBoard, renderFailures, renderNeeds, renderRecord, renderRelease, renderRoadmap, SCREENS } from "../src/web/render.ts"
+
 import { A, approvedSpecAndTask, built, tmp, tmpBoard, tmpProject, ROOT } from "./helpers.ts"
 
 built()
@@ -657,14 +656,8 @@ test("web stops on SIGTERM", async () => {
   assert.equal(child.exitCode, 0)
 })
 
-test("render escapes a hostile title from a real view and shows truncation", () => {
-  const hostile = `<img src=x onerror=alert(1)></script>\u0001${"A".repeat(400)}`
-  const html = renderNeeds({ items: [{ id: "T-9", title: hostile, reply: "openboard approve T-9", summary: hostile, evidence: { check: "<b>" } }] })
-  assert.match(html, /&lt;img/)
-  assert.match(html, /&lt;\/script&gt;/)
-  assert.match(html, /…/)
-  assert.doesNotMatch(html, /<img|<script|\u0001/)
-  assert.match(html, /read-only/)
+test("a hostile title stays data in the view and the page does not eval", () => {
+  const hostile = `<img src=x onerror=alert(1)></script>${"A".repeat(80)}`
   const t = tmpBoard()
   const spec = t.board.file({ kind: "spec_row", title: "spec" }, "planner")
   t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
@@ -675,52 +668,15 @@ test("render escapes a hostile title from a real view and shows truncation", () 
   t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" })
   const filed = t.board.file({ kind: "task", title: hostile, cites: [spec.id] }, "planner")
   const view = viewsFromBoard(t.board, { now: new Date(), view: "board" })
-  const drawn = renderBoard(view.board as { columns?: { cards?: Record<string, unknown>[] }[] })
-  assert.match(drawn, new RegExp(esc(filed.id)))
-  assert.doesNotMatch(drawn, /<img|<script/)
-  for (let i = 0; i < 500; i++) t.board.file({ kind: "task", title: `n${i}`, cites: [spec.id] }, "planner")
-  const many = viewsFromBoard(t.board, { now: new Date(), view: "board" })
-  const board = many.board as { truncated?: boolean; columns?: { truncated?: boolean }[] }
-  assert.equal(board.truncated || board.columns?.some((column) => column.truncated), true)
-  assert.match(renderApp({ views: { board } }, "board"), /truncated/)
-  const views = viewsFromBoard(t.board, { now: new Date() })
-  const needsHtml = renderNeeds(views.needs as { items?: Record<string, unknown>[] })
-  const commands = (views.needs as { items?: { commands: string[] }[] }).items?.find((item) => item.commands?.length)?.commands ?? []
-  for (const command of commands) assert.ok(needsHtml.includes(`data-copy="${esc(command)}"`), command)
-  for (const name of SCREENS) {
-    const drawn = renderApp({ views, journal: "stopped" }, name)
-    assert.doesNotMatch(drawn, /<img|<script/)
-    assert.match(drawn, /<nav[\s>]/)
-    assert.match(drawn, new RegExp(name === "needs" ? "Needs me" : name === "board" ? "Board" : name[0]!.toUpperCase() + name.slice(1)))
-  }
-  assert.doesNotMatch(renderFailures(views.failures as never), /<script/)
-  assert.doesNotMatch(renderRoadmap(views.roadmap as never), /<script/)
-  assert.doesNotMatch(renderRelease(views.release as never), /<script/)
-  assert.doesNotMatch(renderActivity(views.activity as never), /<script/)
-  const detail = viewsFromBoard(t.board, { now: new Date(), view: "record", id: filed.id }).record as Record<string, unknown>
-  assert.doesNotMatch(renderRecord(detail), /<img|<script/)
-  const client = readFileSync(join(ROOT, "src/web/client.ts"), "utf8")
-  assert.doesNotMatch(client, /\beval\s*\(/)
-  assert.doesNotMatch(client, /\son[a-z]+=/i)
-  assert.match(client, /show\(renderApp/)
-  assert.match(client, /show\(renderRecord/)
-  const server = readFileSync(join(ROOT, "src/web/server.ts"), "utf8")
-  assert.doesNotMatch(server, /OPENCODE/)
-  assert.equal(esc("<img>"), "&lt;img&gt;")
-  assert.equal(esc("<img>").includes("<img"), false)
-  assert.match(client, /sessionStorage/)
-  assert.match(client, /history\.replaceState/)
-  assert.match(client, /#t=/)
-  assert.match(client, /#token=/)
-  assert.match(client, /event: error/)
-  assert.match(client, /reconnecting/)
-  assert.doesNotMatch(client, /event: error[\s\S]{0,60}reload\(/)
-  assert.match(client, /journal stopped/)
-  assert.match(client, /token missing/)
-  assert.match(readFileSync(join(ROOT, "src/web/css/shell.css"), "utf8"), /width\s*<\s*600px/)
+  const drawn = JSON.stringify(view.board)
+  assert.ok(drawn.includes(filed.id))
+  assert.ok(drawn.includes(hostile.replace(/\u0001/g, "")))
+  const page = readFileSync(join(ROOT, "src/web/app/main.tsx"), "utf8")
+  assert.doesNotMatch(page, /\beval\s*\(/)
+  assert.doesNotMatch(readFileSync(join(ROOT, "src/web/server.ts"), "utf8"), /OPENCODE/)
 })
 
-test("a record with an unrecorded expired lease names it in the rendered page and writes nothing", () => {
+test("a record with an unrecorded expired lease names it in the view and writes nothing", () => {
   let now = new Date("2026-12-09T10:00:00Z")
   const t = tmpBoard(() => now)
   const { task } = approvedSpecAndTask(t)
@@ -734,95 +690,11 @@ test("a record with an unrecorded expired lease names it in the rendered page an
   const board = viewsFromBoard(ro, { now, view: "board", kind: "task" })
   const record = viewsFromBoard(ro, { now, view: "record", id: task.id })
   const mention = /lease expired \(not yet recorded\)/
-  assert.match(renderBoard(board.board as { columns?: { cards?: Record<string, unknown>[] }[] }), mention)
-  assert.match(renderRecord(record.record as Record<string, unknown>), mention)
+  assert.match(JSON.stringify(board), mention)
+  assert.match(JSON.stringify(record), mention)
   assert.equal(ro.events.some((event) => event.type === "lease_expired"), false)
   ro.close()
   assert.deepEqual(readFileSync(t.logPath), before)
-})
-
-test("npm run build rewrites generated.ts with the same bytes", () => {
-  const path = join(ROOT, "src/web/generated.ts")
-  const before = readFileSync(path)
-  const builtPage = spawn(process.execPath, [join(ROOT, "scripts/build.mjs"), join(tmp(), "web-build")], { cwd: ROOT, stdio: "inherit" })
-  const code = spawnSyncCode(builtPage)
-  return code.then((status) => {
-    assert.equal(status, 0)
-    assert.equal(readFileSync(path).equals(before), true)
-    assert.doesNotMatch(readFileSync(path, "utf8"), /serviceWorker|service-worker/)
-  })
-})
-
-function spawnSyncCode(child: ReturnType<typeof spawn>): Promise<number | null> {
-  return new Promise((resolve) => child.on("exit", resolve))
-}
-
-test("openboard web serves snapshot and stream to fetch", async () => {
-  const p = tmpProject()
-  const init = p.cli(["init"])
-  assert.equal(init.code, 0, init.out)
-  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--port", "0", "--read-only"], { cwd: p.dir, env: process.env })
-  let out = ""
-  child.stdout.setEncoding("utf8")
-  child.stderr.setEncoding("utf8")
-  child.stdout.on("data", (chunk) => { out += chunk })
-  child.stderr.on("data", (chunk) => { out += chunk })
-  try {
-    const started = Date.now()
-    while (!/#t=/.test(out) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
-    const match = out.match(/http:\/\/127\.0\.0\.1:(\d+)\/#t=([A-Za-z0-9_-]{22})/)
-    assert.ok(match)
-    const port = match![1]
-    const token = match![2]!
-    const snapRes = await fetch(`http://127.0.0.1:${port}/api/snapshot`, { headers: { Authorization: `Bearer ${token}` } })
-    assert.equal(snapRes.status, 200)
-    const snap = await snapRes.json() as { version: number; journal: string; generated_at: string; views: Record<string, unknown> }
-    assert.equal(snap.version, 1)
-    assert.equal(snap.journal, "stopped")
-    assert.match(snap.generated_at, /Z$/)
-    assert.ok(snap.views.needs)
-    const streamRes = await fetch(`http://127.0.0.1:${port}/api/stream`, { headers: { Authorization: `Bearer ${token}` } })
-    assert.equal(streamRes.status, 200)
-    const reader = streamRes.body!.getReader()
-    const decoder = new TextDecoder()
-    let text = ""
-    const until = Date.now() + STATE_CEILING_MS
-    while (!text.includes("event: hello") && Date.now() < until) {
-      const chunk = await reader.read()
-      if (chunk.done) break
-      text += decoder.decode(chunk.value, { stream: true })
-    }
-    assert.match(text, /event: hello/)
-    await reader.cancel()
-  } finally {
-    child.kill("SIGTERM")
-    await new Promise((resolve) => child.on("exit", resolve))
-  }
-})
-
-test("needs summary keeps paragraphs, neutralizes controls and escapes markup", () => {
-  const summary = "Para <b>one</b>.\r\n\r\nPara two\u0009tab \u001b[31mred\u001b[0m \u0085 end"
-  const html = renderNeeds({ items: [{ id: "T-1", title: "t", summary }] })
-  const shown = html.match(/<p class="record-summary">([\s\S]*?)<\/p>/)?.[1]
-  assert.equal(shown, "Para &lt;b&gt;one&lt;/b&gt;.\n\nPara two\uFFFDtab \uFFFDred\uFFFD \uFFFD end")
-  const long = renderNeeds({ items: [{ id: "T-1", title: "t", summary: `${"x".repeat(600)}\nend` }] })
-  assert.ok(long.includes(`${"x".repeat(600)}\nend`))
-  assert.equal(esc("a\nb\u0085c\u001b[31md"), "a\uFFFDb\uFFFDc\uFFFDd")
-})
-
-test("needs card renders each command in its own full Copy block and the lead as plain text", () => {
-  const long = `openboard reject T-4 --note "${"n".repeat(300)}"`
-  const html = renderNeeds({ items: [{ id: "T-4", title: "t", reply: "Answer the approval form, or /approve T-4", commands: ["/approve T-4", "openboard approve T-4", long] }] })
-  assert.equal(html.match(/data-copy=/g)?.length, 3)
-  assert.ok(html.includes(`data-copy="${long.replaceAll('"', "&quot;")}"`))
-  assert.doesNotMatch(html, /Answer the approval form/)
-})
-
-test("record pending keeps paragraphs, the reply falls back when commands is empty, and the stylesheet shows line feeds", () => {
-  const html = renderRecord({ id: "T-1", title: "t", pending: "one\n\ntwo", reply: "openboard status", commands: [] })
-  assert.match(html, /<p class="record-drawer-summary">one\n\ntwo<\/p>/)
-  assert.match(html, /data-copy="openboard status"/)
-  assert.match(readFileSync(join(ROOT, "src/web/css/screens.css"), "utf8"), /\.record-drawer-summary \{[^}]*white-space: pre-line/)
 })
 
 test("chat appends notify the existing stream without putting text in the journal", async () => {

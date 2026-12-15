@@ -1,6 +1,8 @@
 import type { ActivityLine } from "../activity.ts"
 import { formatCost, formatTokenCount } from "../text.ts"
-import { esc } from "./render.ts"
+function esc(value: unknown): string {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+}
 import { HOME } from "./text.ts"
 
 function duration(ms: number): string {

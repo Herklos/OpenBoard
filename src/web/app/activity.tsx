@@ -5,6 +5,7 @@ import { countPhrase } from "../../text.ts"
 import { connected, getJson, revision } from "./data.ts"
 import { eventLabel, hourBars, problemsLabel, sameActor, shownStat, windowRange } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
+import { EmptyState } from "./states.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
@@ -183,6 +184,7 @@ export function ActivityScreen() {
       </div>
       {cursor ? <button type="button" class="btn" onClick={loadMore}>Load more</button> : null}
       {rows.length === 0 ? <p class="empty">Nothing here</p> : null}
+      {rows.length === 0 ? <EmptyState kind="activity" /> : null}
       {open ? <Drawer title={open.card ?? open.actor} onClose={() => setOpen(null)}><p>{open.summary}</p></Drawer> : null}
     </section>
   )

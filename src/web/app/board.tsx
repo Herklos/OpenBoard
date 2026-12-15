@@ -5,6 +5,7 @@ import { RecordDrawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
+import { EmptyState } from "./states.tsx"
 
 export function BoardScreen({ title }: { title: string }) {
   const [items, setItems] = useState<BoardItem[]>([])
@@ -31,6 +32,7 @@ export function BoardScreen({ title }: { title: string }) {
         <h1 data-screen-name>{title}</h1>
         {chips.length > 1 ? <Segmented label="Kind" value={active} options={chips.map((chip) => ({ id: chip.id, label: chip.label }))} onChange={setKind} /> : null}
       </header>
+      {items.length === 0 ? <EmptyState kind="board" /> : null}
       <div class="board-cols">
         {BOARD_COLUMNS.map((column) => {
           const cards = shown.filter((item) => placeColumn(item) === column.id)

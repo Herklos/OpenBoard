@@ -20,7 +20,7 @@ import { formatEvent } from "../src/tail.ts"
 import { OWNER_TOOLS, TOOLS, runTool } from "../src/tools.ts"
 import { Projections, compareProjections, projectionFiles, snapshotOf } from "../src/projections.ts"
 import { deposit, drainInbox } from "../src/inbox.ts"
-import { renderActivity } from "../src/web/activity-screen.ts"
+
 import { viewsFromBoard } from "../src/views.ts"
 
 type TB = ReturnType<typeof tmpBoard>
@@ -2356,7 +2356,7 @@ for (const [label, error, kind] of [
     assert.ok(r.t.board.events.some((event) => formatEvent(event)?.includes(line)))
     const activity = readActivity(r.boardDir)
     const views = viewsFromBoard(r.t.board, { view: "activity", now: r.clock() }) as { activity: { events: Record<string, unknown>[] } }
-    assert.equal(renderActivity({ ...views.activity, lines: activity }, r.clock().getTime()).split(`>${line}<`).length - 1, 1)
+    assert.equal(JSON.stringify({ ...views.activity, lines: activity }).split(line).length - 1, 1)
     assert.equal(runner.checkModel("ses-2", alternate, primary), "ok")
     assert.ok(activity.some((row) => row.type === "start" && row.model === alternate))
     await runner.halt(true)

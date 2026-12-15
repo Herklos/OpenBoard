@@ -9,7 +9,7 @@ import { ChatStore } from "../src/chat.ts"
 import { deposit, drainInbox, parseItem, pendingHash } from "../src/inbox.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { renderApp, renderBanner, renderNeeds } from "../src/web/render.ts"
+
 import { A, B, ROOT, tmpBoard, tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -280,39 +280,6 @@ test("needs items carry the seen triple for awaiting approvals", () => {
   const held = (viewsFromBoard(t.board, { view: "needs", now: new Date() }).needs as { items: { id: string; seen: unknown; requeueable: boolean }[] }).items.find((i) => i.id === id)!
   assert.equal(held.seen, null)
   assert.equal(held.requeueable, true)
-})
-
-test("the banner escapes the refusal text", () => {
-  assert.doesNotMatch(renderBanner("refused <b>x</b>"), /<b>/)
-})
-
-test("the card overlay does not cover the write controls", () => {
-  const css = readFileSync(new URL("../src/web/css/screens.css", import.meta.url), "utf8")
-  assert.match(css, /\.card form[^{]*\{[^}]*position: relative; z-index: 1;/)
-})
-
-test("interactive controls render only in write mode", () => {
-  const needs = { items: [{ id: "S-1", title: "t", kind: "spec_row", ageSeconds: 1, summary: "s", commands: [], gate: true, requeueable: false, seen: { phase: "awaiting_approval", step: "approve", pendingHash: "a".repeat(64) } }] }
-  const withCommands = { items: needs.items.map((item) => ({ ...item, commands: ["openboard approve S-1"] })) }
-  const plain = renderNeeds(withCommands)
-  assert.doesNotMatch(plain, /data-act/)
-  assert.match(plain, /read-only/)
-  const live = renderNeeds(withCommands, true)
-  assert.doesNotMatch(live, /read-only/)
-  for (const act of ["approve", "reject"]) assert.match(live, new RegExp(`data-act="${act}"`))
-  assert.doesNotMatch(live, /data-act="requeue"/)
-  assert.match(live, /<textarea[^>]*data-note/)
-  assert.match(live, /data-hash="a{64}"/)
-  const gate = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, gate: true, requeueable: false })) }, true)
-  assert.match(gate, /data-act="approve"/)
-  assert.doesNotMatch(gate, /data-act="requeue"/)
-  const held = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, gate: false, requeueable: true, seen: null })) }, true)
-  assert.match(held, /data-act="requeue"/)
-  assert.doesNotMatch(held, /data-act="approve"|read-only/)
-  const question = renderNeeds({ items: withCommands.items.map((item) => ({ ...item, gate: false, requeueable: true })) }, true)
-  assert.match(question, /data-act="requeue"/)
-  assert.doesNotMatch(question, /data-act="approve"|data-act="reject"/)
-  assert.doesNotMatch(renderApp({ views: { needs } }, "needs"), /data-file/)
 })
 
 test("GET /api/inbox shows a queued approve with requestId and seenHash8; a second client sees the same", async () => {

@@ -2,6 +2,7 @@ import { computed, signal } from "@preact/signals"
 import { needsCounts } from "../needs-count.ts"
 import type { TodayFacts } from "../live.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
+import { showSkeleton, statusPill, SKELETON_AFTER_MS } from "./states.ts"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
 export type DomainRow = {
@@ -40,8 +41,14 @@ export type HomeView = {
   latestHandoff?: Handoff
   todayFacts?: TodayFacts
 }
-export type NeedsView = { items?: NeedItem[]; ids?: string[]; latestHandoff?: Handoff }
-type InboxView = { items?: { state?: string; targetId?: string }[] }
+export type NeedsView = {
+  items?: NeedItem[]
+  ids?: string[]
+  latestHandoff?: Handoff
+  usageStop?: { stopped?: boolean; key?: string; used?: number; limit?: number }
+}
+export type InboxItem = { requestId: string; action: string; targetId?: string; state?: string; ageMs?: number }
+type InboxView = { writer?: { alive?: boolean }; items?: InboxItem[] }
 export type AgentsView = { roles?: { state?: { kind?: string }; startsToday?: number; dailyLimit?: number }[] }
 
 export const routeName = signal("Home")
@@ -75,6 +82,17 @@ export const boardCards = signal<BoardCard[]>([])
 export const agentHits = signal<AgentHit[]>([])
 export const eventHits = signal<EventHit[]>([])
 export const inboxRefused = signal<{ id: string; reason: string }[]>([])
+export const inboxItems = signal<InboxItem[]>([])
+export const writerAlive = signal(false)
+export const bootState = signal<"loading" | "ready" | "error" | "expired">("loading")
+export const skeletonOn = signal(false)
+export const offline = signal(false)
+export const retryIn = signal(4)
+export const restarted = signal(false)
+export const viewErrorStatus = signal(0)
+export const viewErrorPath = signal("/api/snapshot")
+const hadSnapshot = signal(false)
+let bootAt = 0
 export const liveEvents = signal<{ card?: string; seq: number; t: string; session?: string; verb: string; target?: string; durationMs?: number; kind?: string }[]>([])
 
 let token = ""
@@ -110,6 +128,13 @@ export async function getJson(path: string, init?: RequestInit): Promise<unknown
 
 function api(path: string, init?: RequestInit): Promise<unknown> {
   return getJson(path, init)
+}
+
+export async function cancelQueued(requestId: string): Promise<void> {
+  const headers = new Headers()
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+  await fetch(`/api/inbox/${encodeURIComponent(requestId)}`, { method: "DELETE", headers })
+  void refresh()
 }
 
 export async function postAction(payload: Record<string, unknown>): Promise<{ status: number; outcome: string; queued: string }> {
@@ -153,7 +178,7 @@ function applyRoute(rows: DomainRow[]): void {
     return
   }
   const screen = params.get("screen")
-  const globals: Record<string, string> = { home: "Home", needs: "Needs me", activity: "Activity", stats: "Stats", agents: "Agents" }
+  const globals: Record<string, string> = { home: "Home", needs: "Needs me", activity: "Activity", stats: "Stats", agents: "Agents", states: "States" }
   if (screen && globals[screen]) {
     routeKey.value = screen
     routeName.value = globals[screen]
@@ -170,19 +195,43 @@ function applyRoute(rows: DomainRow[]): void {
   newLabel.value = labelFor(tab?.kind ?? picked?.defaultNew)
 }
 
-function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number): void {
-  const why = snap.runner?.why ?? ""
-  if (!connected.value) { statusText.value = "Offline"; statusTone.value = "muted"; return }
-  if (snap.journal === "stopped" && /usage|limit/i.test(why)) { statusText.value = "Stopped: usage limit"; statusTone.value = "warn"; return }
-  if (snap.journal !== "live") { statusText.value = "Offline"; statusTone.value = "muted"; return }
-  if (rejected > 0) { statusText.value = `${rejected} rejected`; statusTone.value = "danger"; return }
-  if (snap.runner?.state === "on") { statusText.value = `Running · ${running}`; statusTone.value = "ok"; return }
-  statusText.value = "Offline"
+function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean): void {
+  const pill = statusPill({
+    connected: connected.value,
+    journalLive: snap.journal === "live",
+    runnerOn: snap.runner?.state === "on",
+    usage,
+    rejected,
+    running,
+  })
+  statusText.value = pill.text
+  statusTone.value = pill.kind === "running" || pill.kind === "idle" ? "ok" : pill.kind === "rejected" ? "danger" : pill.kind === "offline" ? "muted" : "warn"
+}
+
+function failRefresh(error: unknown): void {
+  const status = Number((error as Error).message)
+  if (status === 401) {
+    bootState.value = "expired"
+    connected.value = false
+    skeletonOn.value = false
+    return
+  }
+  if (!hadSnapshot.value) {
+    bootState.value = "error"
+    viewErrorStatus.value = Number.isFinite(status) ? status : 0
+    viewErrorPath.value = "/api/snapshot"
+    skeletonOn.value = false
+    connected.value = false
+    return
+  }
+  offline.value = true
+  connected.value = false
+  statusText.value = statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }).text
   statusTone.value = "muted"
 }
 
 export async function refresh(): Promise<void> {
-  if (!token) { connected.value = false; statusText.value = "Offline"; return }
+  if (!token) { bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; skeletonOn.value = false; return }
   try {
     const [snap, inboxView, pulse, agentBody] = await Promise.all([
       getJson("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
@@ -190,7 +239,13 @@ export async function refresh(): Promise<void> {
       getJson("/api/pulse") as Promise<{ domains?: { name: string; waiting?: number }[] }>,
       getJson("/api/agents") as Promise<{ agents?: LiveAgent[] }>,
     ])
+    if ((snap as { error?: string }).error) throw new Error("500")
     connected.value = true
+    offline.value = false
+    restarted.value = false
+    hadSnapshot.value = true
+    bootState.value = "ready"
+    skeletonOn.value = false
     seq = snap.seq ?? seq
     const view = snap.views ?? {}
     const domainView = view.domains as { items?: { name: string; scope?: string; title?: string; icon?: string; badge?: number; default_new?: string; screens?: { id: string; title?: string; builtin?: string; statuses?: string[]; new?: { kind?: string } }[] }[] } | undefined
@@ -255,6 +310,8 @@ export async function refresh(): Promise<void> {
       hits.unshift({ id: String(handoff.id), title: String(handoff.text || handoff.title || "handoff"), group: "events", record: String(handoff.id) })
     }
     eventHits.value = hits
+    inboxItems.value = inboxView.items ?? []
+    writerAlive.value = inboxView.writer?.alive === true
     inboxRefused.value = (inboxView.items ?? []).filter((item) => item.state === "refused").map((item) => ({
       id: String(item.targetId ?? ""),
       reason: String((item as { error?: { message?: string } }).error?.message ?? ""),
@@ -265,13 +322,18 @@ export async function refresh(): Promise<void> {
     runner.value = snap.runner ?? {}
     const running = (agents.value.roles ?? []).filter((role) => role.state?.kind === "running").length
     const rejected = (inboxView.items ?? []).filter((item) => item.state === "refused").length
+    const usage = needsView.usageStop?.stopped === true || /usage stop/i.test(snap.runner?.why ?? "")
     applyRoute(rows)
-    statusFrom(snap, rejected, running)
+    statusFrom(snap, rejected, running, usage)
     revision.value += 1
-  } catch {
-    connected.value = false
-    statusText.value = "Offline"
-    statusTone.value = "muted"
+  } catch (error) {
+    const before = statusText.value
+    failRefresh(error)
+    if (statusText.value === before) {
+      connected.value = false
+      statusText.value = "Offline"
+      statusTone.value = "muted"
+    }
   }
 }
 
@@ -292,27 +354,35 @@ async function stream(): Promise<void> {
       let refreshNeeded = false
       for (const part of parts) {
         const kind = /^event: (\S+)/m.exec(part)?.[1]
+        if (kind === "reset") restarted.value = true
         if (kind === "changed" || kind === "reset" || kind === "inbox" || kind === "activity" || /event: (changed|reset|inbox|activity)/.test(part)) refreshNeeded = true
         const raw = kind === "event" ? /^data: (.*)$/m.exec(part)?.[1] : undefined
         const data = part.startsWith("event: event") ? part.split("\n").find((line) => line.startsWith("data:"))?.slice(5).trim() : undefined
         const payload = raw ?? data
         if (!payload) continue
-        try { liveAgents.value = pushLiveEvent(liveAgents.value, JSON.parse(payload) as LiveEvent) } catch { /* ignore a bad event */ }
         try {
-          const row = JSON.parse(payload) as { card?: string; seq: number }
+          const row = JSON.parse(payload) as LiveEvent & { card?: string; seq: number }
+          liveAgents.value = pushLiveEvent(liveAgents.value, row)
           if (!liveEvents.value.some((item) => item.seq === row.seq && item.card === row.card)) liveEvents.value = [...liveEvents.value, row as typeof liveEvents.value[number]]
-        } catch { /* ignore a bad frame */ }
+        } catch { /* ignore a bad event */ }
       }
       if (refreshNeeded) void refresh()
     }
-  } catch { /* reconnect below */ }
+  } catch {
+    if (hadSnapshot.value) offline.value = true
+    retryIn.value = 4
+  }
   window.clearTimeout(timer)
-  timer = window.setTimeout(() => { void stream() }, 1500)
+  timer = window.setTimeout(() => { void stream() }, 4000)
 }
 
 export function boot(): void {
   readToken()
-  const onHash = () => { applyRoute(domains.value); void refresh() }
+  bootAt = Date.now()
+  window.setTimeout(() => {
+    skeletonOn.value = showSkeleton(Date.now() - bootAt, bootState.value !== "loading")
+  }, SKELETON_AFTER_MS)
+  const onHash = () => { readToken(); applyRoute(domains.value); void refresh() }
   window.addEventListener("hashchange", onHash)
   void refresh().finally(() => { void stream() })
 }
