@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.1 - 2026-12-15
+
+### Fixed
+- The current screen no longer jumps to Home. A `#card=` or `#record=` link opens the drawer on the screen you are on, and a refresh, reconnect or restart keeps that screen. Open spec in the drawer no longer rewrites the page address, and the Board is no longer replaced by an empty card placeholder while a card is open.
+
+### Migration
+- None.
+
 ## 0.11.0 - 2026-12-15
 
 ### Added
