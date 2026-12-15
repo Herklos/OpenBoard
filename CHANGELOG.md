@@ -7,7 +7,7 @@
 - Standing product context in `.board/context.yaml` (`pitch` ≤ 150, `stage` Idea | MVP | Live | Maintenance, `focus` ≤ 140, `guidance` ≤ 4000) and up to 5 agent notes in `.board/notes/<id>.md`, added with the `board_note` tool (agent roles only). The runner's first prompt and a new primary session include them as data. `GET /api/context` returns them, `openboard doctor` warns on an invalid file and `board_status` shows the stage and focus.
 - First-run setup detection with five steps (domain, focus, opencode, spec, runner): `GET /api/setup`, the owner inbox action `setup_dismiss` (stored in `.board/state/setup.json`) and a `Setup: N of 5 done (next: …)` line in `openboard status` until done or dismissed.
 - `GET /api/chat` includes up to three `suggestions` from board health and Next up while the conversation is empty.
-- \`POST /api/action\` accepts \`cancel\` from the owner (note required, applied directly without a proposal), alongside approve, reject and requeue.
+- `POST /api/action` accepts `cancel` from the owner (note required, applied directly without a proposal), alongside approve, reject and requeue.
 - Timeline child rows show a 14 px icon by kind and a time (`+0:41` from the group start, or the clock time). Long labels truncate on one line with the full text in the title.
 
 ### Changed
