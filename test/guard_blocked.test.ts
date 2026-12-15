@@ -76,6 +76,34 @@ test("views, agents why and show name the refusing guard", async () => {
   assert.equal(runningEmpty([{ state: "idle", why: "Idle: no claimable work." }]), "No agent is running.")
 })
 
+test("a role suspended on quota is paused, not failed", () => {
+  const t = tmpBoard(() => new Date("2026-06-02T12:00:00.000Z"))
+  const until = "2026-06-02T18:50:00.000Z"
+  const cause = { kind: "quota", message: "You exceeded your current quota", provider: "openai" }
+  t.board.note("runner_stopped", { role: "reviewer", session: "q1", outcome: "failed", cause })
+  t.board.note("runner_suspended", { role: "reviewer", until, failures: 3, level: 1, cause })
+  const agents = viewsFromBoard(t.board, { now: new Date("2026-06-02T12:00:00.000Z"), view: "agents" }) as { agents: { live: { role: string; why: string; reason?: string }[] } }
+  const row = agents.agents.live.find((item) => item.role === "reviewer")!
+  assert.equal(row.reason, "quota_paused")
+  assert.equal(row.why, "Paused: openai quota reached. Wait until 18:50 UTC, or switch the reviewer's model.")
+  assert.doesNotMatch(row.why, /exceeded/)
+  t.board.close()
+})
+
+test("a quota suspension still pauses the role when the runner is off", () => {
+  const t = tmpBoard(() => new Date("2026-06-02T12:00:00.000Z"))
+  const until = "2026-06-02T18:50:00.000Z"
+  const cause = { kind: "quota", message: "You exceeded your current quota", provider: "openai" }
+  t.board.note("runner_stopped", { role: "reviewer", session: "q1", outcome: "failed", cause })
+  t.board.note("runner_suspended", { role: "reviewer", until, failures: 3, level: 1, cause })
+  t.board.reconfigure({ ...t.board.config, runner: { ...t.board.config.runner, enabled: false } })
+  const agents = viewsFromBoard(t.board, { now: new Date("2026-06-02T12:00:00.000Z"), view: "agents" }) as { agents: { live: { role: string; why: string; reason?: string }[] } }
+  const row = agents.agents.live.find((item) => item.role === "reviewer")!
+  assert.equal(row.reason, "quota_paused")
+  assert.equal(row.why, "Paused: openai quota reached. Wait until 18:50 UTC, or switch the reviewer's model.")
+  t.board.close()
+})
+
 test("filing a task without cites warns from the tool, the inbox and the CLI", async () => {
   const t = tmpBoard()
   const tool = TOOLS.find((row) => row.name === "board_file")!

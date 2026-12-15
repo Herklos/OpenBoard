@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs"
 import { basename, dirname } from "node:path"
 import { readAgentModels } from "./agent-models.ts"
+import { isQuotaStop } from "./cause.ts"
 import { familyOf } from "./config.ts"
 import { dependencies, openClaimGuard, published } from "./guards.ts"
 import { runnerNextSessions } from "./runner.ts"
@@ -92,7 +93,7 @@ export function boardHealth(board: Board, now: Date): BoardHealth {
   const day = now.toISOString().slice(0, 10)
   const failed: string[] = []
   for (const event of board.events) {
-    if (event.type !== "runner_stopped" || event.data.outcome !== "failed" || !event.ts.startsWith(day)) continue
+    if (event.type !== "runner_stopped" || event.data.outcome !== "failed" || !event.ts.startsWith(day) || isQuotaStop(event)) continue
     if (typeof event.data.session === "string") failed.push(event.data.session)
   }
   const first = board.events[0] ? Date.parse(board.events[0].ts) : NaN
@@ -111,10 +112,13 @@ export function boardHealth(board: Board, now: Date): BoardHealth {
       release = withIds({ id: "release", label: "Release pace", ...worst.pace }, [worst.record.id])
     }
   }
+  const pauses = quotaPauses(board)
+  const pauseSentence = pauses.length ? `Paused on quota: ${pauses.join(", ")}.` : ""
+  const heldSentence = blocked.length ? `Blocked or held: ${blocked.join(", ")}.` : "No blocked or held cards."
   const checks: HealthCheck[] = [
     withIds({
-      id: "blocked", label: "Blocked", state: blocked.length ? "warn" : "ok",
-      sentence: blocked.length ? `Blocked or held: ${blocked.join(", ")}.` : "No blocked or held cards.",
+      id: "blocked", label: "Blocked", state: blocked.length || pauses.length ? "warn" : "ok",
+      sentence: pauseSentence ? (blocked.length ? `${heldSentence} ${pauseSentence}` : pauseSentence) : heldSentence,
     }, blocked),
     withIds({
       id: "stalled", label: "Stalled", state: stalledIds.length ? "warn" : "ok",
@@ -127,6 +131,20 @@ export function boardHealth(board: Board, now: Date): BoardHealth {
     release,
   ]
   return { tag: tagOf(checks), checks }
+}
+
+function quotaPauses(board: Board): string[] {
+  const project = projectOf(board)
+  const models = project ? readAgentModels(project, Object.keys(board.config.roles)) : {}
+  return Object.entries(board.runner.suspended)
+    .filter(([, held]) => held.cause?.kind === "quota" && !held.reason?.startsWith("Needs you:"))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([role, held]) => {
+      const named = held.cause?.provider
+      const model = held.fingerprint?.model || models[role]
+      const provider = named || (model?.includes("/") ? model.slice(0, model.indexOf("/")) : "") || "provider"
+      return `${role} (${provider})`
+    })
 }
 
 function readyCards(board: Board): BoardRecord[] {

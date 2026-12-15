@@ -1,4 +1,5 @@
 import type { ActivityLine } from "../activity.ts"
+import { isQuotaStop } from "../cause.ts"
 import { formatCost, formatTokenCount } from "../text.ts"
 function esc(value: unknown): string {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
@@ -128,6 +129,7 @@ export type TodayEvent = {
   retrying?: boolean
   retry?: boolean
   cause?: string
+  causeKind?: string
 }
 
 export type TodayInput = {
@@ -158,7 +160,7 @@ export function todayNumbers(input: TodayInput): { sessions: number; limit: numb
     const event = input.events[index]!
     if (!today(event.ts)) continue
     if ((event.phase === "done" || event.status === "done") && event.id) done.add(event.id)
-    if (event.type === "runner_stopped" && event.outcome === "failed" && !(event.retrying === true && fallbackContinued(input.events, index))) failures++
+    if (event.type === "runner_stopped" && event.outcome === "failed" && !isQuotaStop(event) && !(event.retrying === true && fallbackContinued(input.events, index))) failures++
   }
   let tokens = 0
   let known = false
@@ -194,7 +196,7 @@ export type TodayFacts = {
 function countedFailure(events: TodayEvent[], index: number, day: string): boolean {
   const event = events[index]!
   if (event.ts.slice(0, 10) !== day) return false
-  if (event.type !== "runner_stopped" || event.outcome !== "failed") return false
+  if (event.type !== "runner_stopped" || event.outcome !== "failed" || isQuotaStop(event)) return false
   return !(event.retrying === true && fallbackContinued(events, index))
 }
 

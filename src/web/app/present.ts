@@ -16,6 +16,7 @@ export type LiveAgent = {
   lease?: { expiresAt?: string }
   recentEvents?: LiveEvent[]
   session?: string
+  reason?: string
 }
 
 export function metricText(value: number | "n/a" | "partial"): string {

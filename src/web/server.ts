@@ -277,6 +277,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             retrying: event.data.retrying === true ? true : undefined,
             retry: event.data.retry === true ? true : undefined,
             ...(message ? { cause: message } : {}),
+            ...(cause && typeof cause === "object" && typeof (cause as { kind?: unknown }).kind === "string" ? { causeKind: (cause as { kind: string }).kind } : {}),
           }
         })
         const todayInput = {

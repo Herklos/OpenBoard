@@ -96,6 +96,30 @@ test("board health applies blocked, stalled, failures and release pace, then the
   } finally { t.board.close() }
 })
 
+test("quota stops are pauses, and a real failure still counts", () => {
+  const now = new Date("2026-06-02T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  try {
+    const cause = { kind: "quota", message: "You exceeded your current quota", provider: "openai" }
+    for (const session of ["q1", "q2", "q3"]) {
+      t.board.note("runner_stopped", { role: "reviewer", session, outcome: "failed", cause })
+    }
+    t.board.note("runner_suspended", { role: "reviewer", until: "2026-06-02T18:50:00.000Z", failures: 3, level: 1, cause })
+    const health = boardHealth(t.board, now)
+    assert.equal(check(health, "failures").state, "ok")
+    assert.equal(check(health, "failures").sentence, "No failed sessions today.")
+    assert.notEqual(health.tag, "Unhealthy")
+    const blocked = check(health, "blocked")
+    assert.equal(blocked.state, "warn")
+    assert.match(blocked.sentence, /Paused on quota: reviewer \(openai\)\./)
+    t.board.note("runner_stopped", { role: "builder", session: "plain", outcome: "failed", cause: { kind: "provider_error", message: "boom" } })
+    const again = boardHealth(t.board, now)
+    assert.equal(check(again, "failures").state, "warn")
+    assert.deepEqual(check(again, "failures").ids, ["plain"])
+    assert.match(check(again, "blocked").sentence, /Paused on quota: reviewer \(openai\)\./)
+  } finally { t.board.close() }
+})
+
 test("release pace is na without an active release after a week of journal", () => {
   let now = new Date("2026-02-01T00:00:00.000Z")
   const t = tmpBoard(() => now)

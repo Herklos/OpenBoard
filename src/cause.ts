@@ -50,6 +50,17 @@ export const HINTS: Record<CauseKind, string> = {
   unknown: "the cause is not available: read openboard tail",
 }
 
+export function isQuotaStop(event: { type?: string; causeKind?: string; data?: { cause?: unknown } }): boolean {
+  if (event.type !== "runner_stopped") return false
+  if (event.causeKind === "quota") return true
+  const cause = event.data?.cause
+  return !!cause && typeof cause === "object" && (cause as { kind?: unknown }).kind === "quota"
+}
+
+export function quotaPauseWhy(role: string, provider: string, until: string): string {
+  return `Paused: ${provider} quota reached. Wait until ${localTime(until)}, or switch the ${role}'s model.`
+}
+
 export function causeHint(kind: CauseKind, cause?: Pick<Cause, "provider">): string {
   if (kind === "auth" && cause?.provider) return `${cause.provider} login expired or invalid: run \`openboard login ${cause.provider}\``
   return HINTS[kind]
