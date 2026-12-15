@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.1 - 2026-12-15
+
+### Added
+- `openboard doctor` warns under "node on PATH" when `env node --version` cannot run the `bin/openboard` shim, and when node comes from nvm, fnm, volta or asdf (programs started without your shell profile will not find it), with the fix. `install.sh` prints the same note after a successful install. The exit code is unchanged.
+- Plain sentences for runner and board events on Agents (Runner events), Home (Today) and Activity, in place of `runner_tool`, `claim_none` and similar names. Identical consecutive rows fold into one with a count, and Today hides tool-call rows.
+
+### Changed
+- Opening a card from the Board, Tasks, Specs, Reviews, Home or Agents shows the same styled card drawer as Needs me and search (the unstyled stub drawer is gone); the Activity detail drawer shares its header and body. Close is an icon button, drawer durations read "13 h" instead of "811m 48s", meta that is missing is hidden, History keeps one caret and no stuck focus ring, and waiting reasons no longer show raw names such as `max_concurrent` on cards.
+- A provider quota or rate-limit stop is a pause, not a failure. It no longer counts in Board health Failures, the Today strip or Agents "Failed today", and its provider text stays out of those tiles. A role paused on quota reads "Paused: <provider> quota reached. Wait until <time>, or switch the <role>'s model." on Agents and in `GET /api/agents` (reason `quota_paused`), warns on the Blocked check, and sets the status pill to "Paused · <provider> quota" when nothing runs.
+- On the Board, a card blocked by a claim guard shows the Blocked pill and its reason, like Home and Needs me.
+- With only `openboard web` running, the status pill says "No board server" and the banner explains that actions queue in `.board/inbox` and apply when you run `openboard up`, instead of "Journal stopped".
+
+### Fixed
+- Below 480 px the status pill keeps a short readable label next to its dot, at the same 40 px height as at wider widths.
+
+### Migration
+- No journal or config migration. Journal event names, `openboard tail` text and `openboard stats` failure kinds are unchanged.
+
+### Known limitations
+- Not verified on a real phone or with a screen reader; layouts were checked in headless Chrome at 1280, 820 and 390 px with axe.
+
 ## 0.9.0 - 2026-12-15
 
 ### Added
