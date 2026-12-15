@@ -4,6 +4,7 @@ import { shortenTarget, type ActivityLine } from "./activity.ts"
 import { sanitizeProviderText } from "./cause.ts"
 import { triggerMatches, type Config } from "./config.ts"
 import { openRunnerSessions } from "./status.ts"
+import { usageStopReport } from "./stats.ts"
 import type { BoardEvent } from "./events.ts"
 import type { BoardRecord } from "./store.ts"
 import { logText } from "./tail.ts"
@@ -14,16 +15,15 @@ const STATUS = new Set(["filed", "claimed", "submitted", "advanced", "held", "re
 
 const clip = (value: unknown, max = 200) => typeof value === "string" && value ? sanitizeProviderText(value, max) : undefined
 
-export function runnerGate(config: Config, env: NodeJS.ProcessEnv, boardDir?: string, stopFile?: boolean): { on: boolean; why: string; usageStopped: boolean } {
+export function runnerGate(config: Config, env: NodeJS.ProcessEnv, boardDir?: string, stopFile?: boolean, events: readonly Pick<BoardEvent, "type" | "ts" | "data">[] = [], now = new Date()): { on: boolean; why: string; usageStopped: boolean } {
   let stop = stopFile === true
-  let usageStopped = false
   if (boardDir) {
     try {
-      const text = readFileSync(join(boardDir, "runner.stop"), "utf8")
+      readFileSync(join(boardDir, "runner.stop"), "utf8")
       stop = true
-      usageStopped = text.startsWith("usage")
     } catch { /* absent stop file */ }
   }
+  const usageStopped = usageStopReport(events, config.usage?.stop, now).stopped
   if (usageStopped) return { on: false, why: "usage stop", usageStopped: true }
   if (!config.runner.enabled || env.OPENBOARD_RUNNER === "0") return { on: false, why: "runner off", usageStopped: false }
   if (stop || config.runner.error) return { on: false, why: "runner off", usageStopped: false }
@@ -206,7 +206,7 @@ export function liveAgents(input: {
   env?: NodeJS.ProcessEnv
 }): Record<string, unknown>[] {
   const env = input.env ?? process.env
-  const gate = runnerGate(input.config, env, input.boardDir, input.stopFile)
+  const gate = runnerGate(input.config, env, input.boardDir, input.stopFile, input.events, input.now)
   const open = openRunnerSessions(input.events)
   let demoted = false
   for (const event of input.events) {

@@ -1,4 +1,4 @@
-import { usageWarnings } from "./stats.ts"
+import { usageStopReport, usageWarnings, type UsageStopReport } from "./stats.ts"
 // One status calculation for board_status, BOARD.md, `openboard status` and later the desktop.
 // BOARD.md passes journal facts only, so a later `openboard verify` does not depend on the clock or the environment.
 import { readFileSync, statSync } from "node:fs"
@@ -53,6 +53,8 @@ export type StatusData = {
   ready?: string[]
   /** True when OPENBOARD_RUNNER=1 is set in the process being reported. */
   runnerIgnoreNote?: boolean
+  /** Hard usage stop for the local day. Absent when usage.stop is off and nothing is unknown. */
+  usageStop?: Omit<UsageStopReport, "journal">
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -130,6 +132,8 @@ function roleLine(board: Board, role: string, facts: StatusFacts, short = false)
   const starts = runner.days[day] ?? 0
   const max = board.config.runner.max_sessions_per_day
   if (facts.stopFile) return "stopped: stop file"
+  const usageStop = usageStopReport(board.events, board.config.usage?.stop, facts.now)
+  if (usageStop.stopped) return `stopped: usage ${usageStop.key}`
   if (suspended) {
     const kind = suspended.cause?.kind ?? "unknown"
     const fix = kind === "model_unavailable" ? modelFix(role) : kind === "auth" && suspended.cause?.provider ? `openboard login ${suspended.cause.provider}` : `openboard runner resume ${role}`
@@ -360,9 +364,13 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   const rejected = (facts.inbox?.rejected ?? []).map((item) => `rejected inbox ${item.name}: ${item.message}`)
   const login = loginGroups(Object.entries(board.runner.suspended).filter(([, held]) => !held.reason?.startsWith("Needs you:")).map(([role, held]) => ({ role, cause: held.cause })))
     .map((group) => loginNeededLine(group.provider, group.roles))
+  const usageStop = usageStopReport(board.events, board.config.usage?.stop, facts.now)
+  const { journal: _journal, ...shownStop } = usageStop
+  const exposeStop = shownStop.stopped || shownStop.unknown ? shownStop : undefined
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
     attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected, ...usageWarnings(board.events, board.config.usage?.warn, facts.now).map(({ text }) => text), ...(board.config.warnings ?? [])],
+    ...(exposeStop ? { usageStop: exposeStop } : {}),
     ...(login.length ? { login } : {}),
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
     ...(readyNotTriggered(board, undefined, facts.readonly).length ? { ready: readyNotTriggered(board, undefined, facts.readonly) } : {}),
@@ -371,6 +379,12 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     ...(merge.length ? { merge } : {}),
     ...(facts.inbox && (facts.inbox.waiting > 0 || facts.inbox.rejected.length > 0) ? { inbox: facts.inbox } : {}),
   }
+}
+
+function usageStopLine(stop: Omit<UsageStopReport, "journal">): string {
+  const na = stop.unknown ? Object.entries(stop.unknown).map(([key, value]) => `${key} ${value}`).join(", ") : ""
+  if (!stop.stopped) return na ? `Usage stop: ${na}` : ""
+  return `Usage stop: ${stop.key} reached ${stop.limit} (used ${stop.used})${stop.since ? ` since ${stop.since}` : ""}. Resume: openboard runner resume usage${na ? ` (${na})` : ""}`
 }
 
 function capNote(spec: { class: string; isolation?: string } | undefined, max: number): string {
@@ -486,6 +500,7 @@ export function statusText(data: StatusData): string {
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...(data.login ?? []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
+    ...(data.usageStop ? [usageStopLine(data.usageStop)] : []),
     ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),
     ...(data.inbox ? [`Inbox: ${data.inbox.waiting} waiting, last applied ${data.inbox.lastApplied ?? "none"}`] : []),
     ...(data.behind ?? []),

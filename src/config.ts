@@ -412,26 +412,33 @@ export function parseObservability(raw: unknown): ObservabilityConfig {
 const USAGE_WARN_KEYS = ["tokens", "cost"] as const
 export type UsageWarn = Partial<Record<(typeof USAGE_WARN_KEYS)[number], number>>
 
+function parseUsageMap(value: unknown, path: string): UsageWarn {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${path} must be an object.`)
+  for (const key of Object.keys(value)) {
+    if (!USAGE_WARN_KEYS.includes(key as (typeof USAGE_WARN_KEYS)[number])) throw new Error(`${path}.${key} is unknown.`)
+  }
+  const row = value as Record<string, unknown>
+  const parsed: UsageWarn = {}
+  for (const key of USAGE_WARN_KEYS) {
+    const item = row[key]
+    if (item === undefined) continue
+    if (typeof item !== "number" || !Number.isFinite(item) || item <= 0)
+      throw new Error(`${path}.${key} must be a positive number.`)
+    parsed[key] = item
+  }
+  return parsed
+}
+
 function parseUsage(raw: unknown): Config["usage"] {
   if (raw === undefined) return
-  const mapping = (value: unknown, path: string, keys: readonly string[]) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${path} must be an object.`)
-    for (const key of Object.keys(value)) {
-      if (!keys.includes(key)) throw new Error(`${path}.${key} is unknown.`)
-    }
-    return value as Record<string, unknown>
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("usage must be an object.")
+  for (const key of Object.keys(raw)) {
+    if (key !== "warn" && key !== "stop") throw new Error(`usage.${key} is unknown.`)
   }
-  const row = mapping(raw, "usage", ["warn"])
-  const values = mapping(row.warn === undefined ? {} : row.warn, "usage.warn", USAGE_WARN_KEYS)
-  const warn: UsageWarn = {}
-  for (const key of USAGE_WARN_KEYS) {
-    const value = values[key]
-    if (value === undefined) continue
-    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
-      throw new Error(`usage.warn.${key} must be a positive number.`)
-    warn[key] = value
-  }
-  return { warn }
+  const row = raw as Record<string, unknown>
+  const warn = parseUsageMap(row.warn === undefined ? {} : row.warn, "usage.warn")
+  const stop = row.stop === undefined ? undefined : parseUsageMap(row.stop, "usage.stop")
+  return { warn, ...(stop && (stop.tokens !== undefined || stop.cost !== undefined) ? { stop } : {}) }
 }
 
 export type DecisionsConfig = { commit: boolean }
@@ -455,7 +462,7 @@ export type Config = {
   runner: RunnerConfig
   approvals: ApprovalsConfig
   observability: ObservabilityConfig
-  usage?: { warn: UsageWarn }
+  usage?: { warn: UsageWarn; stop?: UsageWarn }
   lockRetrySeconds: number
   leaseMinutes: number
   roles: Record<string, Role>

@@ -267,7 +267,7 @@ export const TOOLS: ToolDef[] = [
 export const OWNER_TOOLS: ToolDef[] = [
   {
     name: "board_runner_resume",
-    description: "Resume a suspended runner role. Owner only.",
+    description: "Resume a suspended runner role, or usage after a hard usage stop. Owner only.",
     input: obj({ role: str("Role name") }, ["role"]),
     run: (b, _who, i) => (b.runnerResume(i.role), { resumed: i.role }),
   },

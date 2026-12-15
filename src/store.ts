@@ -736,6 +736,10 @@ export class Board {
   heldBy(session: string): string | undefined { return this.state.sessions.get(session) }
 
   runnerResume(role: string, via = "owner"): void {
+    if (role === "usage") {
+      this.commit("runner_usage_resumed", { via })
+      return
+    }
     if (!Object.hasOwn(this.runner.suspended, role))
       throw new BoardError("not_suspended", `Runner role ${role} is not suspended.`, "Use board_list with needs_you to see suspended roles.")
     this.commit("runner_resumed", { role, via })
