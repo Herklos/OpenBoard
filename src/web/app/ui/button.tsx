@@ -4,7 +4,8 @@ export function Button(props: {
   label: string
   icon?: LucideIcon
   iconOnly?: boolean
-  variant?: "accent" | "ghost"
+  variant?: "accent" | "ghost" | "danger"
+  blocked?: boolean
   pressed?: boolean
   current?: boolean
   disabled?: boolean
@@ -12,20 +13,21 @@ export function Button(props: {
   detail?: string
   class?: string
   textClass?: string
-  onClick?: () => void
+  onClick?: (event: { currentTarget: HTMLButtonElement }) => void
 }) {
   const Icon = props.icon
   return (
     <button
       type="button"
-      class={`btn ${props.variant === "accent" ? "btn-accent" : "btn-ghost"} ${props.iconOnly ? "btn-icon" : ""} ${props.class ?? ""}`}
+      class={`btn ${props.variant === "accent" ? "btn-accent" : props.variant === "danger" ? "btn-danger" : "btn-ghost"} ${props.iconOnly ? "btn-icon" : ""} ${props.class ?? ""}`}
       aria-label={props.label}
+      aria-disabled={props.blocked ? "true" : undefined}
       aria-description={props.detail}
       title={props.title ?? props.detail ?? props.label}
       disabled={props.disabled}
       aria-pressed={props.pressed ? "true" : undefined}
       aria-current={props.current ? "page" : undefined}
-      onClick={props.onClick}
+      onClick={(event) => props.onClick?.(event)}
     >
       {Icon ? <Icon size={18} aria-hidden="true" /> : null}
       {props.iconOnly ? null : <span class={props.textClass}>{props.label}</span>}

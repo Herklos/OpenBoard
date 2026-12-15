@@ -1,0 +1,54 @@
+export const STAGES = ["Idea", "MVP", "Live", "Maintenance"] as const
+export const LIMITS = { pitch: 150, focus: 140, guidance: 4000 } as const
+export const READ_ONLY_REASON = "Read-only link: this page was opened with --read-only."
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+export function countLabel(n: number, limit: number): string {
+  return `${n.toLocaleString("en-US")} / ${limit.toLocaleString("en-US")}`
+}
+
+export function overLimitMessage(n: number, limit: number): string {
+  const over = n - limit
+  return `${n.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")} characters. Remove ${over.toLocaleString("en-US")} to save.`
+}
+
+export function contextProblemsOf(fields: { pitch: string; stage: string; focus: string; guidance: string }): string[] {
+  const out: string[] = []
+  if (fields.pitch.length > LIMITS.pitch) out.push("pitch")
+  if (fields.stage && !(STAGES as readonly string[]).includes(fields.stage)) out.push("stage")
+  if (fields.focus.length > LIMITS.focus) out.push("focus")
+  if (fields.guidance.length > LIMITS.guidance) out.push("guidance")
+  return out
+}
+
+export function savedLabel(iso: string | null, now: number): string {
+  if (!iso) return "Saved"
+  const ms = now - Date.parse(iso)
+  if (!Number.isFinite(ms) || ms < 60_000) return "Saved just now"
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 60) return `Saved ${minutes} min ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `Saved ${hours} h ago`
+  const days = Math.floor(hours / 24)
+  return days === 1 ? "Saved 1 day ago" : `Saved ${days} days ago`
+}
+
+export function contextFooter(input: { problems: number; saving: boolean; empty: boolean; savedAt: string | null; now: number }): string {
+  if (input.problems > 0) return `Fix ${input.problems} field${input.problems === 1 ? "" : "s"} to save`
+  if (input.saving) return "Saving…"
+  if (input.empty) return "Not saved yet"
+  return savedLabel(input.savedAt, input.now)
+}
+
+export function noteDateLabel(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  if (!match) return iso
+  const month = MONTHS[Number(match[2]) - 1]
+  if (!month) return iso
+  return `${Number(match[3])} ${month}`
+}
+
+export function noteDeleteCopy(note: { title: string; author: string; date: string }): string {
+  return `“${note.title}” by ${note.author}, ${noteDateLabel(note.date)}. Agents will no longer read it. This cannot be undone.`
+}

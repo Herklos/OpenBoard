@@ -40,8 +40,11 @@ function Tabs({ row }: { row?: boolean }) {
   return (
     <nav class={row ? "tabs tabs-row" : "tabs tabs-inline"} aria-label={row ? undefined : "Sections"}>
       {domain.screens.map((screen) => {
-        const hash = `#domain=${encodeURIComponent(domain.name)}&dscreen=${encodeURIComponent(screen.id)}`
-        const on = routeKey.value === `domain:${domain.name}:${screen.id}`
+        const home = screen.builtin === "home"
+        const hash = home
+          ? `#screen=home&domain=${encodeURIComponent(domain.name)}`
+          : `#domain=${encodeURIComponent(domain.name)}&dscreen=${encodeURIComponent(screen.id)}`
+        const on = home ? routeKey.value === "home" && domainName.value === domain.name : routeKey.value === `domain:${domain.name}:${screen.id}`
         return <a class="tab" href={hash} aria-current={on ? "page" : undefined} onClick={(event) => { event.preventDefault(); go(hash) }}>{screen.title}</a>
       })}
     </nav>
@@ -201,12 +204,13 @@ export function Shell() {
   }
   if (bootState.value === "expired") return <ExpiredLink />
   const globalOn = (id: string) => routeKey.value === id
-  const others = domains.value.filter((item) => item.scope !== "global" && item.name !== domainName.value)
+  const listed = (item: { scope?: string; name: string }) => item.scope !== "global" || item.name === "general"
+  const others = domains.value.filter((item) => item.name !== domainName.value && listed(item))
   return (
     <>
       <header class="shell">
         <div class="bar">
-          <a class="brand" href="#screen=home" aria-label="OpenBoard" title="Home" onClick={(event) => { event.preventDefault(); go("#screen=home") }}>
+          <a class="brand" href="#screen=home" aria-label="OpenBoard Home" title="Home" onClick={(event) => { event.preventDefault(); go("#screen=home") }}>
             <Mark />
             <span class="wordmark">OpenBoard</span>
           </a>
@@ -217,7 +221,7 @@ export function Shell() {
           </button>
           <span class="divider" aria-hidden="true" />
           <Menu class="domain" label={domain?.title ?? "Domain"} icon={domain?.icon} open={menu === "domain"} onToggle={() => setMenu(menu === "domain" ? "" : "domain")}>
-            {domains.value.filter((item) => item.scope !== "global").map((item) => (
+            {domains.value.filter((item) => listed(item)).map((item) => (
               <MenuItem
                 label={item.title}
                 detail={item.waiting ? String(item.waiting) : ""}

@@ -35,7 +35,7 @@ export type Workflow = { name: string; applies_to: string; flow: FlowEntry[]; tr
 export type DomainScreen = {
   id: string
   title: string
-  layout: "board" | "list" | "timeline" | "home"
+  layout: "board" | "list" | "timeline" | "home" | "context"
   kinds?: string[]
   statuses?: string[]
   columns?: string[]
@@ -502,8 +502,9 @@ function parseScreens(name: string, raw: unknown): DomainScreen[] {
     if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`Invalid screens[${i}] for ${name}.`)
     const row = item as Record<string, unknown>
     if (typeof row.id !== "string" || !row.id || typeof row.title !== "string" || !row.title
-      || (row.layout !== "board" && row.layout !== "list" && row.layout !== "timeline" && !(row.layout === "home" && row.builtin === "home"))
-      || (row.builtin === "home" && row.layout !== "home"))
+      || (row.layout !== "board" && row.layout !== "list" && row.layout !== "timeline" && !(row.layout === "home" && row.builtin === "home") && !(row.layout === "context" && row.builtin === "context"))
+      || (row.builtin === "home" && row.layout !== "home")
+      || (row.builtin === "context" && row.layout !== "context"))
       throw new Error(`Invalid screens[${i}] for ${name}.`)
     const strings = (value: unknown) => value === undefined || (Array.isArray(value) && value.every((v) => typeof v === "string" && v))
     if (!strings(row.kinds) || !strings(row.statuses) || !strings(row.columns))

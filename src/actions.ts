@@ -1,3 +1,4 @@
+import { LIMITS, NOTE_ID, STAGES } from "./context.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { Board, KINDS } from "./store.ts"
 
@@ -14,7 +15,7 @@ function bodyText(value: string): string | null {
   return normalized
 }
 
-export function actionFrom(body: unknown): WebAction | { error: string; message?: string } {
+export function actionFrom(body: unknown): WebAction | { error: string; message?: string; field?: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "invalid" }
   const raw = body as Record<string, unknown>
   if (typeof raw.action !== "string") return { error: "invalid" }
@@ -86,6 +87,30 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     return { action, args }
   }
   if (action === "runner_stop" || action === "setup_dismiss") return { action, args: {} }
+  if (action === "context_save") {
+    const args: Record<string, unknown> = {}
+    for (const key of ["pitch", "focus", "guidance"] as const) {
+      if (raw[key] === undefined) continue
+      if (typeof raw[key] !== "string") return { error: "invalid", field: key }
+      const parsed = key === "guidance" ? bodyText(raw[key] as string) : flatten(raw[key] as string)
+      if (parsed === null) return { error: "invalid", field: key }
+      const value = key === "guidance" ? parsed.trim() : parsed
+      if (value.length > LIMITS[key]) return { error: "too_large", field: key }
+      args[key] = value
+    }
+    if (raw.stage !== undefined) {
+      if (typeof raw.stage !== "string") return { error: "invalid", field: "stage" }
+      const stage = flatten(raw.stage)
+      if (stage && !(STAGES as readonly string[]).includes(stage)) return { error: "invalid", field: "stage" }
+      args.stage = stage
+    }
+    return { action, args }
+  }
+  if (action === "note_delete") {
+    const id = raw.id
+    if (typeof id !== "string" || !NOTE_ID.test(id)) return { error: "invalid", field: "id" }
+    return { action, args: { id } }
+  }
   if (action === "runner_resume") {
     const role = plain("role")
     if (role === null) return { error: "invalid" }

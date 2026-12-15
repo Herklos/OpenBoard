@@ -95,6 +95,31 @@ h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
 .events li { display: flex; gap: 8px; padding: 4px 0; }
 .events code { font: 400 var(--t-meta) var(--font-mono); }
 [data-idle] li { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
+.context-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.context-form { grid-column: 1; grid-row: 1 / span 2; }
+.context-info { grid-column: 2; grid-row: 1; }
+.context-notes { grid-column: 2; grid-row: 2; }
+.context-banner { margin-bottom: 16px; }
+.field-line { display: flex; justify-content: space-between; gap: 8px; }
+.count { color: var(--ink-3); font: 500 var(--t-meta) var(--font-sans); font-variant-numeric: tabular-nums; }
+.context-form textarea { height: auto; min-height: 7.5rem; padding: 8px 10px; resize: vertical; }
+@media (max-width: 479px) {
+  .context-form textarea { height: auto; min-height: 7.5rem; }
+}
+.context-form input[aria-invalid="true"], .context-form textarea[aria-invalid="true"] { border-color: var(--danger); }
+.context-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.context-foot p { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ink-2); }
+.note-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.note-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border); }
+.note-row p { margin: 4px 0 0; }
+.note-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+@media (max-width: 900px) {
+  .context-layout { grid-template-columns: minmax(0, 1fr); }
+  .context-info { grid-column: 1; grid-row: 1; }
+  .context-form { grid-column: 1; grid-row: 2; }
+  .context-notes { grid-column: 1; grid-row: 3; }
+}
 .page-head, .head-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .page-head { margin-bottom: 16px; }
 .board-cols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; align-items: start; }

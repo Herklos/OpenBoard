@@ -196,6 +196,12 @@ function applyRoute(rows: DomainRow[]): void {
   const picked = rows.find((row) => row.name === params.get("domain")) ?? rows.find((row) => row.scope !== "global") ?? rows[0]
   domainName.value = picked?.name ?? ""
   const tab = picked?.screens.find((item) => item.id === params.get("dscreen")) ?? picked?.screens[0]
+  if (tab?.builtin === "home") {
+    routeKey.value = "home"
+    routeName.value = "Home"
+    newLabel.value = labelFor(picked?.defaultNew)
+    return
+  }
   routeKey.value = tab ? `domain:${picked?.name}:${tab.id}` : "home"
   routeName.value = tab?.title ?? "Home"
   newLabel.value = labelFor(tab?.kind ?? picked?.defaultNew)
@@ -270,7 +276,7 @@ export async function refresh(): Promise<void> {
       icon: row.icon,
       waiting: waiting.get(row.name) ?? 0,
       defaultNew: row.default_new,
-      screens: (row.screens ?? []).filter((screen) => screen.builtin !== "agents" && screen.builtin !== "home").map((screen) => ({
+      screens: (row.screens ?? []).filter((screen) => screen.builtin !== "agents").map((screen) => ({
         id: screen.id,
         title: screen.title || screen.id,
         builtin: screen.builtin,
