@@ -3,7 +3,7 @@ content: full
 title: Engineering
 summary: Specify, build and maintain the product.
 icon: code
-workflows: [coding-task, spec-change, decision-record]
+workflows: [coding-task, chore, bug-fix, spike, spec-change, decision-record]
 ready: The spec and acceptance criteria are approved.
 done: Tests pass and the validator can reproduce the evidence.
 skills: {manager: plan, executor: build, validator: verify}

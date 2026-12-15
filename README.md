@@ -123,7 +123,7 @@ These commands write one file in `.board/inbox/` and do not call a model. The pr
 
 | Gesture | Command | No server |
 | --- | --- | --- |
-| File a record | `openboard file --kind spec_row --title "…"` with optional repeatable `--field key=value` and `--ref ID` | exit 2, the file stays queued |
+| File a record | `openboard file --kind spec_row --title "…"` with optional `--workflow name`, repeatable `--field key=value` and `--ref ID` | exit 2, the file stays queued |
 | Approve what you were shown | `openboard approve S-1 --yes` | exit 2, the record is not decided |
 | Reject | `openboard reject S-1 --note "…"` | exit 2, the record is not decided |
 | Send back | `openboard requeue T-1` | exit 2, the record stays parked |

@@ -31,7 +31,7 @@ export type FlowEntry =
   | { step: string; requires?: string[]; on_reject?: string; max_loops?: number; on_exhausted?: "human" | "fail" }
   | { gate: string; then?: { status?: string } }
   | { file: { kind: string; into: string } }
-export type Workflow = { name: string; applies_to: string; flow: FlowEntry[]; trigger?: string }
+export type Workflow = { name: string; applies_to: string; flow: FlowEntry[]; trigger?: string; label?: string; summary?: string; template?: string }
 export type DomainScreen = {
   id: string
   title: string
@@ -602,6 +602,20 @@ export function removeMatchingRoles(yamlText: string, expected: Record<string, u
   return { text: removed.length ? String(doc) : yamlText, removed, custom }
 }
 
+export function parseWorkflow(raw: unknown, file: string): Workflow {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`Invalid workflow metadata in ${file}.`)
+  const w = raw as Record<string, unknown>
+  if (typeof w.name !== "string" || typeof w.applies_to !== "string" || !Array.isArray(w.flow))
+    throw new Error(`Invalid workflow metadata in ${file}.`)
+  const extra: { label?: string; summary?: string; template?: string } = {}
+  for (const key of ["label", "summary", "template"] as const) {
+    if (w[key] === undefined) continue
+    if (typeof w[key] !== "string") throw new Error(`Invalid workflow ${key} in ${file}.`)
+    extra[key] = w[key]
+  }
+  return { name: w.name, applies_to: w.applies_to, flow: w.flow as FlowEntry[], trigger: w.trigger as string | undefined, ...extra }
+}
+
 export function splitsTasks(text: string): boolean {
   return /^\s*-\s*step:\s*planner\.split_tasks\b/m.test(text)
 }
@@ -753,10 +767,8 @@ export function loadConfig(boardDir: string): Config {
   const wfDir = join(boardDir, "workflows")
   if (existsSync(wfDir)) {
     for (const f of readdirSync(wfDir).filter((n) => n.endsWith(".yaml")).sort()) {
-      const w = parse(readFileSync(join(wfDir, f), "utf8"), { prettyErrors: false })
-      if (typeof w?.name !== "string" || typeof w.applies_to !== "string" || !Array.isArray(w.flow))
-        throw new Error(`Invalid workflow metadata in ${f}.`)
-      workflows[w.name] = { name: w.name, applies_to: w.applies_to, flow: w.flow, trigger: w.trigger }
+      const w = parseWorkflow(parse(readFileSync(join(wfDir, f), "utf8"), { prettyErrors: false }), f)
+      workflows[w.name] = w
     }
   }
   const approvals = parseApprovals(raw.approvals)

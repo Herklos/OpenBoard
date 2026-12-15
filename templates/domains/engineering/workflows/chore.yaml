@@ -1,0 +1,14 @@
+name: chore
+applies_to: task
+label: Chore
+summary: A small change that needs no spec.
+template: |
+  ## What to change
+
+flow:
+  - step: builder.implement
+    requires: [tests_pass]
+  - step: reviewer.verify
+    on_reject: builder.implement
+    max_loops: 3
+    on_exhausted: human

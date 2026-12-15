@@ -83,6 +83,10 @@ The spec stays `approved`. File the work, then submit this step.
 
 `board_submit` is refused with `tasks_cite_spec` until a task you filed cites the spec. Follow `next`.
 
+## Investigate
+
+When the step is `planner.investigate`, do not change code. Read the record and the code it names. Put what you learned, what you ruled out, and what you would try next in the `board_submit` summary, or in a note on the record.
+
 ## Plans and phases
 
 When the step is a roadmap phase or a plan: break work into tasks that one builder can finish and one reviewer can check in one sitting. A task that would need more than one coherent commit is two tasks. Give each task its bar (the rows it cites). Order tasks by dependency, say which can run in parallel, and name the riskiest task first so a failure shows early.

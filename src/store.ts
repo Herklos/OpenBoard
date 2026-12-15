@@ -8,8 +8,47 @@ import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
 import { holderAdvice, lockedMessage, LockHeld, processAlive, processCommand, processStart, sameProcessStart } from "./lock.ts"
 import { sanitizeProviderText, type Cause } from "./cause.ts"
-import { familyOf, KINDS, triggerMatches, type Config, type FlowEntry, type Role, type Trigger } from "./config.ts"
+import { familyOf, KINDS, triggerMatches, type Config, type FlowEntry, type Role, type Trigger, type Workflow } from "./config.ts"
 export { KINDS }
+
+function filingDomain(config: Config, domainName: string | undefined) {
+  const name = domainName === undefined ? undefined : canonicalDomain(domainName)
+  const domain = name !== undefined && Object.hasOwn(config.domains, name) ? config.domains[name] : undefined
+  if (domainName !== undefined && (!domain || domain.scope === "global"))
+    throw new BoardError("unknown_domain", `Domain ${domainName} is not installed.`, "Install it with openboard domain install.")
+  return domain
+}
+
+export function selectWorkflow(config: Config, input: { kind: string; workflow?: string; domain?: string }): Workflow {
+  const applies = (w: Workflow) => w.applies_to.split(",").some((kind) => kind.trim() === input.kind)
+  const domain = filingDomain(config, input.domain)
+  const inDomain = (w: Workflow) => !domain || domain.workflows.includes(w.name)
+  const auto = (w: Workflow) => applies(w) && inDomain(w) && !w.trigger && !w.flow.some((entry) => "file" in entry)
+  const candidates = Object.values(config.workflows).filter(auto)
+  const ownerName = domain?.name ?? (() => {
+    for (const row of Object.values(config.domains)) {
+      if ((row.owns ?? []).includes(input.kind)) return canonicalDomain(row.name)
+    }
+  })()
+  const preferred = () => {
+    if (candidates.length <= 1) return candidates[0]
+    const order = ownerName ? config.domains[canonicalDomain(ownerName)]?.workflows : undefined
+    if (!order) return undefined
+    for (const listed of order) {
+      const hit = candidates.find((w) => w.name === listed)
+      if (hit) return hit
+    }
+    return undefined
+  }
+  if (input.workflow === undefined && candidates.length > 1 && !preferred())
+    throw new BoardError("workflow_required", `Several workflows apply to ${input.kind}.`, `Choose a workflow: ${candidates.map((w) => w.name).join(", ")}.`)
+  const wf = input.workflow === undefined ? preferred() : Object.hasOwn(config.workflows, input.workflow) && inDomain(config.workflows[input.workflow]!) ? config.workflows[input.workflow] : undefined
+  if (!wf) throw new BoardError("no_workflow", `No workflow ${input.workflow ?? `for kind ${input.kind}`}.`, input.workflow ? WORKFLOW_HINT : workflowInstallHint(input.kind))
+  if (!applies(wf)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`, "Choose a workflow for this kind.")
+  if (wf.flow.some((entry) => "file" in entry))
+    throw new BoardError("workflow_unsupported", `Workflow ${wf.name} contains a file entry.`, "File workflow entries are not supported yet; use another workflow.")
+  return wf
+}
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag, publishDecision } from "./decisions.ts"
 
@@ -1349,32 +1388,8 @@ export class Board {
       if (!this.role(actorRole).writes.includes(input.kind))
         throw new BoardError("role_cannot_write", `Role ${actorRole} may not file ${input.kind}.`, "Ask a role that writes this kind, or ask the owner (/file in the owner agent).")
     }
-    const applies = (w: Config["workflows"][string]) => w.applies_to.split(",").some((kind) => kind.trim() === input.kind)
-    const name = input.domain === undefined ? undefined : canonicalDomain(input.domain)
-    const domain = name !== undefined && Object.hasOwn(this.config.domains, name) ? this.config.domains[name] : undefined
-    if (input.domain !== undefined && (!domain || domain.scope === "global"))
-      throw new BoardError("unknown_domain", `Domain ${input.domain} is not installed.`, "Install it with openboard domain install.")
-    const inDomain = (w: Config["workflows"][string]) => !domain || domain.workflows.includes(w.name)
-    const auto = (w: Config["workflows"][string]) => applies(w) && inDomain(w) && !w.trigger && !w.flow.some((entry) => "file" in entry)
-    const candidates = Object.values(this.config.workflows).filter(auto)
-    const ownerName = domain?.name ?? this.ownerOfKind(input.kind)
-    const preferred = () => {
-      if (candidates.length <= 1) return candidates[0]
-      const order = ownerName ? this.config.domains[ownerName]?.workflows : undefined
-      if (!order) return undefined
-      for (const name of order) {
-        const hit = candidates.find((w) => w.name === name)
-        if (hit) return hit
-      }
-      return undefined
-    }
-    if (input.workflow === undefined && candidates.length > 1 && !preferred())
-      throw new BoardError("workflow_required", `Several workflows apply to ${input.kind}.`, `Choose a workflow: ${candidates.map((w) => w.name).join(", ")}.`)
-    const wf = input.workflow === undefined ? preferred() : Object.hasOwn(this.config.workflows, input.workflow) && inDomain(this.config.workflows[input.workflow]!) ? this.config.workflows[input.workflow] : undefined
-    if (!wf) throw new BoardError("no_workflow", `No workflow ${input.workflow ?? `for kind ${input.kind}`}.`, input.workflow ? WORKFLOW_HINT : workflowInstallHint(input.kind))
-    if (!applies(wf)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`, "Choose a workflow for this kind.")
-    if (wf.flow.some((entry) => "file" in entry))
-      throw new BoardError("workflow_unsupported", `Workflow ${wf.name} contains a file entry.`, "File workflow entries are not supported yet; use another workflow.")
+    const wf = selectWorkflow(this.config, input)
+    const domain = filingDomain(this.config, input.domain)
     const fields = input.fields === undefined ? {} : checkedFields(input.fields, input.title, (recordId) => this.state.records.has(recordId))
     const cites = input.cites ?? []
     for (const id of cites) this.rec(id)
@@ -1386,8 +1401,9 @@ export class Board {
       }
       return [...input.refs]
     })()
+    const body = (input.body === undefined || input.body.trim() === "") && wf.template ? wf.template : input.body
     const prepared = {
-      kind: input.kind, title: input.title, body: input.body, workflow: wf.name,
+      kind: input.kind, title: input.title, body, workflow: wf.name,
       ...(domain ? { domain: domain.name } : {}), flow: wf.flow, cites,
       ...(refs && refs.length ? { refs } : {}), fields, links: [] as Link[],
     }

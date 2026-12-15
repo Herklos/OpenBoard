@@ -28,13 +28,15 @@ openboard domain install engineering --force
 
 Then, if `planner.writes` in `.board/config.yaml` does not already include `task`, add it there. Do not replace the whole file: it holds your runner settings and any other edit.
 
+A task's type is its workflow. `coding-task` (label Feature) is the default and still needs an approved cited spec before the builder can claim it. `chore` and `bug-fix` are the same builder then reviewer path with no spec. `bug-fix` starts from a template with Repro, Expected, Actual and the failing test. `spike` is `planner.investigate`, then a human gate, and it does not expect a code change. File one with `openboard file --kind task --title "…" --workflow chore`. An empty body is filled from that workflow's template. A body you pass is kept. Filing a `coding-task` with no cite still warns that the builder will not start it. `chore`, `bug-fix` and `spike` do not warn. `openboard domain install engineering --force` copies the new workflow files onto an existing board. Records keep the flow they were filed with.
+
 `openboard doctor` warns, and does not fail, when `.board/workflows/spec-change.yaml` has no `planner.split_tasks` and the template does:
 
 ```
 warn  workflow: workflow spec-change older than the template. Run `openboard domain install engineering --force`
 ```
 
-It also warns, without failing, when the planner role in `.board/config.yaml` has no `task` in its writes (`warn  roles: planner cannot write task records, so planner.split_tasks cannot file tasks. Add `task` to roles.planner.writes in .board/config.yaml`).
+It also warns, without failing, when an engineering workflow file from the template is missing under `.board/workflows` (the line names the workflow and `openboard domain install engineering --force`). It warns, without failing, when the planner role in `.board/config.yaml` has no `task` in its writes (`warn  roles: planner cannot write task records, so planner.split_tasks cannot file tasks. Add `task` to roles.planner.writes in .board/config.yaml`).
 
 The planner's `children.spec_row` is 0. While that role holds a spec, it cannot file another spec, and one call cannot attach a spec as a child. Tests stay in the spec already open. `planner.split_tasks` still files tasks.
 

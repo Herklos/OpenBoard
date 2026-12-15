@@ -67,6 +67,9 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     const domain = plain("domain")
     if (domain === null || domain === "") return { error: "invalid" }
     if (domain !== undefined) args.domain = canonicalDomain(domain)
+    const workflow = plain("workflow")
+    if (workflow === null || workflow === "") return { error: "invalid" }
+    if (workflow !== undefined) args.workflow = workflow
     if (raw.refs !== undefined) {
       if (!Array.isArray(raw.refs) || raw.refs.length > 8 || !raw.refs.every(isRecordId)) return { error: "invalid" }
       args.refs = raw.refs
