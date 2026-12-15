@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.11.0 - 2026-12-15
+
+### Added
+- Context screen in the General domain: pitch, stage, current focus and agent guidance with character counters, agent notes with a delete confirmation, and empty, saving, over-limit, 5 of 5 notes and read-only states. Owner actions `context_save` and `note_delete` on `POST /api/action` (write mode only); agents still cannot edit context or delete notes. `GET /api/context` also returns `updatedAt`.
+- Orchestrator drawer: "Ask the orchestrator… ⌘J" on Home, and ⌘J (Ctrl+J) from any screen opens a 480 px right drawer (full screen on phones) with suggestions before the first message, proposal cards that state each step and count down to expiry, Confirm and Reject, the six-proposal notice and an offline retry that keeps the typed text.
+- `proposal_reject` on `POST /api/action` marks a pending proposal `Rejected` without writing the board.
+- First-run checklist on Home: five self-detecting steps with copyable commands (`openboard domain install engineering`, `openboard up`) or links (Open Context, New spec), a progress bar, an "All set" callout and Dismiss.
+- Keyboard shortcuts sheet on `?` (fine pointers only) and j/k focus with Enter and Esc on Board, Tasks, Specs, Reviews, Activity and Needs me, with a one-time hint.
+- Search shows agent notes and handoffs ("Events and handoffs"), with group tabs, group headers and highlighted matches.
+
+### Changed
+- Search is a styled 600 px dialog (full screen below 480 px); Tab and Shift+Tab cycle the visible result groups; Esc clears the query, then closes.
+- `GET /api/chat` can report `Rejected` and an `appliedId`; `GET /api/cards/:id/events` includes `outcome` on a runner stop.
+- The page script budget is 160 kB (0.10.0: 140 kB) for the five new screens.
+
+### Fixed
+- A normal session stop no longer shows as "failed" in the card drawer timeline.
+- The search results list has an accessible name (axe).
+
+### Migration
+- None. Existing `.board/context.yaml`, notes and chat history load unchanged. Confirm still uses `POST /api/action` with the proposal action, fields, `proposalId` and `via: "web"`.
+
+### Known limitations
+- The orchestrator has no Stop control (there is no stop API) and a direct request is not applied without a proposal.
+- No Comment action.
+
 ## 0.10.0 - 2026-12-15
 
 ### Added
