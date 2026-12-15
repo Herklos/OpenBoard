@@ -583,10 +583,15 @@ function clock(at: string): string {
   return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`
 }
 
+function filingVerb(verb: string): boolean {
+  const name = verb.toLowerCase()
+  return name === "filed" || name === "record_filed" || name === "created"
+}
+
 function groupKind(event: TimelineEvent): "filed" | "guard" | "verdict" | "handoff" | "session" | "single" {
   const verb = event.verb.toLowerCase()
   if (event.kind === "handoff") return "handoff"
-  if (verb === "filed") return "filed"
+  if (filingVerb(verb)) return "filed"
   if (verb === "accepted" || verb === "approved" || verb === "rejected") return "verdict"
   if (verb === "blocked" || verb === "block" || verb.includes("guard") || /no approved spec/i.test(event.reason ?? "")) return "guard"
   if (event.session) return "session"
@@ -678,6 +683,21 @@ export function groupEvents(events: TimelineEvent[], lease?: unknown, now = Date
     })
   }
   const stamp = (value: number) => Number.isFinite(value) ? value : 0
+  const filings = groups.filter((group) => group.key.startsWith("filed:"))
+  if (filings.length > 1) {
+    const oldest = filings.reduce((best, group) => {
+      const earlier = stamp(group.at) < stamp(best.at) || (stamp(group.at) === stamp(best.at) && group.seq < best.seq)
+      return earlier ? group : best
+    })
+    for (const group of filings) {
+      if (group === oldest) continue
+      group.key = `single:${group.seq}`
+      group.label = "Moved to the next step"
+      group.single = true
+      group.events = []
+      group.steps = ""
+    }
+  }
   groups.sort((a, b) => stamp(b.at) - stamp(a.at) || b.seq - a.seq || b.key.localeCompare(a.key))
   return groups.map(({ at: _at, seq: _seq, ...group }) => group)
 }

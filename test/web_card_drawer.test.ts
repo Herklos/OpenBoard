@@ -657,6 +657,35 @@ test("empty drawer sections stay hidden and a linked card opens in the same draw
   drawer.render(null, root)
 })
 
+test("a history filing is labeled once and later advances stay step moves", async () => {
+  const at = (hour: number) => `2026-01-01T${String(hour).padStart(2, "0")}:00:00.000Z`
+  record = {
+    id: "S-2",
+    kind: "spec_row",
+    title: "Whisper",
+    status: "open",
+    phase: "queued",
+    column: "queued",
+    history: [
+      { seq: 1, ts: at(0), event: "record_filed", by: { role: "planner" } },
+      { seq: 2, ts: at(1), event: "advanced", by: { role: "planner" } },
+      { seq: 3, ts: at(2), event: "advanced", by: { role: "planner" } },
+      { seq: 4, ts: at(3), event: "advanced", by: { role: "planner" } },
+    ],
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "S-2", onClose: () => {} }), root)
+  await flush()
+  assert.equal(root.textContent.match(/Filed by/g)?.length ?? 0, 1)
+  assert.match(root.textContent, /Filed by planner/)
+  assert.equal(root.textContent.match(/Moved to the next step/g)?.length ?? 0, 3)
+  drawer.render(null, root)
+})
+
 test("more than 20 timeline groups offer Show older", async () => {
   record = { id: "T-9", kind: "task", title: "Long", status: "ready" }
   eventsBody = Promise.resolve({
