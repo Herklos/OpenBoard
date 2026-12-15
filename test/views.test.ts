@@ -643,6 +643,8 @@ test("view and column names are locked to the contract", () => {
   for (const [key, value] of Object.entries(BOUNDS)) assert.match(contract, new RegExp(`${key} \\| ${value}`))
   assert.match(contract, /`usage_stopped` \(a journaled hard stop from `usage\.stop`, the same source as `views\.needs\.usageStop` and `observe\.ts` `waitingReason`\)/)
   assert.doesNotMatch(contract, /`usage_stopped` \(a `runner\.stop` file that starts with `usage`\)/)
+  assert.match(contract, /sets that check to `warn`, never `fail`\. and `release` \(release pace from `release` records:/)
+  assert.doesNotMatch(contract, /never `fail` and `release`/)
 })
 
 test("actorOf labels owner via, runner_*, system events and by/lease/last roles", () => {

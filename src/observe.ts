@@ -455,7 +455,7 @@ export function liveAgents(input: {
     else if (reason === "plugin_reloaded") why = "Stopped: the plugin reloaded."
     else why = `${state === "disabled" ? "Disabled" : "Stopped"}: ${reason ?? "stopped"}.`
     const paused = !session ? quotaHold(input.events, role, input.models) : undefined
-    if (paused && state === "idle") {
+    if (paused) {
       reason = "quota_paused"
       why = quotaPauseWhy(role, paused.provider, paused.until)
     }
