@@ -11,7 +11,7 @@ test("the build is deterministic: two builds are byte for byte identical", () =>
   const a = tmp(), b = tmp()
   build(a)
   build(b)
-  assert.deepEqual(readdirSync(a).sort(), ["BUILD.json", "cli.js", "plugin.js", "tui.js"])
+  assert.deepEqual(readdirSync(a).sort(), ["BUILD.json", "cli.js", "next.css", "next.html", "next.js", "plugin.js", "tui.js"])
   for (const f of readdirSync(a)) {
     if (f === "BUILD.json") {
       const left = JSON.parse(readFileSync(join(a, f), "utf8")) as { built_at: string; git_dirty: boolean }
@@ -50,6 +50,6 @@ test("a rebuild replaces each output file instead of rewriting it in place", () 
   build(out)
   const first = inodes()
   build(out)
-  assert.deepEqual(first.map(([f]) => f), ["BUILD.json", "cli.js", "plugin.js", "tui.js"])
+  assert.deepEqual(first.map(([f]) => f), ["BUILD.json", "cli.js", "next.css", "next.html", "next.js", "plugin.js", "tui.js"])
   for (const [i, [f, ino]] of inodes().entries()) assert.notEqual(ino, first[i]![1], f)
 })

@@ -141,11 +141,11 @@ const stamp = {
   node: process.version,
 }
 mkdirSync(out, { recursive: true })
-writeFileSync(join(out, "next.html"), nextHtml)
-writeFileSync(join(out, "next.js"), nextJs)
-writeFileSync(join(out, "next.css"), nextCss)
 const stage = mkdtempSync(join(out, ".stage-"))
 try {
+  writeFileSync(join(stage, "next.html"), nextHtml)
+  writeFileSync(join(stage, "next.js"), nextJs)
+  writeFileSync(join(stage, "next.css"), nextCss)
   await build({
     entryPoints: { plugin: join(root, "src/plugin.ts"), cli: join(root, "src/main.ts"), tui: join(root, "clients/tui/index.ts") },
     outdir: stage,
