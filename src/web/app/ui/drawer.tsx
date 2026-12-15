@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useRef } from "preact/hooks"
 import type { ComponentChildren } from "preact"
-import { clip, oneLine } from "../../../text.ts"
-import { getJson } from "../data.ts"
 
 const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
 
@@ -30,32 +28,13 @@ export function Drawer(props: { title: string; onClose: () => void; children: Co
   }, [props.title])
   return (
     <div class="drawer-back" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose() }}>
-      <aside class="drawer" role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1} ref={ref}>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1} ref={ref} onMouseDown={(event) => {
+        const node = event.target instanceof Element ? event.target.closest("button, summary") : null
+        if (node && event.currentTarget.contains(node)) event.preventDefault()
+      }}>
         {props.children}
       </aside>
     </div>
   )
 }
 
-type OpenRecord = { title?: string; status?: string; step?: string; reason?: string | null; body?: string }
-
-export function RecordDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const [record, setRecord] = useState<OpenRecord | null>(null)
-  useEffect(() => {
-    let stop = false
-    void getJson(`/api/record/${encodeURIComponent(id)}`).then((body) => {
-      if (!stop) setRecord(body as OpenRecord)
-    }).catch(() => { if (!stop) setRecord(null) })
-    return () => { stop = true }
-  }, [id])
-  const summary = record?.body ? clip(oneLine(record.body), 160) : ""
-  return (
-    <Drawer title={id} onClose={onClose}>
-      <p>{record?.title ?? ""}</p>
-      <p>State {record?.status ?? ""}</p>
-      <p>Step {record?.step ?? ""}</p>
-      <p>Reason {record?.reason ?? ""}</p>
-      {summary ? <p>{summary}</p> : null}
-    </Drawer>
-  )
-}

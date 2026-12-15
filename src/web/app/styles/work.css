@@ -31,6 +31,13 @@ main[data-dim="true"] { opacity: 0.55; }
 .field select { height: var(--control-h); }
 .drawer { display: flex; flex-direction: column; padding: 0; }
 .drawer-head, .drawer-body, .drawer-foot { padding: 16px 18px; }
+.drawer-head .btn-icon { margin-left: auto; }
+.drawer details > summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; }
+.drawer details > summary::-webkit-details-marker { display: none; }
+.drawer details > summary::before { content: "▸"; display: inline-block; transition: transform 180ms; }
+.drawer details[open] > summary::before { transform: rotate(90deg); }
+.drawer button:focus:not(:focus-visible),
+.drawer summary:focus:not(:focus-visible) { outline: none; }
 .drawer-body { overflow: auto; flex: 1; }
 .drawer-foot { position: sticky; bottom: 0; background: var(--surface-1); border-top: 1px solid var(--border); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }

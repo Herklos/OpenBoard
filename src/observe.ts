@@ -90,10 +90,10 @@ export function waitingReason(input: {
   const events = input.events ?? []
   const merge = input.id ? mergeWaitOf(events, input.id) : undefined
   if (merge) return { code: "merge_wait", text: `Waiting to merge ${merge.branch} into ${merge.base} first.` }
-  if (input.gate.usageStopped) return { code: "usage_stopped", text: "usage stop" }
+  if (input.gate.usageStopped) return { code: "usage_stopped", text: "Stopped: usage limit. New sessions are paused." }
   if (!input.gate.on) return { code: "no_runner", text: input.gate.why }
-  if (input.leaseActive) return { code: "lease_active", text: "lease active" }
-  if (input.busy) return { code: "role_busy", text: "max_concurrent" }
+  if (input.leaseActive) return { code: "lease_active", text: "A session is running on this card." }
+  if (input.busy) return { code: "role_busy", text: "The runner is at its session cap." }
   if (input.leaseExpired) return { code: "lease_expired", text: "The lease expired." }
   const stop = input.id ? lastStopFor(events, input.id) : undefined
   if (stop?.data.reason === "step_limit") return { code: "step_limit", text: "The last session stopped at the step limit." }

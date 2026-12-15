@@ -1,7 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
-import { connected, getJson, revision, routeKey } from "./data.ts"
+import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { criteriaCount, epicGroups, metaLine, moveRow, pillKind, progressBar, recordsQuery, reviewRows, type BoardItem } from "./present.ts"
-import { RecordDrawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 
@@ -9,7 +8,6 @@ export function RecordList({ title, kinds, statuses = [], reviews }: { title: st
   const [items, setItems] = useState<BoardItem[]>([])
   const [titles, setTitles] = useState<Map<string, string>>(new Map())
   const [index, setIndex] = useState(0)
-  const [open, setOpen] = useState<BoardItem | null>(null)
   const live = connected.value
   const tick = revision.value
   useEffect(() => {
@@ -40,7 +38,7 @@ export function RecordList({ title, kinds, statuses = [], reviews }: { title: st
       event.preventDefault()
       if (event.key === "Enter") {
         const row = flat[index]
-        if (row) setOpen(row)
+        if (row) openId.value = row.id
         return
       }
       setIndex((current) => moveRow(current, flat.length, event.key))
@@ -65,7 +63,7 @@ export function RecordList({ title, kinds, statuses = [], reviews }: { title: st
               const criteria = criteriaCount(row)
               return (
                 <li key={row.id}>
-                  <button type="button" class="row" aria-current={on ? "true" : undefined} aria-label={`${row.id} ${row.title ?? ""}`} onClick={() => setOpen(row)}>
+                  <button type="button" class="row" aria-current={on ? "true" : undefined} aria-label={`${row.id} ${row.title ?? ""}`} onClick={() => { openId.value = row.id }}>
                     <IdChip id={row.id} />
                     <span class="row-title">{row.title}</span>
                     <Pill kind={pillKind(row)} />
@@ -78,7 +76,6 @@ export function RecordList({ title, kinds, statuses = [], reviews }: { title: st
           </ul>
         </section>
       ))}
-      {open ? <RecordDrawer id={open.id} onClose={() => setOpen(null)} /> : null}
     </section>
   )
 }

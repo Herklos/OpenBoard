@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { activityEvents, agents, go, home, liveAgents, runner } from "./data.ts"
+import { activityEvents, agents, go, home, liveAgents, openId, runner } from "./data.ts"
 import { activityLines } from "../event-label.ts"
 import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
 import { Card } from "./ui/card.tsx"
@@ -73,7 +73,7 @@ export function AgentsScreen() {
                 ))}
               </ul>
               {agent.card?.id ? (
-                <a href={`#card=${encodeURIComponent(agent.card.id)}`} onClick={(event) => { event.preventDefault(); go(`#card=${encodeURIComponent(agent.card!.id!)}`) }}>Open card timeline</a>
+                <a href={`#record=${encodeURIComponent(agent.card.id)}`} onClick={(event) => { event.preventDefault(); openId.value = agent.card!.id! }}>Open card timeline</a>
               ) : null}
             </article>
           </Card>

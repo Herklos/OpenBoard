@@ -1,4 +1,4 @@
-import { ago, composerKindLabel, duration, needsApplies, noteRequired, searchLoadedLabel } from "../text.ts"
+import { ago, composerKindLabel, needsApplies, noteRequired, searchLoadedLabel } from "../text.ts"
 
 export type NeedRow = Record<string, unknown>
 export type SectionId = "approval" | "blocked" | "question"
@@ -106,6 +106,29 @@ export function metaValue(value: unknown): string {
   return String(value)
 }
 
+export function drawerMeta(parts: { value: unknown; label?: string }[]): string {
+  return parts.flatMap((part) => {
+    if (part.value === undefined || part.value === null || part.value === "") return []
+    return [part.label ? `${part.value} ${part.label}` : String(part.value)]
+  }).join(" · ")
+}
+
+export function humanSpan(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds))
+  if (total < 60) return `${total} s`
+  const minutes = Math.floor(total / 60)
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  const remMin = minutes % 60
+  if (hours < 24) {
+    if (hours > 10 || remMin === 0) return `${hours} h`
+    return `${hours} h ${remMin} min`
+  }
+  const days = Math.floor(hours / 24)
+  const remH = hours % 24
+  return remH ? `${days} d ${remH} h` : `${days} d`
+}
+
 export function ageLabel(seconds: unknown): string {
   return typeof seconds === "number" ? ago(seconds) : ""
 }
@@ -150,15 +173,12 @@ export function offsetLabel(origin: string, at: string): string {
 }
 
 export function durationLabel(ms: unknown): string {
-  return typeof ms === "number" && ms >= 1000 ? duration(ms) : ""
+  return typeof ms === "number" && ms >= 1000 ? humanSpan(Math.floor(ms / 1000)) : ""
 }
 
 export function elapsedClock(seconds: unknown): string {
   if (typeof seconds !== "number" || !Number.isFinite(seconds)) return ""
-  const total = Math.max(0, Math.floor(seconds))
-  const minutes = Math.floor(total / 60)
-  const rem = total % 60
-  return `${minutes}m ${String(rem).padStart(2, "0")}s`
+  return humanSpan(seconds)
 }
 
 export type HistoryMilestone = { ts?: string; milestone?: string; event?: string; reason?: string; changes?: { field?: unknown; from?: unknown; to?: unknown }[] }
