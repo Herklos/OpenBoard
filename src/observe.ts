@@ -97,7 +97,7 @@ export function waitingReason(input: {
   if (stop?.data.reason === "step_limit") return { code: "step_limit", text: "The last session stopped at the step limit." }
   const cause = stop && isObject(stop.data.cause) ? stop.data.cause : undefined
   if (typeof cause?.status === "number") {
-    const provider = typeof cause.provider === "string" && cause.provider ? cause.provider : "provider"
+    const provider = clip(cause.provider) || "provider"
     return { code: "provider_failing", text: `${provider} is failing (HTTP ${cause.status}).` }
   }
   if (!input.triggered) return { code: "not_triggered", text: "no trigger matches" }

@@ -5,6 +5,7 @@ import { test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
 import { loadConfig } from "../src/config.ts"
 import type { BoardEvent } from "../src/events.ts"
+import { waitingReason } from "../src/observe.ts"
 import { formatEvent, formatStatus, formatToolGroup, renderTail, tailState } from "../src/tail.ts"
 import { formatTokenCount } from "../src/text.ts"
 import { startUpLog } from "../src/up-log.ts"
@@ -19,6 +20,32 @@ async function waitFor(lines: string[], text: string) {
   for (let i = 0; i < 80 && !lines.some((s) => s.includes(text)); i++) await delay(25)
   assert.ok(lines.some((s) => s.includes(text)), lines.join("\n") || `missing ${text}`)
 }
+
+test("provider failing waiting text clips a long markup provider name", () => {
+  const provider = "\u001b[31m<script>alert(1)</script>\n" + "P".repeat(400)
+  const reason = waitingReason({
+    column: "queued",
+    depends: [],
+    gate: { on: true, why: "on", usageStopped: false },
+    busy: false,
+    leaseActive: false,
+    triggered: true,
+    id: "T-1",
+    events: [{
+      ts,
+      type: "runner_stopped",
+      data: { id: "T-1", reason: "provider_error", cause: { status: 503, provider } },
+    }],
+  })
+  assert.equal(reason?.code, "provider_failing")
+  const text = reason?.text ?? ""
+  assert.equal(text.includes("\u001b"), false)
+  assert.equal(text.includes("\n"), false)
+  const name = text.slice(0, text.indexOf(" is failing"))
+  assert.ok(name.length > 0 && name.length <= 200)
+  assert.match(text, /<script>alert\(1\)<\/script>/)
+  assert.match(text, /HTTP 503/)
+})
 
 test("token totals stay under one decimal and use M from a million", () => {
   assert.equal(formatTokenCount(725), "725")
