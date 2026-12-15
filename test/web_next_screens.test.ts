@@ -353,12 +353,11 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.ok(probe.rowTitles.includes("Newer review"))
         assert.ok(probe.rowTitles.includes("Filter chips"))
         assert.match(probe.text, /of \d+/)
+        assert.equal(probe.current, "")
         await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
         probe = await browser.read(PROBE) as typeof probe
-        assert.equal(probe.current, probe.rowTitles[0], "j stays off Tasks")
-        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); true`)
-        probe = await browser.read(PROBE) as typeof probe
-        assert.equal(probe.drawer, false, "Enter stays off Tasks")
+        assert.equal(probe.current, probe.rowTitles[0], "j focuses the first task")
+        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
         await browser.read(`location.hash = "#domain=engineering&dscreen=specs"; true`)
         await new Promise((resolve) => setTimeout(resolve, 80))
         probe = await browser.read(PROBE) as typeof probe
@@ -375,6 +374,9 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.ok(reviewsReady, `reviews ${width}`)
         probe = await browser.read(PROBE) as typeof probe
         assert.deepEqual(probe.rowTitles, ["Older review", "Newer review"])
+        assert.equal(probe.current, "")
+        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
+        probe = await browser.read(PROBE) as typeof probe
         assert.equal(probe.current, "Older review")
         await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
         probe = await browser.read(PROBE) as typeof probe

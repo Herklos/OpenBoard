@@ -101,20 +101,26 @@ export const doneStep = "Done"
 export const todoStep = "To do"
 export const skipLabel = "Skip to content"
 export const helpTitle = "Keyboard shortcuts"
-export const HELP_ROWS = [
-  ["j / k", "Move list cursor"],
-  ["Enter", "Open card"],
-  ["/", "Quick jump"],
-  ["N", "New record"],
-  ["1–5", "Main screens"],
-  ["6–8", "More screens"],
-  ["A", "Open Agents"],
-  ["D", "Switch domain"],
-  ["r", "Reject · focus Note"],
-  ["⌘/Ctrl+Enter", "Submit decision"],
-  ["?", "This sheet"],
-  ["Esc", "Close"],
-] as const
+export const helpNote = "Shortcuts do nothing while you type in a field, except ⌘K, ⌘J and Esc. On Windows and Linux use Ctrl for ⌘."
+export const helpHint = "j k move · Enter open · ? all shortcuts"
+export const HELP_GROUPS: { title: string; rows: { label: string; chords: string[][] }[] }[] = [
+  { title: "Anywhere", rows: [
+    { label: "New card", chords: [["N"]] },
+    { label: "Search", chords: [["⌘", "K"], ["/"] ] },
+    { label: "Orchestrator", chords: [["⌘", "J"]] },
+    { label: "This sheet", chords: [["?"]] },
+  ] },
+  { title: "Lists", rows: [
+    { label: "Next / previous", chords: [["j"], ["k"]] },
+    { label: "Open", chords: [["Enter"]] },
+    { label: "Leave the list", chords: [["Esc"]] },
+  ] },
+  { title: "Dialogs and drawers", rows: [
+    { label: "Close", chords: [["Esc"]] },
+    { label: "Submit", chords: [["⌘", "Enter"]] },
+    { label: "Next field", chords: [["Tab"]] },
+  ] },
+]
 export const jumpTitle = "Quick jump"
 export const jumpInputLabel = "Search loaded cards and activity"
 export const closeLabel = "Close"

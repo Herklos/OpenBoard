@@ -102,5 +102,8 @@ main[data-dim="true"] { opacity: 0.55; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 [data-search] ul { list-style: none; margin: 8px 0; padding: 0; max-height: 320px; overflow: auto; }
 [data-search] li[aria-selected="true"] { background: var(--surface-3); }
-[data-row][aria-selected="true"] { outline: 2px solid var(--accent); }
+[data-row][aria-selected="true"],
+.bcard[aria-current="true"],
+.row[aria-current="true"],
+[data-list-item][aria-current="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 700px) { .split { grid-template-columns: 1fr; } }

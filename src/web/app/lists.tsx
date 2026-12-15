@@ -1,13 +1,12 @@
 import { useEffect, useState } from "preact/hooks"
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
-import { criteriaCount, epicGroups, metaLine, moveRow, pillKind, progressBar, recordsQuery, reviewRows, type BoardItem } from "./present.ts"
+import { criteriaCount, epicGroups, metaLine, pillKind, progressBar, recordsQuery, reviewRows, type BoardItem } from "./present.ts"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 
 export function RecordList({ title, kinds, statuses = [], reviews }: { title: string; kinds: string[]; statuses?: string[]; reviews?: boolean }) {
   const [items, setItems] = useState<BoardItem[]>([])
   const [titles, setTitles] = useState<Map<string, string>>(new Map())
-  const [index, setIndex] = useState(0)
   const live = connected.value
   const tick = revision.value
   useEffect(() => {
@@ -28,25 +27,6 @@ export function RecordList({ title, kinds, statuses = [], reviews }: { title: st
   }, [routeKey.value, kinds.join(","), statuses.join(","), reviews, live, tick])
   const rows = reviews ? reviewRows(items) : items
   const groups = epicGroups(rows, titles)
-  const flat = groups.flatMap((group) => group.items)
-  useEffect(() => {
-    if (!reviews) return
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target instanceof HTMLElement ? event.target : null
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return
-      if (event.key !== "j" && event.key !== "k" && event.key !== "Enter") return
-      event.preventDefault()
-      if (event.key === "Enter") {
-        const row = flat[index]
-        if (row) openId.value = row.id
-        return
-      }
-      setIndex((current) => moveRow(current, flat.length, event.key))
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [reviews, flat, index])
-  let cursor = -1
   return (
     <section>
       <header class="page-head"><h1 data-screen-name>{title}</h1></header>
@@ -58,12 +38,10 @@ export function RecordList({ title, kinds, statuses = [], reviews }: { title: st
           </header>
           <ul class="rows">
             {group.items.map((row) => {
-              cursor += 1
-              const on = cursor === index
               const criteria = criteriaCount(row)
               return (
                 <li key={row.id}>
-                  <button type="button" class="row" aria-current={on ? "true" : undefined} aria-label={`${row.id} ${row.title ?? ""}`} onClick={() => { openId.value = row.id }}>
+                  <button type="button" class="row" aria-label={`${row.id} ${row.title ?? ""}`} onClick={() => { openId.value = row.id }}>
                     <IdChip id={row.id} />
                     <span class="row-title">{row.title}</span>
                     <Pill kind={pillKind(row)} />

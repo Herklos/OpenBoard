@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
-import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun } from "lucide-preact"
-import { SCHEME_KEY, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
+import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun, X } from "lucide-preact"
+import { HELP_GROUPS, SCHEME_KEY, helpHint, helpNote, helpTitle, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
 import { agentRunning, bootState, domainName, domains, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, skeletonOn, statusKind, statusShort, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
 import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
@@ -11,6 +11,7 @@ import { Search } from "./search.tsx"
 import { CardDrawer, openFromHash } from "./card-drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { Card } from "./ui/card.tsx"
+import { Dialog } from "./ui/dialog.tsx"
 import { Menu, MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
 import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, StoppedBanner, ViewError } from "./states.tsx"
@@ -47,20 +48,100 @@ function Tabs({ row }: { row?: boolean }) {
   )
 }
 
-function moveList(delta: number): void {
-  const rows = [...document.querySelectorAll<HTMLElement>("[data-needs-page] [data-row]")]
-  if (!rows.length) return
-  const current = rows.findIndex((row) => row.getAttribute("aria-selected") === "true")
-  const next = rows[Math.max(0, Math.min(rows.length - 1, (current < 0 ? 0 : current) + delta))]
-  if (!next) return
-  for (const row of rows) row.removeAttribute("aria-selected")
-  next.setAttribute("aria-selected", "true")
+const HINT_KEY = "openboard-list-hint"
+
+function finePointer(): boolean {
+  try { return window.matchMedia("(hover: hover) and (pointer: fine)").matches } catch { return false }
+}
+
+function listRows(): HTMLElement[] {
+  const needs = document.querySelector("[data-needs-page]")
+  if (needs) return [...needs.querySelectorAll<HTMLElement>("[data-row]")]
+  if (document.querySelector(".board-cols")) return [...document.querySelectorAll<HTMLElement>(".board-cols .bcard")]
+  if (document.querySelector("ul.rows")) return [...document.querySelectorAll<HTMLElement>("ul.rows .row")]
+  if (document.querySelector(".feed")) return [...document.querySelectorAll<HTMLElement>(".feed [data-list-item]")]
+  return []
+}
+
+function marked(row: HTMLElement): boolean {
+  return row.getAttribute("aria-current") === "true" || row.getAttribute("aria-selected") === "true"
+}
+
+function clearList(): void {
+  const rows = listRows()
+  const active = document.activeElement
+  for (const row of rows) {
+    row.removeAttribute("aria-current")
+    row.removeAttribute("aria-selected")
+  }
+  if (active instanceof HTMLElement && rows.includes(active)) active.blur()
+}
+
+function moveList(delta: number): boolean {
+  const rows = listRows()
+  if (!rows.length) return false
+  const current = rows.findIndex(marked)
+  const next = rows[current < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, current + delta))]
+  if (!next) return false
+  clearList()
+  next.setAttribute("aria-current", "true")
+  if (next.hasAttribute("data-row")) next.setAttribute("aria-selected", "true")
   next.focus()
+  next.scrollIntoView({ block: "nearest" })
+  return true
+}
+
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => {
+    try { return window.matchMedia(query).matches } catch { return false }
+  })
+  useEffect(() => {
+    const media = window.matchMedia(query)
+    const apply = () => setOn(media.matches)
+    apply()
+    media.addEventListener("change", apply)
+    return () => media.removeEventListener("change", apply)
+  }, [query])
+  return on
+}
+
+function Shortcuts({ onClose }: { onClose: () => void }) {
+  return (
+    <Dialog title={helpTitle} bare onClose={onClose}>
+      <Button class="dialog-x" label="Close" icon={X} iconOnly onClick={onClose} />
+      <div class="shortcuts">
+        {HELP_GROUPS.map((group) => (
+          <section key={group.title}>
+            <h3>{group.title}</h3>
+            <dl>
+              {group.rows.map((row) => (
+                <div class="cut" key={row.label}>
+                  <dt>{row.label}</dt>
+                  <dd>
+                    {row.chords.map((chord, index) => (
+                      <span class="chord" key={chord.join()}>
+                        {index > 0 && chord.length === 1 && row.chords[0]!.length > 1 ? <span class="or">or</span> : null}
+                        {chord.map((key) => <kbd key={key}>{key}</kbd>)}
+                      </span>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+      <p class="shortcut-note">{helpNote}</p>
+    </Dialog>
+  )
 }
 
 export function Shell() {
   const [menu, setMenu] = useState<"domain" | "more" | "">("")
   const [scheme, setScheme] = useState(themeMode(storedScheme()))
+  const [hint, setHint] = useState(false)
+  const fine = useMedia("(hover: hover) and (pointer: fine)")
+  const narrow = useMedia("(max-width: 479px)")
   useEffect(() => {
     openFromHash()
     window.addEventListener("hashchange", openFromHash)
@@ -68,18 +149,43 @@ export function Shell() {
     return () => { window.removeEventListener("hashchange", openFromHash); window.removeEventListener("popstate", openFromHash) }
   }, [])
   useEffect(() => {
+    if (!hint) return
+    const id = window.setTimeout(() => setHint(false), 4000)
+    return () => window.clearTimeout(id)
+  }, [hint])
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null
       const typing = Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"))
-      const metaK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
-      if (event.key === "Escape") { setMenu(""); panel.value = "" }
+      const meta = event.metaKey || event.ctrlKey
+      const metaK = meta && event.key.toLowerCase() === "k"
+      if (event.key === "Escape") { setMenu(""); panel.value = ""; clearList(); return }
       if (metaK) { event.preventDefault(); panel.value = "search"; return }
+      if (!typing && !openId.value && !meta && !event.altKey && event.key === "?" && finePointer() && (panel.value === "" || panel.value === "help")) {
+        event.preventDefault()
+        panel.value = panel.value === "help" ? "" : "help"
+        return
+      }
       if (typing || panel.value || openId.value) return
       if (event.key === "/") { event.preventDefault(); panel.value = "search"; return }
       if (event.key === "n" || event.key === "N") { event.preventDefault(); panel.value = "new"; return }
-      if (event.key === "j") { event.preventDefault(); moveList(1) }
-      if (event.key === "k") { event.preventDefault(); moveList(-1) }
-      if (event.key === "Enter") document.querySelector<HTMLElement>("[data-needs-page] [data-row][aria-selected='true']")?.click()
+      if ((event.key === "j" || event.key === "k") && !meta && !event.altKey) {
+        event.preventDefault()
+        const moved = moveList(event.key === "j" ? 1 : -1)
+        if (event.key === "j" && moved && finePointer()) {
+          try {
+            if (!sessionStorage.getItem(HINT_KEY)) {
+              sessionStorage.setItem(HINT_KEY, "1")
+              setHint(true)
+            }
+          } catch { /* private mode */ }
+        }
+        return
+      }
+      if (event.key === "Enter") {
+        const row = listRows().find(marked)
+        if (row) { event.preventDefault(); row.click() }
+      }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -104,10 +210,10 @@ export function Shell() {
             <Mark />
             <span class="wordmark">OpenBoard</span>
           </a>
-          <button type="button" class="needs" data-needs aria-label="Needs me" title="Needs me" onClick={() => go("#screen=needs")}>
+          <button type="button" class="needs" data-needs title="Needs me" onClick={() => go("#screen=needs")}>
             <Inbox size={18} aria-hidden="true" />
             <span class="needs-label">Needs me</span>
-            {needsCount.value > 0 ? <span class="needs-badge">{needsCount.value}</span> : null}
+            {needsCount.value > 0 ? <span class="needs-badge" aria-hidden="true">{needsCount.value}</span> : null}
           </button>
           <span class="divider" aria-hidden="true" />
           <Menu class="domain" label={domain?.title ?? "Domain"} icon={domain?.icon} open={menu === "domain"} onToggle={() => setMenu(menu === "domain" ? "" : "domain")}>
@@ -165,12 +271,15 @@ export function Shell() {
         <ul class="menu" role="menu" style="position:fixed;right:8px;bottom:64px">
           <MenuItem label="Stats" onSelect={() => { setMenu(""); go("#screen=stats") }} />
           <MenuItem label={themeLabel} onSelect={() => { toggleTheme(); setMenu("") }} />
+          {fine && narrow ? <MenuItem label={helpTitle} onSelect={() => { setMenu(""); panel.value = "help" }} /> : null}
           {others.map((item) => (
             <MenuItem label={item.title} detail={item.waiting ? String(item.waiting) : ""} onSelect={() => { setMenu(""); go(`#domain=${encodeURIComponent(item.name)}&dscreen=${encodeURIComponent(item.screens[0]?.id ?? "board")}`) }} />
           ))}
         </ul>
       ) : null}
       {panel.value === "search" ? <Search onClose={() => { panel.value = "" }} /> : null}
+      {panel.value === "help" ? <Shortcuts onClose={() => { panel.value = "" }} /> : null}
+      {hint && fine ? <p class="list-hint">{helpHint}</p> : null}
       {panel.value === "new" ? <Composer onClose={() => { panel.value = "" }} /> : null}
       {openId.value ? <CardDrawer id={openId.value} onClose={() => { openId.value = "" }} /> : null}
       <ToastHost />
