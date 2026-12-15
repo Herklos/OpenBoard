@@ -873,14 +873,18 @@ export function renderRelease(view: { releases?: Record<string, unknown>[]; trun
   }).join("") + flag(view)
 }
 
-function activityIcon(verb: unknown): string {
+export function activityIconName(verb: unknown): "alert" | "check" | "branch" | "play" | "stop" | "activity" {
   const name = String(verb ?? "")
-  if (/fail|error|reject/i.test(name)) return iconMarkup("alert")
-  if (/approv|done|pass|ok/i.test(name)) return iconMarkup("check")
-  if (/branch|merge|worktree/i.test(name)) return iconMarkup("branch")
-  if (/start|run|resume/i.test(name)) return iconMarkup("play")
-  if (/stop|hold/i.test(name)) return iconMarkup("stop")
-  return iconMarkup("activity")
+  if (/fail|error|reject/i.test(name)) return "alert"
+  if (/approv|done|pass|ok/i.test(name)) return "check"
+  if (/branch|merge|worktree/i.test(name)) return "branch"
+  if (/start|run|resume/i.test(name)) return "play"
+  if (/stop|hold/i.test(name)) return "stop"
+  return "activity"
+}
+
+function activityIcon(verb: unknown): string {
+  return iconMarkup(activityIconName(verb))
 }
 
 function actorBadge(actor: unknown): string {

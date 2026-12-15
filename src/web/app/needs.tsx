@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks"
-import { inboxRefused, needs, openId } from "./data.ts"
+import { inboxRefused, needs, needsCount, openId } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
 import { ageLabel, blockerAge, cardTitle, decisionTag, groupTag, kindFilters, needSection, oldestLine, sectionLabel, whyText, type NeedRow, type SectionId } from "./model.ts"
 import { Card } from "./ui/card.tsx"
@@ -104,7 +104,7 @@ export function NeedsScreen() {
     <div data-needs-page>
       <header class="page-head">
         <h1 data-screen-name data-needs-title>Needs me</h1>
-        <span data-needs-count>{items.length}</span>
+        <span data-needs-count>{needsCount.value}</span>
         {oldestLine(items) ? <span data-needs-age>{oldestLine(items)}</span> : null}
       </header>
       {filters.length > 1 ? <Segmented label="Filters" value={active} options={filters.map((row) => ({ id: row.id, label: `${row.label} ${row.count}` }))} onChange={setFilter} /> : null}

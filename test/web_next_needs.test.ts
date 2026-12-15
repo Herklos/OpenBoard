@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
+import { deposit } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
 import { A, approvedSpecAndTask, tmpProject } from "./helpers.ts"
@@ -118,7 +119,13 @@ test("the card drawer loads the record title from the live server", async (t) =>
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
-  const card = board.file({ kind: "task", title: "Ledger drawer title" }, "planner")
+  const { s } = approvedSpecAndTask({ board } as never)
+  const card = board.file({ kind: "task", title: "Ledger drawer title", cites: [s.id] }, "planner")
+  const first = board.claim("builder", A, card.id)
+  assert.equal("record" in first, true)
+  board.release(A.session, card.id)
+  const second = board.claim("builder", { ...A, session: "s-other" }, card.id)
+  assert.equal("record" in second, true)
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   const browser = await openChrome(chrome)
@@ -132,6 +139,57 @@ test("the card drawer loads the record title from the live server", async (t) =>
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(title, "Ledger drawer title")
+    const history = await browser.read(`(() => {
+      const section = [...document.querySelectorAll("h3")].find((node) => (node.textContent || "").trim() === "History")?.parentElement
+      const rows = [...(section?.querySelectorAll("li li") ?? [])]
+      return {
+        summaries: [...(section?.querySelectorAll("summary") ?? [])].map((node) => (node.textContent || "").trim()),
+        icons: rows.map((row) => row.querySelector("svg")?.getAttribute("aria-hidden") ?? ""),
+      }
+    })()`) as { summaries: string[]; icons: string[] }
+    assert.ok(history.summaries.length >= 1, "session disclosure")
+    assert.ok(history.summaries.every((text) => /^▸ \d+ events$/.test(text)), JSON.stringify(history.summaries))
+    assert.ok(history.icons.length >= 1 && history.icons.every((value) => value === "true"), JSON.stringify(history.icons))
+  } finally {
+    await browser.close()
+    await web.close()
+  }
+})
+
+test("needs me count matches the shell badge and skips a queued action", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const { s, task } = approvedSpecAndTask({ board } as never)
+  board.claim("builder", A, task.id)
+  board.requestApproval(A.session, task.id, "First approval")
+  const second = board.file({ kind: "task", title: "Second approval", cites: [s.id] }, "planner")
+  board.claim("builder", { ...A, session: "s-second" }, second.id)
+  board.requestApproval("s-second", second.id, "Second approval")
+  board.close()
+  deposit(join(project.dir, ".board"), "approve", { id: task.id })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const browser = await openChrome(chrome)
+  try {
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
+    const readyAt = Date.now()
+    let listed = 0
+    while (Date.now() - readyAt < 30_000) {
+      listed = Number(await browser.read(`document.querySelectorAll("article.need").length`) ?? 0)
+      if (listed >= 2) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    const probe = await browser.read(`(() => ({
+      count: (document.querySelector("[data-needs-count]")?.textContent || "").trim(),
+      badge: (document.querySelector(".needs-badge")?.textContent || "").trim(),
+      listed: document.querySelectorAll("article.need").length,
+    }))()`) as { count: string; badge: string; listed: number }
+    assert.ok(probe.listed >= 2, `listed ${probe.listed}`)
+    assert.equal(probe.count, String(probe.listed - 1))
+    assert.equal(probe.badge, probe.count)
   } finally {
     await browser.close()
     await web.close()

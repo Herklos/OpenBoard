@@ -1,6 +1,8 @@
 import { useEffect, useState } from "preact/hooks"
 import { liveEvents, loadCardEvents, loadRecord, openId } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
+import { Activity, AlertTriangle, Check, GitBranch, Play, Square } from "lucide-preact"
+import { activityIconName } from "../render.ts"
 import { commitChip, durationLabel, elapsedClock, eventLine, historyLayout, metaValue, offsetLabel, type TimelineEvent } from "./model.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
@@ -8,6 +10,13 @@ import { IdChip } from "./ui/id-chip.tsx"
 
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((row) => row && typeof row === "object") as Record<string, unknown>[] : []
+}
+
+const EVENT_ICON = { alert: AlertTriangle, check: Check, branch: GitBranch, play: Play, stop: Square, activity: Activity }
+
+function EventIcon({ event }: { event: TimelineEvent }) {
+  const Icon = EVENT_ICON[activityIconName(`${event.kind ?? ""} ${event.verb}`)]
+  return <Icon size={16} aria-hidden="true" />
 }
 
 function parentOf(record: Record<string, unknown>): string {
@@ -106,16 +115,16 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
                 {entry.label}
                 {entry.reason ? ` ${entry.reason}` : ""}
                 {entry.changes.map((change) => ` ${change.field} ${change.from} -> ${change.to}`)}
-                {entry.events.length ? (
-                  <details open={entry.open}>
-                    <summary>{entry.label} ▸ {entry.events.length} events</summary>
+                {entry.sessions.map((block) => (
+                  <details open={block.open}>
+                    <summary>{`▸ ${block.events.length} events`}</summary>
                     <ol>
-                      {entry.events.map((event) => (
-                        <li>{offsetLabel(origin, event.t)} {eventLine(event)} {durationLabel(event.durationMs)}</li>
+                      {block.events.map((event) => (
+                        <li><EventIcon event={event} /> {offsetLabel(origin, event.t)} {eventLine(event)} {durationLabel(event.durationMs)}</li>
                       ))}
                     </ol>
                   </details>
-                ) : null}
+                ))}
               </li>
             ))}
           </ol>

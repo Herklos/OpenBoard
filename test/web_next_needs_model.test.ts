@@ -25,6 +25,7 @@ import {
   sessionBlocks,
   whyText,
 } from "../src/web/app/model.ts"
+import { activityIconName } from "../src/web/render.ts"
 
 const seen = { phase: "awaiting_approval", step: "human.approve", pendingHash: "ab" }
 
@@ -130,19 +131,33 @@ test("search opens an id and offers to file when nothing matches", () => {
   assert.equal(hitRecordId({ group: "agents", id: "builder" }), "")
 })
 
-test("history lists milestones newest first with that session's events nested", () => {
+test("history lists milestones newest first with each session nested", () => {
   const layout = historyLayout([
     { ts: "2026-01-01T00:00:00.000Z", milestone: "Claimed", event: "claimed" },
     { ts: "2026-01-01T00:10:00.000Z", milestone: "Held", event: "held", reason: "needs a person" },
   ], [
     { seq: 1, t: "2026-01-01T00:01:00.000Z", session: "s1", verb: "Read", target: "a.ts", kind: "tool" },
-    { seq: 2, t: "2026-01-01T00:09:00.000Z", session: "s1", verb: "Held", kind: "status" },
+    { seq: 2, t: "2026-01-01T00:02:00.000Z", session: "s2", verb: "Edited", target: "b.ts", kind: "tool" },
+    { seq: 3, t: "2026-01-01T00:09:00.000Z", session: "s1", verb: "Held", kind: "status" },
   ])
   assert.deepEqual(layout.map((row) => row.label), ["Held", "Claimed"])
-  assert.equal(layout[0]!.events.length, 0)
-  assert.equal(layout[1]!.events.length, 2)
-  assert.equal(layout[1]!.events[0]!.verb, "Read")
-  assert.equal(layout[1]!.open, true)
+  assert.equal(layout[0]!.sessions.length, 0)
+  assert.equal(layout[1]!.sessions.length, 2)
+  assert.equal(layout[1]!.sessions[0]!.session, "s2")
+  assert.deepEqual(layout[1]!.sessions[0]!.events.map((event) => event.verb), ["Edited"])
+  assert.equal(layout[1]!.sessions[0]!.open, false)
+  assert.equal(layout[1]!.sessions[1]!.session, "s1")
+  assert.deepEqual(layout[1]!.sessions[1]!.events.map((event) => event.verb), ["Read", "Held"])
+  assert.equal(layout[1]!.sessions[1]!.open, true)
+})
+
+test("history event icons follow the activity verb map", () => {
+  assert.equal(activityIconName("Read"), "activity")
+  assert.equal(activityIconName("failed"), "alert")
+  assert.equal(activityIconName("hold"), "stop")
+  assert.equal(activityIconName("approved"), "check")
+  assert.equal(activityIconName("merge"), "branch")
+  assert.equal(activityIconName("Started"), "play")
 })
 
 test("elapsed time is minutes and seconds", () => {

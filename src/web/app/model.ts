@@ -156,7 +156,7 @@ export function elapsedClock(seconds: unknown): string {
 
 export type HistoryMilestone = { ts?: string; milestone?: string; event?: string; reason?: string; changes?: { field?: unknown; from?: unknown; to?: unknown }[] }
 
-export function historyLayout(entries: HistoryMilestone[], events: TimelineEvent[]): { label: string; reason: string; changes: { field?: unknown; from?: unknown; to?: unknown }[]; open: boolean; events: TimelineEvent[] }[] {
+export function historyLayout(entries: HistoryMilestone[], events: TimelineEvent[]): { label: string; reason: string; changes: { field?: unknown; from?: unknown; to?: unknown }[]; sessions: SessionBlock[] }[] {
   const ordered = [...entries].reverse()
   return ordered.map((entry, index) => {
     const start = Date.parse(entry.ts ?? "")
@@ -166,13 +166,11 @@ export function historyLayout(entries: HistoryMilestone[], events: TimelineEvent
       const at = Date.parse(event.t)
       return Number.isFinite(at) && Number.isFinite(start) && at >= start && at < end
     })
-    const blocks = sessionBlocks(nested)
     return {
       label: String(entry.milestone ?? entry.event ?? ""),
       reason: typeof entry.reason === "string" ? entry.reason : "",
       changes: Array.isArray(entry.changes) ? entry.changes : [],
-      open: blocks.some((block) => block.open),
-      events: blocks.flatMap((block) => block.events),
+      sessions: sessionBlocks(nested),
     }
   })
 }
