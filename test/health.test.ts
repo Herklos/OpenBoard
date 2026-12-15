@@ -1,10 +1,19 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
+import { CLASS_LIMITS, loadConfig, type RunnerConfig } from "../src/config.ts"
 import { boardHealth, boardNext } from "../src/health.ts"
+import { gitEnv } from "../src/root.ts"
+import { Runner } from "../src/runner.ts"
+import { Board } from "../src/store.ts"
+import { branchName } from "../src/worktree.ts"
 import { TOOLS, runTool } from "../src/tools.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { A, B, PASS, built, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, B, PASS, built, doneTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 
 const DAY = 86_400_000
 const check = (health: ReturnType<typeof boardHealth>, id: string) => health.checks.find((item) => item.id === id)!
@@ -168,6 +177,120 @@ test("next up follows the runner claim order and skips blocked, held and waiting
     assert.ok(claimed.includes(high.id))
     assert.ok(claimed.indexOf(high.id) > claimed.indexOf(first))
   } finally { t.board.close() }
+})
+
+test("a ready card the runner will not claim still counts as stalled after 7 days", () => {
+  let now = new Date("2026-04-01T00:00:00.000Z")
+  const t = tmpBoard(() => now)
+  try {
+    const raw = readFileSync(join(t.dir, "b/config.yaml"), "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n")
+    writeFileSync(join(t.dir, "b/config.yaml"), raw)
+    t.board.close()
+    const board = Board.open(t.logPath, loadConfig(join(t.dir, "b")), () => now)
+    const box = { board } as ReturnType<typeof tmpBoard>
+    try {
+    const waiting = readyTask(box, "waiting")
+    board.note("worktree_waiting", { id: waiting, target: "T-9", branch: "board/T-9-add", base: "main" })
+    const same = readyTask(box, "same family")
+    board.claim("builder", { session: "s-same", model: "anthropic/claude-opus-5-5", agent: "builder" }, same)
+    board.submit("s-same", same, { evidence: PASS, commit: "abc1234" })
+    const suspended = readyTask(box, "suspended")
+    board.note("runner_suspended", { role: "builder", failures: 2, until: "2026-05-01T00:00:00.000Z" })
+    now = new Date(now.getTime() + 7 * DAY)
+    const stalled = check(boardHealth(board, now), "stalled")
+    assert.equal(stalled.state, "warn")
+    assert.ok(stalled.ids?.includes(waiting), waiting)
+    assert.ok(stalled.ids?.includes(suspended), suspended)
+    assert.ok(stalled.ids?.includes(same), same)
+    } finally { board.close() }
+  } finally { rmSync(t.dir, { recursive: true, force: true }) }
+})
+
+test("the runner starts cards in the same order as /api/next when a family filter and a dependency wait both apply", async () => {
+  const project = mkdtempSync(join(tmpdir(), "ob-next-"))
+  const git = (cwd: string, args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv() })
+  git(project, ["init", "-q", "-b", "main"])
+  git(project, ["config", "user.email", "t@example.invalid"])
+  git(project, ["config", "user.name", "t"])
+  writeFileSync(join(project, "README"), "x\n")
+  git(project, ["add", "README"])
+  git(project, ["commit", "-qm", "init"])
+  const boardDir = join(project, ".board")
+  mkdirSync(join(boardDir, "log"), { recursive: true })
+  const source = tmpBoard()
+  const raw = readFileSync(join(source.dir, "b/config.yaml"), "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n")
+  writeFileSync(join(boardDir, "config.yaml"), raw)
+  for (const name of ["workflows", "domains"]) cpSync(join(source.dir, "b", name), join(boardDir, name), { recursive: true })
+  source.board.close()
+  mkdirSync(join(project, ".opencode/agents"), { recursive: true })
+  writeFileSync(join(project, ".opencode/agents/reviewer.md"), "---\nmodel: anthropic/claude-opus-5-5\n---\n")
+  const now = new Date("2026-06-01T00:00:00.000Z")
+  const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir), () => now)
+  const box = { board } as ReturnType<typeof tmpBoard>
+  const limits: RunnerConfig = {
+    enabled: true, max_concurrent: 4, max_per_role: 1, max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 },
+    max_steps_per_session: 30, idle_stop_seconds: 120, global_steps: true, global_idle: true, class_limits: CLASS_LIMITS,
+    triggers: [], require_configured_model: true,
+  }
+  try {
+    const dep = doneTask(box, "dependency")
+    const free = readyTask(box, "free")
+    const same = readyTask(box, "same family")
+    board.claim("builder", { session: "s-same", model: "anthropic/claude-opus-5-5", agent: "builder" }, same)
+    board.submit("s-same", same, { evidence: PASS, commit: "abc1234" })
+    const waiting = readyTask(box, "waiting")
+    board.link(waiting, { type: "depends_on", target: dep }, "owner")
+    const branch = branchName(dep, "add x")
+    const wt = mkdtempSync(join(tmpdir(), "ob-next-wt-"))
+    assert.equal(git(project, ["worktree", "add", "-b", branch, wt, "HEAD"]).status, 0)
+    writeFileSync(join(wt, "from-dep.txt"), "x\n")
+    assert.equal(git(wt, ["add", "from-dep.txt"]).status, 0)
+    assert.equal(git(wt, ["commit", "-qm", "from-dep"]).status, 0)
+    const head = git(wt, ["rev-parse", "HEAD"]).stdout.trim()
+    board.note("worktree_created", { id: dep, path: wt, branch, base: "main", head })
+    const other = readyTask(box, "other family")
+    board.claim("builder", { ...A, session: "s-other" }, other)
+    board.submit("s-other", other, { evidence: PASS, commit: "abc1234" })
+    let starts = 0
+    const runner = new Runner({
+      board, boardDir, now: () => now, sandbox: "on", env: {}, project,
+      familyOfAgent: async (role) => role === "reviewer" ? "anthropic" : "openai",
+      config: () => limits,
+      client: {
+        async create() { return `ses-${++starts}` },
+        async prompt() {},
+        wait: () => new Promise(() => {}),
+        async interrupt() {},
+      },
+    })
+    built()
+    const { startWeb } = await import("../src/web/server.ts")
+    const web = await startWeb({ root: project, host: "127.0.0.1", port: 0 })
+    const next = await new Promise<{ items: { id: string }[] }>((resolve, reject) => {
+      const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/next", method: "GET", headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` } }, (res) => {
+        const chunks: Buffer[] = []
+        res.on("data", (chunk) => chunks.push(chunk))
+        res.on("end", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))))
+      })
+      req.on("error", reject)
+      req.end()
+    })
+    try {
+      await runner.trigger()
+      const started = [...(runner as unknown as { active: Map<string, { intended?: string }> }).active.values()].map((session) => session.intended)
+      assert.deepEqual(started, next.items.map((item) => item.id))
+      assert.deepEqual(started, [free, other])
+      assert.equal(started.includes(waiting), false)
+      assert.equal(started.includes(same), false)
+    } finally {
+      await web.close()
+      rmSync(wt, { recursive: true, force: true })
+    }
+  } finally {
+    board.close()
+    rmSync(project, { recursive: true, force: true })
+    rmSync(`${project}.worktrees`, { recursive: true, force: true })
+  }
 })
 
 test("home view, tools and /api/health share the health and next-up payloads", async () => {

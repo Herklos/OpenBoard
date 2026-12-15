@@ -1,7 +1,11 @@
+import { existsSync } from "node:fs"
+import { basename, dirname } from "node:path"
+import { readAgentModels } from "./agent-models.ts"
+import { familyOf } from "./config.ts"
 import { dependencies, published } from "./guards.ts"
-import { runnerClaimOrder } from "./runner.ts"
+import { runnerNextSessions } from "./runner.ts"
 import { openRunnerSessions } from "./status.ts"
-import type { Board, BoardRecord } from "./store.ts"
+import { claimOrder, type Board, type BoardRecord } from "./store.ts"
 
 const DAY = 86_400_000
 const STALL_MS = 15 * 60_000
@@ -77,7 +81,7 @@ export function boardHealth(board: Board, now: Date): BoardHealth {
     const touched = lastTouch(board, session.session)
     if (!touched || now.getTime() - touched >= STALL_MS) stalledIds.push(session.session)
   }
-  for (const record of runnerClaimOrder(board, now)) {
+  for (const record of readyCards(board)) {
     const since = queuedSince(board, record.id)
     if (since !== undefined && now.getTime() - since >= READY_MS) stalledIds.push(record.id)
   }
@@ -121,6 +125,26 @@ export function boardHealth(board: Board, now: Date): BoardHealth {
   return { tag: tagOf(checks), checks }
 }
 
+function readyCards(board: Board): BoardRecord[] {
+  const triggers = board.config.runner.triggers
+  const seen = new Set<string>()
+  const rows: BoardRecord[] = []
+  for (const role of Object.keys(board.config.roles)) {
+    for (const record of claimOrder(board, role, triggers, { readonly: true })) {
+      if (seen.has(record.id)) continue
+      seen.add(record.id)
+      rows.push(record)
+    }
+  }
+  return rows
+}
+
+function projectOf(board: Board): string | undefined {
+  const boardDir = dirname(dirname(board.logPath))
+  if (basename(boardDir) !== ".board" || !existsSync(boardDir)) return
+  return dirname(boardDir)
+}
+
 function roleOf(record: BoardRecord): string | null {
   const entry = record.flow[record.run.pos]
   return entry && "step" in entry ? entry.step.split(".")[0] ?? null : null
@@ -141,7 +165,15 @@ function reasonOf(record: BoardRecord, byId: Map<string, BoardRecord>): string {
 
 export function boardNext(board: Board, now: Date): NextItem[] {
   const byId = new Map(board.records().map((record) => [record.id, record]))
-  return runnerClaimOrder(board, now).slice(0, 5).map((record) => ({
+  const project = projectOf(board)
+  const models = project ? readAgentModels(project, Object.keys(board.config.roles)) : {}
+  const families: Record<string, string | undefined> = {}
+  for (const [role, spec] of Object.entries(board.config.roles)) {
+    if (!spec.independent_of) continue
+    const model = models[role]
+    families[role] = model ? familyOf(model, board.config.families) : undefined
+  }
+  return runnerNextSessions(board, now, { families, project }).slice(0, 5).map(({ record }) => ({
     id: record.id,
     title: record.title,
     role: roleOf(record),
