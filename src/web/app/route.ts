@@ -40,13 +40,13 @@ function kept(rows: RouteRow[], current: RouteCurrent): ResolvedRoute {
   return { key: current.key, name: current.key, domain: current.domain, newKind: "" }
 }
 
-export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurrent): ResolvedRoute {
+export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurrent | null): ResolvedRoute {
   const params = new URLSearchParams(hash.replace(/^#/, ""))
   const screen = params.get("screen")
   const domainParam = params.get("domain")
   const dscreen = params.get("dscreen")
   const overlay = Boolean(params.get("card") || params.get("record"))
-  if (!screen && !domainParam && !dscreen) return overlay ? kept(rows, current) : fallback(rows)
+  if (!screen && !domainParam && !dscreen) return overlay && current ? kept(rows, current) : fallback(rows)
   if (screen && GLOBALS[screen]) {
     const domain = domainParam || rows.find((row) => row.scope !== "global")?.name || ""
     const row = rows.find((item) => item.name === domain)

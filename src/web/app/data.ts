@@ -177,8 +177,11 @@ function titleOf(name: string, title?: string): string {
   return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Domain"
 }
 
+let routeApplied = false
+
 function applyRoute(rows: DomainRow[]): void {
-  const next = resolveRoute(location.hash, rows, { key: routeKey.value, domain: domainName.value })
+  const next = resolveRoute(location.hash, rows, routeApplied ? { key: routeKey.value, domain: domainName.value } : null)
+  routeApplied = true
   routeKey.value = next.key
   routeName.value = next.name
   domainName.value = next.domain

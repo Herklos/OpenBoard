@@ -39,6 +39,24 @@ test("a card on a global screen stays that screen", () => {
   assert.equal(route.name, "Activity")
 })
 
+test("a cold overlay-only hash with no current route is the default route", () => {
+  const boardFirst: RouteRow[] = [
+    { name: "general", scope: "global", screens: [{ id: "home", title: "Home", builtin: "home" }] },
+    {
+      name: "engineering",
+      defaultNew: "task",
+      screens: [{ id: "board", title: "Board", builtin: "board", kind: "task" }],
+    },
+  ]
+  for (const hash of ["#card=S-1", "record=S-1"]) {
+    const route = resolveRoute(hash, boardFirst, null)
+    assert.equal(route.key, "domain:engineering:board")
+    assert.equal(route.domain, "engineering")
+    assert.equal(route.name, "Board")
+    assert.equal(route.newKind, "task")
+  }
+})
+
 test("an empty hash is the default route", () => {
   const route = resolveRoute("", rows, board)
   assert.equal(route.key, "home")
