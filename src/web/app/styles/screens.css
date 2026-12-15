@@ -1,0 +1,77 @@
+.screen { max-width: 1120px; }
+h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
+.sub { margin: 4px 0 16px; color: var(--ink-3); }
+.quiet { color: var(--ink-2); }
+.na { color: var(--ink-3); }
+.hot { color: var(--danger); }
+.ok { color: var(--ok); }
+.today, .metrics, .home-grid, .run-row, .agent-head, .health-rows li, .need-list a, .events li, [data-idle] li {
+  min-width: 0;
+}
+.today {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+.today b, .metrics b { display: block; font: 650 var(--t-metric) var(--font-sans); color: var(--ink); }
+.today .na, .metrics .na { font: 500 var(--t-card) var(--font-sans); }
+.subline, .today span span { display: block; color: var(--ink-2); font: 400 var(--t-meta) var(--font-sans); }
+.meter {
+  display: block;
+  height: 6px;
+  margin-top: 8px;
+  background: var(--surface-3);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+}
+.meter i { display: block; height: 100%; background: var(--accent); }
+.lease { display: flex; flex-direction: column; gap: 4px; max-width: 120px; }
+.lease .meter { margin-top: 0; }
+.lease.warn .meter i { background: var(--warn); }
+.lease > span:last-child { font: 400 var(--t-meta) var(--font-sans); color: var(--ink-2); }
+.home-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr); gap: 16px; }
+.home-grid .card, .metrics .card { margin-bottom: 12px; }
+.row-head, .agent-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row-head a, [data-agents] a { color: var(--accent); }
+.grow { flex: 1; }
+.run-head, .run-row { display: grid; grid-template-columns: 88px minmax(0, 1.4fr) minmax(0, 1fr) 72px 110px; gap: 8px; align-items: start; }
+.run-head { color: var(--ink-3); font: 500 var(--t-meta) var(--font-sans); margin: 8px 0; }
+.run-row { padding: 8px 0; border-top: 1px solid var(--border); }
+.stack { display: flex; flex-direction: column; gap: 2px; }
+.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.need-list, .health-rows, [data-next], [data-timeline], [data-idle], .events, [data-runner-events] { list-style: none; margin: 8px 0 0; padding: 0; }
+.need-list a { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--border); }
+[data-next] li, [data-timeline] li { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; border-top: 1px solid var(--border); }
+.health-bar { display: flex; gap: 3px; height: 8px; margin: 12px 0; }
+.seg { flex: 1; border-radius: var(--r-pill); background: var(--surface-3); }
+.seg-ok { background: var(--ok); }
+.seg-warn { background: var(--warn); }
+.seg-fail { background: var(--danger); }
+.dot { width: 8px; height: 8px; border-radius: 99px; display: inline-block; background: var(--ink-3); }
+.dot-ok { background: var(--ok); }
+.dot-warn { background: var(--warn); }
+.dot-fail { background: var(--danger); }
+.health-rows li { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--border); }
+.tag-new { background: var(--info-soft); color: var(--info); border-radius: var(--r-pill); padding: 0 8px; font: 600 var(--t-meta) var(--font-sans); }
+.handoff { display: flex; flex-direction: column; gap: 4px; width: 100%; margin-top: 8px; padding: 0; border: 0; background: transparent; text-align: left; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.events li { display: flex; gap: 8px; padding: 4px 0; }
+.events code { font: 400 var(--t-meta) var(--font-mono); }
+[data-idle] li { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
+@media (max-width: 819px) {
+  .home-grid, .today, .metrics { grid-template-columns: minmax(0, 1fr); }
+  .today { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .run-head { display: none; }
+  .run-row, [data-idle] li { grid-template-columns: minmax(0, 1fr); }
+}

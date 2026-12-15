@@ -1,5 +1,7 @@
 import { computed, signal } from "@preact/signals"
 import { needsCounts } from "../needs-count.ts"
+import type { TodayFacts } from "../live.ts"
+import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string }
 export type DomainRow = {
@@ -12,10 +14,23 @@ export type DomainRow = {
   screens: ScreenRef[]
 }
 
-export type HomeView = { today?: string; work?: string; pulse?: { domains?: { name: string; waiting?: number }[] } }
-export type NeedsView = { items?: { id?: unknown; ageSeconds?: unknown }[]; ids?: string[] }
+export type HealthCheck = { id: string; label: string; state: string; sentence: string }
+export type NextItem = { id: string; title: string; role: string | null; reason: string }
+export type Handoff = { id: string; title: string; role: string; at: string; text: string }
+export type NeedItem = { id?: string; title?: string; summary?: string; decision?: string; kind?: string; ageSeconds?: number; domain?: string | null }
+export type ActivityEvent = { ts?: string; verb?: string; sentence?: string; actor?: string; record?: string | null }
+export type HomeView = {
+  today?: string
+  work?: string
+  pulse?: { domains?: { name?: string; waiting?: number }[] }
+  health?: { tag: string; checks: HealthCheck[] }
+  nextUp?: { items: NextItem[] }
+  latestHandoff?: Handoff
+  todayFacts?: TodayFacts
+}
+export type NeedsView = { items?: NeedItem[]; ids?: string[]; latestHandoff?: Handoff }
 type InboxView = { items?: { state?: string; targetId?: string }[] }
-export type AgentsView = { roles?: { state?: { kind?: string } }[] }
+export type AgentsView = { roles?: { state?: { kind?: string }; startsToday?: number; dailyLimit?: number }[] }
 
 export const routeName = signal("Home")
 export const routeKey = signal("home")
@@ -24,9 +39,13 @@ export const domainName = signal("")
 export const home = signal<HomeView>({})
 export const needs = signal<NeedsView>({})
 export const agents = signal<AgentsView>({})
+export const liveAgents = signal<LiveAgent[]>([])
+export const activityEvents = signal<ActivityEvent[]>([])
+export const runner = signal<{ state?: string; why?: string }>({})
 const inbox = signal<InboxView>({})
 export const needsCount = computed(() => needsCounts(needs.value.items ?? [], inbox.value, needs.value.ids).active)
-export const agentRunning = computed(() => (agents.value.roles ?? []).some((role) => role.state?.kind === "running"))
+export const agentRunning = computed(() =>
+  (agents.value.roles ?? []).some((role) => role.state?.kind === "running") || liveAgents.value.some((agent) => agent.state === "running"))
 export const statusText = signal("Offline")
 export const statusTone = signal("muted")
 export const newLabel = signal("New task")
@@ -76,6 +95,12 @@ function titleOf(name: string, title?: string): string {
 
 function applyRoute(rows: DomainRow[]): void {
   const params = new URLSearchParams(location.hash.replace(/^#/, ""))
+  const card = params.get("card")
+  if (card) {
+    routeKey.value = `card:${card}`
+    routeName.value = card
+    return
+  }
   const screen = params.get("screen")
   const globals: Record<string, string> = { home: "Home", needs: "Needs me", activity: "Activity", stats: "Stats", agents: "Agents" }
   if (screen && globals[screen]) {
@@ -108,10 +133,11 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
 export async function refresh(): Promise<void> {
   if (!token) { connected.value = false; statusText.value = "Offline"; return }
   try {
-    const [snap, inboxView, pulse] = await Promise.all([
+    const [snap, inboxView, pulse, agentBody] = await Promise.all([
       api("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
       api("/api/inbox") as Promise<InboxView>,
       api("/api/pulse") as Promise<{ domains?: { name: string; waiting?: number }[] }>,
+      api("/api/agents") as Promise<{ agents?: LiveAgent[] }>,
     ])
     connected.value = true
     seq = snap.seq ?? seq
@@ -134,15 +160,26 @@ export async function refresh(): Promise<void> {
     }))
     domains.value = rows
     const homeView = (typeof view.home === "object" && view.home ? view.home : {}) as HomeView
+    const needsView = (view.needs as NeedsView | undefined) ?? { items: [] }
+    const health = view.health as HomeView["health"]
+    const nextUp = view.nextUp as HomeView["nextUp"]
+    const todayFactsView = view.todayFacts as TodayFacts | undefined
     home.value = {
       ...homeView,
       ...(typeof view.today === "string" && homeView.today === undefined ? { today: view.today } : {}),
       ...(typeof view.work === "string" && homeView.work === undefined ? { work: view.work } : {}),
       pulse,
+      ...(health ? { health } : {}),
+      ...(nextUp ? { nextUp } : {}),
+      ...(needsView.latestHandoff ? { latestHandoff: needsView.latestHandoff } : {}),
+      ...(todayFactsView ? { todayFacts: todayFactsView } : {}),
     }
-    needs.value = (view.needs as NeedsView | undefined) ?? { items: [] }
+    needs.value = needsView
     inbox.value = inboxView
     agents.value = (view.agents as AgentsView | undefined) ?? { roles: [] }
+    liveAgents.value = Array.isArray(agentBody.agents) ? agentBody.agents : []
+    activityEvents.value = ((view.activity as { events?: ActivityEvent[] } | undefined)?.events ?? []).slice(-40)
+    runner.value = snap.runner ?? {}
     const running = (agents.value.roles ?? []).filter((role) => role.state?.kind === "running").length
     const rejected = (inboxView.items ?? []).filter((item) => item.state === "refused").length
     applyRoute(rows)
@@ -168,7 +205,16 @@ async function stream(): Promise<void> {
       buf += decoder.decode(chunk.value, { stream: true })
       const parts = buf.split("\n\n")
       buf = parts.pop() ?? ""
-      if (parts.some((part) => /event: (changed|reset|inbox|activity)/.test(part))) void refresh()
+      let refreshNeeded = false
+      for (const part of parts) {
+        const kind = /^event: (\S+)/m.exec(part)?.[1]
+        if (kind === "changed" || kind === "reset" || kind === "inbox" || kind === "activity") refreshNeeded = true
+        if (kind !== "event") continue
+        const raw = /^data: (.*)$/m.exec(part)?.[1]
+        if (!raw) continue
+        try { liveAgents.value = pushLiveEvent(liveAgents.value, JSON.parse(raw) as LiveEvent) } catch { /* ignore a bad event */ }
+      }
+      if (refreshNeeded) void refresh()
     }
   } catch { /* reconnect below */ }
   window.clearTimeout(timer)
