@@ -712,6 +712,27 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       }
       if (path === "/api/activity") {
         try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }
+        if (search.has("range") || search.has("filter") || search.has("q") || search.has("cursor")) {
+          const board = Board.openReadOnly(logPath, config)
+          try {
+            const part = viewsFromBoard(board, {
+              now: new Date(), view: "activity",
+              range: search.get("range") ?? undefined,
+              filter: search.get("filter") ?? undefined,
+              q: search.get("q") ?? undefined,
+              cursor: search.get("cursor") ?? undefined,
+            })
+            const activity = part.activity as { range: string; filter: string; summary: unknown; problems: number; rows: unknown; cursor?: string }
+            return json(res, 200, {
+              range: activity.range,
+              filter: activity.filter,
+              summary: activity.summary,
+              problems: activity.problems,
+              rows: activity.rows,
+              ...(activity.cursor ? { cursor: activity.cursor } : {}),
+            })
+          } finally { board.close() }
+        }
         const sinceRaw = search.get("since")
         const since = sinceRaw && Number.isFinite(Date.parse(sinceRaw)) ? new Date(sinceRaw) : undefined
         const session = search.get("session") || undefined
