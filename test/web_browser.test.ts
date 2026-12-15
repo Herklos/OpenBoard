@@ -8,6 +8,7 @@ import { test } from "node:test"
 import vm from "node:vm"
 import { ChatStore } from "../src/chat.ts"
 import { loadConfig } from "../src/config.ts"
+import { addAgentNote } from "../src/context.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
 import { A, B, findChrome, tmpProject } from "./helpers.ts"
@@ -447,6 +448,150 @@ test("a card or record hash keeps the Board on screen", { skip: chromeBrowserSki
     assert.equal(await page.until(boardUp), true)
     await page.read(`location.hash = ${JSON.stringify(`record=${filed.id}`)}; true`)
     assert.equal(await page.until(boardUp), true)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("a finished checklist keeps its header and Context type matches the artboard", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  assert.equal(project.cli(["domain", "install", "engineering"]).code, 0)
+  const boardDir = join(project.dir, ".board")
+  writeFileSync(join(boardDir, "context.yaml"), "pitch: Turns open-source crypto trading strategies into bots anyone can run.\nstage: MVP\nfocus: Ship the 0.5 mobile app\nguidance: Prefer small specs.\n")
+  addAgentNote(boardDir, "planner", "How the build works", "esbuild bundles src/web into generated.ts; run npm run build before tests. The note body is long enough to wrap onto a second line in the card.")
+  const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+  board.note("server_started", { pid: 1 })
+  board.file({ kind: "spec_row", title: "First spec" }, "owner")
+  board.note("runner_started", { role: "builder", session: "ses-1" })
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const axeRun = `axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`
+  const measure = `(() => {
+    const px = (value) => Math.round(parseFloat(value))
+    const fields = [...document.querySelectorAll(".context-form .field")]
+    const rows = fields.map((field) => {
+      const line = field.querySelector(".field-line") || field.querySelector(":scope > span")
+      const label = line?.querySelector("label") || line
+      const control = field.querySelector("input, textarea, .segmented")
+      const count = line?.querySelector(".count, .hot")
+      if (!label || !control) return null
+      const labelStyle = getComputedStyle(label)
+      const countStyle = count ? getComputedStyle(count) : null
+      return {
+        name: (label.textContent || "").trim(),
+        size: px(labelStyle.fontSize),
+        weight: Number(labelStyle.fontWeight),
+        gap: Math.round(control.getBoundingClientRect().top - line.getBoundingClientRect().bottom),
+        countSize: countStyle ? px(countStyle.fontSize) : null,
+        countColor: countStyle ? countStyle.color : null,
+        controlBottom: control.getBoundingClientRect().bottom,
+      }
+    }).filter(Boolean)
+    const gaps = []
+    for (let i = 1; i < rows.length; i++) gaps.push(Math.round(fields[i].getBoundingClientRect().top - rows[i - 1].controlBottom))
+    const callout = document.querySelector(".context-info .callout > span:not(.callout-title)")
+    const body = px(getComputedStyle(document.body).fontSize)
+    const note = document.querySelector(".note-row")
+    const title = note?.querySelector("strong")
+    const meta = note?.querySelector(".meta")
+    const text = note?.querySelector(".clamp")
+    const del = note?.querySelector("button")
+    const probe = document.createElement("i")
+    probe.style.color = "var(--ink-3)"
+    document.body.append(probe)
+    const ink3 = getComputedStyle(probe).color
+    probe.remove()
+    return {
+      rows,
+      gaps,
+      callout: callout ? px(getComputedStyle(callout).fontSize) : 0,
+      body,
+      title: title ? { size: px(getComputedStyle(title).fontSize), weight: Number(getComputedStyle(title).fontWeight) } : null,
+      meta: meta ? px(getComputedStyle(meta).fontSize) : 0,
+      text: text ? { size: px(getComputedStyle(text).fontSize), clamp: getComputedStyle(text).webkitLineClamp } : null,
+      deletePaths: del ? [...del.querySelectorAll("path")].map((path) => path.getAttribute("d")) : [],
+      ink3,
+    }
+  })()`
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    assert.equal(await page.until(`document.querySelector("[data-setup='done'] .callout")?.textContent?.includes("All set")`), true)
+    const setup = await page.read(`(() => {
+      const card = document.querySelector("[data-setup='done']")
+      const bar = card?.querySelector("[role='progressbar']")
+      return {
+        title: card?.querySelector("h2")?.textContent || "",
+        count: card?.querySelector(".setup-count")?.textContent || "",
+        dismiss: Boolean(card?.querySelector("button[aria-label='Dismiss']")),
+        now: bar?.getAttribute("aria-valuenow") || "",
+        segments: bar?.querySelectorAll("i").length || 0,
+        on: bar?.querySelectorAll("i.on").length || 0,
+        rows: card?.querySelectorAll(".setup-row").length || 0,
+        close: Boolean(card?.querySelector("button[aria-label='Close checklist']")),
+      }
+    })()`) as { title: string; count: string; dismiss: boolean; now: string; segments: number; on: number; rows: number; close: boolean }
+    assert.equal(setup.title, "Set up this board")
+    assert.match(setup.count, /5 of 5/)
+    assert.equal(setup.dismiss, true)
+    assert.equal(setup.now, "5")
+    assert.equal(setup.segments, 5)
+    assert.equal(setup.on, 5)
+    assert.equal(setup.rows, 0)
+    assert.equal(setup.close, true)
+    await page.read(axeSource)
+    for (const width of [1280, 390] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        const axe = await page.read(axeRun) as string[]
+        assert.deepEqual(axe, [], `checklist ${theme} ${width}`)
+      }
+    }
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
+    assert.equal(await page.until(`document.querySelector("[data-context] h1")?.textContent === "Context" && document.querySelector(".note-row")`), true)
+    for (const width of [1280, 390] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        const box = await page.read(measure) as {
+          rows: { name: string; size: number; weight: number; gap: number; countSize: number | null; countColor: string | null; controlBottom: number }[]
+          gaps: number[]
+          callout: number
+          body: number
+          title: { size: number; weight: number }
+          meta: number
+          text: { size: number; clamp: string }
+          deletePaths: string[]
+          ink3: string
+        }
+        assert.deepEqual(box.rows.map((row) => row.name), ["Pitch", "Stage", "Current focus", "Agent guidance"], `${theme} ${width}`)
+        for (const row of box.rows) {
+          assert.equal(row.size, 14, `${theme} ${width} ${row.name}`)
+          assert.equal(row.weight, 500, row.name)
+          assert.equal(row.gap, 6, `${theme} ${width} ${row.name}`)
+          if (row.countSize != null) {
+            assert.equal(row.countSize, 12, row.name)
+            assert.equal(row.countColor, box.ink3, row.name)
+          }
+        }
+        for (const gap of box.gaps) assert.equal(gap, 16, `${theme} ${width} group`)
+        assert.ok(box.callout >= 13 && box.callout <= 14, String(box.callout))
+        assert.notEqual(box.callout, box.body)
+        assert.equal(box.title.size, 14)
+        assert.ok(box.title.weight >= 600)
+        assert.equal(box.meta, 12)
+        assert.equal(box.text.size, 13)
+        assert.equal(box.text.clamp, "2")
+        assert.deepEqual(box.deletePaths, ["M18 6 6 18", "m6 6 12 12"])
+        const axe = await page.read(axeRun) as string[]
+        assert.deepEqual(axe, [], `context ${theme} ${width}`)
+      }
+    }
   } finally {
     await page.close()
     await web.close()

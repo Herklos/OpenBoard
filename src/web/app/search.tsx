@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks"
-import { ArrowRightLeft, Bot, FileText, Search as SearchIcon, Square } from "lucide-preact"
+import { ArrowRightLeft, Bot, FileText, Search as SearchIcon, Square, X } from "lucide-preact"
 import { agentHits, boardCards, composerSeed, domains, eventHits, getJson, go, home, openId, panel, writeMode } from "./data.ts"
 import { contextHash, cycleSearchGroup, cardIdQuery, hitRecordId, matchCardId, searchingLabel, searchHits, searchTabs, snippetParts, type SearchHit, type SearchNote } from "./model.ts"
+import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 
 const READ_ONLY = "Read-only link: this page was opened with --read-only."
@@ -16,7 +17,20 @@ function iconFor(hit: SearchHit) {
   return Square
 }
 
+function useNarrow(): boolean {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 479px)")
+    const apply = () => setOn(media.matches)
+    apply()
+    media.addEventListener("change", apply)
+    return () => media.removeEventListener("change", apply)
+  }, [])
+  return on
+}
+
 export function Search({ onClose }: { onClose: () => void }) {
+  const narrow = useNarrow()
   const [q, setQ] = useState("")
   const [picked, setPicked] = useState("all")
   const [cursor, setCursor] = useState(0)
@@ -125,6 +139,7 @@ export function Search({ onClose }: { onClose: () => void }) {
   const hash = contextHash(domains.value)
   return (
     <Dialog title="Search" bare titleId="search-title" onClose={onClose}>
+      {narrow ? <Button class="search-close" label="Close" icon={X} iconOnly onClick={onClose} /> : null}
       <div data-search>
         <div class="search-field">
           <SearchIcon size={16} aria-hidden="true" />

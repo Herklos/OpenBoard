@@ -61,6 +61,14 @@ function SetupChecklist() {
       {note ? <p role={note.role}>{note.text}</p> : null}
       {card.mode === "hidden" ? null : (
         <section class="card setup" data-setup={card.mode}>
+          <header class="setup-head">
+            <h2>Set up this board</h2>
+            <span class="setup-count">{card.count} of 5</span>
+            <Button label="Dismiss" class="setup-dismiss" disabled={!write} title={write ? "Dismiss" : readOnlyReason} onClick={dismiss} />
+          </header>
+          <div class="setup-bar" role="progressbar" aria-valuemin={0} aria-valuemax={5} aria-valuenow={card.count} aria-label={`${card.count} of 5`}>
+            {card.rows.map((row) => <i class={row.done ? "on" : ""} key={row.id} />)}
+          </div>
           {card.mode === "done" ? (
             <p class="callout callout-ok">
               <span class="callout-title"><Check size={16} aria-hidden="true" /><strong>All set</strong></span>
@@ -69,14 +77,6 @@ function SetupChecklist() {
             </p>
           ) : (
             <>
-              <header class="setup-head">
-                <h2>Set up this board</h2>
-                <span class="setup-count">{card.count} of 5</span>
-                <Button label="Dismiss" class="setup-dismiss" disabled={!write} title={write ? "Dismiss" : readOnlyReason} onClick={dismiss} />
-              </header>
-              <div class="setup-bar" role="progressbar" aria-valuemin={0} aria-valuemax={5} aria-valuenow={card.count} aria-label={`${card.count} of 5`}>
-                {card.rows.map((row) => <i class={row.done ? "on" : ""} key={row.id} />)}
-              </div>
               <p class="setup-lead">Each step ticks itself when OpenBoard sees it done.</p>
               {card.rows.map((row) => (
                 <div class="setup-row" data-setup-step={row.id} data-done={row.done ? "true" : "false"} key={row.id}>
