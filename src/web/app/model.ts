@@ -870,6 +870,8 @@ export function searchHits(
     meta: ["Handoff", row.role, searchClock(row.at)].filter(Boolean).join(" · "),
   })
   const query = q.trim().toLowerCase()
+  const covered = new Set(handoffs.map((row) => row.id))
+  const visibleEvents = events.filter((row) => !(row.record && covered.has(row.record) && /\bhandoff\b/i.test(row.title)))
   const token = cardIdQuery(q)
   if (token) {
     const id = matchCardId(cards, token)
@@ -882,7 +884,7 @@ export function searchHits(
   const all = () => [
     ...cards.map(cardHit),
     ...agents.map(agentHit),
-    ...events.map(eventHit),
+    ...visibleEvents.map(eventHit),
     ...handoffs.map(handoffHit),
     ...notes.map(noteHit),
   ]
@@ -891,7 +893,7 @@ export function searchHits(
       hits: [
         ...cards.slice(0, 8).map(cardHit),
         ...agents.slice(0, 8).map(agentHit),
-        ...events.slice(0, 8).map(eventHit),
+        ...visibleEvents.slice(0, 8).map(eventHit),
         ...handoffs.slice(0, 8).map(handoffHit),
         ...notes.slice(0, 8).map(noteHit),
       ],

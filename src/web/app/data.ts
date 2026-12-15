@@ -332,7 +332,6 @@ export async function refresh(): Promise<void> {
     raw.forEach((row, index) => {
       const verb = String(("verb" in row && row.verb) || "")
       const sentence = String(("sentence" in row && row.sentence) || ("title" in row && row.title) || verb || "Event")
-      if (verb === "handoff" || sentence === "left a handoff") return
       const record = String(("card" in row && row.card) || ("record" in row && row.record) || "")
       const role = String(("role" in row && row.role) || ("actor" in row && row.actor) || "")
       const at = String(("ts" in row && row.ts) || "")

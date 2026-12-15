@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { searchHits } from "../src/web/app/model.ts"
 
 const storage = new Map<string, string>()
 const listeners = new Map<string, () => void>()
@@ -59,7 +60,9 @@ test("home, needs and agents signals follow the views", async () => {
   assert.equal(data.agentRunning.value, true)
   assert.equal(data.writeMode.value, false)
   assert.equal(data.agentHits.value.find((row) => row.id === "builder")?.record, "T-9")
-  assert.equal(data.eventHits.value[0]?.record, "T-9")
+  const fromActivity = searchHits("handoff", [], [], data.eventHits.value, [], data.home.value.latestHandoff ? [data.home.value.latestHandoff] : [])
+  assert.equal(fromActivity.hits.filter((hit) => hit.group === "events").length, 1)
+  assert.equal(fromActivity.hits.find((hit) => hit.group === "events")?.record, "T-9")
 
   snap = {
     ...snap,
