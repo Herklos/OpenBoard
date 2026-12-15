@@ -112,7 +112,7 @@ Open the printed URL on this machine. The page reads Needs me, the board, agents
 
 Checklist for a person, in a browser (a headless capture is not this list):
 
-1. Open the printed URL. The token leaves the address bar. A URL without a screen opens General Home when installed. The logo returns to Home.
+1. Open the printed URL. The token leaves the address bar. A URL without a screen opens the first domain that is not General Home, on that domain's first screen. The logo and the bottom-bar Home link open Home. The domain menu and the phone More menu omit the home domain. Context stays available from its own link.
 2. A card shows its title on its own line and the meta (role, step, wait) under it.
 3. On Board, an empty column is a short header with 0, and Needs you is first when it has a card.
 4. Filters say Tasks and Spec rows with a count, not the raw kind names.

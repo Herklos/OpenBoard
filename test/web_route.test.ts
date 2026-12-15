@@ -77,3 +77,46 @@ test("screen=home inside a domain keeps that domain", () => {
   assert.equal(route.key, "home")
   assert.equal(route.domain, "engineering")
 })
+
+const realRows: RouteRow[] = [
+  { name: "general", scope: "global", screens: [{ id: "home", title: "Home", builtin: "home" }, { id: "context", title: "Context", builtin: "context" }] },
+  { name: "product", screens: [{ id: "home", title: "Home", builtin: "home" }, { id: "ideas", title: "Ideas" }] },
+  { name: "engineering", defaultNew: "task", screens: [{ id: "board", title: "Board", builtin: "board", kind: "task" }, { id: "tasks", title: "Tasks" }] },
+  { name: "projects", screens: [{ id: "roadmap", title: "Roadmap" }] },
+]
+
+test("an unknown domain resolves to the first real domain's first non-home screen", () => {
+  const route = resolveRoute("domain=missing", realRows, null)
+  assert.equal(route.key, "domain:engineering:board")
+  assert.equal(route.domain, "engineering")
+  assert.equal(route.name, "Board")
+  assert.notEqual(route.key, "home")
+})
+
+test("an unknown screen inside a real domain resolves to that domain's first screen", () => {
+  const route = resolveRoute("domain=projects&dscreen=nope", realRows, { key: "home", domain: "general" })
+  assert.equal(route.key, "domain:projects:roadmap")
+  assert.equal(route.domain, "projects")
+  assert.equal(route.name, "Roadmap")
+  assert.notEqual(route.key, "home")
+})
+
+test("an empty hash opens the first real domain, not Home", () => {
+  const route = resolveRoute("", realRows, null)
+  assert.equal(route.key, "domain:engineering:board")
+  assert.equal(route.domain, "engineering")
+  assert.equal(route.name, "Board")
+})
+
+test("screen=home still resolves Home", () => {
+  const route = resolveRoute("#screen=home", realRows, null)
+  assert.equal(route.key, "home")
+  assert.equal(route.name, "Home")
+})
+
+test("a direct Context hash stays on Context", () => {
+  const route = resolveRoute("domain=general&dscreen=context", realRows, null)
+  assert.equal(route.key, "domain:general:context")
+  assert.equal(route.domain, "general")
+  assert.equal(route.name, "Context")
+})

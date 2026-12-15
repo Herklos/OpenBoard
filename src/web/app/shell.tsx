@@ -207,7 +207,7 @@ export function Shell() {
   }
   if (bootState.value === "expired") return <ExpiredLink />
   const globalOn = (id: string) => routeKey.value === id
-  const listed = (item: { scope?: string; name: string }) => item.scope !== "global" || item.name === "general"
+  const listed = (item: { scope?: string; screens: { builtin?: string }[] }) => item.scope !== "global" && item.screens[0]?.builtin !== "home"
   const others = domains.value.filter((item) => item.name !== domainName.value && listed(item))
   return (
     <>
