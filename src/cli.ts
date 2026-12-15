@@ -29,6 +29,9 @@ import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
+import { hierarchyWarnings, parentId, resolveRelation } from "./relations.ts"
+import { formatTree } from "./rollup.ts"
+import { recordUsage } from "./stats.ts"
 import { taskWithoutSpecWarning } from "./guards.ts"
 import { checkChoice, choiceOf, cleanText, clearRejected, decisionSeen, deposit, isSignalSignature, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
 import { renderViews, viewsFromBoard, waitingEntry } from "./views.ts"
@@ -65,7 +68,8 @@ const HELP = `openboard ${version}
                                             --force can replace only unmodified OpenBoard originals with a newer template, or files OpenBoard did not install.
                                             Modified OpenBoard-tracked files are reported as left alone, even with --force.
   openboard domain remove <name>            remove an installed domain; general is always installed
-  openboard list [--needs-you] [--status s] [--tag t] records, one per line
+  openboard list [--needs-you] [--status s] [--tag t] [--parent <id>] [--blocked]
+                                        records, one per line. --parent lists children. --blocked lists unsettled depends_on
   ${STATS_USAGE}
                                         durations, occupancy and parallelism from the journal
   openboard show <id>                       one record in full
@@ -83,7 +87,10 @@ const HELP = `openboard ${version}
   openboard stop [--force]                  stop what holds the board: openboard up, or an opencode serve it left behind. --force also stops an opencode that up did not start
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
-  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--cites S-1] [--tag t] [--link type:ID] [--field key=value]... [--ref ID]...
+  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--cites S-1] [--tag t] [--link type:ID] [--parent <id>] [--field key=value]... [--ref ID]...
+  openboard link <id> <relation> <target> [--replace] [--close] [--wait <s>]
+  openboard unlink <id> <relation> <target> [--wait <s>]
+  openboard tree <id>                       subtree, one indented line per record
   openboard signal --source <name> --signature <text> --title <text> [--body <text>] [--wait <s>]
   openboard choose <id> <option-id> [--note "…"] [--wait <s>]
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
@@ -99,8 +106,8 @@ const HELP = `openboard ${version}
   openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose | -v]
                                         start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|normal|verbose overrides .board/config.yaml observability.terminal (default normal)
 
-file, signal, approve, reject, requeue, cancel, start and runner write .board/inbox/ and do not call a model. An approve or reject note is at most 2000 characters.
-list, show, board, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
+file, signal, approve, reject, requeue, cancel, start, runner, link and unlink write .board/inbox/ and do not call a model. An approve or reject note is at most 2000 characters.
+list, show, board, tree, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
 up starts opencode serve here (the server writes the journal) and web; it never writes .board/log/ itself.
 doctor only reads; doctor --fix writes only the files listed in its plan.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
@@ -330,20 +337,42 @@ Next:
         out(flag("--json") ? JSON.stringify(stats) : formatStats(stats))
         return 0
       }
+      case "tree": {
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        const id = rest[0]
+        if (!id || rest.length !== 1 || id.startsWith("-")) throw new InitError("usage", `Usage: openboard tree <id>\n\n${HELP}`)
+        const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+        try {
+          board.sweep()
+          board.get(id)
+          const records = board.records()
+          out(formatTree(id, records, (key) => records.find((record) => record.id === key), recordUsage(board.events)))
+          return 0
+        } catch (e) {
+          if (e instanceof BoardError && e.code === "not_found") throw new InitError("not_found", `${e.message} Use \`openboard list\`.`)
+          throw e
+        } finally { board.close() }
+      }
       case "list": case "show": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         const board = Board.openReadOnly(logPath, loadConfig(boardDir))
         try {
           board.sweep()
           if (cmd === "list") {
-            const known = new Set(["--needs-you", "--status", "--tag"])
+            const known = new Set(["--needs-you", "--status", "--tag", "--parent", "--blocked"])
             for (const a of rest) if (a.startsWith("-") && !known.has(a)) throw new InitError("usage", `Unknown flag ${a}.\n\n${HELP}`)
             const status = value("--status")
             if (rest.includes("--status") && (!status || status.startsWith("-") || !["open", "approved", "done", "held", "failed", "cancelled"].includes(status)))
               throw new InitError("usage", `Unknown status ${status ?? ""}.\n\n${HELP}`)
             const tag = value("--tag")
             if (rest.includes("--tag") && (!tag || tag.startsWith("-"))) throw new InitError("usage", `Missing value for --tag.\n\n${HELP}`)
+            const parent = value("--parent")
+            if (rest.includes("--parent") && (!parent || parent.startsWith("-"))) throw new InitError("usage", `Missing value for --parent.\n\n${HELP}`)
+            const records = board.records()
+            const get = (key: string) => records.find((record) => record.id === key)
             for (const r of board.list({ needsYou: flag("--needs-you"), status, tag })) {
+              if (parent && parentId(r, get) !== parent) continue
+              if (flag("--blocked") && !board.blockedBy(r.id).length) continue
               const step = r.run.phase === "done" ? "done" : (stepLabel(r.flow[r.run.pos]) ?? "")
               out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r, expiredLease(board, r, now())).padEnd(18)} ${step.padEnd(22)} ${r.title}`)
               if (flag("--needs-you")) {
@@ -509,6 +538,8 @@ Next:
       case "reject":
       case "requeue":
       case "cancel":
+      case "link":
+      case "unlink":
       case "start":
       case "inbox":
       case "runner":
@@ -892,9 +923,26 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     const { name } = deposit(boardDir, "signal", { source, signature, title, body })
     return finish(boardDir, name, wait, out, err)
   }
+  if (cmd === "link" || cmd === "unlink") {
+    knownFlags(rest, new Set(["--replace", "--close", "--wait"]))
+    if (cmd === "unlink" && (rest.includes("--replace") || rest.includes("--close")))
+      throw new InitError("usage", `Usage: openboard unlink <id> <relation> <target> [--wait <s>]\n\n${HELP}`)
+    const wait = waitSeconds(rest)
+    const skip = new Set<number>()
+    for (let i = 0; i < rest.length; i++) if (rest[i] === "--wait") skip.add(i + 1)
+    const positional = rest.filter((arg, i) => !arg.startsWith("-") && !skip.has(i))
+    const [id, relation, target] = positional
+    if (!id || !relation || !target || positional.length !== 3)
+      throw new InitError("usage", `Usage: openboard ${cmd} <id> <relation> <target>${cmd === "link" ? " [--replace] [--close]" : ""} [--wait <s>]\n\n${HELP}`)
+    const args: Record<string, unknown> = { id, relation, target }
+    if (rest.includes("--replace")) args.replace = true
+    if (rest.includes("--close")) args.close = true
+    const { name } = deposit(boardDir, cmd, args)
+    return finish(boardDir, name, wait, out, err, cmd)
+  }
   const wait = waitSeconds(rest)
   if (cmd === "file") {
-    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--domain", "--cites", "--tag", "--link", "--field", "--ref", "--wait"]))
+    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--domain", "--cites", "--tag", "--link", "--parent", "--field", "--ref", "--wait"]))
     const kind = flagValue(rest, "--kind")
     const title = flagValue(rest, "--title")
     if (!kind || !title || kind.startsWith("-") || title.startsWith("-")) throw new InitError("usage", `Usage: openboard file --kind <k> --title "…"\n\n${HELP}`)
@@ -905,8 +953,18 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     const links = flagValues(rest, "--link").filter((link) => !link.startsWith("-")).map((link) => {
       const cut = link.indexOf(":")
       if (cut <= 0) throw new InitError("usage", `Link ${link} must be type:ID.`)
-      return { type: link.slice(0, cut), target: link.slice(cut + 1) }
+      const relation = link.slice(0, cut)
+      const target = link.slice(cut + 1)
+      let stored: { id: string; type: string; target: string }
+      try { stored = resolveRelation(relation, "NEW", target) } catch (e) {
+        throw new InitError("usage", (e as Error).message)
+      }
+      if (stored.id !== "NEW") throw new InitError("usage", `Link ${link} is stored on the other record. File the record, then openboard link.`)
+      return { type: stored.type, target: stored.target }
     })
+    const parent = flagValue(rest, "--parent")
+    if (rest.includes("--parent") && (!parent || parent.startsWith("-"))) throw new InitError("usage", `Missing value for --parent.\n\n${HELP}`)
+    if (parent) links.push({ type: "part_of", target: parent })
     const fields = new Map<string, unknown>()
     for (const field of flagValues(rest, "--field")) {
       const cut = field.indexOf("=")
@@ -1330,6 +1388,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       line("warn", "runner", logText(`${role} suspended until ${localTime(suspension.until, true)} (${suspension.cause?.kind ?? "unknown"}); openboard runner resume ${role}`))
     const trees = board.worktreeList()
     const pending = board.pendingHandoffs()
+    for (const warning of hierarchyWarnings(board.records())) line("warn", "hierarchy", warning)
     for (const p of pending) line("warn", "handoff", `${p.id} → ${p.to} pending`)
     if (!pending.length) line("ok", "handoff", "none pending")
     board.close()

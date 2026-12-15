@@ -7,8 +7,8 @@ import { parseRole } from "../src/config.ts"
 
 const ideas = (t: ReturnType<typeof tmpBoard>, n = 3) => Array.from({ length: n }, (_, i) => t.board.file({ kind: "idea", title: `idea ${i + 1}` }, "roadmapper").id)
 
-test("the vocabulary is the six link types and the kinds get their own ids", () => {
-  assert.deepEqual([...LINK_TYPES].sort(), ["depends_on", "part_of", "related_to", "ships_in", "supersedes", "targets"])
+test("the vocabulary is the seven link types and the kinds get their own ids", () => {
+  assert.deepEqual([...LINK_TYPES].sort(), ["depends_on", "duplicates", "part_of", "related_to", "ships_in", "supersedes", "targets"])
   const t = tmpBoard()
   const ids = ["roadmap_phase", "epic", "milestone", "risk", "idea"].map((kind) => t.board.file({ kind, title: kind, workflow: kind === "roadmap_phase" ? "roadmap-change" : undefined }, "roadmapper").id)
   ids.push(t.board.file({ kind: "release", title: "r", workflow: "release-prepare" }, "releaser").id)

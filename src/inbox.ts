@@ -13,10 +13,11 @@ import { bareTaskWarning } from "./guards.ts"
 import { applyContextSave, deleteAgentNote } from "./context.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
 import { clip } from "./text.ts"
+import { resolveRelation } from "./relations.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete", "link", "unlink"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -269,6 +270,30 @@ function applyFile(board: Board, args: Record<string, unknown>): { id: string; p
   return { ...decisionState(record), kind: record.kind, title: record.title, ...(warning ? { warning } : {}) }
 }
 
+function storedRelation(relation: string, source: string, target: string) {
+  try { return resolveRelation(relation, source, target) } catch (e) {
+    const error = e as { code?: string; message?: string; next?: string }
+    throw new BoardError(error.code ?? "invalid_link_type", error.message ?? "Unknown relation.", error.next)
+  }
+}
+
+function applyLink(board: Board, args: Record<string, unknown>, remove: boolean) {
+  const id = args.id
+  const target = args.target
+  const relation = typeof args.relation === "string" ? args.relation : typeof args.type === "string" ? args.type : ""
+  if (typeof id !== "string" || !id || typeof target !== "string" || !target || !relation)
+    invalid("schema_invalid", "link needs an id, a relation and a target.", "Pass id, relation and target.")
+  if (args.replace !== undefined && typeof args.replace !== "boolean")
+    invalid("schema_invalid", "replace must be true or false.", "Omit replace, or set it to true.")
+  const stored = storedRelation(relation, id, target)
+  const link = { type: stored.type, target: stored.target }
+  const record = remove
+    ? board.unlink(stored.id, link, "owner")
+    : board.link(stored.id, link, "owner", { replace: args.replace === true })
+  if (!remove && args.close === true) board.cancel(id, `duplicate of ${target}`)
+  return { id: record.id, type: stored.type, target: stored.target, ...(args.close === true ? { closed: id } : {}) }
+}
+
 function decisionState(record: BoardRecord): { id: string; phase: string; step: string } {
   const phase = record.run.phase
   const step = phase === "done" || record.run.pos >= record.flow.length ? "done" : (stepLabel(record.flow[record.run.pos]) ?? "")
@@ -336,6 +361,12 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         result = decisionState(board.requeue(id, note))
         break
       }
+      case "link":
+        result = applyLink(board, item.args, false)
+        break
+      case "unlink":
+        result = applyLink(board, item.args, true)
+        break
       case "cancel": {
         const id = item.args.id
         if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
