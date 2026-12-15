@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.9.0 - 2026-12-15
+
+### Added
+- A rebuilt web app at `/` (Preact, signals, Lucide icons and CSS custom properties): one top bar with no left rail, the right-hand icons New, status, Activity, Stats, Agents, theme and search, and a bottom bar only below 480 px. Screens: Home, Needs me, Board, Tasks, Specs, Reviews, Activity, Stats and Agents, plus card and decision drawers, the composer and grouped search, in light and dark at phone, tablet and desktop widths.
+- Home: Today strip, Running now, Needs you, Next up in the runner's claim order, Board health, the latest handoff (marked New until opened, remembered per browser) and a short timeline.
+- Agents: running, waiting, failed-today and runner counts; one card per active agent with model, provider, elapsed time, lease left, the engine's one-sentence why and the last 4 events; idle roles with their why; runner events. Updates arrive from the live stream without polling.
+- States: empty, loading (after 300 ms), view error with Retry, offline, server restarted, expired link, usage stop with Resume, rejected, queued and stalled. Reduced motion turns transitions off.
+- `GET /api/agents` rows include `why`, `recentEvents`, `stepLimit`, `lastToolAt` and `lastToolAgeSeconds`. Card events use `{seq, t, kind, verb}` with optional `target`, `durationMs`, `ok`, `reason`, `role` and `session`, and are pushed on `/api/stream` as `event`.
+- Waiting reasons `merge_wait`, `step_limit`, `provider_failing` (with the provider status code) and `lease_expired`.
+- Session handoff on `board_submit`, `board_hold` and session finish (at most 4,000 characters). The last three are kept per card and the next claim returns the latest with its date.
+- Structured work log: `board_log_decision`, `board_block` and `board_unblock`; `board_submit` accepts `files_changed`. Open blocks appear in Needs me as Blocked and on the record.
+- Board health (Blocked, Stalled, Failures, Release pace) with a worst-first tag, on `GET /api/health`, the home overview and the read-only tool `board_health`.
+- Next up: up to 5 ready cards in the runner's real claim order, on `GET /api/next`, the home overview and the read-only tool `board_next`. The runner and next-up share one function, and reading next-up never writes the journal.
+- Activity view page: `range` (24h, 7d, 30d), `filter` (all, you, agents, problems), `q` and `cursor`, with a summary, problems and folded rows.
+- Web shots of every main screen at 1280, 820 and 390 in dark and light, and an axe-core run that fails on serious or critical violations.
+- Filing a task with no cites warns at file time (CLI, web composer toast and tool) that the builder won't start it until it cites an approved spec or is filed as a spec.
+
+### Changed
+- `/next` redirects to `/` for one release. The previous web page and its renderer are removed.
+- `GET /api/cards/:id/events` returns `next` when a forward page is cut short.
+- `GET /api/activity` returns the activity page when `range`, `filter`, `q` or `cursor` is set; without them it returns `{lines, text}` as before.
+
+### Fixed
+- An isolated builder session is created in its worktree and can read, search, edit and run commands there; edits stay in the worktree.
+- Usage warnings and `usage.stop` sum the known token counts and costs when some sessions report none, and status shows the total as partial. Before, the stop stayed silently off when the day total was n/a. A day with no known usage at all stays `n/a` and does not trip.
+- Decision files render each acceptance item's state; after approval or done an item with no state is checked (`[x]`) instead of left open.
+- `openboard file` and the tail keep the full card title instead of cutting it at 60 characters.
+- The status pill keeps one height at every width.
+- A queued card that a claim guard blocks is shown as can't-start work with its next step (for example "T-3 can't start: needs an approved spec (cite S-n, or file it as a spec)") in `openboard status`, `openboard show`, the views, `GET /api/agents` `why` (reason `guard_blocked`), Needs me, Home and Board health, instead of "no eligible records".
+
+### Migration
+- Open `/` with the same `#t=` link; bookmarks to `/next` still land on `/`.
+- Clients that read `ts`, `action`, `tool` or `ms` on card events should read `t`, `verb` and `durationMs`.
+- A board that stayed under `usage.stop` because one session lacked token counts can now stop on the known sum.
+- Old journals and configs load unchanged. No new config key.
+
+### Known limitations
+- Not verified on a real phone or with a screen reader; layouts were checked in headless Chrome at 1280, 820 and 390 px with axe.
+
 ## 0.8.8 - 2026-12-15
 
 ### Added
