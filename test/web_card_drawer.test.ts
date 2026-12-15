@@ -451,6 +451,45 @@ test("a blocked reason does not repeat the word blocked", async () => {
   drawer.render(null, root)
 })
 
+test("loading, error and missing keep a neutral header", async () => {
+  record = { id: "T-1", title: "Slow", status: "ready", phase: "queued" }
+  eventsBody = Promise.resolve({ events: [] })
+  recordStatus = 200
+  let openGate: () => void = () => {}
+  recordGate = new Promise((resolve) => { openGate = resolve })
+  drawer.needs.value = { items: [] }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  assert.equal(classed(root, "stepper").length, 0)
+  assert.equal(classed(root, "pill").length, 0)
+  assert.equal(classed(root, "idchip")[0]?.childNodes.length, 1)
+  assert.equal(attr(root, "aria-label", "Close (Esc)").length, 1)
+  assert.equal(attr(root, "id", "card-title").length, 0)
+  openGate()
+  recordGate = Promise.resolve()
+  await flush()
+  assert.equal(attr(root, "id", "card-title").length, 1)
+  assert.ok(classed(root, "pill").length > 0)
+  drawer.render(null, root)
+
+  recordStatus = 500
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  assert.equal(classed(root, "stepper").length, 0)
+  assert.equal(classed(root, "pill").length, 0)
+  assert.match(root.textContent, /Could not load T-1/)
+  recordStatus = 404
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-9", onClose: () => {} }), root)
+  await flush()
+  assert.equal(classed(root, "stepper").length, 0)
+  assert.equal(classed(root, "pill").length, 0)
+  assert.match(root.textContent, /T-9/)
+  recordStatus = 200
+  drawer.render(null, root)
+})
+
 test("the drawer shows a skeleton only after 300 ms, then an error with Retry, or that the record is gone", async () => {
   record = { id: "T-1", title: "Slow" }
   eventsBody = Promise.resolve({ events: [] })

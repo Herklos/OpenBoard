@@ -65,6 +65,10 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const [attempt, setAttempt] = useState(0)
   const [skeleton, setSkeleton] = useState(false)
   useEffect(() => { cardHash(id) }, [id])
+  useEffect(() => {
+    if (phase !== "ready") return
+    document.getElementById?.("card-title")?.focus()
+  }, [phase])
   const close = () => { dropCard(id); onClose() }
   useEffect(() => {
     let stop = false
@@ -155,26 +159,28 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
     }
   }
   return (
-    <Drawer title={title} labelledBy="card-title" focusSelector="#card-title" onClose={close}>
+    <Drawer title={phase === "ready" ? title : id} labelledBy={phase === "ready" ? "card-title" : undefined} focusSelector={phase === "ready" ? "#card-title" : undefined} onClose={close}>
       <header class="drawer-head">
         <div class="drawer-idrow">
-          <IdChip id={id} />
-          {kindLine ? <p class="meta">{kindLine}</p> : null}
-          {decision && row.domainTag ? <span class="pill pill-info">{String(row.domainTag)}</span> : null}
+          {id ? <IdChip id={id} /> : null}
+          {phase === "ready" && kindLine ? <p class="meta">{kindLine}</p> : null}
+          {phase === "ready" && decision && row.domainTag ? <span class="pill pill-info">{String(row.domainTag)}</span> : null}
           <Button label="Close (Esc)" icon={X} iconOnly onClick={close} />
         </div>
-        <h2 id="card-title" class="drawer-title" tabIndex={-1}>{title}</h2>
-        <div class="drawer-state">
-          <span class={`pill pill-${face.tone}`}>{face.badge}</span>
-          {face.stepTotal > 0 ? <span class="meta">Step {face.stepN} of {face.stepTotal}</span> : null}
-        </div>
-        {face.stepTotal > 0 ? (
+        {phase === "ready" ? <h2 id="card-title" class="drawer-title" tabIndex={-1}>{title}</h2> : null}
+        {phase === "ready" ? (
+          <div class="drawer-state">
+            <span class={`pill pill-${face.tone}`}>{face.badge}</span>
+            {face.stepTotal > 0 ? <span class="meta">Step {face.stepN} of {face.stepTotal}</span> : null}
+          </div>
+        ) : null}
+        {phase === "ready" && face.stepTotal > 0 ? (
           <div class="stepper" role="img" aria-label={`Step ${face.stepN} of ${face.stepTotal}: ${face.stage}`}>
             <div class="stepper-bar">{[0, 1, 2, 3].map((index) => <i key={index} class={index < Math.min(4, face.stepN) ? "on" : ""} />)}</div>
             <div class="stepper-labels">{["Draft", "Ready", "Running", "Review", "Done"].map((label) => <span key={label} class={label === face.stage ? "now" : ""}>{label}</span>)}</div>
           </div>
         ) : null}
-        {metaLine ? <p class="meta">{metaLine}</p> : null}
+        {phase === "ready" && metaLine ? <p class="meta">{metaLine}</p> : null}
       </header>
       <div class="drawer-body">
         {phase === "loading" && skeleton ? <div class="skeleton" aria-hidden="true"><span /><span /><span /></div> : null}

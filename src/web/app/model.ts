@@ -294,9 +294,9 @@ export function drawerFace(record: NeedRow): DrawerFace {
     badge = "Ready"
     tone = "neutral"
     stage = "Ready"
-    callout = waiting ? "wait" : ""
+    callout = guard ? "wait" : ""
   } else {
-    callout = waiting ? "wait" : ""
+    callout = guard ? "wait" : ""
   }
   const index = STAGES.indexOf(stage) + 1
   return {

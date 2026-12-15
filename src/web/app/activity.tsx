@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks"
 import type { LucideIcon } from "lucide-preact"
 import { Activity, AlertTriangle, ArrowRightLeft, Check, Clock, Pencil, Play, User, X } from "lucide-preact"
 import { connected, getJson, openId, revision } from "./data.ts"
+import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { countedSentence, eventSentence } from "../event-label.ts"
 import { eventLabel, hourBars, problemsLabel, sameActor, shownStat, windowRange } from "./present.ts"
 import { EmptyState } from "./states.tsx"
@@ -172,7 +173,7 @@ export function ActivityScreen() {
                     {runner && row.eventCount > 1
                       ? <p class="feed-line">{row.icon ? <RowIcon name={row.icon} /> : null} {countedSentence(eventSentence({ sentence: row.summary }), row.eventCount)}</p>
                       : <p class="feed-line">{row.icon ? <RowIcon name={row.icon} /> : null} <time>{row.clock}</time> <span>{row.actor}</span> {row.card ? <IdChip id={row.card} /> : null} <strong>{row.title}</strong> <span>{row.summary}</span> {row.outcome ? <Pill kind={row.outcome} /> : null} {sameActor(row.actor, row.role) ? null : <span>{row.role}</span>}</p>}
-                    {!runner || row.eventCount <= 1 ? <p class="feed-sub">{row.updates && row.updates > 1 ? <span class="chip">{row.updates} updates</span> : null} {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)} {row.card ? <button type="button" class="linkish" onClick={() => { openId.value = row.card! }}>{eventLabel(row.eventCount)}</button> : <span class="quiet">{eventLabel(row.eventCount)}</span>}</p> : null}
+                    {!runner || row.eventCount <= 1 ? <p class="feed-sub">{row.updates && row.updates > 1 ? <span class="chip">{row.updates} updates</span> : null} {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)} {row.card ? <button type="button" class="linkish" onClick={(event) => { noteDrawerOpener(event.currentTarget); openId.value = row.card!; document.getElementById("card-title")?.focus() }}>{eventLabel(row.eventCount)}</button> : <span class="quiet">{eventLabel(row.eventCount)}</span>}</p> : null}
                   </div>
                 </article>
               </li>

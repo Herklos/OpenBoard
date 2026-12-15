@@ -18,6 +18,7 @@ import {
   needSection,
   offsetLabel,
   decisionTag,
+  drawerFace,
   drawerMeta,
   elapsedClock,
   humanDuration,
@@ -62,6 +63,12 @@ test("needs filters keep only kinds that have cards", () => {
   const lines = needSentences(provider)
   assert.equal(lines.filter((line) => line === text).length, 1)
   assert.equal(lines.length, 2)
+})
+
+test("draft and ready wait only for a guard", () => {
+  const reason = { kind: "runner", text: "No runner is on." }
+  assert.equal(drawerFace({ status: "ready", waitingReason: reason }).callout, "")
+  assert.equal(drawerFace({ status: "open", column: "queued", waitingReason: reason }).callout, "")
 })
 
 test("a card has at most three actions and one filled button", () => {
