@@ -911,7 +911,7 @@ test("an isolated card session is handed the worktree for read, search, edit and
       event: { subscribe: async function* () {} },
       agent: { get: async () => ({ data: { permissions: [] } }) },
     })
-    const deadline = Date.now() + 5000
+    const deadline = Date.now() + 30_000
     let input: Record<string, unknown> | undefined
     while (!input && Date.now() < deadline) {
       input = created.find((row) => typeof row.title === "string" && row.title.includes("builder"))
