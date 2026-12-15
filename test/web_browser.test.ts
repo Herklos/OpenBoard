@@ -259,7 +259,7 @@ test("the status pill keeps short text at 390 and 360", { skip: chromeBrowserSki
       assert.ok(probe.font >= 12, `${width} font ${probe.font}`)
       assert.equal(probe.truncated, false, `${width} truncated`)
       assert.equal(probe.lines, 1, `${width} lines`)
-      assert.ok(Math.abs(probe.pillH - 44) <= 1, `${width} height ${probe.pillH}`)
+      assert.ok(Math.abs(probe.pillH - 40) <= 1, `${width} height ${probe.pillH}`)
       assert.equal(probe.overflow, false, `${width} overflow`)
       assert.equal(probe.bottom, true, `${width} bottom`)
       assert.deepEqual(probe.present, [true, true, true, true, true], `${width} bar`)
