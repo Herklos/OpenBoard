@@ -1,4 +1,5 @@
 import type { ActivityLine } from "./activity.ts"
+import { eventSentence } from "./web/event-label.ts"
 import { clip } from "./text.ts"
 
 const PAGE = 50
@@ -346,7 +347,7 @@ export function activityPage(input: {
       const outcome = isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isFailed(data) ? "failed" : typeof data.outcome === "string" ? data.outcome : undefined
       push({
         ts: event.ts, kind: "runner", card: card ?? null, ...(title ? { title } : {}), ...(role ? { role } : {}),
-        actor: "Runner", summary: cause || event.type, eventCount: 1, ...(outcome ? { outcome } : {}),
+        actor: "Runner", summary: eventSentence({ verb: event.type, reason: typeof data.reason === "string" ? data.reason : "", sentence: cause || event.type, record: card }), eventCount: 1, ...(outcome ? { outcome } : {}),
         ...(problem ? { problem: true as const } : {}), sort: `r|${event.ts}`,
       })
       continue
@@ -401,7 +402,7 @@ export function activityPage(input: {
   const burst: Atom[] = []
   for (const atom of folded) {
     const prev = burst.at(-1)
-    if (prev && atom.kind === "runner" && prev.kind === "runner" && !prev.problem && !atom.problem) {
+    if (prev && atom.kind === "runner" && prev.kind === "runner" && !prev.problem && !atom.problem && prev.summary === atom.summary) {
       if (atom.ts > prev.ts) {
         const when = stamp(atom.ts)
         prev.ts = atom.ts

@@ -9,7 +9,7 @@ import { journalSentence } from "../src/web/feed.ts"
 const now = new Date("2026-12-15T15:00:00.000Z")
 
 test("a system activity row keeps its verb and target, and a blank row stays blank", () => {
-  assert.equal(timelineLine({ sentence: "System", actor: "System", verb: "config_saved", record: "board" }), "config_saved board")
+  assert.equal(timelineLine({ sentence: "System", actor: "System", verb: "config_saved", record: "board" }), "Config saved")
   assert.equal(timelineLine({ sentence: "System", actor: "System" }), "")
   assert.equal(timelineLine({ sentence: "filed T-1", verb: "filed", record: "T-1" }), "filed T-1")
   const bare = journalSentence({ ts: "2026-01-01T00:00:00.000Z", verb: "config_saved", actor: "System", record: "board" })

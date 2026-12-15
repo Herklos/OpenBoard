@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, agents, go, home, liveAgents, runner } from "./data.ts"
+import { activityLines } from "../event-label.ts"
 import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
@@ -32,7 +33,7 @@ export function AgentsScreen() {
   const cap = agents.value.roles?.[0]
   const capText = cap?.dailyLimit != null ? `${cap.dailyLimit}-session cap · ${cap.startsToday ?? 0} used` : "n/a"
   const on = runner.value.state === "on"
-  const runnerRows = activityEvents.value.filter((row) => (row.verb ?? "").startsWith("runner_")).slice(-8).reverse()
+  const runnerRows = activityLines(activityEvents.value.filter((row) => (row.verb ?? "").startsWith("runner_")).slice(-8))
   return (
     <div data-agents>
       <h1 data-screen-name>Agents</h1>
@@ -94,7 +95,7 @@ export function AgentsScreen() {
       <Card>
         <h2>Runner events</h2>
         <ul data-runner-events>
-          {runnerRows.map((row, index) => <li key={`${row.ts}-${index}`}>{row.sentence || row.verb}</li>)}
+          {runnerRows.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
           {runnerRows.length ? null : <li class="quiet">No runner events.</li>}
         </ul>
       </Card>

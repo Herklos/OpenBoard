@@ -107,6 +107,10 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
   board.note("runner_tool", { role: "builder", session: "ses-b", tool: "bash" })
   board.note("handoff", { id: task.id, role: "builder", text: "Parser done for the plain case.", at: new Date().toISOString() })
   board.note("runner_stopped", { role: "reviewer", session: "old", outcome: "failed", reason: "step limit", cause: { kind: "limit", message: "step limit" } })
+  board.note("runner_stopped", { role: "planner", session: "old-claim", outcome: "claim_none", reason: "claim_none" })
+  board.note("domain_installed", { name: "engineering" })
+  board.note("inbox_applied", { item: "in-1", action: "file", result: { id: "T-3" } })
+  for (let i = 0; i < 3; i++) board.note("runner_tool", { role: "builder", session: "ses-b", tool: "bash" })
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   const snap = await (await fetch(`http://127.0.0.1:${web.port}/api/snapshot`, { headers: { Authorization: `Bearer ${web.token}` } })).json() as {
@@ -143,6 +147,10 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
         assert.ok(text.includes(running.provider!))
         assert.match(text, /\d+s|\dm/)
         assert.match(text, /left|no lease/)
+        assert.match(text, /Domain installed/)
+        assert.match(text, /Filed T-3 from the inbox/)
+        assert.match(text, /Session ended: nothing to claim/)
+        assert.doesNotMatch(text, /runner_tool|domain_installed|inbox_applied|claim_none|server_started/)
         const probe = await browser.read(`(() => {
           const unnamed = [...document.querySelectorAll("button, a")].filter((el) => {
             const name = (el.getAttribute("aria-label") || el.textContent || "").trim()
@@ -197,6 +205,9 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
         assert.ok(agentsText.includes(running.provider!), `${theme} ${width}`)
         assert.ok(settled(agentsText).includes(settled(running.why)), `${theme} ${width} ${running.why}`)
         assert.match(agentsText, /Ran/)
+        assert.match(agentsText, /Agent used a tool ×/)
+        assert.match(agentsText, /Session ended: nothing to claim/)
+        assert.doesNotMatch(agentsText, /runner_tool|domain_installed|inbox_applied|claim_none/)
         assert.match(agentsText, /left|no lease/)
         assert.ok(agentsText.includes(idle.why), `${theme} ${width}`)
       }
