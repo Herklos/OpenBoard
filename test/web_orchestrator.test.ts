@@ -205,6 +205,14 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
 
 function flush() { return new Promise((resolve) => setTimeout(resolve, 40)) }
 
+async function until(ready: () => boolean) {
+  const deadline = Date.now() + 2_000
+  while (!ready()) {
+    if (Date.now() >= deadline) return
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
 function mount() {
   const doc = (globalThis as { document: { createElement: (name: string) => Mini; body: Mini } }).document
   const root = doc.createElement("div")
@@ -225,7 +233,7 @@ test("the drawer confirms once, hides confirm when expired, keeps text offline, 
   posts.length = 0
   let root = mount()
   try {
-  await flush()
+  await until(() => /File the spec/.test(root.textContent))
   const active = (globalThis as { document: { activeElement: Mini | null } }).document.activeElement
   assert.equal(active?.nodeName, "TEXTAREA", root.textContent.slice(0, 180))
   assert.match(root.textContent, /File the spec/)
@@ -244,7 +252,7 @@ test("the drawer confirms once, hides confirm when expired, keeps text offline, 
   }
   ui.render(null, root)
   root = mount()
-  await flush()
+  await until(() => /Writing a reply/.test(root.textContent))
   assert.equal(root.textContent.includes("Suggested"), false)
   assert.match(root.textContent, /Writing a reply/)
   assert.equal(root.textContent.includes("Stop"), false)
@@ -262,7 +270,7 @@ test("the drawer confirms once, hides confirm when expired, keeps text offline, 
   chat = { ...chat, messages: [user, { role: "assistant", text: "Six cards", at }], proposals: six }
   ui.render(null, root)
   root = mount()
-  await flush()
+  await until(() => /Limit reached: 6 proposals this turn/.test(root.textContent))
   assert.match(root.textContent, /Limit reached: 6 proposals this turn/)
   chatStatus = 502
   const live = root.querySelector("textarea") as Mini
@@ -292,7 +300,7 @@ test("a proposal lists every step, including a fifth", async () => {
   }
   const root = mount()
   try {
-    await flush()
+    await until(() => root.querySelectorAll("li").length === 5)
     const items = root.querySelectorAll("li").map((node) => node.textContent)
     assert.deepEqual(items, ["one", "two", "three", "four", "five"])
   } finally { ui.render(null, root) }
