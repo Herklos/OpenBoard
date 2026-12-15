@@ -178,6 +178,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const timeline = groupEvents([...events, ...historyEvents(list(row.history)).filter((event) => !seenSeq.has(event.seq))], row.lease)
   const visible = timeline.slice(0, shown)
   const summary = summaryText(row.goal, row.body)
+  const review = reviewCopy(row)
   const links = linkedRows(row)
   const fileLabel = evidence.length ? usageLine({}, evidence.length) : ""
   const usageText = [usageLine(usage, 0), fileLabel].filter(Boolean).join(" · ")
@@ -242,7 +243,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             {running.leaseLeft ? <span class={leaseBar.warn ? "lease warn" : "lease"} aria-hidden="true"><i style={`width:${Math.round(leaseBar.ratio * 100)}%`} /></span> : null}
           </p>
         ) : null}
-        {phase === "ready" && face.callout === "review" ? <p class="callout callout-warn"><strong>{reviewCopy(row)}</strong></p> : null}
+        {phase === "ready" && face.callout === "review" ? <p class="callout callout-warn"><strong>{review.title}</strong><span>{review.sentence}</span></p> : null}
         {phase === "ready" && face.callout === "done" ? <p class="callout callout-ok"><strong>{doneCopy(row)}</strong></p> : null}
         {phase === "ready" && face.callout === "wait" && row.waitingReason && typeof row.waitingReason === "object" && typeof (row.waitingReason as { text?: unknown }).text === "string"
           ? <p class="callout">{(row.waitingReason as { text: string }).text}</p> : null}
