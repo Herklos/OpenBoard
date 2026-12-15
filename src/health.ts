@@ -173,7 +173,7 @@ export function boardNext(board: Board, now: Date): NextItem[] {
     const model = models[role]
     families[role] = model ? familyOf(model, board.config.families) : undefined
   }
-  return runnerNextSessions(board, now, { families, project }).slice(0, 5).map(({ record }) => ({
+  return runnerNextSessions(board, now, { families, project }).next.slice(0, 5).map(({ record }) => ({
     id: record.id,
     title: record.title,
     role: roleOf(record),

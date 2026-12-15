@@ -293,6 +293,58 @@ test("the runner starts cards in the same order as /api/next when a family filte
   }
 })
 
+test("board_next and views on a writable board with a worktree wait write no journal events", () => {
+  const project = mkdtempSync(join(tmpdir(), "ob-next-ro-"))
+  const git = (cwd: string, args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv() })
+  git(project, ["init", "-q", "-b", "main"])
+  git(project, ["config", "user.email", "t@example.invalid"])
+  git(project, ["config", "user.name", "t"])
+  writeFileSync(join(project, "README"), "x\n")
+  git(project, ["add", "README"])
+  git(project, ["commit", "-qm", "init"])
+  const boardDir = join(project, ".board")
+  mkdirSync(join(boardDir, "log"), { recursive: true })
+  const source = tmpBoard()
+  const raw = readFileSync(join(source.dir, "b/config.yaml"), "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n")
+  writeFileSync(join(boardDir, "config.yaml"), raw)
+  for (const name of ["workflows", "domains"]) cpSync(join(source.dir, "b", name), join(boardDir, name), { recursive: true })
+  source.board.close()
+  const now = new Date("2026-06-02T00:00:00.000Z")
+  const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir), () => now)
+  const box = { board } as ReturnType<typeof tmpBoard>
+  let wt = ""
+  try {
+    assert.equal(board.writable, true)
+    const dep = doneTask(box, "dependency")
+    const free = readyTask(box, "free")
+    const waiting = readyTask(box, "waiting")
+    board.link(waiting, { type: "depends_on", target: dep }, "owner")
+    const branch = branchName(dep, "add x")
+    wt = mkdtempSync(join(tmpdir(), "ob-next-ro-wt-"))
+    assert.equal(git(project, ["worktree", "add", "-b", branch, wt, "HEAD"]).status, 0)
+    writeFileSync(join(wt, "from-dep.txt"), "x\n")
+    assert.equal(git(wt, ["add", "from-dep.txt"]).status, 0)
+    assert.equal(git(wt, ["commit", "-qm", "from-dep"]).status, 0)
+    const head = git(wt, ["rev-parse", "HEAD"]).stdout.trim()
+    board.note("worktree_created", { id: dep, path: wt, branch, base: "main", head })
+    const before = board.events.length
+    const items = boardNext(board, now)
+    const home = viewsFromBoard(board, { now }) as { nextUp: { items: { id: string }[] } }
+    const next = JSON.parse(runTool(TOOLS.find((tool) => tool.name === "board_next")!, board, { agent: "owner", session: "s", model: "m" }, {}).text) as { items: { id: string }[] }
+    assert.equal(items.some((item) => item.id === waiting), false)
+    assert.equal(items.some((item) => item.id === free), true)
+    assert.deepEqual(home.nextUp.items.map((item) => item.id), items.map((item) => item.id))
+    assert.deepEqual(next.items.map((item) => item.id), items.map((item) => item.id))
+    assert.equal(board.events.length, before)
+    assert.equal(board.events.some((event) => event.type === "worktree_waiting" || event.type === "worktree_unblocked"), false)
+  } finally {
+    board.close()
+    if (wt) rmSync(wt, { recursive: true, force: true })
+    rmSync(project, { recursive: true, force: true })
+    rmSync(`${project}.worktrees`, { recursive: true, force: true })
+  }
+})
+
 test("home view, tools and /api/health share the health and next-up payloads", async () => {
   const now = new Date()
   const t = tmpBoard(() => now)

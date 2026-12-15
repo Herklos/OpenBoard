@@ -12,16 +12,21 @@ import { BoardError, claimOrder, type Board, type BoardRecord } from "./store.ts
 
 export type RunnerNext = { role: string; skill?: string; seq: number; record: BoardRecord }
 
-/** Cards the runner would start, oldest first. Suspended and retrying roles are out. Worktree dependency waits and a verifier's own family are out. */
+export type WorktreeNote =
+  | { type: "worktree_waiting"; id: string; target: string; branch: string; base: string }
+  | { type: "worktree_unblocked"; id: string }
+
+/** Cards the runner would start, oldest first, plus wait notes the runner loop may journal. Suspended and retrying roles are out. Worktree dependency waits and a verifier's own family are out. */
 export function runnerNextSessions(board: Board, now: Date, opts: {
   cfg?: RunnerConfig
   families?: Readonly<Record<string, string | undefined>>
   project?: string
   active?: ReadonlyArray<{ role: string; session: string; held?: boolean }>
-} = {}): RunnerNext[] {
+} = {}): { next: RunnerNext[]; notes: WorktreeNote[] } {
   const cfg = opts.cfg ?? board.config.runner
   const active = opts.active ?? []
   const rows: RunnerNext[] = []
+  const notes: WorktreeNote[] = []
   for (const [role, def] of Object.entries(board.config.roles)) {
     if (role === "owner" || def.mode === "interactive" || Object.hasOwn(board.runner.suspended, role)) continue
     const retryAt = board.runner.retryUntil[role]
@@ -31,9 +36,12 @@ export function runnerNextSessions(board: Board, now: Date, opts: {
     if (sessions.length >= cap) continue
     let eligible = claimOrder(board, role, cfg.triggers, { readonly: true })
     if (def.isolation === "worktree") {
-      eligible = eligible.filter((record) => opts.project
-        ? !cardDependencyWait(board, record, opts.project, cfg)
-        : !mergeWaits(board).has(record.id))
+      eligible = eligible.filter((record) => {
+        if (!opts.project) return !mergeWaits(board).has(record.id)
+        const found = cardDependencyWait(board, record, opts.project, cfg)
+        if (found.note) notes.push(found.note)
+        return !found.wait
+      })
     }
     const unheld = sessions.filter((session) => !session.held).length
     if (eligible.length <= unheld) continue
@@ -46,27 +54,30 @@ export function runnerNextSessions(board: Board, now: Date, opts: {
     for (const record of eligible.slice(unheld)) rows.push({ role, skill: def.skill, seq: record.seq, record })
   }
   const seen = new Set<string>()
-  return rows.filter((row) => {
+  const next = rows.filter((row) => {
     if (seen.has(row.record.id)) return false
     seen.add(row.record.id)
     return true
   }).sort((a, b) => a.seq - b.seq || (a.record.id < b.record.id ? -1 : a.record.id > b.record.id ? 1 : 0))
+  return { next, notes }
 }
 
-/** Unmerged dependency work, journaled only when the wait appears, changes, or clears. */
-export function cardDependencyWait(board: Board, record: BoardRecord, project: string | undefined, cfg: { base_branch?: string }): Unmerged | undefined {
+/** Unmerged dependency work. `note` is set when a wait appears, changes, or clears. Callers journal it. */
+export function cardDependencyWait(board: Board, record: BoardRecord, project: string | undefined, cfg: { base_branch?: string }): { wait?: Unmerged; note?: WorktreeNote } {
   const ids = dependencies(record)
-  if (!project || !ids.length) return
+  if (!project || !ids.length) return {}
   const existing = board.worktree(record.id)
   const base = cfg.base_branch || existing?.base || currentBranch(project)
   const wait = unmergedDependency(project, base, ids.map((id) => ({ id, tree: board.worktree(id), commit: board.get(id).run.last?.commit })))
-  if (!board.writable) return wait
   const current = mergeWaits(board).get(record.id)
   if (wait) {
-    if (!current || current.target !== wait.target || current.branch !== wait.branch || current.base !== wait.base)
-      board.note("worktree_waiting", { id: record.id, target: wait.target, branch: wait.branch, base: wait.base })
-  } else if (current) board.note("worktree_unblocked", { id: record.id })
-  return wait
+    const note = !current || current.target !== wait.target || current.branch !== wait.branch || current.base !== wait.base
+      ? { type: "worktree_waiting" as const, id: record.id, target: wait.target, branch: wait.branch, base: wait.base }
+      : undefined
+    return note ? { wait, note } : { wait }
+  }
+  if (current) return { note: { type: "worktree_unblocked", id: record.id } }
+  return {}
 }
 
 export type ModelOverride = { providerID: string; id: string }
@@ -296,7 +307,9 @@ export class Runner {
       && (board.runner.days[now().toISOString().slice(0, 10)] ?? 0) < cfg.max_sessions_per_day) {
       const active = [...this.active.entries()].map(([session, row]) => ({ role: row.role, session, held: !!board.heldBy(session) }))
       board.sweep()
-      const [next] = runnerNextSessions(board, now(), { cfg, families, project: this.deps.project, active })
+      const plan = runnerNextSessions(board, now(), { cfg, families, project: this.deps.project, active })
+      for (const note of plan.notes) this.journalWait(note)
+      const next = plan.next[0]
       if (!next || !board.writable) return
       const probe = due.get(next.role)
       if (probe) due.delete(next.role)
@@ -555,8 +568,20 @@ export class Runner {
     return false
   }
 
+  private journalWait(note: WorktreeNote) {
+    const { board } = this.deps
+    if (!board.writable) return
+    const current = mergeWaits(board).get(note.id)
+    if (note.type === "worktree_waiting") {
+      if (current && current.target === note.target && current.branch === note.branch && current.base === note.base) return
+      board.note("worktree_waiting", { id: note.id, target: note.target, branch: note.branch, base: note.base })
+    } else if (current) board.note("worktree_unblocked", { id: note.id })
+  }
+
   private dependencyWait(record: BoardRecord, cfg: RunnerConfig): Unmerged | undefined {
-    return cardDependencyWait(this.deps.board, record, this.deps.project, cfg)
+    const found = cardDependencyWait(this.deps.board, record, this.deps.project, cfg)
+    if (found.note) this.journalWait(found.note)
+    return found.wait
   }
 
   private ended(id: string, session: ActiveSession, value: unknown, rejected: boolean) {
