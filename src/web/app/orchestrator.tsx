@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { ChevronDown, ChevronRight, Clock, X } from "lucide-preact"
+import { Check, ChevronDown, ChevronRight, Clock, X } from "lucide-preact"
 import { agents, getJson, openId, panel, postAction, revision, writeMode } from "./data.ts"
 import { Drawer, noteDrawerOpener } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
@@ -84,7 +84,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
         </div>
         <p class="meta">Proposes changes. Nothing changes until you confirm.</p>
       </header>
-      <div class="drawer-body" role="log" aria-live="polite">
+      <div class="drawer-body" role="log" aria-live="polite" tabIndex={0} aria-label="Conversation">
         {showSuggestions(messages) ? (
           <div class="orch-empty">
             <h3>Ask about the board or ask for a change</h3>
@@ -125,21 +125,28 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
             <article class="proposal" key={proposal.id}>
               <header>
                 <span>Proposal {index + 1}</span>
-                <span class={`pill ${face.pill === "Confirmed" ? "pill-ok" : face.pill === "Refused" ? "pill-danger" : face.pill === "Queued" ? "pill-info" : face.pill === "Pending" || face.pill === "Expired" ? "pill-warn" : "pill-neutral"}`}>{face.pill}</span>
+                <span class={`pill ${face.pill === "Confirmed" ? "pill-ok" : face.pill === "Refused" ? "pill-danger" : face.pill === "Queued" ? "pill-info" : face.pill === "Pending" || face.pill === "Expired" ? "pill-warn" : "pill-neutral"}`}>
+                  {face.pill === "Pending" || face.pill === "Expired" ? <Clock size={12} aria-hidden="true" /> : face.pill === "Confirmed" ? <Check size={12} aria-hidden="true" /> : face.pill === "Rejected" ? <X size={12} aria-hidden="true" /> : null}
+                  {face.pill}
+                </span>
+                <span class="meta proposal-target">{targetLine(proposal)}</span>
                 {limited && pending.findIndex((item) => item.id === proposal.id) > 0 ? <button type="button" aria-label="Collapse" onClick={() => setOpenExtra(0)}><ChevronDown size={16} aria-hidden="true" /></button> : null}
               </header>
-              <p class="meta">{targetLine(proposal)}</p>
               <h3>{proposal.title}</h3>
-              <p class="meta">Exactly what changes</p>
+              <p class="changes">Exactly what changes</p>
               <ul>{proposal.steps.map((step) => <li key={step}>{step}</li>)}</ul>
               {face.detail ? <p>{face.detail.replace(/ Open .+$/, "").replace(" Ask again", "")}</p> : null}
               {proposal.appliedId && face.pill === "Confirmed" ? <button type="button" onClick={() => { openId.value = proposal.appliedId!; panel.value = "" }}>Open {proposal.appliedId}</button> : null}
               {face.askAgain ? <button type="button" onClick={() => { setDraft(proposal.title); setSent("") }}>Ask again</button> : null}
-              {proposal.state === "Pending" || proposal.state === "expired" ? <p class="expiry"><Clock size={14} aria-hidden="true" /> {proposal.state === "expired" ? "Expired" : expiresLabel(proposal.expiresAt, now)}</p> : null}
-              {canWrite && (face.confirm || face.reject) ? (
-                <div class="actions">
-                  {face.reject ? <Button label="Reject" onClick={() => act(proposal, true)} /> : null}
-                  {face.confirm ? <Button label="Confirm" variant="accent" onClick={() => act(proposal, false)} /> : null}
+              {proposal.state === "Pending" || proposal.state === "expired" || (canWrite && (face.confirm || face.reject)) ? (
+                <div class="proposal-foot">
+                  {proposal.state === "Pending" || proposal.state === "expired" ? <p class="expiry"><Clock size={14} aria-hidden="true" /> {proposal.state === "expired" ? "Expired" : expiresLabel(proposal.expiresAt, now)}</p> : null}
+                  {canWrite && (face.confirm || face.reject) ? (
+                    <div class="actions">
+                      {face.reject ? <Button label="Reject" onClick={() => act(proposal, true)} /> : null}
+                      {face.confirm ? <Button label="Confirm" icon={Check} variant="accent" onClick={() => act(proposal, false)} /> : null}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </article>
@@ -150,9 +157,11 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
         {offline ? <div class="callout callout-danger" role="alert"><span>{OFFLINE_TEXT}</span> <Button label="Retry" onClick={() => { setOffline(false); if (draft.trim()) send(); else load() }} /></div> : null}
         <p role="status">{sent}</p>
         {!canWrite ? <p class="meta">{READ_ONLY_REASON}</p> : null}
-        <textarea rows={2} aria-label="Message" maxLength={2000} disabled={!canWrite || waiting} title={!canWrite ? READ_ONLY_REASON : undefined} value={draft} onInput={(event) => { setDraft(event.currentTarget.value); setSent("") }} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); send() } }} />
-        <Button label="Send" variant={offline ? undefined : "accent"} disabled={!canWrite || waiting || !draft.trim()} onClick={send} />
-        <p class="meta">⌘Enter to send · ⌘J opens this panel anywhere</p>
+        <div class="orch-compose">
+          <textarea rows={2} aria-label="Message" maxLength={2000} disabled={!canWrite || waiting} title={!canWrite ? READ_ONLY_REASON : undefined} value={draft} onInput={(event) => { setDraft(event.currentTarget.value); setSent("") }} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); send() } }} />
+          <Button label="Send" variant={offline ? undefined : "accent"} disabled={!canWrite || waiting || !draft.trim()} onClick={send} />
+        </div>
+        <p class="meta orch-hint">⌘Enter to send · ⌘J opens this panel anywhere</p>
       </footer>
     </Drawer>
   )

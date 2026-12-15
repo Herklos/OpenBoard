@@ -276,6 +276,66 @@ test("the status pill keeps short text at 390 and 360", { skip: chromeBrowserSki
 
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 
+test("the orchestrator footer, proposal header and bubbles match the artboard", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const boardDir = join(project.dir, ".board")
+  try {
+    const chat = new ChatStore(boardDir)
+    const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try {
+      const now = new Date()
+      chat.message("user", "Cancel S-1\nplease", now)
+      chat.message("assistant", "1. Leave it\n2. Nothing else", now)
+      chat.propose(board, { action: "cancel", fields: { id: "S-1", note: "duplicate" }, title: "Cancel S-1", steps: ["Cancel S-1"] }, now)
+      for (let n = 0; n < 24; n++) chat.message("assistant", `Line ${n}\nkeeps its break and stays long enough to scroll the log`, new Date(now.getTime() + n))
+    } finally { board.close() }
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
+    await page.read(`document.querySelector(".ask-bar")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector(".drawer")?.innerText?.includes("Board · Cancel S-1")`), true)
+    await page.read(axeSource)
+    for (const width of [1280, 390] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 700, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        const layout = await page.read(`(() => {
+          const box = document.querySelector(".orch-foot textarea")
+          const send = [...document.querySelectorAll(".orch-foot button")].find((node) => node.textContent.trim() === "Send")
+          const hint = [...document.querySelectorAll(".orch-foot p")].find((node) => node.textContent.includes("opens this panel"))
+          const bubble = document.querySelector(".bubble-assistant")
+          const log = document.querySelector(".drawer-body")
+          const a = box.getBoundingClientRect()
+          const b = send.getBoundingClientRect()
+          return {
+            row: a.right <= b.left + 1 && a.top < b.bottom && b.top < a.bottom && Math.abs(a.bottom - b.bottom) <= 8,
+            hint: hint ? getComputedStyle(hint).textAlign : "",
+            wrap: bubble ? getComputedStyle(bubble).whiteSpace : "",
+            tab: log ? log.getAttribute("tabindex") : "",
+            name: log ? log.getAttribute("aria-label") : "",
+            scroll: log ? log.scrollHeight > log.clientHeight : false,
+          }
+        })()`) as { row: boolean; hint: string; wrap: string; tab: string; name: string; scroll: boolean }
+        assert.equal(layout.row, true, `${width} ${theme}`)
+        assert.equal(layout.hint, "left", `${width} ${theme}`)
+        assert.equal(layout.wrap, "pre-wrap", `${width} ${theme}`)
+        assert.equal(layout.tab, "0")
+        assert.ok(layout.name)
+        assert.equal(layout.scroll, true, `${width} ${theme}`)
+        const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
+      }
+    }
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
 test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)

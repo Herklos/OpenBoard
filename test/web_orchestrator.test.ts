@@ -46,6 +46,11 @@ test("each proposal state maps to the drawer copy", () => {
   assert.equal(replying([user, { role: "assistant", text: "ok", at }]), false)
 })
 
+test("a cancel with no domain or kind names the board, the action and the id", () => {
+  const cancel = proposal(1, "Pending", { action: "cancel", domain: null, kind: null, fields: { id: "S-1", note: "duplicate" } })
+  assert.equal(targetLine(cancel), "Board · Cancel S-1")
+})
+
 test("confirm sends one action and an expired card has no confirm", () => {
   const body = confirmBody(proposal(1, "Pending"))
   assert.equal(body.action, "file")
