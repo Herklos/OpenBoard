@@ -224,3 +224,57 @@ test("a read-only context page has no inputs", { skip: skip(findChrome(), proces
     await web.close()
   }
 })
+
+test("save stays disabled until the first context load finishes", { skip: skip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const yaml = join(project.dir, ".board/context.yaml")
+  writeFileSync(yaml, "pitch: Keep me\nstage: MVP\nfocus: Notes\nguidance: Stay\n")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      const real = window.fetch.bind(window)
+      window.__releaseContext = false
+      window.fetch = (input, init) => {
+        const url = typeof input === "string" ? input : input.url
+        if (String(url).includes("/api/context") && !window.__releaseContext) {
+          return new Promise((resolve, reject) => {
+            const timer = setInterval(() => {
+              if (!window.__releaseContext) return
+              clearInterval(timer)
+              real(input, init).then(resolve, reject)
+            }, 20)
+          })
+        }
+        return real(input, init)
+      }
+    })()` })
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark")
+    const held = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+    assert.doesNotMatch(held, /No context yet/)
+    assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), true)
+    await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const inbox = join(project.dir, ".board/inbox")
+    const queued = existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
+    assert.deepEqual(queued, [])
+    assert.match(readFileSync(yaml, "utf8"), /Keep me/)
+    await page.read(`window.__releaseContext = true`)
+    const until = Date.now() + 8_000
+    let pitch = ""
+    while (Date.now() < until) {
+      pitch = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
+      if (pitch === "Keep me") break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(pitch, "Keep me")
+    assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), false)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})

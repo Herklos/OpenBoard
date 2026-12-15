@@ -27,6 +27,7 @@ function TextRow(props: {
   limit: number
   placeholder: string
   multiline?: boolean
+  disabled?: boolean
   inputRef: { current: HTMLInputElement | HTMLTextAreaElement | null }
   onChange: (value: string) => void
 }) {
@@ -38,8 +39,8 @@ function TextRow(props: {
         <span class={over ? "hot" : "count"}>{countLabel(props.value.length, props.limit)}</span>
       </span>
       {props.multiline
-        ? <textarea id={props.id} rows={7} ref={props.inputRef as { current: HTMLTextAreaElement | null }} placeholder={props.placeholder} aria-invalid={over ? "true" : undefined} value={props.value} onInput={(event) => props.onChange(event.currentTarget.value)} />
-        : <input id={props.id} ref={props.inputRef as { current: HTMLInputElement | null }} placeholder={props.placeholder} aria-invalid={over ? "true" : undefined} value={props.value} onInput={(event) => props.onChange(event.currentTarget.value)} />}
+        ? <textarea id={props.id} rows={7} ref={props.inputRef as { current: HTMLTextAreaElement | null }} placeholder={props.placeholder} aria-invalid={over ? "true" : undefined} disabled={props.disabled} value={props.value} onInput={(event) => props.onChange(event.currentTarget.value)} />
+        : <input id={props.id} ref={props.inputRef as { current: HTMLInputElement | null }} placeholder={props.placeholder} aria-invalid={over ? "true" : undefined} disabled={props.disabled} value={props.value} onInput={(event) => props.onChange(event.currentTarget.value)} />}
       {over ? <span class="hot" role="alert">{overLimitMessage(props.value.length, props.limit)}</span> : null}
     </div>
   )
@@ -51,6 +52,7 @@ export function ContextScreen() {
   const [notes, setNotes] = useState<Note[]>([])
   const [updatedAt, setUpdatedAt] = useState<string | null>(null)
   const [serverEmpty, setServerEmpty] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [pending, setPending] = useState<Note | null>(null)
@@ -66,6 +68,7 @@ export function ContextScreen() {
     setNotes(Array.isArray(body.notes) ? body.notes : [])
     setUpdatedAt(body.updatedAt ?? null)
     setServerEmpty(!next.pitch && !next.stage && !next.focus && !next.guidance)
+    setLoaded(true)
     if (sent.current && matches(body, sent.current)) { sent.current = null; setSaving(false); setFields(next) }
   }
   useEffect(() => {
@@ -90,7 +93,7 @@ export function ContextScreen() {
   const problems = contextProblemsOf(fields)
   const set = (key: keyof Fields) => (value: string) => setFields((prev) => ({ ...prev, [key]: value }))
   const save = () => {
-    if (!write || saving) return
+    if (!write || saving || !loaded) return
     const bad = contextProblemsOf(fields)
     if (bad.length) {
       const node = bad[0] === "pitch" ? pitchRef.current : bad[0] === "focus" ? focusRef.current : guidanceRef.current
@@ -123,22 +126,22 @@ export function ContextScreen() {
       <h1>Context</h1>
       <p class="sub">General · read by every agent session</p>
       {write ? null : <p class="callout context-banner" role="note"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>Read-only link</strong></span><span>{READ_ONLY_REASON}</span></p>}
-      {write && serverEmpty ? <p class="callout callout-accent context-banner"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span></p> : null}
+      {write && loaded && serverEmpty ? <p class="callout callout-accent context-banner"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span></p> : null}
       <div class="context-layout">
         <section class="card context-form">
             <h2>Product context</h2>
-            {write ? <TextRow id="pitch" label="Pitch" value={fields.pitch} limit={LIMITS.pitch} placeholder="One line: what it is and for whom" inputRef={pitchRef} onChange={set("pitch")} /> : <p><span class="field-line"><strong>Pitch</strong><span class="count">{countLabel(fields.pitch.length, LIMITS.pitch)}</span></span>{shown(fields.pitch)}</p>}
+            {write ? <TextRow id="pitch" label="Pitch" value={fields.pitch} limit={LIMITS.pitch} placeholder="One line: what it is and for whom" disabled={!loaded} inputRef={pitchRef} onChange={set("pitch")} /> : <p><span class="field-line"><strong>Pitch</strong><span class="count">{countLabel(fields.pitch.length, LIMITS.pitch)}</span></span>{shown(fields.pitch)}</p>}
             <div class="field">
               <span>Stage</span>
               {write
-                ? <Segmented label="Stage" value={fields.stage} options={STAGES.map((id) => ({ id, label: id }))} onChange={set("stage")} />
+                ? <Segmented label="Stage" value={fields.stage} options={STAGES.map((id) => ({ id, label: id }))} disabled={!loaded} onChange={set("stage")} />
                 : fields.stage ? <span class="pill pill-accent">{fields.stage}</span> : <span>Not set</span>}
             </div>
-            {write ? <TextRow id="focus" label="Current focus" value={fields.focus} limit={LIMITS.focus} placeholder="The one goal right now" inputRef={focusRef} onChange={set("focus")} /> : <p><span class="field-line"><strong>Current focus</strong><span class="count">{countLabel(fields.focus.length, LIMITS.focus)}</span></span>{shown(fields.focus)}</p>}
-            {write ? <TextRow id="guidance" label="Agent guidance" value={fields.guidance} limit={LIMITS.guidance} placeholder="Standing instructions every agent reads before planning" multiline inputRef={guidanceRef} onChange={set("guidance")} /> : <p><span class="field-line"><strong>Agent guidance</strong><span class="count">{countLabel(fields.guidance.length, LIMITS.guidance)}</span></span>{shown(fields.guidance)}</p>}
+            {write ? <TextRow id="focus" label="Current focus" value={fields.focus} limit={LIMITS.focus} placeholder="The one goal right now" disabled={!loaded} inputRef={focusRef} onChange={set("focus")} /> : <p><span class="field-line"><strong>Current focus</strong><span class="count">{countLabel(fields.focus.length, LIMITS.focus)}</span></span>{shown(fields.focus)}</p>}
+            {write ? <TextRow id="guidance" label="Agent guidance" value={fields.guidance} limit={LIMITS.guidance} placeholder="Standing instructions every agent reads before planning" multiline disabled={!loaded} inputRef={guidanceRef} onChange={set("guidance")} /> : <p><span class="field-line"><strong>Agent guidance</strong><span class="count">{countLabel(fields.guidance.length, LIMITS.guidance)}</span></span>{shown(fields.guidance)}</p>}
             {write ? <div class="context-foot">
-              <p role={error ? "alert" : "status"} class={problems.length ? "hot" : undefined}>{saving ? <Clock size={16} aria-hidden="true" /> : null}{error || contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: updatedAt, now })}</p>
-              <Button label="Save" variant={saving || problems.length ? "ghost" : "accent"} disabled={saving} blocked={problems.length > 0} onClick={save} />
+              <p role={error ? "alert" : "status"} class={problems.length ? "hot" : undefined}>{saving ? <Clock size={16} aria-hidden="true" /> : null}{error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: updatedAt, now }) : "Loading…")}</p>
+              <Button label="Save" variant={saving || problems.length || !loaded ? "ghost" : "accent"} disabled={!loaded || saving} blocked={problems.length > 0} onClick={save} />
             </div> : null}
         </section>
         <div class="context-info">
