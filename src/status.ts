@@ -1,4 +1,4 @@
-import { usageStopReport, usageWarnings, type UsageStopReport } from "./stats.ts"
+import { partialUsageText, todayUsage, usageStopReport, usageWarnings, type UsageStopReport } from "./stats.ts"
 // One status calculation for board_status, BOARD.md, `openboard status` and later the desktop.
 // BOARD.md passes journal facts only, so a later `openboard verify` does not depend on the clock or the environment.
 import { readFileSync, statSync } from "node:fs"
@@ -55,6 +55,8 @@ export type StatusData = {
   runnerIgnoreNote?: boolean
   /** Hard usage stop for the local day. Absent when usage.stop is off and nothing is unknown. */
   usageStop?: Omit<UsageStopReport, "journal">
+  /** Today's token total when some sessions reported usage and some did not. */
+  usageToday?: string
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -367,10 +369,12 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   const usageStop = usageStopReport(board.events, board.config.usage?.stop, facts.now)
   const { journal: _journal, ...shownStop } = usageStop
   const exposeStop = shownStop.stopped || shownStop.unknown ? shownStop : undefined
+  const usageToday = partialUsageText(todayUsage(board.events, facts.now))
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
     attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected, ...usageWarnings(board.events, board.config.usage?.warn, facts.now).map(({ text }) => text), ...(board.config.warnings ?? [])],
     ...(exposeStop ? { usageStop: exposeStop } : {}),
+    ...(usageToday ? { usageToday } : {}),
     ...(login.length ? { login } : {}),
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
     ...(readyNotTriggered(board, undefined, facts.readonly).length ? { ready: readyNotTriggered(board, undefined, facts.readonly) } : {}),
@@ -501,6 +505,7 @@ export function statusText(data: StatusData): string {
     ...(data.login ?? []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
     ...(data.usageStop ? [usageStopLine(data.usageStop)] : []),
+    ...(data.usageToday ? [data.usageToday] : []),
     ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),
     ...(data.inbox ? [`Inbox: ${data.inbox.waiting} waiting, last applied ${data.inbox.lastApplied ?? "none"}`] : []),
     ...(data.behind ?? []),

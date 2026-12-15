@@ -282,12 +282,26 @@ export function readToolAllow(): string[] {
   return []
 }
 
+const WORKTREE_ACTIONS = ["read", "grep", "glob", "edit", "external_directory"] as const
+
 export function worktreeReadPermissions(directory: string): Rule[] {
   const dir = directory.replace(/[\\/]+$/, "")
   const resources = [dir, `${dir}/*`, `${dir}/**`]
-  return ["read", "grep", "glob", "external_directory"].flatMap((action) =>
+  return WORKTREE_ACTIONS.flatMap((action) =>
     resources.map((resource) => ({ action, resource, effect: "allow" as const })),
   )
+}
+
+/** Session create fields for an isolated card. `permission` is what opencode stores; `permissions` matches the plugin field name. */
+export function isolatedSessionConfig(directory: string): { directory: string; location: { directory: string }; permission: Rule[]; permissions: Rule[] } {
+  const rules = worktreeReadPermissions(directory)
+  return { directory, location: { directory }, permission: rules, permissions: rules }
+}
+
+export function worktreeResource(directory: string, resource: string): boolean {
+  const base = resolve(directory)
+  const target = resolve(base, resource)
+  return target === base || target.startsWith(base + sep)
 }
 
 export type ReadProbe = {

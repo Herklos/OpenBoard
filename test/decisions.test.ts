@@ -120,7 +120,7 @@ test("approval writes a stable decision file and commits only that file", () => 
   assert.match(body, /status: approved/)
   assert.match(body, /approved: 2026-06-01/)
   assert.match(body, /## Goal\n\nBound retries/)
-  assert.match(body, /Stops after one/)
+  assert.match(body, /- \[x\] a: Stops after one/)
   assert.match(body, /client/)
   assert.match(body, /Double send/)
   const names = git(t.dir, ["show", "--name-only", "--pretty=format:", "HEAD"]).split("\n").filter(Boolean)
@@ -132,6 +132,23 @@ test("approval writes a stable decision file and commits only that file", () => 
   assert.equal(recorded[0]!.data.path, `decisions/${decision.id}-retry-once.md`)
   assert.equal(recorded[0]!.data.commit, git(t.dir, ["rev-parse", "HEAD"]))
   assert.match(git(t.dir, ["log", "-1", "--pretty=%s"]), new RegExp(`^Record decision ${decision.id}: Retry once$`))
+})
+
+test("an approved decision renders each acceptance state and checks items with none", () => {
+  const t = gitRepo()
+  const decision = approveDecision(t.board, "Ship the list", {
+    acceptance: [
+      { id: "a", text: "Named pass", state: "pass" },
+      { id: "b", text: "Still open", state: "todo" },
+      { id: "c", text: "No state yet" },
+      { id: "d", text: "Does not apply", state: "na" },
+    ],
+  })
+  const body = readFileSync(join(t.dir, "decisions", `${decision.id}-ship-the-list.md`), "utf8")
+  assert.match(body, /- \[pass\] a: Named pass/)
+  assert.match(body, /- \[todo\] b: Still open/)
+  assert.match(body, /- \[x\] c: No state yet/)
+  assert.match(body, /- \[na\] d: Does not apply/)
 })
 
 test("a later approval keeps the file name and refreshes the body", () => {

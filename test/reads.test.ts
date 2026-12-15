@@ -194,7 +194,8 @@ test("a worktree session may read, grep and glob only inside its own worktree", 
     assert.equal(covers(action, `${dir}/*`), true, action)
     assert.equal(covers(action, `${dir}/**`), true, action)
   }
-  assert.equal(rules.every((rule) => rule.effect === "allow" && ["read", "grep", "glob", "external_directory"].includes(rule.action)), true)
+  assert.equal(rules.every((rule) => rule.effect === "allow" && ["read", "grep", "glob", "edit", "external_directory"].includes(rule.action)), true)
+  assert.equal(covers("edit", dir), true)
   assert.equal(rules.every((rule) => rule.resource === dir || rule.resource.startsWith(`${dir}/`)), true)
   assert.equal(worktreeReadPermissions(`${dir}/`).some((rule) => rule.resource.endsWith("//") || rule.resource.endsWith("//**")), false)
 })
