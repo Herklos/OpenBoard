@@ -291,7 +291,45 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     res.write(`${head}event: ${event}\ndata: ${payload}\n\n`)
   }
 
+  const pushCardEvents = (prev: number) => {
+    let board: Board | undefined
+    try {
+      board = Board.openReadOnly(logPath, config)
+      const fresh = board.events.filter((event) => event.seq > prev)
+      if (!fresh.length || !clients.size) return
+      const sessions = new Set<string>()
+      const ids = new Set<string>()
+      for (const event of fresh) {
+        const data = event.data
+        if (typeof data.session === "string") sessions.add(data.session)
+        const lease = data.lease
+        if (lease && typeof lease === "object" && typeof (lease as { session?: unknown }).session === "string") sessions.add((lease as { session: string }).session)
+        if (typeof data.id === "string") ids.add(data.id)
+        if (typeof data.record === "string") ids.add(data.record)
+      }
+      const activity = readActivity(boardDir)
+      for (const record of board.records()) {
+        let linked = ids.has(record.id)
+        if (!linked && sessions.size) {
+          for (const event of board.events) {
+            const lease = event.data.lease
+            if (event.data.id === record.id && lease && typeof lease === "object" && sessions.has(String((lease as { session?: unknown }).session ?? ""))) linked = true
+          }
+        }
+        if (!linked) continue
+        const page = cardEvents(board.events, activity, record.id, { after: prev, limit: 500, roots: [root], roles: config.roles })
+        for (const item of page.events) {
+          for (const res of clients) {
+            try { writeEvent(res, "event", { ...item, card: record.id }) } catch { clients.delete(res) }
+          }
+        }
+      }
+    } catch { /* a torn line is read on the next poll */ }
+    finally { board?.close() }
+  }
+
   const publish = (configChanged = false) => {
+    const prevSeq = lastSeq
     let snap: ReturnType<typeof snapshot>
     try { snap = snapshot() } catch { snap = { broken: true } }
     if ("broken" in snap) {
@@ -339,6 +377,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     for (const res of clients) {
       try { writeEvent(res, "changed", payload, seq) } catch { clients.delete(res) }
     }
+    if (seq > prevSeq) pushCardEvents(prevSeq)
   }
 
   let debounce: ReturnType<typeof setTimeout> | undefined
@@ -706,7 +745,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           const after = afterRaw !== null && /^-?\d+$/.test(afterRaw) ? Number(afterRaw) : undefined
           const limitRaw = search.get("limit")
           const limit = limitRaw !== null && /^\d+$/.test(limitRaw) ? Number(limitRaw) : undefined
-          const page = cardEvents(board.events, readActivity(boardDir), id, { after, limit, roots: [root] })
+          const page = cardEvents(board.events, readActivity(boardDir), id, { after, limit, roots: [root], roles: config.roles })
           return json(res, 200, { id, ...page })
         } finally { board.close() }
       }

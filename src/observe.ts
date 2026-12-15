@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { shortenTarget, type ActivityLine } from "./activity.ts"
 import { sanitizeProviderText } from "./cause.ts"
-import { triggerMatches, type Config } from "./config.ts"
+import { limitsFor, triggerMatches, type Config, type Role } from "./config.ts"
 import { openRunnerSessions } from "./status.ts"
 import { usageStopReport } from "./stats.ts"
 import type { BoardEvent } from "./events.ts"
@@ -41,6 +41,33 @@ export function roleIsBusy(events: readonly JournalEvent[], config: Config, role
   return open.filter((item) => item.role === role).length >= roleCap(config, role)
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
+
+function mergeWaitOf(events: readonly JournalEvent[], id: string): { branch: string; base: string } | undefined {
+  let wait: { branch: string; base: string } | undefined
+  for (const event of events) {
+    if (event.data.id !== id) continue
+    if (event.type === "worktree_unblocked" || event.type === "worktree_created" || event.type === "worktree_reused" || event.type === "worktree_removed") {
+      wait = undefined
+      continue
+    }
+    if (event.type !== "worktree_waiting") continue
+    const branch = clip(event.data.branch)
+    const base = clip(event.data.base)
+    if (branch && base) wait = { branch, base }
+  }
+  return wait
+}
+
+function lastStopFor(events: readonly JournalEvent[], id: string): JournalEvent | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.type !== "runner_stopped") continue
+    const data = event.data
+    if (data.id === id || data.record === id || data.resume_for === id || (isObject(data.diag) && data.diag.card === id)) return event
+  }
+}
+
 export function waitingReason(input: {
   column: string
   depends: string[]
@@ -50,20 +77,32 @@ export function waitingReason(input: {
   triggered: boolean
   heldText?: string
   approvalText?: string
+  id?: string
+  events?: readonly JournalEvent[]
+  leaseExpired?: boolean
 }): { code: string; text: string; ids?: string[] } | undefined {
   if (input.column !== "queued" && input.column !== "held" && input.column !== "needs_you") return
   if (input.depends.length) return { code: "blocked_by", text: `waiting on ${input.depends.join(", ")}`, ids: input.depends }
   if (input.column === "needs_you") return { code: "needs_approval", text: input.approvalText || "Needs approval" }
   if (input.column === "held") return { code: "held", text: input.heldText || "Held" }
+  const events = input.events ?? []
+  const merge = input.id ? mergeWaitOf(events, input.id) : undefined
+  if (merge) return { code: "merge_wait", text: `Waiting to merge ${merge.branch} into ${merge.base} first.` }
   if (input.gate.usageStopped) return { code: "usage_stopped", text: "usage stop" }
   if (!input.gate.on) return { code: "no_runner", text: input.gate.why }
   if (input.leaseActive) return { code: "lease_active", text: "lease active" }
   if (input.busy) return { code: "role_busy", text: "max_concurrent" }
+  if (input.leaseExpired) return { code: "lease_expired", text: "The lease expired." }
+  const stop = input.id ? lastStopFor(events, input.id) : undefined
+  if (stop?.data.reason === "step_limit") return { code: "step_limit", text: "The last session stopped at the step limit." }
+  const cause = stop && isObject(stop.data.cause) ? stop.data.cause : undefined
+  if (typeof cause?.status === "number") {
+    const provider = clip(cause.provider) || "provider"
+    return { code: "provider_failing", text: `${provider} is failing (HTTP ${cause.status}).` }
+  }
   if (!input.triggered) return { code: "not_triggered", text: "no trigger matches" }
   return { code: "queued", text: "Queued" }
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value)
 
 export function failureOf(record: BoardRecord, events: readonly JournalEvent[], atFallback?: string): { code: string; text: string; at: string; session?: string; role?: string } | undefined {
   const id = record.id
@@ -117,21 +156,43 @@ function cleanTarget(target: string | undefined, roots: readonly string[]): stri
 
 export type CardEvent = {
   seq: number
-  ts: string
-  kind: "status" | "runner" | "tool"
-  phase?: string
-  action?: "start" | "stop"
-  reason?: string
+  t: string
   session?: string
-  role?: string
-  tool?: string
+  kind: "tool" | "status" | "runner" | "handoff" | "worklog"
+  verb: string
   target?: string
+  durationMs?: number
   ok?: boolean
-  ms?: number
+  reason?: string
+  role?: string
 }
 
-export function cardEvents(events: readonly JournalEvent[], activity: readonly ActivityLine[], id: string, opts: { after?: number; limit?: number; roots?: readonly string[] } = {}): { events: CardEvent[]; truncated?: true } {
-  const sessions = sessionsFor(events, id)
+function dataSession(data: Record<string, unknown>): string | undefined {
+  if (typeof data.session === "string") return data.session
+  if (isObject(data.lease) && typeof data.lease.session === "string") return data.lease.session
+  if (isObject(data.last) && typeof data.last.session === "string") return data.last.session
+}
+
+function dataRole(data: Record<string, unknown>): string | undefined {
+  if (typeof data.role === "string") return data.role
+  if (isObject(data.lease) && typeof data.lease.role === "string") return data.lease.role
+  if (isObject(data.last) && typeof data.last.role === "string") return data.last.role
+}
+
+function toolVerb(tool: string): string {
+  const name = tool.toLowerCase()
+  if (name === "skill" || name === "load_skill") return "Loaded skill"
+  if (name === "board_submit") return "Submitted"
+  if (name === "board_verify") return "Verified"
+  if (name === "read" || name === "grep" || name === "glob" || name === "list") return "Read"
+  if (name === "edit" || name === "write" || name === "patch" || name === "apply_patch" || name === "multiedit") return "Edited"
+  return "Ran"
+}
+
+function buildStream(events: readonly JournalEvent[], activity: readonly ActivityLine[], scope: { card?: string; session?: string }, opts: { roots?: readonly string[]; roles?: Record<string, Role | undefined> } = {}): CardEvent[] {
+  const card = scope.card
+  const sessions = card ? sessionsFor(events, card) : new Set<string>()
+  if (scope.session) sessions.add(scope.session)
   const pending = new Map<string, ActivityLine[]>()
   for (const line of activity) {
     if (line.type !== "tool" || !sessions.has(line.session)) continue
@@ -140,25 +201,52 @@ export function cardEvents(events: readonly JournalEvent[], activity: readonly A
     else pending.set(line.session, [line])
   }
   const cursor = new Map<string, number>()
+  const phase = new Map<string, string>()
+  const claimRole = new Map<string, string>()
   const built: CardEvent[] = []
   for (const event of events) {
     if (typeof event.seq !== "number") continue
     const data = event.data
-    const session = typeof data.session === "string" ? data.session : undefined
-    const role = typeof data.role === "string" ? data.role : undefined
-    if (data.id === id && STATUS.has(event.type)) {
-      const phase = typeof data.phase === "string" ? data.phase : event.type
+    const session = dataSession(data)
+    const role = dataRole(data)
+    const id = typeof data.id === "string" ? data.id : card
+    if (card && data.id === card && event.type === "claimed" && role) claimRole.set(card, role)
+    if (!card && scope.session && session === scope.session && event.type === "claimed" && role && typeof data.id === "string") claimRole.set(data.id, role)
+    const onCard = !!card && data.id === card && STATUS.has(event.type)
+    const onSession = !card && !!scope.session && session === scope.session && (STATUS.has(event.type) || event.type === "runner_started" || event.type === "runner_stopped" || event.type === "runner_tool")
+    if (onCard || (onSession && STATUS.has(event.type))) {
+      const prev = id ? phase.get(id) : undefined
+      if (event.type === "claimed" && id) phase.set(id, "leased")
+      const next = typeof data.phase === "string" ? data.phase : event.type === "released" || event.type === "lease_expired" || event.type === "lease_released" ? "queued" : undefined
+      if (next && id) phase.set(id, next)
+      const handoff = isObject(data.handoff) && typeof data.handoff.from === "string" ? data.handoff.from : undefined
+      const validator = id ? opts.roles?.[claimRole.get(id) ?? ""]?.class === "validator" : false
+      let kind: CardEvent["kind"] = "status"
+      let verb = "Advanced"
+      if (handoff) { kind = "handoff"; verb = "Advanced" }
+      else if (event.type === "claimed") verb = "Claimed"
+      else if (event.type === "submitted" || isObject(data.last)) { kind = "worklog"; verb = "Submitted" }
+      else if (event.type === "approved" || (event.type === "advanced" && validator && !isObject(data.last))) verb = "Verified"
+      else if (next && prev && prev !== next) verb = `Status: ${prev} -> ${next}`
       const reason = clip(data.reason)
-      built.push({ seq: event.seq, ts: event.ts, kind: "status", phase, ...(reason ? { reason } : {}), ...(session ? { session } : {}), ...(role ? { role } : {}) })
+      const target = handoff ?? (event.type === "claimed" && card ? card : undefined)
+      built.push({
+        seq: event.seq, t: event.ts, kind, verb,
+        ...(session ? { session } : {}),
+        ...(role ? { role } : {}),
+        ...(reason ? { reason } : {}),
+        ...(target ? { target } : {}),
+      })
       continue
     }
-    const aboutCard = data.record === id || data.resume_for === id || (isObject(data.diag) && data.diag.card === id) || (session !== undefined && sessions.has(session))
-    if (!aboutCard || session === undefined || !sessions.has(session)) continue
+    const aboutCard = !!card && (data.record === card || data.resume_for === card || (isObject(data.diag) && data.diag.card === card) || (session !== undefined && sessions.has(session)))
+    const sessionHit = session !== undefined && (scope.session ? session === scope.session : sessions.has(session))
+    if ((!aboutCard && !onSession) || !sessionHit) continue
     if (event.type === "runner_started" || event.type === "runner_stopped") {
       const reason = event.type === "runner_stopped" ? clip(data.reason) : undefined
       built.push({
-        seq: event.seq, ts: event.ts, kind: "runner", action: event.type === "runner_started" ? "start" : "stop",
-        ...(reason ? { reason } : {}), session, ...(role ? { role } : {}),
+        seq: event.seq, t: event.ts, kind: "runner", verb: event.type === "runner_started" ? "Started" : "Stopped",
+        session, ...(role ? { role } : {}), ...(reason ? { reason } : {}),
       })
     } else if (event.type === "runner_tool") {
       const list = pending.get(session) ?? []
@@ -169,18 +257,28 @@ export function cardEvents(events: readonly JournalEvent[], activity: readonly A
       if (!tool) continue
       const target = cleanTarget(line?.target, opts.roots ?? [])
       built.push({
-        seq: event.seq, ts: event.ts, kind: "tool", tool, session, ...(role ? { role } : {}),
+        seq: event.seq, t: event.ts, kind: "tool", verb: toolVerb(tool), session, ...(role || line?.role ? { role: role || line?.role } : {}),
         ...(target ? { target } : {}),
         ...(typeof line?.ok === "boolean" ? { ok: line.ok } : {}),
-        ...(typeof line?.ms === "number" ? { ms: line.ms } : {}),
+        ...(typeof line?.ms === "number" ? { durationMs: line.ms } : {}),
       })
     }
   }
+  return built
+}
+
+export function cardEvents(events: readonly JournalEvent[], activity: readonly ActivityLine[], id: string, opts: { after?: number; limit?: number; roots?: readonly string[]; roles?: Record<string, Role | undefined> } = {}): { events: CardEvent[]; truncated: boolean; next?: number } {
+  const built = buildStream(events, activity, { card: id }, opts)
   const limit = Math.min(500, Math.max(0, Math.floor(opts.limit ?? 100)))
   const rows = opts.after === undefined ? built : built.filter((event) => event.seq > opts.after!)
   const truncated = rows.length > limit
   const window = opts.after === undefined ? rows.slice(-limit) : rows.slice(0, limit)
-  return truncated ? { events: window, truncated: true } : { events: window }
+  const next = opts.after !== undefined && truncated ? window.at(-1)?.seq : undefined
+  return { events: window, truncated, ...(next !== undefined ? { next } : {}) }
+}
+
+export function recentSessionEvents(events: readonly JournalEvent[], activity: readonly ActivityLine[], session: string, opts: { roots?: readonly string[]; roles?: Record<string, Role | undefined> } = {}): CardEvent[] {
+  return buildStream(events, activity, { session }, opts).slice(-4)
 }
 
 function sessionModel(events: readonly JournalEvent[], session: string | undefined, role: string, models?: Record<string, string | undefined>): string | undefined {
@@ -195,6 +293,36 @@ function sessionModel(events: readonly JournalEvent[], session: string | undefin
   return configured?.includes("/") ? configured : undefined
 }
 
+const commas = (n: number) => {
+  const sign = n < 0 ? "-" : ""
+  return sign + String(Math.trunc(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+}
+
+function decisionCards(records: readonly BoardRecord[], events: readonly JournalEvent[], role: string): string[] {
+  const ids: string[] = []
+  for (const record of records) {
+    if (record.run.phase !== "awaiting_approval") continue
+    let who = record.run.last?.role
+    if (!who) {
+      for (let i = events.length - 1; i >= 0; i--) {
+        const data = events[i]!.data
+        if (events[i]!.type === "claimed" && data.id === record.id && isObject(data.lease) && typeof data.lease.role === "string") {
+          who = data.lease.role
+          break
+        }
+      }
+    }
+    if (who === role) ids.push(record.id)
+  }
+  return ids
+}
+
+function nameList(ids: string[]): string {
+  if (ids.length <= 1) return ids[0] ?? ""
+  if (ids.length === 2) return `${ids[0]} and ${ids[1]}`
+  return `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`
+}
+
 export function liveAgents(input: {
   records: readonly BoardRecord[]
   events: readonly JournalEvent[]
@@ -204,6 +332,8 @@ export function liveAgents(input: {
   boardDir?: string
   stopFile?: boolean
   env?: NodeJS.ProcessEnv
+  activity?: readonly ActivityLine[]
+  roots?: readonly string[]
 }): Record<string, unknown>[] {
   const env = input.env ?? process.env
   const gate = runnerGate(input.config, env, input.boardDir, input.stopFile, input.events, input.now)
@@ -258,6 +388,46 @@ export function liveAgents(input: {
       reason = claimable && capped ? "max_concurrent" : claimable ? "waiting" : "no claimable work"
     }
     const provider = model?.includes("/") ? model.slice(0, model.indexOf("/")) : undefined
+    let remembered = session
+    if (!remembered) {
+      for (let i = input.events.length - 1; i >= 0; i--) {
+        const event = input.events[i]!
+        if ((event.type === "runner_started" || event.type === "runner_stopped") && event.data.role === role && typeof event.data.session === "string") {
+          remembered = event.data.session
+          break
+        }
+      }
+    }
+    let lastToolAt: string | undefined
+    if (remembered) {
+      for (const event of input.events) {
+        if (event.type === "runner_tool" && event.data.session === remembered) lastToolAt = event.ts
+      }
+    }
+    const lastToolAgeSeconds = lastToolAt ? Math.max(0, Math.floor((input.now.getTime() - Date.parse(lastToolAt)) / 1000)) : undefined
+    const stepLimit = limitsFor(input.config.runner, spec).max_steps_per_session
+    const recentEvents = remembered ? recentSessionEvents(input.events, input.activity ?? [], remembered, { roots: input.roots, roles: input.config.roles }) : []
+    const decisions = decisionCards(input.records, input.events, role)
+    let why: string
+    if (state === "running") {
+      why = `Working: step ${steps} of at most ${stepLimit}.`
+      if (lastToolAgeSeconds !== undefined) why += ` Last tool call ${lastToolAgeSeconds} s ago.`
+    } else if (state === "idle" && decisions.length) {
+      why = `Waiting for you: ${nameList(decisions)} ${decisions.length === 1 ? "needs" : "need"} a decision.`
+    } else if (state === "idle") {
+      why = reason === "no claimable work" ? "Idle: no claimable work." : reason === "max_concurrent" ? "Idle: the runner is at its session cap." : reason === "waiting" ? "Idle: work is queued." : `Idle: ${reason}.`
+    } else if (gate.usageStopped || reason === "usage stop") {
+      const report = usageStopReport(input.events, input.config.usage?.stop, input.now)
+      if (report.key && typeof report.used === "number" && typeof report.limit === "number") {
+        const used = report.key === "tokens" ? commas(report.used) : String(report.used)
+        const limit = report.key === "tokens" ? commas(report.limit) : String(report.limit)
+        why = `Stopped: usage limit reached (${report.key} ${used} of ${limit}).`
+      } else why = "Stopped: usage limit reached."
+    } else if (reason === "interactive") why = "Disabled: this role is interactive."
+    else if (reason === "runner off") why = state === "disabled" ? "Disabled: the runner is off." : "Stopped: the runner is off."
+    else if (reason === "demoted") why = "Stopped: this process is not the writer."
+    else if (reason === "plugin_reloaded") why = "Stopped: the plugin reloaded."
+    else why = `${state === "disabled" ? "Disabled" : "Stopped"}: ${reason ?? "stopped"}.`
     return {
       role,
       class: spec.class,
@@ -271,6 +441,10 @@ export function liveAgents(input: {
       ...(session && steps > 0 ? { steps } : {}),
       ...(lastEventAt ? { lastEventAt } : {}),
       ...(reason ? { reason } : {}),
+      why,
+      recentEvents,
+      stepLimit,
+      ...(lastToolAt ? { lastToolAt, lastToolAgeSeconds } : {}),
     }
   })
 }
