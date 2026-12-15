@@ -16,7 +16,7 @@ It is early. `npm test` covers the engine with Node alone. The spikes under `spi
 
 ## Install
 
-The one-liner installs the latest release from GitHub (the first is v0.1.0). It downloads `openboard-<version>.tar.gz` and checks it against the release's `SHA256SUMS`, both made by `scripts/release.sh`. It needs Node >= 22.18 and installs to `~/.local` without sudo:
+The one-liner installs the latest release from GitHub (the first is v0.1.0). It downloads `openboard-<version>.tar.gz` and checks it against the release's `SHA256SUMS`, both made by `scripts/release.sh`. It needs Node >= 22.18 and installs to `~/.local` without sudo. After a successful install, a `node` that resolves under nvm, fnm, volta, or asdf prints one stderr note (the install still succeeds), and `openboard doctor` reports the same fact on `node on PATH` (`warn`, never `FAIL`, when `env node --version` cannot run `bin/openboard`'s `#!/usr/bin/env node`).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Herklos/OpenBoard/main/install.sh | bash

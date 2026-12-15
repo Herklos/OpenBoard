@@ -212,6 +212,20 @@ note_path() {
   esac
 }
 
+note_node_manager() {
+  local node_path manager
+  node_path=$(command -v node 2>/dev/null || true)
+  case "$node_path" in
+    */.nvm/*) manager=nvm ;;
+    */.fnm/*) manager=fnm ;;
+    */.volta/*) manager=volta ;;
+    */.asdf/*) manager=asdf ;;
+    *) return 0 ;;
+  esac
+  printf 'node comes from %s (%s): programs started without your shell profile will not find it. Fix: ln -s %s ~/.local/bin/node, or add %s to PATH for those programs.\n' \
+    "$manager" "$node_path" "$(node -p 'process.execPath')" "$(dirname "$node_path")" >&2
+}
+
 place_restore() {
   if [[ -n "${dest:-}" && ! -e "$dest" && ! -L "$dest" && -n "${prev:-}" && -e "$prev" ]]; then
     mv "$prev" "$dest" || true
@@ -284,6 +298,7 @@ install_or_update() {
     printf 'Installed openboard %s to %s\n' "$version" "$prefix"
   fi
   note_path
+  note_node_manager
 }
 
 uninstall() {

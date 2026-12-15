@@ -31,6 +31,7 @@ import { taskWithoutSpecWarning } from "./guards.ts"
 import { checkChoice, choiceOf, cleanText, clearRejected, decisionSeen, deposit, isSignalSignature, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
 import { renderViews, viewsFromBoard, waitingEntry } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
+import { nodeOnPathDecision } from "./node-path.ts"
 import { readAgentModels } from "./agent-models.ts"
 import { credentialState, credentialWarnings, doctorOpencodeEnv, providerGuidance, readCredentialIndex, resolveAuthProviders, type CredentialIndex } from "./credentials.ts"
 import { missingModels } from "./models.ts"
@@ -1045,6 +1046,12 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   }
   const [maj = 0, min = 0] = process.versions.node.split(".").map(Number)
   maj > 22 || (maj === 22 && min >= 18) ? line("ok", "node", `v${process.versions.node}`) : line("FAIL", "node", `v${process.versions.node}, OpenBoard needs >= 22.18`)
+  const nodePath = nodeOnPathDecision({
+    path: process.env.PATH ?? "",
+    execPath: process.execPath,
+    envNodeOk: spawnSync("env", ["node", "--version"], { encoding: "utf8", env: process.env }).status === 0,
+  })
+  line(nodePath.level, "node on PATH", nodePath.detail)
   { const b = doctorBuild(here("..")); line(b.level, "build", b.detail) }
   const runnerFrom = selfHostRunner(root)
   if (runnerFrom) line("warn", "self-hosting", `runner from ${runnerFrom}`)
