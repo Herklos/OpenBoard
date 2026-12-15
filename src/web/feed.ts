@@ -1,7 +1,9 @@
 import type { ActivityLine } from "../activity.ts"
+import { modelProvider } from "../cause.ts"
 import type { BoardEvent } from "../events.ts"
 import { duration, formatEvent, logText } from "../tail.ts"
 import { formatCost, formatTokenCount, stepPhrase } from "../text.ts"
+import { eventSentence } from "./event-label.ts"
 
 export const ACTIVITY_LIMIT = 200
 
@@ -43,7 +45,36 @@ function activityText(value: unknown): string {
   return logText(value, 100_000)
 }
 
-export function journalSentence(row: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; action?: string; step?: string }): string {
+export function withJournalSentences<T extends { ts: string; verb: string; detail?: string; actor?: string }>(
+  rows: T[],
+  sources: readonly { ts: string; type: string; data?: Record<string, unknown> }[],
+  models: Record<string, string | undefined> = {},
+): (T & { sentence: string })[] {
+  const pending = sources.map((source) => ({ source, used: false }))
+  return rows.map((row) => {
+    const hit = pending.find((item) => !item.used && item.source.ts === row.ts && item.source.type === row.verb)
+    if (hit) hit.used = true
+    const data = hit?.source.data ?? {}
+    const cause = data.cause && typeof data.cause === "object" ? data.cause as { kind?: unknown; provider?: unknown } : undefined
+    const role = typeof data.role === "string" ? data.role : undefined
+    const named = typeof cause?.provider === "string" ? cause.provider : ""
+    const provider = named || modelProvider(role ? models[role] : undefined)
+    return {
+      ...row,
+      sentence: journalSentence({
+        ...row,
+        role,
+        provider,
+        causeKind: typeof cause?.kind === "string" ? cause.kind : undefined,
+      }),
+    }
+  })
+}
+
+export function journalSentence(row: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; action?: string; step?: string; role?: string; provider?: string; causeKind?: string }): string {
+  if (row.verb === "runner_suspended" && row.causeKind === "quota" && !row.detail?.startsWith("Needs you:")) {
+    return eventSentence({ verb: "runner_suspended", causeKind: "quota", role: row.role, provider: row.provider })
+  }
   if (row.verb === "runner_fallback" || (row.verb === "runner_suspended" && row.detail?.startsWith("Needs you:"))) return row.detail ?? ""
   if (row.verb === "running") return "running"
   if (row.verb === "submitted" || row.action === "submitted") return `submitted${row.detail ? `: ${activityText(row.detail)}` : ""}`

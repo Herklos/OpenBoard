@@ -5,7 +5,7 @@ import { activityLines } from "../event-label.ts"
 import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, runningEmpty, spendText } from "./present.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
-import { homePill } from "./model.ts"
+import { homePill, needSentences } from "./model.ts"
 import { Pill } from "./ui/pill.tsx"
 
 function useNow(): number {
@@ -97,8 +97,7 @@ export function HomeScreen() {
                           <span class="grow" />
                           <span class="quiet">{age(item.ageSeconds)}</span>
                         </span>
-                        <b>{item.title}</b>
-                        <span class="clamp">{item.summary || item.decision || ""}</span>
+                        {needSentences(item).map((line, index) => index === 0 ? <b key={line}>{line}</b> : <span class="clamp" key={line}>{line}</span>)}
                         <span class="quiet">{[item.domain, item.submitter?.role || item.owner_role].filter(Boolean).join(" · ")}</span>
                       </a>
                     </li>

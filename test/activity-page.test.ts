@@ -143,6 +143,20 @@ test("consecutive edits fold into one row with old to new values", () => {
   const runner = seen.rows.filter((row) => row.kind === "runner")
   assert.equal(runner.length, 1)
   assert.equal(runner[0]!.eventCount, 3)
+  assert.equal(runner[0]!.summary, "quiet")
+})
+
+test("a quota suspension row names the role and provider once", () => {
+  const message = "ChatGPT usage limit reached. Check ChatGPT Settings -> Usage for details."
+  const named = page([
+    { ts: "2026-12-10T11:00:00.000Z", type: "runner_suspended", data: { role: "reviewer", cause: { kind: "quota", message } } },
+  ], { models: { reviewer: "openai/gpt-6.2-sol" } })
+  assert.equal(named.rows[0]!.summary, "Reviewer paused: openai quota")
+  assert.doesNotMatch(named.rows[0]!.summary, /unknown|ChatGPT/)
+  const anon = page([
+    { ts: "2026-12-10T11:00:00.000Z", type: "runner_suspended", data: { cause: { kind: "quota", message, provider: "openai" } } },
+  ])
+  assert.equal(anon.rows[0]!.summary, "Paused: openai quota")
 })
 
 test("edits by the same actor on the same card merge inside 10 minutes and split after", () => {

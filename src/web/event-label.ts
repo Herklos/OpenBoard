@@ -13,6 +13,9 @@ export type EventBits = {
   reason?: string
   sentence?: string
   record?: string | null
+  role?: string
+  provider?: string
+  causeKind?: string
 }
 
 export function titleType(type: string): string {
@@ -53,6 +56,14 @@ export function eventSentence(row: EventBits): string {
     return runner ? `Board server ready, runner ${runner}` : "Board server ready"
   }
   if (type === "lease_expired") return "lease expired"
+  if (type === "runner_suspended" && row.causeKind === "quota" && !(row.reason ?? "").startsWith("Needs you:")) {
+    const role = (row.role ?? "").trim()
+    const known = role && !/^(runner|unknown)$/i.test(role)
+    const who = known ? role.charAt(0).toUpperCase() + role.slice(1) : ""
+    const provider = (row.provider ?? "").trim()
+    const quota = provider ? `${provider} quota` : "quota"
+    return who ? `${who} paused: ${quota}` : `Paused: ${quota}`
+  }
   const stop = stopPhrase(reasonKey(row))
   if (stop && (type === "runner_stopped" || /Runner done\b/.test(sentence) || STOP_REASON[sentence])) {
     return `Session ended: ${stop}`

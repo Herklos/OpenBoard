@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks"
 import { cancelQueued, inboxItems, inboxRefused, needs, needsCount, openId, writerAlive } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { ageLabel, blockerAge, cardTitle, decisionTag, groupTag, kindFilters, needSection, oldestLine, sectionLabel, whyText, type NeedRow, type SectionId } from "./model.ts"
+import { ageLabel, blockerAge, cardTitle, decisionTag, groupTag, kindFilters, needSection, needSentences, oldestLine, sectionLabel, type NeedRow, type SectionId } from "./model.ts"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
@@ -52,8 +52,9 @@ function Body({ item }: { item: NeedRow }) {
   }
   const blockers = list(item.blockers)
   if (!blockers.length) {
+    const lines = needSentences(item)
     const summary = typeof item.summary === "string" ? item.summary : ""
-    if (!summary || summary === whyText(item)) return null
+    if (!summary || lines.includes(summary)) return null
     return <p>{summary}</p>
   }
   return (
@@ -78,12 +79,12 @@ function NeedCard({ item }: { item: NeedRow }) {
       <header class="need-head">
         <IdChip id={id} />
         {decisionTag(item) ? <span class="pill pill-info">{decisionTag(item)}</span> : null}
-        <h3>{cardTitle(item)}</h3>
+        <h3>{needSentences(item)[0] || cardTitle(item)}</h3>
         <span class="age">{ageLabel(item.ageSeconds)}</span>
       </header>
       <div class="status-line">
         <Pill kind={PILL[section]} />
-        <span>{whyText(item)}</span>
+        <span>{needSentences(item).slice(1).join(" ")}</span>
         {tag ? <span class="pill pill-neutral">{tag}</span> : null}
       </div>
       {meta(item) ? <p class="meta">{meta(item)}</p> : null}

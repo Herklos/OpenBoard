@@ -1,4 +1,5 @@
 import type { ActivityLine } from "./activity.ts"
+import { modelProvider } from "./cause.ts"
 import { eventSentence } from "./web/event-label.ts"
 import { clip } from "./text.ts"
 
@@ -187,6 +188,7 @@ export function activityPage(input: {
   range?: string
   filter?: string
   q?: string
+  models?: Record<string, string | undefined>
   cursor?: string
 }): {
   range: "24h" | "7d" | "30d"
@@ -343,11 +345,22 @@ export function activityPage(input: {
     if (!inWindow(event.ts)) continue
     if (event.type.startsWith("runner_")) {
       const cause = causeOf(data)
+      const causeObj = isObject(data.cause) ? data.cause : undefined
+      const causeKind = typeof causeObj?.kind === "string" ? causeObj.kind : ""
+      const named = typeof causeObj?.provider === "string" ? causeObj.provider : ""
       const problem = isFailed(data) || isLease(event.type, data) || isCheck(event.type, data)
       const outcome = isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isFailed(data) ? "failed" : typeof data.outcome === "string" ? data.outcome : undefined
       push({
         ts: event.ts, kind: "runner", card: card ?? null, ...(title ? { title } : {}), ...(role ? { role } : {}),
-        actor: "Runner", summary: eventSentence({ verb: event.type, reason: typeof data.reason === "string" ? data.reason : "", sentence: cause || event.type, record: card }), eventCount: 1, ...(outcome ? { outcome } : {}),
+        actor: "Runner", summary: eventSentence({
+          verb: event.type,
+          reason: typeof data.reason === "string" ? data.reason : "",
+          sentence: cause || event.type,
+          record: card,
+          role,
+          causeKind,
+          provider: named || modelProvider(role ? input.models?.[role] : undefined),
+        }), eventCount: 1, ...(outcome ? { outcome } : {}),
         ...(problem ? { problem: true as const } : {}), sort: `r|${event.ts}`,
       })
       continue

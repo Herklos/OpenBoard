@@ -5,6 +5,7 @@ import {
   cardActions,
   cardIdQuery,
   cardTitle,
+  needSentences,
   commitChip,
   collapseRepeats,
   decidePayload,
@@ -55,6 +56,11 @@ test("needs filters keep only kinds that have cards", () => {
   assert.equal(cardTitle(items[2]!), "OpenAI requests are failing")
   assert.equal(whyText(items[0]!), "approve or reject")
   assert.equal(whyText({ waitingReason: { text: "Waiting on T-9" }, decision: "other" }), "Waiting on T-9")
+  const text = "openai: credentials present; last failure quota at 12:00 (roles reviewer); wait and retry"
+  const provider = { id: "provider:openai", kind: "runner", title: text, summary: text, decision: text }
+  const lines = needSentences(provider)
+  assert.equal(lines.filter((line) => line === text).length, 1)
+  assert.equal(lines.length, 2)
 })
 
 test("a card has at most three actions and one filled button", () => {

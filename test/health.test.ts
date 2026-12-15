@@ -120,6 +120,25 @@ test("quota stops are pauses, and a real failure still counts", () => {
   } finally { t.board.close() }
 })
 
+test("a quota pause names the provider from the role model when the cause has none", () => {
+  const now = new Date("2026-06-02T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const root = join(t.dir, "proj")
+  const boardDir = join(root, ".board")
+  mkdirSync(join(boardDir, "log"), { recursive: true })
+  mkdirSync(join(root, ".opencode/agents"), { recursive: true })
+  writeFileSync(join(root, ".opencode/agents/reviewer.md"), "---\nmodel: openai/gpt-6.2-sol\n---\n")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(join(t.dir, "b")), () => now)
+  try {
+    board.note("runner_suspended", {
+      role: "reviewer", until: "2026-06-02T18:50:00.000Z", failures: 1, level: 1,
+      cause: { kind: "quota", message: "ChatGPT usage limit reached. Check ChatGPT Settings -> Usage for details." },
+      fingerprint: { config: "abc", model: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+    })
+    assert.equal(check(boardHealth(board, now), "blocked").sentence, "Paused on quota: reviewer (openai).")
+  } finally { board.close(); t.board.close() }
+})
+
 test("release pace is na without an active release after a week of journal", () => {
   let now = new Date("2026-02-01T00:00:00.000Z")
   const t = tmpBoard(() => now)
