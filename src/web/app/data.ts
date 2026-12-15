@@ -51,7 +51,7 @@ export type NeedsView = {
 }
 export type InboxItem = { requestId: string; action: string; targetId?: string; state?: string; ageMs?: number }
 type InboxView = { writer?: { alive?: boolean }; items?: InboxItem[] }
-export type AgentsView = { roles?: { state?: { kind?: string }; startsToday?: number; dailyLimit?: number }[] }
+export type AgentsView = { roles?: { role?: string; model?: string; state?: { kind?: string }; startsToday?: number; dailyLimit?: number }[] }
 
 export const routeName = signal("Home")
 export const routeKey = signal("home")
@@ -77,7 +77,7 @@ export const newLabel = signal("New task")
 export const connected = signal(false)
 export const revision = signal(0)
 export const writeMode = signal(false)
-export const panel = signal<"" | "search" | "new" | "help">("")
+export const panel = signal<"" | "search" | "new" | "help" | "orchestrator">("")
 export const openId = signal("")
 export const composerParent = signal("")
 export const composerSeed = signal("")
