@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -446,6 +446,54 @@ test("activity loads the next page when the feed returns a cursor", async (t) =>
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(seen, true)
+  } finally {
+    await browser.close()
+    await web.close()
+  }
+})
+
+test("an SSE reset shows the server-restart strip until refresh finishes", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const browser = await openChrome(chrome, "ob-next-reset-")
+  try {
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=home` })
+    const readyAt = Date.now()
+    let ready = false
+    while (Date.now() - readyAt < 30_000) {
+      ready = Boolean(await browser.read(`document.querySelector("[data-home]") && !document.querySelector("[data-restart]")`))
+      if (ready) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(ready, true)
+    await browser.read(`(() => {
+      window.__restartSeen = false
+      const mark = () => { if (document.querySelector("[data-restart]")) window.__restartSeen = true }
+      new MutationObserver(mark).observe(document.body, { childList: true, subtree: true })
+      mark()
+    })()`)
+    const configPath = join(project.dir, ".board/config.yaml")
+    writeFileSync(configPath, readFileSync(configPath, "utf8").replace("lease_minutes: 40", "lease_minutes: 45"))
+    const shownAt = Date.now()
+    let shown = false
+    while (Date.now() - shownAt < 8_000) {
+      shown = Boolean(await browser.read(`window.__restartSeen === true`))
+      if (shown) break
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    assert.equal(shown, true)
+    const goneAt = Date.now()
+    let gone = false
+    while (Date.now() - goneAt < 8_000) {
+      gone = Boolean(await browser.read(`window.__restartSeen === true && !document.querySelector("[data-restart]")`))
+      if (gone) break
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    assert.equal(gone, true)
   } finally {
     await browser.close()
     await web.close()

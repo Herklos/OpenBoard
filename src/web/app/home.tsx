@@ -5,7 +5,6 @@ import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, spen
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { homePill } from "./model.ts"
-import { needPillKind } from "./needs.ts"
 import { Pill } from "./ui/pill.tsx"
 
 function useNow(): number {
@@ -94,7 +93,6 @@ export function HomeScreen() {
                         <span class="item-top">
                           {item.id ? <IdChip id={item.id} /> : null}
                           <Pill kind={homePill(item)} />
-                          {needPillKind(item) !== homePill(item) ? <Pill kind={needPillKind(item)} /> : null}
                           <span class="grow" />
                           <span class="quiet">{age(item.ageSeconds)}</span>
                         </span>

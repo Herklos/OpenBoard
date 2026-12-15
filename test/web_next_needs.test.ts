@@ -395,6 +395,35 @@ test("needs me omits empty spec sections, shows a question reason once, and sepa
       return count.getBoundingClientRect().left - title.getBoundingClientRect().right
     })()`))
     assert.ok(countGap >= 0 && countGap < 24, `needs count gap ${countGap}`)
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=home` })
+    const homeAt = Date.now()
+    let homePills: string[] = []
+    let homeLeft = -1
+    while (Date.now() - homeAt < 30_000) {
+      const home = await browser.read(`(() => {
+        const row = [...document.querySelectorAll("[data-needs-you] li")].find((el) => (el.textContent || "").includes("T-4"))
+        const screen = document.querySelector("main.screen")
+        return {
+          pills: row ? [...row.querySelectorAll(".pill")].map((el) => (el.textContent || "").trim()) : [],
+          left: screen ? screen.getBoundingClientRect().left : -1,
+        }
+      })()`) as { pills: string[]; left: number } | undefined
+      homePills = home?.pills ?? []
+      homeLeft = home?.left ?? -1
+      if (homePills.length) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.deepEqual(homePills, ["Waiting"])
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&domain=engineering&dscreen=board` })
+    const boardAt = Date.now()
+    let boardLeft = -1
+    while (Date.now() - boardAt < 30_000) {
+      const left = Number(await browser.read(`document.body.innerText.includes("T-4") ? document.querySelector("main.screen")?.getBoundingClientRect().left ?? -1 : -1`))
+      if (left >= 0) { boardLeft = left; break }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.ok(Math.abs(homeLeft - boardLeft) <= 1, `column left home ${homeLeft} board ${boardLeft}`)
   } finally {
     await browser.close()
     await web.close()

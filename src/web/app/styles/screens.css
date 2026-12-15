@@ -1,5 +1,4 @@
 .screen { max-width: 1120px; margin-inline: auto; }
-.screen-wide { max-width: 1200px; }
 h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
 .sub { margin: 4px 0 16px; color: var(--ink-3); }
 .quiet { color: var(--ink-2); }

@@ -141,7 +141,7 @@ export function Shell() {
       </header>
       {restarted.value ? <RestartStrip /> : null}
       {offline.value ? <OfflineBanner seconds={retryIn.value} /> : null}
-      <main class={routeKey.value.startsWith("domain:") ? "screen screen-wide" : "screen"} data-dim={offline.value ? "true" : undefined}>
+      <main class="screen" data-dim={offline.value ? "true" : undefined}>
         {bootState.value === "loading" && skeletonOn.value ? <Skeleton /> : null}
         {bootState.value === "error" ? <ViewError status={viewErrorStatus.value} path={viewErrorPath.value} /> : null}
         {bootState.value === "ready" && routeKey.value === "home" ? <HomeScreen /> : null}
