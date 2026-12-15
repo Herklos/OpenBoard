@@ -80,7 +80,12 @@ main[data-dim="true"] { opacity: 0.55; }
 .timeline { display: flex; flex-direction: column; gap: 8px; }
 .timeline-toggle .chev { flex: none; display: inline-flex; transition: transform 160ms; }
 .timeline-toggle[aria-expanded="true"] .chev { transform: rotate(90deg); }
-.timeline ul { margin: 4px 0 0 24px; display: flex; flex-direction: column; gap: 4px; }
+.timeline ul { margin: 4px 0 0 24px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.drawer-section, .timeline, .timeline-child { min-width: 0; }
+.timeline-child { display: flex; align-items: center; gap: 8px; }
+.timeline-child svg { width: 14px; height: 14px; flex: none; }
+.timeline-child .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-child time { margin-left: auto; flex: none; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .clip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .drawer-foot { flex: none; display: flex; align-items: center; gap: 8px; }
 .drawer-foot .actions { flex-wrap: nowrap; }

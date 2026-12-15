@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync } from "node:fs"
+import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -550,6 +550,45 @@ function press(node: { listeners: Map<string, ((event: { type?: string; key?: st
     for (const fn of node.listeners.get(name) ?? []) fn.call(node, event)
   }
 }
+
+test("a timeline child row shows an icon, an offset and a truncated title", async () => {
+  const command = `npm test ${"x".repeat(180)}`
+  record = {
+    id: "T-4",
+    kind: "task",
+    title: "Parse tags",
+    status: "open",
+    phase: "leased",
+    column: "in_progress",
+    lease: { role: "builder", session: "s3", expiresAt: "2099-01-01T00:00:00.000Z" },
+  }
+  eventsBody = Promise.resolve({
+    events: [
+      { seq: 1, t: "2026-01-01T14:00:00.000Z", verb: "Claimed", kind: "status", session: "s3", role: "builder" },
+      { seq: 2, t: "2026-01-01T14:00:41.000Z", verb: "Ran", kind: "tool", session: "s3", role: "builder", target: command, durationMs: 14_000 },
+    ],
+  })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-4", onClose: () => {} }), root)
+  await flush()
+  const rows = nodesNamed(root, "LI").filter((node) => (node.attributes.get("class") ?? "").includes("timeline-child"))
+  const tool = rows.find((node) => node.textContent.includes("Ran npm test"))
+  assert.ok(tool, "tool child")
+  assert.equal(nodesNamed(tool, "SVG").length, 1)
+  assert.match(nodesNamed(tool, "SVG")[0]!.attributes.get("class") ?? "", /lucide-terminal/)
+  const time = nodesNamed(tool, "TIME")[0]
+  assert.equal(time?.textContent, "+0:41")
+  const label = nodesNamed(tool, "SPAN").find((node) => (node.attributes.get("class") ?? "").includes("label"))
+  assert.equal(label?.attributes.get("title"), `Ran ${command} · 14 s`)
+  assert.match(label?.textContent ?? "", /Ran npm test/)
+  const css = readFileSync(new URL("../src/web/app/styles/work.css", import.meta.url), "utf8")
+  assert.match(css, /\.timeline-child \.label \{[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/)
+  assert.match(css, /\.timeline-child time \{[^}]*color:\s*var\(--ink-3\)[^}]*font-size:\s*12px[^}]*tabular-nums/)
+  drawer.render(null, root)
+})
 
 test("timeline has one chevron per group and Enter or Space toggles it", async () => {
   record = {

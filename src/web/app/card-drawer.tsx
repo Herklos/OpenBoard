@@ -1,9 +1,9 @@
 import { useEffect, useState } from "preact/hooks"
 import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Circle, Copy, GitBranch, Play, Square, X } from "lucide-preact"
-import { activityIconName } from "./activity-icon.ts"
-import { acceptanceLine, blockCopy, claimLine, commitChip, copyCommand, doneCopy, drawerFace, eventLabel, groupEvents, inlineParts, kindDomain, linkedRows, reviewCopy, runningCopy, stateDwell, summaryText, unblockActions, usageLine, type TimelineEvent, type TimelineGroup } from "./model.ts"
+import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Circle, Copy, FileText, GitBranch, Pencil, Play, Search, ShieldCheck, Square, Terminal, X } from "lucide-preact"
+import { activityIconName, childIconName, type ChildIconName } from "./activity-icon.ts"
+import { acceptanceLine, blockCopy, childTime, claimLine, commitChip, copyCommand, doneCopy, drawerFace, eventLabel, groupEvents, inlineParts, kindDomain, linkedRows, reviewCopy, runningCopy, stateDwell, summaryText, unblockActions, usageLine, type TimelineEvent, type TimelineGroup } from "./model.ts"
 import { leaseView } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
@@ -15,6 +15,22 @@ function list(value: unknown): Record<string, unknown>[] {
 }
 
 const EVENT_ICON = { alert: AlertTriangle, check: Check, branch: GitBranch, play: Play, stop: Square, activity: Activity }
+const CHILD_ICON: Record<ChildIconName, typeof Activity> = { ...EVENT_ICON, terminal: Terminal, file: FileText, pencil: Pencil, search: Search, shield: ShieldCheck }
+
+function ChildIcon({ event }: { event: TimelineEvent }) {
+  const Icon = CHILD_ICON[childIconName(event)]
+  return <Icon size={14} aria-hidden="true" />
+}
+
+function groupOrigin(group: TimelineGroup): string {
+  let origin = ""
+  let best = Infinity
+  for (const event of group.events) {
+    const ms = Date.parse(event.t)
+    if (Number.isFinite(ms) && ms < best) { best = ms; origin = event.t }
+  }
+  return origin
+}
 
 function EventIcon({ event }: { event: TimelineEvent }) {
   const Icon = EVENT_ICON[activityIconName(`${event.kind ?? ""} ${event.verb}`)]
@@ -60,7 +76,10 @@ function TimelineBlock({ group, expanded, onToggle }: { group: TimelineGroup; ex
         <EventIcon event={{ seq: 0, t: "", verb: group.outcome || group.label }} />
         <span>{bits.join(" · ")}</span>
       </button>
-      {expanded ? <ul>{group.events.map((event) => <li key={`${event.seq}-${event.target ?? ""}`}>{eventLabel(event)}</li>)}</ul> : null}
+      {expanded ? <ul>{group.events.map((event) => {
+        const label = eventLabel(event)
+        return <li key={`${event.seq}-${event.target ?? ""}`} class="timeline-child"><ChildIcon event={event} /><span class="label" title={label}>{label}</span><time dateTime={event.t}>{childTime(groupOrigin(group), event.t)}</time></li>
+      })}</ul> : null}
     </li>
   )
 }
