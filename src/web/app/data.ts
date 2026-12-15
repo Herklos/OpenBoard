@@ -1,4 +1,4 @@
-import { signal } from "@preact/signals"
+import { computed, signal } from "@preact/signals"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string }
 export type DomainRow = {
@@ -11,12 +11,19 @@ export type DomainRow = {
   screens: ScreenRef[]
 }
 
+export type HomeView = { today?: string; work?: string; pulse?: { domains?: { name: string; waiting?: number }[] } }
+export type NeedsView = { items?: unknown[] }
+export type AgentsView = { roles?: { state?: { kind?: string } }[] }
+
 export const routeName = signal("Home")
 export const routeKey = signal("home")
 export const domains = signal<DomainRow[]>([])
 export const domainName = signal("")
-export const needsCount = signal(0)
-export const agentRunning = signal(false)
+export const home = signal<HomeView>({})
+export const needs = signal<NeedsView>({})
+export const agents = signal<AgentsView>({})
+export const needsCount = computed(() => needs.value.items?.length ?? 0)
+export const agentRunning = computed(() => (agents.value.roles ?? []).some((role) => role.state?.kind === "running"))
 export const statusText = signal("Offline")
 export const statusTone = signal("muted")
 export const newLabel = signal("New task")
@@ -123,11 +130,16 @@ export async function refresh(): Promise<void> {
       })),
     }))
     domains.value = rows
-    const needs = view.needs as { items?: unknown[] } | undefined
-    needsCount.value = needs?.items?.length ?? 0
-    const agents = view.agents as { roles?: { state?: { kind?: string } }[] } | undefined
-    const running = (agents?.roles ?? []).filter((role) => role.state?.kind === "running").length
-    agentRunning.value = running > 0
+    const homeView = (typeof view.home === "object" && view.home ? view.home : {}) as HomeView
+    home.value = {
+      ...homeView,
+      ...(typeof view.today === "string" && homeView.today === undefined ? { today: view.today } : {}),
+      ...(typeof view.work === "string" && homeView.work === undefined ? { work: view.work } : {}),
+      pulse,
+    }
+    needs.value = (view.needs as NeedsView | undefined) ?? { items: [] }
+    agents.value = (view.agents as AgentsView | undefined) ?? { roles: [] }
+    const running = (agents.value.roles ?? []).filter((role) => role.state?.kind === "running").length
     const rejected = (inbox.items ?? []).filter((item) => item.state === "refused").length
     applyRoute(rows)
     statusFrom(snap, rejected, running)
