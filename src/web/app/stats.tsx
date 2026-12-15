@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { formatCost, formatTokenCount } from "../../text.ts"
 import { duration, kpiCards, kpiCycle, kpiSpend, kpiTokens, occupancyTitle, throughputTitle, timeHeld, timeMerge, timeTitle, timeWorking, timeYou, usageByModel } from "../text.ts"
-import { connected, getJson } from "./data.ts"
+import { connected, getJson, revision } from "./data.ts"
 import { medianMs, shownStat, timeEmpty, tokenHeadline, usageName, usagePartial } from "./present.ts"
 import { Segmented } from "./ui/segmented.tsx"
 
@@ -33,6 +33,7 @@ export function StatsScreen() {
   const [since, setSince] = useState<"7d" | "30d">(readSince())
   const [view, setView] = useState<View>({})
   const live = connected.value
+  const tick = revision.value
   useEffect(() => {
     const onHash = () => setSince(readSince())
     window.addEventListener("hashchange", onHash)
@@ -43,7 +44,7 @@ export function StatsScreen() {
     let stop = false
     void getJson(`/api/view/stats?since=${since}`).then((body) => { if (!stop) setView(body as View) }).catch(() => { if (!stop) setView({}) })
     return () => { stop = true }
-  }, [since, live])
+  }, [since, live, tick])
   const setRange = (id: string) => {
     const params = new URLSearchParams(location.hash.replace(/^#/, ""))
     params.set("screen", "stats")

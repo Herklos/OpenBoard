@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { connected, getJson, routeKey } from "./data.ts"
+import { connected, getJson, revision, routeKey } from "./data.ts"
 import { criteriaCount, epicGroups, metaLine, moveRow, pillKind, progressBar, reviewRows, type BoardItem } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
@@ -11,6 +11,7 @@ export function RecordList({ title, kinds, reviews }: { title: string; kinds: st
   const [index, setIndex] = useState(0)
   const [open, setOpen] = useState<BoardItem | null>(null)
   const live = connected.value
+  const tick = revision.value
   useEffect(() => {
     if (!live) return
     let stop = false
@@ -27,11 +28,12 @@ export function RecordList({ title, kinds, reviews }: { title: string; kinds: st
       }).catch(() => {})
     }).catch(() => { if (!stop) setItems([]) })
     return () => { stop = true }
-  }, [routeKey.value, kinds.join(","), reviews, live])
+  }, [routeKey.value, kinds.join(","), reviews, live, tick])
   const rows = reviews ? reviewRows(items) : items
   const groups = epicGroups(rows, titles)
   const flat = groups.flatMap((group) => group.items)
   useEffect(() => {
+    if (!reviews) return
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return
@@ -46,7 +48,7 @@ export function RecordList({ title, kinds, reviews }: { title: string; kinds: st
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [flat, index])
+  }, [reviews, flat, index])
   let cursor = -1
   return (
     <section>

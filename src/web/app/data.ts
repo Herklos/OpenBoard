@@ -62,6 +62,7 @@ export const statusText = signal("Offline")
 export const statusTone = signal("muted")
 export const newLabel = signal("New task")
 export const connected = signal(false)
+export const revision = signal(0)
 
 let token = ""
 let seq = 0
@@ -196,6 +197,7 @@ export async function refresh(): Promise<void> {
     const rejected = (inboxView.items ?? []).filter((item) => item.state === "refused").length
     applyRoute(rows)
     statusFrom(snap, rejected, running)
+    revision.value += 1
   } catch {
     connected.value = false
     statusText.value = "Offline"

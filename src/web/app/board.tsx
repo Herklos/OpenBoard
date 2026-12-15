@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { connected, getJson, routeKey } from "./data.ts"
+import { connected, getJson, revision, routeKey } from "./data.ts"
 import { BOARD_COLUMNS, kindChips, metaLine, pillKind, placeColumn, type BoardItem } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
@@ -11,6 +11,7 @@ export function BoardScreen({ title }: { title: string }) {
   const [kind, setKind] = useState("all")
   const [open, setOpen] = useState<BoardItem | null>(null)
   const live = connected.value
+  const tick = revision.value
   useEffect(() => {
     if (!live) return
     let stop = false
@@ -20,7 +21,7 @@ export function BoardScreen({ title }: { title: string }) {
       setItems(rows)
     }).catch(() => { if (!stop) setItems([]) })
     return () => { stop = true }
-  }, [routeKey.value, live])
+  }, [routeKey.value, live, tick])
   const chips = kindChips(items)
   const active = chips.some((chip) => chip.id === kind) ? kind : "all"
   const shown = items.filter((item) => active === "all" || item.kind === active)

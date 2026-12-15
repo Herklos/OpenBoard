@@ -1,7 +1,9 @@
 import { useEffect, useState } from "preact/hooks"
+import type { LucideIcon } from "lucide-preact"
+import { Activity, AlertTriangle, ArrowRightLeft, Check, Clock, Pencil, Play, User, X } from "lucide-preact"
 import { countPhrase } from "../../text.ts"
-import { connected, getJson } from "./data.ts"
-import { eventLabel, hourBars, sameActor, shownStat, windowRange } from "./present.ts"
+import { connected, getJson, revision } from "./data.ts"
+import { eventLabel, hourBars, problemsLabel, sameActor, shownStat, windowRange } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
@@ -18,6 +20,7 @@ type Row = {
   outcome?: string
   role?: string
   actor: string
+  icon?: string
   summary: string
   eventCount: number
   updates?: number
@@ -33,7 +36,24 @@ type Page = {
 }
 
 const RANGES = [{ id: "24h", label: "24 h" }, { id: "7d", label: "7 d" }, { id: "30d", label: "30 d" }]
+const ROW_ICONS: Record<string, LucideIcon> = {
+  rejected: X,
+  expired: Clock,
+  check: Check,
+  failed: AlertTriangle,
+  handoff: ArrowRightLeft,
+  edit: Pencil,
+  person: User,
+  runner: Play,
+  done: Check,
+  session: Activity,
+}
 const ROW = 64
+
+function RowIcon({ name }: { name: string }) {
+  const Icon = ROW_ICONS[name] ?? Activity
+  return <Icon size={16} aria-hidden="true" />
+}
 
 function readQuery(): { range: string; filter: string; q: string } {
   const params = new URLSearchParams(location.hash.replace(/^#/, ""))
@@ -65,6 +85,7 @@ export function ActivityScreen() {
   const [scroll, setScroll] = useState(0)
   const [open, setOpen] = useState<Row | null>(null)
   const live = connected.value
+  const tick = revision.value
   useEffect(() => {
     const onHash = () => setQuery(readQuery())
     window.addEventListener("hashchange", onHash)
@@ -76,7 +97,7 @@ export function ActivityScreen() {
     const path = `/api/activity?range=${query.range}&filter=${query.filter}${query.q ? `&q=${encodeURIComponent(query.q)}` : ""}`
     void getJson(path).then((body) => { if (!stop) setPage(body as Page) }).catch(() => { if (!stop) setPage(null) })
     return () => { stop = true }
-  }, [query.range, query.filter, query.q, live])
+  }, [query.range, query.filter, query.q, live, tick])
   const tokens = query.q.split(/\s+/).filter(Boolean)
   const rows = page?.rows ?? []
   const height = 520
@@ -95,7 +116,7 @@ export function ActivityScreen() {
             { id: "all", label: "All" },
             { id: "you", label: "You" },
             { id: "agents", label: "Agents" },
-            { id: "problems", label: `Problems ${page?.problems ?? 0}` },
+            { id: "problems", label: problemsLabel(page?.problems) },
           ]} onChange={(id) => writeQuery({ filter: id })} />
           <Segmented label="Range" value={query.range} options={RANGES} onChange={(id) => writeQuery({ range: id })} />
         </div>
@@ -127,8 +148,8 @@ export function ActivityScreen() {
                 <article class="feed-row">
                   <div>
                     {runner && row.eventCount > 1
-                      ? <p>{countPhrase(row.eventCount, "runner event")} · {row.summary}</p>
-                      : <p class="feed-line"><time>{row.clock}</time> <span>{row.actor}</span> {row.card ? <IdChip id={row.card} /> : null} <strong>{row.title}</strong> <span>{row.summary}</span> {row.outcome ? <Pill kind={row.outcome} /> : null} {sameActor(row.actor, row.role) ? null : <span>{row.role}</span>}</p>}
+                      ? <p class="feed-line">{row.icon ? <RowIcon name={row.icon} /> : null} {countPhrase(row.eventCount, "runner event")} · {row.summary}</p>
+                      : <p class="feed-line">{row.icon ? <RowIcon name={row.icon} /> : null} <time>{row.clock}</time> <span>{row.actor}</span> {row.card ? <IdChip id={row.card} /> : null} <strong>{row.title}</strong> <span>{row.summary}</span> {row.outcome ? <Pill kind={row.outcome} /> : null} {sameActor(row.actor, row.role) ? null : <span>{row.role}</span>}</p>}
                     {!runner || row.eventCount <= 1 ? <p class="feed-sub">{row.updates && row.updates > 1 ? <span class="chip">{row.updates} updates</span> : null} {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)} <button type="button" class="linkish" onClick={() => setOpen(row)}>{eventLabel(row.eventCount)}</button></p> : null}
                   </div>
                 </article>

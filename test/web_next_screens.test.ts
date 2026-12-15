@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { tmpProject } from "./helpers.ts"
+import { A, B, PASS, tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -72,6 +72,10 @@ const PROBE = `(() => {
     pressed: [...document.querySelectorAll(".segmented button[aria-pressed='true']")].map((el) => (el.textContent || "").trim()),
     names,
     drawer: Boolean(document.querySelector(".drawer")),
+    rowTitles: [...document.querySelectorAll(".row-title")].map((el) => (el.textContent || "").trim()),
+    current: document.querySelector(".row[aria-current='true'] .row-title")?.textContent?.trim() ?? "",
+    feedIcons: document.querySelectorAll(".feed-row svg[aria-hidden='true']").length,
+    problemLabel: [...document.querySelectorAll(".segmented button")].map((el) => (el.textContent || "").trim()).find((label) => label.startsWith("Problems")) ?? "",
   }
 })()`
 
@@ -224,8 +228,26 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
   if (!chrome) { t.skip("no Chrome"); return }
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
+  assert.equal(project.cli(["domain", "install", "projects"]).code, 0)
   const board = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
-  board.file({ kind: "spec_row", title: "Add shout" }, "owner")
+  const epic = board.file({ kind: "epic", title: "Filter work", fields: { acceptance: "filters" } }, "roadmapper")
+  const spec = board.file({ kind: "spec_row", title: "Add shout" }, "planner")
+  board.link(spec.id, { type: "part_of", target: epic.id }, "owner")
+  board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, spec.id)
+  board.submit("s-plan", spec.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" }, spec.id)
+  board.verify("s-crit", spec.id, { verdict: "accept" })
+  board.decide(spec.id, "approve")
+  const older = board.file({ kind: "task", title: "Older review", cites: [spec.id] }, "planner")
+  board.link(older.id, { type: "part_of", target: epic.id }, "owner")
+  board.claim("builder", { ...A, session: "s-old", agent: "builder" }, older.id)
+  board.submit("s-old", older.id, { evidence: PASS, summary: "older" })
+  board.claim("reviewer", { ...B, session: "s-old-rev", agent: "reviewer" }, older.id)
+  const newer = board.file({ kind: "task", title: "Newer review", cites: [spec.id] }, "planner")
+  board.link(newer.id, { type: "part_of", target: epic.id }, "owner")
+  board.claim("builder", { ...A, session: "s-new", agent: "builder" }, newer.id)
+  board.submit("s-new", newer.id, { evidence: PASS, summary: "newer" })
+  board.claim("reviewer", { ...B, session: "s-new-rev", agent: "reviewer" }, newer.id)
   board.file({ kind: "task", title: "Filter chips" }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
@@ -261,14 +283,25 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         probe = await browser.read(PROBE) as typeof probe
         assert.equal(probe.drawer, true)
         await browser.read(`document.querySelector(".drawer .btn")?.click(); true`)
-        await browser.read(`location.hash = "#screen=activity&range=7d&filter=problems"; true`)
-        await new Promise((resolve) => setTimeout(resolve, 80))
+        await browser.read(`location.hash = "#screen=activity&range=7d&filter=all"; true`)
+        const activityAt = Date.now()
+        let activityReady = false
+        while (Date.now() - activityAt < 10_000) {
+          activityReady = Boolean(await browser.read(`document.querySelectorAll(".feed-row").length > 0`))
+          if (activityReady) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        assert.ok(activityReady, `activity ${width}`)
         probe = await browser.read(PROBE) as typeof probe
         assert.match(probe.text, /Activity/)
         assert.match(probe.text, /Sessions/)
         assert.match(probe.text, /Cards done/)
         assert.match(probe.text, /Most active/)
-        assert.match(probe.text, /Problems/)
+        assert.ok(probe.feedIcons > 0, "activity row icon")
+        await browser.read(`location.hash = "#screen=activity&range=7d&filter=problems"; true`)
+        await new Promise((resolve) => setTimeout(resolve, 80))
+        probe = await browser.read(PROBE) as typeof probe
+        assert.match(probe.problemLabel, /^Problems \d+$/)
         assert.ok(probe.pressed.includes("7 d"))
         assert.equal(probe.overflow, false, `overflow activity ${width}`)
         await browser.read(`location.hash = "#screen=stats&since=30d"; true`)
@@ -283,8 +316,75 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.ok(probe.pressed.includes("30 days"))
         assert.equal(probe.overflow, false, `overflow stats ${width}`)
         assert.equal(probe.bottom, width < 480)
+        await browser.read(`location.hash = "#domain=engineering&dscreen=tasks"; true`)
+        const tasksAt = Date.now()
+        let tasksReady = false
+        while (Date.now() - tasksAt < 10_000) {
+          tasksReady = Boolean(await browser.read(`document.body.innerText.includes("Older review") && document.body.innerText.includes("Filter work")`))
+          if (tasksReady) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        assert.ok(tasksReady, `tasks ${width}`)
+        probe = await browser.read(PROBE) as typeof probe & { rowTitles: string[]; current: string; feedIcons: number; problemLabel: string }
+        assert.ok(probe.text.includes("Filter work"))
+        assert.ok(probe.rowTitles.includes("Older review"))
+        assert.ok(probe.rowTitles.includes("Newer review"))
+        assert.ok(probe.rowTitles.includes("Filter chips"))
+        assert.match(probe.text, /of \d+/)
+        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
+        probe = await browser.read(PROBE) as typeof probe
+        assert.equal(probe.current, probe.rowTitles[0], "j stays off Tasks")
+        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); true`)
+        probe = await browser.read(PROBE) as typeof probe
+        assert.equal(probe.drawer, false, "Enter stays off Tasks")
+        await browser.read(`location.hash = "#domain=engineering&dscreen=specs"; true`)
+        await new Promise((resolve) => setTimeout(resolve, 80))
+        probe = await browser.read(PROBE) as typeof probe
+        assert.ok(probe.text.includes("Add shout"))
+        assert.ok(probe.text.includes("Filter work"))
+        await browser.read(`location.hash = "#domain=engineering&dscreen=reviews"; true`)
+        const reviewsAt = Date.now()
+        let reviewsReady = false
+        while (Date.now() - reviewsAt < 10_000) {
+          reviewsReady = Boolean(await browser.read(`document.body.innerText.includes("Older review") && document.body.innerText.includes("Newer review")`))
+          if (reviewsReady) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        assert.ok(reviewsReady, `reviews ${width}`)
+        probe = await browser.read(PROBE) as typeof probe
+        assert.deepEqual(probe.rowTitles, ["Older review", "Newer review"])
+        assert.equal(probe.current, "Older review")
+        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
+        probe = await browser.read(PROBE) as typeof probe
+        assert.equal(probe.current, "Newer review")
+        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); true`)
+        probe = await browser.read(PROBE) as typeof probe
+        assert.equal(probe.drawer, true)
+        await browser.read(`document.querySelector(".drawer .btn")?.click(); true`)
+        probe = await browser.read(PROBE) as typeof probe
+        assert.equal(probe.overflow, false, `overflow lists ${width}`)
       }
     }
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&domain=engineering&dscreen=board` })
+    const liveAt = Date.now()
+    let liveReady = false
+    while (Date.now() - liveAt < 10_000) {
+      liveReady = Boolean(await browser.read(`document.body.innerText.includes("Filter chips")`))
+      if (liveReady) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.ok(liveReady, "board before live update")
+    const live = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
+    live.file({ kind: "task", title: "Live chip" }, "owner")
+    live.close()
+    const shownAt = Date.now()
+    let shown = false
+    while (Date.now() - shownAt < 8_000) {
+      shown = Boolean(await browser.read(`document.body.innerText.includes("Live chip")`))
+      if (shown) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.ok(shown, "board refetches when the stream refreshes")
   } finally {
     await browser.close()
     await web.close()

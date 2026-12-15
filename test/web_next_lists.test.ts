@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { viewsFromBoard } from "../src/views.ts"
 import { tmpBoard } from "./helpers.ts"
-import { epicGroups, eventLabel, hourBars, kindChips, medianMs, moveRow, placeColumn, progressBar, reviewRows, shownStat, timeEmpty, tokenHeadline, usageName, windowRange } from "../src/web/app/present.ts"
+import { epicGroups, eventLabel, hourBars, kindChips, medianMs, moveRow, placeColumn, problemsLabel, progressBar, reviewRows, shownStat, timeEmpty, tokenHeadline, usageName, windowRange } from "../src/web/app/present.ts"
 
 test("board columns map engine columns and hide zero kind chips", () => {
   assert.equal(placeColumn({ column: "queued", status: "open" }), "draft")
@@ -53,6 +53,12 @@ test("a list progress mark is a progressbar with a value", () => {
   assert.equal(bar["aria-valuemax"], 4)
   assert.equal(bar["aria-valuenow"], 1)
   assert.equal(bar["aria-label"], "1 of 4")
+})
+
+test("Problems shows no count until the page is known", () => {
+  assert.equal(problemsLabel(undefined), "Problems")
+  assert.equal(problemsLabel(0), "Problems 0")
+  assert.equal(problemsLabel(2), "Problems 2")
 })
 
 test("one activity event is singular", () => {

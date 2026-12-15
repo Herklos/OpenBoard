@@ -186,6 +186,10 @@ export function progressBar(done: number, total: number): {
   }
 }
 
+export function problemsLabel(problems: number | undefined): string {
+  return problems === undefined ? "Problems" : `Problems ${problems}`
+}
+
 export function eventLabel(count: number): string {
   return countPhrase(count, "event")
 }
