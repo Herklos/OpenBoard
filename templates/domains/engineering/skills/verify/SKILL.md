@@ -58,7 +58,7 @@ Pass `minors` to `board_verify` when reporting a count of minor findings. OpenBo
    - error handling that swallows errors; data loss or migration risk; concurrency or ordering assumptions;
    - secrets, tokens, absolute local paths, debug output, commented-out code;
    - departures from the approved rows and cited decisions.
-5. Decide. Call `board_verify` with the record `id` and exactly one `verdict`:
+5. Decide. Call `board_verify` with the record `id` and exactly one `verdict`. When the record has `fields.acceptance` items, pass one `criteria` entry per item: `{id, state}` with `state` `pass`, `fail` or `na`. An `accept` cannot include `fail`; use `reject` for that.
    - `accept`: every clause is met, your own run passed, nothing in the list above is left.
    - `reject`: with a `reason` quoting the failing clause exactly (character for character from the bar). One rejection names one root problem. Say what a fix must show, not how to code it.
    - `blocked`: only when the failure is infrastructure (tool missing, network, disk), not the work. Say what you tried in `reason`.

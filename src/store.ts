@@ -538,6 +538,39 @@ function httpUrl(value: unknown, subject: string, path: string): string {
   fieldError(subject, path, rule, next)
 }
 
+function checkedCriteria(value: unknown): { id: string; state: "pass" | "fail" | "na" }[] | undefined {
+  if (value === undefined) return
+  const next = "Pass one {id, state} per acceptance item, with state pass, fail or na, each id once."
+  if (!Array.isArray(value)) throw new BoardError("schema_invalid", "criteria must be a list of {id, state}.", next)
+  const seen = new Set<string>()
+  return value.map((item, index) => {
+    if (!plainObject(item)) throw new BoardError("schema_invalid", `criteria[${index}] must be an object with id and state.`, next)
+    for (const key of Object.keys(item)) {
+      if (key !== "id" && key !== "state") throw new BoardError("schema_invalid", `criteria[${index}] has unknown key ${key}.`, next)
+    }
+    if (typeof item.id !== "string" || item.id.length < 1)
+      throw new BoardError("schema_invalid", `criteria[${index}].id must be an acceptance id.`, "Use an id from the record's acceptance list.")
+    if (item.state !== "pass" && item.state !== "fail" && item.state !== "na")
+      throw new BoardError("schema_invalid", `criteria[${index}].state must be pass, fail or na.`, "Use pass, fail or na.")
+    if (seen.has(item.id)) throw new BoardError("schema_invalid", `criteria lists ${item.id} more than once.`, "Pass each acceptance id once.")
+    seen.add(item.id)
+    return { id: item.id, state: item.state }
+  })
+}
+
+function acceptanceWithStates(acceptance: unknown, criteria: { id: string; state: string }[]): unknown {
+  if (criteria.length === 0) return acceptance
+  if (!Array.isArray(acceptance))
+    throw new BoardError("schema_invalid", "criteria names acceptance ids, and this record has no acceptance list.", "Omit criteria, or file acceptance items with ids first.")
+  const known = new Set(acceptance.flatMap((item) => plainObject(item) && typeof item.id === "string" ? [item.id] : []))
+  for (const item of criteria) {
+    if (!known.has(item.id))
+      throw new BoardError("schema_invalid", `Unknown acceptance id ${item.id}.`, known.size ? `Use an id from the acceptance list: ${[...known].join(", ")}.` : "Use an id from the record's acceptance list.")
+  }
+  const byId = new Map(criteria.map((item) => [item.id, item.state]))
+  return acceptance.map((item) => plainObject(item) && typeof item.id === "string" && byId.has(item.id) ? { ...item, state: byId.get(item.id) } : item)
+}
+
 function acceptanceItem(value: unknown, index: number, subject: string): { id: string; text: string; state?: string } {
   const path = `fields.acceptance[${index}]`
   if (!plainObject(value)) fieldError(subject, path, "must be an object with id and text.", "Provide id (1 to 16 characters) and text (at most 140).")
@@ -1778,12 +1811,15 @@ export class Board {
     return this.rec(id)
   }
 
-  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number }): BoardRecord {
+  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number; criteria?: unknown }): BoardRecord {
     this.sweep()
     this.touch(session)
     const r = this.rec(id)
     const l = this.holder(r, session)
     if (!this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is not at a verification stage.`, "Use board_submit.")
+    const criteria = checkedCriteria(v.criteria)
+    if (v.verdict === "accept" && criteria?.some((item) => item.state === "fail"))
+      throw new BoardError("criteria_failed", "An accept cannot record a failed acceptance item.", "Use reject, and set that item to fail.")
     const e = this.entry(r) as Extract<FlowEntry, { step: string }>
     const needs = checkedNeedsReason(v.needs, (recordId) => this.state.records.has(recordId))
     const pending = needs ? { gate: false, reason: needs } : undefined
@@ -1793,7 +1829,12 @@ export class Board {
       by: l.role, result: { accept: "approved", reject: "changes", blocked: "blocked" }[v.verdict],
       ...(v.minors === undefined ? {} : { minors: v.minors }),
     }
-    const fields = { ...r.fields, evidence: { ...(isObject(r.fields.evidence) ? r.fields.evidence : {}), verdict } }
+    const acceptance = criteria === undefined ? undefined : acceptanceWithStates(r.fields.acceptance, criteria)
+    const fields = {
+      ...r.fields,
+      ...(acceptance === undefined ? {} : { acceptance }),
+      evidence: { ...(isObject(r.fields.evidence) ? r.fields.evidence : {}), verdict },
+    }
     if (v.verdict === "blocked") {
       this.commit("held", { id, phase: "held", reason: `blocked: ${v.reason ?? ""}`, pending, fields })
       return this.rec(id)
