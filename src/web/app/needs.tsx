@@ -2,7 +2,6 @@ import { useState } from "preact/hooks"
 import { cancelQueued, inboxItems, inboxRefused, needs, needsCount, openId, writerAlive } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
 import { ageLabel, blockerAge, cardTitle, decisionTag, groupTag, kindFilters, needSection, oldestLine, sectionLabel, whyText, type NeedRow, type SectionId } from "./model.ts"
-import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
@@ -125,7 +124,6 @@ export function NeedsScreen() {
         </p>
       ) : null}
       {items.length === 0 ? <EmptyState kind="needs" /> : null}
-      {items.length === 0 ? <Card><p>Nothing needs you.</p></Card> : null}
       <div data-list>
         {sections.map((section) => {
           const rows = visible.filter((item) => needSection(item) === section)

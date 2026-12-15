@@ -56,6 +56,149 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
+test("needs me shows a single empty state", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const browser = await openChrome(chrome)
+  try {
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
+    const readyAt = Date.now()
+    let title = ""
+    while (Date.now() - readyAt < 30_000) {
+      title = String(await browser.read(`document.querySelector("[data-needs-title]")?.textContent ?? ""`) ?? "")
+      if (title.includes("Needs me")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    const probe = await browser.read(`(() => ({
+      empty: document.querySelectorAll("[data-empty='needs']").length,
+      stray: [...document.querySelectorAll("[data-needs-page] p")].filter((node) => (node.textContent || "").trim() === "Nothing needs you." && !node.closest("[data-empty]")).length,
+    }))()`) as { empty: number; stray: number }
+    assert.equal(probe.empty, 1)
+    assert.equal(probe.stray, 0)
+  } finally {
+    await browser.close()
+    await web.close()
+  }
+})
+
+async function pressKey(browser: { send: (method: string, params?: object) => Promise<unknown> }, key: "Tab" | "Escape", shift = false) {
+  const code = key === "Tab" ? "Tab" : "Escape"
+  const windowsVirtualKeyCode = key === "Tab" ? 9 : 27
+  const params = { key, code, windowsVirtualKeyCode, modifiers: shift ? 8 : 0 }
+  await browser.send("Input.dispatchKeyEvent", { type: "keyDown", ...params })
+  await browser.send("Input.dispatchKeyEvent", { type: "keyUp", ...params })
+}
+
+test("dialogs trap focus, show a ring, and return focus on escape", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const spec = board.file({ kind: "spec_row", title: "Focus this spec" }, "planner")
+  board.claim("planner", { session: "s-plan", model: "anthropic/claude", agent: "planner" }, spec.id)
+  board.submit("s-plan", spec.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-crit", model: "openai/gpt", agent: "reviewer" }, spec.id)
+  board.verify("s-crit", spec.id, { verdict: "accept" })
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const browser = await openChrome(chrome)
+  const focusProbe = `(() => {
+    const dialog = document.querySelector("[role='dialog']")
+    const active = document.activeElement
+    const style = active instanceof HTMLElement ? getComputedStyle(active) : null
+    const ring = Boolean(style && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2)
+    return {
+      open: Boolean(dialog),
+      inside: Boolean(dialog && active && dialog.contains(active)),
+      ring,
+      key: active instanceof HTMLElement ? (active.getAttribute("aria-label") || active.id || active.tagName) : "",
+    }
+  })()`
+  const cycle = async (opener: string) => {
+    await browser.read(`document.querySelector(${JSON.stringify(opener)})?.focus(); document.querySelector(${JSON.stringify(opener)})?.click(); true`)
+    const openedAt = Date.now()
+    let before = { open: false, inside: false, key: "" }
+    while (Date.now() - openedAt < 30_000) {
+      before = await browser.read(focusProbe) as { open: boolean; inside: boolean; key: string }
+      if (before.open && before.inside) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(before.open && before.inside, true, opener)
+    await pressKey(browser, "Tab")
+    const stepped = await browser.read(focusProbe) as { inside: boolean; ring: boolean; key: string }
+    assert.equal(stepped.inside, true, opener)
+    assert.equal(stepped.ring, true, opener)
+    assert.notEqual(stepped.key, before.key, opener)
+    const count = Number(await browser.read(`document.querySelectorAll("[role='dialog'] button, [role='dialog'] [href], [role='dialog'] input, [role='dialog'] select, [role='dialog'] textarea").length`))
+    let guard = 0
+    let back = stepped
+    while (back.key !== before.key && guard < count + 2) {
+      await pressKey(browser, "Tab")
+      back = await browser.read(focusProbe) as { inside: boolean; ring: boolean; key: string }
+      assert.equal(back.inside, true, opener)
+      guard += 1
+    }
+    assert.equal(back.key, before.key, opener)
+    await pressKey(browser, "Tab", true)
+    const shifted = await browser.read(focusProbe) as { inside: boolean; key: string }
+    assert.equal(shifted.inside, true, opener)
+    assert.notEqual(shifted.key, before.key, opener)
+    await pressKey(browser, "Escape")
+    const returned = await browser.read(`document.activeElement === document.querySelector(${JSON.stringify(opener)}) && !document.querySelector("[role='dialog']")`)
+    assert.equal(returned, true, opener)
+  }
+  try {
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
+    const readyAt = Date.now()
+    let link = false
+    while (Date.now() - readyAt < 30_000) {
+      link = Boolean(await browser.read(`Boolean(document.querySelector("article.need"))`))
+      if (link) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(link, true)
+    await cycle("[data-slot='new'] button")
+    await cycle("[data-slot='search'] button")
+    await browser.read(`(() => { const row = document.querySelector("article.need"); row?.focus(); row?.click(); return true })()`)
+    const drawerAt = Date.now()
+    let drawer = ""
+    while (Date.now() - drawerAt < 30_000) {
+      drawer = String(await browser.read(`document.querySelector(".drawer-body h2")?.textContent ?? ""`) ?? "")
+      if (drawer.includes("Focus this spec")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(drawer, "Focus this spec")
+    const focusedAt = Date.now()
+    let before = { inside: false, key: "" }
+    while (Date.now() - focusedAt < 30_000) {
+      before = await browser.read(focusProbe) as { inside: boolean; key: string }
+      if (before.inside) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(before.inside, true, "drawer")
+    await pressKey(browser, "Tab")
+    const stepped = await browser.read(focusProbe) as { inside: boolean; ring: boolean; key: string }
+    assert.equal(stepped.inside, true, "drawer")
+    assert.equal(stepped.ring, true, "drawer")
+    assert.notEqual(stepped.key, before.key, "drawer")
+    await pressKey(browser, "Tab", true)
+    const shifted = await browser.read(focusProbe) as { inside: boolean; key: string }
+    assert.equal(shifted.inside, true, "drawer")
+    await pressKey(browser, "Escape")
+    const returned = await browser.read(`document.activeElement?.matches("article.need") && !document.querySelector("[role='dialog']")`)
+    assert.equal(returned, true, "drawer")
+  } finally {
+    await browser.close()
+    await web.close()
+  }
+})
+
 test("needs me, search and composer fit 1280, 820 and 390", async (t) => {
   const chrome = findChrome()
   if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
