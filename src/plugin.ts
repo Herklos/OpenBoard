@@ -237,6 +237,7 @@ export default {
       storage: ctx.storage,
       chat,
       now: () => new Date(),
+      boardDir,
     })
     const resolveProposal = (id: string, state: "Applied" | "Refused", reason?: string) => chat.resolve(id, state, reason)
     const fingerprint = async (role: string) => {

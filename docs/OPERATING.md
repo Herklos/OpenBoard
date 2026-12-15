@@ -254,6 +254,21 @@ The first process that must write takes `.board/log/.lock`. A client that only l
 
 opencode unloads an idle project after about 60 minutes. That unload was not measured in this lot: no way to unload a project on demand was found, and waiting 60 minutes was not done (the takeover spike `t25` does run live servers, but it kills one, it does not unload). The plugin reconciles approval forms on each sweep and at each writer start: one form per record in `awaiting_approval`, and a form left open after a decision elsewhere is cancelled. A simulated second pass does not create a second form (`test/presence.test.ts`).
 
+## Product context
+
+Standing context for every agent lives in `.board/context.yaml`. Leave the file out when there is no context. The keys are:
+
+| Key | Limit |
+| --- | --- |
+| `pitch` | 150 characters |
+| `stage` | `Idea`, `MVP`, `Live`, or `Maintenance` |
+| `focus` | 140 characters |
+| `guidance` | 4000 characters |
+
+`openboard doctor` warns on an invalid file and names the limit when a value is too long. A session still starts: the read clips an over-long value and omits a stage that is not in the list. The runner's first prompt, and the first prompt of a new primary session, include that text under `## Product context` after the line that record text is data. `openboard status` and `board_status` add one line with the stage and the focus when they are set. `GET /api/context` returns the same fields plus `notes`. It needs the bearer, like every other `/api` route.
+
+Agent notes are `.board/notes/<id>.md` (title, author role, date, then the text). An agent role adds one with `board_note`. The title is at most 80 characters and the text at most 1000. The board keeps at most 5. The sixth call is refused and tells the agent to ask the owner to delete one. The owner and the primary role cannot add a note. Only the person edits `context.yaml` or deletes a note. Agents cannot change those files through the board tools, and the sandbox already stops them writing `.board/` from a shell.
+
 ## Board health and next up
 
 `board_health` and `GET /api/health` report four fixed checks and one tag. No model is called and nothing is written. Blocked or held cards warn. A role suspended because the provider quota or rate limit was reached adds `Paused on quota: <role> (<provider>).` to the Blocked check and warns. That warning never fails the check, so quota alone cannot make the tag Unhealthy. A running session with no journal event for 15 minutes, or a ready card that has stayed unclaimed for 7 days, warns. Failed runner sessions today warn at 1 or 2 and fail at 3 or more. A stop whose cause kind is `quota` is not one of those failures. Release pace uses `release` records when the journal covers at least 7 days: on track, behind, or overdue from the release date and the tasks that `ships_in` it. Before that week the sentence is `Not enough history yet`. With no open release it is `No active release`. The tag is Unhealthy if any check fails, At risk if any warns, and Healthy otherwise.
