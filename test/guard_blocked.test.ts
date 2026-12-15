@@ -12,6 +12,7 @@ import { Board } from "../src/store.ts"
 import { runTool, TOOLS } from "../src/tools.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { afterFile, needSection } from "../src/web/app/model.ts"
+import { boardHealth } from "../src/health.ts"
 import { metaLine, runningEmpty } from "../src/web/app/present.ts"
 import { ROOT, tmp, tmpBoard } from "./helpers.ts"
 
@@ -48,12 +49,19 @@ test("views, agents why and show name the refusing guard", async () => {
   assert.equal(card.waitingReason?.kind, "guard")
   assert.equal(card.waitingReason?.code, "spec_rows_not_approved")
   assert.equal(card.waitingReason?.text, SENTENCE)
-  const agents = viewsFromBoard(board, { now, view: "agents" }) as { agents: { live: { role: string; why: string }[] } }
+  const agents = viewsFromBoard(board, { now, view: "agents" }) as { agents: { live: { role: string; why: string; reason?: string }[] } }
   assert.equal(agents.agents.live.find((row) => row.role === "builder")!.why, SENTENCE)
   const needs = viewsFromBoard(board, { now, view: "needs" }) as { needs: { items: { id: string; blocked?: string; decision?: string }[] } }
   const item = needs.needs.items.find((row) => row.id === task.id)!
   assert.equal(item.blocked, SENTENCE)
+  assert.equal(item.summary, SENTENCE)
   assert.equal(needSection(item), "blocked")
+  assert.equal(agents.agents.live.find((row) => row.role === "builder")!.reason, "guard_blocked")
+  const health = boardHealth(board, now)
+  const blocked = health.checks.find((row) => row.id === "blocked")!
+  assert.equal(blocked.state, "warn")
+  assert.match(blocked.sentence, /T-1/)
+  assert.ok(blocked.ids?.includes(task.id))
   const record = viewsFromBoard(board, { now, view: "record", id: task.id }) as { record: { waitingReason?: { kind?: string; text?: string } } }
   assert.equal(record.record.waitingReason?.text, SENTENCE)
   let out = ""

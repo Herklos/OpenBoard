@@ -105,7 +105,7 @@ export type BoardItem = {
   owner_role?: string
   epic?: string
   blocked?: string | null
-  waitingReason?: { text?: string }
+  waitingReason?: { kind?: string; text?: string }
   fields?: { acceptance?: number }
   gate?: boolean
   requeueable?: boolean
@@ -128,11 +128,12 @@ const KIND_WORD: Record<string, string> = {
   decision: "Decisions",
 }
 
-export function placeColumn(item: { column?: string; status?: string }): string {
+export function placeColumn(item: { column?: string; status?: string; waitingReason?: { kind?: string } }): string {
   const column = item.column
   if (column === "done") return "done"
   if (column === "in_progress" || column === "in_review") return "running"
   if (column === "needs_you" || column === "held" || column === "failed") return "needs_you"
+  if (item.waitingReason?.kind === "guard") return "needs_you"
   if (column === "queued" && item.status === "open") return "draft"
   if (column === "queued") return "ready"
   if (item.status === "done" || item.status === "cancelled") return "done"
@@ -285,6 +286,15 @@ export function ageText(seconds: number | undefined): string {
 }
 
 const WAITING_COLUMNS = new Set(["queued", "held", "failed", "needs_you"])
+
+export function timelineLine(row: { sentence?: string; verb?: string; record?: string | null; actor?: string }): string {
+  const sentence = (row.sentence ?? "").trim()
+  const actor = (row.actor ?? "").trim()
+  if (sentence && sentence !== actor) return sentence
+  const verb = (row.verb ?? "").trim()
+  const target = typeof row.record === "string" ? row.record.trim() : ""
+  return [verb, target].filter(Boolean).join(" ")
+}
 
 export function runningEmpty(agents: { state?: string; why?: string }[]): string {
   const why = agents.filter((agent) => agent.state !== "running" && agent.why?.includes("can't start")).map((agent) => agent.why)

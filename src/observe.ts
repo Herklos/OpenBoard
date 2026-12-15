@@ -382,7 +382,8 @@ export function liveAgents(input: {
     else if (lastStop.get(role) === "plugin_reloaded") { state = "stopped"; reason = "plugin_reloaded" }
     else {
       state = "idle"
-      const refused = new Set((input.guardBlocked ?? []).filter((row) => row.role === role).map((row) => row.id))
+      const blockedRows = (input.guardBlocked ?? []).filter((row) => row.role === role)
+      const refused = new Set(blockedRows.map((row) => row.id))
       const claimable = input.records.some((record) => {
         if (record.run.phase !== "queued" || refused.has(record.id)) return false
         const entry = record.flow[record.run.pos]
@@ -390,7 +391,7 @@ export function liveAgents(input: {
         return triggerMatches(record, input.config.runner.triggers)
       })
       const capped = open.length >= input.config.runner.max_concurrent || open.filter((item) => item.role === role).length >= roleCap(input.config, role)
-      reason = claimable && capped ? "max_concurrent" : claimable ? "waiting" : "no claimable work"
+      reason = claimable && capped ? "max_concurrent" : claimable ? "waiting" : blockedRows.length ? "guard_blocked" : "no claimable work"
     }
     const provider = model?.includes("/") ? model.slice(0, model.indexOf("/")) : undefined
     let remembered = session
@@ -421,7 +422,7 @@ export function liveAgents(input: {
       why = `Waiting for you: ${nameList(decisions)} ${decisions.length === 1 ? "needs" : "need"} a decision.`
     } else if (state === "idle") {
       const blocked = (input.guardBlocked ?? []).filter((row) => row.role === role)
-      why = blocked.length && reason === "no claimable work" ? blocked.map((row) => row.text).join("; ")
+      why = reason === "guard_blocked" ? blocked.map((row) => row.text).join("; ")
         : reason === "no claimable work" ? "Idle: no claimable work." : reason === "max_concurrent" ? "Idle: the runner is at its session cap." : reason === "waiting" ? "Idle: work is queued." : `Idle: ${reason}.`
     } else if (gate.usageStopped || reason === "usage stop") {
       const report = usageStopReport(input.events, input.config.usage?.stop, input.now)

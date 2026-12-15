@@ -698,7 +698,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const sinceUtc = state.history(record.id)?.created ?? ""
       items.push({
         id: record.id, title: record.title, kind: record.kind, ...cardFields(record, true),
-        sinceUtc, ageSeconds: ageSeconds(sinceUtc, now), decision: guard.text, summary: "Owner action needed",
+        sinceUtc, ageSeconds: ageSeconds(sinceUtc, now), decision: guard.text, summary: guard.text,
         evidence: null, submitter: null, reply: "", commands: [], seen: null, requeueable: false, gate: false,
         domain: domainOf(record, state.config), blocked: guard.text,
         waitingReason: { kind: "guard", code: guard.code, text: guard.text }, untrusted: true,

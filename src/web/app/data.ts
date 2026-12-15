@@ -30,6 +30,7 @@ export type NeedItem = {
   blockers?: unknown[]
   submitter?: { role?: string } | null
   owner_role?: string
+  waitingReason?: { kind?: string }
 }
 export type ActivityEvent = { ts?: string; verb?: string; sentence?: string; actor?: string; record?: string | null }
 export type HomeView = {
@@ -195,7 +196,7 @@ function applyRoute(rows: DomainRow[]): void {
   newLabel.value = labelFor(tab?.kind ?? picked?.defaultNew)
 }
 
-function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean): void {
+function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number): void {
   const pill = statusPill({
     connected: connected.value,
     journalLive: snap.journal === "live",
@@ -203,6 +204,7 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
     usage,
     rejected,
     running,
+    blocked,
   })
   statusText.value = pill.text
   statusTone.value = pill.kind === "running" || pill.kind === "idle" ? "ok" : pill.kind === "rejected" ? "danger" : pill.kind === "offline" ? "muted" : "warn"
@@ -323,8 +325,9 @@ export async function refresh(): Promise<void> {
     const running = (agents.value.roles ?? []).filter((role) => role.state?.kind === "running").length
     const rejected = (inboxView.items ?? []).filter((item) => item.state === "refused").length
     const usage = needsView.usageStop?.stopped === true || /usage stop/i.test(snap.runner?.why ?? "")
+    const blocked = (needsView.items ?? []).filter((item) => item.waitingReason?.kind === "guard").length
     applyRoute(rows)
-    statusFrom(snap, rejected, running, usage)
+    statusFrom(snap, rejected, running, usage, blocked)
     revision.value += 1
   } catch (error) {
     const before = statusText.value
