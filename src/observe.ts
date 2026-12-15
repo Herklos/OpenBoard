@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { shortenTarget, type ActivityLine } from "./activity.ts"
-import { sanitizeProviderText } from "./cause.ts"
+import { quotaPauseWhy, sanitizeProviderText } from "./cause.ts"
 import { limitsFor, triggerMatches, type Config, type Role } from "./config.ts"
 import { openRunnerSessions } from "./status.ts"
 import { usageStopReport } from "./stats.ts"
@@ -319,6 +319,24 @@ function decisionCards(records: readonly BoardRecord[], events: readonly Journal
   return ids
 }
 
+function quotaHold(events: readonly JournalEvent[], role: string, models?: Record<string, string | undefined>): { provider: string; until: string } | undefined {
+  let hold: { provider: string; until: string } | undefined
+  for (const event of events) {
+    if (event.data.role !== role) continue
+    if (event.type === "runner_resumed") hold = undefined
+    if (event.type !== "runner_suspended") continue
+    const cause = event.data.cause
+    const kind = cause && typeof cause === "object" ? (cause as { kind?: unknown }).kind : undefined
+    const reason = typeof event.data.reason === "string" ? event.data.reason : ""
+    if (kind !== "quota" || reason.startsWith("Needs you:") || typeof event.data.until !== "string") { hold = undefined; continue }
+    const named = typeof (cause as { provider?: unknown }).provider === "string" ? (cause as { provider: string }).provider : ""
+    const model = sessionModel(events, undefined, role, models)
+    const prefix = model?.includes("/") ? model.slice(0, model.indexOf("/")) : ""
+    hold = { provider: named || prefix || "provider", until: event.data.until }
+  }
+  return hold
+}
+
 function nameList(ids: string[]): string {
   if (ids.length <= 1) return ids[0] ?? ""
   if (ids.length === 2) return `${ids[0]} and ${ids[1]}`
@@ -436,6 +454,11 @@ export function liveAgents(input: {
     else if (reason === "demoted") why = "Stopped: this process is not the writer."
     else if (reason === "plugin_reloaded") why = "Stopped: the plugin reloaded."
     else why = `${state === "disabled" ? "Disabled" : "Stopped"}: ${reason ?? "stopped"}.`
+    const paused = !session ? quotaHold(input.events, role, input.models) : undefined
+    if (paused && state === "idle") {
+      reason = "quota_paused"
+      why = quotaPauseWhy(role, paused.provider, paused.until)
+    }
     return {
       role,
       class: spec.class,

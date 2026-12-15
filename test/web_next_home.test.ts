@@ -47,6 +47,24 @@ test("today facts keep n/a and partial off zero", () => {
   assert.equal(known.spend, 0.2)
   assert.equal(known.failures, 1)
   assert.equal(known.failureNote, "step limit")
+
+  const quota = todayFacts({
+    now, sessions: 1, limit: 20,
+    events: [{ ts: now.toISOString(), type: "runner_stopped", outcome: "failed", cause: "You exceeded your current quota", causeKind: "quota" }],
+    activity: [],
+  })
+  assert.equal(quota.failures, 0)
+  assert.equal(quota.failureNote, "")
+  const mixed = todayFacts({
+    now, sessions: 2, limit: 20,
+    events: [
+      { ts: now.toISOString(), type: "runner_stopped", outcome: "failed", cause: "You exceeded your current quota", causeKind: "quota" },
+      { ts: now.toISOString(), type: "runner_stopped", outcome: "failed", cause: "step limit" },
+    ],
+    activity: [],
+  })
+  assert.equal(mixed.failures, 1)
+  assert.equal(mixed.failureNote, "step limit")
   assert.equal(spendText(known).value, "$0.20")
   assert.match(spendText(known).sub, /12/)
   assert.equal(spendText(partial).value, "partial")

@@ -196,7 +196,7 @@ function applyRoute(rows: DomainRow[]): void {
   newLabel.value = labelFor(tab?.kind ?? picked?.defaultNew)
 }
 
-function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number): void {
+function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number, quota?: string): void {
   const pill = statusPill({
     connected: connected.value,
     journalLive: snap.journal === "live",
@@ -205,6 +205,7 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
     rejected,
     running,
     blocked,
+    ...(quota ? { quota } : {}),
   })
   statusText.value = pill.text
   statusTone.value = pill.kind === "running" || pill.kind === "idle" ? "ok" : pill.kind === "rejected" ? "danger" : pill.kind === "offline" ? "muted" : "warn"
@@ -326,8 +327,9 @@ export async function refresh(): Promise<void> {
     const rejected = (inboxView.items ?? []).filter((item) => item.state === "refused").length
     const usage = needsView.usageStop?.stopped === true || /usage stop/i.test(snap.runner?.why ?? "")
     const blocked = (needsView.items ?? []).filter((item) => item.waitingReason?.kind === "guard").length
+    const quota = liveAgents.value.find((agent) => agent.reason === "quota_paused")?.provider
     applyRoute(rows)
-    statusFrom(snap, rejected, running, usage, blocked)
+    statusFrom(snap, rejected, running, usage, blocked, quota)
     revision.value += 1
   } catch (error) {
     const before = statusText.value
