@@ -1,11 +1,11 @@
 import { useEffect, useState } from "preact/hooks"
 import { connected, getJson, revision, routeKey } from "./data.ts"
-import { criteriaCount, epicGroups, metaLine, moveRow, pillKind, progressBar, reviewRows, type BoardItem } from "./present.ts"
+import { criteriaCount, epicGroups, metaLine, moveRow, pillKind, progressBar, recordsQuery, reviewRows, type BoardItem } from "./present.ts"
 import { RecordDrawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 
-export function RecordList({ title, kinds, reviews }: { title: string; kinds: string[]; reviews?: boolean }) {
+export function RecordList({ title, kinds, statuses = [], reviews }: { title: string; kinds: string[]; statuses?: string[]; reviews?: boolean }) {
   const [items, setItems] = useState<BoardItem[]>([])
   const [titles, setTitles] = useState<Map<string, string>>(new Map())
   const [index, setIndex] = useState(0)
@@ -15,8 +15,7 @@ export function RecordList({ title, kinds, reviews }: { title: string; kinds: st
   useEffect(() => {
     if (!live) return
     let stop = false
-    const query = kinds.length ? `?kind=${encodeURIComponent(kinds.join(","))}` : ""
-    void getJson(`/api/view/records${query}`).then((body) => {
+    void getJson(recordsQuery(kinds, statuses)).then((body) => {
       if (stop) return
       const rows = (body as { items?: BoardItem[] }).items ?? []
       setItems(rows)
@@ -28,7 +27,7 @@ export function RecordList({ title, kinds, reviews }: { title: string; kinds: st
       }).catch(() => {})
     }).catch(() => { if (!stop) setItems([]) })
     return () => { stop = true }
-  }, [routeKey.value, kinds.join(","), reviews, live, tick])
+  }, [routeKey.value, kinds.join(","), statuses.join(","), reviews, live, tick])
   const rows = reviews ? reviewRows(items) : items
   const groups = epicGroups(rows, titles)
   const flat = groups.flatMap((group) => group.items)

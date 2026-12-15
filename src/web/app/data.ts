@@ -3,7 +3,7 @@ import { needsCounts } from "../needs-count.ts"
 import type { TodayFacts } from "../live.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
 
-export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string }
+export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
 export type DomainRow = {
   name: string
   scope?: string
@@ -155,7 +155,7 @@ export async function refresh(): Promise<void> {
     connected.value = true
     seq = snap.seq ?? seq
     const view = snap.views ?? {}
-    const domainView = view.domains as { items?: { name: string; scope?: string; title?: string; icon?: string; badge?: number; default_new?: string; screens?: { id: string; title?: string; builtin?: string; new?: { kind?: string } }[] }[] } | undefined
+    const domainView = view.domains as { items?: { name: string; scope?: string; title?: string; icon?: string; badge?: number; default_new?: string; screens?: { id: string; title?: string; builtin?: string; statuses?: string[]; new?: { kind?: string } }[] }[] } | undefined
     const waiting = new Map((pulse.domains ?? []).map((row) => [row.name, row.waiting ?? 0]))
     const rows: DomainRow[] = (domainView?.items ?? []).map((row) => ({
       name: row.name,
@@ -169,6 +169,7 @@ export async function refresh(): Promise<void> {
         title: screen.title || screen.id,
         builtin: screen.builtin,
         kind: screen.new?.kind,
+        ...(screen.statuses?.length ? { statuses: screen.statuses } : {}),
       })),
     }))
     domains.value = rows

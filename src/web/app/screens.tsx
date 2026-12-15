@@ -14,9 +14,9 @@ export function ScreenView() {
     const screen = domain?.screens.find((item) => key === `domain:${domain.name}:${item.id}`)
     const title = screen?.title ?? routeName.value
     if (screen?.id === "board" || screen?.builtin === "board") return <BoardScreen title={title} />
-    if (screen?.id === "reviews") return <RecordList title={title} kinds={["task", "spec_row"]} reviews />
-    if (screen?.id === "tasks") return <RecordList title={title} kinds={["task"]} />
-    if (screen?.id === "specs") return <RecordList title={title} kinds={["spec_row", "spec"]} />
+    if (screen?.id === "reviews") return <RecordList title={title} kinds={["task", "spec_row"]} statuses={screen.statuses} reviews />
+    if (screen?.id === "tasks") return <RecordList title={title} kinds={["task"]} statuses={screen.statuses} />
+    if (screen?.id === "specs") return <RecordList title={title} kinds={["spec_row", "spec"]} statuses={screen.statuses} />
   }
   return <Card><h1 data-screen-name>{routeName.value}</h1></Card>
 }

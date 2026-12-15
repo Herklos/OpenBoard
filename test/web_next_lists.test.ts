@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { viewsFromBoard } from "../src/views.ts"
 import { tmpBoard } from "./helpers.ts"
-import { epicGroups, eventLabel, hourBars, kindChips, medianMs, moveRow, placeColumn, problemsLabel, progressBar, reviewRows, shownStat, timeEmpty, tokenHeadline, usageName, windowRange } from "../src/web/app/present.ts"
+import { cycleReason, epicGroups, eventLabel, hourBars, kindChips, medianMs, metaLine, moveRow, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, tokenHeadline, usageName, windowRange } from "../src/web/app/present.ts"
 
 test("board columns map engine columns and hide zero kind chips", () => {
   assert.equal(placeColumn({ column: "queued", status: "open" }), "draft")
@@ -86,6 +86,26 @@ test("missing usage is n/a and a missing model is not reported", () => {
   assert.equal(medianMs([60_000]), 60_000)
   assert.equal(timeEmpty([0, 0, 0, 0]), true)
   assert.equal(timeEmpty([5_000, 0, 0, 0]), false)
+})
+
+test("queued and blocked cards show the engine waiting sentence", () => {
+  const waiting = { id: "T-1", column: "queued", owner_role: "builder", ageSeconds: 120, waitingReason: { text: "No runner is on." } }
+  assert.equal(metaLine(waiting), "No runner is on.")
+  assert.equal(metaLine({ id: "T-2", column: "held", owner_role: "builder", ageSeconds: 90, waitingReason: { text: "Held until the dependency finishes." } }), "Held until the dependency finishes.")
+  assert.equal(metaLine({ id: "T-3", column: "queued", owner_role: "builder", ageSeconds: 120 }), "builder · 2 min")
+  assert.equal(metaLine({ id: "T-4", column: "in_progress", owner_role: "builder", ageSeconds: 120, waitingReason: { text: "No runner is on." } }), "builder · 2 min")
+})
+
+test("a missing median cycle uses the engine reason when the stats view has one", () => {
+  assert.equal(cycleReason(["n/a (no claim)"]), "no claim")
+  assert.equal(cycleReason([]), undefined)
+  assert.equal(cycleReason(["n/a (no claim)", "n/a (no filed)"]), undefined)
+  assert.equal(cycleReason([60_000]), undefined)
+})
+
+test("a domain list asks records for the screen statuses", () => {
+  assert.equal(recordsQuery(["task", "spec_row"], ["open"]), "/api/view/records?kind=task%2Cspec_row&status=open")
+  assert.equal(recordsQuery(["task"]), "/api/view/records?kind=task")
 })
 
 test("the window renders the visible rows plus ten", () => {

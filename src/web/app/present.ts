@@ -104,6 +104,7 @@ export type BoardItem = {
   owner_role?: string
   epic?: string
   blocked?: string | null
+  waitingReason?: { text?: string }
   fields?: { acceptance?: number }
 }
 
@@ -279,9 +280,27 @@ export function ageText(seconds: number | undefined): string {
   return `${Math.floor(seconds / 86400)} d`
 }
 
+const WAITING_COLUMNS = new Set(["queued", "held", "failed", "needs_you"])
+
 export function metaLine(item: BoardItem): string {
+  const waiting = item.waitingReason?.text?.trim()
+  if (waiting && WAITING_COLUMNS.has(item.column ?? "")) return waiting
   if (item.blocked) return item.blocked
   return [item.owner_role || item.role, ageText(item.ageSeconds)].filter(Boolean).join(" · ")
+}
+
+export function cycleReason(values: unknown[]): string | undefined {
+  if (medianMs(values) !== undefined) return
+  const reasons = [...new Set(values.map((value) => shownStat(value).reason).filter((reason): reason is string => Boolean(reason)))]
+  return reasons.length === 1 ? reasons[0] : undefined
+}
+
+export function recordsQuery(kinds: string[], statuses: string[] = []): string {
+  const q = new URLSearchParams()
+  if (kinds.length) q.set("kind", kinds.join(","))
+  if (statuses.length) q.set("status", statuses.join(","))
+  const text = q.toString()
+  return `/api/view/records${text ? `?${text}` : ""}`
 }
 
 export function pillKind(item: BoardItem): string {

@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks"
 import { formatCost, formatTokenCount } from "../../text.ts"
 import { duration, kpiCards, kpiCycle, kpiSpend, kpiTokens, occupancyTitle, throughputTitle, timeHeld, timeMerge, timeTitle, timeWorking, timeYou, usageByModel } from "../text.ts"
 import { connected, getJson, revision } from "./data.ts"
-import { medianMs, shownStat, timeEmpty, tokenHeadline, usageName, usagePartial } from "./present.ts"
+import { cycleReason, medianMs, shownStat, timeEmpty, tokenHeadline, usageName, usagePartial } from "./present.ts"
 import { Segmented } from "./ui/segmented.tsx"
 
 type UsageRow = Record<string, unknown>
@@ -53,7 +53,9 @@ export function StatsScreen() {
   }
   const days = Array.isArray(view.chart?.days) ? view.chart.days : []
   const cards = days.length ? days.reduce((sum, count) => sum + (Number(count) || 0), 0) : (view.tasks?.length ?? 0)
-  const cycle = medianMs((view.tasks ?? []).map((task) => task.totalMs))
+  const totals = (view.tasks ?? []).map((task) => task.totalMs)
+  const cycle = medianMs(totals)
+  const cycleNote = cycle === undefined ? (cycleReason(totals) ?? "no finished tasks") : undefined
   const usage = view.usage && typeof view.usage === "object" ? view.usage : undefined
   const models = Object.entries(usage?.byModel ?? {})
   const tokenStat = tokenHeadline(view.usage)
@@ -82,7 +84,7 @@ export function StatsScreen() {
       </header>
       <div class="kpis">
         <p><span>{kpiCards}</span><strong>{cards}</strong></p>
-        <p><span>{kpiCycle}</span><strong>{cycle === undefined ? "n/a" : duration(cycle)}</strong>{cycle === undefined ? <small>no finished tasks</small> : null}</p>
+        <p><span>{kpiCycle}</span><strong>{cycle === undefined ? "n/a" : duration(cycle)}</strong>{cycleNote ? <small>{cycleNote}</small> : null}</p>
         <p><span>{kpiTokens}</span><strong>{tokenStat.text}</strong>{tokenStat.reason ? <small>{tokenStat.reason}</small> : null}</p>
         <p><span>{kpiSpend}</span><strong>{spend.text}</strong>{spend.reason ? <small>{spend.reason}</small> : null}{partial ? <small>partial</small> : null}</p>
       </div>
