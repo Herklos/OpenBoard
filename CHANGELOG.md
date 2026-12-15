@@ -1,15 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.8.8 - 2026-12-15
 
 ### Added
 
 - A filed decision gets a domain tag: the domain that defines the filing role, or the owner's `--domain` or screen domain when one is given. Decisions filed earlier stay untagged. `openboard list --tag <t>` filters on a tag. Decision views include `tags` and `domainTag`.
 - An approved or done decision is written to `decisions/<ID>-<slug>.md`. The slug is taken from the title on the first write. `decisions.commit` defaults to true and commits only that file when the project is its own git work tree and no merge or rebase is in progress. `false` writes the file without committing. A failure is journaled as `decision_file_failed` and does not undo the approval.
+- Optional `usage.stop` (`tokens`, `cost`) in `.board/config.yaml`, off by default. When today's captured usage reaches a threshold, the runner starts no new sessions and journals `runner_usage_stopped` once per crossing. Sessions already running finish. Unknown usage stays `n/a` and does not trip or clear the stop. `openboard runner resume usage` (and `board_runner_resume` with role `usage`) journals `runner_usage_resumed` and allows new sessions until the next crossing. Raising or removing the threshold clears the stop. `openboard status` and the needs view expose `{ stopped, key, limit, used, since }` plus `n/a` keys.
+- `GET /api/agents` lists one row per configured role: `idle`, `running`, `stopped` or `disabled`, with the live card, session, lease, model and provider when those are known, and the reason when it is not running. `GET /api/cards/:id/events` pages that card's status changes, runner start and stop reasons, and tool calls (`?after`, `limit` default 100, max 500) and omits assistant and tool text. The record view includes the same events (last 100). Queued, held and needs-you cards include `waitingReason`. A failed session, rejection, requeue, check failure or `lease_expired` adds `failure` on the record and on list rows.
+- The gate runs `scripts/prerelease-check.sh`. In a temporary copy it renames `## Unreleased` to the next patch heading dated today, bumps `package.json`, and runs the tests that read the changelog or the package version. A failure names those files.
+
+### Fixed
+
+- Reloading the plugin in the same process stops that instance's runner sessions with `runner_stopped` reason `plugin_reloaded` (outcome neutral). A stop because another process took the journal stays `demoted`.
+- `openboard doctor` and the `openboard up` start lines warn when `.opencode/plugins/board.ts` loads `src/plugin.ts` and an executor has no `isolation: worktree`: edits to `src/` reload the plugin and end the builder's session.
+- `openboard doctor` and the config warnings name a role field set only in `.board/domains/<domain>.yaml` (for example `isolation`) that is ignored because `.board/config.yaml` defines the same role.
+- `openboard list` and `openboard show` treat a lease whose `expiresAt` is at or before now as expired, including before the writer records it. The phase is `lease expired <time>` instead of a live lease.
+- The activity stream test keeps reading the server-sent events until the `npm test` activity line arrives.
 
 ### Migration
 
-- No journal migration. Existing decisions stay valid without a domain tag. Add `decisions.commit: false` to keep writing the file without a git commit.
+- No journal migration. Older events and configs stay valid. Existing decisions stay valid without a domain tag. Add `decisions.commit: false` to keep writing decision files without a git commit. `usage.stop` is optional. `plugin_reloaded` is only written for new stops.
 
 ## 0.8.7 - 2026-12-14
 
