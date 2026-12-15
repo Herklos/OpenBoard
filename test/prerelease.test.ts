@@ -42,3 +42,15 @@ test("version is semver", () => {
   assert.doesNotMatch(out, /loose\.test\.ts/)
   rmSync(dir, { recursive: true, force: true })
 })
+
+test("prerelease check skips when the changelog has no Unreleased section", () => {
+  const dir = mkdtempSync(join(tmpdir(), "prerelease-released-"))
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", version: "0.1.0", type: "module" }) + "\n")
+  writeFileSync(join(dir, "CHANGELOG.md"), "## 0.1.0 - 2020-01-01\n\n- old\n")
+  mkdirSync(join(dir, "test"))
+  const run = spawnSync("sh", [join(ROOT, "scripts/prerelease-check.sh"), dir], { encoding: "utf8" })
+  const out = run.stdout + run.stderr
+  assert.equal(run.status, 0, out)
+  assert.match(out, /prerelease-check: no ## Unreleased section, nothing to simulate/)
+  rmSync(dir, { recursive: true, force: true })
+})

@@ -27,7 +27,7 @@ if (bumped === raw) { process.stderr.write("prerelease-check: version field miss
 writeFileSync(pkgPath, bumped)
 const clPath = join(root, "CHANGELOG.md")
 const cl = readFileSync(clPath, "utf8")
-if (!/^## Unreleased$/m.test(cl)) { process.stderr.write("prerelease-check: missing ## Unreleased\n"); process.exit(1) }
+if (!/^## Unreleased$/m.test(cl)) { process.stderr.write("prerelease-check: no ## Unreleased section, nothing to simulate\n"); process.exit(0) }
 writeFileSync(clPath, cl.replace(/^## Unreleased$/m, `## ${next} - ${today}`))
 ' "$work"
 cd "$work"

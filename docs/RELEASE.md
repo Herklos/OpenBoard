@@ -14,7 +14,7 @@ Reread Not verified in `CHANGELOG.md`, and the checklists in `docs/TUI_NOTES.md`
 sh scripts/gate.sh
 ```
 
-The gate runs `scripts/prerelease-check.sh`. In a temporary copy it renames `## Unreleased` to `## <next patch> - <UTC date>`, sets that version in `package.json`, and runs every test file that reads `CHANGELOG.md` or `package.json`. A failure prints the file name and the check exits non-zero, so a test tied to the first changelog section shows up before the release edit.
+The gate runs `scripts/prerelease-check.sh`. When `CHANGELOG.md` has no `## Unreleased` section the check prints that there is nothing to simulate and exits 0; otherwise, in a temporary copy, it renames that heading to `## <next patch> - <UTC date>`, sets that version in `package.json`, and runs every test file that reads `CHANGELOG.md` or `package.json`. A failure prints the file name and the check exits non-zero, so a test tied to the first changelog section shows up before the release edit.
 
 ```fish
 spikes/run_all.sh
