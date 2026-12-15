@@ -223,7 +223,10 @@ function buildStream(events: readonly JournalEvent[], activity: readonly Activit
     if (!card && scope.session && session === scope.session && event.type === "claimed" && role && typeof data.id === "string") claimRole.set(data.id, role)
     const guardWait = event.type === "block" || event.type === "worktree_waiting" || /guard|waiting/i.test(event.type)
     if (card && data.id === card && guardWait && !STATUS.has(event.type)) {
+      const branch = clip(data.branch)
+      const base = clip(data.base)
       const reason = clip(data.cause) || clip(data.reason) || clip(data.text)
+        || (event.type === "worktree_waiting" && branch && base ? `merge ${branch} into ${base} first` : undefined)
       if (reason) {
         built.push({ seq: event.seq, t: event.ts, kind: "status", verb: "blocked", reason, ...(role ? { role } : {}) })
       }
