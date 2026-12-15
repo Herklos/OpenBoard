@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { connected, getJson, revision, routeKey } from "./data.ts"
 import { BOARD_COLUMNS, kindChips, metaLine, pillKind, placeColumn, type BoardItem } from "./present.ts"
-import { Drawer } from "./ui/drawer.tsx"
+import { RecordDrawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
@@ -48,7 +48,7 @@ export function BoardScreen({ title }: { title: string }) {
           )
         })}
       </div>
-      {open ? <Drawer title={open.id} onClose={() => setOpen(null)}><p>{open.title}</p></Drawer> : null}
+      {open ? <RecordDrawer id={open.id} onClose={() => setOpen(null)} /> : null}
     </section>
   )
 }

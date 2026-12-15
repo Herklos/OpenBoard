@@ -248,7 +248,7 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
   board.claim("builder", { ...A, session: "s-new", agent: "builder" }, newer.id)
   board.submit("s-new", newer.id, { evidence: PASS, summary: "newer" })
   board.claim("reviewer", { ...B, session: "s-new-rev", agent: "reviewer" }, newer.id)
-  board.file({ kind: "task", title: "Filter chips" }, "owner")
+  board.file({ kind: "task", title: "Filter chips", body: "Chip summary line" }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   const browser = await openChrome(chrome, "ob-next-screens-")
@@ -278,8 +278,19 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.ok(probe.columns.some((label) => label.startsWith("Done")))
         assert.match(probe.text, /Nothing here/)
         assert.match(probe.text, /Filter chips/)
-        await browser.read(`document.querySelector(".bcard")?.click(); true`)
-        await new Promise((resolve) => setTimeout(resolve, 40))
+        await browser.read(`[...document.querySelectorAll(".bcard")].find((el) => (el.textContent || "").includes("Filter chips"))?.click(); true`)
+        const drawerAt = Date.now()
+        let drawerText = ""
+        while (Date.now() - drawerAt < 8_000) {
+          drawerText = String(await browser.read(`document.querySelector(".drawer")?.innerText ?? ""`))
+          if (drawerText.includes("Chip summary line") && drawerText.includes("Step")) break
+          await new Promise((resolve) => setTimeout(resolve, 40))
+        }
+        assert.match(drawerText, /Filter chips/)
+        assert.match(drawerText, /State/)
+        assert.match(drawerText, /Step/)
+        assert.match(drawerText, /Reason/)
+        assert.match(drawerText, /Chip summary line/)
         probe = await browser.read(PROBE) as typeof probe
         assert.equal(probe.drawer, true)
         await browser.read(`document.querySelector(".drawer .btn")?.click(); true`)
@@ -385,6 +396,56 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.ok(shown, "board refetches when the stream refreshes")
+  } finally {
+    await browser.close()
+    await web.close()
+  }
+})
+
+test("activity loads the next page when the feed returns a cursor", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
+  board.file({ kind: "task", title: "Older activity marker" }, "owner")
+  for (let i = 0; i < 50; i++) board.file({ kind: "task", title: `Filler ${i}` }, "owner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const browser = await openChrome(chrome, "ob-next-activity-")
+  try {
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=activity&range=7d&filter=all` })
+    const readyAt = Date.now()
+    let ready = false
+    while (Date.now() - readyAt < 15_000) {
+      ready = Boolean(await browser.read(`document.body.innerText.includes("Load more")`))
+      if (ready) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(ready, true)
+    assert.equal(await browser.read(`document.body.innerText.includes("Older activity marker")`), false)
+    const before = Number(await browser.read(`document.querySelector("[data-activity-rows]")?.dataset.activityRows ?? "0"`))
+    await browser.read(`[...document.querySelectorAll("button")].find((el) => el.textContent.trim() === "Load more")?.click(); true`)
+    const moreAt = Date.now()
+    let loaded = 0
+    while (Date.now() - moreAt < 8_000) {
+      loaded = Number(await browser.read(`document.querySelector("[data-activity-rows]")?.dataset.activityRows ?? "0"`))
+      if (loaded > before) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.ok(loaded > before)
+    assert.ok(loaded > 50)
+    await browser.read(`const feed = document.querySelector(".window"); if (feed) { feed.scrollTop = feed.scrollHeight; feed.dispatchEvent(new Event("scroll")); } true`)
+    const seenAt = Date.now()
+    let seen = false
+    while (Date.now() - seenAt < 8_000) {
+      seen = Boolean(await browser.read(`document.body.innerText.includes("Older activity marker")`))
+      if (seen) break
+      await browser.read(`const feed = document.querySelector(".window"); if (feed) { feed.scrollTop = feed.scrollHeight; feed.dispatchEvent(new Event("scroll")); } true`)
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.equal(seen, true)
   } finally {
     await browser.close()
     await web.close()

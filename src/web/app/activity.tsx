@@ -33,6 +33,7 @@ type Page = {
   summary: { sessions: number; cardsDone: number; mostActiveRole: string | null; perHour: number[] }
   problems: number
   rows: Row[]
+  cursor?: string
 }
 
 const RANGES = [{ id: "24h", label: "24 h" }, { id: "7d", label: "7 d" }, { id: "30d", label: "30 d" }]
@@ -79,9 +80,17 @@ function writeQuery(patch: { range?: string; filter?: string; q?: string }): voi
   if (location.hash !== next) location.hash = next
 }
 
+function activityPath(query: { range: string; filter: string; q: string }, cursor?: string): string {
+  const q = query.q ? `&q=${encodeURIComponent(query.q)}` : ""
+  const next = cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""
+  return `/api/activity?range=${query.range}&filter=${query.filter}${q}${next}`
+}
+
 export function ActivityScreen() {
   const [query, setQuery] = useState(readQuery())
   const [page, setPage] = useState<Page | null>(null)
+  const [rows, setRows] = useState<Row[]>([])
+  const [cursor, setCursor] = useState<string | undefined>()
   const [scroll, setScroll] = useState(0)
   const [open, setOpen] = useState<Row | null>(null)
   const live = connected.value
@@ -94,12 +103,25 @@ export function ActivityScreen() {
   useEffect(() => {
     if (!live) return
     let stop = false
-    const path = `/api/activity?range=${query.range}&filter=${query.filter}${query.q ? `&q=${encodeURIComponent(query.q)}` : ""}`
-    void getJson(path).then((body) => { if (!stop) setPage(body as Page) }).catch(() => { if (!stop) setPage(null) })
+    void getJson(activityPath(query)).then((body) => {
+      if (stop) return
+      const next = body as Page
+      setPage(next)
+      setRows(next.rows)
+      setCursor(next.cursor)
+    }).catch(() => { if (!stop) { setPage(null); setRows([]); setCursor(undefined) } })
     return () => { stop = true }
   }, [query.range, query.filter, query.q, live, tick])
+  function loadMore(): void {
+    if (!cursor) return
+    const nextCursor = cursor
+    void getJson(activityPath(query, nextCursor)).then((body) => {
+      const next = body as Page
+      setRows((current) => [...current, ...next.rows])
+      setCursor(next.cursor)
+    }).catch(() => {})
+  }
   const tokens = query.q.split(/\s+/).filter(Boolean)
-  const rows = page?.rows ?? []
   const height = 520
   const span = windowRange(rows.length, scroll, height, ROW)
   const slice = rows.slice(span.start, span.end)
@@ -135,7 +157,7 @@ export function ActivityScreen() {
         ))}
         <input class="search" type="search" placeholder="Filter by role, card or tag" aria-label="Filter by role, card or tag" value={query.q} onInput={(event) => writeQuery({ q: event.currentTarget.value })} />
       </div>
-      <div class="window" style={{ height }} onScroll={(event) => setScroll(event.currentTarget.scrollTop)}>
+      <div class="window" style={{ height }} data-activity-rows={rows.length} onScroll={(event) => setScroll(event.currentTarget.scrollTop)}>
         <div style={{ height: span.start * ROW }} />
         <ul class="feed">
           {slice.map((row, index) => {
@@ -159,6 +181,7 @@ export function ActivityScreen() {
         </ul>
         <div style={{ height: Math.max(0, rows.length - span.end) * ROW }} />
       </div>
+      {cursor ? <button type="button" class="btn" onClick={loadMore}>Load more</button> : null}
       {rows.length === 0 ? <p class="empty">Nothing here</p> : null}
       {open ? <Drawer title={open.card ?? open.actor} onClose={() => setOpen(null)}><p>{open.summary}</p></Drawer> : null}
     </section>

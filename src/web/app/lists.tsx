@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { connected, getJson, revision, routeKey } from "./data.ts"
 import { criteriaCount, epicGroups, metaLine, moveRow, pillKind, progressBar, reviewRows, type BoardItem } from "./present.ts"
-import { Drawer } from "./ui/drawer.tsx"
+import { RecordDrawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 
@@ -79,7 +79,7 @@ export function RecordList({ title, kinds, reviews }: { title: string; kinds: st
           </ul>
         </section>
       ))}
-      {open ? <Drawer title={open.id} onClose={() => setOpen(null)}><p>{open.title}</p></Drawer> : null}
+      {open ? <RecordDrawer id={open.id} onClose={() => setOpen(null)} /> : null}
     </section>
   )
 }
