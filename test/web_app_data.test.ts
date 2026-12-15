@@ -26,7 +26,9 @@ let snap = {
     domains: { items: [] as unknown[] },
     home: { today: "3 done", work: "building" },
     needs: { items: [{ id: "a" }, { id: "b" }] },
-    agents: { roles: [{ state: { kind: "running" } }, { state: { kind: "waiting" } }] },
+    board: { columns: [{ cards: [{ id: "T-9", title: "Ledger" }] }] },
+    activity: { events: [{ record: "T-9", title: "left a handoff" }] },
+    agents: { roles: [{ role: "builder", state: { kind: "running" }, held: { id: "T-9" } }, { role: "reviewer", state: { kind: "waiting" } }] },
   },
 }
 const pulse = { domains: [{ name: "engineering", waiting: 1 }] }
@@ -35,6 +37,7 @@ let inbox: { items: { state?: string; targetId?: string }[] } = { items: [] }
 globalThis.fetch = (async (input: string | URL) => {
   const path = String(input)
   const body = path.startsWith("/api/snapshot") ? snap
+    : path.startsWith("/api/record/") ? { id: "T-9", title: "Ledger drawer title" }
     : path.startsWith("/api/inbox") ? inbox
     : path.startsWith("/api/pulse") ? pulse
     : path.startsWith("/api/home") ? snap.views.home
@@ -54,6 +57,9 @@ test("home, needs and agents signals follow the views", async () => {
   assert.deepEqual(data.agents.value, snap.views.agents)
   assert.equal(data.needsCount.value, 2)
   assert.equal(data.agentRunning.value, true)
+  assert.equal(data.writeMode.value, false)
+  assert.equal(data.agentHits.value.find((row) => row.id === "builder")?.record, "T-9")
+  assert.equal(data.eventHits.value[0]?.record, "T-9")
 
   snap = {
     ...snap,
@@ -71,6 +77,11 @@ test("home, needs and agents signals follow the views", async () => {
   assert.equal(data.agentRunning.value, false)
   assert.equal(data.home.value.today, "0")
   assert.deepEqual(data.agents.value.roles, [{ state: { kind: "waiting" } }])
+})
+
+test("loadRecord reads GET /api/record/:id", async () => {
+  const record = await data.loadRecord("T-9")
+  assert.equal(record?.title, "Ledger drawer title")
 })
 
 test("needs count skips a row that has a queued inbox action", async () => {

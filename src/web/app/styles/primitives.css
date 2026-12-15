@@ -49,7 +49,7 @@
   padding: 16px 18px;
 }
 .field { display: flex; flex-direction: column; gap: 4px; font: 500 var(--t-meta) var(--font-sans); color: var(--ink-2); }
-.field input, .field textarea {
+.field input, .field textarea, .field select {
   height: var(--control-h);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-control);

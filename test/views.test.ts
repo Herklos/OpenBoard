@@ -1327,6 +1327,37 @@ test("shared render of an empty board is exact", () => {
   assert.equal(empty.truncated, undefined)
 })
 
+test("record.decisionFile follows decision_recorded and decision_file_failed", () => {
+  const t = tmpBoard(() => NOW)
+  const record = fake("D-1", { kind: "decision", title: "Ship" })
+  const input = {
+    records: [record],
+    history: () => undefined,
+    runner: t.board.runner,
+    config: t.board.config,
+  }
+  const none = views({ ...input, events: [] }, { now: NOW, view: "record", id: "D-1" }) as { record: { decisionFile?: unknown } }
+  assert.equal(none.record.decisionFile, undefined)
+  const committed = views({
+    ...input,
+    events: [{ ts: "2026-12-10T12:00:00.000Z", type: "decision_recorded", data: { id: "D-1", path: "decisions/D-1-ship.md", commit: "abcdef123456" } }],
+  }, { now: NOW, view: "record", id: "D-1" }) as { record: { decisionFile?: unknown } }
+  assert.deepEqual(committed.record.decisionFile, { state: "committed", path: "decisions/D-1-ship.md", commit: "abcdef123456" })
+  const failed = views({
+    ...input,
+    events: [
+      { ts: "2026-12-10T12:00:00.000Z", type: "decision_recorded", data: { id: "D-1", path: "decisions/D-1-ship.md", commit: "abcdef123456" } },
+      { ts: "2026-12-10T12:01:00.000Z", type: "decision_file_failed", data: { id: "D-1", path: "decisions/D-1-ship.md", reason: "merge in progress" } },
+    ],
+  }, { now: NOW, view: "record", id: "D-1" }) as { record: { decisionFile?: unknown } }
+  assert.deepEqual(failed.record.decisionFile, { state: "failed", path: "decisions/D-1-ship.md", reason: "merge in progress" })
+  const other = views({
+    ...input,
+    events: [{ ts: "2026-12-10T12:00:00.000Z", type: "decision_recorded", data: { id: "D-2", path: "decisions/D-2.md", commit: "fff" } }],
+  }, { now: NOW, view: "record", id: "D-1" }) as { record: { decisionFile?: unknown } }
+  assert.equal(other.record.decisionFile, undefined)
+})
+
 test("shared render neutralizes a hostile title and marks a cut", () => {
   const t = tmpBoard(() => NOW)
   const hostile = "\u001b[31m<script>alert(1)</script>\n\t" + "Y".repeat(300)

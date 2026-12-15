@@ -63,6 +63,19 @@ export const statusTone = signal("muted")
 export const newLabel = signal("New task")
 export const connected = signal(false)
 export const revision = signal(0)
+export const writeMode = signal(false)
+export const panel = signal<"" | "search" | "new">("")
+export const openId = signal("")
+export const composerParent = signal("")
+export const composerSeed = signal("")
+export type BoardCard = { id: string; title: string }
+export type AgentHit = { id: string; title: string; record?: string }
+export type EventHit = { id: string; title: string; group: "events"; record?: string }
+export const boardCards = signal<BoardCard[]>([])
+export const agentHits = signal<AgentHit[]>([])
+export const eventHits = signal<EventHit[]>([])
+export const inboxRefused = signal<{ id: string; reason: string }[]>([])
+export const liveEvents = signal<{ card?: string; seq: number; t: string; session?: string; verb: string; target?: string; durationMs?: number; kind?: string }[]>([])
 
 let token = ""
 let seq = 0
@@ -86,12 +99,37 @@ function readToken(): string {
   return token
 }
 
-export async function getJson(path: string): Promise<unknown> {
-  const headers = new Headers()
+export async function getJson(path: string, init?: RequestInit): Promise<unknown> {
+  const headers = new Headers(init?.headers)
   if (token) headers.set("Authorization", `Bearer ${token}`)
-  const res = await fetch(path, { headers })
+  const res = await fetch(path, { ...init, headers })
   if (!res.ok) throw new Error(String(res.status))
-  return res.json()
+  const text = await res.text()
+  return text ? JSON.parse(text) as unknown : {}
+}
+
+function api(path: string, init?: RequestInit): Promise<unknown> {
+  return getJson(path, init)
+}
+
+export async function postAction(payload: Record<string, unknown>): Promise<{ status: number; outcome: string; queued: string }> {
+  const headers = new Headers({ "Content-Type": "application/json" })
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+  const res = await fetch("/api/action", { method: "POST", headers, body: JSON.stringify(payload) })
+  let body: { error?: unknown; message?: unknown; queued?: unknown } = {}
+  try { body = await res.json() as typeof body } catch { /* status only */ }
+  const outcome = res.status === 202 ? "queued" : typeof body.message === "string" ? body.message : typeof body.error === "string" ? body.error : String(res.status)
+  if (res.status === 202) void refresh()
+  return { status: res.status, outcome, queued: typeof body.queued === "string" ? body.queued : "" }
+}
+
+export async function loadRecord(id: string): Promise<Record<string, unknown> | null> {
+  return await api(`/api/record/${encodeURIComponent(id)}`) as Record<string, unknown>
+}
+
+export async function loadCardEvents(id: string, after?: number): Promise<{ events: { seq: number; t: string; session?: string; verb: string; target?: string; durationMs?: number; kind?: string }[]; next?: number; truncated?: boolean }> {
+  const query = after === undefined ? "" : `?after=${after}&limit=100`
+  return await api(`/api/cards/${encodeURIComponent(id)}/events${query}`) as { events: { seq: number; t: string; session?: string; verb: string; target?: string; durationMs?: number; kind?: string }[]; next?: number; truncated?: boolean }
 }
 
 function labelFor(kind: string | undefined): string {
@@ -190,6 +228,37 @@ export async function refresh(): Promise<void> {
     }
     needs.value = needsView
     inbox.value = inboxView
+    writeMode.value = (snap as { write?: boolean }).write === true
+    const columns = (view.board as { columns?: { cards?: BoardCard[] }[] } | undefined)?.columns ?? []
+    const cards: BoardCard[] = []
+    for (const column of columns) for (const card of column.cards ?? []) if (card?.id) cards.push({ id: String(card.id), title: String(card.title ?? "") })
+    boardCards.value = cards
+    const roles = ((view.agents as { roles?: { role?: string; held?: { id?: string } | null }[] } | undefined)?.roles ?? [])
+    agentHits.value = roles.filter((role) => role.role).map((role) => ({
+      id: String(role.role),
+      title: String(role.role),
+      ...(role.held?.id ? { record: String(role.held.id) } : {}),
+    }))
+    const activity = view.activity as { events?: { record?: string; title?: string; sentence?: string; type?: string }[]; feed?: { key?: string; sentence?: string; card?: string; verb?: string }[] } | undefined
+    const fromFeed = activity?.feed ?? []
+    const handoff = (view.needs as { latestHandoff?: { id?: string; title?: string; text?: string } } | undefined)?.latestHandoff
+    const hits: EventHit[] = (fromFeed.length ? fromFeed : (activity?.events ?? [])).slice(0, 80).map((row, index) => {
+      const record = String(("card" in row && row.card) || ("record" in row && row.record) || "")
+      return {
+        id: String(("key" in row && row.key) || record || index),
+        title: String(("sentence" in row && row.sentence) || ("title" in row && row.title) || ("verb" in row && row.verb) || "Event"),
+        group: "events" as const,
+        ...(record ? { record } : {}),
+      }
+    })
+    if (handoff?.id && !hits.some((row) => row.record === handoff.id && row.title === (handoff.text || handoff.title))) {
+      hits.unshift({ id: String(handoff.id), title: String(handoff.text || handoff.title || "handoff"), group: "events", record: String(handoff.id) })
+    }
+    eventHits.value = hits
+    inboxRefused.value = (inboxView.items ?? []).filter((item) => item.state === "refused").map((item) => ({
+      id: String(item.targetId ?? ""),
+      reason: String((item as { error?: { message?: string } }).error?.message ?? ""),
+    }))
     agents.value = (view.agents as AgentsView | undefined) ?? { roles: [] }
     liveAgents.value = Array.isArray(agentBody.agents) ? agentBody.agents : []
     activityEvents.value = ((view.activity as { events?: ActivityEvent[] } | undefined)?.events ?? []).slice(-40)
@@ -223,11 +292,16 @@ async function stream(): Promise<void> {
       let refreshNeeded = false
       for (const part of parts) {
         const kind = /^event: (\S+)/m.exec(part)?.[1]
-        if (kind === "changed" || kind === "reset" || kind === "inbox" || kind === "activity") refreshNeeded = true
-        if (kind !== "event") continue
-        const raw = /^data: (.*)$/m.exec(part)?.[1]
-        if (!raw) continue
-        try { liveAgents.value = pushLiveEvent(liveAgents.value, JSON.parse(raw) as LiveEvent) } catch { /* ignore a bad event */ }
+        if (kind === "changed" || kind === "reset" || kind === "inbox" || kind === "activity" || /event: (changed|reset|inbox|activity)/.test(part)) refreshNeeded = true
+        const raw = kind === "event" ? /^data: (.*)$/m.exec(part)?.[1] : undefined
+        const data = part.startsWith("event: event") ? part.split("\n").find((line) => line.startsWith("data:"))?.slice(5).trim() : undefined
+        const payload = raw ?? data
+        if (!payload) continue
+        try { liveAgents.value = pushLiveEvent(liveAgents.value, JSON.parse(payload) as LiveEvent) } catch { /* ignore a bad event */ }
+        try {
+          const row = JSON.parse(payload) as { card?: string; seq: number }
+          if (!liveEvents.value.some((item) => item.seq === row.seq && item.card === row.card)) liveEvents.value = [...liveEvents.value, row as typeof liveEvents.value[number]]
+        } catch { /* ignore a bad frame */ }
       }
       if (refreshNeeded) void refresh()
     }
