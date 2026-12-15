@@ -75,6 +75,22 @@ const PROBE = `(() => {
   const needs = document.querySelector("[data-needs]")
   const status = document.querySelector("[data-status]")
   const statusBox = status ? status.getBoundingClientRect() : null
+  const domainBtn = document.querySelector(".domain-switch")
+  const domainName = domainBtn?.querySelector(".domain-name")
+  const domainShown = domainName && getComputedStyle(domainName).display !== "none" && domainName.getClientRects().length
+    ? (domainName.textContent || "").trim() : ""
+  const domainChip = domainBtn?.querySelector(".domain-chip")
+  const bottomItems = [...document.querySelectorAll("[data-bottom] a, [data-bottom] button")].map((el) => {
+    const box = el.getBoundingClientRect()
+    return {
+      text: (el.textContent || "").replace(/\\s+/g, " ").trim(),
+      svg: Boolean(el.querySelector("svg")),
+      h: Math.round(box.height),
+      w: Math.round(box.width),
+      current: el.getAttribute("aria-current") === "page",
+    }
+  })
+  const tabs = [...document.querySelectorAll(".tabs-inline .tab")].map((el) => (el.textContent || "").trim())
   const unnamed = [...document.querySelectorAll("button, a")].filter((el) => {
     const text = (el.textContent || "").replace(/\\s+/g, " ").trim()
     const iconic = Boolean(el.querySelector("svg")) && text.length === 0
@@ -88,6 +104,13 @@ const PROBE = `(() => {
     needsX: needs ? Math.round(needs.getBoundingClientRect().x) : null,
     statusW: statusBox ? Math.round(statusBox.width) : null,
     statusH: statusBox ? Math.round(statusBox.height) : null,
+    domainAria: domainBtn?.getAttribute("aria-label") ?? "",
+    domainShown,
+    domainChip: Boolean(domainChip && getComputedStyle(domainChip).display !== "none" && domainChip.getClientRects().length),
+    domainClipped: Boolean(domainShown && domainName && domainName.scrollWidth > domainName.clientWidth + 1),
+    tabs,
+    bottomItems,
+    theme: document.documentElement.dataset.theme ?? "",
     overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     unnamed,
     screen: document.querySelector("[data-screen-name]")?.textContent ?? "",
@@ -126,6 +149,13 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
           needsX: number | null
           statusW: number | null
           statusH: number | null
+          domainAria: string
+          domainShown: string
+          domainChip: boolean
+          domainClipped: boolean
+          tabs: string[]
+          bottomItems: { text: string; svg: boolean; h: number; w: number; current: boolean }[]
+          theme: string
           overflow: boolean
           unnamed: string[]
           screen: string
@@ -136,13 +166,41 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
         assert.equal(probe.overflow, false, `overflow at ${width} ${hash}`)
         assert.deepEqual(probe.unnamed, [], `names at ${width} ${hash}`)
         assert.ok(probe.screen.length > 0, `placeholder at ${width} ${hash}`)
+        assert.equal(probe.domainClipped, false, `domain clipped at ${width}: ${probe.domainShown}`)
+        assert.equal(probe.domainAria, "Engineering", `domain name at ${width}`)
+        if (probe.domainShown) assert.equal(probe.domainShown, probe.domainAria, `clipped domain at ${width}: ${probe.domainShown}`)
+        else assert.equal(probe.domainChip, true, `domain chip at ${width}`)
+        if (hash.includes("domain=engineering")) assert.deepEqual(probe.tabs, ["Board", "Tasks", "Specs", "Reviews"], `tabs at ${width}`)
+        if (width < 480) {
+          assert.deepEqual(probe.bottomItems.map((item) => item.text), ["Home", "Needs me", "Activity", "Agents", "More"])
+          for (const item of probe.bottomItems) {
+            assert.equal(item.svg, true, item.text)
+            assert.ok(item.h >= 44 && item.w >= 44, `${item.text} ${item.w}x${item.h}`)
+          }
+          const current = probe.bottomItems.find((item) => item.current)
+          assert.equal(current?.text, hash.includes("screen=home") ? "Home" : current?.text)
+        }
         if (width === 1440 && probe.needsX !== null) needsX.push(probe.needsX)
         if (hash === SCREENS[0]) sizes.push({ w: probe.statusW ?? 0, h: probe.statusH ?? 0 })
       }
       if (width === 1440) assert.equal(new Set(needsX).size, 1, `Needs me x ${needsX.join(",")}`)
     }
-    assert.equal(new Set(sizes.map((box) => `${box.w}x${box.h}`)).size, 1, `status ${JSON.stringify(sizes)}`)
-    assert.ok(sizes[0]!.w > 0 && sizes[0]!.h > 0)
+    assert.equal(new Set(sizes.map((box) => box.h)).size, 1, `status height ${JSON.stringify(sizes)}`)
+    assert.ok(sizes[0]!.h > 0)
+    assert.ok(sizes[0]!.w > sizes[0]!.h && sizes[0]!.w < 120, `text pill ${JSON.stringify(sizes[0])}`)
+    for (const box of sizes.slice(1)) assert.ok(Math.abs(box.w - box.h) <= 1, `dot square ${JSON.stringify(box)}`)
+    const themeBefore = await browser.read(`document.documentElement.dataset.theme`) as string
+    const shot = async () => {
+      const message = await browser.send("Page.captureScreenshot", { format: "png" }) as { result?: { data?: string } }
+      assert.ok((message.result?.data?.length ?? 0) > 1000)
+    }
+    await shot()
+    await browser.read(`document.querySelector("[data-slot='theme'] button").click(); true`)
+    const themeAfter = await browser.read(`({ theme: document.documentElement.dataset.theme, stored: localStorage.getItem("openboard-scheme") })`) as { theme: string; stored: string }
+    assert.notEqual(themeAfter.theme, themeBefore)
+    assert.equal(themeAfter.stored, themeAfter.theme)
+    assert.ok(themeAfter.theme === "light" || themeAfter.theme === "dark")
+    await shot()
   } finally {
     await browser.close()
     await web.close()

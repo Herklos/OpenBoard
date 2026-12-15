@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { Activity, BarChart3, Bot, Inbox, Moon, Plus, Search, Sun } from "lucide-preact"
+import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search, Sun } from "lucide-preact"
 import { SCHEME_KEY, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
 import { agentRunning, domainName, domains, go, needsCount, newLabel, routeKey, routeName, statusText, statusTone } from "./data.ts"
 import { Button } from "./ui/button.tsx"
@@ -82,7 +82,7 @@ export function Shell() {
             {needsCount.value > 0 ? <span class="needs-badge">{needsCount.value}</span> : null}
           </button>
           <span class="divider" aria-hidden="true" />
-          <Menu class="domain" label={domain?.title ?? "Domain"} open={menu === "domain"} onToggle={() => setMenu(menu === "domain" ? "" : "domain")}>
+          <Menu class="domain" label={domain?.title ?? "Domain"} icon={domain?.icon} open={menu === "domain"} onToggle={() => setMenu(menu === "domain" ? "" : "domain")}>
             {domains.value.filter((item) => item.scope !== "global").map((item) => (
               <MenuItem
                 label={item.title}
@@ -116,11 +116,11 @@ export function Shell() {
         <Card><h1 data-screen-name>{routeName.value}</h1></Card>
       </main>
       <nav class="bottom" data-bottom aria-label="Primary">
-        <a href="#screen=home" aria-current={globalOn("home") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=home") }}>Home</a>
-        <a href="#screen=needs" aria-current={globalOn("needs") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=needs") }}>Needs me</a>
-        <a href="#screen=activity" aria-current={globalOn("activity") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=activity") }}>Activity</a>
-        <a href="#screen=agents" aria-current={globalOn("agents") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=agents") }}>Agents</a>
-        <button type="button" aria-label="More" title="More" aria-expanded={menu === "more" ? "true" : "false"} onClick={() => setMenu(menu === "more" ? "" : "more")}>More</button>
+        <a href="#screen=home" aria-current={globalOn("home") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=home") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
+        <a href="#screen=needs" aria-current={globalOn("needs") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span></a>
+        <a href="#screen=activity" aria-current={globalOn("activity") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=activity") }}><Activity size={18} aria-hidden="true" /><span>Activity</span></a>
+        <a href="#screen=agents" aria-current={globalOn("agents") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=agents") }}><Bot size={18} aria-hidden="true" /><span>Agents</span></a>
+        <button type="button" aria-label="More" title="More" aria-expanded={menu === "more" ? "true" : "false"} onClick={() => setMenu(menu === "more" ? "" : "more")}><Ellipsis size={18} aria-hidden="true" /><span>More</span></button>
       </nav>
       {menu === "more" ? (
         <ul class="menu" role="menu" style="position:fixed;right:8px;bottom:64px">

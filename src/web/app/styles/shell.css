@@ -35,7 +35,12 @@
 }
 .domain { position: relative; min-width: 0; }
 .domain-switch { height: var(--control-h); max-width: 100%; padding: 0 8px; border: 0; background: transparent; border-radius: var(--r-control); }
-.domain-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.domain-name { overflow: hidden; white-space: nowrap; }
+.domain-chip { display: none; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: var(--r-chip); background: var(--accent-soft); color: var(--accent); font: 650 12px / 1 var(--font-sans); }
+.domain-switch[data-compact] { width: var(--control-h); padding: 0; justify-content: center; }
+.domain-switch[data-compact] .domain-name,
+.domain-switch[data-compact] .domain-caret { display: none; }
+.domain-switch[data-compact] .domain-chip { display: inline-flex; }
 .tabs { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .tabs-row { display: none; }
 .tab {
@@ -48,10 +53,8 @@
 .grow { flex: 1; min-width: 0; }
 .cluster { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .status-ctl {
-  width: var(--status-w);
-  height: 36px;
-  min-width: var(--status-w);
-  max-width: var(--status-w);
+  width: fit-content;
+  height: var(--control-h);
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -62,7 +65,6 @@
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--ink);
-  overflow: hidden;
 }
 .status-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--ok); flex: none; }
 .status-ctl[data-tone="warn"] .status-dot { background: var(--warn); }
@@ -97,6 +99,7 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
+  min-width: var(--control-h-touch);
   min-height: var(--control-h-touch);
   border: 0;
   background: transparent;
@@ -104,7 +107,7 @@
   font: 500 11px / 16px var(--font-sans);
   position: relative;
 }
-.bottom [aria-current="page"] { color: var(--ink); }
+.bottom [aria-current="page"] { color: var(--accent); }
 @media (max-width: 1099px) {
   .wordmark, .needs-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .tabs-inline { display: none; }
@@ -115,7 +118,7 @@
     border-top: 1px solid var(--border);
   }
   .status-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .status-ctl { justify-content: center; padding: 0; }
+  .status-ctl { width: var(--control-h); min-width: var(--control-h); justify-content: center; padding: 0; }
 }
 @media (max-width: 479px) {
   .needs, .divider, .slot-wide { display: none; }

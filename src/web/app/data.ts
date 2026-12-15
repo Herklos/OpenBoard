@@ -5,6 +5,7 @@ export type DomainRow = {
   name: string
   scope?: string
   title: string
+  icon?: string
   waiting: number
   defaultNew?: string
   screens: ScreenRef[]
@@ -105,12 +106,13 @@ export async function refresh(): Promise<void> {
     connected.value = true
     seq = snap.seq ?? seq
     const view = snap.views ?? {}
-    const domainView = view.domains as { items?: { name: string; scope?: string; title?: string; badge?: number; default_new?: string; screens?: { id: string; title?: string; builtin?: string; new?: { kind?: string } }[] }[] } | undefined
+    const domainView = view.domains as { items?: { name: string; scope?: string; title?: string; icon?: string; badge?: number; default_new?: string; screens?: { id: string; title?: string; builtin?: string; new?: { kind?: string } }[] }[] } | undefined
     const waiting = new Map((pulse.domains ?? []).map((row) => [row.name, row.waiting ?? 0]))
     const rows: DomainRow[] = (domainView?.items ?? []).map((row) => ({
       name: row.name,
       scope: row.scope,
       title: titleOf(row.name, row.title),
+      icon: row.icon,
       waiting: waiting.get(row.name) ?? 0,
       defaultNew: row.default_new,
       screens: (row.screens ?? []).filter((screen) => screen.builtin !== "agents" && screen.builtin !== "home").map((screen) => ({

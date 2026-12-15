@@ -13,6 +13,7 @@ default_new: spec_row
 screens:
   - { id: board, title: Board, layout: board, builtin: board, new: {kind: task, child_of: {spec_row: task, task: task}} }
   - { id: tasks, title: Tasks, layout: board, kinds: [task], new: {kind: task, child_of: {spec_row: task, task: task}} }
+  - { id: specs, title: Specs, layout: list, kinds: [spec_row], new: {kind: spec_row} }
   - { id: reviews, title: Reviews, layout: list, kinds: [spec_row, task], statuses: [open], new: {kind: spec_row} }
   - { id: agents, title: Agents, layout: list, builtin: agents }
 roles:
