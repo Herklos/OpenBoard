@@ -14,7 +14,7 @@ import { findChrome, tmpProject } from "./helpers.ts"
 const { startWeb } = await import("../src/web/server.ts")
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 
-function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
   if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
   if (!chrome) return "no Chrome"
   return false
@@ -73,7 +73,7 @@ async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, t
   assert.fail(`context ${theme}`)
 }
 
-test("context screen is axe-clean and blocks an over-limit save", { skip: skip(findChrome(), process.env), timeout: 180_000 }, async () => {
+test("context screen is axe-clean and blocks an over-limit save", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -198,7 +198,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: skip(f
   }
 })
 
-test("a read-only context page has no inputs", { skip: skip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -225,7 +225,7 @@ test("a read-only context page has no inputs", { skip: skip(findChrome(), proces
   }
 })
 
-test("save stays disabled until the first context load finishes", { skip: skip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("save stays disabled until the first context load finishes", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
