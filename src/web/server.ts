@@ -20,6 +20,7 @@ import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { taskWithoutSpecWarning } from "../guards.ts"
+import { readContext, readNotes } from "../context.ts"
 import { boardHealth, boardNext } from "../health.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
@@ -709,6 +710,16 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
+      if (path === "/api/context") {
+        const context = readContext(boardDir)
+        return json(res, 200, {
+          pitch: context.pitch ?? null,
+          stage: context.stage ?? null,
+          focus: context.focus ?? null,
+          guidance: context.guidance ?? null,
+          notes: readNotes(boardDir).map(({ id, title, author, date, text }) => ({ id, title, author, date, text })),
+        })
+      }
       if (path === "/api/health" || path === "/api/next") {
         const board = Board.openReadOnly(logPath, config)
         try {

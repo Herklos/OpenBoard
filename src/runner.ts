@@ -8,6 +8,7 @@ import { dependencies } from "./guards.ts"
 import { usageStopReport } from "./stats.ts"
 import { mergeWaits, openRunnerSessions } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
+import { sessionContext } from "./context.ts"
 import { BoardError, claimOrder, type Board, type BoardRecord } from "./store.ts"
 
 export type RunnerNext = { role: string; skill?: string; seq: number; record: BoardRecord }
@@ -516,7 +517,8 @@ export class Runner {
       const take = preferId
         ? ` You already hold ${preferId}. Work that record, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again.`
         : " Call board_claim, work the record it returns, finish it with board_submit or board_verify (or board_request_approval when a person must decide), then call board_claim again."
-      const prompted = await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction}${take} Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.`)
+      const standing = sessionContext(this.deps.boardDir)
+      const prompted = await client.prompt(id, `OpenBoard runner. You are the ${role} role.${instruction}${take} Stop when board_claim returns none twice in a row. Work may already be in the folder: read git status and git diff before starting over.${standing ? `\n\n${standing}` : ""}`)
       session.promptError = promptErrorText(prompted)
       const sessionID = id
       void Promise.resolve().then(() => client.wait(sessionID)).then(

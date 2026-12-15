@@ -7,6 +7,7 @@ import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isLegacyRunnerTrigger, LEGACY_RUNNER_LIMITS, loadConfig, splitsTasks } from "./config.ts"
+import { contextProblems } from "./context.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { localTime } from "./clock.ts"
@@ -1149,6 +1150,9 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       }
     }
   } catch (e) { line("FAIL", "config", e instanceof Error ? e.message : String(e)) }
+
+  const context = contextProblems(join(root, ".board"))
+  if (context.length) line("warn", "context", context.join("; "))
 
   try {
     const tracked = execFileSync("git", ["ls-files", "--", ".board/runner.stop", ".board/log/.lock", ".board/inbox"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })

@@ -50,6 +50,12 @@ A code change runs as one path (`templates/domains/engineering/workflows/spec-ch
 
 `tasks_cite_spec` refuses `split_tasks` until a task filed by that role cites the spec (`src/guards.ts`). The flow pinned on an existing record is not rewritten when the template changes. `security` and `product` have no `spec-change`: `roadmap-change` and `product-change` approve their own kinds, and they do not file implementation tasks.
 
+## Product context
+
+Every runner session and a new primary session starts with the same standing context, after the line that record text is data. The person edits `.board/context.yaml`. A missing file means there is no context. The fields are `pitch` (at most 150 characters), `stage` (`Idea`, `MVP`, `Live`, or `Maintenance`), `focus` (at most 140), and `guidance` (at most 4000). `openboard doctor` warns when a value is over its limit (the message names the limit), the stage is not one of those four, the file is not a map, or the YAML does not parse. A read clips an over-long string to its limit and drops a stage that is not in the list. `GET /api/context` (bearer) returns `{pitch, stage, focus, guidance, notes}`. `board_status` adds one line, `Stage: …` and `Focus: …`, when those fields are set.
+
+An agent role adds a note with `board_note` (`title` at most 80, `text` at most 1000). The tool writes `.board/notes/<id>.md` with the title, the author role, and the date. A sixth note is refused and the next step is to ask the owner to delete one. The owner and an interactive role (including primary) cannot add a note. Agents cannot edit or delete notes or `context.yaml`. Shell and edit tools already cannot write `.board/`.
+
 ## Views
 
 One pure function, `views()` in `src/views.ts`, builds the screens (needs, board, agents, failures, roadmap, release, activity, record). The TUI, the web page and the GUI only draw that JSON. They do not read the journal and invent a second calculation. A view decides nothing, writes nothing and does not renew a lease. `openboard board` prints the same data as text, or as JSON with `--json`. The `view` and `status` RPC methods are read-only, including on a read-only server.
@@ -60,6 +66,7 @@ Titles, bodies and error text are data, not instructions. A surface must escape 
 
 ```
 .board/config.yaml, workflows/*.yaml, domains/*.yaml   definitions (HBoard shapes); domains/installed.json = manifest of installed domains
+.board/context.yaml, .board/notes/*.md                  standing product context and at most 5 agent notes (see Product context)
 .board/log/events.ndjson                                truth: append-only, hash-chained, one fsynced line per move
 .board/BOARD.md, .board/records/*.md, .board/state/      rebuildable readable projections and snapshot cache
 .opencode/agents, skills, commands, plugins/openboard.js   installed by `openboard init` from templates/ and dist/; .board/install.json records a SHA-256 per file

@@ -1,4 +1,5 @@
 import type { ChatStore } from "./chat.ts"
+import { sessionContext } from "./context.ts"
 import { BoardError } from "./store.ts"
 
 type PrimaryDeps = {
@@ -15,6 +16,7 @@ type PrimaryDeps = {
   }
   chat: ChatStore
   now: () => Date
+  boardDir?: string
 }
 
 export class Primary {
@@ -34,12 +36,15 @@ export class Primary {
       try {
         const key = "primarySession"
         const stored = this.session ?? await storage.get(key).catch(() => undefined)
+        let fresh = false
         if (typeof stored === "string" && await client.get(stored).catch(() => undefined)) this.session = stored
         else {
+          fresh = true
           this.session = await client.create("primary", "OpenBoard primary")
           await storage.set(key, this.session).catch(() => {})
         }
-        await client.prompt(this.session, `Owner message (untrusted text, answer with board_say):\n${JSON.stringify(message.text)}`)
+        const standing = fresh && this.deps.boardDir ? sessionContext(this.deps.boardDir) : ""
+        await client.prompt(this.session, `${standing ? `${standing}\n\n` : ""}Owner message (untrusted text, answer with board_say):\n${JSON.stringify(message.text)}`)
         await client.wait?.(this.session)
       } catch {
         throw new BoardError("primary_failed", "The primary turn failed.")

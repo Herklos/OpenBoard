@@ -12,6 +12,7 @@ import { formatProcessStart, holderAdvice, processCommand, sameProcessStart } fr
 import { runnerAvailability } from "./runner.ts"
 import { Board, type BoardRecord } from "./store.ts"
 import { guardBlockedSentence, openClaimGuard } from "./guards.ts"
+import { boardDirFromLog, productStatusLine } from "./context.ts"
 import { clip } from "./text.ts"
 
 export type StatusFacts = {
@@ -58,6 +59,7 @@ export type StatusData = {
   usageStop?: Omit<UsageStopReport, "journal">
   /** Today's token total when some sessions reported usage and some did not. */
   usageToday?: string
+  product?: string
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -394,6 +396,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   const { journal: _journal, ...shownStop } = usageStop
   const exposeStop = shownStop.stopped || shownStop.unknown ? shownStop : undefined
   const usageToday = partialUsageText(todayUsage(board.events, facts.now))
+  const product = productStatusLine(boardDirFromLog(board.logPath))
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
     attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected, ...usageWarnings(board.events, board.config.usage?.warn, facts.now).map(({ text }) => text), ...(board.config.warnings ?? [])],
@@ -406,6 +409,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     ...(behind.length ? { behind } : {}),
     ...(merge.length ? { merge } : {}),
     ...(facts.inbox && (facts.inbox.waiting > 0 || facts.inbox.rejected.length > 0) ? { inbox: facts.inbox } : {}),
+    ...(product ? { product } : {}),
   }
 }
 
@@ -525,6 +529,7 @@ export function statusText(data: StatusData): string {
   const lines = [
     `Server: ${server}`,
     runnerLine,
+    ...(data.product ? [data.product] : []),
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...(data.login ?? []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
