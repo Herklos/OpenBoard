@@ -156,22 +156,29 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
     await browser.read(`document.querySelector("[data-handoff]")?.click()`)
     const marked = await browser.read(`document.querySelector("[data-handoff-new]") ? "new" : "seen"`)
     assert.equal(marked, "seen")
-    await browser.read(`location.hash = "#screen=home"`)
-    await browser.read(`location.hash = "#screen=agents"`)
-    const agentsAt = Date.now()
+    const settled = (value: string) => value.replace(/Last tool call \d+ s ago/g, "Last tool call")
     let agentsText = ""
-    while (Date.now() - agentsAt < 10_000) {
-      agentsText = String(await browser.read(`document.querySelector("[data-agents]")?.innerText || ""`))
-      if (agentsText.includes(running.why) && agentsText.includes(idle.why)) break
-      await new Promise((resolve) => setTimeout(resolve, 40))
+    for (const theme of THEMES) {
+      for (const width of WIDTHS) {
+        await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=agents` })
+        const agentsAt = Date.now()
+        agentsText = ""
+        while (Date.now() - agentsAt < 10_000) {
+          agentsText = String(await browser.read(`document.querySelector("[data-agents]")?.innerText || ""`))
+          if (agentsText.includes(running.card!.id) && agentsText.includes(idle.why)) break
+          await new Promise((resolve) => setTimeout(resolve, 40))
+        }
+        assert.ok(agentsText.includes(running.card!.id), `${theme} ${width}`)
+        assert.ok(agentsText.includes(running.model!), `${theme} ${width}`)
+        assert.ok(agentsText.includes(running.provider!), `${theme} ${width}`)
+        assert.ok(settled(agentsText).includes(settled(running.why)), `${theme} ${width} ${running.why}`)
+        assert.match(agentsText, /Ran/)
+        assert.match(agentsText, /left|no lease/)
+        assert.ok(agentsText.includes(idle.why), `${theme} ${width}`)
+      }
     }
-    assert.ok(agentsText.includes(running.card!.id))
-    assert.ok(agentsText.includes(running.model!))
-    assert.ok(agentsText.includes(running.provider!))
-    assert.ok(agentsText.includes(running.why))
-    assert.match(agentsText, /Ran/)
-    assert.match(agentsText, /left|no lease/)
-    assert.ok(agentsText.includes(idle.why), agentsText)
     assert.match(agentsText, /Open card timeline/)
     const agentsProbe = await browser.read(`(() => {
       const cards = [...document.querySelectorAll("[data-agent]")].map((card) => {
