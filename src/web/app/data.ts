@@ -17,7 +17,19 @@ export type DomainRow = {
 export type HealthCheck = { id: string; label: string; state: string; sentence: string }
 export type NextItem = { id: string; title: string; role: string | null; reason: string }
 export type Handoff = { id: string; title: string; role: string; at: string; text: string }
-export type NeedItem = { id?: string; title?: string; summary?: string; decision?: string; kind?: string; ageSeconds?: number; domain?: string | null }
+export type NeedItem = {
+  id?: string
+  title?: string
+  summary?: string
+  decision?: string
+  kind?: string
+  ageSeconds?: number
+  domain?: string | null
+  gate?: boolean
+  blockers?: unknown[]
+  submitter?: { role?: string } | null
+  owner_role?: string
+}
 export type ActivityEvent = { ts?: string; verb?: string; sentence?: string; actor?: string; record?: string | null }
 export type HomeView = {
   today?: string

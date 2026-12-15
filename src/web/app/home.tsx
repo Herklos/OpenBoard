@@ -1,8 +1,10 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, go, home, liveAgents, needs } from "./data.ts"
 import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, spendText } from "./present.ts"
+import type { NeedItem } from "./data.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
+import { Pill } from "./ui/pill.tsx"
 
 function useNow(): number {
   const [now, setNow] = useState(Date.now())
@@ -18,6 +20,12 @@ function age(seconds?: number): string {
   if (seconds < 3600) return `${Math.max(1, Math.floor(seconds / 60))}m`
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`
   return `${Math.floor(seconds / 86400)}d`
+}
+
+function needKind(item: NeedItem): string {
+  if ((item.blockers && item.blockers.length > 0) || item.decision?.startsWith("Blocked")) return "blocked"
+  if (item.kind === "decision") return "decision"
+  return "approval"
 }
 
 function healthTone(tag: string): string {
@@ -86,10 +94,15 @@ export function HomeScreen() {
                   {items.map((item) => (
                     <li key={item.id}>
                       <a href="#screen=needs" onClick={(event) => { event.preventDefault(); go("#screen=needs") }}>
-                        {item.id ? <IdChip id={item.id} /> : null}
-                        <span class="clamp">{item.title}</span>
-                        <span class="clamp quiet">{item.summary || item.decision || ""}</span>
-                        <span class="quiet">{[item.domain, age(item.ageSeconds)].filter(Boolean).join(" · ")}</span>
+                        <span class="item-top">
+                          {item.id ? <IdChip id={item.id} /> : null}
+                          <Pill kind={needKind(item)} />
+                          <span class="grow" />
+                          <span class="quiet">{age(item.ageSeconds)}</span>
+                        </span>
+                        <b>{item.title}</b>
+                        <span class="clamp">{item.summary || item.decision || ""}</span>
+                        <span class="quiet">{[item.domain, item.submitter?.role || item.owner_role].filter(Boolean).join(" · ")}</span>
                       </a>
                     </li>
                   ))}
@@ -101,7 +114,12 @@ export function HomeScreen() {
             <h2>Next up</h2>
             <ol data-next>
               {(view.nextUp?.items ?? []).slice(0, 5).map((item) => (
-                <li key={item.id}><IdChip id={item.id} /> {item.title}<span class="quiet">{item.reason}</span></li>
+                <li key={item.id}>
+                  <span class="item-top"><IdChip id={item.id} /></span>
+                  <b>{item.title}</b>
+                  <span class="clamp">{item.reason}</span>
+                  {item.role ? <span class="quiet">{item.role}</span> : null}
+                </li>
               ))}
               {view.nextUp?.items?.length ? null : <li class="quiet">Nothing queued.</li>}
             </ol>

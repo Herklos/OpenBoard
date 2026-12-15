@@ -1,4 +1,4 @@
-.screen { max-width: 1120px; }
+.screen { max-width: 1120px; margin-inline: auto; }
 h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
 .sub { margin: 4px 0 16px; color: var(--ink-3); }
 .quiet { color: var(--ink-2); }
@@ -50,8 +50,10 @@ h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
   overflow: hidden;
 }
 .need-list, .health-rows, [data-next], [data-timeline], [data-idle], .events, [data-runner-events] { list-style: none; margin: 8px 0 0; padding: 0; }
-.need-list a { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--border); }
-[data-next] li, [data-timeline] li { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; border-top: 1px solid var(--border); }
+.need-list a, [data-next] li { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 0; border-top: 1px solid var(--border); }
+.item-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.item-top .grow { flex: 1; }
+[data-timeline] li { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; border-top: 1px solid var(--border); }
 .health-bar { display: flex; gap: 3px; height: 8px; margin: 12px 0; }
 .seg { flex: 1; border-radius: var(--r-pill); background: var(--surface-3); }
 .seg-ok { background: var(--ok); }

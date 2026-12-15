@@ -45,7 +45,7 @@ export function AgentsScreen() {
       </div>
       {active.map((agent) => {
         const lease = leaseView(agent.startedAt, agent.lease?.expiresAt, now)
-        const elapsed = agent.startedAt ? formatElapsed(now - Date.parse(agent.startedAt)) : "n/a"
+        const elapsed = agent.state === "running" && agent.startedAt ? formatElapsed(now - Date.parse(agent.startedAt)) : ""
         const last = agent.recentEvents?.at(-1)
         return (
           <Card key={agent.role}>
@@ -53,12 +53,12 @@ export function AgentsScreen() {
               <header class="agent-head">
                 <b>{agent.role}</b>
                 <Pill kind={pillKind(agent)} />
-                {agent.card?.id ? <IdChip id={agent.card.id} /> : <span class="na">n/a</span>}
+                {agent.card?.id ? <IdChip id={agent.card.id} /> : null}
                 <span>{agent.card?.title}</span>
                 <span class="grow" />
                 <span class="quiet">{agent.model ?? "n/a"} · {agent.provider ?? "n/a"}</span>
-                <span>{elapsed}</span>
-                <span class={lease.warn ? "lease warn" : "lease"}><span class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></span><span>{lease.left}</span></span>
+                {elapsed ? <span>{elapsed}</span> : null}
+                <span class={lease.warn ? "lease warn" : "lease"}>{lease.left === "no lease" ? <span>no lease</span> : <><span class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></span><span>{lease.left}</span></>}</span>
               </header>
               <p data-why>{agent.why}</p>
               {last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}

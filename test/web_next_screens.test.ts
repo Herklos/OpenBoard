@@ -74,6 +74,11 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
   const task = board.file({ kind: "task", title: "Parse tags in views.ts", cites: [spec.id] }, "planner")
   board.submit("s-split", spec.id, { summary: "tasks" })
   board.file({ kind: "task", title: "Next queued card", cites: [spec.id] }, "planner")
+  const parked = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { session: "s-park", model: "anthropic/claude", agent: "planner" }, parked.id)
+  board.submit("s-park", parked.id, { summary: "ready for a decision" })
+  board.claim("reviewer", { session: "s-park-r", model: "openai/gpt-4.1", agent: "reviewer" }, parked.id)
+  board.verify("s-park-r", parked.id, { verdict: "accept" })
   const who = { session: "ses-b", model: "openai/gpt-4.1", agent: "builder" }
   board.claim("builder", who, task.id)
   board.note("runner_started", { role: "builder", session: "ses-b", model: "openai/gpt-4.1", agent: "builder" })
@@ -126,6 +131,16 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
         assert.equal(probe.overflow, false, `${theme} ${width}`)
         assert.deepEqual(probe.unnamed, [], `${theme} ${width}`)
         assert.equal(probe.dot, true, `${theme} ${width}`)
+        if (width === 1280) {
+          const layout = await browser.read(`(() => {
+            const screen = document.querySelector("main.screen").getBoundingClientRect()
+            const chips = [...document.querySelectorAll("[data-needs-you] .idchip, [data-next] .idchip")].map((el) => el.getBoundingClientRect().width)
+            return { left: screen.left, right: document.documentElement.clientWidth - screen.right, chips }
+          })()`) as { left: number; right: number; chips: number[] }
+          assert.ok(Math.abs(layout.left - layout.right) <= 2, `${theme} centred ${layout.left} ${layout.right}`)
+          assert.ok(layout.chips.length > 0, "id chips")
+          for (const chip of layout.chips) assert.ok(chip < 80, `${theme} chip ${chip}`)
+        }
       }
     }
     await browser.read(`document.querySelector("[data-handoff]")?.click()`)
@@ -148,6 +163,20 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
     assert.match(agentsText, /left|no lease/)
     assert.ok(agentsText.includes(idle.why), agentsText)
     assert.match(agentsText, /Open card timeline/)
+    const agentsProbe = await browser.read(`(() => {
+      const cards = [...document.querySelectorAll("[data-agent]")].map((card) => {
+        const head = card.querySelector("header")
+        const pill = head?.querySelector(".pill")?.textContent?.trim() ?? ""
+        const bare = [...(head?.querySelectorAll("span, b") ?? [])].some((el) => el.childNodes.length === 1 && el.textContent?.trim() === "n/a")
+        const lease = head?.querySelector(".lease")
+        return { pill, bare, meter: Boolean(lease?.querySelector(".meter")), lease: lease?.textContent?.trim() ?? "" }
+      })
+      return cards
+    })()`) as { pill: string; bare: boolean; meter: boolean; lease: string }[]
+    const waiting = agentsProbe.find((card) => card.pill === "Waiting")
+    assert.ok(waiting, "waiting agent card")
+    assert.equal(waiting.bare, false)
+    for (const card of agentsProbe) if (card.lease === "no lease") assert.equal(card.meter, false)
   } finally {
     await browser.close()
     await web.close()
