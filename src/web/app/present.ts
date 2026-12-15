@@ -92,3 +92,139 @@ export function handoffFresh(id: string, at: string): boolean {
 export function rememberHandoff(id: string, at: string): void {
   try { localStorage.setItem(HANDOFF_KEY, `${id}@${at}`) } catch { /* private mode */ }
 }
+
+export type BoardItem = {
+  id: string
+  title?: string
+  kind?: string
+  status?: string
+  column?: string
+  ageSeconds?: number
+  role?: string
+  owner_role?: string
+  epic?: string
+  blocked?: string | null
+  fields?: { acceptance?: number }
+}
+
+export const BOARD_COLUMNS = [
+  { id: "draft", label: "Draft" },
+  { id: "ready", label: "Ready" },
+  { id: "running", label: "Running" },
+  { id: "needs_you", label: "Needs you" },
+  { id: "done", label: "Done" },
+] as const
+
+const KIND_WORD: Record<string, string> = {
+  task: "Tasks",
+  spec_row: "Specs",
+  spec: "Specs",
+  epic: "Epics",
+  decision: "Decisions",
+}
+
+export function placeColumn(item: { column?: string; status?: string }): string {
+  const column = item.column
+  if (column === "done") return "done"
+  if (column === "in_progress" || column === "in_review") return "running"
+  if (column === "needs_you" || column === "held" || column === "failed") return "needs_you"
+  if (column === "queued" && item.status === "open") return "draft"
+  if (column === "queued") return "ready"
+  if (item.status === "done" || item.status === "cancelled") return "done"
+  if (item.status === "open") return "draft"
+  return "ready"
+}
+
+export function kindChips(items: { kind?: string }[]): { id: string; label: string; count: number }[] {
+  const counts = new Map<string, number>()
+  for (const item of items) {
+    const kind = item.kind || "task"
+    counts.set(kind, (counts.get(kind) ?? 0) + 1)
+  }
+  const rows = [...counts.entries()].filter(([, count]) => count > 0).sort((a, b) => a[0] < b[0] ? -1 : 1)
+  if (!rows.length) return []
+  const all = rows.reduce((sum, [, count]) => sum + count, 0)
+  return [
+    { id: "all", label: `All ${all}`, count: all },
+    ...rows.map(([id, count]) => ({ id, label: `${KIND_WORD[id] ?? id} ${count}`, count })),
+  ]
+}
+
+export function reviewRows<T extends { column?: string; ageSeconds?: number }>(items: T[]): T[] {
+  return items.filter((item) => item.column === "in_review").sort((a, b) => (b.ageSeconds ?? 0) - (a.ageSeconds ?? 0))
+}
+
+export function epicGroups<T extends { epic?: string; status?: string; column?: string }>(items: T[], titles: Map<string, string>): { id: string; title: string; done: number; total: number; items: T[] }[] {
+  const groups = new Map<string, T[]>()
+  for (const item of items) {
+    const id = item.epic ?? ""
+    const list = groups.get(id) ?? []
+    list.push(item)
+    groups.set(id, list)
+  }
+  const ids = [...groups.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a < b ? -1 : 1))
+  return ids.map((id) => {
+    const rows = groups.get(id) ?? []
+    const done = rows.filter((row) => row.status === "done" || row.column === "done").length
+    return { id, title: id ? (titles.get(id) ?? id) : "No epic", done, total: rows.length, items: rows }
+  })
+}
+
+export function shownStat(value: unknown): { text: string; reason?: string } {
+  if (typeof value === "number" && Number.isFinite(value)) return { text: String(value) }
+  if (typeof value === "string") {
+    const hit = /^n\/a(?:\s*\((.*)\))?$/.exec(value.trim())
+    if (hit) return { text: "n/a", ...(hit[1] ? { reason: hit[1] } : {}) }
+    if (value.trim()) return { text: value }
+  }
+  return { text: "n/a" }
+}
+
+export function usagePartial(row: Record<string, unknown> | undefined): boolean {
+  if (!row) return false
+  const values = Object.values(row)
+  return values.some((value) => typeof value === "string" && value.startsWith("n/a"))
+}
+
+export function windowRange(count: number, scrollTop: number, height: number, row: number): { start: number; end: number } {
+  const start = Math.max(0, Math.floor(scrollTop / Math.max(1, row)))
+  const visible = Math.ceil(height / Math.max(1, row))
+  return { start, end: Math.min(count, start + visible + 10) }
+}
+
+export function moveRow(index: number, count: number, key: string): number {
+  if (count <= 0) return 0
+  if (key === "j") return Math.min(count - 1, index + 1)
+  if (key === "k") return Math.max(0, index - 1)
+  return index
+}
+
+export function ageText(seconds: number | undefined): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) return ""
+  if (seconds < 60) return `${Math.floor(seconds)} s`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h`
+  if (seconds < 172800) return "yesterday"
+  return `${Math.floor(seconds / 86400)} d`
+}
+
+export function metaLine(item: BoardItem): string {
+  if (item.blocked) return item.blocked
+  return [item.owner_role || item.role, ageText(item.ageSeconds)].filter(Boolean).join(" · ")
+}
+
+export function pillKind(item: BoardItem): string {
+  if (item.column === "in_review") return "review"
+  if (item.column === "held" || item.column === "failed") return "blocked"
+  if (item.column === "needs_you") return "approval"
+  if (item.column === "in_progress") return "running"
+  if (item.column === "done" || item.status === "done") return "done"
+  if (item.status === "approved") return "approved"
+  if (placeColumn(item) === "draft") return "draft"
+  return "waiting"
+}
+
+export function criteriaCount(item: BoardItem): number | undefined {
+  const value = item.fields?.acceptance
+  return typeof value === "number" ? value : undefined
+}

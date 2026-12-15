@@ -19,8 +19,8 @@ function findChrome(): string | undefined {
   return candidates.find((path) => existsSync(path))
 }
 
-async function openChrome(browser: string) {
-  const profile = mkdtempSync(join(tmpdir(), "ob-next-home-"))
+async function openChrome(browser: string, label: string) {
+  const profile = mkdtempSync(join(tmpdir(), label))
   const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
   let debug = ""
   chrome.stderr.setEncoding("utf8")
@@ -56,6 +56,24 @@ async function openChrome(browser: string) {
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
   return { send, read, close: async () => { ws.close(); await close() } }
 }
+
+const PROBE = `(() => {
+  const text = document.body.innerText
+  const names = [...document.querySelectorAll("button, a")].filter((el) => {
+    const iconic = Boolean(el.querySelector("svg")) && !(el.textContent || "").trim()
+    return iconic && (!el.getAttribute("aria-label") || !el.getAttribute("title"))
+  }).length
+  return {
+    text,
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    rail: Boolean(document.querySelector("aside[data-rail], .sidebar, nav.rail")),
+    bottom: Boolean(document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none"),
+    columns: [...document.querySelectorAll(".column h2")].map((el) => (el.textContent || "").replace(/\\s+/g, " ").trim()),
+    pressed: [...document.querySelectorAll(".segmented button[aria-pressed='true']")].map((el) => (el.textContent || "").trim()),
+    names,
+    drawer: Boolean(document.querySelector(".drawer")),
+  }
+})()`
 
 test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
   const chrome = findChrome()
@@ -97,7 +115,7 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
   const idle = agents.agents.find((agent) => agent.state !== "running")
   assert.ok(running?.card && running.model && running.provider && running.why)
   assert.ok(idle?.why)
-  const browser = await openChrome(chrome)
+  const browser = await openChrome(chrome, "ob-next-home-")
   try {
     for (const theme of THEMES) {
       for (const width of WIDTHS) {
@@ -194,6 +212,79 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
     assert.ok(waiting, "waiting agent card")
     assert.equal(waiting.bare, false)
     for (const card of agentsProbe) if (card.lease === "no lease") assert.equal(card.meter, false)
+  } finally {
+    await browser.close()
+    await web.close()
+  }
+})
+
+test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
+  board.file({ kind: "spec_row", title: "Add shout" }, "owner")
+  board.file({ kind: "task", title: "Filter chips" }, "owner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const browser = await openChrome(chrome, "ob-next-screens-")
+  try {
+    for (const theme of THEMES) {
+      for (const width of WIDTHS) {
+        await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&domain=engineering&dscreen=board` })
+        const readyAt = Date.now()
+        let ready = false
+        while (Date.now() - readyAt < 30_000) {
+          ready = Boolean(await browser.read(`document.body.innerText.includes("Filter chips")`))
+          if (ready) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        assert.ok(ready, `board ${theme} ${width}`)
+        await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        let probe = await browser.read(PROBE) as { text: string; overflow: boolean; rail: boolean; bottom: boolean; columns: string[]; names: number }
+        assert.equal(probe.overflow, false, `overflow board ${width}`)
+        assert.equal(probe.rail, false)
+        assert.equal(probe.bottom, width < 480)
+        assert.equal(probe.names, 0)
+        assert.ok(probe.columns.some((label) => label.startsWith("Draft")))
+        assert.ok(probe.columns.some((label) => label.startsWith("Ready")))
+        assert.ok(probe.columns.some((label) => label.startsWith("Running")))
+        assert.ok(probe.columns.some((label) => label.startsWith("Needs you")))
+        assert.ok(probe.columns.some((label) => label.startsWith("Done")))
+        assert.match(probe.text, /Nothing here/)
+        assert.match(probe.text, /Filter chips/)
+        await browser.read(`document.querySelector(".bcard")?.click(); true`)
+        await new Promise((resolve) => setTimeout(resolve, 40))
+        probe = await browser.read(PROBE) as typeof probe
+        assert.equal(probe.drawer, true)
+        await browser.read(`document.querySelector(".drawer .btn")?.click(); true`)
+        await browser.read(`location.hash = "#screen=activity&range=7d&filter=problems"; true`)
+        await new Promise((resolve) => setTimeout(resolve, 80))
+        probe = await browser.read(PROBE) as typeof probe
+        assert.match(probe.text, /Activity/)
+        assert.match(probe.text, /Sessions/)
+        assert.match(probe.text, /Cards done/)
+        assert.match(probe.text, /Most active/)
+        assert.match(probe.text, /Problems/)
+        assert.ok(probe.pressed.includes("7 d"))
+        assert.equal(probe.overflow, false, `overflow activity ${width}`)
+        await browser.read(`location.hash = "#screen=stats&since=30d"; true`)
+        await new Promise((resolve) => setTimeout(resolve, 80))
+        probe = await browser.read(PROBE) as typeof probe
+        assert.match(probe.text, /Cards done/)
+        assert.match(probe.text, /Median cycle/)
+        assert.match(probe.text, /Tokens/)
+        assert.match(probe.text, /Spend/)
+        assert.match(probe.text, /n\/a/)
+        assert.doesNotMatch(probe.text, /\$0\.00/)
+        assert.ok(probe.pressed.includes("30 days"))
+        assert.equal(probe.overflow, false, `overflow stats ${width}`)
+        assert.equal(probe.bottom, width < 480)
+      }
+    }
   } finally {
     await browser.close()
     await web.close()

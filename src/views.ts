@@ -1092,6 +1092,16 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     out.domains = { items }
   }
 
+  const epicRef = (record: BoardRecord) => {
+    for (const link of record.links) {
+      if ((link.type === "part_of" || link.type === "targets") && byId.get(link.target)?.kind === "epic") return { epic: link.target }
+    }
+    for (const hit of index.inbound.get(record.id) ?? []) {
+      if ((hit.type === "part_of" || hit.type === "targets") && hit.record.kind === "epic") return { epic: hit.record.id }
+    }
+    return {}
+  }
+
   if (want === "records") {
     const kinds = (opts.kind ?? "").split(",").map((k) => k.trim()).filter(Boolean)
     const statuses = (opts.status ?? "").split(",").map((k) => k.trim()).filter(Boolean)
@@ -1122,6 +1132,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         ...(record.kind === "decision" ? { tags: [...record.tags], domainTag: domainTagOf(record, state.config) } : {}),
         untrusted: true as const,
         ...signalsOf(record),
+        ...epicRef(record),
         ...(Object.keys(fields).length ? { fields } : {}),
       })
     }

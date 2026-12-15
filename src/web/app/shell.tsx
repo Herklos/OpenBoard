@@ -4,8 +4,9 @@ import { SCHEME_KEY, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, s
 import { agentRunning, domainName, domains, go, needsCount, newLabel, routeKey, routeName, statusText, statusTone } from "./data.ts"
 import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
-import { Button } from "./ui/button.tsx"
+import { ScreenView } from "./screens.tsx"
 import { Card } from "./ui/card.tsx"
+import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 import { Menu, MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
@@ -114,8 +115,8 @@ export function Shell() {
         </div>
         <Tabs row />
       </header>
-      <main class="screen">
-        {routeKey.value === "home" ? <HomeScreen /> : routeKey.value === "agents" ? <AgentsScreen /> : routeKey.value.startsWith("card:") ? <Card><h1 data-screen-name>{routeName.value}</h1><p>Card timeline</p></Card> : <Card><h1 data-screen-name>{routeName.value}</h1></Card>}
+      <main class={routeKey.value.startsWith("domain:") ? "screen screen-wide" : "screen"}>
+        {routeKey.value === "home" ? <HomeScreen /> : routeKey.value === "agents" ? <AgentsScreen /> : routeKey.value.startsWith("card:") ? <Card><h1 data-screen-name>{routeName.value}</h1><p>Card timeline</p></Card> : <ScreenView />}
       </main>
       <nav class="bottom" data-bottom aria-label="Primary">
         <a href="#screen=home" aria-current={globalOn("home") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=home") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>

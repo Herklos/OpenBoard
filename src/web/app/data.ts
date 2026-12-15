@@ -85,7 +85,7 @@ function readToken(): string {
   return token
 }
 
-async function api(path: string): Promise<unknown> {
+export async function getJson(path: string): Promise<unknown> {
   const headers = new Headers()
   if (token) headers.set("Authorization", `Bearer ${token}`)
   const res = await fetch(path, { headers })
@@ -146,10 +146,10 @@ export async function refresh(): Promise<void> {
   if (!token) { connected.value = false; statusText.value = "Offline"; return }
   try {
     const [snap, inboxView, pulse, agentBody] = await Promise.all([
-      api("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
-      api("/api/inbox") as Promise<InboxView>,
-      api("/api/pulse") as Promise<{ domains?: { name: string; waiting?: number }[] }>,
-      api("/api/agents") as Promise<{ agents?: LiveAgent[] }>,
+      getJson("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
+      getJson("/api/inbox") as Promise<InboxView>,
+      getJson("/api/pulse") as Promise<{ domains?: { name: string; waiting?: number }[] }>,
+      getJson("/api/agents") as Promise<{ agents?: LiveAgent[] }>,
     ])
     connected.value = true
     seq = snap.seq ?? seq
