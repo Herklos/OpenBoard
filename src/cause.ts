@@ -61,6 +61,12 @@ export function quotaPauseWhy(role: string, provider: string, until: string): st
   return `Paused: ${provider} quota reached. Wait until ${localTime(until)}, or switch the ${role}'s model.`
 }
 
+/** The provider id in `provider/model`. A fingerprint hash has no slash and is not a model. */
+export function modelProvider(model: string | undefined): string {
+  if (!model || !model.includes("/")) return ""
+  return model.slice(0, model.indexOf("/"))
+}
+
 export function causeHint(kind: CauseKind, cause?: Pick<Cause, "provider">): string {
   if (kind === "auth" && cause?.provider) return `${cause.provider} login expired or invalid: run \`openboard login ${cause.provider}\``
   return HINTS[kind]

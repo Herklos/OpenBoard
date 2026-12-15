@@ -1075,6 +1075,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       filter: opts.filter,
       q: opts.q,
       cursor: opts.cursor,
+      models: opts.models,
     })
     out.activity = {
       events: window,

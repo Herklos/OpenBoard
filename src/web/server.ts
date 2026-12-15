@@ -24,7 +24,7 @@ import { boardHealth, boardNext } from "../health.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { cardEvents } from "../observe.ts"
-import { journalSentence, mergeFeed, sessionView, visibleActivity } from "./feed.ts"
+import { mergeFeed, sessionView, visibleActivity, withJournalSentences } from "./feed.ts"
 import { renderToday, renderWorking, todayFacts, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
 import { renderStats } from "./stats-html.ts"
 import { pageAssets } from "./generated.ts"
@@ -240,8 +240,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           if (warnings.length) views.needs = { ...(part.needs as object), usageWarnings: warnings.map(({ text }) => text) }
         }
         if (name === "activity") {
-          const activity = part[name] as { events?: (Parameters<typeof journalSentence>[0] & { sentence?: string })[]; lines?: unknown }
-          for (const event of activity.events ?? []) event.sentence = journalSentence(event)
+          const activity = part[name] as { events?: { ts: string; verb: string; detail?: string; actor?: string; sentence?: string }[]; lines?: unknown }
+          activity.events = withJournalSentences(activity.events ?? [], board.events, opts.models)
           const showText = board.config.observability.show.includes("text")
           const lines = visibleActivity(readActivity(boardDir), showText)
           activity.lines = lines

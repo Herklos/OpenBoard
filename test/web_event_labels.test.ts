@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { activityLines, eventSentence, foldSentences } from "../src/web/event-label.ts"
+import { journalSentence, withJournalSentences } from "../src/web/feed.ts"
 import { metaLine, pillKind, placeColumn } from "../src/web/app/present.ts"
 
 test("event types and reasons become plain sentences", () => {
@@ -47,6 +48,33 @@ test("consecutive identical sentences fold and the home timeline hides tool rows
     { verb: "runner_tool" },
   ])
   assert.deepEqual(tools, ["Agent used a tool ×7"])
+})
+
+test("a quota suspension is a plain role and provider line", () => {
+  const message = "ChatGPT usage limit reached. Check ChatGPT Settings -> Usage for details."
+  const named = eventSentence({ verb: "runner_suspended", causeKind: "quota", role: "reviewer", provider: "openai", sentence: message })
+  assert.equal(named, "Reviewer paused: openai quota")
+  assert.doesNotMatch(named, /unknown|ChatGPT|usage limit/)
+  const anon = eventSentence({ verb: "runner_suspended", causeKind: "quota", provider: "openai", sentence: `Runner suspended: unknown · ${message}` })
+  assert.equal(anon, "Paused: openai quota")
+  const fromModel = withJournalSentences(
+    [{ ts: "2026-06-02T12:00:00.000Z", verb: "runner_suspended", actor: "Runner", detail: message }],
+    [{ ts: "2026-06-02T12:00:00.000Z", type: "runner_suspended", data: { role: "reviewer", cause: { kind: "quota", message } } }],
+    { reviewer: "openai/gpt-6.2-sol" },
+  )
+  assert.equal(fromModel[0]!.sentence, "Reviewer paused: openai quota")
+  assert.deepEqual(activityLines(fromModel), ["Reviewer paused: openai quota"])
+  const noRole = withJournalSentences(
+    [{ ts: "2026-06-02T12:00:00.000Z", verb: "runner_suspended", actor: "Runner", detail: message }],
+    [{ ts: "2026-06-02T12:00:00.000Z", type: "runner_suspended", data: { cause: { kind: "quota", message, provider: "openai" } } }],
+    {},
+  )
+  assert.equal(noRole[0]!.sentence, "Paused: openai quota")
+  assert.equal(journalSentence({ ts: "2026-06-02T12:00:00.000Z", verb: "runner_suspended", actor: "Runner" }), "Runner suspended: unknown")
+  assert.equal(journalSentence({ ts: "2026-06-02T12:00:00.000Z", verb: "runner_suspended", actor: "Runner", detail: "Needs you: pick a model" }), "Needs you: pick a model")
+  assert.match(journalSentence({ ts: "2026-06-02T12:00:00.000Z", verb: "runner_suspended", actor: "Runner", detail: "login expired" }), /Runner suspended: unknown · login expired/)
+  assert.match(journalSentence({ ts: "2026-06-02T12:00:00.000Z", verb: "runner_usage_stopped", actor: "Runner", detail: "tokens reached 10" }), /usage/)
+  assert.equal(eventSentence({ verb: "runner_suspended", causeKind: "auth", role: "reviewer", provider: "openai", reason: "Needs you: login", sentence: "Needs you: login" }), "Needs you: login")
 })
 
 test("a guard block on the board is Blocked in Needs you and a queued card stays Waiting", () => {

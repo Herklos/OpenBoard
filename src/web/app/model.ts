@@ -63,6 +63,19 @@ export function cardTitle(item: NeedRow): string {
   return title
 }
 
+export function needSentences(item: NeedRow): string[] {
+  const title = typeof item.title === "string" ? item.title.trim() : ""
+  const head = cardTitle(item) || title
+  const summary = typeof item.summary === "string" ? item.summary.trim() : ""
+  const decision = typeof item.decision === "string" ? item.decision.trim() : ""
+  const status = whyText(item).trim()
+  const extra = (summary || decision)
+  const lines = [head]
+  if (status && status !== head) lines.push(status)
+  if (extra && extra !== head && extra !== status) lines.push(extra)
+  return lines
+}
+
 export function whyText(item: NeedRow): string {
   const waiting = item.waitingReason
   if (waiting && typeof waiting === "object" && typeof (waiting as { text?: unknown }).text === "string") return (waiting as { text: string }).text

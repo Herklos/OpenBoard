@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import { basename, dirname } from "node:path"
 import { readAgentModels } from "./agent-models.ts"
-import { isQuotaStop } from "./cause.ts"
+import { isQuotaStop, modelProvider } from "./cause.ts"
 import { familyOf } from "./config.ts"
 import { dependencies, openClaimGuard, published } from "./guards.ts"
 import { runnerNextSessions } from "./runner.ts"
@@ -140,9 +140,7 @@ function quotaPauses(board: Board): string[] {
     .filter(([, held]) => held.cause?.kind === "quota" && !held.reason?.startsWith("Needs you:"))
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([role, held]) => {
-      const named = held.cause?.provider
-      const model = held.fingerprint?.model || models[role]
-      const provider = named || (model?.includes("/") ? model.slice(0, model.indexOf("/")) : "") || "provider"
+      const provider = held.cause?.provider || modelProvider(held.fingerprint?.model) || modelProvider(models[role]) || "provider"
       return `${role} (${provider})`
     })
 }
