@@ -371,3 +371,25 @@ test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", {
   }
 })
 
+test("a card or record hash keeps the Board on screen", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const store = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
+  const filed = store.file({ kind: "task", title: "Stay on board", body: "Testing task" }, "owner")
+  store.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const boardUp = `document.querySelector("h1")?.textContent === "Board" && document.querySelector("a.tab[aria-current='page']")?.textContent === "Board" && Boolean(document.querySelector(".drawer"))`
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board&card=${encodeURIComponent(filed.id)}` })
+    assert.equal(await page.until(boardUp), true)
+    await page.read(`location.hash = ${JSON.stringify(`record=${filed.id}`)}; true`)
+    assert.equal(await page.until(boardUp), true)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+

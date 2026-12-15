@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun, X } from "lucide-preact"
 import { HELP_GROUPS, SCHEME_KEY, helpHint, helpNote, helpTitle, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
-import { agentRunning, bootState, domainName, domains, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, skeletonOn, statusKind, statusShort, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
+import { agentRunning, bootState, domainName, domains, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, skeletonOn, statusKind, statusShort, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
 import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
@@ -13,7 +13,6 @@ import { Orchestrator } from "./orchestrator.tsx"
 import { isOrchestratorShortcut } from "./orchestrator-model.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
-import { Card } from "./ui/card.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 import { Menu, MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
@@ -263,10 +262,9 @@ export function Shell() {
         {bootState.value === "error" ? <ViewError status={viewErrorStatus.value} path={viewErrorPath.value} /> : null}
         {bootState.value === "ready" && routeKey.value === "home" ? <HomeScreen /> : null}
         {bootState.value === "ready" && routeKey.value === "agents" ? <AgentsScreen /> : null}
-        {bootState.value === "ready" && routeKey.value.startsWith("card:") ? <Card><h1 data-screen-name>{routeName.value}</h1><p>Card timeline</p></Card> : null}
         {bootState.value === "ready" && routeKey.value === "needs" ? <Screen /> : null}
         {bootState.value === "ready" && routeKey.value === "states" ? <StatesSheet /> : null}
-        {bootState.value === "ready" && !["home", "agents", "needs", "states"].includes(routeKey.value) && !routeKey.value.startsWith("card:") ? <ScreenView /> : null}
+        {bootState.value === "ready" && !["home", "agents", "needs", "states"].includes(routeKey.value) ? <ScreenView /> : null}
       </main>
       <nav class="bottom" data-bottom aria-label="Primary">
         <a href="#screen=home" aria-current={globalOn("home") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=home") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
