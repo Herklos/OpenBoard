@@ -38,13 +38,6 @@ const lineText = (value: unknown) => typeof value === "string" ? clip(sanitizeCh
 const invalid = (code = "invalid") => new BoardError(code, "Invalid chat tool input.")
 const PROPOSALS_PER_TURN = 6
 
-function proposalCards(fields: Record<string, unknown>): string[] {
-  const ids = new Set<string>()
-  if (typeof fields.id === "string" && fields.id) ids.add(fields.id)
-  if (Array.isArray(fields.ids)) for (const id of fields.ids) if (typeof id === "string" && id) ids.add(id)
-  return [...ids]
-}
-
 export class ChatStore {
   readonly session = "primary"
   readonly path: string
@@ -94,8 +87,6 @@ export class ChatStore {
     const payload: Record<string, unknown> = { ...validated.args }
     if (validated.seen) payload.seen = validated.seen
     if (Buffer.byteLength(JSON.stringify(payload)) > 4096) throw invalid("too_large")
-    if (proposalCards(payload).length > 1 && steps.length !== proposalCards(payload).length)
-      throw new BoardError("proposal_steps", "A proposal that changes more than one card needs one step for each card.")
     const kind = record?.kind ?? (action === "file" ? String(payload.kind) : null)
     const domain = record?.domain ?? (typeof payload.domain === "string" ? payload.domain : kind ? Object.values(board.config.domains).find((candidate) => candidate.owns?.includes(kind))?.name ?? null : null)
     const proposal: Proposal = {

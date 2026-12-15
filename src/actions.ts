@@ -37,13 +37,6 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     if (typeof row.phase !== "string" || typeof row.step !== "string" || typeof row.pendingHash !== "string") return null
     return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
   }
-  const idList = (): string[] | undefined | null => {
-    if (raw.ids === undefined) return undefined
-    if (!Array.isArray(raw.ids) || raw.ids.length < 1 || raw.ids.length > 6 || !raw.ids.every(isRecordId)) return null
-    const ids = raw.ids.map((id) => id.trim())
-    if (new Set(ids).size !== ids.length) return null
-    return ids
-  }
   const action = raw.action
   if (action === "approve" || action === "reject" || action === "requeue" || action === "cancel") {
     const id = plain("id")
@@ -56,11 +49,8 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     if ((action === "reject" || action === "cancel") && !note) return { error: "note_required" }
     const limit = action === "requeue" ? Board.NOTE_MAX : Board.DECISION_NOTE_MAX
     if (note && note.length > limit) return { error: "too_large", message: `A ${action === "requeue" ? "requeue" : "decision"} note is at most ${limit} characters.` }
-    const ids = idList()
-    if (ids === null) return { error: "invalid" }
     const args: Record<string, unknown> = { id }
     if (note) args.note = note
-    if (ids) args.ids = ids
     return { action, args, ...(seen ? { seen } : {}) }
   }
   if (action === "file") {

@@ -3,6 +3,7 @@ import http from "node:http"
 import { test } from "node:test"
 import { ChatStore } from "../src/chat.ts"
 import { boardHealth, boardNext } from "../src/health.ts"
+import { drainInbox } from "../src/inbox.ts"
 import { BoardError } from "../src/store.ts"
 import { codeOf, tmpBoard, tmpProject } from "./helpers.ts"
 
@@ -65,26 +66,43 @@ test("the seventh proposal in a turn is refused and an owner message resets the 
   } finally { t.board.close() }
 })
 
-test("a proposal that targets several cards needs one step per card", () => {
+test("a proposal targets one card and does not keep an ids list", () => {
   const t = tmpBoard()
   const chat = new ChatStore(t.dir)
   const now = new Date("2026-06-01T00:00:00.000Z")
   try {
     const first = t.board.file({ kind: "decision", title: "One" }, "owner")
     const second = t.board.file({ kind: "decision", title: "Two" }, "owner")
-    const fields = { id: first.id, ids: [second.id], note: "duplicate" }
-    assert.equal(codeOf(() => chat.propose(t.board, {
-      action: "cancel", fields, title: "Cancel both", steps: ["Cancel the first"],
-    }, now)), "proposal_steps")
-    assert.equal(codeOf(() => chat.propose(t.board, {
-      action: "requeue", fields: { id: first.id, ids: [second.id] }, title: "Requeue both", steps: ["Only one"],
-    }, now)), "proposal_steps")
     const proposal = chat.propose(t.board, {
-      action: "cancel", fields, title: "Cancel both", steps: [`Cancel ${first.id}`, `Cancel ${second.id}`],
+      action: "cancel", fields: { id: first.id, ids: [second.id], note: "duplicate" },
+      title: "Cancel one", steps: ["Cancel the first"],
     }, now)
-    assert.deepEqual(proposal.fields.ids, [second.id])
-    assert.equal(proposal.steps.length, 2)
+    assert.equal(proposal.fields.id, first.id)
+    assert.equal(Object.hasOwn(proposal.fields, "ids"), false)
+    assert.deepEqual(proposal.steps, ["Cancel the first"])
   } finally { t.board.close() }
+})
+
+test("an owner web cancel without a proposal still queues and applies", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const { Board } = await import("../src/store.ts")
+  const { loadConfig } = await import("../src/config.ts")
+  const board = Board.open(p.log, loadConfig(p.dir + "/.board"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  try {
+    const filed = board.file({ kind: "decision", title: "Drop" }, "owner")
+    const body = JSON.stringify({ action: "cancel", id: filed.id, note: "not needed" })
+    const origin = `http://127.0.0.1:${web.port}`
+    const posted = await call(web.port, "POST", "/api/action", {
+      authorization: `Bearer ${web.token}`, origin, "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(body)),
+    }, body)
+    assert.equal(posted.status, 202)
+    assert.equal(JSON.parse(posted.body).error, undefined)
+    await drainInbox(board, p.dir + "/.board")
+    assert.equal(board.get(filed.id).status, "cancelled")
+  } finally { await web.close(); board.close() }
 })
 
 test("suggestions are empty after the first message and otherwise at most three from health and next", async () => {

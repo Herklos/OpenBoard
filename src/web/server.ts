@@ -592,9 +592,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (name === "choose" && !proposal) return queueChoice(res, payload)
     const action = actionFrom(payload)
     if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}) })
-    const extra = Array.isArray(action.args.ids) ? action.args.ids.filter((id) => id !== action.args.id) : []
-    if ((action.action === "cancel" || extra.length > 0) && !proposal)
-      return json(res, 409, { error: "proposal_required" })
     if (action.action === "approve" || action.action === "reject") {
       const id = String(action.args.id)
       const board = Board.openReadOnly(logPath, config)
