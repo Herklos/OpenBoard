@@ -25,11 +25,13 @@ function meta(item: NeedRow): string {
 function Body({ item }: { item: NeedRow }) {
   const kind = String(item.kind ?? "")
   if (kind === "spec" || kind === "spec_row") {
-    const acceptance = list(item.acceptance)
+    const goal = typeof item.goal === "string" ? item.goal.trim() : ""
+    const acceptance = list(item.acceptance).map((row) => String(row.text ?? row).trim()).filter(Boolean)
+    if (!goal && !acceptance.length) return null
     return (
       <div class="split">
-        <section><h3>Goal</h3><p>{typeof item.goal === "string" ? item.goal : ""}</p></section>
-        <section><h3>Acceptance</h3><ul>{acceptance.map((row) => <li>{String(row.text ?? row)}</li>)}</ul></section>
+        {goal ? <section><h3>Goal</h3><p>{goal}</p></section> : null}
+        {acceptance.length ? <section><h3>Acceptance</h3><ul>{acceptance.map((text) => <li>{text}</li>)}</ul></section> : null}
       </div>
     )
   }
@@ -47,7 +49,11 @@ function Body({ item }: { item: NeedRow }) {
     )
   }
   const blockers = list(item.blockers)
-  if (!blockers.length) return typeof item.summary === "string" && item.summary ? <p>{item.summary}</p> : null
+  if (!blockers.length) {
+    const summary = typeof item.summary === "string" ? item.summary : ""
+    if (!summary || summary === whyText(item)) return null
+    return <p>{summary}</p>
+  }
   return (
     <ul class="blockers">
       {blockers.map((row) => (

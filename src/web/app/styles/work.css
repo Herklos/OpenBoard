@@ -2,6 +2,8 @@
 .page-head h1 { margin: 0; font: 650 var(--t-page) var(--font-sans); }
 .need, .drawer-body section { display: flex; flex-direction: column; gap: 8px; }
 .need { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-card); padding: 16px 18px; margin: 12px 0; }
+[data-list] > section > h2 { margin: 0 0 var(--space-3); }
+[data-list] > section + section > h2 { margin-top: var(--space-8); }
 .need-head, .drawer-head, .status-line, .actions, .meta, .blockers li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .need-head h3, .drawer-body h2 { margin: 0; font: 650 var(--t-card) var(--font-sans); }
 .need h3 { flex: 1; min-width: 0; }

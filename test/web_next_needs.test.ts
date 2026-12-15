@@ -4,8 +4,10 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
-import { tmpProject } from "./helpers.ts"
+import { Board } from "../src/store.ts"
+import { A, approvedSpecAndTask, tmpProject } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const WIDTHS = [1280, 820, 390] as const
@@ -103,6 +105,60 @@ test("needs me, search and composer fit 1280, 820 and 390", async (t) => {
     const composer = String(await browser.read(`document.querySelector("[data-composer]")?.textContent ?? ""`) ?? "")
     assert.match(composer, /File/)
     assert.match(composer, /What and why/)
+  } finally {
+    await browser.close()
+    await web.close()
+  }
+})
+
+test("needs me omits empty spec sections, shows a question reason once, and separates sections", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const { s } = approvedSpecAndTask({ board } as never)
+  const spec = board.file({ kind: "spec_row", title: "Empty sections" }, "planner")
+  board.claim("planner", { session: "s-empty", model: "anthropic/claude", agent: "planner" }, spec.id)
+  board.submit("s-empty", spec.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" }, spec.id)
+  board.verify("s-crit", spec.id, { verdict: "accept" })
+  for (let n = 0; n < 3; n++) board.file({ kind: "task", title: `Follow-up ${n}`, cites: [s.id] }, "planner")
+  board.claim("builder", A, "T-4")
+  board.requestApproval(A.session, "T-4", "The empty board needs a sentence.")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const browser = await openChrome(chrome)
+  try {
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
+    const readyAt = Date.now()
+    let specText = ""
+    while (Date.now() - readyAt < 30_000) {
+      specText = String(await browser.read(`document.body.innerText`) ?? "")
+      if (specText.includes(spec.id) && specText.includes("T-4")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    const probe = await browser.read(`(() => {
+      const card = (id) => [...document.querySelectorAll("article.need")].find((el) => (el.textContent || "").includes(id))
+      const specCard = card(${JSON.stringify(spec.id)})
+      const question = card("T-4")
+      const reason = "The empty board needs a sentence."
+      const sections = [...document.querySelectorAll("[data-list] > section")]
+      const prev = sections[0]?.querySelector("article.need")
+      const nextHeading = sections[1]?.querySelector("h2")
+      const gap = prev && nextHeading ? nextHeading.getBoundingClientRect().top - prev.getBoundingClientRect().bottom : -1
+      return {
+        headings: specCard ? [...specCard.querySelectorAll("h3")].map((node) => (node.textContent || "").trim()) : [],
+        reasonCount: question ? (question.textContent || "").split(reason).length - 1 : 0,
+        gap,
+      }
+    })()`) as { headings: string[]; reasonCount: number; gap: number }
+    assert.equal(probe.headings.includes("Goal"), false)
+    assert.equal(probe.headings.includes("Acceptance"), false)
+    assert.equal(probe.reasonCount, 1)
+    assert.ok(probe.gap >= 28, `section gap ${probe.gap}`)
   } finally {
     await browser.close()
     await web.close()
