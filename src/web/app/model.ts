@@ -1,3 +1,4 @@
+import { countPhrase, formatCost, formatTokenCount, stepPhrase } from "../../text.ts"
 import { ago, composerKindLabel, needsApplies, noteRequired, searchLoadedLabel } from "../text.ts"
 
 export type NeedRow = Record<string, unknown>
@@ -13,6 +14,19 @@ export type TimelineEvent = {
   kind?: string
   count?: number
   reason?: string
+  ok?: boolean
+  role?: string
+  via?: string
+}
+export type TimelineGroup = {
+  key: string
+  label: string
+  time: string
+  steps: string
+  outcome: string
+  open: boolean
+  single: boolean
+  events: TimelineEvent[]
 }
 export type SessionBlock = { session: string; verb: string; open: boolean; events: TimelineEvent[] }
 export type CommitChip = { tone: "info" | "ok" | "danger"; text: string; copy?: string }
@@ -103,6 +117,18 @@ export function cardActions(item: NeedRow): ActionSpec[] {
   }
   if (item.requeueable === true && out.length < 3) out.push({ id: "requeue", label: "Requeue", filled: out.length === 0, needsNote: true })
   return out.slice(0, 3)
+}
+
+export function drawerFooterActions(item: NeedRow): ActionSpec[] {
+  const actions = cardActions(item)
+  if (Array.isArray(item.options) && item.options.length) return actions
+  const face = drawerFace(item)
+  const secondary = actions.filter((row) => row.id === "requeue").map((row) => ({ ...row, label: "Re-queue", filled: false }))
+  if (face.badge === "Needs review" || item.gate === true) return actions.filter((row) => row.id === "approve" || row.id === "reject")
+  if (face.badge === "Blocked") return secondary
+  if (face.badge === "Running") return []
+  if (face.badge === "Done") return secondary
+  return actions.filter((row) => row.id !== "requeue").concat(secondary).slice(0, 3)
 }
 
 export function groupTag(item: NeedRow): string {
@@ -268,7 +294,7 @@ export function drawerFace(record: NeedRow): DrawerFace {
     badge = "Blocked"
     tone = "danger"
     callout = "blocked"
-    stage = column === "queued" && status === "open" ? "Draft" : "Ready"
+    stage = "Ready"
   } else if (phase.startsWith("leased") || column === "in_progress" || column === "in_review" || status === "running") {
     badge = "Running"
     tone = "accent"
@@ -364,6 +390,7 @@ export function blockCopy(record: NeedRow): { title: string; detail: string } {
 
 export function runningCopy(record: NeedRow, events: { t?: string }[], now = Date.now()): { work: string; extra: string; leaseLeft: boolean } {
   const face = drawerFace(record)
+  const fraction = stepParts(record.step)
   const last = [...events].reverse().find((event) => event.t && Number.isFinite(Date.parse(event.t)))
   const parts: string[] = []
   if (last?.t) {
@@ -377,10 +404,11 @@ export function runningCopy(record: NeedRow, events: { t?: string }[], now = Dat
     const left = humanDuration(Math.max(0, end - now))
     if (left && end > now) { parts.push(`lease ${left} left`); leaseLeft = true }
   }
-  const fraction = stepParts(record.step)
   const stepN = fraction?.n ?? face.stepN
   const stepTotal = fraction?.total ?? face.stepTotal
-  return { work: `Working: step ${stepN} of ${stepTotal}`, extra: parts.join(" · "), leaseLeft }
+  const fromFraction = fraction ? `Working: step ${fraction.n} of ${fraction.total}` : ""
+  const fromFace = Number.isFinite(stepN) && Number.isFinite(stepTotal) ? `Working: step ${stepN} of ${stepTotal}` : ""
+  return { work: fromFraction || fromFace || "Working", extra: parts.join(" · "), leaseLeft }
 }
 
 export function reviewCopy(record: NeedRow): string {
@@ -454,10 +482,240 @@ export function sessionBlocks(events: TimelineEvent[]): SessionBlock[] {
   })
 }
 
-export function eventLine(event: TimelineEvent): string {
-  const target = event.target ? ` ${event.target}` : ""
+const PHASE_LINE: Record<string, string> = {
+  queued: "Moved to Ready",
+  leased: "Moved to Running",
+  awaiting_approval: "Sent for your approval",
+  done: "Moved to Done",
+  held: "Moved to Needs you",
+  failed: "Marked failed",
+  cancelled: "Cancelled",
+}
+
+const VERB_LINE: Record<string, string> = {
+  advanced: "Moved to the next step",
+  filed: "Filed",
+  claimed: "Claimed",
+  released: "Released",
+  lease_expired: "Lease expired",
+  lease_released: "Session ended",
+  submitted: "Submitted",
+  verified: "Verified",
+  approved: "Approved",
+  accepted: "Approved",
+  rejected: "Rejected",
+  approval_requested: "Sent for your approval",
+  held: "Moved to Needs you",
+  requeued: "Requeued",
+  cancelled: "Cancelled",
+  failed: "Marked failed",
+  decided: "Decided",
+  started: "Started",
+  stopped: "Stopped",
+  blocked: "Blocked",
+}
+
+function statusLine(verb: string): string | undefined {
+  const match = /^Status:\s*([A-Za-z0-9_]+)\s*->\s*([A-Za-z0-9_]+)$/.exec(verb.trim())
+  if (!match) return
+  const from = match[1] ?? ""
+  const to = match[2] ?? ""
+  if (from === "leased" && to === "held") return "Session ended, card held"
+  return PHASE_LINE[to] ?? "Moved to the next step"
+}
+
+export function eventLabel(event: TimelineEvent): string {
+  const status = statusLine(event.verb)
+  if (status) return status
+  if (event.verb === "Verified" && event.ok !== false) return event.target ? `Guard check passed: cites ${event.target}` : "Guard check passed"
   const times = event.count && event.count > 1 ? ` ×${event.count}` : ""
-  return `${event.verb}${target}${times}`
+  const target = event.target ? ` ${event.target}` : ""
+  const mapped = VERB_LINE[event.verb.toLowerCase()]
+  const head = mapped ? `${mapped}${times}` : `${event.verb}${target}${times}`
+  const dur = durationLabel(event.durationMs)
+  return dur ? `${head} · ${dur}` : head
+}
+
+function clock(at: string): string {
+  const ms = Date.parse(at)
+  if (!Number.isFinite(ms)) return ""
+  const date = new Date(ms)
+  return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`
+}
+
+function groupKind(event: TimelineEvent): "filed" | "guard" | "verdict" | "handoff" | "session" | "single" {
+  const verb = event.verb.toLowerCase()
+  if (event.kind === "handoff") return "handoff"
+  if (verb === "filed") return "filed"
+  if (verb === "accepted" || verb === "approved" || verb === "rejected") return "verdict"
+  if (verb === "blocked" || verb === "block" || verb.includes("guard") || /no approved spec/i.test(event.reason ?? "")) return "guard"
+  if (event.session) return "session"
+  return "single"
+}
+
+function activeLease(lease: unknown, now: number): { role: string; session: string } | null {
+  if (!lease || typeof lease !== "object") return null
+  const row = lease as { role?: unknown; session?: unknown; expiresAt?: unknown }
+  const role = typeof row.role === "string" ? row.role : ""
+  const session = typeof row.session === "string" ? row.session : ""
+  const end = typeof row.expiresAt === "string" ? Date.parse(row.expiresAt) : NaN
+  if (!role || !session || !(end > now)) return null
+  return { role, session }
+}
+
+export function groupEvents(events: TimelineEvent[], lease?: unknown, now = Date.now()): TimelineGroup[] {
+  const live = activeLease(lease, now)
+  const bySession = new Map<string, TimelineEvent[]>()
+  const rest: TimelineEvent[] = []
+  for (const event of events) {
+    if (groupKind(event) === "session" && event.session) {
+      const list = bySession.get(event.session) ?? []
+      list.push(event)
+      bySession.set(event.session, list)
+    } else rest.push(event)
+  }
+  const sessionOrder = [...bySession.entries()].sort((a, b) => {
+    const at = (rows: TimelineEvent[]) => Math.min(...rows.map((row) => Date.parse(row.t)))
+    return at(a[1]) - at(b[1])
+  })
+  const sessionNum = new Map(sessionOrder.map(([id], index) => [id, index + 1]))
+  const groups: (TimelineGroup & { at: number })[] = []
+  for (const [id, rows] of bySession) {
+    const ordered = [...rows].sort((a, b) => a.t.localeCompare(b.t) || a.seq - b.seq)
+    const collapsed = collapseRepeats(ordered).reverse()
+    const role = ordered.find((row) => row.role)?.role || "session"
+    const failed = ordered.some((row) => /fail|stopped/i.test(row.verb) || /step limit|fail/i.test(row.reason ?? ""))
+    const blocked = ordered.some((row) => /\bblock/i.test(row.verb))
+    const holding = live?.session === id && live.role === role
+    const newest = ordered[ordered.length - 1]!
+    groups.push({
+      key: `session:${id}`,
+      label: `${role} · session ${sessionNum.get(id)}`,
+      time: clock(newest.t),
+      steps: stepPhrase(collapsed.length),
+      outcome: holding ? "running" : failed ? "failed" : blocked ? "blocked" : "ended",
+      open: holding || failed || blocked,
+      single: false,
+      events: collapsed,
+      at: Date.parse(newest.t),
+    })
+  }
+  for (const event of rest) {
+    const kind = groupKind(event)
+    const who = !event.role || event.role === "owner" ? "You" : event.role
+    const number = event.target ? sessionNum.get(event.target) : undefined
+    let label = eventLabel(event)
+    let outcome = ""
+    let single = true
+    let open = false
+    if (kind === "filed") label = `Filed by ${who}${event.via ? ` (${event.via})` : ""}`
+    else if (kind === "handoff") {
+      label = number ? `Handoff from session ${number}` : `Handoff from ${event.target || "the previous session"}`
+      single = false
+    } else if (kind === "guard") {
+      label = `Guard check: ${event.reason || event.target || "a check failed"}`
+      outcome = "blocked"
+      single = false
+      open = true
+    } else if (kind === "verdict") {
+      const result = event.verb.toLowerCase() === "rejected" ? "rejected" : "approved"
+      label = `Verdict: ${result}`
+      outcome = result
+      single = false
+    }
+    groups.push({
+      key: `${kind}:${event.seq}`,
+      label,
+      time: clock(event.t),
+      steps: single ? "" : stepPhrase(1),
+      outcome,
+      open,
+      single,
+      events: single ? [] : [event],
+      at: Date.parse(event.t),
+    })
+  }
+  groups.sort((a, b) => b.at - a.at || b.key.localeCompare(a.key))
+  return groups.map(({ at: _at, ...group }) => group)
+}
+
+export function summaryText(goal: unknown, body: unknown): string {
+  if (typeof goal === "string" && goal.trim()) return goal.trim()
+  if (typeof body !== "string") return ""
+  return body.split(/\n\s*\n/).map((part) => part.trim()).find(Boolean) ?? ""
+}
+
+export type InlinePart = { kind: "text" | "code" | "strong" | "em"; text: string }
+
+export function inlineParts(text: string): InlinePart[] {
+  const out: InlinePart[] = []
+  const pattern = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g
+  let last = 0
+  for (const match of text.matchAll(pattern)) {
+    const index = match.index ?? 0
+    if (index > last) out.push({ kind: "text", text: text.slice(last, index) })
+    if (match[1] !== undefined) out.push({ kind: "code", text: match[1] })
+    else if (match[2] !== undefined) out.push({ kind: "strong", text: match[2] })
+    else if (match[3] !== undefined) out.push({ kind: "em", text: match[3] })
+    last = index + match[0].length
+  }
+  if (last < text.length) out.push({ kind: "text", text: text.slice(last) })
+  return out
+}
+
+export function acceptanceLine(items: { state?: unknown }[]): string {
+  const met = items.filter((item) => item.state === "pass").length
+  return `${met} of ${items.length} met`
+}
+
+export function usageLine(usage: { tokens?: unknown; cost_usd?: unknown }, files: number): string {
+  const parts: string[] = []
+  if (typeof usage.tokens === "number") parts.push(`${formatTokenCount(usage.tokens)} tokens`)
+  if (typeof usage.cost_usd === "number") parts.push(formatCost(usage.cost_usd))
+  if (files > 0) parts.push(countPhrase(files, "file"))
+  return parts.join(" · ")
+}
+
+export type LinkRow = { relation: string; id: string; title?: string; state?: string; tone?: DrawerTone }
+
+export function linkedRows(record: NeedRow): LinkRow[] {
+  const out: LinkRow[] = []
+  const seen = new Set<string>()
+  const spec = specTarget(record)
+  const known = new Map<string, NeedRow>()
+  if (Array.isArray(record.neighbors)) {
+    for (const row of record.neighbors) {
+      if (row && typeof row === "object" && typeof (row as { id?: unknown }).id === "string") known.set((row as { id: string }).id, row as NeedRow)
+    }
+  }
+  const add = (relation: string, id: unknown) => {
+    if (typeof id !== "string" || !id || seen.has(`${relation}:${id}`)) return
+    seen.add(`${relation}:${id}`)
+    const neighbor = known.get(id)
+    const face = neighbor ? drawerFace(neighbor) : undefined
+    const title = typeof neighbor?.title === "string" ? neighbor.title.trim() : ""
+    out.push({
+      relation,
+      id,
+      ...(title ? { title } : {}),
+      ...(face ? { state: face.badge, tone: face.tone } : {}),
+    })
+  }
+  if (Array.isArray(record.cites)) for (const id of record.cites) add(id === spec ? "Spec" : "Cites", id)
+  const links = Array.isArray(record.links) ? record.links : []
+  for (const link of links) {
+    if (!link || typeof link !== "object") continue
+    const row = link as { type?: unknown; target?: unknown }
+    const type = String(row.type ?? "")
+    const target = row.target
+    if (type === "cites") add(target === spec ? "Spec" : "Cites", target)
+    else if (type === "depends_on") add("Depends on", target)
+    else if (type === "blocks") add("Blocks", target)
+    else if (type === "part_of") add(/^E-/.test(String(target ?? "")) ? "Epic" : "Parent", target)
+    else if (type === "related_to") add("Related", target)
+  }
+  if (spec) add("Spec", spec)
+  return out
 }
 
 export function commitChip(file: unknown, pending: boolean): CommitChip | null {

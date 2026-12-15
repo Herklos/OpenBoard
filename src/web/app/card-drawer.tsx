@@ -1,9 +1,9 @@
 import { useEffect, useState } from "preact/hooks"
-import { liveEvents, loadCardEvents, loadRecord, needs, openId, panel } from "./data.ts"
+import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { Activity, AlertTriangle, Check, Copy, GitBranch, Play, Square, X } from "lucide-preact"
+import { Activity, AlertTriangle, Check, ChevronRight, Circle, Copy, GitBranch, Play, Square, X } from "lucide-preact"
 import { activityIconName } from "./activity-icon.ts"
-import { blockCopy, claimLine, commitChip, copyCommand, doneCopy, drawerFace, drawerMeta, durationLabel, eventLine, historyLayout, kindDomain, offsetLabel, reviewCopy, runningCopy, stateDwell, unblockActions, type TimelineEvent } from "./model.ts"
+import { acceptanceLine, blockCopy, claimLine, commitChip, copyCommand, doneCopy, drawerFace, eventLabel, groupEvents, inlineParts, kindDomain, linkedRows, reviewCopy, runningCopy, stateDwell, summaryText, unblockActions, usageLine, type TimelineEvent, type TimelineGroup } from "./model.ts"
 import { leaseView } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
@@ -19,6 +19,50 @@ const EVENT_ICON = { alert: AlertTriangle, check: Check, branch: GitBranch, play
 function EventIcon({ event }: { event: TimelineEvent }) {
   const Icon = EVENT_ICON[activityIconName(`${event.kind ?? ""} ${event.verb}`)]
   return <Icon size={16} aria-hidden="true" />
+}
+
+function Inline({ text }: { text: string }) {
+  return <>{inlineParts(text).map((part, index) => part.kind === "code" ? <code key={index}>{part.text}</code> : part.kind === "strong" ? <strong key={index}>{part.text}</strong> : part.kind === "em" ? <em key={index}>{part.text}</em> : part.text)}</>
+}
+
+function historyEvents(rows: Record<string, unknown>[]): TimelineEvent[] {
+  return rows.flatMap((entry, index) => {
+    const verb = typeof entry.event === "string" ? entry.event : typeof entry.milestone === "string" ? entry.milestone : ""
+    if (!verb) return []
+    const by = entry.by && typeof entry.by === "object" ? entry.by as { role?: unknown; via?: unknown } : {}
+    return [{
+      seq: typeof entry.seq === "number" ? entry.seq : -(index + 1),
+      t: typeof entry.ts === "string" ? entry.ts : "",
+      verb,
+      kind: "history",
+      ...(typeof entry.reason === "string" ? { reason: entry.reason } : {}),
+      ...(typeof by.role === "string" ? { role: by.role } : {}),
+      ...(typeof by.via === "string" ? { via: by.via } : {}),
+      ...(typeof entry.milestone === "string" ? { target: entry.milestone } : {}),
+    }]
+  })
+}
+
+function TimelineBlock({ group, expanded, onToggle }: { group: TimelineGroup; expanded: boolean; onToggle: (next: boolean) => void }) {
+  const bits = [group.label, group.time, group.single ? "" : group.steps, group.single ? "" : group.outcome].filter(Boolean)
+  if (group.single) {
+    return <li class="timeline-line"><EventIcon event={{ seq: 0, t: "", verb: group.label }} /> <span>{bits.join(" · ")}</span></li>
+  }
+  return (
+    <li>
+      <button type="button" class="timeline-toggle" aria-expanded={expanded ? "true" : "false"} onClick={(event) => { if (event.detail === 0) return; onToggle(!expanded) }} onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return
+        event.preventDefault()
+        onToggle(!expanded)
+        event.currentTarget.focus()
+      }}>
+        <span class="chev"><ChevronRight size={16} aria-hidden="true" /></span>
+        <EventIcon event={{ seq: 0, t: "", verb: group.outcome || group.label }} />
+        <span>{bits.join(" · ")}</span>
+      </button>
+      {expanded ? <ul>{group.events.map((event) => <li key={`${event.seq}-${event.target ?? ""}`}>{eventLabel(event)}</li>)}</ul> : null}
+    </li>
+  )
 }
 
 function withGroup(record: Record<string, unknown> | null, id: string): Record<string, unknown> {
@@ -64,7 +108,10 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const [phase, setPhase] = useState<"loading" | "ready" | "error" | "missing">("loading")
   const [attempt, setAttempt] = useState(0)
   const [skeleton, setSkeleton] = useState(false)
-  useEffect(() => { cardHash(id) }, [id])
+  const [opened, setOpened] = useState<Record<string, boolean>>({})
+  const [filesOpen, setFilesOpen] = useState(false)
+  const [shown, setShown] = useState(20)
+  useEffect(() => { cardHash(id); setOpened({}); setFilesOpen(false); setShown(20) }, [id])
   useEffect(() => {
     if (phase !== "ready") return
     document.getElementById?.("card-title")?.focus()
@@ -125,20 +172,15 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const pending = decision && (row.status === "approved" || row.status === "done")
   const chip = decision ? commitChip(row.decisionFile, pending && !row.decisionFile) : null
   const acceptance = list(row.acceptance)
-  const scope = row.scope && typeof row.scope === "object" ? row.scope as { in?: unknown; out?: unknown } : {}
   const evidence = list(row.evidence && typeof row.evidence === "object" ? (row.evidence as { files?: unknown }).files : [])
-  const handoff = list(row.handoffs)[0]
-  const history = historyLayout(list(row.history) as { ts?: string; milestone?: string; event?: string; reason?: string }[], events)
-  const origin = events[0]?.t ?? ""
   const usage = row.usage && typeof row.usage === "object" ? row.usage as { tokens?: unknown; cost_usd?: unknown } : {}
-  const branch = row.branch && typeof row.branch === "object" ? (row.branch as { name?: string }).name : ""
-  const meta = drawerMeta([
-    { value: Array.isArray(row.acceptance) ? acceptance.length : undefined, label: "criteria" },
-    { value: row.evidence ? evidence.length : undefined, label: "files" },
-    { value: usage.tokens, label: "tokens" },
-    { value: usage.cost_usd, label: "cost" },
-    { value: branch },
-  ])
+  const seenSeq = new Set(events.map((event) => event.seq))
+  const timeline = groupEvents([...events, ...historyEvents(list(row.history)).filter((event) => !seenSeq.has(event.seq))], row.lease)
+  const visible = timeline.slice(0, shown)
+  const summary = summaryText(row.goal, row.body)
+  const links = linkedRows(row)
+  const fileLabel = evidence.length ? usageLine({}, evidence.length) : ""
+  const usageText = [usageLine(usage, 0), fileLabel].filter(Boolean).join(" · ")
   const copy = (path: string) => { void navigator.clipboard?.writeText(path) }
   const title = String(row.title ?? "").trim() || id
   const face = drawerFace({ ...row, id })
@@ -209,41 +251,56 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             ? <button type="button" class={`pill pill-${chip.tone}`} aria-label={chip.text} title={chip.text} onClick={() => copy(chip.copy!)}>{chip.text}</button>
             : <span class={`pill pill-${chip.tone}`}>{chip.text}</span>
         ) : null}
-        {typeof record?.goal === "string" ? <section><h3>Goal</h3><p>{record.goal}</p></section> : null}
+        {summary ? <section class="drawer-section"><h3>Summary</h3><p><Inline text={summary} /></p></section> : null}
         {acceptance.length ? (
-          <section><h3>Acceptance</h3><ul>{acceptance.map((row) => <li><span class={row.state === "pass" ? "pill pill-ok" : "pill pill-neutral"}>{row.state === "pass" ? "pass" : "pending"}</span> {String(row.text ?? "")}</li>)}</ul></section>
-        ) : null}
-        {list(scope.in).length || list(scope.out).length ? (
-          <section class="split">
-            <div><h3>In</h3><ul>{list(scope.in).map((row) => <li>{String(row)}</li>)}</ul></div>
-            <div><h3>Out</h3><ul>{list(scope.out).map((row) => <li>{String(row)}</li>)}</ul></div>
+          <section class="drawer-section">
+            <h3>Acceptance</h3>
+            <p>{acceptanceLine(acceptance)}</p>
+            <ul class="checks">{acceptance.map((item) => {
+              const state = item.state === "pass" ? "met" : item.state === "fail" ? "failed" : "pending"
+              const Icon = item.state === "pass" ? Check : item.state === "fail" ? X : Circle
+              return <li key={String(item.id ?? item.text)}><Icon size={16} aria-hidden="true" /> <span class="clip">{state}</span> {String(item.text ?? "")}</li>
+            })}</ul>
           </section>
         ) : null}
-        {evidence.length ? <section><h3>Evidence</h3><div class="chips">{evidence.map((row) => <span class="idchip">{String(row.path ?? row)}</span>)}</div></section> : null}
-        {handoff ? <section><h3>Latest handoff</h3><p>{String(handoff.text ?? "")}</p></section> : null}
-        <section>
-          <h3>History</h3>
-          {older ? <button type="button" class="btn btn-ghost" onClick={loadOlder}>Older</button> : null}
-          <ol>
-            {history.map((entry) => (
-              <li>
-                {entry.label}
-                {entry.reason ? ` ${entry.reason}` : ""}
-                {entry.changes.map((change) => ` ${change.field} ${change.from} -> ${change.to}`)}
-                {entry.sessions.map((block) => (
-                  <details open={block.open}>
-                    <summary>{`${block.events.length} events`}</summary>
-                    <ol>
-                      {block.events.map((event) => (
-                        <li><EventIcon event={event} /> {offsetLabel(origin, event.t)} {eventLine(event)} {durationLabel(event.durationMs)}</li>
-                      ))}
-                    </ol>
-                  </details>
-                ))}
-              </li>
-            ))}
-          </ol>
-        </section>
+        {links.length ? (
+          <section class="drawer-section">
+            <h3>Linked</h3>
+            <ul class="links">{links.map((link) => {
+              const title = link.title || boardCards.value.find((card) => card.id === link.id)?.title || ""
+              return (
+                <li key={`${link.relation}:${link.id}`}>
+                  <button type="button" class="link-row" onClick={() => { openId.value = link.id }}>
+                    <span>{link.relation}</span>
+                    <IdChip id={link.id} />
+                    {title ? <span>{title}</span> : null}
+                    {link.state ? <span class={`pill pill-${link.tone ?? "neutral"}`}>{link.state}</span> : null}
+                  </button>
+                </li>
+              )
+            })}</ul>
+          </section>
+        ) : null}
+        {usageText ? (
+          <section class="drawer-section">
+            <h3>Usage</h3>
+            <p>
+              {usageLine(usage, 0)}
+              {usageLine(usage, 0) && fileLabel ? " · " : ""}
+              {fileLabel ? <button type="button" aria-expanded={filesOpen ? "true" : "false"} onClick={() => setFilesOpen((value) => !value)}>{fileLabel}</button> : null}
+            </p>
+            {filesOpen ? <ul class="files">{evidence.map((item) => <li key={String(item.path ?? item)}>{String(item.path ?? item)}</li>)}</ul> : null}
+          </section>
+        ) : null}
+        {visible.length ? (
+          <section class="drawer-section">
+            <h3>Timeline</h3>
+            <ul class="timeline">
+              {visible.map((group) => <TimelineBlock key={group.key} group={group} expanded={opened[group.key] ?? group.open} onToggle={(next) => setOpened((current) => ({ ...current, [group.key]: next }))} />)}
+            </ul>
+            {timeline.length > shown || older ? <button type="button" class="btn btn-ghost" onClick={() => { setShown((value) => value + 20); if (older) loadOlder() }}>Show older</button> : null}
+          </section>
+        ) : null}
       </div>
       <footer class="drawer-foot">
         {phase === "ready" ? <ActionRow item={withGroup(record, id)} place="drawer" /> : null}

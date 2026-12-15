@@ -34,3 +34,10 @@ export const SHOT_SCREENS = [
 export const SHOT_OVERLAYS = ["card", "decision", "composer", "search", "states"] as const
 
 export const SHOT_NEED_STATES = ["queued", "stalled", "refused", "reject-validation"] as const
+
+export const SHOT_DRAWER_STATES = ["blocked", "running", "review", "done"] as const
+
+export const SHOT_DRAWER_SIZES = [
+  [1280, 800],
+  [390, 844],
+] as const

@@ -169,7 +169,7 @@ test("dialogs trap focus, show a ring, and return focus on escape", async (t) =>
     const drawerAt = Date.now()
     let drawer = ""
     while (Date.now() - drawerAt < 30_000) {
-      drawer = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? ""`) ?? "")
+      drawer = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? ""`) ?? "")
       if (drawer.includes("Focus this spec")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
@@ -277,21 +277,33 @@ test("the card drawer loads the record title from the live server", async (t) =>
     const readyAt = Date.now()
     let title = ""
     while (Date.now() - readyAt < 30_000) {
-      title = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? ""`) ?? "")
+      title = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? ""`) ?? "")
       if (title.includes("Ledger drawer title")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(title, "Ledger drawer title")
     const history = await browser.read(`(() => {
-      const section = [...document.querySelectorAll("h3")].find((node) => (node.textContent || "").trim() === "History")?.parentElement
-      const rows = [...(section?.querySelectorAll("li li") ?? [])]
+      const drawer = document.querySelector(".drawer")
+      const toggles = [...(drawer?.querySelectorAll(".timeline-toggle") ?? [])]
       return {
-        summaries: [...(section?.querySelectorAll("summary") ?? [])].map((node) => (node.textContent || "").trim()),
-        icons: rows.map((row) => row.querySelector("svg")?.getAttribute("aria-hidden") ?? ""),
+        timeline: [...(drawer?.querySelectorAll("h3") ?? [])].some((node) => (node.textContent || "").trim() === "Timeline"),
+        ol: drawer?.querySelectorAll("ol").length ?? 0,
+        details: drawer?.querySelectorAll("details").length ?? 0,
+        caret: (drawer?.innerText || "").includes("▸"),
+        chevrons: toggles.map((node) => node.querySelectorAll(".chev svg").length),
+        expanded: toggles.map((node) => node.getAttribute("aria-expanded")),
+        summaries: [...(drawer?.querySelectorAll("summary, .timeline-toggle") ?? [])].map((node) => (node.textContent || "").replace(/\s+/g, " ").trim()),
+        icons: [...(drawer?.querySelectorAll("svg") ?? [])].map((node) => node.getAttribute("aria-hidden") ?? ""),
       }
-    })()`) as { summaries: string[]; icons: string[] }
+    })()`) as { timeline: boolean; ol: number; details: number; caret: boolean; chevrons: number[]; expanded: string[]; summaries: string[]; icons: string[] }
+    assert.equal(history.timeline, true)
+    assert.equal(history.ol, 0)
+    assert.equal(history.details, 0)
+    assert.equal(history.caret, false)
+    assert.ok(history.chevrons.length >= 1 && history.chevrons.every((count) => count === 1), JSON.stringify(history.chevrons))
+    assert.ok(history.expanded.every((value) => value === "true" || value === "false"))
     assert.ok(history.summaries.length >= 1, "session disclosure")
-    assert.ok(history.summaries.every((text) => /^\d+ events$/.test(text) && !text.includes("▸")), JSON.stringify(history.summaries))
+    assert.ok(history.summaries.every((text) => !text.includes("▸")), JSON.stringify(history.summaries))
     assert.ok(history.icons.length >= 1 && history.icons.every((value) => value === "true"), JSON.stringify(history.icons))
   } finally {
     await browser.close()
@@ -455,12 +467,12 @@ test("clicking Open spec opens the cited spec drawer", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(link, true)
-    assert.equal(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? ""`), "")
+    assert.equal(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? ""`), "")
     await browser.read(`[...document.querySelectorAll("a")].find((el) => (el.textContent || "").trim() === "Open spec")?.click(); true`)
     const openedAt = Date.now()
     let title = ""
     while (Date.now() - openedAt < 30_000) {
-      title = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? ""`) ?? "")
+      title = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? ""`) ?? "")
       if (title.includes("Open this spec")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
