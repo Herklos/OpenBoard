@@ -119,7 +119,7 @@
     border-top: 1px solid var(--border);
   }
   .status-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .status-ctl { width: var(--control-h); min-width: var(--control-h); justify-content: center; padding: 0; }
+  .status-ctl { width: 40px; min-width: 40px; justify-content: center; padding: 0; }
 }
 @media (max-width: 479px) {
   .needs, .divider, .slot-wide { display: none; }
@@ -128,7 +128,7 @@
   .slot-search { order: 2; }
   .slot-new { order: 3; }
   .status-short { display: inline; }
-  .status-ctl { width: fit-content; min-width: 0; height: 44px; padding: 0 10px; justify-content: flex-start; }
+  .status-ctl { width: fit-content; min-width: 0; padding: 0 10px; justify-content: flex-start; }
   .new-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .bottom { display: flex; }
 }
