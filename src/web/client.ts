@@ -1937,8 +1937,11 @@ function jumpUniverse(): JumpItem[] {
       title: String(event.title ?? ""),
       actor: String(event.actor ?? ""),
       record: String(event.record),
+      text: String(event.text ?? event.detail ?? ""),
     }))
-  return [...cards, ...events]
+  const handoff = (lastViews?.needs as { latestHandoff?: { id?: string; title?: string; role?: string; text?: string } } | undefined)?.latestHandoff
+  const latest = handoff?.id ? [{ id: String(handoff.id), title: String(handoff.title ?? ""), actor: String(handoff.role ?? ""), text: String(handoff.text ?? "") }] : []
+  return [...cards, ...events, ...latest]
 }
 
 function closeJump(): void {

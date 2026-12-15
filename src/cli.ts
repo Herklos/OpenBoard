@@ -597,6 +597,7 @@ Next:
 }
 
 function historyText(e: HistoryEntry): string {
+  if (e.milestone) return `${e.ts} ${e.milestone}`
   if (e.event === "requeued") return `${e.ts} requeued by owner${e.reason ? ` ${e.reason}` : ""}`
   const name = e.event === "filed" ? "filed" : e.event === "claimed" ? "claim" : e.event === "submitted" ? "submit" : e.event === "accepted" || e.event === "rejected" ? "verify" : e.event === "approved" ? "decision" : e.event
   return `${e.ts} ${name}${e.by?.role ? ` ${e.by.role}` : ""}${e.reason ? ` ${e.reason}` : ""}`
