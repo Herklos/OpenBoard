@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { commitChip } from "../src/web/app/model.ts"
+import { STATE_TEXT } from "../src/web/text.ts"
 import {
   actionCopy,
   actionState,
@@ -100,9 +101,27 @@ test("every top-bar status is a word, not colour alone", () => {
   assert.match(offline.text, /Offline/)
   assert.match(offline.text, /reconnecting/)
   const journal = statusPill({ connected: true, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
-  assert.match(journal.text, /stopped/i)
+  assert.equal(journal.text, "No board server")
+  assert.equal(journal.kind, "stopped")
   assert.doesNotMatch(journal.text, /Offline/)
-  assert.notEqual(journal.kind, "offline")
+  assert.doesNotMatch(journal.text, /Journal stopped/)
+  const banner = STATE_TEXT["journal stopped"]
+  assert.match(banner.text, /queue/i)
+  assert.match(`${banner.text} ${banner.command}`, /openboard up/)
+  assert.doesNotMatch(`${banner.text} ${banner.command}`, /Journal stopped/)
+  assert.doesNotMatch(banner.command, /openboard status/)
+})
+
+test("statusPill short forms stay one short line", () => {
+  const base = { connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0 }
+  assert.equal(statusPill({ ...base, running: 2 }).short, "Running · 2")
+  assert.equal(statusPill({ ...base, blocked: 1 }).short, "1 blocked")
+  assert.equal(statusPill({ ...base, running: 0 }).short, "Idle")
+  assert.equal(statusPill({ ...base, runnerOn: false }).short, "Paused")
+  assert.equal(statusPill({ ...base, runnerOn: false, usage: true, running: 1 }).short, "Usage stop")
+  assert.equal(statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }).short, "Offline")
+  assert.equal(statusPill({ ...base, journalLive: false, runnerOn: false }).short, "No board server")
+  assert.equal(statusPill({ ...base, rejected: 2, running: 1 }).short, "2 rejected")
 })
 
 test("commit chips stay committing, committed, or failed", () => {

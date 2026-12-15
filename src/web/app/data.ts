@@ -67,6 +67,8 @@ export const needsCount = computed(() => needsCounts(needs.value.items ?? [], in
 export const agentRunning = computed(() =>
   (agents.value.roles ?? []).some((role) => role.state?.kind === "running") || liveAgents.value.some((agent) => agent.state === "running"))
 export const statusText = signal("Offline")
+export const statusShort = signal("Offline")
+export const statusKind = signal("offline")
 export const statusTone = signal("muted")
 export const newLabel = signal("New task")
 export const connected = signal(false)
@@ -208,6 +210,8 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
     ...(quota ? { quota } : {}),
   })
   statusText.value = pill.text
+  statusShort.value = pill.short
+  statusKind.value = pill.kind
   statusTone.value = pill.kind === "running" || pill.kind === "idle" ? "ok" : pill.kind === "rejected" ? "danger" : pill.kind === "offline" ? "muted" : "warn"
 }
 
@@ -229,12 +233,15 @@ function failRefresh(error: unknown): void {
   }
   offline.value = true
   connected.value = false
-  statusText.value = statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }).text
+  const offlinePill = statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
+  statusText.value = offlinePill.text
+  statusShort.value = offlinePill.short
+  statusKind.value = offlinePill.kind
   statusTone.value = "muted"
 }
 
 export async function refresh(): Promise<void> {
-  if (!token) { bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; skeletonOn.value = false; return }
+  if (!token) { bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; statusShort.value = "Offline"; statusKind.value = "offline"; skeletonOn.value = false; return }
   try {
     const [snap, inboxView, pulse, agentBody] = await Promise.all([
       getJson("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
@@ -337,6 +344,8 @@ export async function refresh(): Promise<void> {
     if (statusText.value === before) {
       connected.value = false
       statusText.value = "Offline"
+      statusShort.value = "Offline"
+      statusKind.value = "offline"
       statusTone.value = "muted"
     }
   }

@@ -51,14 +51,14 @@ export function actionCopy(action: string, state: "queued" | "stalled"): { label
 
 export type StatusInput = { connected: boolean; journalLive: boolean; runnerOn: boolean; usage: boolean; rejected: number; running: number; blocked?: number; quota?: string }
 
-export function statusPill(input: StatusInput): { kind: string; text: string } {
-  if (!input.connected) return { kind: "offline", text: "Offline · reconnecting" }
-  if (!input.journalLive) return { kind: "stopped", text: "Journal stopped" }
-  if (input.usage) return { kind: "usage", text: "Stopped: usage limit" }
-  if (input.rejected > 0) return { kind: "rejected", text: `${input.rejected} rejected inbox files` }
-  if (input.runnerOn && input.running > 0) return { kind: "running", text: `Running · ${input.running} agents` }
-  if (input.runnerOn && input.quota) return { kind: "waiting", text: `Paused · ${input.quota} quota` }
-  if (input.runnerOn && (input.blocked ?? 0) > 0) return { kind: "waiting", text: `Waiting · ${input.blocked} blocked` }
-  if (input.runnerOn) return { kind: "idle", text: "Idle · nothing to do" }
-  return { kind: "paused", text: "Runner paused · resume" }
+export function statusPill(input: StatusInput): { kind: string; text: string; short: string } {
+  if (!input.connected) return { kind: "offline", text: "Offline · reconnecting", short: "Offline" }
+  if (!input.journalLive) return { kind: "stopped", text: "No board server", short: "No board server" }
+  if (input.usage) return { kind: "usage", text: "Stopped: usage limit", short: "Usage stop" }
+  if (input.rejected > 0) return { kind: "rejected", text: `${input.rejected} rejected inbox files`, short: `${input.rejected} rejected` }
+  if (input.runnerOn && input.running > 0) return { kind: "running", text: `Running · ${input.running} agents`, short: `Running · ${input.running}` }
+  if (input.runnerOn && input.quota) return { kind: "waiting", text: `Paused · ${input.quota} quota`, short: `${input.quota} quota` }
+  if (input.runnerOn && (input.blocked ?? 0) > 0) return { kind: "waiting", text: `Waiting · ${input.blocked} blocked`, short: `${input.blocked} blocked` }
+  if (input.runnerOn) return { kind: "idle", text: "Idle · nothing to do", short: "Idle" }
+  return { kind: "paused", text: "Runner paused · resume", short: "Paused" }
 }

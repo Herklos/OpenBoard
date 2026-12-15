@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun } from "lucide-preact"
 import { SCHEME_KEY, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
-import { agentRunning, bootState, domainName, domains, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, skeletonOn, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
+import { agentRunning, bootState, domainName, domains, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, skeletonOn, statusKind, statusShort, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
 import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
@@ -13,7 +13,7 @@ import { Button } from "./ui/button.tsx"
 import { Card } from "./ui/card.tsx"
 import { Menu, MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
-import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, ViewError } from "./states.tsx"
+import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, StoppedBanner, ViewError } from "./states.tsx"
 
 function storedScheme(): string | null {
   try { return localStorage.getItem(SCHEME_KEY) } catch { return null }
@@ -126,6 +126,7 @@ export function Shell() {
             <button type="button" class="status-ctl slot slot-status" data-slot="status" data-status data-tone={statusTone.value} aria-label={statusText.value} title={statusText.value}>
               <span class="status-dot" aria-hidden="true" />
               <span class="status-text">{statusText.value}</span>
+              <span class="status-short">{statusShort.value}</span>
             </button>
             <span class="slot slot-wide" data-slot="activity"><Button label="Activity" icon={Activity} iconOnly current={globalOn("activity")} onClick={() => go("#screen=activity")} /></span>
             <span class="slot slot-wide" data-slot="stats"><Button label="Stats" icon={BarChart3} iconOnly current={globalOn("stats")} onClick={() => go("#screen=stats")} /></span>
@@ -141,6 +142,7 @@ export function Shell() {
       </header>
       {restarted.value ? <RestartStrip /> : null}
       {offline.value ? <OfflineBanner seconds={retryIn.value} /> : null}
+      {statusKind.value === "stopped" ? <StoppedBanner /> : null}
       <main class="screen" data-dim={offline.value ? "true" : undefined}>
         {bootState.value === "loading" && skeletonOn.value ? <Skeleton /> : null}
         {bootState.value === "error" ? <ViewError status={viewErrorStatus.value} path={viewErrorPath.value} /> : null}

@@ -192,7 +192,8 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
     assert.equal(new Set(sizes.map((box) => box.h)).size, 1, `status height ${JSON.stringify(sizes)}`)
     assert.ok(sizes[0]!.h > 0)
     assert.ok(sizes[0]!.w > sizes[0]!.h, `text pill ${JSON.stringify(sizes[0])}`)
-    for (const box of sizes.slice(1)) assert.ok(Math.abs(box.w - box.h) <= 1, `dot square ${JSON.stringify(box)}`)
+    assert.ok(Math.abs(sizes[1]!.w - sizes[1]!.h) <= 1, `dot square ${JSON.stringify(sizes[1])}`)
+    assert.ok(sizes[2]!.w > sizes[2]!.h, `short text ${JSON.stringify(sizes[2])}`)
     const themeBefore = await browser.read(`document.documentElement.dataset.theme`) as string
     const shot = async () => {
       const message = await browser.send("Page.captureScreenshot", { format: "png" }) as { result?: { data?: string } }
