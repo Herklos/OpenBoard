@@ -264,6 +264,8 @@ test("file and repeat commands deposit inbox items and refuse bad values", async
   await drainInbox(live, held.boardDir)
   const exit = await new Promise<number>((resolve) => child.once("exit", (value) => resolve(value ?? 1)))
   assert.equal(exit, 0, out)
+  assert.match(out, new RegExp(`^paused ${series.id}$`, "m"))
+  assert.doesNotMatch(out, /\{"id"/)
   assert.equal(live.get(series.id).repeat?.paused?.auto, undefined)
   assert.ok(live.get(series.id).repeat?.paused?.reason)
   live.close()
@@ -289,6 +291,47 @@ test("file and repeat commands deposit inbox items and refuse bad values", async
   const shown: string[] = []
   await run(["show", series.id], held.root, (line) => shown.push(line), (line) => shown.push(line))
   assert.match(shown.join("\n"), /3d/)
+  const header = shown.find((line) => line.includes("workflow:")) ?? ""
+  assert.match(header, /\bseries$/)
+  assert.doesNotMatch(header, /step/)
+  const said = async (args: string[]) => {
+    const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), ...args], { cwd: held.root })
+    let text = ""
+    child.stdout?.setEncoding("utf8")
+    child.stderr?.setEncoding("utf8")
+    child.stdout?.on("data", (chunk) => { text += chunk })
+    child.stderr?.on("data", (chunk) => { text += chunk })
+    for (let i = 0; i < 50; i++) {
+      const waiting = readdirSync(join(held.boardDir, "inbox")).filter((name) => name.endsWith(".json"))
+      if (waiting.length) break
+      if (child.exitCode !== null) break
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    await drainInbox(applying, held.boardDir)
+    const status = await new Promise<number>((resolve) => child.once("exit", (value) => resolve(value ?? 1)))
+    return { status, text }
+  }
+  const pausedAgain = await said(["repeat", "pause", series.id, "--wait", "3"])
+  assert.equal(pausedAgain.status, 0, pausedAgain.text)
+  assert.match(pausedAgain.text, new RegExp(`^paused ${series.id}$`, "m"))
+  const refusedRun = await said(["repeat", "run", series.id, "--wait", "3"])
+  assert.equal(refusedRun.status, 1, refusedRun.text)
+  assert.match(refusedRun.text, /repeat_blocked: paused by the owner\. Change the series/)
+  const resumed = await said(["repeat", "resume", series.id, "--wait", "3"])
+  assert.equal(resumed.status, 0, resumed.text)
+  assert.match(resumed.text, new RegExp(`^resumed ${series.id}$`, "m"))
+  const changed = await said(["repeat", "set", series.id, "--every", "4d", "--wait", "3"])
+  assert.equal(changed.status, 0, changed.text)
+  assert.match(changed.text, new RegExp(`^changed the schedule of ${series.id}$`, "m"))
+  const open = runsOf(applying, series.id).find((record) => record.status === "open")
+  if (open) applying.cancel(open.id, "done enough")
+  const ran = await said(["repeat", "run", series.id, "--wait", "3"])
+  assert.equal(ran.status, 0, ran.text)
+  assert.match(ran.text, new RegExp(`^filed T-\\d+ as the next run of ${series.id}$`, "m"))
+  const filed = await said(["file", "--kind", "task", "--title", "Nightly", "--workflow", "chore", "--every", "1d", "--wait", "3"])
+  assert.equal(filed.status, 0, filed.text)
+  assert.match(filed.text, /^filed T-\d+ · task “Nightly” · series$/m)
+  assert.doesNotMatch(filed.text, /next |builder\.|step:/)
   const listed: string[] = []
   await run(["list"], held.root, (line) => listed.push(line), (line) => listed.push(line))
   assert.match(listed.join("\n"), new RegExp(`${series.id}.*series`))

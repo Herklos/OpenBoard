@@ -2169,7 +2169,7 @@ export class Board {
   pauseRepeat(id: string): BoardRecord {
     const record = this.rec(id)
     if (!record.repeat) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
-    this.commit("repeat_set", { id, repeat: { ...record.repeat, paused: { reason: "paused by the owner", ts: this.now().toISOString() } } })
+    this.commit("repeat_set", { id, repeat: { ...record.repeat, paused: { reason: "paused by the owner.", ts: this.now().toISOString() } } })
     return this.rec(id)
   }
 

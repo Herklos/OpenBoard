@@ -403,7 +403,8 @@ Next:
           }
           const step = r.run.phase === "done" || r.run.pos >= r.flow.length ? "done" : `${r.run.pos + 1}/${r.flow.length}`
           const expired = expiredLease(board, r, now())
-          out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r, expired)}   workflow: ${r.workflow}   step: ${step}`)
+          const place = r.repeat ? "series" : `step: ${step}`
+          out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r, expired)}   workflow: ${r.workflow}   ${place}`)
           const blocked = claimBlockedSentence(board, r, now())
           if (blocked) out(blocked)
           if (r.cites.length) out(`cites: ${r.cites.join(", ")}`)
@@ -1101,13 +1102,13 @@ async function repeatGesture(rest: string[], root: string, boardDir: string, out
   const id = positional[1]
   if ((op === "pause" || op === "resume" || op === "run") && id && positional.length === 2) {
     const { name } = deposit(boardDir, "repeat", { id, op })
-    return finish(boardDir, name, wait, out, err)
+    return finish(boardDir, name, wait, out, err, "repeat")
   }
   if (op === "set" && id && positional.length === 2) {
     const repeat = repeatFlags(rest, boardDir)
     if (!repeat) throw new InitError("usage", "Usage: openboard repeat set <id> [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>]", "Pass at least one schedule flag.")
     const { name } = deposit(boardDir, "repeat", { id, op, repeat })
-    return finish(boardDir, name, wait, out, err)
+    return finish(boardDir, name, wait, out, err, "repeat")
   }
   throw new InitError("usage", `Usage: openboard repeat pause|resume|run <id> [--wait <s>]\n       openboard repeat set <id> [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>]`)
 }
@@ -1134,8 +1135,26 @@ function linkSentence(boardDir: string, cmd: string, text: string, name: string)
   if (typeof body.closed === "string") line += ` and cancelled ${body.closed}`
   return line
 }
+function repeatSentence(boardDir: string, text: string, name: string): string {
+  if (text.startsWith("queued ")) return QUEUED_LINE
+  let body: { id?: unknown }
+  try { body = JSON.parse(text) } catch { return text }
+  let args: Record<string, unknown> = {}
+  try {
+    const saved = JSON.parse(readFileSync(join(boardDir, "inbox", "done", name), "utf8")) as { args?: Record<string, unknown> }
+    if (saved.args && typeof saved.args === "object") args = saved.args
+  } catch { /* the stored link is still named */ }
+  const id = typeof body.id === "string" ? body.id : ""
+  const series = typeof args.id === "string" ? args.id : ""
+  if (args.op === "pause" && id) return `paused ${id}`
+  if (args.op === "resume" && id) return `resumed ${id}`
+  if (args.op === "set" && id) return `changed the schedule of ${id}`
+  if (args.op === "run" && id && series) return `filed ${id} as the next run of ${series}`
+  return text
+}
 function decisionText(boardDir: string, cmd: string, text: string, name = ""): string {
   if (cmd === "link" || cmd === "unlink") return linkSentence(boardDir, cmd, text, name)
+  if (cmd === "repeat") return repeatSentence(boardDir, text, name)
   if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue" && cmd !== "cancel" && cmd !== "file") return text
   if (text.startsWith("queued ")) return QUEUED_LINE
   let body: { id?: unknown; phase?: unknown; step?: unknown; already?: unknown; kind?: unknown; title?: unknown }
@@ -1163,7 +1182,14 @@ function decisionText(boardDir: string, cmd: string, text: string, name = ""): s
     } catch { /* the id is still named */ }
   }
   const warning = typeof (body as { warning?: unknown }).warning === "string" ? `\n${(body as { warning: string }).warning}` : ""
-  if (cmd === "file") return `filed ${id}${filed ? ` · ${filed}` : ""}${step ? ` · next ${step} (${phase})` : ""}${warning}`
+  let filedMark = step ? ` · next ${step} (${phase})` : ""
+  if (cmd === "file" && id) {
+    try {
+      const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+      try { if (board.get(id).repeat) filedMark = " · series" } finally { board.close() }
+    } catch { /* the id is still named */ }
+  }
+  if (cmd === "file") return `filed ${id}${filed ? ` · ${filed}` : ""}${filedMark}${warning}`
   if (cmd === "approve") return `approved ${id} · now ${step || phase} (${phase})`
   if (cmd === "reject") return `rejected ${id} · back to ${phase}${step ? ` (${step})` : ""}`
   if (cmd === "cancel") return `cancelled ${id}`
