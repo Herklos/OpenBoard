@@ -1,6 +1,7 @@
 import { dependencies, published } from "./guards.ts"
 import { childrenOf, descendantsOf, type HierarchyRecord } from "./relations.ts"
 import type { BoardRecord } from "./store.ts"
+import { formatCost, oneLine } from "./text.ts"
 
 export type Rollup = {
   byStatus: Record<string, number>
@@ -63,7 +64,7 @@ export function rollup(
 
 export function rollupCost(row: Pick<Rollup, "cost_usd" | "missing_cost">): string {
   const parts: string[] = []
-  if (row.cost_usd !== null) parts.push(String(row.cost_usd))
+  if (row.cost_usd !== null) parts.push(formatCost(row.cost_usd))
   if (row.missing_cost) parts.push(`+${row.missing_cost} unknown`)
   return parts.join(" ")
 }
@@ -80,10 +81,17 @@ export function formatTree(root: string, records: readonly BoardRecord[], get: (
     let extra = ""
     if (kids.length) {
       const row = rollup(id, records, get, usage, () => "queued", max)
-      const cost = rollupCost(row)
+      const seen = new Set<string>()
+      const used = (start: string): boolean => {
+        if (seen.has(start)) return false
+        seen.add(start)
+        return childrenOf(start, records, get).some((child) => (usage.get(child.id)?.sessions ?? 0) > 0 || used(child.id))
+      }
+      const cost = used(id) ? rollupCost(row) : ""
       extra = ` ${row.done}/${row.total} (${row.percent}%)${cost ? ` ${cost}` : ""}`
     }
-    lines.push(`${"  ".repeat(depth)}${record.id} ${record.kind} ${record.status}${extra}`)
+    const title = oneLine(record.title ?? "")
+    lines.push(`${"  ".repeat(depth)}${record.id}${title ? ` ${title}` : ""} ${record.kind} ${record.status}${extra}`)
     for (const child of kids) walk(child.id, depth + 1)
   }
   walk(root, 0)

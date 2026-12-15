@@ -12,7 +12,7 @@ import { actionFrom } from "../src/actions.ts"
 import { Board } from "../src/store.ts"
 import { TOOLS, runTool } from "../src/tools.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { rollup } from "../src/rollup.ts"
+import { formatTree, rollup } from "../src/rollup.ts"
 import { resolveRelation } from "../src/relations.ts"
 import { recordUsage } from "../src/stats.ts"
 
@@ -265,6 +265,98 @@ test("CLI link, unlink, file --parent, list and tree write inbox items a writer 
   const child = p.board.records().find((record) => record.title === "Child")
   assert.match(p.text(), new RegExp(epic))
   assert.match(p.text(), new RegExp(child!.id))
+  assert.match(p.text(), new RegExp(`${epic} Epic`))
+  assert.match(p.text(), new RegExp(`${child!.id} Child`))
+  assert.doesNotMatch(p.text(), /\(0%\) 0\b/)
+  p.board.close()
+})
+
+test("link and unlink print the relation the owner typed", async () => {
+  const p = cliProject()
+  const epic = p.board.file({ kind: "epic", title: "Epic", fields: { acceptance: "ok" } }, "owner").id
+  const left = p.board.file({ kind: "idea", title: "Left" }, "owner").id
+  const mid = p.board.file({ kind: "idea", title: "Mid" }, "owner").id
+  const copy = p.board.file({ kind: "idea", title: "Copy" }, "owner").id
+  const apply = async (args: string[]) => {
+    p.clear()
+    const pending = p.cli([...args, "--wait", "3"])
+    const inbox = join(p.boardDir, "inbox")
+    for (let i = 0; i < 50 && !readdirSync(inbox).some((name) => name.endsWith(".json")); i++)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    await drainInbox(p.board, p.boardDir)
+    return pending
+  }
+  assert.equal(await apply(["link", left, "blocked-by", epic]), 0)
+  assert.equal(p.text(), `linked ${left} blocked-by ${epic} (stored as ${left} depends_on ${epic})`)
+  p.board.link(mid, { type: "related_to", target: epic }, "owner")
+  assert.equal(await apply(["unlink", mid, "relates", epic]), 0)
+  assert.equal(p.text(), `unlinked ${mid} relates ${epic}`)
+  assert.equal(await apply(["link", copy, "duplicates", epic, "--close"]), 0)
+  assert.equal(p.text(), `linked ${copy} duplicates ${epic} and cancelled ${copy}`)
+  const top = p.board.file({ kind: "idea", title: "Top" }, "owner").id
+  const bottom = p.board.file({ kind: "idea", title: "Bottom" }, "owner").id
+  p.board.link(bottom, { type: "part_of", target: top }, "owner")
+  assert.equal(await apply(["link", top, "parent", bottom]), 1)
+  assert.match(p.err(), /hierarchy_cycle/)
+  assert.doesNotMatch(p.err(), /linked /)
+  p.board.close()
+})
+
+test("tree names each record and prints cost only after a session", () => {
+  const t = tmpBoard()
+  const epic = t.board.file({ kind: "epic", title: "Ship it", fields: { acceptance: "ok" } }, "roadmapper").id
+  const open = openTask(t, "Still open")
+  const done = doneTask(t, "Already done")
+  t.board.link(open, { type: "part_of", target: epic }, "owner")
+  t.board.link(done, { type: "part_of", target: epic }, "owner")
+  const records = t.board.records()
+  const get = (id: string) => records.find((record) => record.id === id)
+  const bare = formatTree(epic, records, get, recordUsage(t.board.events))
+  assert.match(bare, new RegExp(`^${epic} Ship it epic open 1/2 \\(50%\\)$`, "m"))
+  assert.match(bare, new RegExp(`${open} Still open task open`))
+  assert.doesNotMatch(bare, /\$|unknown|\(50%\) 0/)
+  t.board.close()
+  const log = EventLog.open(t.logPath)
+  const ts = new Date().toISOString()
+  log.append("runner_stopped", { record: done, role: "builder", session: "cost", diag: { cost: 1.5, tokens: { input: 3, output: 1 } } }, ts)
+  log.append("runner_stopped", { record: open, role: "builder", session: "nocost", diag: { tokens: { input: 2 } } }, ts)
+  log.close()
+  const board = t.reopen()
+  const again = board.records()
+  const priced = formatTree(epic, again, (id) => again.find((record) => record.id === id), recordUsage(board.events))
+  assert.match(priced, new RegExp(`^${epic} Ship it epic open 1/2 \\(50%\\) \\$1\\.50 \\+1 unknown$`, "m"))
+})
+
+test("show prints the record view relations", async () => {
+  const p = cliProject()
+  const epic = p.board.file({ kind: "epic", title: "Epic", fields: { acceptance: "ok" } }, "owner").id
+  const child = p.board.file({ kind: "idea", title: "Child" }, "owner").id
+  const blocker = p.board.file({ kind: "idea", title: "Blocker" }, "owner").id
+  const related = p.board.file({ kind: "idea", title: "Related" }, "owner").id
+  const copy = p.board.file({ kind: "idea", title: "Copy" }, "owner").id
+  const twin = p.board.file({ kind: "idea", title: "Twin" }, "owner").id
+  p.board.link(child, { type: "part_of", target: epic }, "owner")
+  p.board.link(child, { type: "depends_on", target: blocker }, "owner")
+  p.board.link(related, { type: "depends_on", target: child }, "owner")
+  p.board.link(child, { type: "related_to", target: related }, "owner")
+  p.board.link(child, { type: "duplicates", target: copy }, "owner")
+  p.board.link(twin, { type: "duplicates", target: child }, "owner")
+  p.clear()
+  assert.equal(await p.cli(["show", child]), 0)
+  assert.match(p.text(), new RegExp([
+    "Relations",
+    `  parent: ${epic} Epic`,
+    `  blocked by: ${blocker} Blocker`,
+    `  blocks: ${related} Related`,
+    `  related: ${related} Related`,
+    `  duplicates: ${copy} Copy`,
+    `  duplicated by: ${twin} Twin`,
+  ].join("\n")))
+  assert.doesNotMatch(p.text(), /^part_of:/m)
+  assert.doesNotMatch(p.text(), /^depends on:/m)
+  p.clear()
+  assert.equal(await p.cli(["show", epic]), 0)
+  assert.match(p.text(), /Relations\n  children: 0\/1\n/)
   p.board.close()
 })
 

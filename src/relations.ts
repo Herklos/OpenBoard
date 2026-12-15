@@ -122,6 +122,46 @@ export function descendantsOf<T extends HierarchyRecord>(root: string, records: 
   return { records: out, truncated }
 }
 
+type RelationBrief = { id: string; title?: string }
+
+/** Plain lines for the relations a record view already groups. */
+export function relationLines(record: {
+  relations?: {
+    parent?: RelationBrief[]
+    children?: RelationBrief[]
+    blocked_by?: RelationBrief[]
+    blocks?: RelationBrief[]
+    related?: RelationBrief[]
+    duplicates?: RelationBrief[]
+    duplicated_by?: RelationBrief[]
+  }
+  rollup?: { done: number; total: number }
+}): string[] {
+  const rel = record.relations
+  if (!rel) return []
+  const names = (rows: RelationBrief[] | undefined) => (rows ?? []).map((row) => row.title ? `${row.id} ${row.title}` : row.id).join(", ")
+  const lines: string[] = []
+  const parent = names(rel.parent)
+  if (parent) lines.push(`parent: ${parent}`)
+  if ((rel.children?.length ?? 0) > 0) {
+    const done = record.rollup?.done ?? 0
+    const total = record.rollup?.total ?? rel.children!.length
+    lines.push(`children: ${done}/${total}`)
+  }
+  for (const [label, key] of [
+    ["blocked by", "blocked_by"],
+    ["blocks", "blocks"],
+    ["related", "related"],
+    ["duplicates", "duplicates"],
+    ["duplicated by", "duplicated_by"],
+  ] as const) {
+    const text = names(rel[key])
+    if (text) lines.push(`${label}: ${text}`)
+  }
+  if (!lines.length) return []
+  return ["Relations", ...lines.map((line) => `  ${line}`)]
+}
+
 /** Names records an old journal left with several parents or a part_of cycle. Read-only. */
 export function hierarchyWarnings(records: readonly HierarchyRecord[]): string[] {
   const lines: string[] = []

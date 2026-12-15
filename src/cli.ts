@@ -29,7 +29,7 @@ import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
-import { hierarchyWarnings, parentId, resolveRelation } from "./relations.ts"
+import { hierarchyWarnings, parentId, relationLines, resolveRelation } from "./relations.ts"
 import { formatTree } from "./rollup.ts"
 import { recordUsage } from "./stats.ts"
 import { taskWithoutSpecWarning } from "./guards.ts"
@@ -404,9 +404,11 @@ Next:
           const blocked = claimBlockedSentence(board, r, now())
           if (blocked) out(blocked)
           if (r.cites.length) out(`cites: ${r.cites.join(", ")}`)
-          const dependencies = r.links.filter((link) => link.type === "depends_on").map((link) => link.target)
-          if (dependencies.length) out(`depends on: ${dependencies.join(", ")}`)
-          for (const { type, target } of r.links) if (type !== "depends_on") out(`${type}: ${target}`)
+          const viewed = viewsFromBoard(board, { now: now(), view: "record", id: r.id })
+          const recordView = viewed.record
+          if (recordView && typeof recordView === "object") {
+            for (const line of relationLines(recordView as Parameters<typeof relationLines>[0])) out(line)
+          }
           if (r.tags.length) out(`tags: ${r.tags.join(", ")}`)
           if (expired) out(`lease expired ${expired}`)
           else if (r.run.lease) out(`lease: ${r.run.lease.role} (${r.run.lease.model}) until ${r.run.lease.expiresAt}`)
@@ -1043,7 +1045,29 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
   return finish(boardDir, name, wait, out, err, cmd)
 }
 const QUEUED_LINE = "queued for the server (not applied yet); openboard inbox shows it"
+function linkSentence(boardDir: string, cmd: string, text: string, name: string): string {
+  if (text.startsWith("queued ")) return QUEUED_LINE
+  let body: { id?: unknown; type?: unknown; target?: unknown; closed?: unknown }
+  try { body = JSON.parse(text) } catch { return text }
+  let args: Record<string, unknown> = {}
+  try {
+    const saved = JSON.parse(readFileSync(join(boardDir, "inbox", "done", name), "utf8")) as { args?: Record<string, unknown> }
+    if (saved.args && typeof saved.args === "object") args = saved.args
+  } catch { /* the stored link is still named */ }
+  const relation = typeof args.relation === "string" ? args.relation : typeof body.type === "string" ? body.type : ""
+  const id = typeof args.id === "string" ? args.id : typeof body.id === "string" ? body.id : ""
+  const target = typeof args.target === "string" ? args.target : typeof body.target === "string" ? body.target : ""
+  if (!id || !relation || !target) return text
+  let line = `${cmd === "unlink" ? "unlinked" : "linked"} ${id} ${relation} ${target}`
+  if (cmd === "link" && typeof body.id === "string" && typeof body.type === "string" && typeof body.target === "string") {
+    const stored = `${body.id} ${body.type} ${body.target}`
+    if (`${id} ${relation} ${target}` !== stored) line += ` (stored as ${stored})`
+  }
+  if (typeof body.closed === "string") line += ` and cancelled ${body.closed}`
+  return line
+}
 function decisionText(boardDir: string, cmd: string, text: string, name = ""): string {
+  if (cmd === "link" || cmd === "unlink") return linkSentence(boardDir, cmd, text, name)
   if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue" && cmd !== "cancel" && cmd !== "file") return text
   if (text.startsWith("queued ")) return QUEUED_LINE
   let body: { id?: unknown; phase?: unknown; step?: unknown; already?: unknown; kind?: unknown; title?: unknown }
