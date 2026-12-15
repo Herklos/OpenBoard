@@ -47,8 +47,6 @@ export function Search({ onClose }: { onClose: () => void }) {
       return
     }
     if (event.key === "Tab") {
-      event.preventDefault()
-      event.stopPropagation()
       setPicked(cycleSearchGroup(group, tabs, event.shiftKey))
       return
     }
@@ -127,7 +125,7 @@ export function Search({ onClose }: { onClose: () => void }) {
   const hash = contextHash(domains.value)
   return (
     <Dialog title="Search" bare titleId="search-title" onClose={onClose}>
-      <div data-search onKeyDown={onKey}>
+      <div data-search>
         <div class="search-field">
           <SearchIcon size={16} aria-hidden="true" />
           <label class="clip" for="search-q">Search</label>
