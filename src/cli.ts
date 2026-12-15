@@ -1223,6 +1223,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   }
   try {
     const cfg = loadConfig(join(root, ".board"))
+    for (const warning of cfg.warnings ?? []) line("warn", "roles", warning)
     try { ownershipMap(Object.values(cfg.domains)) }
     catch (e) { line("FAIL", "owns", e instanceof Error ? e.message : String(e)) }
     if (existsSync(join(root, ".board/config.yaml"))) {

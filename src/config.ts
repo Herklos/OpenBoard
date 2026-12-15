@@ -461,6 +461,7 @@ export type Config = {
   roles: Record<string, Role>
   families: { contains: string; family: string }[]
   workflows: Record<string, Workflow>
+  warnings?: string[]
 }
 
 const DEFAULT_FAMILIES = [
@@ -684,6 +685,24 @@ export function loadRunnerConfig(boardDir: string): RunnerConfig {
   catch (e) { return { ...parseRunner(undefined), error: `runner: config.yaml cannot be read (${e instanceof Error ? e.message : String(e)})` } }
 }
 
+function ignoredRoleFields(file: string, domainRoles: unknown, configRoles: unknown): string[] {
+  if (!domainRoles || typeof domainRoles !== "object" || Array.isArray(domainRoles)) return []
+  if (!configRoles || typeof configRoles !== "object" || Array.isArray(configRoles)) return []
+  const warnings: string[] = []
+  for (const [name, domainRole] of Object.entries(domainRoles as Record<string, unknown>)) {
+    const configRole = (configRoles as Record<string, unknown>)[name]
+    if (!configRole || typeof configRole !== "object" || Array.isArray(configRole)) continue
+    if (!domainRole || typeof domainRole !== "object" || Array.isArray(domainRole)) continue
+    const cfg = configRole as Record<string, unknown>
+    if (cfg.class === undefined && cfg.providers !== undefined) continue
+    for (const field of Object.keys(domainRole)) {
+      if (Object.hasOwn(cfg, field)) continue
+      warnings.push(`roles.${name}.${field} in .board/domains/${file} is ignored because .board/config.yaml defines roles.${name}; move it to config.yaml`)
+    }
+  }
+  return warnings
+}
+
 export function loadConfig(boardDir: string): Config {
   const cfgPath = join(boardDir, "config.yaml")
   const raw = existsSync(cfgPath) ? (parse(readFileSync(cfgPath, "utf8"), { prettyErrors: false }) ?? {}) : {}
@@ -700,6 +719,7 @@ export function loadConfig(boardDir: string): Config {
   const enabled = raw.push?.enabled === undefined ? true : raw.push.enabled
   if (typeof enabled !== "boolean") throw new Error("push.enabled must be a boolean.")
   const domains: Record<string, Domain> = Object.create(null)
+  const domainRoles: { file: string; roles: unknown }[] = []
   const domainsDir = join(boardDir, "domains")
   if (existsSync(domainsDir)) {
     const descriptors = new Map<string, string>()
@@ -708,7 +728,9 @@ export function loadConfig(boardDir: string): Config {
       const previous = descriptors.get(name)
       if (previous) throw new Error(`domain ${name} is defined twice (${previous}, ${f})`)
       descriptors.set(name, f)
-      domains[name] = parseDomain(name, readFileSync(join(domainsDir, f), "utf8"))
+      const text = readFileSync(join(domainsDir, f), "utf8")
+      domains[name] = parseDomain(name, text)
+      domainRoles.push({ file: f, roles: parse(text, { prettyErrors: false })?.roles })
     }
   }
   const roles: Record<string, Role> = Object.assign(Object.create(null), ...Object.values(domains).map((d) => d.roles))
@@ -739,7 +761,8 @@ export function loadConfig(boardDir: string): Config {
   const server = raw.server
   const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
   const observability = parseObservability(raw.observability)
-  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds }
+  const warnings = domainRoles.flatMap((source) => ignoredRoleFields(source.file, source.roles, raw.roles))
+  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds, ...(warnings.length ? { warnings } : {}) }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

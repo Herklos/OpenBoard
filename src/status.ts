@@ -362,7 +362,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     .map((group) => loginNeededLine(group.provider, group.roles))
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board),
-    attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected, ...usageWarnings(board.events, board.config.usage?.warn, facts.now).map(({ text }) => text)],
+    attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected, ...usageWarnings(board.events, board.config.usage?.warn, facts.now).map(({ text }) => text), ...(board.config.warnings ?? [])],
     ...(login.length ? { login } : {}),
     ...(facts.requireConfiguredModel === false ? { requireConfiguredModel: false } : {}),
     ...(readyNotTriggered(board, undefined, facts.readonly).length ? { ready: readyNotTriggered(board, undefined, facts.readonly) } : {}),
