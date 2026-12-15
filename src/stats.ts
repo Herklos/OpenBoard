@@ -5,7 +5,7 @@ import type { UsageWarn } from "./config.ts"
 import type { TokenUse } from "./cause.ts"
 import { countPhrase, formatCost, formatTokenCount } from "./text.ts"
 
-export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "chart", "roles", "ownerFiled", "gates", "usage"] as const
+export const STATS_KEYS = ["window", "tasksPerHour", "parallelism", "held", "requeued", "tasks", "finished", "chart", "roles", "ownerFiled", "gates", "usage"] as const
 export const USAGE_KEYS = ["sessions", "input", "output", "reasoning", "cacheRead", "total", "cost"] as const
 export const TASK_KEYS = ["id", "waitMs", "buildMs", "reviewWaitMs", "reviewMs", "totalMs", "humanMs"] as const
 export const ROLE_KEYS = ["sessions", "occupied", "idle", "limit", "failures", "rejections", "cycleMs"] as const
@@ -45,7 +45,8 @@ export type UsageRow = {
   /** Sessions in the row with no cost. Set only when some other session did report a cost. */
   missingCost?: number
 }
-export type UsageStats = { byRole: Record<string, UsageRow>; byModel: Record<string, UsageRow>; byProvider: Record<string, UsageRow> }
+export type UsageStats = { byRole: Record<string, UsageRow>; byModel: Record<string, UsageRow>; byProvider: Record<string, UsageRow>; total: UsageRow }
+export type FinishedStats = { count: number; medianMs: StatValue; byKind: Record<string, number> }
 export type StatsChart = {
   days: number[]
   timeMs: { working: number; you: number; merge: number; held: number }
@@ -59,6 +60,7 @@ export type BoardStats = {
   held: StatValue
   requeued: StatValue
   tasks: TaskStats[]
+  finished: FinishedStats
   chart: StatsChart
   roles: Record<string, RoleStats> | string
   ownerFiled: Record<string, number>
@@ -81,8 +83,8 @@ function bound(flag: string, value: string | undefined): number | undefined {
   return ms
 }
 
-function median(values: number[]): StatValue {
-  if (!values.length) return na("no leases")
+function median(values: number[], empty = "no leases"): StatValue {
+  if (!values.length) return na(empty)
   values.sort((a, b) => a - b)
   const middle = Math.floor(values.length / 2)
   return values.length % 2 ? values[middle]! : (values[middle - 1]! + values[middle]!) / 2
@@ -90,7 +92,9 @@ function median(values: number[]): StatValue {
 
 const emptyChart = (): StatsChart => ({ days: [], timeMs: { working: 0, you: 0, merge: 0, held: 0 }, occupancy: [], maxParallel: 0 })
 const empty = (reason: string): BoardStats => ({
-  window: na(reason), tasksPerHour: na(reason), parallelism: na(reason), held: na(reason), requeued: na(reason), tasks: [], chart: emptyChart(), roles: na(reason),
+  window: na(reason), tasksPerHour: na(reason), parallelism: na(reason), held: na(reason), requeued: na(reason), tasks: [],
+  finished: { count: 0, medianMs: na(reason === "no events" ? "no finished cards" : reason), byKind: {} },
+  chart: emptyChart(), roles: na(reason),
   ownerFiled: {}, gates: {}, usage: na(reason),
 })
 
@@ -183,15 +187,6 @@ function usageSample(role: string, data: Record<string, unknown>): UsageSample {
   return { role, model: named, tokens, cost, duration: typeof diag?.duration_ms === "number" ? diag.duration_ms : undefined }
 }
 
-function knownUsage(samples: UsageSample[], kind: "tokens" | "cost"): { value: number | "n/a"; missing: number } {
-  const known = samples.filter((sample) => kind === "tokens" ? sample.tokens : sample.cost !== undefined)
-  if (!known.length) return { value: "n/a", missing: samples.length }
-  const value = kind === "tokens"
-    ? known.reduce((sum, sample) => sum + TOKEN_FIELDS.reduce((part, key) => part + (sample.tokens![key] ?? 0), 0), 0)
-    : known.reduce((sum, sample) => sum + sample.cost!, 0)
-  return { value, missing: samples.length - known.length }
-}
-
 export function partialUsageText(usage: Pick<UsageRow, "total" | "missingTokens">): string | undefined {
   if (typeof usage.total !== "number" || !usage.missingTokens) return
   const sessions = usage.missingTokens === 1 ? "1 session" : `${usage.missingTokens} sessions`
@@ -201,10 +196,12 @@ export function partialUsageText(usage: Pick<UsageRow, "total" | "missingTokens"
 function usageRow(samples: UsageSample[]): UsageRow {
   const withTokens = samples.filter((sample) => sample.tokens)
   const withCost = samples.filter((sample) => sample.cost !== undefined)
-  const tokensKnown = withTokens.length > 0 && withTokens.length === samples.length
-  const costKnown = withCost.length > 0 && withCost.length === samples.length
+  const tokensKnown = withTokens.length > 0
+  const costKnown = withCost.length > 0
   const sum = (key: keyof TokenUse) => withTokens.reduce((n, sample) => n + (sample.tokens![key] ?? 0), 0)
   const missing = na("not reported")
+  const missingTokens = samples.length - withTokens.length
+  const missingCost = samples.length - withCost.length
   return {
     sessions: samples.length,
     input: tokensKnown ? sum("input") : missing,
@@ -213,6 +210,8 @@ function usageRow(samples: UsageSample[]): UsageRow {
     cacheRead: tokensKnown ? sum("cache_read") : missing,
     total: tokensKnown ? sum("input") + sum("output") + sum("reasoning") + sum("cache_read") + sum("cache_write") : missing,
     cost: costKnown ? withCost.reduce((n, sample) => n + sample.cost!, 0) : missing,
+    ...(tokensKnown && missingTokens > 0 ? { missingTokens } : {}),
+    ...(costKnown && missingCost > 0 ? { missingCost } : {}),
   }
 }
 
@@ -227,8 +226,10 @@ type RecordUsage = { tokens?: number; cost_usd?: number; duration_ms?: number; s
 export function recordUsage(events: readonly Pick<BoardEvent, "type" | "data">[]): Map<string, RecordUsage> {
   const groups = new Map<string, UsageSample[]>()
   for (const { type, data } of events) {
-    if (type !== "runner_stopped" || typeof data.record !== "string" || typeof data.role !== "string") continue
-    pushUsage(groups, data.record, usageSample(data.role, data))
+    const diag = isObject(data.diag) ? data.diag : undefined
+    const id = typeof data.record === "string" ? data.record : typeof diag?.card === "string" ? diag.card : undefined
+    if (type !== "runner_stopped" || !id || typeof data.role !== "string") continue
+    pushUsage(groups, id, usageSample(data.role, data))
   }
   const result = new Map<string, RecordUsage>()
   for (const [id, samples] of groups) {
@@ -254,14 +255,7 @@ export function todayUsage(events: readonly Pick<BoardEvent, "type" | "ts" | "da
     const at = msOf(event.ts)
     if (at !== undefined && at >= start && at <= end) samples.push(usageSample(role, event.data))
   }
-  const row = usageRow(samples)
-  const tokens = knownUsage(samples, "tokens")
-  const cost = knownUsage(samples, "cost")
-  return {
-    ...row,
-    ...(tokens.value === "n/a" ? {} : { total: tokens.value, ...(tokens.missing ? { missingTokens: tokens.missing } : {}) }),
-    ...(cost.value === "n/a" ? {} : { cost: cost.value, ...(cost.missing ? { missingCost: cost.missing } : {}) }),
-  }
+  return usageRow(samples)
 }
 
 export type UsageStopKey = "tokens" | "cost"
@@ -378,6 +372,8 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
   const tasks = new Map<string, TaskAcc>()
   const phase = new Map<string, string>()
   const kinds = new Map<string, string>()
+  const filedAt = new Map<string, number>()
+  const doneAt = new Map<string, number>()
   const ownerFiled = new Map<string, number>()
   const gates = new Map<string, GateStats>()
   const requeued = new Set<string>()
@@ -454,6 +450,7 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
       if (inWindow(t) && isObject(data.by) && data.by.role === "owner") {
         ownerFiled.set(data.kind, (ownerFiled.get(data.kind) ?? 0) + 1)
       }
+      if (!filedAt.has(id)) filedAt.set(id, t)
       if (data.kind === "task") tasks.set(id, { id, filed: t, human: [] })
     }
     const task = tasks.get(id)
@@ -485,7 +482,10 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
       }
       if (typeof data.phase === "string") closeHeld(id, data.phase, t)
       if (task && event.type === "advanced" && isObject(data.last) && task.submit === undefined) task.submit = t
-      if (task && (data.phase === "done" || data.status === "done")) task.done = t
+      if (data.phase === "done" || data.status === "done") {
+        if (task) task.done = t
+        doneAt.set(id, t)
+      }
     }
     if (PHASE_EVENTS.has(event.type)) {
       const claim = claims.get(id)
@@ -513,8 +513,8 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     }
   }
 
-  const finished = [...tasks.values()].filter((task) => task.done !== undefined && inWindow(task.done))
-  finished.sort((a, b) => a.done! - b.done! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const finishedTasks = [...tasks.values()].filter((task) => task.done !== undefined && inWindow(task.done))
+  finishedTasks.sort((a, b) => a.done! - b.done! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   let held = 0
   for (const value of phase.values()) if (value === "held") held++
 
@@ -608,11 +608,24 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     pushUsage(usageByProvider, provider, sample)
   }
   const usage: UsageStats | string = usageSamples.length
-    ? { byRole: usageMap(usageByRole), byModel: usageMap(usageByModel), byProvider: usageMap(usageByProvider) }
+    ? { byRole: usageMap(usageByRole), byModel: usageMap(usageByModel), byProvider: usageMap(usageByProvider), total: usageRow(usageSamples) }
     : na(emptyWindow ? "empty window" : "no runner_stopped")
+  const byKind: Record<string, number> = {}
+  const cycles: number[] = []
+  let finishedCount = 0
+  for (const [id, t] of [...doneAt.entries()].filter(([, t]) => inWindow(t)).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    finishedCount++
+    const kind = kinds.get(id)
+    if (kind) byKind[kind] = (byKind[kind] ?? 0) + 1
+    const filed = filedAt.get(id)
+    if (filed !== undefined && t >= filed) cycles.push(t - filed)
+  }
+  const finishedKinds: Record<string, number> = {}
+  for (const kind of Object.keys(byKind).sort()) finishedKinds[kind] = byKind[kind]!
+  const finished: FinishedStats = { count: finishedCount, medianMs: median(cycles, "no finished cards"), byKind: finishedKinds }
 
   const window = emptyWindow && !(until !== undefined && windowMs === 0) ? na("empty window") : { since: new Date(sinceMs).toISOString(), until: new Date(last).toISOString() }
-  const taskRows = finished.map(finishTask)
+  const taskRows = finishedTasks.map(finishTask)
   const num = (value: StatValue) => typeof value === "number" ? value : 0
   let working = 0
   let you = 0
@@ -635,7 +648,7 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
     t = next.getTime()
   }
   if (!days.length) { days.push(0); mids.push(dayStart.getTime()) }
-  for (const task of finished) {
+  for (const task of finishedTasks) {
     let index = 0
     while (index + 1 < mids.length && task.done! >= mids[index + 1]!) index++
     days[index] = (days[index] ?? 0) + 1
@@ -678,11 +691,12 @@ export function boardStats(events: readonly BoardEvent[], opts: { since?: string
   const chart: StatsChart = { days, timeMs: { working, you, merge, held: heldMs }, occupancy, maxParallel }
   return {
     window,
-    tasksPerHour: emptyWindow ? na("empty window") : round6(finished.length * 3_600_000 / windowMs),
+    tasksPerHour: emptyWindow ? na("empty window") : round6(finishedTasks.length * 3_600_000 / windowMs),
     parallelism: sawRunner && !emptyWindow ? parallelism : na(emptyWindow ? "empty window" : "no runner_started"),
     held,
     requeued: requeued.size,
     tasks: taskRows,
+    finished,
     chart,
     roles: leaseStats.size || (sawRunner && !emptyWindow) ? roles : na(emptyWindow ? "empty window" : "no runner_started"),
     ownerFiled: Object.fromEntries([...ownerFiled.keys()].sort().map((kind) => [kind, ownerFiled.get(kind)!])),
@@ -714,6 +728,8 @@ export function formatStats(stats: BoardStats): string {
   for (const task of stats.tasks) {
     lines.push(`  ${task.id}: wait ${task.waitMs}, build ${task.buildMs}, review_wait ${task.reviewWaitMs}, review ${task.reviewMs}, total ${task.totalMs}, human ${task.humanMs}`)
   }
+  const kindText = Object.entries(stats.finished.byKind).map(([kind, n]) => `${kind} ${n}`).join(", ")
+  lines.push(`finished: ${stats.finished.count}${kindText ? ` (${kindText})` : ""}, median ${stats.finished.medianMs}`)
   lines.push("roles:")
   if (typeof stats.roles === "string") lines.push(`  ${stats.roles}`)
   else {

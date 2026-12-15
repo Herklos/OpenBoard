@@ -1,4 +1,5 @@
 import { countPhrase, formatCost, formatTokenCount } from "../../text.ts"
+import { duration } from "../text.ts"
 import { eventSentence } from "../event-label.ts"
 import type { TodayFacts } from "../live.ts"
 import { homePill, humanDuration } from "./model.ts"
@@ -222,21 +223,6 @@ export function usageName(name: string): { model: string; provider: string } {
   }
 }
 
-export function tokenHeadline(usage: unknown): { text: string; reason?: string } {
-  if (!usage || typeof usage !== "object") return shownStat(usage)
-  const rows = Object.values((usage as { byModel?: Record<string, { total?: unknown }> }).byModel ?? {})
-  const totals = rows.map((row) => row.total).filter((value): value is number => typeof value === "number" && Number.isFinite(value))
-  if (!totals.length) return { text: "n/a" }
-  return { text: formatTokenCount(totals.reduce((sum, value) => sum + value, 0)) }
-}
-
-export function medianMs(values: unknown[]): number | undefined {
-  const nums = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value > 0).sort((a, b) => a - b)
-  if (!nums.length) return
-  const mid = Math.floor(nums.length / 2)
-  return nums.length % 2 ? nums[mid] : (nums[mid - 1]! + nums[mid]!) / 2
-}
-
 export function timeEmpty(parts: number[]): boolean {
   return parts.every((part) => part < 1000)
 }
@@ -303,10 +289,38 @@ export function metaLine(item: BoardItem): string {
   return [item.owner_role || item.role, ageText(item.ageSeconds)].filter(Boolean).join(" · ")
 }
 
-export function cycleReason(values: unknown[]): string | undefined {
-  if (medianMs(values) !== undefined) return
-  const reasons = [...new Set(values.map((value) => shownStat(value).reason).filter((reason): reason is string => Boolean(reason)))]
-  return reasons.length === 1 ? reasons[0] : undefined
+function partialNote(missing: unknown): string | undefined {
+  if (typeof missing !== "number" || missing <= 0) return
+  const sessions = missing === 1 ? "1 session" : `${missing} sessions`
+  return `partial: ${sessions} without usage`
+}
+
+export function statsTiles(view: {
+  finished?: { count?: number; medianMs?: unknown; byKind?: Record<string, number> }
+  usage?: { total?: { total?: unknown; cost?: unknown; missingTokens?: unknown; missingCost?: unknown } } | string
+}): { cards: string; kinds: string; cycle: string; cycleNote?: string; tokens: string; tokenNote?: string; spend: string; spendNote?: string } {
+  const finished = view.finished
+  const cards = String(finished?.count ?? 0)
+  const kinds = Object.entries(finished?.byKind ?? {}).map(([kind, n]) => `${n} ${kind}`).join(", ")
+  const cycleRaw = finished?.medianMs
+  const cycle = typeof cycleRaw === "number" ? duration(cycleRaw) : "n/a"
+  const cycleNote = typeof cycleRaw === "number" ? undefined : shownStat(cycleRaw).reason
+  const usage = view.usage && typeof view.usage === "object" ? view.usage : undefined
+  const total = usage?.total
+  const tokens = !usage ? shownStat(view.usage) : typeof total?.total === "number" ? { text: formatTokenCount(total.total) } : shownStat(total?.total)
+  const spend = !usage ? shownStat(view.usage) : typeof total?.cost === "number" ? { text: formatCost(total.cost) } : shownStat(total?.cost)
+  const tokenNote = partialNote(total?.missingTokens)
+  const spendNote = partialNote(total?.missingCost)
+  return {
+    cards,
+    kinds,
+    cycle,
+    ...(cycleNote ? { cycleNote } : {}),
+    tokens: tokens.text,
+    ...(tokenNote ? { tokenNote } : {}),
+    spend: spend.text,
+    ...(spendNote ? { spendNote } : {}),
+  }
 }
 
 export function recordsQuery(kinds: string[], statuses: string[] = []): string {

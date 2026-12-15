@@ -28,7 +28,6 @@ import { readActivity, type ActivityLine } from "../activity.ts"
 import { cardEvents } from "../observe.ts"
 import { mergeFeed, sessionView, visibleActivity, withJournalSentences } from "./feed.ts"
 import { renderToday, renderWorking, todayFacts, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
-import { renderStats } from "./stats-html.ts"
 import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./queue.ts"
 import { openUrl } from "./open.ts"
@@ -232,7 +231,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             : raw && Number.isFinite(Date.parse(raw)) ? raw : undefined
           const stats = boardStats(board.events, { since, verifiers: verifierRoles(board.config.roles) })
           const shaped = { ...stats, tasks: stats.tasks.slice(-50) }
-          views.stats = { ...shaped, html: renderStats(shaped, raw === "30d" ? "30d" : "7d") }
+          views.stats = shaped
           continue
         }
         const part = viewsFromBoard(board, { ...opts, view: name, needsIds: !filters?.view })

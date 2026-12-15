@@ -6,11 +6,9 @@ import test from "node:test"
 import { EventLog, type BoardEvent } from "../src/events.ts"
 import { localTime } from "../src/clock.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
-import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, partialUsageText, todayUsage, usageStopReport, type RoleStats } from "../src/stats.ts"
+import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, partialUsageText, recordUsage, todayUsage, usageStopReport, type RoleStats } from "../src/stats.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { Board } from "../src/store.ts"
-import { renderStats } from "../src/web/stats-html.ts"
-import { statsRoleMeta } from "../src/web/text.ts"
 import { tmp, tmpProject } from "./helpers.ts"
 
 const T0 = Date.parse("2026-06-01T00:00:00.000Z")
@@ -100,9 +98,7 @@ test("two overlapping builders, exact task durations, and human wait kept out of
   assert.match(formatStats(stats), /n\/a \(no claim\)/)
   assert.match(formatStats(stats), /reviewer: 1 session, occupied/)
   assert.match(formatStats(stats), /builder: 2 sessions, occupied/)
-  assert.equal(statsRoleMeta("1", "0", "0", "none"), "1 session, 0 idle, limit 0, failures none")
-  assert.equal(statsRoleMeta("2", "0", "0", "none"), "2 sessions, 0 idle, limit 0, failures none")
-  assert.match(renderStats(stats as unknown as Record<string, unknown>), /Max parallelism: /)
+  assert.match(formatStats(stats), /finished: 3/)
   const doc = readFileSync(new URL("../docs/STATS.md", import.meta.url), "utf8")
   for (const key of [...STATS_KEYS, ...TASK_KEYS, ...ROLE_KEYS, ...PARALLEL_KEYS]) assert.ok(doc.includes(key), key)
 })
@@ -292,7 +288,7 @@ test("usage totals by role, model and provider, and a session without usage is n
   const stats = boardStats(events, { since: at(1), until: at(10), verifiers })
   assert.equal(typeof stats.usage, "object")
   const usage = stats.usage as { byRole: Record<string, Record<string, unknown>>; byModel: Record<string, Record<string, unknown>>; byProvider: Record<string, Record<string, unknown>> }
-  assert.deepEqual(Object.keys(usage).sort(), ["byModel", "byProvider", "byRole"])
+  assert.deepEqual(Object.keys(usage).sort(), ["byModel", "byProvider", "byRole", "total"])
   assert.deepEqual(usage.byRole.builder, { sessions: 2, input: 725_000, output: 20_000, reasoning: 5_000, cacheRead: 0, total: 750_000, cost: 1.5 })
   assert.deepEqual(usage.byRole.reviewer, { sessions: 1, input: "n/a (not reported)", output: "n/a (not reported)", reasoning: "n/a (not reported)", cacheRead: "n/a (not reported)", total: "n/a (not reported)", cost: "n/a (not reported)" })
   assert.equal(usage.byRole.planner, undefined)
@@ -338,21 +334,7 @@ test("stats text and the usage table print cost as dollars and keep the raw numb
   const text = formatStats(stats)
   assert.match(text, /xai\/grok:.*cost \$0\.14/)
   assert.match(text, /mistral\/small:.*cost <\$0\.01/)
-  const html = renderStats({ ...stats, tasks: [{ totalMs: 1 }, { totalMs: 1 }, { totalMs: 1 }] })
-  assert.match(html, /\$0\.14/)
-  assert.match(html, /&lt;\$0\.01/)
   assert.equal(JSON.parse(JSON.stringify(stats)).usage.byModel["xai/grok"].cost, 0.1405216)
-})
-
-test("web Stats with fewer than 3 finished cards skips charts", () => {
-  const html = renderStats({
-    roles: { builder: { sessions: 1, idle: 0, limit: 0, failures: {} } },
-    tasks: [],
-    held: 0,
-    requeued: 0,
-  })
-  assert.match(html, /Not enough data for charts yet\./)
-  assert.doesNotMatch(html, /1 session, 0 idle/)
 })
 
 test("stats text and the stats screen show the window in local time", () => {
@@ -361,8 +343,43 @@ test("stats text and the stats screen show the window in local time", () => {
   const until = localTime(at(5), true)
   const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   assert.match(formatStats(stats), new RegExp(`window: since ${escape(since)} until ${escape(until)}`))
-  assert.match(renderStats(stats), new RegExp(`since ${escape(since)} until ${escape(until)}`))
   assert.deepEqual(JSON.parse(JSON.stringify(stats)).window, { since: at(2), until: at(5) })
+})
+
+test("fixture usage sums the sessions that reported and counts every kind that reached done", () => {
+  const events = JSON.parse(readFileSync(new URL("./fixtures/stats-journal.json", import.meta.url), "utf8")) as BoardEvent[]
+  const since = "2026-12-08T00:00:00.000Z"
+  const until = "2026-12-15T21:30:00.000Z"
+  const stats = boardStats(events, { since, until, verifiers: new Set(["reviewer"]) })
+  assert.equal(events.filter((event) => event.type === "runner_stopped").length, 20)
+  const usage = stats.usage as { total: { total: number; cost: number; missingTokens: number; missingCost: number }; byModel: Record<string, { total: unknown }> }
+  assert.deepEqual(
+    { total: usage.total.total, cost: usage.total.cost, missingTokens: usage.total.missingTokens, missingCost: usage.total.missingCost },
+    { total: 3927386, cost: 2.9775672, missingTokens: 13, missingCost: 13 },
+  )
+  assert.equal(usage.byModel["n/a (not reported)"]!.total, "n/a (not reported)")
+  assert.deepEqual(stats.finished, { count: 3, byKind: { spec_row: 3 }, medianMs: stats.finished.medianMs })
+  assert.equal(typeof stats.finished.medianMs, "number")
+  assert.match(formatStats(stats), /finished: 3/)
+  const usageByCard = recordUsage(events)
+  const near = (id: string, cost: number) => assert.ok(Math.abs((usageByCard.get(id)?.cost_usd ?? NaN) - cost) < 1e-6, id)
+  near("T-1", 1.858)
+  near("T-2", 0.988684)
+  near("S-3", 0.1308832)
+  const previousZone = process.env.TZ
+  process.env.TZ = "UTC"
+  try {
+    const day = todayUsage([
+      ev(1, 0, "runner_stopped", { role: "builder", session: "a", diag: { tokens: { input: 10 }, cost: 1 } }),
+      ev(2, 60, "runner_stopped", { role: "builder", session: "b" }),
+    ].map((event) => ({ ...event, ts: event.seq === 1 ? "2026-06-02T10:00:00.000Z" : "2026-06-02T11:00:00.000Z" })), new Date("2026-06-02T18:00:00.000Z"))
+    assert.equal(day.sessions, 2)
+    assert.equal(day.total, 10)
+    assert.equal(day.cost, 1)
+    assert.equal(day.missingTokens, 1)
+    assert.equal(day.missingCost, 1)
+    assert.equal(day.input, 10)
+  } finally { process.env.TZ = previousZone }
 })
 
 test("--until rejects missing, invalid, and reversed bounds even with no events", () => {
