@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { todayFacts } from "../src/web/live.ts"
+import { needPillKind } from "../src/web/render.ts"
 import { formatElapsed, isActive, leaseView, metricText, pageDate, pushLiveEvent, spendText } from "../src/web/app/present.ts"
 
 const now = new Date("2026-12-15T15:00:00.000Z")
@@ -62,6 +63,18 @@ test("live events append without polling and idle roles stay separate", () => {
   assert.equal(isActive({ state: "running", why: "Working: step 1 of at most 30." }), true)
   assert.equal(isActive({ state: "idle", why: "Waiting for you: T-1 needs a decision." }), true)
   assert.equal(isActive({ state: "idle", why: "Idle: no claimable work." }), false)
+})
+
+test("home need pills follow the item, including a blocked item and a question", () => {
+  const blocked = { id: "T-5", decision: "blocked: no remote font", requeueable: true, seen: { phase: "held" }, gate: false }
+  const question = { id: "T-4", kind: "task", decision: "which weight?", requeueable: true, seen: { phase: "awaiting_approval" }, gate: false }
+  const decision = { id: "D-1", kind: "decision", gate: true, seen: { phase: "awaiting_approval" } }
+  const approval = { id: "S-1", kind: "spec_row", gate: true, seen: { phase: "awaiting_approval" } }
+  assert.equal(needPillKind(blocked), "blocked")
+  assert.equal(needPillKind(question), "question")
+  assert.equal(needPillKind(decision), "decision")
+  assert.equal(needPillKind(approval), "approval")
+  assert.notEqual(needPillKind({ id: "X" }), "approval")
 })
 
 test("home keeps health, next up and the latest handoff from the snapshot", async () => {

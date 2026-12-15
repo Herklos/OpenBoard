@@ -273,6 +273,13 @@ export function needTypeOf(item: Record<string, unknown>): "approval" | "questio
   return "question"
 }
 
+export function needPillKind(item: Record<string, unknown>): "approval" | "decision" | "question" | "blocked" {
+  const type = needTypeOf(item)
+  if (type === "blocked") return "blocked"
+  if (item.kind === "decision") return "decision"
+  return type
+}
+
 function statusIcon(cls: string): string {
   if (cls === "live") return iconMarkup("check")
   if (cls === "reconnecting") return iconMarkup("alert")

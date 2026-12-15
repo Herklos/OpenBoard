@@ -140,6 +140,16 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
           assert.ok(Math.abs(layout.left - layout.right) <= 2, `${theme} centred ${layout.left} ${layout.right}`)
           assert.ok(layout.chips.length > 0, "id chips")
           for (const chip of layout.chips) assert.ok(chip < 80, `${theme} chip ${chip}`)
+          const nextLine = await browser.read(`(() => {
+            const row = document.querySelector("[data-next] li")
+            const chip = row?.querySelector(".idchip")?.getBoundingClientRect()
+            const title = row?.querySelector("b")?.getBoundingClientRect()
+            const reason = row?.querySelector(".clamp")?.getBoundingClientRect()
+            if (!chip || !title || !reason) return { same: false, below: false }
+            return { same: Math.abs(chip.top - title.top) < 4, below: reason.top >= chip.bottom - 2 }
+          })()`) as { same: boolean; below: boolean }
+          assert.equal(nextLine.same, true, `${theme} next id and title`)
+          assert.equal(nextLine.below, true, `${theme} next reason`)
         }
       }
     }

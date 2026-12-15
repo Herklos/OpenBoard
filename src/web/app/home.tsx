@@ -1,9 +1,9 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, go, home, liveAgents, needs } from "./data.ts"
 import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, spendText } from "./present.ts"
-import type { NeedItem } from "./data.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
+import { needPillKind } from "../render.ts"
 import { Pill } from "./ui/pill.tsx"
 
 function useNow(): number {
@@ -20,12 +20,6 @@ function age(seconds?: number): string {
   if (seconds < 3600) return `${Math.max(1, Math.floor(seconds / 60))}m`
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`
   return `${Math.floor(seconds / 86400)}d`
-}
-
-function needKind(item: NeedItem): string {
-  if ((item.blockers && item.blockers.length > 0) || item.decision?.startsWith("Blocked")) return "blocked"
-  if (item.kind === "decision") return "decision"
-  return "approval"
 }
 
 function healthTone(tag: string): string {
@@ -96,7 +90,7 @@ export function HomeScreen() {
                       <a href="#screen=needs" onClick={(event) => { event.preventDefault(); go("#screen=needs") }}>
                         <span class="item-top">
                           {item.id ? <IdChip id={item.id} /> : null}
-                          <Pill kind={needKind(item)} />
+                          <Pill kind={needPillKind(item)} />
                           <span class="grow" />
                           <span class="quiet">{age(item.ageSeconds)}</span>
                         </span>
@@ -115,8 +109,7 @@ export function HomeScreen() {
             <ol data-next>
               {(view.nextUp?.items ?? []).slice(0, 5).map((item) => (
                 <li key={item.id}>
-                  <span class="item-top"><IdChip id={item.id} /></span>
-                  <b>{item.title}</b>
+                  <span class="item-top"><IdChip id={item.id} /><b>{item.title}</b></span>
                   <span class="clamp">{item.reason}</span>
                   {item.role ? <span class="quiet">{item.role}</span> : null}
                 </li>
