@@ -1,0 +1,27 @@
+import type { LucideIcon } from "lucide-preact"
+import { AlertTriangle, Check, Clock, Gauge, Pause, Play, X } from "lucide-preact"
+
+const VOCAB: Record<string, { label: string; tone: string; icon?: LucideIcon }> = {
+  running: { label: "Running", tone: "accent", icon: Play },
+  waiting: { label: "Waiting", tone: "warn", icon: Pause },
+  approval: { label: "Approval", tone: "warn", icon: Pause },
+  decision: { label: "Decision", tone: "warn", icon: Pause },
+  blocked: { label: "Blocked", tone: "danger", icon: AlertTriangle },
+  failed: { label: "Failed", tone: "danger", icon: X },
+  limit: { label: "Limit", tone: "info", icon: Gauge },
+  done: { label: "Done", tone: "ok", icon: Check },
+  approved: { label: "Approved", tone: "ok", icon: Check },
+  queued: { label: "Queued", tone: "info", icon: Clock },
+  draft: { label: "Draft", tone: "neutral" },
+}
+
+export function Pill({ kind }: { kind: string }) {
+  const spec = VOCAB[kind] ?? { label: kind, tone: "neutral" }
+  const Icon = spec.icon
+  return (
+    <span class={`pill pill-${spec.tone}`}>
+      {Icon ? <Icon size={12} aria-hidden="true" /> : null}
+      {spec.label}
+    </span>
+  )
+}

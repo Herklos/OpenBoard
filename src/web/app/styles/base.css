@@ -1,0 +1,24 @@
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--t-body) var(--font-sans);
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#app { min-height: 100%; }
+.screen {
+  padding: var(--page-pad-y) var(--page-pad-x) calc(var(--page-pad-y) + var(--bottom-space, 0px));
+  max-width: 960px;
+}
+h1 { margin: 0; font: 650 var(--t-page) var(--font-sans); }
+@media (max-width: 479px) {
+  :root { --page-pad-x: 16px; }
+  .screen { padding-bottom: calc(24px + 64px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
