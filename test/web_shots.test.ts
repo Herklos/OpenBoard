@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -31,6 +31,13 @@ test("web-shots exits 1 when chrome publishes no debug port", { timeout: 60_000 
   assert.doesNotMatch(err, /fixture:/)
   assert.equal(code, 1)
   assert.match(err, /chrome started without a debug port/)
+})
+
+test("web-shots runs axe on every capture and fails serious or critical violations", () => {
+  const text = readFileSync(join(ROOT, "scripts/web-shots.mjs"), "utf8")
+  assert.match(text, /axe\.run\(document/)
+  assert.match(text, /impact === "serious" \|\| item\.impact === "critical"/)
+  assert.match(text, /capturePng[\s\S]*axe/)
 })
 
 test("shot plan covers the main screens, drawers, composer, search and states", () => {

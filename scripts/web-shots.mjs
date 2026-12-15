@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -10,6 +10,7 @@ import { Board, stepLabel } from "../src/store.ts"
 import { SHOT_HOME, SHOT_HOME_SIZES, SHOT_NEED_STATES, SHOT_OVERLAYS, SHOT_SCREENS, SHOT_SIZES, SHOT_THEMES } from "../src/web/shot-plan.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
+const axeSource = readFileSync(join(root, "node_modules/axe-core/axe.min.js"), "utf8")
 const shots = process.env.SHOTS || mkdtempSync(join(tmpdir(), "ob-web-shots-"))
 console.log(shots)
 const sizes = SHOT_SIZES.map((row) => [...row])
@@ -242,7 +243,23 @@ async function waitTheme(width, scheme) {
   return inner
 }
 
+async function axeViolations() {
+  if (!await read("typeof axe !== 'undefined'")) await read(axeSource)
+  const message = await send("Runtime.evaluate", {
+    expression: `axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`,
+    awaitPromise: true,
+    returnByValue: true,
+  })
+  const value = message.result?.result?.value
+  return Array.isArray(value) ? value : ["axe did not run"]
+}
+
 async function capturePng(name, width, height, scheme) {
+  const violations = await axeViolations()
+  if (violations.length) {
+    shotFailed = true
+    console.log(`axe ${name} ${width}x${height}-${scheme} ${violations.join("; ")}`)
+  }
   const shot = await send("Page.captureScreenshot", { format: "png" })
   const file = join(shots, `${name}-${width}x${height}-${scheme}.png`)
   writeFileSync(file, Buffer.from(shot.result.data, "base64"))

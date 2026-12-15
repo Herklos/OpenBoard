@@ -15,8 +15,8 @@ function findChrome(): string | undefined {
   return candidates.find((path) => existsSync(path))
 }
 
-function skipReason(chrome: string | undefined): string | false {
-  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) return "sandbox not usable"
+function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
   if (!chrome) return "no Chrome"
   return false
 }
@@ -62,7 +62,7 @@ async function openChrome(browser: string) {
 
 const ORDER = ["new", "status", "activity", "stats", "agents", "theme", "search"]
 
-test("the new app fits 1280, 820 and 390 in both themes", { skip: skipReason(findChrome()) }, async () => {
+test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
