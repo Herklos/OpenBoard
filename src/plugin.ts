@@ -113,12 +113,23 @@ function activityText(ev: { type?: string; data?: any }): { body: string; final:
   }
 }
 
+const PLUGIN_GEN = Symbol.for("openboard.pluginGen")
+
+function pluginGeneration(): { replaced: () => boolean } {
+  const bag = globalThis as typeof globalThis & { [PLUGIN_GEN]?: number }
+  const mine = (bag[PLUGIN_GEN] ?? 0) + 1
+  bag[PLUGIN_GEN] = mine
+  return { replaced: () => (bag[PLUGIN_GEN] ?? 0) > mine }
+}
+
 const strict = (v: unknown) => JSON.parse(JSON.stringify(v ?? null))
 const refusal = (error: string, message: string, next: string) => new Error(JSON.stringify({ error, message, next }, null, 2))
 
 export default {
   id: "openboard",
   async setup(ctx: any) {
+    const generation = pluginGeneration()
+    const stopReason = () => generation.replaced() ? "plugin_reloaded" as const : "demoted" as const
     const locationDir: string = ctx.location.directory
     const root: string = boardRoot(locationDir)
     let here = locationDir
@@ -401,7 +412,7 @@ export default {
       onDemote: async (board, write) => {
         forgetWriter(principal, board)
         writerStop.abort()
-        await runner?.halt(write)
+        await runner?.halt(write, stopReason())
         projections?.detach()
         for (const open of forms.values())
           await ctx.session.form.cancel({ sessionID: open.sessionID, formID: open.formID, message: "server read-only" }).catch(() => {})
@@ -732,7 +743,7 @@ export default {
       stop.abort()
       writerStop.abort()
       inboxWatch.close()
-      const stopping = runner?.halt(presence.mode === "writer" && presence.board.writable)
+      const stopping = runner?.halt(presence.mode === "writer" && presence.board.writable, stopReason())
       await presence.close()
       await stopping
     }
@@ -741,7 +752,7 @@ export default {
       stop.abort()
       writerStop.abort()
       inboxWatch?.close()
-      const stopping = runner?.halt(!!presence && presence.mode === "writer" && presence.board.writable)
+      const stopping = runner?.halt(!!presence && presence.mode === "writer" && presence.board.writable, stopReason())
       await presence?.close()
       await stopping
       throw e

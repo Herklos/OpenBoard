@@ -136,10 +136,10 @@ export class Runner {
   }
 
   /** Stop sessions. `write` records `runner_stopped` while this process still owns the journal. */
-  halt(write: boolean): Promise<void> {
+  halt(write: boolean, reason = "demoted"): Promise<void> {
     const live = [...this.active]
     for (const [, session] of live) session.stopping = true
-    if (write) for (const [id, session] of live) void this.finish(id, session, "demoted")
+    if (write) for (const [id, session] of live) void this.finish(id, session, reason)
     else this.active.clear()
     return this.enqueue(async () => {
       for (const [id] of live) {
@@ -883,7 +883,7 @@ export class Runner {
     }
     // Nothing to claim from the start is a race with another session, not a failed one.
     const quietStop = (reason === "idle" || reason === "step_limit") && !progress
-    const outcome = reason === "disabled" || reason === "stop_file" || reason === "demoted" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
+    const outcome = reason === "disabled" || reason === "stop_file" || reason === "demoted" || reason === "plugin_reloaded" || (reason === "claim_none" && !claimedAny && !progress) ? "neutral"
       : reason === "permission_pending" || reason === "permission_denied" ? "failed"
       : retrying || fromSession?.kind === "auth" ? "failed"
       : progress ? "advanced"
@@ -957,7 +957,7 @@ export class Runner {
     if (outcome === "failed" && cause && !cfg.error && threshold) {
       this.fileFailureSignal(role, cause, stopped.ts.slice(0, 10), threshold)
     }
-    if (reason !== "demoted" && reason !== "disabled" && reason !== "stop_file") void this.trigger()
+    if (reason !== "demoted" && reason !== "plugin_reloaded" && reason !== "disabled" && reason !== "stop_file") void this.trigger()
   }
 
   private fileFailureSignal(role: string, cause: Cause, day: string, threshold: number) {

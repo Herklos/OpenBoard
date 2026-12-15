@@ -52,7 +52,11 @@ test("an expired lease shows as expired in list, without writing the journal", (
   b.close()
   const before = readFileSync(p.log)
   const r = p.cli(["list"])
-  assert.match(r.out, /S-2.*lease expired/)
+  assert.match(r.out, /S-2.*lease expired 2020-01-01T00:40:00.000Z/)
+  assert.doesNotMatch(r.out, /S-2\s+\S+\s+\S+\s+leased\s/)
+  const show = p.cli(["show", "S-2"])
+  assert.match(show.out, /lease expired 2020-01-01T00:40:00.000Z/)
+  assert.doesNotMatch(show.out, /lease: .* until /)
   assert.deepEqual(readFileSync(p.log), before)
 })
 
