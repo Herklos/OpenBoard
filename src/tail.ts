@@ -334,7 +334,7 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
       if (!up) return `${t} ${d.by?.role ?? "owner"} filed ${d.id}`
       if (typeof d.handoff?.from === "string")
         return entry("handoff", `${label(value(d.handoff.from), up.source?.kind ?? "", up.source?.domain ?? "")} → ${label(id, up.target?.kind ?? "", up.target?.domain ?? "")}`)
-      return entry("flow", `filed ${id} ${value(d.kind)} “${value(d.title, 60)}” by ${value(d.by?.role) || "owner"}`)
+      return entry("flow", `filed ${id} ${value(d.kind)} “${value(d.title, typeof d.title === "string" ? d.title.length : 300)}” by ${value(d.by?.role) || "owner"}`)
     case "claimed": {
       const step = value(d.step)
       const who = value(d.lease?.role || d.role)

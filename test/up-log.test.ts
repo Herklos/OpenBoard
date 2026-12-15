@@ -193,7 +193,7 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       ["flow", "E-1 decided via form"],
       ["inbox", "approve E-1 via web"],
       ["inbox", "rejected: stale_approval"],
-      ["flow", `filed T-5 task “${"long ".repeat(12)}” by owner`],
+      ["flow", `filed T-5 task “${"long ".repeat(20)}” by owner`],
     ]
     const expected = level === "quiet" ? failures : [...flow, ...(level === "verbose" ? verboseOnly : []), ...failures, ...rest, ...(level === "verbose" ? laterStop : [])]
     const stamp = (iso: string) => new Date(iso).toTimeString().slice(0, 8)
