@@ -4,6 +4,7 @@ import type { TodayFacts } from "../live.ts"
 import type { SetupPayload } from "./model.ts"
 import { agentSearchMeta } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
+import { resolveRoute } from "./route.ts"
 import { showSkeleton, statusPill, SKELETON_AFTER_MS } from "./states.ts"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
@@ -176,36 +177,15 @@ function titleOf(name: string, title?: string): string {
   return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Domain"
 }
 
+let routeApplied = false
+
 function applyRoute(rows: DomainRow[]): void {
-  const params = new URLSearchParams(location.hash.replace(/^#/, ""))
-  const card = params.get("card")
-  if (card) {
-    routeKey.value = `card:${card}`
-    routeName.value = card
-    return
-  }
-  const screen = params.get("screen")
-  const globals: Record<string, string> = { home: "Home", needs: "Needs me", activity: "Activity", stats: "Stats", agents: "Agents", states: "States" }
-  if (screen && globals[screen]) {
-    routeKey.value = screen
-    routeName.value = globals[screen]
-    domainName.value = params.get("domain") || rows.find((row) => row.scope !== "global")?.name || ""
-    const domain = rows.find((row) => row.name === domainName.value)
-    newLabel.value = labelFor(domain?.defaultNew)
-    return
-  }
-  const picked = rows.find((row) => row.name === params.get("domain")) ?? rows.find((row) => row.scope !== "global") ?? rows[0]
-  domainName.value = picked?.name ?? ""
-  const tab = picked?.screens.find((item) => item.id === params.get("dscreen")) ?? picked?.screens[0]
-  if (tab?.builtin === "home") {
-    routeKey.value = "home"
-    routeName.value = "Home"
-    newLabel.value = labelFor(picked?.defaultNew)
-    return
-  }
-  routeKey.value = tab ? `domain:${picked?.name}:${tab.id}` : "home"
-  routeName.value = tab?.title ?? "Home"
-  newLabel.value = labelFor(tab?.kind ?? picked?.defaultNew)
+  const next = resolveRoute(location.hash, rows, routeApplied ? { key: routeKey.value, domain: domainName.value } : null)
+  routeApplied = true
+  routeKey.value = next.key
+  routeName.value = next.name
+  domainName.value = next.domain
+  newLabel.value = labelFor(next.newKind)
 }
 
 function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number, quota?: string): void {

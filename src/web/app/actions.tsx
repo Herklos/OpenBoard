@@ -1,5 +1,5 @@
 import { useRef, useState } from "preact/hooks"
-import { postAction, writeMode } from "./data.ts"
+import { openId, postAction, writeMode } from "./data.ts"
 import { cardActions, choosePayload, decidePayload, drawerFooterActions, groupApplies, readOnlyCommands, rejectError, specTarget, type NeedRow, type Seen } from "./model.ts"
 import { composerReadOnly, replyLead } from "../text.ts"
 import { Button } from "./ui/button.tsx"
@@ -86,7 +86,7 @@ export function ActionRow({ item, place }: { item: NeedRow; place?: "drawer" }) 
         {actions.map((action) => (
           <Button label={action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} onClick={() => send(action)} />
         ))}
-        {spec ? <a href={`#record=${encodeURIComponent(spec)}`} onClick={(event) => { event.preventDefault(); location.hash = `record=${encodeURIComponent(spec)}` }}>Open spec</a> : null}
+        {spec ? <a href={`#record=${encodeURIComponent(spec)}`} onClick={(event) => { event.preventDefault(); openId.value = spec }}>Open spec</a> : null}
       </div>
     </div>
   )
