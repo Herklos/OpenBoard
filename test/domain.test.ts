@@ -51,7 +51,10 @@ test("init installs the engineering domain: skills, workflows, domain file and m
   const cfg = loadConfig(join(dir, ".board"))
   assert.equal(cfg.domains.general!.scope, "global")
   assert.equal(cfg.roles.primary!.mode, "interactive")
-  assert.deepEqual(cfg.domains.general!.screens, [{ id: "home", title: "Home", layout: "home", builtin: "home" }])
+  assert.deepEqual(cfg.domains.general!.screens, [
+    { id: "home", title: "Home", layout: "home", builtin: "home" },
+    { id: "context", title: "Context", layout: "context", builtin: "context" },
+  ])
   assert.equal(cfg.domains.engineering!.title, "Engineering")
   assert.deepEqual(cfg.domains.engineering!.workflows, ["coding-task", "spec-change", "decision-record"])
 })

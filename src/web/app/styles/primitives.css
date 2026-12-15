@@ -11,6 +11,7 @@
   white-space: nowrap;
 }
 .btn-accent { background: var(--accent); color: var(--accent-ink); }
+.btn-danger { background: var(--danger); color: var(--accent-ink); }
 .btn-ghost { background: transparent; color: var(--ink); }
 .btn-icon { width: var(--control-h); padding: 0; }
 .btn[aria-pressed="true"], .btn[aria-current="page"] { background: var(--surface-3); }

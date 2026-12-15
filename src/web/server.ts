@@ -20,7 +20,7 @@ import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { taskWithoutSpecWarning } from "../guards.ts"
-import { readContext, readNotes } from "../context.ts"
+import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
 import { setupView } from "../setup.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
@@ -593,7 +593,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     if (name === "choose" && !proposal) return queueChoice(res, payload)
     const action = actionFrom(payload)
-    if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}) })
+    if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}), ...(action.field ? { field: action.field } : {}) })
+    if (action.action === "note_delete" && !existsSync(join(boardDir, "notes", `${String(action.args.id)}.md`)))
+      return json(res, 404, { error: "not_found" })
     if (action.action === "approve" || action.action === "reject") {
       const id = String(action.args.id)
       const board = Board.openReadOnly(logPath, config)
@@ -723,6 +725,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           focus: context.focus ?? null,
           guidance: context.guidance ?? null,
           notes: readNotes(boardDir).map(({ id, title, author, date, text }) => ({ id, title, author, date, text })),
+          updatedAt: contextUpdatedAt(boardDir),
         })
       }
       if (path === "/api/setup") {

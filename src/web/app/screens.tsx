@@ -3,6 +3,7 @@ import { ActivityScreen } from "./activity.tsx"
 import { BoardScreen } from "./board.tsx"
 import { RecordList } from "./lists.tsx"
 import { StatsScreen } from "./stats.tsx"
+import { ContextScreen } from "./context.tsx"
 import { Card } from "./ui/card.tsx"
 
 export function ScreenView() {
@@ -13,6 +14,7 @@ export function ScreenView() {
     const domain = domains.value.find((item) => item.name === domainName.value)
     const screen = domain?.screens.find((item) => key === `domain:${domain.name}:${item.id}`)
     const title = screen?.title ?? routeName.value
+    if (screen?.builtin === "context" || screen?.id === "context") return <ContextScreen />
     if (screen?.id === "board" || screen?.builtin === "board") return <BoardScreen title={title} />
     if (screen?.id === "reviews") return <RecordList title={title} kinds={["task", "spec_row"]} statuses={screen.statuses} reviews />
     if (screen?.id === "tasks") return <RecordList title={title} kinds={["task"]} statuses={screen.statuses} />

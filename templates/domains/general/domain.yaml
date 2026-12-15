@@ -11,6 +11,7 @@ skills: {manager: orchestrate, executor: orchestrate, validator: orchestrate}
 grants: {tools: [read], reads: ["*"], writes: []}
 screens:
   - {id: home, title: Home, layout: home, builtin: home}
+  - {id: context, title: Context, layout: context, builtin: context}
 roles:
   primary:
     class: manager

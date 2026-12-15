@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto"
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { parse, stringify } from "yaml"
 import { BoardError } from "./store.ts"
 import { clip } from "./text.ts"
 
 export const STAGES = ["Idea", "MVP", "Live", "Maintenance"] as const
-const LIMITS = { pitch: 150, focus: 140, guidance: 4000 } as const
+export const LIMITS = { pitch: 150, focus: 140, guidance: 4000 } as const
+export const NOTE_ID = /^n-[0-9]{8}-[0-9a-f]{8}$/
 const NOTE_CAP = 5
 
 export type ProductContext = {
@@ -54,6 +55,45 @@ export function contextProblems(boardDir: string): string[] {
   if (body.stage !== undefined && body.stage !== null && (typeof body.stage !== "string" || !(STAGES as readonly string[]).includes(body.stage)))
     problems.push(`stage must be ${STAGES.join(", ")}`)
   return problems
+}
+
+export function contextUpdatedAt(boardDir: string): string | null {
+  try { return statSync(contextPath(boardDir)).mtime.toISOString() } catch { return null }
+}
+
+const CONTEXT_KEYS = ["pitch", "focus", "guidance", "stage"] as const
+
+export function applyContextSave(boardDir: string, args: Record<string, unknown>): void {
+  const current: Record<string, string> = {}
+  const loaded = loadRaw(boardDir)
+  if (loaded.value && typeof loaded.value === "object" && !Array.isArray(loaded.value)) {
+    const body = loaded.value as Record<string, unknown>
+    for (const key of CONTEXT_KEYS) if (typeof body[key] === "string") current[key] = body[key]
+  }
+  for (const key of CONTEXT_KEYS) {
+    if (!Object.hasOwn(args, key)) continue
+    const value = args[key]
+    if (typeof value !== "string") throw new BoardError("invalid", `invalid ${key}`, "Send a string.")
+    if (key !== "stage" && value.length > LIMITS[key]) throw new BoardError("too_large", `too_large ${key}`, "Shorten it.")
+    if (key === "stage" && value && !(STAGES as readonly string[]).includes(value)) throw new BoardError("invalid", "invalid stage", "Use Idea, MVP, Live or Maintenance.")
+    if (value === "") delete current[key]
+    else current[key] = value
+  }
+  const path = contextPath(boardDir)
+  if (!Object.keys(current).length) {
+    if (existsSync(path)) rmSync(path)
+    return
+  }
+  const tmp = `${path}.${process.pid}.tmp`
+  writeFileSync(tmp, stringify(current))
+  renameSync(tmp, path)
+}
+
+export function deleteAgentNote(boardDir: string, id: string): void {
+  if (typeof id !== "string" || !NOTE_ID.test(id)) throw new BoardError("invalid", "invalid note id", "Pass a note id.")
+  const path = join(boardDir, "notes", `${id}.md`)
+  if (!existsSync(path)) throw new BoardError("not_found", "not_found", "That note is already gone.")
+  rmSync(path)
 }
 
 export function readContext(boardDir: string): ProductContext {

@@ -5,7 +5,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path"
 import { test } from "node:test"
 import { CLASS_LIMITS, loadConfig, type RunnerConfig } from "../src/config.ts"
+import { actionFrom } from "../src/actions.ts"
 import { addAgentNote, contextProblems, readContext, readNotes, sessionContext } from "../src/context.ts"
+import { applyItem, type InboxItem } from "../src/inbox.ts"
 import { Runner } from "../src/runner.ts"
 import { Board } from "../src/store.ts"
 import { statusData, statusText, projectionFacts } from "../src/status.ts"
@@ -182,4 +184,58 @@ test("doctor reports an invalid context file and status names stage and focus", 
     assert.match(status.text, /Keep the journal/)
     assert.equal(existsSync(join(boardDir, "context.yaml")), true)
   } finally { board.close() }
+})
+
+function ownerItem(action: string, args: Record<string, unknown>): InboxItem {
+  return { version: 1, id: "b".repeat(16), created_at: "2026-01-01T00:00:00.000Z", by: { user: "owner" }, action, args }
+}
+
+test("context_save validates limits and note_delete rejects a path", () => {
+  const over = actionFrom({ action: "context_save", guidance: "g".repeat(4001) })
+  assert.deepEqual(over, { error: "too_large", field: "guidance" })
+  const stage = actionFrom({ action: "context_save", stage: "Beta" })
+  assert.deepEqual(stage, { error: "invalid", field: "stage" })
+  const ok = actionFrom({ action: "context_save", pitch: "Ship", stage: "MVP", focus: "", guidance: "Stay\nput" })
+  assert.deepEqual(ok, { action: "context_save", args: { pitch: "Ship", stage: "MVP", focus: "", guidance: "Stay\nput" } })
+  assert.equal("error" in actionFrom({ action: "note_delete", id: "../context.yaml" }), true)
+  assert.equal("error" in actionFrom({ action: "note_delete", id: "n-a" }), true)
+  assert.deepEqual(actionFrom({ action: "note_delete", id: "n-20261205-abcdef01" }), { action: "note_delete", args: { id: "n-20261205-abcdef01" } })
+})
+
+test("context_save writes context.yaml and note_delete removes one note", () => {
+  const held = opened()
+  try {
+    writeFileSync(join(held.boardDir, "context.yaml"), "pitch: Old\nextra: keep-me-out\n")
+    const note = addAgentNote(held.boardDir, "releaser", "Release checklist", "Bump the tag.", new Date("2026-12-05T00:00:00Z"))
+    applyItem(held.board, ownerItem("context_save", { pitch: "Ship", stage: "Live", focus: "", guidance: "Line\n2" }))
+    assert.deepEqual(readContext(held.boardDir), { pitch: "Ship", stage: "Live", guidance: "Line\n2" })
+    const raw = readFileSync(join(held.boardDir, "context.yaml"), "utf8")
+    assert.doesNotMatch(raw, /extra/)
+    assert.equal(held.board.events.some((event) => event.type === "inbox_applied" && event.data.action === "context_save"), true)
+    applyItem(held.board, ownerItem("context_save", { pitch: "", stage: "", focus: "", guidance: "" }))
+    assert.equal(existsSync(join(held.boardDir, "context.yaml")), false)
+    applyItem(held.board, ownerItem("note_delete", { id: note.id }))
+    assert.equal(existsSync(join(held.boardDir, "notes", `${note.id}.md`)), false)
+    assert.throws(() => applyItem(held.board, ownerItem("note_delete", { id: note.id })), /not_found/)
+    assert.throws(() => applyItem(held.board, ownerItem("note_delete", { id: "../context" })), /invalid/)
+  } finally { held.board.close() }
+})
+
+test("a read-only server refuses context_save and note_delete", async () => {
+  const project = tmpProject()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
+  const post = (body: string) => new Promise<{ status: number }>((resolve, reject) => {
+    const req = http.request({
+      hostname: "127.0.0.1", port: web.port, path: "/api/action", method: "POST",
+      headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}`, origin: `http://127.0.0.1:${web.port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) },
+    }, (res) => { res.resume(); res.on("end", () => resolve({ status: res.statusCode ?? 0 })) })
+    req.on("error", reject)
+    req.write(body)
+    req.end()
+  })
+  try {
+    assert.equal((await post(JSON.stringify({ action: "context_save", pitch: "X" }))).status, 405)
+    assert.equal((await post(JSON.stringify({ action: "note_delete", id: "n-20261205-abcdef01" }))).status, 405)
+  } finally { await web.close() }
 })
