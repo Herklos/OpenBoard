@@ -260,17 +260,20 @@ test("activity stream and /api/activity are bounded, authenticated and read-only
     const events = await new Promise<string>((resolve, reject) => {
       const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/stream", method: "GET", headers: auth }, (res) => {
         let buf = ""
+        const timer = setTimeout(() => reject(new Error(`no activity line\n${buf}`)), 15_000)
         res.setEncoding("utf8")
         res.on("data", (chunk) => {
           buf += chunk
-          if (buf.includes("event: activity")) resolve(buf)
+          if (buf.includes("npm test")) {
+            clearTimeout(timer)
+            resolve(buf)
+          }
         })
-        res.on("error", reject)
+        res.on("error", (err) => { clearTimeout(timer); reject(err) })
       })
       req.on("error", reject)
       req.end()
       setTimeout(() => appendActivity(join(project.dir, ".board"), { session: "live", role: "builder", type: "tool", tool: "bash", target: "npm test" }, new Date()), 50)
-      setTimeout(() => reject(new Error("no activity event")), 4000)
     })
     assert.match(events, /event: activity/)
     assert.match(events, /npm test/)

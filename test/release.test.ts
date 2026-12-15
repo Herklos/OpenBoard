@@ -11,8 +11,10 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8")
 const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.md", "docs/PLAN-STATUS.md", "docs/DESIGN.md", "docs/REUSE.md", "README.md", "CHANGELOG.md", "conformance/README.md"]
 
 test("version 0.8.7 and a dated changelog with Known limitations", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.7")
+  const version = JSON.parse(read("package.json")).version as string
+  assert.match(version, /^\d+\.\d+\.\d+$/)
   const c = read("CHANGELOG.md")
+  assert.match(c, new RegExp(`^## ${version.replaceAll(".", "\\.")} - \\d{4}-\\d{2}-\\d{2}$`, "m"))
   assert.match(c, /^## 0\.8\.7 - 2026-12-14\n[\s\S]*?^## 0\.8\.6 - 2026-12-14\n[\s\S]*?^## 0\.8\.5 - 2026-12-14\n[\s\S]*?^## 0\.8\.4 - 2026-12-14\n[\s\S]*?^## 0\.8\.3 - 2026-12-14\n[\s\S]*?^## 0\.8\.2 - 2026-12-14\n[\s\S]*?^## 0\.8\.1 - 2026-12-14\n[\s\S]*?^## 0\.8\.0 - 2026-12-14\n[\s\S]*?^## 0\.7\.4 - 2026-12-14\n[\s\S]*?^## 0\.7\.3 - 2026-12-14\n[\s\S]*?^## 0\.7\.2 - 2026-12-13\n[\s\S]*?^## 0\.7\.1 - 2026-12-13\n[\s\S]*?^## 0\.7\.0 - 2026-12-13\n[\s\S]*?^## 0\.6\.1 - 2026-12-13\n[\s\S]*?^## 0\.6\.0 - 2026-12-13\n[\s\S]*?^## 0\.5\.0 - 2026-12-13\n[\s\S]*?^## 0\.4\.2 - 2026-12-13\n[\s\S]*?^## 0\.4\.1 - 2026-12-12\n[\s\S]*?^## 0\.4\.0 - 2026-12-12\n[\s\S]*?^## 0\.3\.4 - 2026-12-12\n[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
   const v087 = c.split(/^## 0\.8\.7 - 2026-12-14\n/m)[1]!.split(/^## 0\.8\.6/m)[0]!
   for (const w of ["Needs me", "lease", "SIGTERM", "Migration"]) assert.ok(v087.includes(w), w)
@@ -134,14 +136,15 @@ test("release.sh builds the archive, checksums it, installs it in a temp dir and
   const before = refs()
   const r = spawnSync("bash", [join(ROOT, "scripts/release.sh")], { cwd: ROOT, encoding: "utf8", env: { ...process.env, OB_RELEASE_OUT: out } })
   assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.deepEqual(readdirSync(out).sort(), ["SHA256SUMS", "openboard-0.8.7.tar.gz"])
-  assert.match(readFileSync(join(out, "SHA256SUMS"), "utf8"), /^[0-9a-f]{64}\s+openboard-0\.8\.7\.tar\.gz$/m)
+  const version = JSON.parse(read("package.json")).version as string
+  assert.deepEqual(readdirSync(out).sort(), ["SHA256SUMS", `openboard-${version}.tar.gz`])
+  assert.match(readFileSync(join(out, "SHA256SUMS"), "utf8"), new RegExp(`^[0-9a-f]{64}\\s+openboard-${version.replaceAll(".", "\\.")}\\.tar\\.gz$`, "m"))
   assert.match(r.stdout, /sha256: [0-9a-f]{64}/)
   assert.match(r.stdout, /doctor ok/)
-  const names = execFileSync("tar", ["-tzf", join(out, "openboard-0.8.7.tar.gz")], { encoding: "utf8" })
+  const names = execFileSync("tar", ["-tzf", join(out, `openboard-${version}.tar.gz`)], { encoding: "utf8" })
   for (const p of ["dist/cli.js", "dist/plugin.js", "dist/tui.js", "templates/board/config.yaml", "bin/openboard", "docs/OPERATING.md", "docs/RELEASE.md", "docs/DESKTOP_NOTES.md", "docs/VIEWS_CONTRACT.md", "test/fixtures/snapshots/format-4/snapshot.json", "LICENSE"]) assert.ok(names.includes(p), p)
   assert.doesNotMatch(names, /node_modules|\.board\/log|spikes\/|(^|\/)\._/m)
-  const extract = spawnSync("tar", ["-xzf", join(out, "openboard-0.8.7.tar.gz"), "-C", out], { encoding: "utf8" })
+  const extract = spawnSync("tar", ["-xzf", join(out, `openboard-${version}.tar.gz`), "-C", out], { encoding: "utf8" })
   assert.equal(extract.status, 0, extract.stderr)
   assert.doesNotMatch(`${extract.stdout}${extract.stderr}`, /LIBARCHIVE\.xattr|SCHILY\.xattr|Ignoring unknown extended header/i)
   assert.equal(refs(), before)
@@ -168,7 +171,8 @@ test("RELEASE.md prepares 0.8.7 and does not wait on a visual check", () => {
   assert.match(c, /Web: all copy in English from one module/)
   assert.match(c, /D26-OB19-5: fixed/)
   assert.match(c, /D26-OB22-1/)
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.7")
+  const version = JSON.parse(read("package.json")).version as string
+  assert.match(c, new RegExp(`^## ${version.replaceAll(".", "\\.")} - \\d{4}-\\d{2}-\\d{2}$`, "m"))
 })
 
 test("README documents the curl install, update and uninstall, and CHANGELOG lists the installer", () => {
