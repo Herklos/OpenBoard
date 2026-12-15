@@ -41,6 +41,20 @@ test("a filed card and a guard event stay named in the card timeline", () => {
   assert.equal(groupEvents(planner.events)[0]?.label, "Filed by planner (web)")
 })
 
+test("a runner stop keeps its outcome on the card timeline", () => {
+  const page = cardEvents([
+    { seq: 1, ts: "2026-01-01T17:23:00.000Z", type: "runner_started", data: { record: "T-1", role: "reviewer", session: "s2" } },
+    { seq: 2, ts: "2026-01-01T17:24:00.000Z", type: "runner_stopped", data: { record: "T-1", role: "reviewer", session: "s2", outcome: "advanced" } },
+    { seq: 3, ts: "2026-01-01T17:25:00.000Z", type: "runner_stopped", data: { record: "T-1", role: "builder", session: "s9", outcome: "failed", reason: "lease_expired" } },
+  ], [], "T-1")
+  const stops = page.events.filter((event) => event.verb === "Stopped")
+  assert.deepEqual(stops.map((event) => event.outcome), ["advanced", "failed"])
+  const groups = groupEvents(page.events)
+  assert.equal(groups.find((group) => group.key === "session:s2")?.outcome, "ended")
+  assert.equal(groups.find((group) => group.key === "session:s2")?.open, false)
+  assert.equal(groups.find((group) => group.key === "session:s9")?.outcome, "failed")
+})
+
 test("waiting reasons are sentences, not raw guard names", () => {
   const gate = { on: true, why: "on", usageStopped: false }
   const base = { column: "queued", depends: [] as string[], gate, busy: false, leaseActive: false, triggered: true }
