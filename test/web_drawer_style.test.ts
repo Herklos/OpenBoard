@@ -304,3 +304,40 @@ test("board and task lists open the styled card drawer", async (t) => {
     await web.close()
   }
 })
+
+test("a linked card opens in the same drawer and Back returns to the previous card", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome || !existsSync(chrome)) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
+  const spec = board.file({ kind: "spec_row", title: "Linked spec" }, "owner")
+  const task = board.file({ kind: "task", title: "Linked task", cites: [spec.id] }, "owner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(chrome)
+  const title = () => page.read(`document.querySelector(".drawer-title")?.textContent ?? ""`)
+  const waitTitle = async (expected: string) => {
+    const until = Date.now() + 8_000
+    let text = ""
+    while (Date.now() < until) {
+      text = String(await title())
+      if (text === expected) return
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.equal(text, expected)
+  }
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&card=${encodeURIComponent(task.id)}` })
+    await waitTitle("Linked task")
+    await page.read(`([...document.querySelectorAll(".link-row")].find((node) => node.textContent.includes(${JSON.stringify(spec.id)})))?.click(); true`)
+    await waitTitle("Linked spec")
+    assert.match(String(await page.read(`location.hash`)), new RegExp(`card=${spec.id}`))
+    await page.read(`history.back(); true`)
+    await waitTitle("Linked task")
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})

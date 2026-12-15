@@ -355,8 +355,8 @@ test("a coding-task header counts the lifecycle stage, not the workflow fraction
     waitingReason: { kind: "guard", text: "needs an approved spec" },
   })
   assert.equal(blocked.badge, "Blocked")
-  assert.equal(blocked.stage, "Draft")
-  assert.equal(blocked.stepN, 0)
+  assert.equal(blocked.stage, "Ready")
+  assert.equal(blocked.stepN, 1)
   assert.equal(blocked.stepTotal, 4)
   const waiting = drawerFace({
     status: "ready",

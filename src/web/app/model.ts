@@ -294,7 +294,7 @@ export function drawerFace(record: NeedRow): DrawerFace {
     badge = "Blocked"
     tone = "danger"
     callout = "blocked"
-    stage = guard || column !== "queued" || status !== "open" ? "Ready" : "Draft"
+    stage = "Ready"
   } else if (phase.startsWith("leased") || column === "in_progress" || column === "in_review" || status === "running") {
     badge = "Running"
     tone = "accent"
