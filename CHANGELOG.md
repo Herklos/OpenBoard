@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.2 - 2026-12-15
+
+### Added
+- A redesigned card drawer, the same from every screen (Board, Tasks, Specs, Reviews, Home, Needs me, Agents, Activity, search and `#card=ID`; `#record=` still works). It is a 480 px right drawer, or a full-screen sheet below 480 px, with a fixed header (ID, kind and domain, title, state badge with "Step n of 4", a five-label stepper, who holds the card and how long it has been in this state) and a fixed footer with the actions allowed for the state plus Copy CLI.
+- A state callout comes first: Blocked with its reason in plain words and its next step, Running with the step and the lease time left, Needs review ("Your approval is needed" with the reviewer verdict and what Approve does), Done.
+- Sections appear only when there is data: Summary, Acceptance (n of m met), Linked (relation, ID, title, state; never the card itself), Usage and a Timeline grouped per session or guard check, newest first, with one chevron per group, plain labels and "Show older" beyond 20 groups. Missing values are never printed ("n/a", "0 files").
+- Loading, error (with Retry) and "no longer exists" states in the drawer.
+
+### Changed
+- A role paused on a provider quota is named in Board health ("Paused on quota: reviewer (openai).") and Today and Activity read "Reviewer paused: openai quota" with no raw provider text; the provider item in Needs me shows its guidance once.
+- The numbered History list, the double caret and the stuck focus ring are gone; the old drawer markup is removed.
+
+### Migration
+- No journal or config migration.
+
+### Known limitations
+- The drawer has no Comment button: OpenBoard has no comment action yet. The unblock action in a Blocked callout is the plain next step; the server does not send a structured unblock action.
+- Not verified on a real phone or with a screen reader; checked in headless Chrome at 1280 and 390 px, both themes, with axe.
+
 ## 0.9.1 - 2026-12-15
 
 ### Added
