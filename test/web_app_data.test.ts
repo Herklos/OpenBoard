@@ -88,3 +88,18 @@ test("needs count skips a row that has a queued inbox action", async () => {
   await data.refresh()
   assert.equal(data.needsCount.value, 1)
 })
+
+test("a domain screen keeps the statuses the records view filters on", async () => {
+  snap = {
+    ...snap,
+    seq: 4,
+    views: {
+      domains: { items: [{ name: "engineering", title: "Engineering", screens: [{ id: "reviews", title: "Reviews", statuses: ["open"] }] }] },
+      home: { today: "1", work: "" },
+      needs: { items: [] },
+      agents: { roles: [] },
+    },
+  }
+  await data.refresh()
+  assert.deepEqual(data.domains.value[0]?.screens.find((screen) => screen.id === "reviews")?.statuses, ["open"])
+})

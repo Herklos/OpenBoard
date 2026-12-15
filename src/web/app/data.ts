@@ -3,7 +3,7 @@ import { needsCounts } from "../needs-count.ts"
 import type { TodayFacts } from "../live.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
 
-export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string }
+export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
 export type DomainRow = {
   name: string
   scope?: string
@@ -62,6 +62,7 @@ export const statusText = signal("Offline")
 export const statusTone = signal("muted")
 export const newLabel = signal("New task")
 export const connected = signal(false)
+export const revision = signal(0)
 
 let token = ""
 let seq = 0
@@ -85,7 +86,7 @@ function readToken(): string {
   return token
 }
 
-async function api(path: string): Promise<unknown> {
+export async function getJson(path: string): Promise<unknown> {
   const headers = new Headers()
   if (token) headers.set("Authorization", `Bearer ${token}`)
   const res = await fetch(path, { headers })
@@ -146,15 +147,15 @@ export async function refresh(): Promise<void> {
   if (!token) { connected.value = false; statusText.value = "Offline"; return }
   try {
     const [snap, inboxView, pulse, agentBody] = await Promise.all([
-      api("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
-      api("/api/inbox") as Promise<InboxView>,
-      api("/api/pulse") as Promise<{ domains?: { name: string; waiting?: number }[] }>,
-      api("/api/agents") as Promise<{ agents?: LiveAgent[] }>,
+      getJson("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
+      getJson("/api/inbox") as Promise<InboxView>,
+      getJson("/api/pulse") as Promise<{ domains?: { name: string; waiting?: number }[] }>,
+      getJson("/api/agents") as Promise<{ agents?: LiveAgent[] }>,
     ])
     connected.value = true
     seq = snap.seq ?? seq
     const view = snap.views ?? {}
-    const domainView = view.domains as { items?: { name: string; scope?: string; title?: string; icon?: string; badge?: number; default_new?: string; screens?: { id: string; title?: string; builtin?: string; new?: { kind?: string } }[] }[] } | undefined
+    const domainView = view.domains as { items?: { name: string; scope?: string; title?: string; icon?: string; badge?: number; default_new?: string; screens?: { id: string; title?: string; builtin?: string; statuses?: string[]; new?: { kind?: string } }[] }[] } | undefined
     const waiting = new Map((pulse.domains ?? []).map((row) => [row.name, row.waiting ?? 0]))
     const rows: DomainRow[] = (domainView?.items ?? []).map((row) => ({
       name: row.name,
@@ -168,6 +169,7 @@ export async function refresh(): Promise<void> {
         title: screen.title || screen.id,
         builtin: screen.builtin,
         kind: screen.new?.kind,
+        ...(screen.statuses?.length ? { statuses: screen.statuses } : {}),
       })),
     }))
     domains.value = rows
@@ -196,6 +198,7 @@ export async function refresh(): Promise<void> {
     const rejected = (inboxView.items ?? []).filter((item) => item.state === "refused").length
     applyRoute(rows)
     statusFrom(snap, rejected, running)
+    revision.value += 1
   } catch {
     connected.value = false
     statusText.value = "Offline"

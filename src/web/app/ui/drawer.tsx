@@ -1,5 +1,7 @@
-import { useEffect, useRef } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import type { ComponentChildren } from "preact"
+import { clip, oneLine } from "../../../text.ts"
+import { getJson } from "../data.ts"
 
 export function Drawer(props: { title: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLElement>(null)
@@ -17,5 +19,28 @@ export function Drawer(props: { title: string; onClose: () => void; children: Co
         <button type="button" class="btn btn-ghost" onClick={props.onClose}>Close</button>
       </aside>
     </div>
+  )
+}
+
+type OpenRecord = { title?: string; status?: string; step?: string; reason?: string | null; body?: string }
+
+export function RecordDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+  const [record, setRecord] = useState<OpenRecord | null>(null)
+  useEffect(() => {
+    let stop = false
+    void getJson(`/api/record/${encodeURIComponent(id)}`).then((body) => {
+      if (!stop) setRecord(body as OpenRecord)
+    }).catch(() => { if (!stop) setRecord(null) })
+    return () => { stop = true }
+  }, [id])
+  const summary = record?.body ? clip(oneLine(record.body), 160) : ""
+  return (
+    <Drawer title={id} onClose={onClose}>
+      <p>{record?.title ?? ""}</p>
+      <p>State {record?.status ?? ""}</p>
+      <p>Step {record?.step ?? ""}</p>
+      <p>Reason {record?.reason ?? ""}</p>
+      {summary ? <p>{summary}</p> : null}
+    </Drawer>
   )
 }
