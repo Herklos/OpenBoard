@@ -37,14 +37,14 @@ test("node on PATH warns for each shell-init manager and names the shim fix", ()
   }
 })
 
-test("node on PATH fails when env node --version fails and names the shim", () => {
+test("node on PATH warns when env node --version fails and names the shim", () => {
   const hit = nodeOnPathDecision({
     path: "/usr/bin",
     execPath,
     envNodeOk: false,
     exists: () => false,
   })
-  assert.equal(hit.level, "FAIL")
+  assert.equal(hit.level, "warn")
   assert.match(hit.detail, /bin\/openboard/)
   assert.match(hit.detail, /#!\/usr\/bin\/env node/)
   assert.match(hit.detail, /env node --version/)

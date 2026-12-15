@@ -35,7 +35,7 @@ export function nodeOnPathDecision(input: {
   }
   if (!input.envNodeOk) {
     return {
-      level: "FAIL",
+      level: "warn",
       detail: `bin/openboard starts with #!/usr/bin/env node, and env node --version failed. Fix: ln -s ${input.execPath} ~/.local/bin/node`,
     }
   }

@@ -539,7 +539,7 @@ These stay report-only. `--fix` does not change them: the TUI plugin (`tui plugi
 | Line | Meaning |
 | --- | --- |
 | `node` | Node >= 22.18. Older is `FAIL`. |
-| `node on PATH` | `ok` when `env node --version` works and that `node` is not under nvm, fnm, volta, or asdf. A node from one of those shell-init managers is `warn`, because programs started without the shell profile will not find it. `env node --version` failing is `FAIL` and names the `bin/openboard` shim (`#!/usr/bin/env node`). `install.sh` prints the same warning on stderr after a successful install and does not fail. |
+| `node on PATH` | `ok` when `env node --version` works and that `node` is not under nvm, fnm, volta, or asdf. A node from one of those shell-init managers is `warn`, because programs started without the shell profile will not find it. `env node --version` failing is `warn` (never `FAIL`, exit code unchanged) and names the `bin/openboard` shim (`#!/usr/bin/env node`). `install.sh` prints the same warning on stderr after a successful install and does not fail. |
 | `sandbox` | bubblewrap on Linux or Seatbelt on macOS. Missing is `FAIL`. `OPENBOARD_UNSAFE_NO_SANDBOX=1` is `warn`. With `sandbox.network: deny` the ok line says `network denied`; a deny that cannot be applied is that same `FAIL`. |
 | `runner` | Enabled by default or by config is `ok` and includes the limits. Explicit `runner.enabled: false` is `ok`. `OPENBOARD_RUNNER=0`, invalid config and triggers that restrict automatic starts are `warn`. Doctor offers `--fix` for the legacy trigger. |
 | `runner` (stop file) | A breaker stop file gives the resume command. For a manual stop, remove `.board/runner.stop` to start the runner. A journal trip alone gives no warning. |
