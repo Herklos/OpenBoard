@@ -277,7 +277,7 @@ Agent notes are `.board/notes/<id>.md` (title, author role, date, then the text)
 
 ## First-run checklist
 
-Until every step is done, or the owner dismisses it, `openboard status` prints one line: `Setup: 3 of 5 done (next: file the first spec)`. The steps are a domain other than `general` in `.board/domains/installed.json`, a non-empty `focus` in `.board/context.yaml`, a board writer that is running or has recorded `server_started`, any filed spec, and at least one `runner_started` session. `GET /api/setup` and the home overview return `{ steps, done, dismissed }`. Dismiss is the owner inbox action `setup_dismiss` (`POST /api/action` in write mode). It writes `.board/state/setup.json` and is journaled like the other owner actions. No config key and no journal migration.
+Until every step is done, or the owner dismisses it, `openboard status` prints one line: `Setup: 3 of 5 done (next: file the first spec)`. The steps are a domain other than `general` in `.board/domains/installed.json`, a non-empty `focus` in `.board/context.yaml`, a board writer that is running or has recorded `server_started`, any filed spec, and at least one `runner_started` session. `GET /api/setup` and the home overview return `{ steps, done, dismissed }`. Home shows the same checklist under the title while it is not dismissed, including the All set callout when every step is done. Dismiss and Close checklist are the owner inbox action `setup_dismiss` (`POST /api/action` in write mode). A read-only link can still copy the commands. It writes `.board/state/setup.json` and is journaled like the other owner actions. No config key and no journal migration.
 
 ## Runner
 

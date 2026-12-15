@@ -1,11 +1,14 @@
 import { useEffect, useState } from "preact/hooks"
-import { activityEvents, go, home, liveAgents, needs, openId } from "./data.ts"
+import { Check, Copy } from "lucide-preact"
+import { activityEvents, domains, go, home, liveAgents, needs, openId, panel, postAction, setup, setupHold, writeMode } from "./data.ts"
 import { UsageStop } from "./states.tsx"
 import { activityLines } from "../event-label.ts"
 import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, runningEmpty, spendText } from "./present.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
-import { homePill, needSentences } from "./model.ts"
+import { generalContextHash, homePill, needSentences, setupCard } from "./model.ts"
+import { readOnlyReason, setupReadOnlyNote } from "../text.ts"
+import { Button } from "./ui/button.tsx"
 import { Pill } from "./ui/pill.tsx"
 
 function useNow(): number {
@@ -28,6 +31,76 @@ function healthTone(tag: string): string {
   if (tag === "Unhealthy") return "danger"
   if (tag === "At risk") return "warn"
   return "ok"
+}
+
+function openSpec() {
+  try { sessionStorage.setItem("openboard-kind", "spec_row") } catch { /* private mode */ }
+  panel.value = "new"
+}
+
+function SetupChecklist() {
+  const [note, setNote] = useState<{ role: "status" | "alert"; text: string } | null>(null)
+  const card = setupCard(setupHold.value ? { dismissed: true } : setup.value)
+  const write = writeMode.value
+  const dismiss = () => {
+    if (!write) return
+    void postAction({ action: "setup_dismiss" }).then((res) => {
+      if (res.status === 202) {
+        setupHold.value = true
+        setNote({ role: "status", text: "Checklist dismissed" })
+      } else setNote({ role: "alert", text: res.outcome || "Could not dismiss the checklist" })
+    })
+  }
+  const copy = (command: string) => {
+    void navigator.clipboard?.writeText(command)
+    setNote({ role: "status", text: "Copied" })
+  }
+  return (
+    <>
+      {note ? <p role={note.role}>{note.text}</p> : null}
+      {card.mode === "hidden" ? null : (
+        <section class="card setup" data-setup={card.mode}>
+          {card.mode === "done" ? (
+            <p class="callout callout-ok">
+              <span class="callout-title"><Check size={16} aria-hidden="true" /><strong>All set</strong></span>
+              <span>The board is ready: a domain, a focus, opencode, a first spec and a running runner.</span>
+              <Button label="Close checklist" disabled={!write} title={write ? "Close checklist" : readOnlyReason} onClick={dismiss} />
+            </p>
+          ) : (
+            <>
+              <header class="setup-head">
+                <h2>Set up this board</h2>
+                <span class="setup-count">{card.count} of 5</span>
+                <Button label="Dismiss" class="setup-dismiss" disabled={!write} title={write ? "Dismiss" : readOnlyReason} onClick={dismiss} />
+              </header>
+              <div class="setup-bar" role="progressbar" aria-valuemin={0} aria-valuemax={5} aria-valuenow={card.count} aria-label={`${card.count} of 5`}>
+                {card.rows.map((row) => <i class={row.done ? "on" : ""} key={row.id} />)}
+              </div>
+              <p class="setup-lead">Each step ticks itself when OpenBoard sees it done.</p>
+              {card.rows.map((row) => (
+                <div class="setup-row" data-setup-step={row.id} data-done={row.done ? "true" : "false"} key={row.id}>
+                  <span class="setup-mark">{row.done ? <Check size={14} aria-hidden="true" /> : null}</span>
+                  <span class="setup-copy"><b>{row.label}</b><span>{row.done ? "Done" : "Not done yet"}</span></span>
+                  {row.done ? null : (
+                    <span class="setup-how">
+                      {row.command ? (
+                        <span class="setup-cmd"><code>{row.command}</code><Button label={`Copy ${row.command}`} icon={Copy} iconOnly onClick={() => copy(row.command!)} /></span>
+                      ) : row.link === "context" ? (
+                        <a href={generalContextHash(domains.value.find((item) => item.name === "general")?.screens)} onClick={(event) => { event.preventDefault(); go(generalContextHash(domains.value.find((item) => item.name === "general")?.screens)) }}>Open Context</a>
+                      ) : (
+                        <a href="#screen=home" onClick={(event) => { event.preventDefault(); openSpec() }}>New spec</a>
+                      )}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </>
+          )}
+          {write ? null : <p class="setup-note" data-setup-note>{setupReadOnlyNote}</p>}
+        </section>
+      )}
+    </>
+  )
 }
 
 export function HomeScreen() {
@@ -54,6 +127,7 @@ export function HomeScreen() {
       <h1 data-screen-name>Home</h1>
       {needs.value.usageStop?.stopped ? <UsageStop stop={needs.value.usageStop} /> : null}
       <p class="sub">{pageDate(new Date(now))}</p>
+      <SetupChecklist />
       <a class="today" href="#screen=stats" onClick={(event) => { event.preventDefault(); go("#screen=stats") }}>
         <span data-metric="sessions"><b>{facts ? `${facts.sessions} / ${facts.limit}` : "n/a"}</b><span>Sessions</span><span class="meter" aria-hidden="true"><i style={`width:${pct}%`} /></span></span>
         <span data-metric="done"><b>{facts ? facts.done : "n/a"}</b><span>Cards done</span></span>

@@ -1,6 +1,31 @@
 .screen { max-width: 1120px; margin-inline: auto; }
 h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
 .sub { margin: 4px 0 16px; color: var(--ink-3); }
+.setup { margin-bottom: 16px; }
+.setup-head { display: flex; align-items: baseline; gap: 8px; }
+.setup-count { color: var(--ink-3); font: 500 var(--t-body) var(--font-sans); }
+.setup-head .setup-dismiss { margin-left: auto; }
+.setup-bar { display: flex; gap: 4px; height: 4px; margin: 12px 0 8px; }
+.setup-bar i { flex: 1; border-radius: var(--r-pill); background: var(--border-strong); }
+.setup-bar i.on { background: var(--ok); }
+.setup-lead, .setup-note { margin: 0; color: var(--ink-2); font: 400 var(--t-meta) var(--font-sans); }
+.setup-note { margin-top: 8px; }
+.setup-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--border); }
+.setup-mark { width: 22px; height: 22px; flex: none; border-radius: 99px; border: 1.5px solid var(--ink-3); display: inline-flex; align-items: center; justify-content: center; color: var(--bg); }
+.setup-row[data-done="true"] .setup-mark { background: var(--ok); border-color: var(--ok); }
+.setup-copy { display: flex; flex-direction: column; min-width: 0; }
+.setup-copy b { font: 650 var(--t-body) var(--font-sans); }
+.setup-row[data-done="true"] .setup-copy b { color: var(--ink-3); font-weight: 500; }
+.setup-copy span { color: var(--ink-3); font: 400 var(--t-meta) var(--font-sans); }
+.setup-how { margin-left: auto; min-width: 0; max-width: 100%; }
+.setup-how a { color: var(--accent); }
+.setup-cmd { display: flex; align-items: flex-start; gap: 4px; min-width: 0; max-width: 100%; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-control); padding: 2px 2px 2px 8px; }
+.setup-cmd code { font: 400 var(--t-meta) var(--font-mono); color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
+.setup-cmd .btn { flex: none; }
+@media (max-width: 480px) {
+  .setup-row { align-items: flex-start; flex-wrap: wrap; }
+  .setup-how { flex-basis: 100%; margin-left: 34px; }
+}
 .quiet { color: var(--ink-2); }
 .na { color: var(--ink-3); }
 .hot { color: var(--danger); }

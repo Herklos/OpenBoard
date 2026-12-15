@@ -894,3 +894,30 @@ export function rejectError(note: string): string | null {
 }
 
 export const SEARCH_GROUPS = ["cards", "agents", "events"] as const
+
+export type SetupPayload = { steps?: { id?: string; label?: string; done?: boolean }[]; done?: boolean; dismissed?: boolean }
+export type SetupRow = { id: string; label: string; done: boolean; command?: string; link?: "context" | "spec" }
+export type SetupCard = { mode: "hidden" | "steps" | "done"; count: number; rows: SetupRow[] }
+
+const SETUP_HOW: { id: string; label: string; command?: string; link?: "context" | "spec" }[] = [
+  { id: "domain", label: "Install a domain", command: "openboard domain install engineering" },
+  { id: "focus", label: "Set the current focus", link: "context" },
+  { id: "opencode", label: "Connect opencode", command: "openboard up" },
+  { id: "spec", label: "File the first spec", link: "spec" },
+  { id: "runner", label: "Start the runner", command: "openboard up" },
+]
+
+export function setupCard(payload: SetupPayload | null | undefined): SetupCard {
+  const doneOf = new Map((payload?.steps ?? []).map((step) => [step.id, step.done === true]))
+  const rows = SETUP_HOW.map((row) => ({ ...row, done: doneOf.get(row.id) === true }))
+  const count = rows.filter((row) => row.done).length
+  if (!payload || payload.dismissed) return { mode: "hidden", count, rows }
+  if (payload.done || count === rows.length) return { mode: "done", count: rows.length, rows }
+  return { mode: "steps", count, rows }
+}
+
+export function generalContextHash(screens: { id: string }[] | undefined): string {
+  if (screens?.some((screen) => screen.id === "context")) return "#domain=general&dscreen=context"
+  const first = screens?.[0]?.id
+  return first ? `#domain=general&dscreen=${encodeURIComponent(first)}` : "#domain=general"
+}

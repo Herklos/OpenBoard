@@ -1,6 +1,7 @@
 import { computed, signal } from "@preact/signals"
 import { needsCounts } from "../needs-count.ts"
 import type { TodayFacts } from "../live.ts"
+import type { SetupPayload } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
 import { showSkeleton, statusPill, SKELETON_AFTER_MS } from "./states.ts"
 
@@ -57,6 +58,8 @@ export const routeKey = signal("home")
 export const domains = signal<DomainRow[]>([])
 export const domainName = signal("")
 export const home = signal<HomeView>({})
+export const setup = signal<SetupPayload | null>(null)
+export const setupHold = signal(false)
 export const needs = signal<NeedsView>({})
 export const agents = signal<AgentsView>({})
 export const liveAgents = signal<LiveAgent[]>([])
@@ -281,6 +284,9 @@ export async function refresh(): Promise<void> {
     const health = view.health as HomeView["health"]
     const nextUp = view.nextUp as HomeView["nextUp"]
     const todayFactsView = view.todayFacts as TodayFacts | undefined
+    const setupView = (view as { setup?: SetupPayload }).setup
+    setup.value = setupView && typeof setupView === "object" ? setupView : null
+    if (setupView?.dismissed) setupHold.value = true
     home.value = {
       ...homeView,
       ...(typeof view.today === "string" && homeView.today === undefined ? { today: view.today } : {}),
