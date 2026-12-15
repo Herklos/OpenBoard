@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.3 - 2026-12-15
+
+### Changed
+- Card drawer, checked against the design on a live board: footer actions use short labels in one row (Approve, Reject, Send back) with a labeled Copy CLI; each state callout has a leading icon and a tinted border; the Blocked callout starts with a capital and its unblock action is a real button; the Done callout has a title ("Merged into <base>" or "Done").
+- Acceptance shows "n of m met" on the section label, and only when at least one item was measured.
+- Timeline: the filing line ("Filed by You (cli)") and guard groups come from the journal; commands without text read "Ran a command" and glob reads "Searched files".
+- Usage files are a quiet disclosure instead of a grey button.
+
+### Migration
+- No journal or config migration.
+
+### Known limitations
+- Acceptance items are not marked met by the reviewer yet, so a Done card usually shows its criteria without a count.
+- No Comment control in the drawer (OpenBoard has no comment action). Not verified on a real phone or with a screen reader.
+
 ## 0.9.2 - 2026-12-15
 
 ### Added
