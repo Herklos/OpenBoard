@@ -29,7 +29,7 @@ export function runnerNextSessions(board: Board, now: Date, opts: {
     const sessions = active.filter((session) => session.role === role)
     const cap = def.class === "executor" && def.isolation !== "worktree" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
     if (sessions.length >= cap) continue
-    let eligible = claimOrder(board, role, cfg.triggers, { readonly: false })
+    let eligible = claimOrder(board, role, cfg.triggers, { readonly: true })
     if (def.isolation === "worktree") {
       eligible = eligible.filter((record) => opts.project
         ? !cardDependencyWait(board, record, opts.project, cfg)
@@ -295,6 +295,7 @@ export class Runner {
     while (board.writable && this.active.size < cfg.max_concurrent
       && (board.runner.days[now().toISOString().slice(0, 10)] ?? 0) < cfg.max_sessions_per_day) {
       const active = [...this.active.entries()].map(([session, row]) => ({ role: row.role, session, held: !!board.heldBy(session) }))
+      board.sweep()
       const [next] = runnerNextSessions(board, now(), { cfg, families, project: this.deps.project, active })
       if (!next || !board.writable) return
       const probe = due.get(next.role)
