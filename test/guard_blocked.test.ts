@@ -97,6 +97,28 @@ test("filing a task without cites warns from the tool, the inbox and the CLI", a
   assert.match(out, /T-1 has no approved spec: the builder will not start it/)
 })
 
+test("filing a task without cites warns while the file sits in the inbox", async () => {
+  const quiet = rooted()
+  quiet.board.close()
+  let bare = ""
+  const code = await run(["file", "--kind", "task", "--title", "Bare queued", "--wait", "0"], quiet.root, (line) => { bare += line + "\n" }, (line) => { bare += line + "\n" })
+  assert.equal(code, 2, bare)
+  assert.match(bare, /queued in \.board\/inbox\//)
+  assert.match(bare, /T-1 has no approved spec: the builder will not start it/)
+  let cited = ""
+  await run(["file", "--kind", "task", "--title", "Cited queued", "--cites", "S-1", "--wait", "0"], quiet.root, (line) => { cited += line + "\n" }, (line) => { cited += line + "\n" })
+  assert.match(cited, /queued in \.board\/inbox\//)
+  assert.doesNotMatch(cited, /has no approved spec/)
+
+  const held = rooted()
+  let queued = ""
+  const heldCode = await run(["file", "--kind", "task", "--title", "Held lock", "--wait", "0"], held.root, (line) => { queued += line + "\n" }, (line) => { queued += line + "\n" })
+  held.board.close()
+  assert.equal(heldCode, 0, queued)
+  assert.match(queued, /queued for the server \(not applied yet\)/)
+  assert.match(queued, /T-1 has no approved spec: the builder will not start it/)
+})
+
 test("POST /api/action returns the file warning and the composer toasts it", async () => {
   const { root } = rooted()
   const { startWeb } = await import("../src/web/server.ts")

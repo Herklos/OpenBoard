@@ -27,6 +27,7 @@ import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
 import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
+import { taskWithoutSpecWarning } from "./guards.ts"
 import { checkChoice, choiceOf, cleanText, clearRejected, decisionSeen, deposit, isSignalSignature, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
 import { renderViews, viewsFromBoard, waitingEntry } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
@@ -878,16 +879,18 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     if (rest.includes("--domain") && (!domain || domain.startsWith("-"))) throw new InitError("usage", `Missing value for --domain.\n\n${HELP}`)
     const refs = flagValues(rest, "--ref")
     if (refs.some((ref) => !ref || ref.startsWith("--"))) throw new InitError("usage", "Pass --ref with a record id.")
+    const cites = flagValues(rest, "--cites").filter((id) => id && !id.startsWith("-"))
     const { name } = deposit(boardDir, "file", {
       kind, title, ...(body !== undefined ? { body } : {}),
-      cites: flagValues(rest, "--cites").filter((id) => id && !id.startsWith("-")),
+      cites,
       tags: flagValues(rest, "--tag").filter((tag) => tag && !tag.startsWith("-")),
       ...(links.length ? { links } : {}),
       ...(fields.size ? { fields: Object.fromEntries(fields) } : {}),
       ...(refs.length ? { refs } : {}),
       ...(domain ? { domain } : {}),
     })
-    return finish(boardDir, name, wait, out, err, cmd)
+    const warning = kind === "task" && !cites.length ? taskWithoutSpecWarning(nextTaskId(logPath, boardDir)) : ""
+    return finish(boardDir, name, wait, out, err, cmd, warning)
   }
   if (cmd === "start") {
     knownFlags(rest, new Set(["--wait"]))
@@ -1005,15 +1008,23 @@ function storedDecision(boardDir: string, name: string): { id?: unknown; phase?:
     return applied ?? effect
   } finally { board.close() }
 }
-async function finish(boardDir: string, name: string, wait: number, out: (s: string) => void, err: (s: string) => void, cmd = ""): Promise<number> {
+function nextTaskId(logPath: string, boardDir: string): string {
+  try {
+    const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+    try { return `T-${board.records().filter((record) => record.kind === "task").length + 1}` } finally { board.close() }
+  } catch { return "T-1" }
+}
+async function finish(boardDir: string, name: string, wait: number, out: (s: string) => void, err: (s: string) => void, cmd = "", warning = ""): Promise<number> {
   const result = await waitForItem(boardDir, name, wait)
   const decision = cmd === "approve" || cmd === "reject" || cmd === "requeue" || cmd === "cancel"
   if (decision && result.text.startsWith("timed out waiting for ")) {
     out(QUEUED_LINE)
     return 0
   }
-  if (result.code === 2) err(NO_SERVER)
-  else if (result.code === 0) out(decisionText(boardDir, cmd, result.text, name))
+  const queued = result.code === 2 || result.text.startsWith("queued ")
+  const suffix = queued && warning ? `\n${warning}` : ""
+  if (result.code === 2) err(NO_SERVER + suffix)
+  else if (result.code === 0) out(decisionText(boardDir, cmd, result.text, name) + suffix)
   else err(result.text)
   return result.code
 }
