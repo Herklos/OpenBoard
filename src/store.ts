@@ -7,13 +7,23 @@ import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
 import { holderAdvice, lockedMessage, LockHeld, processAlive, processCommand, processStart, sameProcessStart } from "./lock.ts"
 import { sanitizeProviderText, type Cause } from "./cause.ts"
-import { familyOf, KINDS, triggerMatches, type Config, type FlowEntry, type Role } from "./config.ts"
+import { familyOf, KINDS, triggerMatches, type Config, type FlowEntry, type Role, type Trigger } from "./config.ts"
 export { KINDS }
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag, publishDecision } from "./decisions.ts"
 
 import { acceptanceCheckRefusal, acceptanceText, checkFieldTypes, dependencies, EVALUATORS, published, reaches, type GuardName, type Refusal } from "./guards.ts"
 import { clip } from "./text.ts"
+
+/** Eligible records for a role, in filing order. Empty triggers match every eligible record. */
+export function claimOrder(board: Board, roleName: string, triggers: Trigger[], opts?: { readonly?: boolean; skip?: ReadonlySet<string> }): BoardRecord[] {
+  const spec = board.config.roles[roleName]
+  if (!spec || roleName === "owner" || spec.mode === "interactive") return []
+  let waiting = board.eligible(roleName, { readonly: opts?.readonly ?? true })
+  if (triggers.length) waiting = waiting.filter((record) => triggerMatches(record, triggers))
+  if (opts?.skip?.size) waiting = waiting.filter((record) => !opts.skip!.has(record.id))
+  return waiting
+}
 
 export class BoardError extends Error {
   readonly code: string
@@ -1659,9 +1669,8 @@ export class Board {
     this.role(roleName)
     if (this.state.sessions.has(who.session))
       throw new BoardError("already_leased", `Session already holds ${this.state.sessions.get(who.session)}.`, "Submit, verify or release it first.")
-    let waiting = [...this.claimable(roleName)]
-    if (this.config.runner.triggers.length && this.runnerOpen(who.session))
-      waiting = waiting.filter((record) => triggerMatches(record, this.config.runner.triggers))
+    const triggers = this.config.runner.triggers.length && this.runnerOpen(who.session) ? this.config.runner.triggers : []
+    const waiting = claimOrder(this, roleName, triggers, { readonly: true })
     const wanted = who.card ?? prefer
     const r = who.card && prefer && prefer !== who.card
       ? undefined

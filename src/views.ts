@@ -14,6 +14,7 @@ import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
 import { boardRoot } from "./root.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
+import { boardHealth, boardNext } from "./health.ts"
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type NeedsReason, type RunnerState } from "./store.ts"
 import { clip } from "./text.ts"
 import { branchView } from "./worktree.ts"
@@ -1330,7 +1331,7 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
   const roleLines = statusData(board, viewsStatusFacts(board, opts)).roles.map((role) => ({ role: role.role, line: role.line, ...(role.claimMs === undefined ? {} : { claimMs: role.claimMs }) }))
   const boardDir = dirname(dirname(board.logPath))
   const project = opts.project ?? projectOf(board)
-  return views({
+  const out = views({
     records: board.records(),
     history: (id) => {
       try { return board.history(id) } catch { return undefined }
@@ -1347,6 +1348,11 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
       ? { activity: opts.activity ?? readActivity(boardDir), roots: opts.roots ?? [project] }
       : opts.roots ? { roots: opts.roots } : {}),
   })
+  if (!opts.view) {
+    out.health = boardHealth(board, opts.now)
+    out.nextUp = { items: boardNext(board, opts.now) }
+  }
+  return out
 }
 
 export { renderViews } from "../clients/shared/render.ts"

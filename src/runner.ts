@@ -8,7 +8,28 @@ import { dependencies } from "./guards.ts"
 import { usageStopReport } from "./stats.ts"
 import { mergeWaits, openRunnerSessions } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
-import { BoardError, type Board, type BoardRecord } from "./store.ts"
+import { BoardError, claimOrder, type Board, type BoardRecord } from "./store.ts"
+
+/** Ready cards in the order a runner session would claim them, oldest first. */
+export function runnerClaimOrder(board: Board, now: Date): BoardRecord[] {
+  const triggers = board.config.runner.triggers
+  const rows: BoardRecord[] = []
+  for (const [role, def] of Object.entries(board.config.roles)) {
+    if (Object.hasOwn(board.runner.suspended, role)) continue
+    const retryAt = board.runner.retryUntil[role]
+    if (retryAt && Date.parse(retryAt) > now.getTime()) continue
+    if (def.isolation === "worktree") {
+      const skip = new Set(mergeWaits(board).keys())
+      rows.push(...claimOrder(board, role, triggers, { readonly: true, skip }))
+    } else rows.push(...claimOrder(board, role, triggers, { readonly: true }))
+  }
+  const seen = new Set<string>()
+  return rows.filter((record) => {
+    if (seen.has(record.id)) return false
+    seen.add(record.id)
+    return true
+  }).sort((a, b) => a.seq - b.seq || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
 
 export type ModelOverride = { providerID: string; id: string }
 
@@ -239,7 +260,7 @@ export class Runner {
         const sessions = [...this.active.entries()].filter(([, session]) => session.role === role)
         const cap = def.class === "executor" && def.isolation !== "worktree" ? Math.min(cfg.max_per_role, 1) : cfg.max_per_role
         if (sessions.length >= cap) continue
-        let eligible = board.eligible(role).filter((record) => triggerMatches(record, cfg.triggers))
+        let eligible = claimOrder(board, role, cfg.triggers, { readonly: false })
         if (def.isolation === "worktree") eligible = eligible.filter((record) => !this.dependencyWait(record, cfg))
         const unheld = sessions.filter(([id]) => !board.heldBy(id)).length
         if (eligible.length <= unheld) continue
@@ -441,7 +462,7 @@ export class Runner {
     }
     if (!session.intended) {
       const taken = new Set(this.reserved.values())
-      const pool = board.eligible(role).filter((record) => !taken.has(record.id) && triggerMatches(record, this.config().triggers))
+      const pool = claimOrder(board, role, this.config().triggers, { readonly: false, skip: taken })
       session.intended = (fallback?.card ?? preferId) || pool[0]?.id
     }
     try {
