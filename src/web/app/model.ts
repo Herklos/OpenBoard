@@ -31,7 +31,17 @@ export type TimelineGroup = {
 }
 export type SessionBlock = { session: string; verb: string; open: boolean; events: TimelineEvent[] }
 export type CommitChip = { tone: "info" | "ok" | "danger"; text: string; copy?: string }
-export type SearchHit = { group: "cards" | "agents" | "events"; id: string; title: string; record?: string }
+export type SearchHit = {
+  group: "cards" | "agents" | "events" | "notes"
+  id: string
+  title: string
+  record?: string
+  meta?: string
+  text?: string
+  kind?: "card" | "agent" | "event" | "handoff" | "note"
+}
+export type SearchNote = { id: string; title: string; author: string; date: string; text: string }
+export type SearchHandoff = { id: string; role?: string; at?: string; text?: string }
 export type Seen = { phase: string; step: string; pendingHash: string }
 
 const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", xai: "xAI" }
@@ -823,42 +833,133 @@ export function matchCardId(cards: { id: string }[], token: string): string | nu
   return cards.find((card) => card.id.toLowerCase() === token.toLowerCase())?.id ?? null
 }
 
-function asHit(group: SearchHit["group"], row: { id: string; title: string; record?: string }): SearchHit {
-  return { group, id: row.id, title: row.title, ...(row.record ? { record: row.record } : {}) }
+function asHit(group: SearchHit["group"], row: { id: string; title: string; record?: string; meta?: string; text?: string; kind?: SearchHit["kind"] }): SearchHit {
+  return {
+    group, id: row.id, title: row.title, kind: row.kind,
+    ...(row.record ? { record: row.record } : {}),
+    ...(row.meta ? { meta: row.meta } : {}),
+    ...(row.text ? { text: row.text } : {}),
+  }
+}
+
+function searchClock(at?: string): string {
+  if (!at) return ""
+  return clock(at)
 }
 
 export function searchHits(
   q: string,
-  cards: { id: string; title: string; record?: string }[],
-  agents: { id: string; title: string; record?: string }[],
-  events: { id: string; title: string; group?: "events"; record?: string }[],
+  cards: { id: string; title: string; record?: string; state?: string; text?: string }[],
+  agents: { id: string; title: string; record?: string; meta?: string }[],
+  events: { id: string; title: string; group?: "events"; record?: string; role?: string; at?: string; text?: string }[],
+  notes: SearchNote[] = [],
+  handoffs: SearchHandoff[] = [],
 ): { hits: SearchHit[]; create?: string } {
+  const cardHit = (row: (typeof cards)[number]): SearchHit => asHit("cards", {
+    ...row, kind: "card", meta: row.state ? `Task · ${row.state}` : "Task",
+  })
+  const agentHit = (row: (typeof agents)[number]): SearchHit => asHit("agents", { ...row, kind: "agent", meta: row.meta || "Agent" })
+  const eventHit = (row: (typeof events)[number]): SearchHit => asHit("events", {
+    ...row, kind: "event", meta: ["Event", row.role, searchClock(row.at)].filter(Boolean).join(" · "), text: row.text,
+  })
+  const noteHit = (row: SearchNote): SearchHit => asHit("notes", {
+    id: row.id, title: row.title, kind: "note", meta: `Note · ${row.author} · ${row.date}`, text: row.text,
+  })
+  const handoffHit = (row: SearchHandoff): SearchHit => asHit("events", {
+    id: row.id, title: `Handoff on ${row.id}`, record: row.id, kind: "handoff", text: row.text,
+    meta: ["Handoff", row.role, searchClock(row.at)].filter(Boolean).join(" · "),
+  })
   const query = q.trim().toLowerCase()
   const token = cardIdQuery(q)
   if (token) {
     const id = matchCardId(cards, token)
     if (id) {
       const card = cards.find((row) => row.id === id)!
-      return { hits: [asHit("cards", card)] }
+      return { hits: [cardHit(card)] }
     }
   }
+  const has = (parts: (string | undefined)[]) => parts.filter(Boolean).join(" ").toLowerCase().includes(query)
+  const all = () => [
+    ...cards.map(cardHit),
+    ...agents.map(agentHit),
+    ...events.map(eventHit),
+    ...handoffs.map(handoffHit),
+    ...notes.map(noteHit),
+  ]
   if (!query) {
     return {
       hits: [
-        ...cards.slice(0, 8).map((row) => asHit("cards", row)),
-        ...agents.slice(0, 8).map((row) => asHit("agents", row)),
-        ...events.slice(0, 8).map((row) => asHit("events", row)),
+        ...cards.slice(0, 8).map(cardHit),
+        ...agents.slice(0, 8).map(agentHit),
+        ...events.slice(0, 8).map(eventHit),
+        ...handoffs.slice(0, 8).map(handoffHit),
+        ...notes.slice(0, 8).map(noteHit),
       ],
     }
   }
-  const has = (id: string, title: string) => `${id} ${title}`.toLowerCase().includes(query)
-  const hits: SearchHit[] = [
-    ...cards.filter((row) => has(row.id, row.title)).map((row) => asHit("cards", row)),
-    ...agents.filter((row) => has(row.id, row.title)).map((row) => asHit("agents", row)),
-    ...events.filter((row) => has(row.id, row.title)).map((row) => asHit("events", row)),
-  ]
+  const hits = all().filter((hit) => has([hit.id, hit.title, hit.meta, hit.text, hit.record]))
   if (!hits.length) return { hits, create: `Create task “${q.trim()}”` }
   return { hits }
+}
+
+const SEARCH_TAB_ORDER = ["cards", "agents", "events", "notes"] as const
+
+export function searchTabs(hits: SearchHit[]): { id: string; label: string }[] {
+  const counts = { cards: 0, agents: 0, events: 0, notes: 0 }
+  for (const hit of hits) counts[hit.group] += 1
+  if (!hits.length) return []
+  const labels: Record<(typeof SEARCH_TAB_ORDER)[number], string> = {
+    cards: "Cards", agents: "Agents", events: "Events and handoffs", notes: "Notes",
+  }
+  return [
+    { id: "all", label: "All" },
+    ...SEARCH_TAB_ORDER.filter((id) => counts[id] > 0).map((id) => ({ id, label: `${labels[id]} ${counts[id]}` })),
+  ]
+}
+
+export function cycleSearchGroup(current: string, tabs: { id: string }[], shift: boolean): string {
+  if (!tabs.length) return current
+  const index = Math.max(0, tabs.findIndex((tab) => tab.id === current))
+  const next = (index + (shift ? tabs.length - 1 : 1)) % tabs.length
+  return tabs[next]!.id
+}
+
+export function snippetParts(text: string, query: string): { text: string; mark: boolean }[] {
+  const q = query.trim()
+  const source = text.replace(/\s+/g, " ").trim()
+  if (!q || !source) return []
+  const at = source.toLowerCase().indexOf(q.toLowerCase())
+  if (at < 0) return []
+  const start = Math.max(0, at - 24)
+  const end = Math.min(source.length, at + q.length + 24)
+  const parts: { text: string; mark: boolean }[] = []
+  const lead = source.slice(start, at)
+  if (start > 0) parts.push({ text: `…${lead}`, mark: false })
+  else if (lead) parts.push({ text: lead, mark: false })
+  parts.push({ text: source.slice(at, at + q.length), mark: true })
+  const tail = source.slice(at + q.length, end)
+  if (tail) parts.push({ text: `${tail}${end < source.length ? "…" : ""}`, mark: false })
+  else if (end < source.length) parts.push({ text: "…", mark: false })
+  return parts
+}
+
+export function contextHash(rows: { name: string; scope?: string; screens: { id: string; title: string }[] }[]): string {
+  const general = rows.find((row) => row.name === "general") ?? rows.find((row) => row.scope === "global")
+  if (!general) return "#screen=home"
+  const tab = general.screens.find((screen) => screen.id === "context" || screen.title.toLowerCase() === "context")
+  if (tab) return `#domain=${encodeURIComponent(general.name)}&dscreen=${encodeURIComponent(tab.id)}`
+  const first = general.screens[0]
+  return first
+    ? `#domain=${encodeURIComponent(general.name)}&dscreen=${encodeURIComponent(first.id)}`
+    : `#domain=${encodeURIComponent(general.name)}`
+}
+
+export function agentSearchMeta(agent: { state?: string; lastEventAt?: string } | undefined, now = Date.now()): string {
+  if (!agent) return "Agent"
+  const state = agent.state === "running" ? "Running" : "Idle"
+  const at = agent.lastEventAt ? Date.parse(agent.lastEventAt) : NaN
+  if (!Number.isFinite(at)) return state
+  return `${state} · last session ${ago(Math.round((now - at) / 1000))}`
 }
 
 export function searchingLabel(n: number): string {

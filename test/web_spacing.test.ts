@@ -4,7 +4,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { findChrome, tmpProject } from "./helpers.ts"
+import { loadConfig } from "../src/config.ts"
+import { addAgentNote } from "../src/context.ts"
+import { Board } from "../src/store.ts"
+import { A, findChrome, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -124,6 +127,114 @@ test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserS
     await page.read(axeSource)
     const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
     assert.deepEqual(axe, [])
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("search names the listbox and shows notes and handoffs", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  assert.equal(project.cli(["domain", "install", "engineering"]).code, 0)
+  const boardDir = join(project.dir, ".board")
+  const board = Board.open(project.log, loadConfig(boardDir))
+  const spec = board.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
+  board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, spec.id)
+  board.submit("s-plan", spec.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" }, spec.id)
+  board.verify("s-crit", spec.id, { verdict: "accept" })
+  board.decide(spec.id, "approve")
+  board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }, spec.id)
+  const task = board.file({ kind: "task", title: "Evidence table", cites: [spec.id] }, "planner")
+  board.submit("s-split", spec.id, { summary: "tasks" })
+  board.claim("builder", A, task.id)
+  board.hold(A.session, task.id, "queued after the zeta build")
+  board.close()
+  addAgentNote(boardDir, "planner", "How the build works", "see <b>zeta</b> before tests")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const openSearch = async (theme: "dark" | "light", width: number) => {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    const until = Date.now() + 20_000
+    let ready = false
+    while (Date.now() < until) {
+      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+      const heading = String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "")
+      if (heading.includes("Home") && String(await page.read(`document.documentElement.dataset.theme || ""`)) === theme) { ready = true; break }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(ready, true, `${theme} ${width}`)
+    await page.read(`document.querySelector("[data-slot='search'] button")?.click()`)
+    const shown = Date.now() + 10_000
+    while (Date.now() < shown) {
+      if (await page.read(`Boolean(document.querySelector("[data-search]"))`)) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-search]"))`), true)
+  }
+  try {
+    await openSearch("dark", 1280)
+    const named = await page.read(`document.querySelector("[data-search] [role='listbox']")?.getAttribute("aria-label") || ""`)
+    assert.equal(named, "Search results")
+    const typeQuery = async (value: string) => {
+      await page.read(`(() => { const input = document.querySelector("[data-search] input"); input.focus(); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`)
+    }
+    await typeQuery("zeta")
+    const until = Date.now() + 10_000
+    let body = ""
+    while (Date.now() < until) {
+      body = String(await page.read(`document.querySelector("[data-search]")?.innerText || ""`) ?? "")
+      if (body.includes("How the build works") && body.includes("Handoff on")) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.match(body, /How the build works/)
+    assert.match(body, /Note · planner ·/)
+    assert.match(body, /Handoff on/)
+    assert.match(body, /Handoff · builder ·/)
+    assert.equal(await page.read(`[...document.querySelectorAll("[data-search] [role='tab']")].some((node) => node.textContent.startsWith("Cards"))`), false)
+    const before = String(await page.read(`document.querySelector("[data-search] [role='tab'][aria-selected='true']")?.textContent || ""`) ?? "")
+    await page.read(`document.querySelector("[data-search] input").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }))`)
+    let after = before
+    const moved = Date.now() + 2_000
+    while (Date.now() < moved) {
+      after = String(await page.read(`document.querySelector("[data-search] [role='tab'][aria-selected='true']")?.textContent || ""`) ?? "")
+      if (after !== before) break
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    assert.notEqual(after, before)
+    await typeQuery("<b>zeta</b>")
+    const marked = Date.now() + 5_000
+    let mark = { text: "", html: "" }
+    while (Date.now() < marked) {
+      mark = await page.read(`(() => { const node = document.querySelector("[data-search] mark"); return { text: node?.textContent || "", html: node?.innerHTML || "" } })()`) as { text: string; html: string }
+      if (mark.text === "<b>zeta</b>") break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(mark.text, "<b>zeta</b>")
+    assert.match(mark.html, /&lt;b&gt;/)
+    await page.read(`document.querySelector("[data-search] input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`)
+    assert.equal(await page.read(`document.querySelector("[data-search] input")?.value || ""`), "")
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-search]"))`), true)
+    await page.read(`document.querySelector("[data-search] input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`)
+    const closed = Date.now() + 5_000
+    while (Date.now() < closed && await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-search]"))`), false)
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await openSearch(theme, width)
+        const box = await page.read(`(() => { const node = document.querySelector(".dialog"); const bar = document.querySelector(".shell"); const rect = node.getBoundingClientRect(); const hit = document.elementFromPoint(rect.left + 24, rect.top + 24); return { top: rect.top, width: rect.width, sheet: rect.top < 2, above: Boolean(hit && node.contains(hit) && !bar.contains(hit)) } })()`) as { top: number; width: number; sheet: boolean; above: boolean }
+        if (width === 1280) assert.ok(Math.abs(box.top - 80) < 2, `${theme} top ${box.top}`)
+        if (width === 390) assert.equal(box.sheet, true, theme)
+        assert.equal(box.above, true, `${theme} ${width}`)
+        await page.read(axeSource)
+        const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
+      }
+    }
   } finally {
     await page.close()
     await web.close()
