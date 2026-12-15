@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { Activity, AlertTriangle, Check, ChevronRight, Circle, Copy, GitBranch, Play, Square, X } from "lucide-preact"
+import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Circle, Copy, GitBranch, Play, Square, X } from "lucide-preact"
 import { activityIconName } from "./activity-icon.ts"
 import { acceptanceLine, blockCopy, claimLine, commitChip, copyCommand, doneCopy, drawerFace, eventLabel, groupEvents, inlineParts, kindDomain, linkedRows, reviewCopy, runningCopy, stateDwell, summaryText, unblockActions, usageLine, type TimelineEvent, type TimelineGroup } from "./model.ts"
 import { leaseView } from "./present.ts"
@@ -234,20 +234,20 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         {phase === "missing" ? <p class="callout">{id} no longer exists <Button label="Close" onClick={close} /></p> : null}
         {phase === "ready" && face.callout === "blocked" ? (
           <p class="callout callout-danger" role="alert">
-            <strong>Blocked: {blocked.title}</strong>
+            <span class="callout-title"><AlertTriangle size={16} aria-hidden="true" /><strong>Blocked: {blocked.title}</strong></span>
             {blocked.detail ? <span>{blocked.detail}</span> : null}
             {unblocks.length ? <span class="actions">{unblocks.map((action) => <Button key={action.id} label={action.label} variant={action.id === unblockPrimary ? "accent" : "ghost"} onClick={() => runUnblock(action.id)} />)}</span> : null}
           </p>
         ) : null}
         {phase === "ready" && face.callout === "running" ? (
           <p class="callout callout-accent">
-            <strong>{running.work}</strong>
+            <span class="callout-title"><Play size={16} aria-hidden="true" /><strong>{running.work}</strong></span>
             {running.extra ? <span>{running.extra}</span> : null}
             {running.leaseLeft ? <span class={leaseBar.warn ? "lease warn" : "lease"} aria-hidden="true"><i style={`width:${Math.round(leaseBar.ratio * 100)}%`} /></span> : null}
           </p>
         ) : null}
-        {phase === "ready" && face.callout === "review" ? <p class="callout callout-warn"><strong>{review.title}</strong><span>{review.sentence}</span></p> : null}
-        {phase === "ready" && face.callout === "done" ? <p class="callout callout-ok"><strong>{done.title}</strong>{done.line ? <span>{done.line}</span> : null}</p> : null}
+        {phase === "ready" && face.callout === "review" ? <p class="callout callout-warn"><span class="callout-title"><AlertCircle size={16} aria-hidden="true" /><strong>{review.title}</strong></span><span>{review.sentence}</span></p> : null}
+        {phase === "ready" && face.callout === "done" ? <p class="callout callout-ok"><span class="callout-title"><Check size={16} aria-hidden="true" /><strong>{done.title}</strong></span>{done.line ? <span>{done.line}</span> : null}</p> : null}
         {phase === "ready" && face.callout === "wait" && row.waitingReason && typeof row.waitingReason === "object" && typeof (row.waitingReason as { text?: unknown }).text === "string"
           ? <p class="callout">{(row.waitingReason as { text: string }).text}</p> : null}
         {chip ? (
@@ -258,8 +258,10 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         {summary ? <section class="drawer-section"><h3>Summary</h3><p><Inline text={summary} /></p></section> : null}
         {acceptance.length ? (
           <section class="drawer-section">
-            <h3>Acceptance</h3>
-            {metLine ? <p>{metLine}</p> : null}
+            <div class="section-head">
+              <h3>Acceptance</h3>
+              {metLine ? <span class="meta">{metLine}</span> : null}
+            </div>
             <ul class="checks">{acceptance.map((item) => {
               const state = item.state === "pass" ? "met" : item.state === "fail" ? "failed" : "pending"
               const Icon = item.state === "pass" ? Check : item.state === "fail" ? X : Circle
@@ -291,7 +293,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             <p>
               {usageLine(usage, 0)}
               {usageLine(usage, 0) && fileLabel ? " · " : ""}
-              {fileLabel ? <button type="button" aria-expanded={filesOpen ? "true" : "false"} onClick={() => setFilesOpen((value) => !value)}>{fileLabel}</button> : null}
+              {fileLabel ? <button type="button" class="usage-files" aria-expanded={filesOpen ? "true" : "false"} onClick={() => setFilesOpen((value) => !value)}><span class="chev"><ChevronRight size={16} aria-hidden="true" /></span>{fileLabel}</button> : null}
             </p>
             {filesOpen ? <ul class="files">{evidence.map((item) => <li key={String(item.path ?? item)}>{String(item.path ?? item)}</li>)}</ul> : null}
           </section>
@@ -308,7 +310,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       </div>
       <footer class="drawer-foot">
         {phase === "ready" ? <ActionRow item={withGroup(record, id)} place="drawer" /> : null}
-        {phase === "ready" ? <Button label="Copy CLI" icon={Copy} iconOnly onClick={() => { const command = copyCommand(withGroup(record ?? { id }, id)); if (command) void navigator.clipboard?.writeText(command) }} /> : null}
+        {phase === "ready" ? <Button label="Copy CLI" icon={Copy} class="quiet" onClick={() => { const command = copyCommand(withGroup(record ?? { id }, id)); if (command) void navigator.clipboard?.writeText(command) }} /> : null}
       </footer>
     </Drawer>
   )

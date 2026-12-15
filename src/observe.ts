@@ -167,6 +167,7 @@ export type CardEvent = {
   ok?: boolean
   reason?: string
   role?: string
+  via?: string
 }
 
 function dataSession(data: Record<string, unknown>): string | undefined {
@@ -177,8 +178,14 @@ function dataSession(data: Record<string, unknown>): string | undefined {
 
 function dataRole(data: Record<string, unknown>): string | undefined {
   if (typeof data.role === "string") return data.role
+  if (isObject(data.by) && typeof data.by.role === "string") return data.by.role
   if (isObject(data.lease) && typeof data.lease.role === "string") return data.lease.role
   if (isObject(data.last) && typeof data.last.role === "string") return data.last.role
+}
+
+function dataVia(data: Record<string, unknown>): string | undefined {
+  if (typeof data.via === "string" && data.via) return data.via
+  if (isObject(data.by) && typeof data.by.via === "string" && data.by.via) return data.by.via
 }
 
 function toolVerb(tool: string): string {
@@ -214,6 +221,14 @@ function buildStream(events: readonly JournalEvent[], activity: readonly Activit
     const id = typeof data.id === "string" ? data.id : card
     if (card && data.id === card && event.type === "claimed" && role) claimRole.set(card, role)
     if (!card && scope.session && session === scope.session && event.type === "claimed" && role && typeof data.id === "string") claimRole.set(data.id, role)
+    const guardWait = event.type === "block" || event.type === "worktree_waiting" || /guard|waiting/i.test(event.type)
+    if (card && data.id === card && guardWait && !STATUS.has(event.type)) {
+      const reason = clip(data.cause) || clip(data.reason) || clip(data.text)
+      if (reason) {
+        built.push({ seq: event.seq, t: event.ts, kind: "status", verb: "blocked", reason, ...(role ? { role } : {}) })
+      }
+      continue
+    }
     const onCard = !!card && data.id === card && STATUS.has(event.type)
     const onSession = !card && !!scope.session && session === scope.session && (STATUS.has(event.type) || event.type === "runner_started" || event.type === "runner_stopped" || event.type === "runner_tool")
     if (onCard || (onSession && STATUS.has(event.type))) {
@@ -226,16 +241,19 @@ function buildStream(events: readonly JournalEvent[], activity: readonly Activit
       let kind: CardEvent["kind"] = "status"
       let verb = "Advanced"
       if (handoff) { kind = "handoff"; verb = "Advanced" }
+      else if (event.type === "filed") verb = "filed"
       else if (event.type === "claimed") verb = "Claimed"
       else if (event.type === "submitted" || isObject(data.last)) { kind = "worklog"; verb = "Submitted" }
       else if (event.type === "approved" || (event.type === "advanced" && validator && !isObject(data.last))) verb = "Verified"
       else if (next && prev && prev !== next) verb = `Status: ${prev} -> ${next}`
       const reason = clip(data.reason)
       const target = handoff ?? (event.type === "claimed" && card ? card : undefined)
+      const via = event.type === "filed" ? dataVia(data) : undefined
       built.push({
         seq: event.seq, t: event.ts, kind, verb,
-        ...(session ? { session } : {}),
+        ...(event.type === "filed" ? {} : session ? { session } : {}),
         ...(role ? { role } : {}),
+        ...(via ? { via } : {}),
         ...(reason ? { reason } : {}),
         ...(target ? { target } : {}),
       })

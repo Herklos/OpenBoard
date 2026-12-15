@@ -5,7 +5,8 @@ import { test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
 import { loadConfig } from "../src/config.ts"
 import type { BoardEvent } from "../src/events.ts"
-import { waitingReason } from "../src/observe.ts"
+import { cardEvents, waitingReason } from "../src/observe.ts"
+import { groupEvents } from "../src/web/app/model.ts"
 import { formatEvent, formatStatus, formatToolGroup, renderTail, tailState } from "../src/tail.ts"
 import { formatTokenCount } from "../src/text.ts"
 import { startUpLog } from "../src/up-log.ts"
@@ -20,6 +21,25 @@ async function waitFor(lines: string[], text: string) {
   for (let i = 0; i < 80 && !lines.some((s) => s.includes(text)); i++) await delay(25)
   assert.ok(lines.some((s) => s.includes(text)), lines.join("\n") || `missing ${text}`)
 }
+
+test("a filed card and a guard event stay named in the card timeline", () => {
+  const page = cardEvents([
+    { seq: 1, ts: "2026-01-01T23:58:00.000Z", type: "filed", data: { id: "T-1", by: { role: "owner" }, via: "cli" } },
+    { seq: 2, ts: "2026-01-01T00:51:00.000Z", type: "block", data: { id: "T-1", kind: "dependency", cause: "no approved spec" } },
+    { seq: 3, ts: "2026-01-01T00:52:00.000Z", type: "worktree_waiting", data: { id: "T-1", reason: "base is behind" } },
+    { seq: 4, ts: "2026-01-01T00:53:00.000Z", type: "worktree_waiting", data: { id: "T-9", reason: "other card" } },
+  ], [], "T-1")
+  const labels = groupEvents(page.events).map((group) => group.label)
+  assert.ok(labels.includes("Filed by You (cli)"))
+  assert.ok(labels.includes("Guard check: no approved spec"))
+  assert.ok(labels.includes("Guard check: base is behind"))
+  assert.equal(labels.includes("Guard check: other card"), false)
+  assert.equal(labels.includes("Moved to the next step"), false)
+  const planner = cardEvents([
+    { seq: 1, ts: "2026-01-01T23:58:00.000Z", type: "filed", data: { id: "T-2", by: { role: "planner" }, via: "web" } },
+  ], [], "T-2")
+  assert.equal(groupEvents(planner.events)[0]?.label, "Filed by planner (web)")
+})
 
 test("waiting reasons are sentences, not raw guard names", () => {
   const gate = { on: true, why: "on", usageStopped: false }
