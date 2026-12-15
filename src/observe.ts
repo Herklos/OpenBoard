@@ -168,6 +168,7 @@ export type CardEvent = {
   reason?: string
   role?: string
   via?: string
+  outcome?: string
 }
 
 function dataSession(data: Record<string, unknown>): string | undefined {
@@ -267,9 +268,10 @@ function buildStream(events: readonly JournalEvent[], activity: readonly Activit
     if ((!aboutCard && !onSession) || !sessionHit) continue
     if (event.type === "runner_started" || event.type === "runner_stopped") {
       const reason = event.type === "runner_stopped" ? clip(data.reason) : undefined
+      const outcome = event.type === "runner_stopped" && typeof data.outcome === "string" ? data.outcome : undefined
       built.push({
         seq: event.seq, t: event.ts, kind: "runner", verb: event.type === "runner_started" ? "Started" : "Stopped",
-        session, ...(role ? { role } : {}), ...(reason ? { reason } : {}),
+        session, ...(role ? { role } : {}), ...(reason ? { reason } : {}), ...(outcome ? { outcome } : {}),
       })
     } else if (event.type === "runner_tool") {
       const list = pending.get(session) ?? []

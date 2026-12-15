@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
+import { childIconName } from "../src/web/app/activity-icon.ts"
 import {
   acceptanceLine,
   blockCopy,
@@ -428,6 +429,35 @@ test("eventLabel and groupEvents name sessions, guards, verdicts and handoffs", 
   assert.equal(groups[3]!.single, true)
   assert.equal(groups[4]!.open, true)
   assert.equal(groups[4]!.outcome, "blocked")
+})
+
+test("a normal stop after an accept ends the session collapsed", () => {
+  const groups = groupEvents([
+    { seq: 1, t: "2026-01-01T17:23:00.000Z", verb: "accepted", kind: "status", session: "s2", role: "reviewer" },
+    { seq: 2, t: "2026-01-01T17:24:00.000Z", verb: "Stopped", kind: "runner", session: "s2", role: "reviewer", outcome: "advanced" },
+    { seq: 3, t: "2026-01-01T17:24:01.000Z", verb: "Stopped", kind: "runner", session: "s3", role: "reviewer", outcome: "neutral" },
+  ])
+  const accepted = groups.find((group) => group.key === "session:s2")
+  const neutral = groups.find((group) => group.key === "session:s3")
+  assert.equal(accepted?.outcome, "ended")
+  assert.equal(accepted?.open, false)
+  assert.equal(eventLabel(accepted!.events.find((event) => event.verb === "Stopped")!), "Stopped")
+  assert.equal(childIconName(accepted!.events.find((event) => event.verb === "Stopped")!), "stop")
+  assert.equal(neutral?.outcome, "ended")
+  assert.equal(neutral?.open, false)
+})
+
+test("a failed runner stop and a lease expiry mark the session failed", () => {
+  const groups = groupEvents([
+    { seq: 1, t: "2026-01-01T17:24:00.000Z", verb: "Stopped", kind: "runner", session: "s1", role: "reviewer", outcome: "failed" },
+    { seq: 2, t: "2026-01-01T17:25:00.000Z", verb: "Stopped", kind: "runner", session: "s2", role: "builder", reason: "lease_expired", outcome: "neutral" },
+    { seq: 3, t: "2026-01-01T17:26:00.000Z", verb: "failed", kind: "history", session: "s3", role: "builder" },
+  ])
+  assert.equal(groups.find((group) => group.key === "session:s1")?.outcome, "failed")
+  assert.equal(groups.find((group) => group.key === "session:s1")?.open, true)
+  assert.equal(groups.find((group) => group.key === "session:s2")?.outcome, "failed")
+  assert.equal(groups.find((group) => group.key === "session:s2")?.open, true)
+  assert.equal(groups.find((group) => group.key === "session:s3")?.outcome, "failed")
 })
 
 test("a done card with no lease opens no session and marks none running", () => {

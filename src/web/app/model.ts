@@ -17,6 +17,7 @@ export type TimelineEvent = {
   ok?: boolean
   role?: string
   via?: string
+  outcome?: string
 }
 export type TimelineGroup = {
   key: string
@@ -603,6 +604,13 @@ function groupKind(event: TimelineEvent): "filed" | "guard" | "verdict" | "hando
   return "single"
 }
 
+function sessionFailed(row: TimelineEvent): boolean {
+  if (/step limit|fail/i.test(row.reason ?? "")) return true
+  if (row.verb.toLowerCase() === "failed") return true
+  if (/^stopped$/i.test(row.verb)) return row.outcome === "failed" || row.reason === "lease_expired"
+  return /fail/i.test(row.verb)
+}
+
 function activeLease(lease: unknown, now: number): { role: string; session: string } | null {
   if (!lease || typeof lease !== "object") return null
   const row = lease as { role?: unknown; session?: unknown; expiresAt?: unknown }
@@ -634,7 +642,7 @@ export function groupEvents(events: TimelineEvent[], lease?: unknown, now = Date
     const ordered = [...rows].sort((a, b) => a.t.localeCompare(b.t) || a.seq - b.seq)
     const collapsed = collapseRepeats(ordered).reverse()
     const role = ordered.find((row) => row.role)?.role || "session"
-    const failed = ordered.some((row) => /fail|stopped/i.test(row.verb) || /step limit|fail/i.test(row.reason ?? ""))
+    const failed = ordered.some(sessionFailed)
     const blocked = ordered.some((row) => /\bblock/i.test(row.verb))
     const holding = live?.session === id && live.role === role
     const newest = ordered[ordered.length - 1]!
