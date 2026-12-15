@@ -188,15 +188,19 @@ const drawer = await import(outfile)
 
 const posts: Record<string, unknown>[] = []
 let record: Record<string, unknown> = {}
+let recordStatus = 200
+let recordGate: Promise<void> = Promise.resolve()
 let eventsBody: Promise<{ events: { seq: number; t: string; verb: string; session?: string }[] }> = Promise.resolve({ events: [] })
 
 globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   const path = String(input)
   if (path === "/api/action" && init?.body) posts.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+  if (path.startsWith("/api/record/")) await recordGate
   const body = path.startsWith("/api/record/") ? record
     : path.includes("/events") ? await eventsBody
     : {}
-  return new Response(JSON.stringify(body), { status: path === "/api/action" ? 202 : 200, headers: { "content-type": "application/json" } })
+  const status = path === "/api/action" ? 202 : path.startsWith("/api/record/") ? recordStatus : 200
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 }) as typeof fetch
 
 function flush(): Promise<void> {
@@ -384,6 +388,108 @@ test("two live events before a re-render are both kept once", async () => {
   assert.equal(text.split("alpha-mark").length - 1, 1)
   assert.equal(text.split("beta-mark").length - 1, 1)
   assert.equal(text.split("claimed").length - 1, 1)
+  drawer.render(null, root)
+})
+
+function classed(node: { nodeType: number; childNodes?: never[] }, name: string): { className: string; childNodes: { style?: Record<string, string>; attributes?: Map<string, string> }[] }[] {
+  const found: { className: string; childNodes: { style?: Record<string, string>; attributes?: Map<string, string> }[] }[] = []
+  const walk = (current: { nodeType: number; attributes?: Map<string, string>; childNodes?: { style?: Record<string, string>; attributes?: Map<string, string> }[] }) => {
+    const className = current.attributes?.get("class") ?? ""
+    if (current.nodeType === 1 && className.split(/\s+/).includes(name)) found.push({ className, childNodes: current.childNodes ?? [] })
+    for (const child of current.childNodes ?? []) walk(child as typeof current)
+  }
+  walk(node as unknown as { nodeType: number; childNodes: never[] })
+  return found
+}
+
+test("the running lease bar shows time left over the lease and warns under 25%", async () => {
+  const now = Date.now()
+  record = {
+    id: "T-4",
+    kind: "task",
+    title: "Parse tags",
+    status: "running",
+    phase: "leased",
+    column: "in_progress",
+    step: "2/4",
+    lease: { role: "builder", startedAt: new Date(now - 540_000).toISOString(), expiresAt: new Date(now + 60_000).toISOString() },
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  recordStatus = 200
+  drawer.needs.value = { items: [] }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-4", onClose: () => {} }), root)
+  await flush()
+  const bar = classed(root, "lease")[0]
+  assert.ok(bar, "lease bar")
+  assert.match(bar.className, /\bwarn\b/)
+  const width = bar.childNodes[0]?.style?.cssText ?? bar.childNodes[0]?.style?.width ?? ""
+  assert.match(String(width), /10%/)
+  drawer.render(null, root)
+})
+
+test("a blocked reason does not repeat the word blocked", async () => {
+  record = {
+    id: "T-1",
+    kind: "task",
+    title: "Remote font",
+    column: "held",
+    phase: "held",
+    waitingReason: { code: "held", text: "blocked: no remote font" },
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  recordStatus = 200
+  drawer.needs.value = { items: [] }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  const alert = attr(root, "role", "alert")[0]?.textContent ?? ""
+  assert.match(alert, /Blocked: no remote font/)
+  assert.doesNotMatch(alert, /Blocked:\s*blocked:/i)
+  drawer.render(null, root)
+})
+
+test("the drawer shows a skeleton only after 300 ms, then an error with Retry, or that the record is gone", async () => {
+  record = { id: "T-1", title: "Slow" }
+  eventsBody = Promise.resolve({ events: [] })
+  recordStatus = 200
+  let openGate: () => void = () => {}
+  recordGate = new Promise((resolve) => { openGate = resolve })
+  drawer.needs.value = { items: [] }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(classed(root, "skeleton").length, 0)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(classed(root, "skeleton").length, 1)
+  openGate()
+  recordGate = Promise.resolve()
+  await flush()
+  assert.equal(classed(root, "skeleton").length, 0)
+  drawer.render(null, root)
+
+  recordStatus = 500
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  assert.match(root.textContent, /Could not load T-1/)
+  recordStatus = 200
+  record = { id: "T-1", title: "Back" }
+  buttons(root).find((button) => button.text === "Retry")!.click()
+  await flush()
+  assert.match(root.textContent, /Back/)
+  drawer.render(null, root)
+
+  recordStatus = 404
+  let closed = false
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => { closed = true } }), root)
+  await flush()
+  assert.match(root.textContent, /T-1 no longer exists/)
+  buttons(root).find((button) => button.text === "Close")!.click()
+  assert.equal(closed, true)
+  recordStatus = 200
   drawer.render(null, root)
 })
 

@@ -4,6 +4,7 @@ import { ActionRow } from "./actions.tsx"
 import { Activity, AlertTriangle, Check, Copy, GitBranch, Play, Square, X } from "lucide-preact"
 import { activityIconName } from "./activity-icon.ts"
 import { blockCopy, claimLine, commitChip, copyCommand, doneCopy, drawerFace, drawerMeta, durationLabel, eventLine, historyLayout, kindDomain, offsetLabel, reviewCopy, runningCopy, stateDwell, unblockActions, type TimelineEvent } from "./model.ts"
+import { leaseView } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
@@ -143,6 +144,8 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const kindLine = kindDomain(row.kind, row.domain)
   const blocked = blockCopy(row)
   const running = runningCopy(row, events)
+  const lease = row.lease && typeof row.lease === "object" ? row.lease as { expiresAt?: unknown; startedAt?: unknown } : null
+  const leaseBar = leaseView(typeof lease?.startedAt === "string" ? lease.startedAt : undefined, typeof lease?.expiresAt === "string" ? lease.expiresAt : undefined, Date.now())
   const unblocks = unblockActions(row)
   const runUnblock = (action: string) => {
     if (action.startsWith("open:")) { openId.value = action.slice(5); return }
@@ -188,7 +191,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           <p class="callout callout-accent">
             <strong>{running.work}</strong>
             {running.extra ? <span>{running.extra}</span> : null}
-            {running.leaseLeft ? <span class="lease" aria-hidden="true"><i /></span> : null}
+            {running.leaseLeft ? <span class={leaseBar.warn ? "lease warn" : "lease"} aria-hidden="true"><i style={`width:${Math.round(leaseBar.ratio * 100)}%`} /></span> : null}
           </p>
         ) : null}
         {phase === "ready" && face.callout === "review" ? <p class="callout callout-warn"><strong>{reviewCopy(row)}</strong></p> : null}

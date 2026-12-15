@@ -358,7 +358,7 @@ export function blockCopy(record: NeedRow): { title: string; detail: string } {
   const waiting = record.waitingReason
   const raw = waiting && typeof waiting === "object" && typeof (waiting as { text?: unknown }).text === "string" ? (waiting as { text: string }).text : ""
   const id = String(record.id ?? "")
-  const plain = raw.replace(new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+can't start:\\s*`, "i"), "")
+  const plain = raw.replace(new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+can't start:\\s*`, "i"), "").replace(/^blocked:\s*/i, "")
   const title = (plain.split(/\s+\(/)[0] ?? plain).replace(/\.$/, "")
   const detail = plain.includes("(") ? plain.slice(plain.indexOf("(") + 1).replace(/\)\s*$/, "") : ""
   return { title: title || "a guard is holding this card", detail }

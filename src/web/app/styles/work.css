@@ -47,8 +47,9 @@ main[data-dim="true"] { opacity: 0.55; }
 .callout-accent { background: var(--accent-soft); }
 .callout-warn { background: var(--warn-soft); }
 .callout-ok { background: var(--ok-soft); }
-.lease { display: block; width: 100%; height: 4px; border-radius: 99px; background: var(--surface-3); }
-.lease i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--accent); }
+.callout .lease { display: block; width: 100%; height: 4px; border-radius: 99px; background: var(--surface-3); }
+.callout .lease i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.callout .lease.warn i { background: var(--warn); }
 @media (max-width: 479px) {
   .drawer-head, .drawer-body, .drawer-foot { padding: 16px; }
   .drawer-title { font: 650 18px/24px var(--font-sans); }
