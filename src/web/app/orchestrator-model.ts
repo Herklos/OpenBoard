@@ -43,6 +43,11 @@ export function limitNotice(count: number): boolean {
 }
 
 export function targetLine(proposal: ChatCard): string {
+  if (!proposal.domain && !proposal.kind) {
+    const id = typeof proposal.fields.id === "string" ? proposal.fields.id : ""
+    const verb = proposal.action ? proposal.action.charAt(0).toUpperCase() + proposal.action.slice(1) : ""
+    return ["Board", [verb, id].filter(Boolean).join(" ")].filter(Boolean).join(" · ")
+  }
   const action = [proposal.action, proposal.kind].filter(Boolean).join(" ")
   return [proposal.domain, action].filter(Boolean).join(" · ")
 }
