@@ -22,6 +22,7 @@ import { projectionFacts } from "../status.ts"
 import { taskWithoutSpecWarning } from "../guards.ts"
 import { readContext, readNotes } from "../context.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
+import { setupView } from "../setup.ts"
 import { pulseFromBoard, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { cardEvents } from "../observe.ts"
@@ -295,6 +296,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         }))
         views.health = boardHealth(board, now)
         views.nextUp = { items: boardNext(board, now) }
+        views.setup = setupView(board)
       }
       return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views }
     } finally { board.close() }
@@ -722,6 +724,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           guidance: context.guidance ?? null,
           notes: readNotes(boardDir).map(({ id, title, author, date, text }) => ({ id, title, author, date, text })),
         })
+      }
+      if (path === "/api/setup") {
+        const board = Board.openReadOnly(logPath, config)
+        try { return json(res, 200, setupView(board)) } finally { board.close() }
       }
       if (path === "/api/health" || path === "/api/next") {
         const board = Board.openReadOnly(logPath, config)

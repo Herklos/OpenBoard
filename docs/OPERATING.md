@@ -275,6 +275,10 @@ Agent notes are `.board/notes/<id>.md` (title, author role, date, then the text)
 
 `board_next` and `GET /api/next` list at most 5 ready cards in the order the runner starts them (`runnerNextSessions` in `src/runner.ts`, shared with the runner loop). Each row has a reason built from real fields only, such as a finished dependency, the release it ships in, and `fields.priority`. Blocked, held and waiting cards are skipped while other cards are ready. The home overview from `viewsFromBoard` includes the same `health` and `nextUp` objects. An existing board does not need a new config key or a journal migration.
 
+## First-run checklist
+
+Until every step is done, or the owner dismisses it, `openboard status` prints one line: `Setup: 3 of 5 done (next: file the first spec)`. The steps are a domain other than `general` in `.board/domains/installed.json`, a non-empty `focus` in `.board/context.yaml`, a board writer that is running or has recorded `server_started`, any filed spec, and at least one `runner_started` session. `GET /api/setup` and the home overview return `{ steps, done, dismissed }`. Dismiss is the owner inbox action `setup_dismiss` (`POST /api/action` in write mode). It writes `.board/state/setup.json` and is journaled like the other owner actions. No config key and no journal migration.
+
 ## Runner
 
 The runner is on by default. Set `runner.enabled: false` in `.board/config.yaml`, set `OPENBOARD_RUNNER=0`, or create `.board/runner.stop` to stop it. `OPENBOARD_RUNNER=1` is ignored.

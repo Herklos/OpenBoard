@@ -15,6 +15,7 @@ import { domainTag } from "./decisions.ts"
 import { boardRoot } from "./root.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
 import { boardHealth, boardNext } from "./health.ts"
+import { setupView } from "./setup.ts"
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type NeedsReason, type RunnerState } from "./store.ts"
 import { clip } from "./text.ts"
 import { branchView } from "./worktree.ts"
@@ -1421,6 +1422,7 @@ export function viewsFromBoard(board: Board, opts: ViewsOpts): Record<string, un
   if (!opts.view) {
     out.health = boardHealth(board, opts.now)
     out.nextUp = { items: boardNext(board, opts.now) }
+    out.setup = setupView(board)
   }
   return out
 }
