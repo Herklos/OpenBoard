@@ -131,7 +131,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
               <p class="meta">{targetLine(proposal)}</p>
               <h3>{proposal.title}</h3>
               <p class="meta">Exactly what changes</p>
-              <ul>{proposal.steps.slice(0, 4).map((step) => <li key={step}>{step}</li>)}</ul>
+              <ul>{proposal.steps.map((step) => <li key={step}>{step}</li>)}</ul>
               {face.detail ? <p>{face.detail.replace(/ Open .+$/, "").replace(" Ask again", "")}</p> : null}
               {proposal.appliedId && face.pill === "Confirmed" ? <button type="button" onClick={() => { openId.value = proposal.appliedId!; panel.value = "" }}>Open {proposal.appliedId}</button> : null}
               {face.askAgain ? <button type="button" onClick={() => { setDraft(proposal.title); setSent("") }}>Ask again</button> : null}

@@ -280,3 +280,20 @@ test("the drawer confirms once, hides confirm when expired, keeps text offline, 
   assert.match(root.textContent, /Board server offline/)
   } finally { ui.render(null, root) }
 })
+
+test("a proposal lists every step, including a fifth", async () => {
+  ui.writeMode.value = true
+  chatStatus = 200
+  chat = {
+    session: "primary", write: true,
+    messages: [user, { role: "assistant", text: "here", at }],
+    suggestions: [],
+    proposals: [proposal(1, "Pending", { steps: ["one", "two", "three", "four", "five"] })],
+  }
+  const root = mount()
+  try {
+    await flush()
+    const items = root.querySelectorAll("li").map((node) => node.textContent)
+    assert.deepEqual(items, ["one", "two", "three", "four", "five"])
+  } finally { ui.render(null, root) }
+})
