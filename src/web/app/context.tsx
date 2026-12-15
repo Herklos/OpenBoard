@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
-import { Clock, StickyNote, Trash2, TriangleAlert, Users } from "lucide-preact"
+import { Clock, StickyNote, TriangleAlert, Users, X } from "lucide-preact"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
 import { Button } from "./ui/button.tsx"
@@ -159,7 +159,7 @@ export function ContextScreen() {
                     <div class="meta">{note.author} · {noteDateLabel(note.date)}</div>
                     <p class="clamp">{note.text}</p>
                   </div>
-                  {write ? <Button label={`Delete note ${note.title}`} icon={Trash2} iconOnly onClick={(event) => { opener.current = event.currentTarget; setPending(note) }} /> : null}
+                  {write ? <Button label={`Delete note ${note.title}`} icon={X} iconOnly onClick={(event) => { opener.current = event.currentTarget; setPending(note) }} /> : null}
                 </li>
               ))}
             </ul>}

@@ -288,3 +288,77 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
     await web.close()
   }
 })
+
+test("phone search is a sheet with a Close button above the field", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const probe = `(() => {
+    const dialog = document.querySelector("[data-search]")?.closest("[role='dialog']")
+    const title = dialog?.querySelector("h2")
+    const close = dialog?.querySelector("button[aria-label='Close']")
+    const input = dialog?.querySelector("input")
+    const tabs = [...(dialog?.querySelectorAll("[role='tab']") ?? [])]
+    const shown = (node) => {
+      if (!node) return false
+      const style = getComputedStyle(node)
+      const rect = node.getBoundingClientRect()
+      const clipped = style.clip !== "auto" && style.clip !== "none" && !style.clip.startsWith("rect(auto")
+      return style.display !== "none" && style.visibility !== "hidden" && rect.width >= 8 && rect.height >= 8 && !clipped
+    }
+    const tops = tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))
+    return {
+      title: shown(title) && (title.textContent || "").trim() === "Search",
+      close: close && shown(close) ? { w: Math.round(close.getBoundingClientRect().width), h: Math.round(close.getBoundingClientRect().height), above: close.getBoundingClientRect().bottom <= input.getBoundingClientRect().top + 1 } : null,
+      row: tops.length > 1 && tops.every((top) => top === tops[0]),
+      dialogWidth: dialog ? Math.round(dialog.getBoundingClientRect().width) : 0,
+    }
+  })()`
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    const until = Date.now() + 20_000
+    let ready = false
+    while (Date.now() < until) {
+      if (String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "").includes("Home")) { ready = true; break }
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
+    assert.equal(ready, true)
+    await page.read(`document.querySelector("[data-slot='search'] button")?.click()`)
+    const shown = Date.now() + 10_000
+    while (Date.now() < shown && !await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
+    const desktop = await page.read(probe) as { title: boolean; close: { w: number; h: number; above: boolean } | null; row: boolean; dialogWidth: number }
+    assert.equal(desktop.title, false)
+    assert.equal(desktop.close, null)
+    assert.ok(Math.abs(desktop.dialogWidth - 600) <= 2, String(desktop.dialogWidth))
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const phone = await page.read(probe) as { title: boolean; close: { w: number; h: number; above: boolean } | null; row: boolean; dialogWidth: number }
+    assert.equal(phone.title, true)
+    assert.ok(phone.close)
+    assert.equal(phone.close?.w, 44)
+    assert.equal(phone.close?.h, 44)
+    assert.equal(phone.close?.above, true)
+    assert.equal(phone.row, true)
+    assert.equal(phone.dialogWidth, 390)
+    await page.read(`document.querySelector("[data-search]")?.closest("[role='dialog']")?.querySelector("button[aria-label='Close']")?.click()`)
+    const closed = Date.now() + 5_000
+    while (Date.now() < closed && await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-search]"))`), false)
+    await page.read(axeSource)
+    for (const theme of ["dark", "light"] as const) {
+      await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; document.querySelector("[data-slot='search'] button")?.click(); true`)
+      const open = Date.now() + 5_000
+      while (Date.now() < open && !await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
+      const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+      assert.deepEqual(axe, [], theme)
+      await page.read(`document.querySelector("button[aria-label='Close']")?.click()`)
+    }
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
