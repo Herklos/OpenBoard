@@ -4,16 +4,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { tmpProject } from "./helpers.ts"
+import { findChrome, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
-
-function findChrome(): string | undefined {
-  const candidates = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter((path): path is string => Boolean(path))
-  return candidates.find((path) => existsSync(path))
-}
 
 function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
   if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
@@ -59,6 +54,12 @@ async function openChrome(browser: string) {
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
   return { send, read, close: async () => { ws.close(); await close() } }
 }
+
+const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+test("findChrome checks the default macOS Chrome install", () => {
+  if (existsSync(MAC_CHROME)) assert.equal(findChrome({}), MAC_CHROME)
+})
 
 const ORDER = ["new", "status", "activity", "stats", "agents", "theme", "search"]
 
@@ -117,7 +118,7 @@ test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserS
       if (sheet.includes("Nothing needs you") && sheet.includes("Commit failed")) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    for (const line of ["Nothing needs you", "No cards yet", "No sessions yet", "Could not load the board", "Retry", "Offline", "Retry now", "Server restarted", "This link has expired", "Stopped: usage limit", "Resume until 00:00", "rejected", "Approve queued", "Stalled", "Running", "Idle", "Runner paused", "Committing", "Committed", "Commit failed"]) {
+    for (const line of ["Nothing needs you", "No cards yet", "No sessions yet", "Could not load the board", "Retry", "Offline", "Retry now", "Server restarted", "This link has expired", "Stopped: usage limit", "Resume until 00:00", "rejected", "Approve queued", "Stalled", "Running", "Idle", "Runner paused", "Journal stopped", "Committing", "Committed", "Commit failed"]) {
       assert.match(sheet, new RegExp(line), line)
     }
     await page.read(axeSource)

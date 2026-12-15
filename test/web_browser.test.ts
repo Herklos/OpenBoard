@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -9,7 +9,7 @@ import vm from "node:vm"
 import { loadConfig } from "../src/config.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
-import { A, B, tmpProject } from "./helpers.ts"
+import { A, B, findChrome, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -46,11 +46,6 @@ function call(port: number, path: string, headers: Record<string, string> = {}):
     req.on("error", reject)
     req.end()
   })
-}
-
-function findChrome(): string | undefined {
-  const candidates = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter((path): path is string => Boolean(path))
-  return candidates.find((path) => existsSync(path))
 }
 
 function element(id: string) {

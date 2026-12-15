@@ -97,6 +97,7 @@ const PILLS = [
   statusPill({ connected: true, journalLive: true, runnerOn: false, usage: false, rejected: 0, running: 0 }),
   statusPill({ connected: true, journalLive: true, runnerOn: false, usage: true, rejected: 0, running: 0 }),
   statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 2, running: 0 }),
+  statusPill({ connected: true, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }),
   statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }),
 ]
 
