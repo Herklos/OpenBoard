@@ -23,6 +23,16 @@ export type ToolDef = {
 }
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false })
+
+function knownFields(name: string, input: unknown, allowed: readonly string[]): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new BoardError("schema_invalid", `${name} needs an object.`, `Pass ${allowed.join(", ")}.`)
+  const body = input as Record<string, unknown>
+  for (const key of Object.keys(body)) {
+    if (!allowed.includes(key)) throw new BoardError("schema_invalid", `${name} has unknown field ${key}.`, `Use only ${allowed.join(", ")}.`)
+  }
+  return body
+}
 const str = (description: string) => ({ type: "string", description })
 
 const strings = { type: "array", items: { type: "string" } }
@@ -183,14 +193,45 @@ export const TOOLS: ToolDef[] = [
         ...view(r.record), ...(evidence_check ? { evidence_check } : {}), you_are_verifying: r.verifies, owner_notes: b.ownerNotes(r.record.id),
         review_notes: b.reviewNotes(r.record.id),
         ...(r.resumed_from ? { resumed_from: r.resumed_from } : {}),
+        ...(r.handoff ? { handoff: r.handoff } : {}),
       }
     },
   },
   {
     name: "board_submit",
-    description: "Submit your work on the claimed record. Evidence is a JSON object {check, exit_code} when the step requires passing tests.",
-    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields: recordFields, needs }, ["id"]),
-    run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary, fields: i.fields, needs: i.needs })),
+    description: "Submit your work on the claimed record. Evidence is a JSON object {check, exit_code} when the step requires passing tests. files_changed lists repo-relative paths. handoff is markdown of at most 4000 characters for the next session.",
+    input: obj({ id: str("Record id"), commit: str("Exact commit hash"), evidence: { type: "object" }, summary: str("What was done"), fields: recordFields, needs, files_changed: strings, handoff: str("Markdown for the next session, at most 4000 characters") }, ["id"]),
+    run: (b, who, i) => view(b.submit(who.session, i.id, { commit: i.commit, evidence: i.evidence, summary: i.summary, fields: i.fields, needs: i.needs, files_changed: i.files_changed, handoff: i.handoff })),
+  },
+  {
+    name: "board_hold",
+    description: "Stop without finishing the claimed record so the next session can claim it. Optional handoff is markdown of at most 4000 characters.",
+    input: obj({ id: str("Record id"), handoff: str("Markdown for the next session, at most 4000 characters") }, ["id"]),
+    run: (b, who, i) => view(b.hold(who.session, i.id, i.handoff)),
+  },
+  {
+    name: "board_log_decision",
+    description: "Journal a decision on the claimed record.",
+    input: obj({ id: str("Record id"), text: str("The decision") }, ["id", "text"]),
+    run: (b, who, i) => view(b.logDecision(who.session, knownFields("board_log_decision", i, ["id", "text"]).id as string, (i as { text?: unknown }).text)),
+  },
+  {
+    name: "board_block",
+    description: "Journal an open block on the claimed record. kind is conflict, dependency, question, environment or other.",
+    input: obj({ id: str("Record id"), kind: { type: "string", enum: ["conflict", "dependency", "question", "environment", "other"] }, cause: str("What is blocked") }, ["id", "kind", "cause"]),
+    run: (b, who, i) => {
+      const body = knownFields("board_block", i, ["id", "kind", "cause"])
+      return view(b.block(who.session, body.id as string, body.kind, body.cause))
+    },
+  },
+  {
+    name: "board_unblock",
+    description: "Clear open blocks on the claimed record.",
+    input: obj({ id: str("Record id"), note: str("Optional note") }, ["id"]),
+    run: (b, who, i) => {
+      const body = knownFields("board_unblock", i, ["id", "note"])
+      return view(b.unblock(who.session, body.id as string, body.note))
+    },
   },
   {
     name: "board_verify",

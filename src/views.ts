@@ -69,6 +69,45 @@ function viewBlockers(blockers: NeedsReason["blockers"], since: string) {
     : { ...blocker, since: blocker.since ?? since })
 }
 
+function openWorkBlocks(events: readonly Pick<BoardEvent, "ts" | "type" | "data">[], id: string) {
+  const open: { kind: string; cause: string; since: string }[] = []
+  for (const event of events) {
+    if (event.data.id !== id) continue
+    if (event.type === "unblock") open.length = 0
+    else if (event.type === "block" && typeof event.data.kind === "string" && typeof event.data.cause === "string")
+      open.push({ kind: event.data.kind, cause: event.data.cause, since: event.ts })
+  }
+  return open
+}
+
+function handoffRows(events: readonly Pick<BoardEvent, "ts" | "type" | "data">[], id: string) {
+  const rows: { id: string; session: string; role: string; text: string; at: string }[] = []
+  for (const event of events) {
+    if (event.type !== "handoff" || event.data.id !== id || typeof event.data.text !== "string") continue
+    rows.push({
+      id, session: String(event.data.session ?? ""), role: String(event.data.role ?? ""),
+      text: event.data.text, at: typeof event.data.at === "string" ? event.data.at : event.ts,
+    })
+  }
+  return rows.slice(-3).reverse()
+}
+
+function latestHandoff(events: readonly Pick<BoardEvent, "ts" | "type" | "data">[], byId: Map<string, BoardRecord>) {
+  let found: { id: string; title: string; role: string; at: string; text: string } | undefined
+  for (const event of events) {
+    if (event.type !== "handoff" || typeof event.data.id !== "string" || typeof event.data.text !== "string") continue
+    const at = typeof event.data.at === "string" ? event.data.at : event.ts
+    found = {
+      id: event.data.id,
+      title: byId.get(event.data.id)?.title ?? "",
+      role: String(event.data.role ?? ""),
+      at,
+      text: event.data.text.length > 160 ? event.data.text.slice(0, 160) : event.data.text,
+    }
+  }
+  return found
+}
+
 export type ViewName = (typeof VIEW_NAMES)[number]
 export type ColumnId = (typeof COLUMN_IDS)[number]
 
@@ -622,6 +661,26 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         untrusted: true,
       })
     }
+    for (const record of index.records) {
+      const blocks = openWorkBlocks(state.events, record.id)
+      if (!blocks.length || record.run.phase === "cancelled" || record.status === "cancelled") continue
+      const line = `Blocked: ${blocks[0]!.kind} · ${blocks[0]!.cause}`
+      const existing = items.find((item) => item.id === record.id)
+      if (existing) {
+        existing.blockers = [...(existing.blockers ?? []), ...blocks]
+        continue
+      }
+      const sinceUtc = blocks[0]!.since
+      items.push({
+        id: record.id, title: record.title, kind: record.kind, ...cardFields(record, true),
+        ...(record.body ? { body: record.body } : {}),
+        sinceUtc, ageSeconds: ageSeconds(sinceUtc, now), decision: line, summary: line,
+        blockers: blocks, evidence: record.run.last?.evidence ?? null,
+        submitter: record.run.last ? { role: record.run.last.role, family: record.run.last.family } : null,
+        reply: "", commands: [], seen: null, requeueable: false, gate: false,
+        domain: domainOf(record, state.config), untrusted: true,
+      })
+    }
     items.sort((a, b) => a.sinceUtc < b.sinceUtc ? -1 : a.sinceUtc > b.sinceUtc ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     const groups = new Map<string, NeedsItem[]>()
     for (const item of items) {
@@ -645,7 +704,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const usageStop = usageStopReport(state.events, state.config.usage?.stop, now)
     const { journal: _usageJournal, ...shownStop } = usageStop
     const exposeStop = shownStop.stopped || shownStop.unknown ? shownStop : undefined
-    out.needs = { items: capped.items, ...(opts.needsIds ? { ids: visible.map(({ id }) => id) } : {}), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}) }
+    const handoff = latestHandoff(state.events, byId)
+    out.needs = { items: capped.items, ...(opts.needsIds ? { ids: visible.map(({ id }) => id) } : {}), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}), ...(handoff ? { latestHandoff: handoff } : {}) }
   }
 
   if (!want || want === "board") {
@@ -949,8 +1009,9 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         : event.type === "runner_suspended" && typeof data.reason === "string" && data.reason.startsWith("Needs you:") ? sanitizeProviderText(data.reason, 1000) : undefined
       const loginDetail = loginRoles && isObject(data.cause) && typeof data.cause.provider === "string"
         ? loginNeededLine(data.cause.provider, loginRoles) : undefined
-      const found = reload === undefined && loginDetail === undefined ? providerText(data) : undefined
-      const cutText = cutDetail(reload ?? loginDetail ?? found?.text ?? "")
+      const handoffText = event.type === "handoff" && typeof data.text === "string" ? data.text : undefined
+      const found = reload === undefined && loginDetail === undefined && handoffText === undefined ? providerText(data) : undefined
+      const cutText = cutDetail(reload ?? loginDetail ?? (handoffText !== undefined ? "left a handoff" : found?.text ?? ""))
       if (cutText.cut) detailCut = true
       const live = recordId ? byId.get(recordId) : undefined
       const title = typeof data.title === "string" && data.title ? data.title : live?.title
@@ -971,6 +1032,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         domain: live ? domainOf(live, state.config) : null,
         ...(title ? { title } : {}),
         detail: cutText.detail,
+        ...(handoffText !== undefined ? { text: handoffText } : {}),
         ...(item ? { item } : {}),
         ...(found?.untrusted ? { untrusted: true as const } : {}),
       })
@@ -1084,6 +1146,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     }
     const pending = record.run.pending
     const waiting = record.run.phase === "held" || record.run.phase === "awaiting_approval"
+    const workBlocks = openWorkBlocks(state.events, record.id)
+    const handoffs = handoffRows(state.events, record.id)
     const sinceUtc = waitingEntry(record, history)?.ts ?? history?.updated ?? history?.created ?? ""
     const evidence = record.run.last?.evidence
     const structuredEvidence = { ...(isObject(evidence) ? evidence : {}), ...(isObject(record.fields.evidence) ? record.fields.evidence : {}) }
@@ -1111,9 +1175,11 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         commands: commandsOf(record),
         ...(pending?.reason ? {
           ...pending.reason,
-          blockers: viewBlockers(pending.reason.blockers, sinceUtc),
+          blockers: [...(viewBlockers(pending.reason.blockers, sinceUtc) ?? []), ...workBlocks],
         } : {}),
       } : {}),
+      ...(!pending?.reason && (workBlocks.length || waiting) && workBlocks.length ? { blockers: workBlocks } : {}),
+      ...(handoffs.length ? { handoffs } : {}),
       body: record.body,
       kind: record.kind,
       status: record.status,

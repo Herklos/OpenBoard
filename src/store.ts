@@ -29,7 +29,7 @@ export class BoardError extends Error {
 export type Phase = "queued" | "leased" | "awaiting_approval" | "done" | "held" | "failed" | "cancelled"
 export type Actor = { session: string; model: string; agent?: string; card?: string }
 export type Lease = { session: string; role: string; agent?: string; model: string; family: string; expiresAt: string }
-export type Submission = { commit?: string; evidence?: unknown; summary?: string; session: string; role: string; model: string; family: string }
+export type Submission = { commit?: string; evidence?: unknown; summary?: string; files_changed?: string[]; session: string; role: string; model: string; family: string }
 export type Run = {
   pos: number
   phase: Phase
@@ -123,6 +123,8 @@ export type HistoryEntry = {
   seq: number; ts: string; event: string; step?: string
   by?: { role: string; model?: string; family?: string }
   reason?: string; summary?: string; commit?: string; evidence?: unknown
+  milestone?: string
+  files_changed?: string[]
 }
 export type HistoryBy = NonNullable<HistoryEntry["by"]>
 
@@ -164,6 +166,12 @@ export function historyActorOf(
     case "requeued":
     case "cancelled":
       actor = { role: "owner" }
+      break
+    case "decision_logged":
+    case "block":
+    case "unblock":
+    case "handoff":
+      actor = typeof data.role === "string" ? { role: data.role } : undefined
       break
     default:
       return undefined
@@ -725,6 +733,8 @@ export class Board {
   get logPath(): string { return this.log.path }
   static readonly NOTE_MAX = 500
   static readonly DECISION_NOTE_MAX = 2000
+  static readonly HANDOFF_MAX = 4000
+  static readonly SUMMARY_MAX = 500
   get lockOwner(): { pid: number; start: string; id: string } | undefined { return this.log.owner }
   get runner(): Readonly<RunnerState> { return this.state.runner }
   utcDay(): string { return this.now().toISOString().slice(0, 10) }
@@ -899,8 +909,12 @@ export class Board {
         break
       case "advanced":
         if (d.last) {
-          const { summary, commit, evidence } = d.last
+          const { summary, commit, evidence, files_changed } = d.last
           Object.assign(entry, { event: "submitted", summary, commit, evidence })
+          if (Array.isArray(files_changed)) {
+            entry.files_changed = files_changed
+            entry.milestone = [typeof summary === "string" ? summary : "", ...files_changed].filter(Boolean).join(" · ")
+          }
         } else {
           entry.event = lease ? d.reason ? "rejected" : "accepted" : "approved"
           entry.reason = d.reason
@@ -917,6 +931,17 @@ export class Board {
         break
       case "cancelled":
         entry.event = "cancelled"
+        entry.reason = typeof d.note === "string" ? d.note : undefined
+        break
+      case "decision_logged":
+        entry.milestone = `Decision logged by ${typeof d.role === "string" ? d.role : "unknown"}`
+        entry.summary = typeof d.text === "string" ? d.text : undefined
+        break
+      case "block":
+        entry.milestone = `Blocked: ${d.kind} · ${d.cause}`
+        break
+      case "unblock":
+        entry.milestone = "Unblocked"
         entry.reason = typeof d.note === "string" ? d.note : undefined
         break
       default: return
@@ -1628,7 +1653,7 @@ export class Board {
   }
 
   /** The next eligible record for a role, in filing order. */
-  claim(roleName: string, who: Actor, prefer?: string): { record: BoardRecord; verifies: boolean; resumed_from?: { session: string; steps: number; summary?: string } } | { none: true } {
+  claim(roleName: string, who: Actor, prefer?: string): { record: BoardRecord; verifies: boolean; resumed_from?: { session: string; steps: number; summary?: string }; handoff?: { id: string; session: string; role: string; text: string; at: string } } | { none: true } {
     this.sweep()
     this.touch(who.session)
     this.role(roleName)
@@ -1650,12 +1675,53 @@ export class Board {
     const note = saved && (typeof saved.summary === "string" ? { ...saved, summary: sanitizeProviderText(saved.summary, 500) } : saved)
     const step = this.entry(r)
     this.commit("claimed", { id: r.id, lease, ...(step && "step" in step ? { step: step.step } : {}), ...(note ? { resumed_from: note } : {}) })
-    return { record: this.rec(r.id), verifies: this.isVerifyStage(r), ...(note ? { resumed_from: note } : {}) }
+    const handoff = this.latestHandoff(r.id)
+    return { record: this.rec(r.id), verifies: this.isVerifyStage(r), ...(note ? { resumed_from: note } : {}), ...(handoff ? { handoff } : {}) }
   }
 
-  submit(session: string, id: string, input: { commit?: string; evidence?: unknown; summary?: string; fields?: Fields; needs?: unknown }): BoardRecord {
+  latestHandoff(id: string): { id: string; session: string; role: string; text: string; at: string } | undefined {
+    let found: { id: string; session: string; role: string; text: string; at: string } | undefined
+    for (const event of this.events) {
+      if (event.type !== "handoff" || event.data.id !== id || typeof event.data.text !== "string") continue
+      found = {
+        id, session: String(event.data.session ?? ""), role: String(event.data.role ?? ""),
+        text: event.data.text, at: typeof event.data.at === "string" ? event.data.at : event.ts,
+      }
+    }
+    return found
+  }
+
+  private handoffText(value: unknown): string | undefined {
+    if (value === undefined) return
+    if (typeof value !== "string") throw new BoardError("invalid_handoff", "handoff must be text.", "Pass markdown text.")
+    if (value.length > Board.HANDOFF_MAX)
+      throw new BoardError("too_large", `A handoff is at most ${Board.HANDOFF_MAX} characters.`, `Shorten the handoff to ${Board.HANDOFF_MAX} characters or fewer.`)
+    return value
+  }
+
+  recordHandoff(session: string, id: string, text: string, role: string) {
+    const kept = this.handoffText(text)
+    if (!kept) return
+    this.rec(id)
+    this.commit("handoff", { id, session, role, text: kept, at: this.now().toISOString() })
+  }
+
+  private repoPaths(value: unknown): string[] | undefined {
+    if (value === undefined) return
+    if (!Array.isArray(value) || value.length > 40)
+      throw new BoardError("schema_invalid", "files_changed must be a list of at most 40 repo-relative paths.", "Pass paths like src/index.js.")
+    return value.map((item, index) => {
+      const bad = typeof item !== "string" || !item || item.length > 240 || item.startsWith("/") || item.includes("\\") || item.split("/").some((part) => part === "" || part === "..")
+      if (bad) throw new BoardError("schema_invalid", `files_changed[${index}] must be a repo-relative path.`, "Use a path inside the repository, such as src/index.js.")
+      return item
+    })
+  }
+
+  submit(session: string, id: string, input: { commit?: string; evidence?: unknown; summary?: string; fields?: Fields; needs?: unknown; files_changed?: unknown; handoff?: unknown }): BoardRecord {
     this.sweep()
     this.touch(session)
+    const handoff = this.handoffText(input.handoff)
+    const files = this.repoPaths(input.files_changed)
     const r = this.rec(id)
     const l = this.holder(r, session)
     if (this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is at a verification stage.`, "Use board_verify with accept, reject or blocked.")
@@ -1665,9 +1731,49 @@ export class Board {
     this.refuseCheckMismatch(submitted)
     const error = this.guardRefusal(submitted, e, "submit", this.config.roles[l.role]?.check, input.evidence, l.role)
     if (error) throw new BoardError(error.code, error.message, error.next)
-    const last: Submission = { commit: input.commit, evidence: input.evidence, summary: input.summary, session, role: l.role, model: l.model, family: l.family }
+    const last: Submission = { commit: input.commit, evidence: input.evidence, summary: input.summary, ...(files ? { files_changed: files } : {}), session, role: l.role, model: l.model, family: l.family }
     const transition = this.advanceFrom(r, r.run.pos, last, checkedNeedsReason(input.needs, (recordId) => this.state.records.has(recordId)))
-    return this.land(id, l.role, transition, fields && { fields })
+    const landed = this.land(id, l.role, transition, fields && { fields })
+    if (handoff) this.recordHandoff(session, id, handoff, l.role)
+    return landed
+  }
+
+  /** Stop without finishing. The card can be claimed again. An optional handoff is what the next session reads first. */
+  hold(session: string, id: string, handoff?: unknown): BoardRecord {
+    this.sweep()
+    const text = this.handoffText(handoff)
+    const r = this.rec(id)
+    const lease = this.holder(r, session)
+    if (text) this.recordHandoff(session, id, text, lease.role)
+    this.commit("released", { id, session })
+    return this.rec(id)
+  }
+
+  logDecision(session: string, id: string, text: unknown) {
+    const lease = this.holder(this.rec(id), session)
+    if (typeof text !== "string" || !text.trim() || text.length > Board.DECISION_NOTE_MAX)
+      throw new BoardError("too_large", `A decision is at most ${Board.DECISION_NOTE_MAX} characters.`, `Shorten the text to ${Board.DECISION_NOTE_MAX} characters or fewer.`)
+    this.commit("decision_logged", { id, text, role: lease.role, session })
+    return this.rec(id)
+  }
+
+  block(session: string, id: string, kind: unknown, cause: unknown) {
+    const lease = this.holder(this.rec(id), session)
+    const kinds = ["conflict", "dependency", "question", "environment", "other"]
+    if (typeof kind !== "string" || !kinds.includes(kind))
+      throw new BoardError("schema_invalid", `kind must be ${kinds.join(", ").replace(/, ([^,]*)$/, " or $1")}.`, "Pass conflict, dependency, question, environment or other.")
+    if (typeof cause !== "string" || !cause.trim() || cause.length > Board.SUMMARY_MAX)
+      throw new BoardError("too_large", `A block cause is at most ${Board.SUMMARY_MAX} characters.`, `Shorten the cause to ${Board.SUMMARY_MAX} characters or fewer.`)
+    this.commit("block", { id, kind, cause, role: lease.role, session })
+    return this.rec(id)
+  }
+
+  unblock(session: string, id: string, note?: unknown) {
+    const lease = this.holder(this.rec(id), session)
+    if (note !== undefined && (typeof note !== "string" || note.length > Board.SUMMARY_MAX))
+      throw new BoardError("too_large", `An unblock note is at most ${Board.SUMMARY_MAX} characters.`, `Shorten the note to ${Board.SUMMARY_MAX} characters or fewer.`)
+    this.commit("unblock", { id, ...(typeof note === "string" && note ? { note } : {}), role: lease.role, session })
+    return this.rec(id)
   }
 
   verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number }): BoardRecord {

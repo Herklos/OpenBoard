@@ -8,7 +8,7 @@ import { dependencies } from "./guards.ts"
 import { usageStopReport } from "./stats.ts"
 import { mergeWaits, openRunnerSessions } from "./status.ts"
 import { currentBranch, ensureWorktree, unmergedDependency, type Unmerged } from "./worktree.ts"
-import type { Board, BoardRecord } from "./store.ts"
+import { BoardError, type Board, type BoardRecord } from "./store.ts"
 
 export type ModelOverride = { providerID: string; id: string }
 
@@ -890,6 +890,15 @@ export class Runner {
       } catch { /* the note simply has no summary */ }
     }
     if (id !== null) {
+      const raw = facts && typeof facts === "object" ? (facts as { handoff?: unknown }).handoff : undefined
+      const target = record ?? session.lastClaimed
+      if (typeof raw === "string" && target) {
+        try { board.recordHandoff(id, target, raw, role) }
+        catch (error) {
+          if (!(error instanceof BoardError)) throw error
+          why = why ? `${why} ${error.message}` : error.message
+        }
+      }
       this.active.delete(id)
       this.reserved.delete(id)
       if (record) {

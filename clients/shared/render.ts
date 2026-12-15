@@ -23,7 +23,7 @@ export const COLUMN_LABELS: Record<string, string> = {
   failed: "Failed",
 }
 
-type HistoryLine = { ts: string; event: string; reason?: string; by?: { role?: string } }
+type HistoryLine = { ts: string; event: string; reason?: string; by?: { role?: string }; milestone?: string }
 
 function neutralize(text: string): string {
   return text
@@ -38,6 +38,7 @@ export function blockerText(blocker: unknown, fallbackSince?: string): string {
 }
 
 function historyLine(entry: HistoryLine): string {
+  if (entry.milestone) return `${entry.ts} ${entry.milestone}`
   if (entry.event === "requeued") return `${entry.ts} requeued by owner${entry.reason ? ` ${entry.reason}` : ""}`
   const name = entry.event === "filed" ? "filed" : entry.event === "claimed" ? "claim" : entry.event === "submitted" ? "submit" : entry.event === "accepted" || entry.event === "rejected" ? "verify" : entry.event === "approved" ? "decision" : entry.event
   return `${entry.ts} ${name}${entry.by?.role ? ` ${entry.by.role}` : ""}${entry.reason ? ` ${entry.reason}` : ""}`

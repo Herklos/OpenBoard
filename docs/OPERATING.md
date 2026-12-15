@@ -195,6 +195,12 @@ Checklist for a person, in OpenCode Desktop (this lot did not open the app):
 
 `board_claim` and `board_get` include `review_notes` alongside `owner_notes`. The journal supplies up to five validator rejections, oldest first, with the time, loop number, rejecting role when known, and a sanitized reason capped at 500 characters. The rejection that exhausts the loop appears with the `loop_exhausted` reason, and a record held for loop exhaustion appears in Needs me. Before submitting again, read both lists and address each cited cause.
 
+## Handoff and work log
+
+`board_submit` and `board_hold` take an optional `handoff`: markdown of at most 4000 characters. A longer value is refused and the message names 4000. The same text may arrive on the runner session finish payload as `handoff`. Each one is a `handoff` journal event `{id, session, role, text, at}`. The record view keeps the last 3, newest first. Needs me includes `latestHandoff` `{id, title, role, at, text}` with the text cut at 160 characters. The next `board_claim` of that card returns the latest handoff, including `at`, so the agent reads it first. Activity shows a row whose detail is `left a handoff`, with the full text on `text`. Quick jump matches that text.
+
+`board_log_decision` takes `{id, text}` (at most 2000 characters). `board_block` takes `{id, kind, cause}` where `kind` is `conflict`, `dependency`, `question`, `environment` or `other`, and `cause` is at most 500 characters. `board_unblock` takes `{id}` and an optional `note` of at most 500 characters. Unknown fields are refused and the message names the field. Each call journals `decision_logged`, `block` or `unblock` with `role` and `session`. An open block (a `block` with no later `unblock`) is a Needs me row whose decision starts with `Blocked:` and whose `blockers` carry `kind` and `cause`. The record view lists those blockers. Existing structured blockers are unchanged. `files_changed` is a list of repo-relative paths. The record history milestone for that submit is the summary, then ` · `, then the paths. Decision, block and unblock milestones read `Decision logged by <role>`, `Blocked: <kind> · <cause>` and `Unblocked`.
+
 ## A parked record
 
 A record is parked when it is `held`, or `awaiting_approval` (a mid-step check with no gate, or a door with `gate: true`), after `blocked`, `rejected`, `loop_exhausted`, or a builder with no green check.

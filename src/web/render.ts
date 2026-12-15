@@ -118,7 +118,7 @@ export type KeyAction =
   | { search: true }
   | { decide: "approve" | "reject" }
 
-export type JumpItem = { id: string; title: string; actor?: string; record?: string }
+export type JumpItem = { id: string; title: string; actor?: string; record?: string; text?: string }
 
 export function keyAction(key: string, opts: { typing: boolean; modalOpen: boolean }): KeyAction | null {
   if (key === "Escape") return { close: true }
@@ -192,7 +192,7 @@ export function selectDecide(
 export function jumpQuery(items: readonly JumpItem[], q: string): JumpItem[] {
   const needle = q.trim().toLowerCase()
   if (!needle) return items.slice(0, 40)
-  return items.filter((item) => `${item.id} ${item.title} ${item.actor ?? ""}`.toLowerCase().includes(needle)).slice(0, 40)
+  return items.filter((item) => `${item.id} ${item.title} ${item.actor ?? ""} ${item.text ?? ""}`.toLowerCase().includes(needle)).slice(0, 40)
 }
 
 export { searchLoadedLabel } from "./text.ts"
