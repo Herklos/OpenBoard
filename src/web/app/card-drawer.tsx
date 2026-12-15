@@ -175,7 +175,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const evidence = list(row.evidence && typeof row.evidence === "object" ? (row.evidence as { files?: unknown }).files : [])
   const usage = row.usage && typeof row.usage === "object" ? row.usage as { tokens?: unknown; cost_usd?: unknown } : {}
   const seenSeq = new Set(events.map((event) => event.seq))
-  const timeline = groupEvents([...events, ...historyEvents(list(row.history)).filter((event) => !seenSeq.has(event.seq))])
+  const timeline = groupEvents([...events, ...historyEvents(list(row.history)).filter((event) => !seenSeq.has(event.seq))], row.lease)
   const visible = timeline.slice(0, shown)
   const summary = summaryText(row.goal, row.body)
   const links = linkedRows(row)

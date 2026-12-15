@@ -272,8 +272,8 @@ test("eventLabel and groupEvents name sessions, guards, verdicts and handoffs", 
     "Filed by You",
     "Guard check: no approved spec",
   ])
-  assert.equal(groups[0]!.open, true)
-  assert.equal(groups[0]!.outcome, "running")
+  assert.equal(groups[0]!.open, false)
+  assert.equal(groups[0]!.outcome, "ended")
   assert.equal(groups[0]!.time, "14:02")
   assert.equal(groups[0]!.steps, "1 step")
   assert.equal(groups[1]!.open, false)
@@ -284,6 +284,35 @@ test("eventLabel and groupEvents name sessions, guards, verdicts and handoffs", 
   assert.equal(groups[3]!.single, true)
   assert.equal(groups[4]!.open, true)
   assert.equal(groups[4]!.outcome, "blocked")
+})
+
+test("a done card with no lease opens no session and marks none running", () => {
+  const groups = groupEvents([
+    { seq: 1, t: "2026-01-01T10:00:00.000Z", verb: "Read", kind: "tool", session: "s1", role: "builder", target: "a.ts" },
+    { seq: 2, t: "2026-01-01T11:00:00.000Z", verb: "Ran", kind: "tool", session: "s2", role: "builder", target: "npm test" },
+  ], null, Date.parse("2026-01-02T00:00:00.000Z"))
+  assert.equal(groups.some((group) => group.outcome === "running"), false)
+  assert.equal(groups.some((group) => group.open), false)
+  assert.deepEqual(groups.map((group) => group.outcome), ["ended", "ended"])
+})
+
+test("a running card opens only the leased session as running", () => {
+  const now = Date.parse("2026-01-01T12:00:00.000Z")
+  const groups = groupEvents([
+    { seq: 1, t: "2026-01-01T10:00:00.000Z", verb: "Read", kind: "tool", session: "s1", role: "builder", target: "a.ts" },
+    { seq: 2, t: "2026-01-01T11:00:00.000Z", verb: "Ran", kind: "tool", session: "s2", role: "builder", target: "npm test" },
+  ], { role: "builder", session: "s1", expiresAt: "2026-01-01T13:00:00.000Z" }, now)
+  const leased = groups.find((group) => group.key === "session:s1")
+  const other = groups.find((group) => group.key === "session:s2")
+  assert.equal(leased?.open, true)
+  assert.equal(leased?.outcome, "running")
+  assert.equal(other?.open, false)
+  assert.equal(other?.outcome, "ended")
+  const expired = groupEvents([
+    { seq: 1, t: "2026-01-01T10:00:00.000Z", verb: "Read", kind: "tool", session: "s1", role: "builder", target: "a.ts" },
+  ], { role: "builder", session: "s1", expiresAt: "2026-01-01T09:00:00.000Z" }, now)
+  assert.equal(expired[0]!.outcome, "ended")
+  assert.equal(expired[0]!.open, false)
 })
 
 test("history event icons follow the activity verb map", () => {

@@ -367,6 +367,7 @@ test("two live events before a re-render are both kept once", async () => {
     id: "T-9",
     title: "Live",
     history: [{ ts: "2020-01-01T00:00:00.000Z", milestone: "Started" }],
+    lease: { role: "session", session: "s", expiresAt: "2099-01-01T00:00:00.000Z" },
   }
   let releaseEvents: (page: { events: { seq: number; t: string; verb: string; session?: string }[] }) => void = () => {}
   eventsBody = new Promise((resolve) => { releaseEvents = resolve })
@@ -559,6 +560,7 @@ test("timeline has one chevron per group and Enter or Space toggles it", async (
     phase: "leased",
     column: "in_progress",
     step: "2/4",
+    lease: { role: "builder", session: "s3", expiresAt: "2099-01-01T00:00:00.000Z" },
   }
   eventsBody = Promise.resolve({
     events: [

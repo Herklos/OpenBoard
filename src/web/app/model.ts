@@ -553,7 +553,18 @@ function groupKind(event: TimelineEvent): "filed" | "guard" | "verdict" | "hando
   return "single"
 }
 
-export function groupEvents(events: TimelineEvent[]): TimelineGroup[] {
+function activeLease(lease: unknown, now: number): { role: string; session: string } | null {
+  if (!lease || typeof lease !== "object") return null
+  const row = lease as { role?: unknown; session?: unknown; expiresAt?: unknown }
+  const role = typeof row.role === "string" ? row.role : ""
+  const session = typeof row.session === "string" ? row.session : ""
+  const end = typeof row.expiresAt === "string" ? Date.parse(row.expiresAt) : NaN
+  if (!role || !session || !(end > now)) return null
+  return { role, session }
+}
+
+export function groupEvents(events: TimelineEvent[], lease?: unknown, now = Date.now()): TimelineGroup[] {
+  const live = activeLease(lease, now)
   const bySession = new Map<string, TimelineEvent[]>()
   const rest: TimelineEvent[] = []
   for (const event of events) {
@@ -574,14 +585,16 @@ export function groupEvents(events: TimelineEvent[]): TimelineGroup[] {
     const collapsed = collapseRepeats(ordered).reverse()
     const role = ordered.find((row) => row.role)?.role || "session"
     const failed = ordered.some((row) => /fail|stopped/i.test(row.verb) || /step limit|fail/i.test(row.reason ?? ""))
+    const blocked = ordered.some((row) => /\bblock/i.test(row.verb))
+    const holding = live?.session === id && live.role === role
     const newest = ordered[ordered.length - 1]!
     groups.push({
       key: `session:${id}`,
       label: `${role} · session ${sessionNum.get(id)}`,
       time: clock(newest.t),
       steps: stepPhrase(collapsed.length),
-      outcome: failed ? "failed" : "",
-      open: failed,
+      outcome: holding ? "running" : failed ? "failed" : blocked ? "blocked" : "ended",
+      open: holding || failed || blocked,
       single: false,
       events: collapsed,
       at: Date.parse(newest.t),
@@ -623,11 +636,6 @@ export function groupEvents(events: TimelineEvent[]): TimelineGroup[] {
     })
   }
   groups.sort((a, b) => b.at - a.at || b.key.localeCompare(a.key))
-  const current = groups.find((group) => group.key.startsWith("session:"))
-  if (current) {
-    current.open = true
-    if (current.outcome !== "failed") current.outcome = "running"
-  }
   return groups.map(({ at: _at, ...group }) => group)
 }
 
