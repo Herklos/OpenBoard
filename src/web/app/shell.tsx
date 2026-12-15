@@ -60,7 +60,11 @@ function moveList(delta: number): void {
 export function Shell() {
   const [menu, setMenu] = useState<"domain" | "more" | "">("")
   const [scheme, setScheme] = useState(themeMode(storedScheme()))
-  useEffect(() => { openFromHash() }, [])
+  useEffect(() => {
+    openFromHash()
+    window.addEventListener("hashchange", openFromHash)
+    return () => window.removeEventListener("hashchange", openFromHash)
+  }, [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null

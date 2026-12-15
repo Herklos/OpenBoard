@@ -25,7 +25,7 @@ import {
   sessionBlocks,
   whyText,
 } from "../src/web/app/model.ts"
-import { activityIconName } from "../src/web/render.ts"
+import { activityIconName } from "../src/web/app/activity-icon.ts"
 
 const seen = { phase: "awaiting_approval", step: "human.approve", pendingHash: "ab" }
 

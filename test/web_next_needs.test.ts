@@ -249,3 +249,44 @@ test("needs me omits empty spec sections, shows a question reason once, and sepa
     await web.close()
   }
 })
+
+test("clicking Open spec opens the cited spec drawer", async (t) => {
+  const chrome = findChrome()
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const spec = board.file({ kind: "spec_row", title: "Open this spec" }, "planner")
+  board.claim("planner", { session: "s-plan", model: "anthropic/claude", agent: "planner" }, spec.id)
+  board.submit("s-plan", spec.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-crit", model: "openai/gpt", agent: "reviewer" }, spec.id)
+  board.verify("s-crit", spec.id, { verdict: "accept" })
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const browser = await openChrome(chrome)
+  try {
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
+    const readyAt = Date.now()
+    let link = false
+    while (Date.now() - readyAt < 30_000) {
+      link = Boolean(await browser.read(`Boolean([...document.querySelectorAll("a")].find((el) => (el.textContent || "").trim() === "Open spec"))`))
+      if (link) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(link, true)
+    assert.equal(await browser.read(`document.querySelector(".drawer-body h2")?.textContent ?? ""`), "")
+    await browser.read(`[...document.querySelectorAll("a")].find((el) => (el.textContent || "").trim() === "Open spec")?.click(); true`)
+    const openedAt = Date.now()
+    let title = ""
+    while (Date.now() - openedAt < 30_000) {
+      title = String(await browser.read(`document.querySelector(".drawer-body h2")?.textContent ?? ""`) ?? "")
+      if (title.includes("Open this spec")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(title, "Open this spec")
+  } finally {
+    await browser.close()
+    await web.close()
+  }
+})
