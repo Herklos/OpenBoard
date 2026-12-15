@@ -18,8 +18,11 @@ import {
   needSection,
   offsetLabel,
   decisionTag,
+  drawerFace,
   drawerMeta,
+  runningCopy,
   elapsedClock,
+  humanDuration,
   historyLayout,
   hitRecordId,
   readOnlyCommands,
@@ -61,6 +64,12 @@ test("needs filters keep only kinds that have cards", () => {
   const lines = needSentences(provider)
   assert.equal(lines.filter((line) => line === text).length, 1)
   assert.equal(lines.length, 2)
+})
+
+test("draft and ready wait only for a guard", () => {
+  const reason = { kind: "runner", text: "No runner is on." }
+  assert.equal(drawerFace({ status: "ready", waitingReason: reason }).callout, "")
+  assert.equal(drawerFace({ status: "open", column: "queued", waitingReason: reason }).callout, "")
 })
 
 test("a card has at most three actions and one filled button", () => {
@@ -167,6 +176,15 @@ test("history event icons follow the activity verb map", () => {
   assert.equal(activityIconName("Started"), "play")
 })
 
+test("humanDuration is one short unit", () => {
+  assert.equal(humanDuration(45_000), "45 s")
+  assert.equal(humanDuration(48_708_000), "13 h")
+  assert.equal(humanDuration(720_000), "12 min")
+  assert.equal(humanDuration(172_800_000), "2 days")
+  assert.equal(humanDuration(86_400_000), "1 day")
+  assert.equal(humanDuration(Number.NaN), "")
+})
+
 test("elapsed time is a short human span", () => {
   const cases: [unknown, string][] = [
     [12, "12 s"],
@@ -192,7 +210,43 @@ test("drawer meta drops missing values and the empty line", () => {
     { value: "board/t" },
   ]), "2 files · board/t")
   assert.equal(drawerMeta([{ value: undefined, label: "criteria" }, { value: null, label: "tokens" }]), "")
-  assert.equal(drawerMeta([{ value: 0, label: "criteria" }]), "0 criteria")
+  assert.equal(drawerMeta([{ value: 0, label: "criteria" }, { value: 0, label: "files" }, { value: "board/t" }]), "board/t")
+})
+
+test("a coding-task header counts the lifecycle stage, not the workflow fraction", () => {
+  const running = drawerFace({
+    kind: "task",
+    workflow: "coding-task",
+    status: "running",
+    phase: "leased",
+    column: "in_progress",
+    step: "1/2",
+  })
+  assert.equal(running.stage, "Running")
+  assert.equal(running.stepN, 2)
+  assert.equal(running.stepTotal, 4)
+  assert.equal(`Step ${running.stepN} of ${running.stepTotal}: ${running.stage}`, "Step 2 of 4: Running")
+  assert.equal(runningCopy({ step: "1/2", status: "running", phase: "leased" }, []).work, "Working: step 1 of 2")
+  const blocked = drawerFace({
+    kind: "task",
+    workflow: "coding-task",
+    status: "open",
+    column: "queued",
+    step: "1/2",
+    waitingReason: { kind: "guard", text: "needs an approved spec" },
+  })
+  assert.equal(blocked.badge, "Blocked")
+  assert.equal(blocked.stage, "Draft")
+  assert.equal(blocked.stepN, 0)
+  assert.equal(blocked.stepTotal, 4)
+  const waiting = drawerFace({
+    status: "ready",
+    step: "1/2",
+    waitingReason: { kind: "guard", text: "waiting" },
+  })
+  assert.equal(waiting.stage, "Ready")
+  assert.equal(waiting.stepN, 1)
+  assert.equal(waiting.stepTotal, 4)
 })
 
 test("a read-only card shows the CLI command instead of a live write", () => {

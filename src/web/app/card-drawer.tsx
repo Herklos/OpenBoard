@@ -1,9 +1,10 @@
 import { useEffect, useState } from "preact/hooks"
-import { liveEvents, loadCardEvents, loadRecord, needs, openId } from "./data.ts"
+import { liveEvents, loadCardEvents, loadRecord, needs, openId, panel } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { Activity, AlertTriangle, Check, GitBranch, Play, Square, X } from "lucide-preact"
+import { Activity, AlertTriangle, Check, Copy, GitBranch, Play, Square, X } from "lucide-preact"
 import { activityIconName } from "./activity-icon.ts"
-import { commitChip, drawerMeta, durationLabel, elapsedClock, eventLine, historyLayout, offsetLabel, type TimelineEvent } from "./model.ts"
+import { blockCopy, claimLine, commitChip, copyCommand, doneCopy, drawerFace, drawerMeta, durationLabel, eventLine, historyLayout, kindDomain, offsetLabel, reviewCopy, runningCopy, stateDwell, unblockActions, type TimelineEvent } from "./model.ts"
+import { leaseView } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
@@ -31,18 +32,60 @@ function withGroup(record: Record<string, unknown> | null, id: string): Record<s
   return item
 }
 
-function parentOf(record: Record<string, unknown>): string {
-  const link = list(record.links).find((row) => row.type === "part_of")
-  return typeof link?.target === "string" ? link.target : ""
+function cardHash(id: string): void {
+  try {
+    if (typeof location === "undefined" || typeof history === "undefined") return
+    const params = new URLSearchParams(location.hash.replace(/^#/, ""))
+    if (params.get("card") === id || params.get("record") === id) return
+    params.delete("record")
+    params.set("card", id)
+    history.pushState({ obCard: id }, "", `${location.pathname}${location.search}#${params.toString()}`)
+  } catch { /* unit tests have no document URL */ }
+}
+
+function dropCard(id: string): void {
+  try {
+    if (typeof location === "undefined" || typeof history === "undefined") return
+    const params = new URLSearchParams(location.hash.replace(/^#/, ""))
+    if (params.get("card") !== id && params.get("record") !== id) return
+    const state = history.state as { obCard?: string } | null
+    if (state?.obCard === id) { history.back(); return }
+    params.delete("card")
+    params.delete("record")
+    const next = params.toString()
+    history.replaceState(null, "", `${location.pathname}${location.search}${next ? `#${next}` : ""}`)
+  } catch { /* unit tests have no document URL */ }
 }
 
 export function CardDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [events, setEvents] = useState<TimelineEvent[]>([])
   const [older, setOlder] = useState(false)
+  const [phase, setPhase] = useState<"loading" | "ready" | "error" | "missing">("loading")
+  const [attempt, setAttempt] = useState(0)
+  const [skeleton, setSkeleton] = useState(false)
+  useEffect(() => { cardHash(id) }, [id])
+  useEffect(() => {
+    if (phase !== "ready") return
+    document.getElementById?.("card-title")?.focus()
+  }, [phase])
+  const close = () => { dropCard(id); onClose() }
   useEffect(() => {
     let stop = false
-    void loadRecord(id).then((row) => { if (!stop) setRecord(row) }).catch(() => { if (!stop) setRecord(null) })
+    setPhase("loading")
+    setRecord(null)
+    setSkeleton(false)
+    const timer = setTimeout(() => { if (!stop) setSkeleton(true) }, 300)
+    void loadRecord(id).then((row) => {
+      if (stop) return
+      setRecord(row)
+      setPhase("ready")
+      setSkeleton(false)
+    }).catch((error: unknown) => {
+      if (stop) return
+      setSkeleton(false)
+      setPhase(error instanceof Error && error.message === "404" ? "missing" : "error")
+    })
     void loadCardEvents(id).then((page) => {
       if (stop) return
       setEvents((current) => {
@@ -52,8 +95,8 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       })
       setOlder(page.truncated === true)
     }).catch(() => { if (!stop) setEvents([]) })
-    return () => { stop = true }
-  }, [id])
+    return () => { stop = true; clearTimeout(timer) }
+  }, [id, attempt])
   useEffect(() => {
     const incoming = liveEvents.value.filter((row) => row.card === id)
     if (!incoming.length) return
@@ -76,42 +119,91 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       setOlder(false)
     })
   }
-  const kind = String(record?.kind ?? "")
+  const row = record ?? {}
+  const kind = String(row.kind ?? "")
   const decision = kind === "decision"
-  const pending = decision && (record?.status === "approved" || record?.status === "done")
-  const chip = decision ? commitChip(record?.decisionFile, pending && !record?.decisionFile) : null
-  const acceptance = list(record?.acceptance)
-  const scope = record?.scope && typeof record.scope === "object" ? record.scope as { in?: unknown; out?: unknown } : {}
-  const evidence = list(record?.evidence && typeof record.evidence === "object" ? (record.evidence as { files?: unknown }).files : [])
-  const handoff = list(record?.handoffs)[0]
-  const history = historyLayout(list(record?.history) as { ts?: string; milestone?: string; event?: string; reason?: string }[], events)
+  const pending = decision && (row.status === "approved" || row.status === "done")
+  const chip = decision ? commitChip(row.decisionFile, pending && !row.decisionFile) : null
+  const acceptance = list(row.acceptance)
+  const scope = row.scope && typeof row.scope === "object" ? row.scope as { in?: unknown; out?: unknown } : {}
+  const evidence = list(row.evidence && typeof row.evidence === "object" ? (row.evidence as { files?: unknown }).files : [])
+  const handoff = list(row.handoffs)[0]
+  const history = historyLayout(list(row.history) as { ts?: string; milestone?: string; event?: string; reason?: string }[], events)
   const origin = events[0]?.t ?? ""
-  const lease = record?.lease && typeof record.lease === "object" ? record.lease as { role?: string; model?: string; expiresAt?: string } : null
-  const last = record?.last && typeof record.last === "object" ? record.last as { model?: string; role?: string } : null
-  const usage = record?.usage && typeof record.usage === "object" ? record.usage as { tokens?: unknown; cost_usd?: unknown } : {}
-  const branch = record?.branch && typeof record.branch === "object" ? (record.branch as { name?: string }).name : ""
+  const usage = row.usage && typeof row.usage === "object" ? row.usage as { tokens?: unknown; cost_usd?: unknown } : {}
+  const branch = row.branch && typeof row.branch === "object" ? (row.branch as { name?: string }).name : ""
   const meta = drawerMeta([
-    { value: Array.isArray(record?.acceptance) ? acceptance.length : undefined, label: "criteria" },
-    { value: record?.evidence ? evidence.length : undefined, label: "files" },
+    { value: Array.isArray(row.acceptance) ? acceptance.length : undefined, label: "criteria" },
+    { value: row.evidence ? evidence.length : undefined, label: "files" },
     { value: usage.tokens, label: "tokens" },
     { value: usage.cost_usd, label: "cost" },
     { value: branch },
   ])
   const copy = (path: string) => { void navigator.clipboard?.writeText(path) }
+  const title = String(row.title ?? "").trim() || id
+  const face = drawerFace({ ...row, id })
+  const who = claimLine(row)
+  const dwell = stateDwell(row)
+  const metaLine = [who, dwell].filter(Boolean).join(" · ")
+  const kindLine = kindDomain(row.kind, row.domain)
+  const blocked = blockCopy(row)
+  const running = runningCopy(row, events)
+  const lease = row.lease && typeof row.lease === "object" ? row.lease as { expiresAt?: unknown; startedAt?: unknown } : null
+  const leaseBar = leaseView(typeof lease?.startedAt === "string" ? lease.startedAt : undefined, typeof lease?.expiresAt === "string" ? lease.expiresAt : undefined, Date.now())
+  const unblocks = unblockActions(row)
+  const runUnblock = (action: string) => {
+    if (action.startsWith("open:")) { openId.value = action.slice(5); return }
+    if (action === "file-spec") {
+      try { sessionStorage.setItem("openboard-kind", "spec_row") } catch { /* private mode */ }
+      panel.value = "new"
+    }
+  }
   return (
-    <Drawer title={decision ? "Decision" : "Card"} onClose={onClose}>
+    <Drawer title={phase === "ready" ? title : id} labelledBy={phase === "ready" ? "card-title" : undefined} focusSelector={phase === "ready" ? "#card-title" : undefined} onClose={close}>
       <header class="drawer-head">
-        <IdChip id={id} />
-        <p class="meta">{[kind, record?.domain, parentOf(record ?? {})].filter(Boolean).join(" · ")}</p>
-        {decision && record?.domainTag ? <span class="pill pill-info">{String(record.domainTag)}</span> : null}
-        <Button label="Close" icon={X} iconOnly onClick={onClose} />
+        <div class="drawer-idrow">
+          {id ? <IdChip id={id} /> : null}
+          {phase === "ready" && kindLine ? <p class="meta">{kindLine}</p> : null}
+          {phase === "ready" && decision && row.domainTag ? <span class="pill pill-info">{String(row.domainTag)}</span> : null}
+          <Button label="Close (Esc)" icon={X} iconOnly onClick={close} />
+        </div>
+        {phase === "ready" ? <h2 id="card-title" class="drawer-title" tabIndex={-1}>{title}</h2> : null}
+        {phase === "ready" ? (
+          <div class="drawer-state">
+            <span class={`pill pill-${face.tone}`}>{face.badge}</span>
+            {face.stepTotal > 0 ? <span class="meta">Step {face.stepN} of {face.stepTotal}</span> : null}
+          </div>
+        ) : null}
+        {phase === "ready" && face.stepTotal > 0 ? (
+          <div class="stepper" role="img" aria-label={`Step ${face.stepN} of ${face.stepTotal}: ${face.stage}`}>
+            <div class="stepper-bar">{[0, 1, 2, 3].map((index) => <i key={index} class={index < Math.min(4, face.stepN) ? "on" : ""} />)}</div>
+            <div class="stepper-labels">{["Draft", "Ready", "Running", "Review", "Done"].map((label) => <span key={label} class={label === face.stage ? "now" : ""}>{label}</span>)}</div>
+          </div>
+        ) : null}
+        {phase === "ready" && metaLine ? <p class="meta">{metaLine}</p> : null}
       </header>
       <div class="drawer-body">
-        <h2>{String(record?.title ?? "")}</h2>
-        {record?.waitingReason && typeof record.waitingReason === "object" && typeof (record.waitingReason as { text?: unknown }).text === "string"
-          ? <p class="status-line">{(record.waitingReason as { text: string }).text}</p> : null}
-        <p class="status-line">{[lease?.role ?? last?.role, lease?.model ?? last?.model, elapsedClock(record?.ageSeconds), lease?.expiresAt ? `lease ${lease.expiresAt}` : ""].filter(Boolean).join(" · ")}</p>
-        {meta ? <p class="meta">{meta}</p> : null}
+        {phase === "loading" && skeleton ? <div class="skeleton" aria-hidden="true"><span /><span /><span /></div> : null}
+        {phase === "error" ? <p class="callout">Could not load {id} <Button label="Retry" onClick={() => setAttempt((value) => value + 1)} /></p> : null}
+        {phase === "missing" ? <p class="callout">{id} no longer exists <Button label="Close" onClick={close} /></p> : null}
+        {phase === "ready" && face.callout === "blocked" ? (
+          <p class="callout callout-danger" role="alert">
+            <strong>Blocked: {blocked.title}</strong>
+            {blocked.detail ? <span>{blocked.detail}</span> : null}
+            {unblocks.length ? <span class="actions">{unblocks.map((action) => <Button key={action.id} label={action.label} variant={action.id.startsWith("open:") ? "accent" : "ghost"} onClick={() => runUnblock(action.id)} />)}</span> : null}
+          </p>
+        ) : null}
+        {phase === "ready" && face.callout === "running" ? (
+          <p class="callout callout-accent">
+            <strong>{running.work}</strong>
+            {running.extra ? <span>{running.extra}</span> : null}
+            {running.leaseLeft ? <span class={leaseBar.warn ? "lease warn" : "lease"} aria-hidden="true"><i style={`width:${Math.round(leaseBar.ratio * 100)}%`} /></span> : null}
+          </p>
+        ) : null}
+        {phase === "ready" && face.callout === "review" ? <p class="callout callout-warn"><strong>{reviewCopy(row)}</strong></p> : null}
+        {phase === "ready" && face.callout === "done" ? <p class="callout callout-ok"><strong>{doneCopy(row)}</strong></p> : null}
+        {phase === "ready" && face.callout === "wait" && row.waitingReason && typeof row.waitingReason === "object" && typeof (row.waitingReason as { text?: unknown }).text === "string"
+          ? <p class="callout">{(row.waitingReason as { text: string }).text}</p> : null}
         {chip ? (
           chip.copy
             ? <button type="button" class={`pill pill-${chip.tone}`} aria-label={chip.text} title={chip.text} onClick={() => copy(chip.copy!)}>{chip.text}</button>
@@ -153,13 +245,17 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           </ol>
         </section>
       </div>
-      <footer class="drawer-foot"><ActionRow item={withGroup(record, id)} /></footer>
+      <footer class="drawer-foot">
+        {phase === "ready" ? <ActionRow item={withGroup(record, id)} place="drawer" /> : null}
+        {phase === "ready" ? <Button label="Copy CLI" icon={Copy} iconOnly onClick={() => { const command = copyCommand(withGroup(record ?? { id }, id)); if (command) void navigator.clipboard?.writeText(command) }} /> : null}
+      </footer>
     </Drawer>
   )
 }
 
 export function openFromHash(): void {
+  if (typeof location === "undefined") return
   const params = new URLSearchParams(location.hash.replace(/^#/, ""))
-  const id = params.get("record") || params.get("card")
-  if (id) openId.value = id
+  const next = params.get("card") || params.get("record") || ""
+  if (openId.value !== next) openId.value = next
 }

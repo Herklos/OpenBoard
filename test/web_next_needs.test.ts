@@ -169,7 +169,7 @@ test("dialogs trap focus, show a ring, and return focus on escape", async (t) =>
     const drawerAt = Date.now()
     let drawer = ""
     while (Date.now() - drawerAt < 30_000) {
-      drawer = String(await browser.read(`document.querySelector(".drawer-body h2")?.textContent ?? ""`) ?? "")
+      drawer = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? ""`) ?? "")
       if (drawer.includes("Focus this spec")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
@@ -277,7 +277,7 @@ test("the card drawer loads the record title from the live server", async (t) =>
     const readyAt = Date.now()
     let title = ""
     while (Date.now() - readyAt < 30_000) {
-      title = String(await browser.read(`document.querySelector(".drawer-body h2")?.textContent ?? ""`) ?? "")
+      title = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? ""`) ?? "")
       if (title.includes("Ledger drawer title")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
@@ -455,12 +455,12 @@ test("clicking Open spec opens the cited spec drawer", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(link, true)
-    assert.equal(await browser.read(`document.querySelector(".drawer-body h2")?.textContent ?? ""`), "")
+    assert.equal(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? ""`), "")
     await browser.read(`[...document.querySelectorAll("a")].find((el) => (el.textContent || "").trim() === "Open spec")?.click(); true`)
     const openedAt = Date.now()
     let title = ""
     while (Date.now() - openedAt < 30_000) {
-      title = String(await browser.read(`document.querySelector(".drawer-body h2")?.textContent ?? ""`) ?? "")
+      title = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? ""`) ?? "")
       if (title.includes("Open this spec")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }

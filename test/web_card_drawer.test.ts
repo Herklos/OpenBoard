@@ -153,7 +153,10 @@ function installDom(): DocumentNode {
 function buttons(node: { childNodes: { nodeType: number; nodeName: string; childNodes: never[]; textContent: string; click: () => void }[] }): { text: string; click: () => void }[] {
   const found: { text: string; click: () => void }[] = []
   const walk = (current: { nodeType: number; nodeName: string; childNodes: typeof node.childNodes; textContent: string; click: () => void }) => {
-    if (current.nodeType === 1 && current.nodeName === "BUTTON") found.push({ text: current.textContent, click: () => current.click() })
+    if (current.nodeType === 1 && current.nodeName === "BUTTON") {
+      const label = current.textContent || (current as { getAttribute?: (name: string) => string | null }).getAttribute?.("aria-label") || ""
+      found.push({ text: label, click: () => current.click() })
+    }
     for (const child of current.childNodes ?? []) walk(child)
   }
   walk(node as unknown as { nodeType: number; nodeName: string; childNodes: typeof node.childNodes; textContent: string; click: () => void })
@@ -185,20 +188,153 @@ const drawer = await import(outfile)
 
 const posts: Record<string, unknown>[] = []
 let record: Record<string, unknown> = {}
+let recordStatus = 200
+let recordGate: Promise<void> = Promise.resolve()
 let eventsBody: Promise<{ events: { seq: number; t: string; verb: string; session?: string }[] }> = Promise.resolve({ events: [] })
 
 globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   const path = String(input)
   if (path === "/api/action" && init?.body) posts.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+  if (path.startsWith("/api/record/")) await recordGate
   const body = path.startsWith("/api/record/") ? record
     : path.includes("/events") ? await eventsBody
     : {}
-  return new Response(JSON.stringify(body), { status: path === "/api/action" ? 202 : 200, headers: { "content-type": "application/json" } })
+  const status = path === "/api/action" ? 202 : path.startsWith("/api/record/") ? recordStatus : 200
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 }) as typeof fetch
 
 function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 80))
 }
+
+function textNodes(node: { nodeType: number; data?: string; childNodes?: { nodeType: number; data?: string; childNodes?: never[] }[] }): string[] {
+  const found: string[] = []
+  const walk = (current: { nodeType: number; data?: string; childNodes?: { nodeType: number; data?: string }[] }) => {
+    if (current.nodeType === 3) found.push(current.data ?? "")
+    for (const child of current.childNodes ?? []) walk(child)
+  }
+  walk(node)
+  return found
+}
+
+function attr(node: { nodeType: number; nodeName: string; attributes?: Map<string, string>; childNodes?: never[] }, name: string, value?: string): { textContent: string; click: () => void; focus: () => void }[] {
+  const found: { textContent: string; click: () => void; focus: () => void }[] = []
+  const walk = (current: { nodeType: number; nodeName: string; attributes?: Map<string, string>; textContent?: string; childNodes?: never[]; click?: () => void; focus?: () => void }) => {
+    if (current.nodeType === 1 && current.attributes?.get(name) === (value ?? current.attributes?.get(name)) && current.attributes?.has(name)) {
+      if (value === undefined || current.attributes.get(name) === value) found.push(current as { textContent: string; click: () => void; focus: () => void })
+    }
+    for (const child of current.childNodes ?? []) walk(child as typeof current)
+  }
+  walk(node as unknown as { nodeType: number; nodeName: string; childNodes: never[] })
+  return found
+}
+
+test("a sparse record does not print n/a, undefined or NaN", async () => {
+  record = { id: "T-1", kind: "task", title: "Only title", state: "ready" }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  const text = textNodes(root).join(" ").replace(/\s+/g, " ")
+  assert.equal(text.includes("n/a"), false)
+  assert.equal(text.includes("undefined"), false)
+  assert.equal(text.includes("NaN"), false)
+  assert.match(text, /Only title/)
+  assert.match(text, /Ready/)
+  assert.match(text, /Step \d+ of \d+/)
+  drawer.render(null, root)
+})
+
+test("a guard block is an alert with the cite action", async () => {
+  record = {
+    id: "T-1",
+    kind: "task",
+    title: "Add shout",
+    status: "open",
+    phase: "queued",
+    column: "queued",
+    step: "1/4",
+    waitingReason: { kind: "guard", code: "spec_rows_not_approved", text: "T-1 can't start: needs an approved spec (cite S-1, or file it as a spec)" },
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  const alert = attr(root, "role", "alert")
+  assert.equal(alert.length, 1)
+  assert.match(alert[0]!.textContent, /Blocked:/)
+  assert.match(alert[0]!.textContent, /approved spec/)
+  const cite = buttons(root).find((button) => button.text.includes("Cite S-1"))
+  assert.ok(cite, "unblock")
+  cite.click()
+  await flush()
+  assert.equal(posts.length, 0)
+  drawer.render(null, root)
+})
+
+test("reject with an empty note sends nothing and focuses the note", async () => {
+  record = {
+    id: "S-2",
+    kind: "spec_row",
+    title: "Add whisper",
+    status: "open",
+    phase: "awaiting_approval",
+    column: "needs_you",
+    step: "3/4",
+    gate: true,
+    seen: { phase: "awaiting_approval", step: "review", pendingHash: "h" },
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "S-2", onClose: () => {} }), root)
+  await flush()
+  const names = buttons(root).map((button) => button.text)
+  assert.ok(names.some((text) => text.includes("Approve")))
+  assert.ok(names.some((text) => text.includes("Reject")))
+  assert.equal(names.some((text) => text.includes("Comment")), false)
+  const before = posts.length
+  buttons(root).find((button) => button.text.includes("Reject"))!.click()
+  await flush()
+  buttons(root).find((button) => button.text.includes("Reject"))!.click()
+  await flush()
+  assert.equal(posts.length, before)
+  const active = (globalThis as { document: { activeElement: { nodeName?: string; getAttribute?: (name: string) => string | null } | null } }).document.activeElement
+  assert.equal(active?.nodeName, "TEXTAREA")
+  drawer.render(null, root)
+})
+
+test("footer follows the state and copy uses the show command", async () => {
+  record = { id: "T-4", kind: "task", title: "Parse tags", status: "open", phase: "leased", column: "in_progress", step: "2/4", lease: { role: "builder", model: "xai/grok-4.7", expiresAt: new Date(Date.now() + 180_000).toISOString() } }
+  eventsBody = Promise.resolve({ events: [{ seq: 1, t: new Date(Date.now() - 14_000).toISOString(), verb: "Ran" }] })
+  drawer.needs.value = { items: [] }
+  drawer.writeMode.value = true
+  const copied: string[] = []
+  ;(globalThis as { navigator: { clipboard: { writeText: (value: string) => Promise<void> } } }).navigator.clipboard.writeText = async (value: string) => { copied.push(value) }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-4", onClose: () => {} }), root)
+  await flush()
+  const text = root.textContent
+  assert.match(text, /Working:/)
+  assert.match(text, /builder/)
+  assert.match(text, /grok-4\.7 \(xai\)/)
+  assert.equal(buttons(root).some((button) => button.text.includes("Approve")), false)
+  const copy = buttons(root).find((button) => button.text.includes("Copy CLI"))
+  assert.ok(copy, "copy")
+  copy.click()
+  await flush()
+  assert.equal(copied.at(-1), "openboard show T-4")
+  drawer.render(null, root)
+})
 
 test("drawer actions use the needs group hash and confirm the group", async () => {
   record = {
@@ -252,6 +388,147 @@ test("two live events before a re-render are both kept once", async () => {
   assert.equal(text.split("alpha-mark").length - 1, 1)
   assert.equal(text.split("beta-mark").length - 1, 1)
   assert.equal(text.split("claimed").length - 1, 1)
+  drawer.render(null, root)
+})
+
+function classed(node: { nodeType: number; childNodes?: never[] }, name: string): { className: string; childNodes: { style?: Record<string, string>; attributes?: Map<string, string> }[] }[] {
+  const found: { className: string; childNodes: { style?: Record<string, string>; attributes?: Map<string, string> }[] }[] = []
+  const walk = (current: { nodeType: number; attributes?: Map<string, string>; childNodes?: { style?: Record<string, string>; attributes?: Map<string, string> }[] }) => {
+    const className = current.attributes?.get("class") ?? ""
+    if (current.nodeType === 1 && className.split(/\s+/).includes(name)) found.push({ className, childNodes: current.childNodes ?? [] })
+    for (const child of current.childNodes ?? []) walk(child as typeof current)
+  }
+  walk(node as unknown as { nodeType: number; childNodes: never[] })
+  return found
+}
+
+test("the running lease bar shows time left over the lease and warns under 25%", async () => {
+  const now = Date.now()
+  record = {
+    id: "T-4",
+    kind: "task",
+    title: "Parse tags",
+    status: "running",
+    phase: "leased",
+    column: "in_progress",
+    step: "2/4",
+    lease: { role: "builder", startedAt: new Date(now - 540_000).toISOString(), expiresAt: new Date(now + 60_000).toISOString() },
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  recordStatus = 200
+  drawer.needs.value = { items: [] }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-4", onClose: () => {} }), root)
+  await flush()
+  const bar = classed(root, "lease")[0]
+  assert.ok(bar, "lease bar")
+  assert.match(bar.className, /\bwarn\b/)
+  const width = bar.childNodes[0]?.style?.cssText ?? bar.childNodes[0]?.style?.width ?? ""
+  assert.match(String(width), /10%/)
+  drawer.render(null, root)
+})
+
+test("a blocked reason does not repeat the word blocked", async () => {
+  record = {
+    id: "T-1",
+    kind: "task",
+    title: "Remote font",
+    column: "held",
+    phase: "held",
+    waitingReason: { code: "held", text: "blocked: no remote font" },
+  }
+  eventsBody = Promise.resolve({ events: [] })
+  recordStatus = 200
+  drawer.needs.value = { items: [] }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  const alert = attr(root, "role", "alert")[0]?.textContent ?? ""
+  assert.match(alert, /Blocked: no remote font/)
+  assert.doesNotMatch(alert, /Blocked:\s*blocked:/i)
+  drawer.render(null, root)
+})
+
+test("loading, error and missing keep a neutral header", async () => {
+  record = { id: "T-1", title: "Slow", status: "ready", phase: "queued" }
+  eventsBody = Promise.resolve({ events: [] })
+  recordStatus = 200
+  let openGate: () => void = () => {}
+  recordGate = new Promise((resolve) => { openGate = resolve })
+  drawer.needs.value = { items: [] }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  assert.equal(classed(root, "stepper").length, 0)
+  assert.equal(classed(root, "pill").length, 0)
+  assert.equal(classed(root, "idchip")[0]?.childNodes.length, 1)
+  assert.equal(attr(root, "aria-label", "Close (Esc)").length, 1)
+  assert.equal(attr(root, "id", "card-title").length, 0)
+  openGate()
+  recordGate = Promise.resolve()
+  await flush()
+  assert.equal(attr(root, "id", "card-title").length, 1)
+  assert.ok(classed(root, "pill").length > 0)
+  drawer.render(null, root)
+
+  recordStatus = 500
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  assert.equal(classed(root, "stepper").length, 0)
+  assert.equal(classed(root, "pill").length, 0)
+  assert.match(root.textContent, /Could not load T-1/)
+  recordStatus = 404
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-9", onClose: () => {} }), root)
+  await flush()
+  assert.equal(classed(root, "stepper").length, 0)
+  assert.equal(classed(root, "pill").length, 0)
+  assert.match(root.textContent, /T-9/)
+  recordStatus = 200
+  drawer.render(null, root)
+})
+
+test("the drawer shows a skeleton only after 300 ms, then an error with Retry, or that the record is gone", async () => {
+  record = { id: "T-1", title: "Slow" }
+  eventsBody = Promise.resolve({ events: [] })
+  recordStatus = 200
+  let openGate: () => void = () => {}
+  recordGate = new Promise((resolve) => { openGate = resolve })
+  drawer.needs.value = { items: [] }
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[] } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(classed(root, "skeleton").length, 0)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(classed(root, "skeleton").length, 1)
+  openGate()
+  recordGate = Promise.resolve()
+  await flush()
+  assert.equal(classed(root, "skeleton").length, 0)
+  drawer.render(null, root)
+
+  recordStatus = 500
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
+  await flush()
+  assert.match(root.textContent, /Could not load T-1/)
+  recordStatus = 200
+  record = { id: "T-1", title: "Back" }
+  buttons(root).find((button) => button.text === "Retry")!.click()
+  await flush()
+  assert.match(root.textContent, /Back/)
+  drawer.render(null, root)
+
+  recordStatus = 404
+  let closed = false
+  drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => { closed = true } }), root)
+  await flush()
+  assert.match(root.textContent, /T-1 no longer exists/)
+  buttons(root).find((button) => button.text === "Close")!.click()
+  assert.equal(closed, true)
+  recordStatus = 200
   drawer.render(null, root)
 })
 

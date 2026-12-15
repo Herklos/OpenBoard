@@ -90,7 +90,7 @@ export function HomeScreen() {
                 <ul class="need-list">
                   {items.map((item) => (
                     <li key={item.id}>
-                      <a href="#screen=needs" onClick={(event) => { event.preventDefault(); go("#screen=needs") }}>
+                      <a href={`#card=${encodeURIComponent(item.id ?? "")}`} data-home-need onClick={(event) => { event.preventDefault(); if (item.id) openId.value = item.id }}>
                         <span class="item-top">
                           {item.id ? <IdChip id={item.id} /> : null}
                           <Pill kind={homePill(item)} />
@@ -111,9 +111,11 @@ export function HomeScreen() {
             <ol data-next>
               {(view.nextUp?.items ?? []).slice(0, 5).map((item) => (
                 <li key={item.id}>
-                  <span class="item-top"><IdChip id={item.id} /><b>{item.title}</b></span>
-                  <span class="clamp">{item.reason}</span>
-                  {item.role ? <span class="quiet">{item.role}</span> : null}
+                  <button type="button" class="handoff" onClick={() => { openId.value = item.id }}>
+                    <span class="item-top"><IdChip id={item.id} /><b>{item.title}</b></span>
+                    <span class="clamp">{item.reason}</span>
+                    {item.role ? <span class="quiet">{item.role}</span> : null}
+                  </button>
                 </li>
               ))}
               {view.nextUp?.items?.length ? null : <li class="quiet">Nothing queued.</li>}
