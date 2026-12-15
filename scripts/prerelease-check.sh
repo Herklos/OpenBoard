@@ -5,6 +5,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 if [ "${1:-}" != "" ]; then
   ROOT=$(cd "$1" && pwd)
 fi
+grep -q '^## Unreleased$' "$ROOT/CHANGELOG.md" || { echo "prerelease-check: no ## Unreleased section, nothing to simulate"; exit 0; }
 work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
@@ -27,7 +28,6 @@ if (bumped === raw) { process.stderr.write("prerelease-check: version field miss
 writeFileSync(pkgPath, bumped)
 const clPath = join(root, "CHANGELOG.md")
 const cl = readFileSync(clPath, "utf8")
-if (!/^## Unreleased$/m.test(cl)) { process.stderr.write("prerelease-check: no ## Unreleased section, nothing to simulate\n"); process.exit(0) }
 writeFileSync(clPath, cl.replace(/^## Unreleased$/m, `## ${next} - ${today}`))
 ' "$work"
 cd "$work"
