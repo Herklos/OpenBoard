@@ -219,6 +219,35 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
   }
 })
 
+test("the domain menu hides the home domain and the logo opens Home", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
+    assert.equal(await page.until(`document.querySelector("h1")?.textContent === "Board"`), true)
+    await page.read(`document.querySelector(".domain .domain-switch")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector(".domain [role='menu']")`), true)
+    const labels = await page.read(`[...document.querySelectorAll(".domain [role='menuitemradio']")].map((node) => node.textContent || "")`) as string[]
+    assert.ok(labels.some((label) => label.includes("Engineering")), labels.join("|"))
+    assert.equal(labels.some((label) => label.includes("General")), false, labels.join("|"))
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector("nav.bottom + ul.menu, ul.menu")`), true)
+    const more = String(await page.read(`[...document.querySelectorAll("ul.menu")].map((node) => node.innerText).join("\\n")`) ?? "")
+    assert.equal(more.includes("General"), false, more)
+    await page.read(`document.querySelector("a.brand")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
+    assert.equal(await page.read(`location.hash.includes("screen=home")`), true)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
 test("the status pill keeps short text at 390 and 360", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)

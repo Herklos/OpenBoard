@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks"
 import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun, X } from "lucide-preact"
 import { HELP_GROUPS, SCHEME_KEY, helpHint, helpNote, helpTitle, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
 import { agentRunning, bootState, domainName, domains, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, skeletonOn, statusKind, statusShort, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
+import { homeDomain } from "./route.ts"
 import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
@@ -207,7 +208,7 @@ export function Shell() {
   }
   if (bootState.value === "expired") return <ExpiredLink />
   const globalOn = (id: string) => routeKey.value === id
-  const listed = (item: { scope?: string; name: string }) => item.scope !== "global" || item.name === "general"
+  const listed = (item: { scope?: string; screens: { builtin?: string }[] }) => item.scope !== "global" && !homeDomain(item)
   const others = domains.value.filter((item) => item.name !== domainName.value && listed(item))
   return (
     <>
