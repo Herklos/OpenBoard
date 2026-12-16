@@ -260,9 +260,10 @@ export function sessionsCaption(summary: { sessions: number; mostlyRole?: string
     const pretty = prettyDay(summary.lastActivityAt)
     return pretty ? `Last one ${pretty}` : ""
   }
-  const role = summary.mostlyRole || summary.mostActiveRole
-  if (summary.sessions === 1 && role && (summary.peak?.minutes ?? 0) > 0) return `${role} · ${humanDuration(summary.peak!.minutes * 60_000)}`
-  return role ? `Mostly ${role}` : ""
+  const role = summary.mostlyRole && summary.mostlyRole !== "owner" ? summary.mostlyRole : ""
+  if (!role) return ""
+  if (summary.sessions === 1 && (summary.peak?.minutes ?? 0) > 0) return `${role} · ${humanDuration(summary.peak!.minutes * 60_000)}`
+  return `Mostly ${role}`
 }
 
 const ACTIVITY_VERB: Record<string, string> = {

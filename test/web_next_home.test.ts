@@ -4,6 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { build } from "esbuild"
+import { views } from "../src/views.ts"
+import { tmpBoard } from "./helpers.ts"
 import { todayFacts } from "../src/web/live.ts"
 import { homePill } from "../src/web/app/model.ts"
 import { needPillKind } from "../src/web/app/needs.ts"
@@ -200,6 +202,76 @@ export { home, liveAgents, needs, activityEvents } from "./src/web/app/data.ts"`
     assert.equal(plain.textContent, "2 / 20")
     assert.equal(plain.childNodes.length, 1)
     assert.equal(plain.childNodes[0].nodeType, 3)
+  } finally {
+    ui.render(null, root)
+  }
+})
+
+test("activity hides Mostly when no agent worked and does not show raw system events", async () => {
+  const doc = installDom()
+  const g = globalThis as unknown as { location: { hash: string; pathname: string; search: string }; fetch: (path: string) => Promise<{ ok: boolean; text: () => Promise<string> }> }
+  g.location = { hash: "#/activity", pathname: "/", search: "" }
+  const now = new Date("2026-12-10T12:00:00.000Z")
+  const ts = "2026-12-10T11:00:00.000Z"
+  const base = tmpBoard(() => now)
+  const body = views({
+    records: [],
+    history: () => undefined,
+    events: [
+      { ts, type: "filed", data: { id: "T-1", title: "Note", by: { role: "owner" }, via: "web" } },
+      { ts, type: "agents_changed", data: { files: ["builder.md"] } },
+      { ts, type: "config_reloaded", data: { changed: ["roles"] } },
+      { ts, type: "settings_saved", data: {} },
+      { ts, type: "runner_started", data: {} },
+    ],
+    runner: base.board.runner,
+    config: base.board.config,
+  }, {
+    now,
+    view: "activity",
+    activity: [
+      { ts, session: "s1", role: "owner", type: "end" },
+      { ts, session: "s2", role: "owner", type: "end" },
+    ],
+  }).activity
+  g.fetch = async () => ({ ok: true, text: async () => JSON.stringify(body) })
+  const outfile = join(mkdtempSync(join(tmpdir(), "ob-activity-")), "activity.mjs")
+  await build({
+    stdin: {
+      contents: `export { render, h } from "preact"
+export { ActivityScreen } from "./src/web/app/activity.tsx"
+export { connected } from "./src/web/app/data.ts"`,
+      resolveDir: new URL("..", import.meta.url).pathname,
+      sourcefile: "activity-entry.tsx",
+      loader: "tsx",
+    },
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    outfile,
+    jsx: "automatic",
+    jsxImportSource: "preact",
+  })
+  const ui = await import(outfile)
+  ui.connected.value = true
+  const root = doc.createElement("div")
+  doc.body.appendChild(root)
+  ui.render(ui.h(ui.ActivityScreen, null), root)
+  try {
+    let text = ""
+    for (let i = 0; i < 20 && !text.includes("Activity"); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      text = root.textContent
+    }
+    assert.equal(/Mostly/.test(text), false, text)
+    assert.equal(text.includes("agents_changed"), false, text)
+    assert.equal(text.includes("config_reloaded"), false, text)
+    assert.equal(text.includes("settings_saved"), false, text)
+    assert.equal(text.includes("runner_started"), false, text)
+    assert.match(text, /OpenBoard refreshed the agents/)
+    assert.match(text, /OpenBoard reloaded the config/)
+    assert.match(text, /OpenBoard saved settings/)
+    assert.match(text, /OpenBoard updated the runner/)
   } finally {
     ui.render(null, root)
   }

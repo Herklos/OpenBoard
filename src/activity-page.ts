@@ -1,6 +1,6 @@
 import type { ActivityLine } from "./activity.ts"
 import { modelProvider } from "./cause.ts"
-import { eventSentence } from "./web/event-label.ts"
+import { eventSentence, titleType } from "./web/event-label.ts"
 import { clip } from "./text.ts"
 
 const PAGE = 50
@@ -12,7 +12,7 @@ const DAY = 24 * HOUR
 
 const SKIP = new Set([
   "server_started", "server_demoted", "domain_installed", "domain_removed",
-  "lease_release_skipped", "inbox_applied", "inbox_refused", "config_reloaded",
+  "lease_release_skipped", "inbox_applied", "inbox_refused",
   "runner_provider_paused", "runner_provider_resumed",
 ])
 
@@ -253,6 +253,38 @@ function toolsOf(counts: Map<string, number>): ActivityTools | undefined {
   return total > 0 ? { total, byName } : undefined
 }
 
+const SYSTEM_LINE: Record<string, string> = {
+  agents_changed: "OpenBoard refreshed the agents",
+  config_reloaded: "OpenBoard reloaded the config",
+  config_reload_failed: "OpenBoard reloaded the config",
+  settings_saved: "OpenBoard saved settings",
+}
+
+const SNAKE = /[a-z]_[a-z0-9_]/
+
+function boardSentence(type: string, drafted: string): string {
+  const known = SYSTEM_LINE[type]
+  if (known) return known
+  if (type.startsWith("runner_")) {
+    if (drafted && drafted !== type && drafted !== titleType(type) && !SNAKE.test(drafted)) return drafted
+    return "OpenBoard updated the runner"
+  }
+  if (SNAKE.test(drafted) || (drafted === type && SNAKE.test(type))) return "OpenBoard updated the board"
+  return drafted
+}
+
+function topRole(counts: Map<string, number>): string | null {
+  let best: string | null = null
+  let bestN = 0
+  for (const [role, count] of counts) {
+    if (count > bestN || (count === bestN && best !== null && role < best)) {
+      best = role
+      bestN = count
+    }
+  }
+  return best
+}
+
 function cents(value: number): number {
   return Math.round(value * 100) / 100
 }
@@ -297,6 +329,7 @@ export function activityPage(input: {
   const perHour = Array.from({ length: range.buckets }, () => 0)
   const minuteBuckets = Array.from({ length: range.buckets }, () => 0)
   const roles = new Map<string, number>()
+  const agentRoles = new Map<string, number>()
   const advanced = new Set<string>()
   const waiting = new Set<string>()
   let costUsd = 0
@@ -321,7 +354,10 @@ export function activityPage(input: {
     const at = Date.parse(ts)
     const index = Math.min(range.buckets - 1, Math.max(0, Math.floor((at - start) / width)))
     perHour[index] = (perHour[index] ?? 0) + 1
-    if (role && role !== "System" && role !== "Runner") roles.set(role, (roles.get(role) ?? 0) + 1)
+    if (role && role !== "System" && role !== "Runner") {
+      roles.set(role, (roles.get(role) ?? 0) + 1)
+      if (role !== "owner") agentRoles.set(role, (agentRoles.get(role) ?? 0) + 1)
+    }
   }
   const titleFor = (card: string | undefined, data: Record<string, unknown>) => {
     const own = typeof data.title === "string" && data.title ? data.title : card ? titles.get(card) : undefined
@@ -500,7 +536,7 @@ export function activityPage(input: {
       const outcome = isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isFailed(data) ? "failed" : typeof data.outcome === "string" ? data.outcome : undefined
       push({
         ts: event.ts, kind: "runner", card: card ?? null, ...(title ? { title } : {}), ...(role ? { role } : {}),
-        actor: "Runner", summary: eventSentence({
+        actor: "Runner", summary: boardSentence(event.type, eventSentence({
           verb: event.type,
           reason: typeof data.reason === "string" ? data.reason : "",
           sentence: cause || event.type,
@@ -508,7 +544,7 @@ export function activityPage(input: {
           role,
           causeKind,
           provider: named || modelProvider(role ? input.models?.[role] : undefined),
-        }), eventCount: 1, ...(outcome ? { outcome } : {}),
+        })), eventCount: 1, ...(outcome ? { outcome } : {}),
         ...(problem ? { problem: true as const } : {}), sort: `r|${event.ts}`,
       })
       continue
@@ -529,6 +565,7 @@ export function activityPage(input: {
     if (isRejection(data)) summary = clean(String(data.reason).slice("rejected:".length), DETAIL) || "rejected"
     else if (isLease(event.type, data)) summary = "lease expired"
     else if (problem) summary = causeOf(data) || summary
+    else summary = boardSentence(event.type, summary)
     const person = role === "owner"
     push({
       ts: event.ts, kind: person ? "person" : problem ? "problem" : "agent", card: card ?? null,
@@ -647,14 +684,7 @@ export function activityPage(input: {
   for (let i = 1; i < minuteBuckets.length; i++) {
     if ((minuteBuckets[i] ?? 0) >= (minuteBuckets[peakHour] ?? 0)) peakHour = i
   }
-  let best: string | null = null
-  let bestN = 0
-  for (const [role, count] of roles) {
-    if (count > bestN || (count === bestN && best !== null && role < best)) {
-      best = role
-      bestN = count
-    }
-  }
+  const best = topRole(roles)
   return {
     range: range.name,
     filter,
@@ -663,7 +693,7 @@ export function activityPage(input: {
       cardsDone: done.size,
       mostActiveRole: best,
       perHour,
-      mostlyRole: best,
+      mostlyRole: topRole(agentRoles),
       cardsAdvanced: advanced.size,
       waitingOnYou: waiting.size,
       costUsd: cents(costUsd),
