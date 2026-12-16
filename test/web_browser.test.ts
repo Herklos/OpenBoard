@@ -293,7 +293,7 @@ test("the two surfaces use the new shell at 1280 and 390", { skip: chromeBrowser
   }
 })
 
-test("the status pill is a dot under 820", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the agents pill stays a control under 820", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -302,44 +302,43 @@ test("the status pill is a dot under 820", { skip: chromeBrowserSkip(findChrome(
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
-    assert.equal(await page.until(`document.querySelector("[data-status]")`), true)
+    assert.equal(await page.until(`document.querySelector("[data-slot='agents'] button")`), true)
     for (const width of [390, 360]) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true })
       const probe = await page.read(`(() => {
         const bar = document.querySelector(".bar")
-        const pill = document.querySelector("[data-status]")
-        const dot = pill?.querySelector(".status-dot")
-        const labels = [...(pill?.querySelectorAll(".status-text, .status-short") ?? [])]
-        const visible = labels.find((node) => {
-          const style = getComputedStyle(node)
-          return style.display !== "none" && style.visibility !== "hidden" && node.getClientRects().length > 0 && style.position !== "absolute"
-        })
+        const pill = document.querySelector("[data-slot='agents'] button")
+        const words = pill?.querySelector(".agents-words")
+        const wordStyle = words ? getComputedStyle(words) : null
+        const wordsHidden = Boolean(wordStyle && wordStyle.position === "absolute")
         const bottom = document.querySelector("[data-bottom]")
-        const present = ["a.brand", "[data-slot='status']", "[data-slot='search']", "[data-slot='new']"].map((sel) => Boolean(document.querySelector(sel)))
+        const present = ["a.brand", "[data-slot='agents']", "[data-slot='search']", "[data-slot='new']"].map((sel) => Boolean(document.querySelector(sel)))
+        const settings = document.querySelector("[data-slot='settings']")
+        const settingsShown = Boolean(settings && getComputedStyle(settings).display !== "none")
         return {
           name: pill?.getAttribute("aria-label") ?? "",
-          text: visible?.textContent ?? "",
-          dot: dot ? dot.getBoundingClientRect().width : 0,
+          wordsHidden,
           pillH: pill ? pill.getBoundingClientRect().height : 0,
           overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
           bottom: Boolean(bottom && getComputedStyle(bottom).display !== "none"),
           present,
+          settingsShown,
           domain: Boolean(document.querySelector(".domain")),
           barW: bar ? bar.getBoundingClientRect().width : 0,
         }
-      })()`) as { name: string; text: string; dot: number; pillH: number; overflow: boolean; bottom: boolean; present: boolean[]; domain: boolean; barW: number }
+      })()`) as { name: string; wordsHidden: boolean; pillH: number; overflow: boolean; bottom: boolean; present: boolean[]; settingsShown: boolean; domain: boolean; barW: number }
       assert.equal(probe.name, "No board server", `${width} name`)
-      assert.equal(probe.text, "", `${width} hidden text`)
-      assert.ok(Math.abs(probe.dot - 9) <= 1, `${width} dot ${probe.dot}`)
-      assert.ok(Math.abs(probe.pillH - 9) <= 1, `${width} height ${probe.pillH}`)
+      assert.equal(probe.wordsHidden, true, `${width} words`)
+      assert.ok(probe.pillH >= 32, `${width} height ${probe.pillH}`)
       assert.equal(probe.overflow, false, `${width} overflow`)
       assert.equal(probe.bottom, true, `${width} bottom`)
       assert.equal(probe.domain, false, `${width} domain`)
+      assert.equal(probe.settingsShown, false, `${width} settings`)
       assert.deepEqual(probe.present, [true, true, true, true], `${width} bar`)
     }
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    const wide = await page.read(`document.querySelector("[data-status]")?.getBoundingClientRect().height ?? 0`) as number
-    assert.ok(Math.abs(wide - 40) <= 1, `wide height ${wide}`)
+    const wide = await page.read(`document.querySelector("[data-slot='agents'] button")?.getBoundingClientRect().height ?? 0`) as number
+    assert.ok(Math.abs(wide - 36) <= 2, `wide height ${wide}`)
   } finally {
     await page.close()
     await web.close()
