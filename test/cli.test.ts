@@ -92,6 +92,28 @@ test("a command outside an initialised project, an unknown command and --help", 
   assert.match(h.out, /Modified OpenBoard-tracked files are reported as left alone, even with --force\./)
 })
 
+test("--help and -h after a subcommand print only that command's usage and exit 0", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const file = p.cli(["file", "--help"])
+  assert.equal(file.code, 0, file.out)
+  assert.match(file.out, /openboard file --kind/)
+  assert.doesNotMatch(file.out, /Unknown flag/)
+  assert.doesNotMatch(file.out, /openboard init/)
+  assert.doesNotMatch(file.out, /openboard approve/)
+  const short = p.cli(["web", "-h"])
+  assert.equal(short.code, 0, short.out)
+  assert.match(short.out, /openboard web/)
+  assert.match(short.out, /--open opens the printed URL/)
+  assert.doesNotMatch(short.out, /openboard up /)
+  const install = p.cli(["domain", "install", "--help"])
+  assert.equal(install.code, 0, install.out)
+  assert.match(install.out, /openboard domain install <name>/)
+  assert.match(install.out, /Unchanged files are left alone/)
+  assert.doesNotMatch(install.out, /openboard domain list/)
+  assert.doesNotMatch(install.out, /Unknown flag/)
+})
+
 test("--version, -v and version print the package version and exit 0 outside a project", () => {
   const dir = tmp()
   const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version as string

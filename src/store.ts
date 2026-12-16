@@ -1,8 +1,9 @@
 // The board: validated operations on top of the event log. Single writer by construction:
 // every public method is synchronous, so in one process operations cannot interleave.
 // Events carry the resulting transition, so replaying the log never depends on today's config files.
-import { readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
 import { canonical, EventLog, type BoardEvent } from "./events.ts"
 import { holderAdvice, lockedMessage, LockHeld, processAlive, processCommand, processStart, sameProcessStart } from "./lock.ts"
@@ -23,6 +24,31 @@ export function claimOrder(board: Board, roleName: string, triggers: Trigger[], 
   if (triggers.length) waiting = waiting.filter((record) => triggerMatches(record, triggers))
   if (opts?.skip?.size) waiting = waiting.filter((record) => !opts.skip!.has(record.id))
   return waiting
+}
+
+const WORKFLOW_HINT = "Choose an existing workflow or add one under .board/workflows/."
+
+function workflowInstallHint(kind: string): string {
+  let root: string
+  try { root = fileURLToPath(new URL("../templates/domains", import.meta.url)) } catch { return WORKFLOW_HINT }
+  if (!existsSync(root)) return WORKFLOW_HINT
+  const names: string[] = []
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const workflows = join(root, entry.name, "workflows")
+    if (!existsSync(workflows)) continue
+    const provides = readdirSync(workflows).some((file) => {
+      if (!file.endsWith(".yaml")) return false
+      const text = readFileSync(join(workflows, file), "utf8")
+      if (/^trigger:/m.test(text)) return false
+      const applies = /^applies_to:\s*(.+)$/m.exec(text)?.[1]
+      if (!applies) return false
+      return applies.split(",").some((part) => part.trim().replace(/^["']|["']$/g, "") === kind)
+    })
+    if (provides) names.push(entry.name)
+  }
+  if (!names.length) return WORKFLOW_HINT
+  return `Install it with: ${names.sort().map((name) => `openboard domain install ${name}`).join(", ")}`
 }
 
 export class BoardError extends Error {
@@ -1313,7 +1339,7 @@ export class Board {
     if (input.workflow === undefined && candidates.length > 1 && !preferred())
       throw new BoardError("workflow_required", `Several workflows apply to ${input.kind}.`, `Choose a workflow: ${candidates.map((w) => w.name).join(", ")}.`)
     const wf = input.workflow === undefined ? preferred() : Object.hasOwn(this.config.workflows, input.workflow) && inDomain(this.config.workflows[input.workflow]!) ? this.config.workflows[input.workflow] : undefined
-    if (!wf) throw new BoardError("no_workflow", `No workflow ${input.workflow ?? `for kind ${input.kind}`}.`, "Choose an existing workflow or add one under .board/workflows/.")
+    if (!wf) throw new BoardError("no_workflow", `No workflow ${input.workflow ?? `for kind ${input.kind}`}.`, input.workflow ? WORKFLOW_HINT : workflowInstallHint(input.kind))
     if (!applies(wf)) throw new BoardError("workflow_kind_mismatch", `Workflow ${wf.name} applies to ${wf.applies_to}, not ${input.kind}.`, "Choose a workflow for this kind.")
     if (wf.flow.some((entry) => "file" in entry))
       throw new BoardError("workflow_unsupported", `Workflow ${wf.name} contains a file entry.`, "File workflow entries are not supported yet; use another workflow.")

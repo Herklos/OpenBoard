@@ -140,6 +140,10 @@ If 1, 2, 3, 5 and 7 pass and test 4 shows no casual bypass in tiers 1 and 2 (or 
 
 Custom workflows with `file:` flow entries are refused with `workflow_unsupported` because the runner does not execute those entries.
 
+Filing a kind whose workflow is not installed names each shipped domain whose template provides a workflow for that kind (`openboard domain install <name>`). A named workflow that does not exist, or a kind no shipped domain provides, still says to choose a workflow or add one under `.board/workflows/`. `openboard <command> --help` and `-h` print that command's lines from the usage text and exit 0.
+
+Not built, listed for Product: an owner action that marks a record shipped or done (today the owner can cancel, and done is a workflow step), and one command that files many children (today each child is its own `openboard file`).
+
 A UI beyond the read-only TUI view is not verified. Push delivery to a real phone is not verified. Lot verdicts are in `docs/PLAN-STATUS.md`.
 
 ## Links, tags, project-management kinds and guards (OB4)

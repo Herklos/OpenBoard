@@ -214,6 +214,24 @@ test("the engine loads installed domains and board_file carries the domain on th
   assert.equal(boardOf(dir).get(t.id).domain, "engineering")
 })
 
+test("filing a kind with no installed workflow names the domain that ships it", () => {
+  const dir = project()
+  const b = boardOf(dir)
+  assert.throws(() => b.file({ kind: "epic", title: "Gap" }, "owner"), (e: BoardError) => {
+    assert.equal(e.code, "no_workflow")
+    assert.equal(e.message, "No workflow for kind epic.")
+    assert.equal(e.next, "Install it with: openboard domain install growth, openboard domain install projects, openboard domain install security")
+    assert.doesNotMatch(e.next ?? "", /\.board\/workflows/)
+    return true
+  })
+  assert.throws(() => b.file({ kind: "epic", title: "Gap", workflow: "missing" }, "owner"), (e: BoardError) => {
+    assert.equal(e.message, "No workflow missing.")
+    assert.equal(e.next, "Choose an existing workflow or add one under .board/workflows/.")
+    return true
+  })
+  b.close()
+})
+
 test("the engineering domain follows the reference: same section titles and the three skills, adapted to board_* tools", () => {
   const dir = project()
   const heads = (s: string) => s.split("\n").filter((l) => /^#{1,3} /.test(l))
