@@ -21,6 +21,8 @@ import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
 import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
+import { readSavedViews } from "../saved-views.ts"
+import { BUILTIN_VIEW } from "../view-query.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
 import { setupView } from "../setup.ts"
 import { boardTab } from "../board-stage.ts"
@@ -758,6 +760,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           notes: readNotes(boardDir).map(({ id, title, author, date, text }) => ({ id, title, author, date, text })),
           updatedAt: contextUpdatedAt(boardDir),
         })
+      }
+      if (path === "/api/views") {
+        return json(res, 200, { builtin: [{ name: BUILTIN_VIEW, query: "" }], saved: readSavedViews(boardDir) })
       }
       if (path === "/api/setup") {
         const board = Board.openReadOnly(logPath, config)

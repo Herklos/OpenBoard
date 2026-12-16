@@ -1,11 +1,13 @@
 import type { ComponentChildren } from "preact"
-import { go, routeKey } from "./data.ts"
+import { domains, domainName, go, routeKey, routeName } from "./data.ts"
 import { ActivityScreen } from "./activity.tsx"
 import { BoardScreen } from "./board.tsx"
 import { RecordList } from "./lists.tsx"
 import { DecisionsScreen, SignalsScreen } from "./product.tsx"
 import { StatsScreen } from "./stats.tsx"
 import { ContextScreen } from "./context.tsx"
+import { Card } from "./ui/card.tsx"
+import { ViewMenu } from "./views-menu.tsx"
 
 function Surface(props: {
   title: string
@@ -62,19 +64,31 @@ export function ScreenView() {
       </Surface>
     )
   }
+  if (key.startsWith("domain:")) {
+    const domain = domains.value.find((item) => item.name === domainName.value)
+    const screen = domain?.screens.find((item) => key === `domain:${domain.name}:${item.id}`)
+    const title = screen?.title ?? routeName.value
+    if (screen?.builtin === "context" || screen?.id === "context") return <ContextScreen />
+    if (screen?.id === "board" || screen?.builtin === "board") return <BoardScreen title={title} />
+    if (screen?.id === "roadmap") return <section><header class="page-head"><h1 data-screen-name>{title}</h1><ViewMenu tab="roadmap" tabLabel={title} /></header></section>
+    if (screen?.id === "reviews") return <RecordList title={title} kinds={["task", "spec_row"]} statuses={screen.statuses} reviews />
+    if (screen?.id === "tasks") return <RecordList title={title} kinds={["task"]} statuses={screen.statuses} />
+    if (screen?.id === "specs") return <RecordList title={title} kinds={["spec_row", "spec"]} statuses={screen.statuses} />
+  }
   if (key === "board" || key === "board:roadmap") {
+    const roadmap = key === "board:roadmap"
     return (
       <Surface
         title="Board"
         label="Board"
         tabs={[
           { href: "#/board", label: "Board", on: key === "board" },
-          { href: "#/board/roadmap", label: "Roadmap", on: key === "board:roadmap" },
+          { href: "#/board/roadmap", label: "Roadmap", on: roadmap },
         ]}
       >
-        {key === "board:roadmap" ? <RecordList title="Roadmap" kinds={["epic", "milestone"]} head={false} /> : <BoardScreen />}
+        {roadmap ? <><ViewMenu tab="roadmap" tabLabel="Roadmap" /><RecordList title="Roadmap" kinds={["epic", "milestone"]} head={false} /></> : <BoardScreen title="Board" />}
       </Surface>
     )
   }
-  return null
+  return <Card><h1 data-screen-name>{routeName.value}</h1></Card>
 }

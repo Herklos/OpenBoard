@@ -11,13 +11,14 @@ import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
 import { applyContextSave, deleteAgentNote } from "./context.ts"
+import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
 import { clip } from "./text.ts"
 import { resolveRelation } from "./relations.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete", "link", "unlink", "repeat"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete", "link", "unlink", "repeat", "save_view", "delete_view"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -411,6 +412,14 @@ export function applyItem(board: Board, item: InboxItem): unknown {
       case "note_delete":
         deleteAgentNote(boardLayout(board.logPath).boardDir, String(item.args.id ?? ""))
         result = { deleted: item.args.id }
+        break
+      case "save_view":
+        applySaveView(boardLayout(board.logPath).boardDir, item.args)
+        result = { saved: item.args.name }
+        break
+      case "delete_view":
+        applyDeleteView(boardLayout(board.logPath).boardDir, item.args)
+        result = { deleted: item.args.name }
         break
       default:
         throw invalid("unknown_action", `Unknown action ${item.action}.`, "Use a known gesture.")
