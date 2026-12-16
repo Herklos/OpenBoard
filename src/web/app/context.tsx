@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { Clock, StickyNote, TriangleAlert, Users, X } from "lucide-preact"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
+import { RulesSection } from "./rules.tsx"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 import { Segmented } from "./ui/segmented.tsx"
@@ -165,6 +166,7 @@ export function ContextScreen() {
             </ul>}
         </section>
       </div>
+      <RulesSection />
       {pending ? <Dialog title="Delete note?" bare width={440} onClose={() => setPending(null)}>
         <p>{noteDeleteCopy(pending)}</p>
         <div class="dialog-actions">

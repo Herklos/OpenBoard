@@ -21,6 +21,7 @@ import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
 import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
+import { readRules, rulesVersion } from "../rules.ts"
 import { readSavedViews } from "../saved-views.ts"
 import { BUILTIN_VIEW } from "../view-query.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
@@ -622,6 +623,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}), ...(action.field ? { field: action.field } : {}) })
     if (action.action === "note_delete" && !existsSync(join(boardDir, "notes", `${String(action.args.id)}.md`)))
       return json(res, 404, { error: "not_found" })
+    if (action.action === "rule_change" && action.args.version !== rulesVersion(boardDir))
+      return json(res, 409, { error: "stale_rules", message: "The rules file changed." })
     if (action.action === "approve" || action.action === "reject") {
       const id = String(action.args.id)
       const board = Board.openReadOnly(logPath, config)
@@ -750,6 +753,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
+      if (path === "/api/rules") return json(res, 200, readRules(boardDir))
       if (path === "/api/context") {
         const context = readContext(boardDir)
         return json(res, 200, {
