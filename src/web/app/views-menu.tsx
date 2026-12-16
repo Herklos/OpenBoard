@@ -9,6 +9,9 @@ import { BOARD_QUERY_KEYS, READ_ONLY_VIEWS, activeViewName, capturedQuery, keepB
 type Row = { name: string; query: string }
 const LOCAL = "openboard.views"
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+function kick(label: string) {
+  return <li class="view-kicker" role="none">{label}</li>
+}
 
 function readLocal(): Row[] {
   try {
@@ -75,9 +78,9 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   const list = (rows: Row[], where: "board" | "browser") => rows.map((row) => {
     const label = `Delete view ${row.name}`
     return (
-      <li class="view-row" key={`${where}:${row.name}`}>
-        <button type="button" data-view={row.name} onClick={() => apply(row.query)}><span>{row.name}</span><span class="view-sum">{viewSummary(row.query)}</span></button>
-        <button type="button" class="view-x" aria-label={label} title={write ? label : READ_ONLY_VIEWS} disabled={!write} onClick={() => remove(row, where)}>✕</button>
+      <li class="view-row" role="none" key={`${where}:${row.name}`}>
+        <button type="button" role="menuitem" data-view={row.name} onClick={() => apply(row.query)}><span>{row.name}</span><span class="view-sum">{viewSummary(row.query)}</span></button>
+        <button type="button" role="menuitem" class="view-x" aria-label={label} title={write ? label : READ_ONLY_VIEWS} disabled={!write} onClick={() => remove(row, where)}>✕</button>
       </li>
     )
   })
@@ -114,13 +117,13 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
     <div class="view-pop">
       <button ref={btn} type="button" class="domain-switch" data-marker="views" aria-haspopup="menu" aria-expanded={open ? "true" : "false"} onClick={() => setOpen((value) => !value)}>{label} ▾</button>
       {open ? <ul class="menu" role="menu">
-        <li class="view-kicker">Built in</li>
-        <li><button type="button" data-view="All work" onClick={() => apply("")}>All work</button></li>
-        <li class="view-kicker">Saved on this board</li>
+        {kick("Built in")}
+        <li role="none"><button type="button" role="menuitem" data-view="All work" onClick={() => apply("")}>All work</button></li>
+        {kick("Saved on this board")}
         {list(saved, "board")}
-        <li class="view-kicker">Only this browser</li>
+        {kick("Only this browser")}
         {list(mine, "browser")}
-        <li class="view-foot"><button type="button" data-save-current disabled={!write} title={write ? "Save current" : READ_ONLY_VIEWS} onClick={() => { if (!write) return; setOpen(false); setAsk(true); setName(""); setErr(""); setWho("board") }}>Save current</button></li>
+        <li class="view-foot" role="none"><button type="button" role="menuitem" data-save-current disabled={!write} title={write ? "Save current" : READ_ONLY_VIEWS} onClick={() => { if (!write) return; setOpen(false); setAsk(true); setName(""); setErr(""); setWho("board") }}>Save current</button></li>
       </ul> : null}
       {ask ? <Dialog title="Save view" bare onClose={() => setAsk(false)}>
         <Field label="Name" value={name} hint={err} onChange={(value) => { setName(value); setErr("") }} />

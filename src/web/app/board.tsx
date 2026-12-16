@@ -125,7 +125,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   const visible = [...columns, ...(off ? hidden?.columns ?? [] : [])]
   return (
     <section data-board>
-      <header class="page-head"><h1 data-screen-name>{title}</h1>{menu && <ViewMenu tab="board" tabLabel={title} />}</header>
+      {menu ? <header class="page-head"><h1 data-screen-name>{title}</h1><ViewMenu tab="board" tabLabel={title} /></header> : null}
       <div class="board-tools" data-board-tools>
         <input data-board-search class="search" placeholder="Filter by title, ID or tag" value={query.q} onInput={(event) => write({ q: (event.currentTarget as HTMLInputElement).value })} />
         <div role="radiogroup" aria-label="Scope" class="scope">

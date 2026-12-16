@@ -155,3 +155,46 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     await web.close()
   }
 })
+
+test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrowserSkip() }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  assert.equal(project.cli(["domain", "install", "projects"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const epic = board.file({ kind: "epic", title: "Board filtering", fields: { acceptance: "filters" } }, "owner")
+  board.link(readyTask({ board } as never, "Ship the ledger"), { type: "part_of", target: epic.id })
+  board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    const until = Date.now() + 30_000
+    while (Date.now() < until) {
+      if (await page.read(`document.querySelector("[data-filter='epic']")`)) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    for (const width of [1280, 820]) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false })
+      for (const name of ["epic", "agent", "filter"]) {
+        await page.read(`document.querySelector("[data-filter='${name}']")?.click()`)
+        const box = await page.read(`(() => {
+          const menu = document.querySelector("[data-menu='${name}']")?.closest(".pick-menu")
+          if (!menu) return null
+          const rect = menu.getBoundingClientRect()
+          const view = document.documentElement.clientWidth
+          return { left: rect.left, right: rect.right, view, overflow: document.documentElement.scrollWidth > view + 1 }
+        })()`) as { left: number; right: number; view: number; overflow: boolean } | null
+        assert.ok(box, `${name} at ${width}`)
+        assert.equal(box.overflow, false, `${name} overflow at ${width}`)
+        assert.ok(box.left >= -1 && box.right <= box.view + 1, `${name} box ${box.left}-${box.right} view ${box.view}`)
+        await page.read(`document.querySelector("[data-filter='${name}']")?.click()`)
+      }
+    }
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
