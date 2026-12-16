@@ -123,6 +123,19 @@ h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
 a.today:hover, a.home-activity:hover { border-color: var(--border-strong); }
 a.home-activity { display: block; color: inherit; text-decoration: none; }
 .back-home { display: block; color: var(--accent); text-decoration: none; margin-bottom: 4px; }
+.road { display: flex; flex-direction: column; gap: 12px; }
+.road-pick, .road-head, .road-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.road-head { justify-content: space-between; }
+.road .btn { max-width: 100%; white-space: normal; }
+.road p { margin: 0; }
+.stagebar { display: flex; height: 8px; margin: 12px 0; border-radius: var(--r-pill); overflow: hidden; background: var(--surface-3); }
+.stagebar i { flex-basis: 0; }
+.seg-done { background: var(--ok); }
+.seg-review { background: var(--info); }
+.seg-running { background: var(--accent); }
+.seg-ready { background: var(--ink-2); }
+.seg-needs_you { background: var(--warn); }
+.seg-draft { background: var(--ink-3); }
 .surface-tabs { display: inline-flex; padding: 2px; gap: 2px; background: var(--surface-2); border-radius: var(--r-control); }
 .surface-tabs a { height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 6px; color: var(--ink-2); text-decoration: none; }
 .surface-tabs a[aria-selected="true"] { background: var(--surface-1); color: var(--ink); }

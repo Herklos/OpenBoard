@@ -2,6 +2,19 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
 
+export function configuredAgentNames(roles: readonly string[]): string[] {
+  return [...new Set([...roles, "primary"])]
+}
+
+export function referencedProviders(root: string, roles: readonly string[]): string[] {
+  const providers: string[] = []
+  for (const model of Object.values(readAgentModels(root, configuredAgentNames(roles)))) {
+    const provider = model?.split("/")[0]
+    if (provider && !providers.includes(provider)) providers.push(provider)
+  }
+  return providers
+}
+
 export function readAgentModels(root: string, roles: string[]): Record<string, string | undefined> {
   const models: Record<string, string | undefined> = {}
   for (const role of roles) {

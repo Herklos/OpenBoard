@@ -29,7 +29,7 @@ export function modelProblem(model: string | undefined, offered: Set<string> | u
 }
 
 /** Drop // and block comments so a commented "provider" key is not a definition. */
-function jsoncCode(text: string): string {
+export function jsoncCode(text: string): string {
   let out = ""
   let i = 0
   let quote = ""

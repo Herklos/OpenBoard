@@ -901,12 +901,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
               q: search.get("q") ?? undefined,
               cursor: search.get("cursor") ?? undefined,
             })
-            const activity = part.activity as { range: string; filter: string; summary: unknown; problems: number; rows: unknown; cursor?: string }
+            const activity = part.activity as { range: string; filter: string; summary: unknown; problems: number; days: unknown; rows: unknown; cursor?: string }
             return json(res, 200, {
               range: activity.range,
               filter: activity.filter,
               summary: activity.summary,
               problems: activity.problems,
+              days: activity.days,
               rows: activity.rows,
               ...(activity.cursor ? { cursor: activity.cursor } : {}),
             })
