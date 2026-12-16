@@ -12,6 +12,7 @@ import { acceptanceText, dependencies, guardBlockedSentence, openClaimGuard, pub
 import { runsBySeries, seriesBlock, type SeriesBlock } from "./repeat.ts"
 import { ancestorsOf, childrenOf, parentId } from "./relations.ts"
 import { rollup } from "./rollup.ts"
+import { cardVersions } from "./card-version.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
@@ -753,12 +754,14 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const block = seriesBlock(now, state.history(record.id)?.created ?? now.toISOString(), record.repeat, repeatRuns.get(record.id) ?? [], guard?.sentence ?? null)
     return { block, guard }
   }
+  const versions = cardVersions(state.events)
   function cardFields(record: BoardRecord, full = false) {
     const { goal, acceptance, scope, risks, notes } = record.fields
     const role = expectedRole(record) ?? roleOf(record.flow.slice(0, record.run.pos + 1).findLast((entry) => "step" in entry))
     const depends = full ? dependencies(record) : []
     const spend = usage?.get(record.id)
     return {
+      version: versions.get(record.id) ?? 0,
       ...(role ? { owner_role: role } : {}),
       ...(typeof goal === "string" && full ? { goal } : {}),
       ...(Array.isArray(acceptance) ? { acceptance } : typeof acceptance === "string" && full ? { legacyAcceptance: acceptance } : {}),
