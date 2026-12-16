@@ -134,6 +134,37 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
   }
 })
 
+const press = (name: string) => `(() => { const event = new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true }); (document.activeElement || document.body).dispatchEvent(event); return true })()`
+
+test("j moves the signal detail and Enter opens the record", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  assert.equal(project.cli(["domain", "install", "product"]).code, 0)
+  const board = Board.open(project.log, loadConfig(`${project.dir}/.board`))
+  const older = board.file({ kind: "idea", title: "Older signal", domain: "product" }, "owner")
+  board.file({ kind: "idea", title: "Newer signal", domain: "product" }, "owner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
+    await page.read(`location.hash = "#/product/signals"; true`)
+    assert.equal(await page.until(`document.querySelector("[data-signal-detail] h2")?.textContent === "Newer signal"`), true)
+    await page.read(press("j"))
+    assert.equal(await page.until(`document.querySelector("[data-signal-detail] h2")?.textContent === "Older signal"`), true)
+    assert.equal(await page.read(`document.querySelector(".signal-row[aria-current='true']")?.getAttribute("data-id")`), older.id)
+    await page.read(press("Enter"))
+    assert.equal(await page.until(`Boolean(document.querySelector(".drawer")) && (document.querySelector("#card-title")?.textContent || "").includes("Older signal")`), true)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
 test("a read-only link disables signal triage", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
   const browser = findChrome()
   assert.ok(browser)
