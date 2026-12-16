@@ -1231,6 +1231,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       filter: page.filter,
       summary: page.summary,
       problems: page.problems,
+      days: page.days,
       rows: page.rows,
       ...(page.cursor ? { cursor: page.cursor } : {}),
     }
