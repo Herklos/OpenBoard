@@ -169,7 +169,13 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     const overflow = await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`)
     assert.equal(overflow, true)
     await page.read(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`)
-    const closed = await page.read(`!document.querySelector("[data-view='Mine']")`)
+    let closed = false
+    const closeUntil = Date.now() + 2_000
+    while (Date.now() < closeUntil) {
+      closed = Boolean(await page.read(`!document.querySelector("[data-view='Mine']")`))
+      if (closed) break
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
     assert.equal(closed, true)
   } finally {
     await page.close()

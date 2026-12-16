@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { hashSearch } from "./route.ts"
 import { Dialog } from "./ui/dialog.tsx"
@@ -35,11 +35,11 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
     void getJson("/api/views").then((body) => { if (!stop) setSaved((body as { saved?: Row[] }).saved ?? []) }).catch(() => { if (!stop) setSaved([]) })
     return () => { stop = true; window.removeEventListener("hashchange", sync) }
   }, [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); btn.current?.focus() } }
-    document.addEventListener("keydown", onKey)
-    return () => document.removeEventListener("keydown", onKey)
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); btn.current?.focus() } }
+    document.addEventListener("keydown", onKey, true)
+    return () => document.removeEventListener("keydown", onKey, true)
   }, [open])
   const label = activeViewName(hashSearch(hash).params.toString(), tab, [...saved, ...mine])
   const apply = (query: string) => {
