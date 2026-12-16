@@ -11,7 +11,6 @@ import { ViewMenu } from "./views-menu.tsx"
 
 type CardAttention = {
   tone: "needs" | "blocked" | "fail" | "warn"
-  code?: string
   text: string
   action?: { verb: string; label: string; oneTap: boolean }
   moreOptions?: number
@@ -100,7 +99,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
     else setQuery(readBoardQuery(next))
   }
   const columns = payload?.columns ?? []
-  const selected = picked ?? STAGES.find(([id]) => (columns.find((column) => column.stage === id)?.cards.length ?? 0) > 0)?.[0] ?? STAGES[0][0]
+  const selected = picked ?? columns.find((column) => column.cards.length)?.stage ?? STAGES[0][0]
   const shown = columns.reduce((sum, column) => sum + column.cards.length, 0)
   const filtered = query.q.trim().length > 0 || query.epic.length > 0 || query.agent.length > 0 || query.type.length > 0 || query.blocked
   const options = payload?.options
@@ -248,12 +247,11 @@ function CardView({ card }: { card: Card }) {
   const foot = cardFooter(card)
   const attn = card.attention
   const mark = attn ? ATTN_MARK[attn.tone] : ""
-  const button = attn?.action ?? (attn?.code === "no_spec" ? { verb: "open", label: "Add spec", oneTap: false } : undefined)
   const open = (event: Event) => { event.preventDefault(); openId.value = card.id }
   const act = (event: Event) => {
     event.preventDefault()
     event.stopPropagation()
-    if (cardTap(button) === "open") openId.value = card.id
+    if (cardTap(attn?.action) === "open") openId.value = card.id
   }
   return (
     <article class="bcard" data-tone={attn?.tone} onClick={open}>
@@ -285,7 +283,7 @@ function CardView({ card }: { card: Card }) {
         <div class="bcard-attn" data-attention>
           <span aria-hidden="true">{mark}</span>
           <p>{attn.text}</p>
-          {button ? <button type="button" data-act onClick={act}>{button.label}</button> : null}
+          {attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
           {attn.moreOptions ? <button type="button" class="more-opt" data-act onClick={act}>{`or ${attn.moreOptions} other ›`}</button> : null}
         </div>
       ) : null}

@@ -180,7 +180,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
         hint: document.querySelector(".list-hint")?.textContent?.trim() ?? "",
       }
     })()`) as { title: string; focus: boolean; outline: string; offset: string; hint: string }
-    assert.equal(first.title, "Saved filters")
+    assert.equal(first.title, "Filter chips")
     assert.equal(first.focus, true)
     assert.equal(first.outline, "2px")
     assert.equal(first.offset, "2px")
@@ -190,9 +190,9 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await page.read(key("j"))
     assert.equal(await page.read(`document.querySelector(".list-hint") === null`), true)
     await page.read(key("j"))
-    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Filter chips")
+    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Export CSV")
     await page.read(key("k"))
-    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Saved filters")
+    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Filter chips")
     await page.read(key("Enter"))
     await ready(page, `Boolean(document.querySelector(".drawer"))`)
     await ready(page, `location.hash.includes("card=")`)

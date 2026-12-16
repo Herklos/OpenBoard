@@ -362,6 +362,7 @@ function cardAttention(record: BoardRecord, input: {
   type: string
 }): CardAttention | undefined {
   const retry: CardAction = { verb: "requeue", label: "Retry", oneTap: true }
+  const addSpec: CardAction = { verb: "open", label: "Add spec", oneTap: false }
   if (input.stage === "failed" || record.run.phase === "failed" || record.status === "failed") {
     const stop = cardStop(input.events, record.id)
     const limit = stop?.reason === "step_limit" && typeof stop.limit === "number" ? stop.limit : undefined
@@ -399,7 +400,7 @@ function cardAttention(record: BoardRecord, input: {
     if (input.budget && typeof input.budget.used === "number" && typeof input.budget.limit === "number") {
       return { tone: "needs", code: "budget", text: `Budget reached: ${money(input.budget.used)} of ${money(input.budget.limit)}. ${input.budget.paused} task paused.` }
     }
-    if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done." }
+    if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done.", action: addSpec }
     if (gate) return { tone: "needs", code: "approve", text: ATTENTION_FALLBACK.needs, action: { verb: "approve", label: "Accept", oneTap: true } }
     return { tone: "needs", code: "needs", text: ATTENTION_FALLBACK.needs }
   }
@@ -423,7 +424,7 @@ function cardAttention(record: BoardRecord, input: {
     const name = provider.charAt(0).toUpperCase() + provider.slice(1)
     return { tone: "warn", code: "provider_down", text: `${name} requests are failing. Retrying at ${new Date(until).toISOString().slice(11, 16)}.` }
   }
-  if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done." }
+  if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done.", action: addSpec }
 }
 
 function cardContract(record: BoardRecord, input: {
