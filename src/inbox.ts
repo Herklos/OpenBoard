@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { userInfo } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { isChatText } from "./actions.ts"
+import { cardVersion, conflictSentence } from "./card-version.ts"
 import type { Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
 import { readLock } from "./lock.ts"
@@ -19,7 +20,7 @@ import { resolveRelation } from "./relations.ts"
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
 const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete", "link", "unlink", "repeat", "save_view", "delete_view"])
-const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId"])
+const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
 
@@ -34,6 +35,8 @@ export type InboxItem = {
   seen?: { phase: string; step: string; pendingHash: string }
   via?: "web"
   proposalId?: string
+  click?: string
+  baseVersion?: number
   result?: unknown
   error?: InboxError
 }
@@ -106,7 +109,7 @@ export function appliedItemIds(board: Board): Set<string> {
   return ids
 }
 
-export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date(), via?: "web", proposalId?: string): { name: string; item: InboxItem } {
+export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date(), via?: "web", proposalId?: string, meta?: { click?: string; baseVersion?: number }): { name: string; item: InboxItem } {
   const dir = inboxDir(boardDir)
   mkdirSync(dir, { recursive: true })
   const id = randomBytes(8).toString("hex")
@@ -115,7 +118,7 @@ export function deposit(boardDir: string, action: string, args: Record<string, u
   const compact = `${stamp.slice(0, 15)}${stamp.slice(15)}`
   const name = `${compact}-${id}.json`
   const item: InboxItem = {
-    version: 1, id, created_at, by: { user: userInfo().username }, action, args, ...(seen ? { seen } : {}), ...(via ? { via } : {}), ...(proposalId ? { proposalId } : {}),
+    version: 1, id, created_at, by: { user: userInfo().username }, action, args, ...(seen ? { seen } : {}), ...(via ? { via } : {}), ...(proposalId ? { proposalId } : {}), ...(meta?.click ? { click: meta.click } : {}), ...(meta?.baseVersion !== undefined ? { baseVersion: meta.baseVersion } : {}),
   }
   const file = join(dir, name)
   const tmp = join(dir, `.${name}.${process.pid}.tmp`)
@@ -198,7 +201,7 @@ export function parseItem(raw: string, size: number): InboxItem {
   try { parsed = JSON.parse(raw) } catch { invalid("invalid_json", "The inbox item is not JSON.", "Write a version 1 object.") }
   if (!isObject(parsed)) invalid("schema_invalid", "The inbox item must be an object.", "Write a version 1 object.")
   for (const key of Object.keys(parsed)) {
-    if (!KEYS.has(key)) invalid("schema_invalid", `Unexpected field ${key}.`, "Use version, id, created_at, by, action, args, seen, via and proposalId.")
+    if (!KEYS.has(key)) invalid("schema_invalid", `Unexpected field ${key}.`, "Use version, id, created_at, by, action, args, seen, via, proposalId, click and baseVersion.")
   }
   if (parsed.version !== 1) invalid("unknown_version", `Unknown inbox version ${String(parsed.version)}.`, "Use version 1.")
   if (typeof parsed.id !== "string" || !HEX.test(parsed.id)) invalid("invalid_id", "The item id must be 16 hex characters.", "Let the CLI choose the id.")
@@ -223,11 +226,23 @@ export function parseItem(raw: string, size: number): InboxItem {
   const proposalId = parsed.proposalId
   if (proposalId !== undefined && (typeof proposalId !== "string" || !HEX.test(proposalId) || via !== "web" || parsed.action === "chat"))
     invalid("schema_invalid", "Invalid proposal id.", "Confirm the proposal from the web API.")
+  let click: string | undefined
+  if (parsed.click !== undefined) {
+    if (typeof parsed.click !== "string" || parsed.click.length < 8 || parsed.click.length > 64 || /\p{Cc}/u.test(parsed.click))
+      invalid("schema_invalid", "click must be 8–64 characters.", "Send the click id from the page.")
+    click = parsed.click
+  }
+  let baseVersion: number | undefined
+  if (parsed.baseVersion !== undefined) {
+    if (typeof parsed.baseVersion !== "number" || !Number.isSafeInteger(parsed.baseVersion) || parsed.baseVersion < 0)
+      invalid("schema_invalid", "baseVersion must be a non-negative integer.", "Send the card version from the record view.")
+    baseVersion = parsed.baseVersion
+  }
   if (parsed.action === "chat" && (Object.keys(parsed.args).length !== 1 || !isChatText(parsed.args.text)))
     invalid("schema_invalid", "Invalid chat message.", "Send text of 1–2000 characters.")
   return {
     version: 1, id: parsed.id, created_at: parsed.created_at, by: { user: parsed.by.user },
-    action: parsed.action, args: parsed.args, ...(seen ? { seen } : {}), ...(via ? { via } : {}), ...(typeof proposalId === "string" ? { proposalId } : {}),
+    action: parsed.action, args: parsed.args, ...(seen ? { seen } : {}), ...(via ? { via } : {}), ...(typeof proposalId === "string" ? { proposalId } : {}), ...(click ? { click } : {}), ...(baseVersion !== undefined ? { baseVersion } : {}),
   }
 }
 
@@ -348,9 +363,21 @@ function applyRepeat(board: Board, args: Record<string, unknown>) {
   return decisionState(board.setRepeat(id, args.repeat))
 }
 
+function stampOf(item: InboxItem): Record<string, unknown> {
+  return { via: item.via ?? "cli", item: item.id, by: item.action === "signal" ? undefined : OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}), ...(item.click ? { click: item.click } : {}) }
+}
+
+function assertVersion(board: Board, item: InboxItem) {
+  if (typeof item.baseVersion !== "number" || typeof item.args.id !== "string") return
+  try { board.get(item.args.id) } catch { return }
+  if (cardVersion(board.events, item.args.id) === item.baseVersion) return
+  throw new BoardError("card_changed", conflictSentence(board, item.args.id, item.action, new Date()), "Reload the card.")
+}
+
 export function applyItem(board: Board, item: InboxItem): unknown {
-  const stamp = { via: item.via ?? "cli", item: item.id, by: item.action === "signal" ? undefined : OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
+  const stamp = stampOf(item)
   return board.runStamped(stamp, () => {
+    assertVersion(board, item)
     let result: unknown
     switch (item.action) {
       case "file":
@@ -430,7 +457,8 @@ export function applyItem(board: Board, item: InboxItem): unknown {
 }
 
 export async function applyItemAsync(board: Board, item: InboxItem, hooks: DrainHooks & { boardDir: string }): Promise<unknown> {
-  const stamp = { via: item.via ?? "cli", item: item.id, by: OWNER, ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
+  const stamp = stampOf(item)
+  assertVersion(board, item)
   const run = async () => {
     if (item.action === "chat") {
       if (!hooks.primary) throw invalid("primary_unavailable", "The primary agent is unavailable.", "Start a writer with General installed.")
