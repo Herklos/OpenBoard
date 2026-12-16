@@ -61,7 +61,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
   const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
   readyTask({ board } as never, "Ship the ledger")
   board.close()
-  writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Ops\n  query: scope=ops&q=deploy\n")
+  writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Ops\n  query: scope=ops&q=deploy\n- name: Road bugs\n  query: scope=bugs&tab=roadmap\n- name: Bugs\n  query: scope=bugs&tab=board\n")
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
   const page = await openChrome(browser)
@@ -71,6 +71,29 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     while (Date.now() < until) {
       if (await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`)) break
       await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    const place = async () => page.read(`(() => { const head = document.querySelector(".surface > .page-head"); const btn = head?.querySelector("[data-marker='views']"); const panel = document.querySelector("#surface-panel"); return { inHead: !!btn, inPanel: !!(panel && panel.querySelector("[data-marker='views']")), count: document.querySelectorAll("[data-marker='views']").length } })()`) as Promise<{ inHead: boolean; inPanel: boolean; count: number }>
+    const boardPlace = await place()
+    assert.equal(boardPlace.inHead, true)
+    assert.equal(boardPlace.inPanel, false)
+    assert.equal(boardPlace.count, 1)
+    await page.read(`location.hash = "#/board/roadmap&scope=bugs"`)
+    const roadUntil = Date.now() + 8_000
+    while (Date.now() < roadUntil) {
+      const label = String(await page.read(`document.querySelector(".surface > .page-head [data-marker='views']")?.textContent || ""`))
+      if (label.includes("Road bugs")) break
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
+    const roadPlace = await place()
+    assert.equal(roadPlace.inHead, true)
+    assert.equal(roadPlace.inPanel, false)
+    assert.equal(roadPlace.count, 1)
+    assert.match(String(await page.read(`document.querySelector(".surface > .page-head [data-marker='views']")?.textContent || ""`)), /Road bugs/)
+    await page.read(`location.hash = "#/board"`)
+    const back = Date.now() + 8_000
+    while (Date.now() < back) {
+      if (await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`)) break
+      await new Promise((resolve) => setTimeout(resolve, 80))
     }
     assert.match(String(await page.read(`document.querySelector("[data-marker='views']")?.textContent || ""`)), /All work/)
     await page.read(`document.querySelector("[data-marker='views']")?.click()`)

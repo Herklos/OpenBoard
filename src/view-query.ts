@@ -33,6 +33,18 @@ export function capturedQuery(hash: string, tab: string): string {
   return params.toString()
 }
 
+export function activeViewName(query: string, tab: string, rows: { name: string; query: string }[]): string {
+  const now = new URLSearchParams(keepBoardQuery(query))
+  now.delete("tab")
+  const current = `${now}`
+  return rows.find((row) => {
+    const saved = new URLSearchParams(keepBoardQuery(row.query))
+    const savedTab = saved.get("tab")
+    saved.delete("tab")
+    return `${saved}` === current && (!savedTab || !tab || savedTab === tab)
+  })?.name || BUILTIN_VIEW
+}
+
 export function viewSummary(query: string): string {
   const params = new URLSearchParams(query)
   const parts: string[] = []

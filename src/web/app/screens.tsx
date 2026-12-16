@@ -14,6 +14,7 @@ function Surface(props: {
   sub?: string
   label: string
   tabs: { href: string; label: string; on: boolean }[]
+  tools?: ComponentChildren
   children: ComponentChildren
 }) {
   const selected = props.tabs.find((tab) => tab.on) ?? props.tabs[0]
@@ -36,6 +37,7 @@ function Surface(props: {
             >{tab.label}</a>
           ))}
         </div>
+        {props.tools}
       </header>
       <div role="tabpanel" id="surface-panel" aria-labelledby={selected ? "surface-tab" : undefined}>{props.children}</div>
     </section>
@@ -85,8 +87,9 @@ export function ScreenView() {
           { href: "#/board", label: "Board", on: key === "board" },
           { href: "#/board/roadmap", label: "Roadmap", on: roadmap },
         ]}
+        tools={<ViewMenu tab={roadmap ? "roadmap" : "board"} tabLabel={roadmap ? "Roadmap" : "Board"} />}
       >
-        {roadmap ? <><ViewMenu tab="roadmap" tabLabel="Roadmap" /><RecordList title="Roadmap" kinds={["epic", "milestone"]} head={false} /></> : <BoardScreen title="Board" />}
+        {roadmap ? <RecordList title="Roadmap" kinds={["epic", "milestone"]} head={false} /> : <BoardScreen title="Board" menu={false} />}
       </Surface>
     )
   }

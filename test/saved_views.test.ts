@@ -7,7 +7,7 @@ import { actionFrom } from "../src/actions.ts"
 import { applyItem, parseItem, type InboxItem } from "../src/inbox.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
-import { viewSummary } from "../src/view-query.ts"
+import { activeViewName, viewSummary } from "../src/view-query.ts"
 import { readSavedViews } from "../src/saved-views.ts"
 import { tmpProject } from "./helpers.ts"
 
@@ -21,6 +21,21 @@ function opened() {
   const board = Board.open(project.log, loadConfig(boardDir))
   return { project, boardDir, board }
 }
+
+test("the view label follows scope and search on Board and Roadmap, not the tab parameter", () => {
+  const rows = [
+    { name: "Ops", query: "scope=ops&q=deploy" },
+    { name: "Bugs", query: "scope=bugs&tab=board" },
+    { name: "Road bugs", query: "scope=bugs&tab=roadmap" },
+  ]
+  assert.equal(activeViewName("scope=ops&q=deploy", "board", rows), "Ops")
+  assert.equal(activeViewName("scope=ops&q=deploy", "roadmap", rows), "Ops")
+  assert.equal(activeViewName("scope=bugs", "board", rows), "Bugs")
+  assert.equal(activeViewName("scope=bugs", "roadmap", rows), "Road bugs")
+  assert.equal(activeViewName("scope=bugs&tab=roadmap", "roadmap", rows), "Road bugs")
+  assert.equal(activeViewName("", "roadmap", rows), "All work")
+  assert.equal(activeViewName("scope=features", "board", rows), "All work")
+})
 
 test("save_view and delete_view validate, replace, and drop unknown keys", () => {
   assert.equal(viewSummary("scope=ops&q=deploy"), 'Ops · search "deploy"')

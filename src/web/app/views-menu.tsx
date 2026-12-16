@@ -4,7 +4,7 @@ import { hashSearch } from "./route.ts"
 import { Dialog } from "./ui/dialog.tsx"
 import { Field } from "./ui/field.tsx"
 import { toast } from "./ui/toast.tsx"
-import { READ_ONLY_VIEWS, capturedQuery, keepBoardQuery, viewSummary } from "../../view-query.ts"
+import { READ_ONLY_VIEWS, activeViewName, capturedQuery, keepBoardQuery, viewSummary } from "../../view-query.ts"
 
 type Row = { name: string; query: string }
 const LOCAL = "openboard.views"
@@ -20,7 +20,7 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   const [open, setOpen] = useState(false)
   const [ask, setAsk] = useState(false)
   const [saved, setSaved] = useState<Row[]>([])
-  const [mine, setMine] = useState<Row[]>([])
+  const [mine, setMine] = useState(readLocal)
   const [hash, setHash] = useState(location.hash)
   const [name, setName] = useState("")
   const [who, setWho] = useState("board")
@@ -29,19 +29,17 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   useEffect(() => {
     const sync = () => setHash(location.hash)
     window.addEventListener("hashchange", sync)
-    return () => window.removeEventListener("hashchange", sync)
+    let stop = false
+    void getJson("/api/views").then((body) => { if (!stop) setSaved((body as { saved?: Row[] }).saved ?? []) }).catch(() => { if (!stop) setSaved([]) })
+    return () => { stop = true; window.removeEventListener("hashchange", sync) }
   }, [])
   useEffect(() => {
     if (!open) return
-    setMine(readLocal())
-    let stop = false
-    void getJson("/api/views").then((body) => { if (!stop) setSaved((body as { saved?: Row[] }).saved ?? []) }).catch(() => { if (!stop) setSaved([]) })
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false) } }
     window.addEventListener("keydown", onKey)
-    return () => { stop = true; window.removeEventListener("keydown", onKey) }
+    return () => { window.removeEventListener("keydown", onKey) }
   }, [open])
-  const current = keepBoardQuery(hashSearch(hash).params.toString())
-  const label = (current && [...saved, ...mine].find((row) => keepBoardQuery(row.query) === current)?.name) || "All work"
+  const label = activeViewName(hashSearch(hash).params.toString(), tab, [...saved, ...mine])
   const apply = (query: string) => {
     const { path, params } = hashSearch(location.hash)
     for (const key of ["scope", "q", "tab"]) params.delete(key)

@@ -57,7 +57,7 @@ function labelOf(stage: string): string {
   return stage === "failed" ? "Failed" : stage === "cancelled" ? "Cancelled" : (STAGES.find(([id]) => id === stage)?.[1] ?? stage)
 }
 
-export function BoardScreen({ title = "Board" }: { title?: string } = {}) {
+export function BoardScreen({ title = "Board", menu = true }: { title?: string; menu?: boolean } = {}) {
   const [payload, setPayload] = useState<Payload | null>(null)
   const [query, setQuery] = useState(() => readBoardQuery(location.hash))
   const [open, setOpen] = useState<Record<string, boolean>>({})
@@ -99,7 +99,7 @@ export function BoardScreen({ title = "Board" }: { title?: string } = {}) {
   const visible = [...columns, ...(off ? hidden?.columns ?? [] : [])]
   return (
     <section data-board>
-      <header class="page-head"><h1 data-screen-name>{title}</h1><ViewMenu tab="board" tabLabel={title} /></header>
+      <header class="page-head"><h1 data-screen-name>{title}</h1>{menu && <ViewMenu tab="board" tabLabel={title} />}</header>
       <div class="board-tools" data-board-tools>
         <input data-board-search class="search" placeholder="Filter by title, ID or tag" value={query.q} onInput={(event) => write(query.scope, (event.currentTarget as HTMLInputElement).value)} />
         <div role="radiogroup" aria-label="Scope" class="scope">
