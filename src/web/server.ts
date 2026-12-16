@@ -23,8 +23,8 @@ import { taskWithoutSpecWarning } from "../guards.ts"
 import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
 import { setupView } from "../setup.ts"
+import { boardTab } from "../board-stage.ts"
 import { decisionsView, pulseFromBoard, signalsView, viewsFromBoard } from "../views.ts"
-
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { cardEvents } from "../observe.ts"
 import { mergeFeed, sessionView, visibleActivity, withJournalSentences } from "./feed.ts"
@@ -774,6 +774,16 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const snap = snapshot({ since: search.get("since") ?? undefined })
         if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
         return send(res, 200, JSON.stringify(snap), "application/json; charset=utf-8")
+      }
+      if (path === "/api/board") {
+        const board = Board.openReadOnly(logPath, config)
+        try {
+          return json(res, 200, boardTab(board, {
+            now: new Date(),
+            scope: search.get("scope") ?? undefined,
+            q: search.get("q") ?? undefined,
+          }))
+        } finally { board.close() }
       }
       const view = /^\/api\/view\/([A-Za-z0-9_-]+)$/.exec(decoded)
       if (view) {

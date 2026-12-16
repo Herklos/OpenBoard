@@ -97,23 +97,45 @@ export function canonicalHash(hash: string, key: string): string {
   if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
   const params = hashParams(hash)
   const next = new URLSearchParams()
-  for (const name of ["card", "record", "since", "range", "filter", "q"]) {
+  for (const name of ["card", "record", "since", "range", "filter", "q", "scope"]) {
     const value = params.get(name)
     if (value) next.set(name, value)
   }
   return formatHash(path, next)
 }
 
+export function hashSearch(hash: string): { path: string; params: URLSearchParams } {
+  return { path: hashPath(hash), params: hashParams(hash) }
+}
+
+export function readBoardQuery(hash: string): { scope: "all" | "features" | "bugs" | "ops"; q: string } {
+  const scope = hashSearch(hash).params.get("scope")
+  const picked = scope === "features" || scope === "bugs" || scope === "ops" ? scope : "all"
+  return { scope: picked, q: hashSearch(hash).params.get("q") ?? "" }
+}
+
+export function withBoardQuery(hash: string, scope: string, q: string): string {
+  const { path, params } = hashSearch(hash)
+  if (scope && scope !== "all") params.set("scope", scope)
+  else params.delete("scope")
+  if (q) params.set("q", q)
+  else params.delete("q")
+  const body = params.toString()
+  if (path.startsWith("/")) return `#${path}${body ? `?${body}` : ""}`
+  return `#${body}`
+}
+
 export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurrent | null): ResolvedRoute {
-  const path = hashPath(hash)
-  const params = hashParams(hash)
+  const { path, params } = hashSearch(hash)
   const screen = params.get("screen")
   const domainParam = params.get("domain")
   const dscreen = params.get("dscreen")
   const overlay = Boolean(params.get("card") || params.get("record"))
+  const boardRow = rows.find((item) => item.scope !== "global" && item.screens.some((itemScreen) => itemScreen.id === "board" || itemScreen.builtin === "board"))
+  const domain = domainParam || (path === "/board" ? boardRow?.name : undefined)
   if (path) {
     const spec = PATHS[path]
-    if (spec) return routeOf(spec, rows, domainParam)
+    if (spec) return routeOf(spec, rows, domain)
     return routeOf(PATHS["/board"]!, rows, domainParam)
   }
   if (screen && GLOBALS[screen]) return routeOf(GLOBALS[screen], rows, domainParam)

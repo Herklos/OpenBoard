@@ -56,7 +56,7 @@ function finePointer(): boolean {
 function listRows(): HTMLElement[] {
   const needs = document.querySelector("[data-needs-page]")
   if (needs) return [...needs.querySelectorAll<HTMLElement>("[data-row]")]
-  if (document.querySelector(".board-cols")) return [...document.querySelectorAll<HTMLElement>(".board-cols .bcard")]
+  if (document.querySelector("[data-board]")) return [...document.querySelectorAll<HTMLElement>("[data-board] .bcard")]
   if (document.querySelector("ul.rows")) return [...document.querySelectorAll<HTMLElement>("ul.rows .row")]
   if (document.querySelector(".feed")) return [...document.querySelectorAll<HTMLElement>(".feed [data-list-item]")]
   return []
