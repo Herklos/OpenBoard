@@ -33,6 +33,28 @@ test("401 and 403 are rejected and name the login command", async () => {
   assert.equal(await checkCredential({ provider: "xai", kind: "api", key }, async () => ({ status: 403 })), "rejected")
 })
 
+test("HTTP 400 from the models list is a rejected key and the body is not printed", async () => {
+  const body = `Incorrect API key provided ${key} invalid-argument`
+  const logs: string[] = []
+  const prev = console.log
+  console.log = (...args: unknown[]) => { logs.push(args.map(String).join(" ")) }
+  try {
+    const fetchImpl: AuthFetch = async () => ({ status: 400, body })
+    const verdict = await checkCredential({ provider: "xai", kind: "api", key }, fetchImpl)
+    assert.equal(verdict, "rejected")
+    const line = authMessage("xai", verdict)
+    assert.equal(line.level, "warn")
+    assert.match(line.detail, /opencode auth login xai/)
+    assert.equal(line.detail.includes(key), false)
+    assert.equal(line.detail.includes("invalid-argument"), false)
+    assert.equal(line.detail.includes("Incorrect API key"), false)
+    assert.equal(logs.join("\n").includes(body), false)
+    assert.equal(logs.join("\n").includes(key), false)
+  } finally {
+    console.log = prev
+  }
+})
+
 test("a fetch that does not finish is unreachable and the error text is dropped", async () => {
   const verdict = await checkCredential({ provider: "openai", kind: "api", key }, hang, 20)
   const line = authMessage("openai", verdict)

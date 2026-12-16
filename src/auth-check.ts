@@ -37,7 +37,7 @@ function modelsRequest(provider: string, key: string, base?: string): { url: str
 }
 
 export function classifyHttp(status: number): AuthVerdict {
-  if (status === 401 || status === 403) return "rejected"
+  if (status === 400 || status === 401 || status === 403) return "rejected"
   if ((status >= 200 && status < 300) || status === 429) return "valid"
   return "unreachable"
 }
