@@ -241,6 +241,39 @@ test("a missing config hashes as empty", () => {
   assert.equal(read.versions[cfgFile], emptyHash)
 })
 
+test("defaults cover every allow-listed key, including roles, usage and families", () => {
+  const emptyRoot = tmp()
+  mkdirSync(join(emptyRoot, ".board"), { recursive: true })
+  const empty = readSettings(emptyRoot)
+  for (const key of Object.keys(empty.apply)) assert.ok(Object.hasOwn(empty.defaults, key), key)
+  assert.deepEqual(empty.defaults["usage.warn"], {})
+  assert.equal(empty.defaults["usage.stop"], null)
+  assert.equal(empty.defaults["usage.warn.tokens"], null)
+  assert.equal(empty.defaults["usage.warn.cost"], null)
+  assert.equal(empty.defaults["usage.stop.tokens"], null)
+  assert.equal(empty.defaults["usage.stop.cost"], null)
+  assert.equal(empty.defaults["runner.base_branch"], null)
+  assert.equal(empty.defaults["runner.worktrees_dir"], null)
+  assert.ok(Array.isArray(empty.defaults.families) && empty.defaults.families.length > 0)
+  assert.equal(Object.keys(empty.defaults).some((key) => key.startsWith("roles.")), false)
+
+  const root = board()
+  const read = readSettings(root)
+  for (const key of Object.keys(read.apply)) assert.ok(Object.hasOwn(read.defaults, key), key)
+  assert.deepEqual(read.defaults["roles.builder.writes"], [])
+  assert.equal(read.defaults["roles.builder.description"], null)
+  assert.equal(read.defaults["roles.reviewer.independent_of"], null)
+  assert.equal(read.defaults["roles.reviewer.isolation"], null)
+  const version = hash(readFileSync(join(root, cfgFile), "utf8"))
+  writeSettings(root, {
+    files: { [cfgFile]: version },
+    changes: [{ key: "roles.builder.writes", reset: true }],
+  })
+  const after = readSettings(root)
+  assert.equal(after.values["roles.builder.writes"], undefined)
+  assert.deepEqual(after.defaults["roles.builder.writes"], [])
+})
+
 test("pause creates and removes the stop file", () => {
   const root = board()
   assert.equal(setPaused(root, true).paused, true)

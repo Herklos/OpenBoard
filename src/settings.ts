@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { isMap, isPair, isScalar, parse, parseDocument, type Document, type Node, type Pair, type YAMLMap } from "yaml"
-import { familyOf, loadConfig, type Config } from "./config.ts"
+import { familyOf, loadConfig, parseRole, type Config, type RoleClass } from "./config.ts"
 import { listDomains } from "./domain.ts"
 import { writeAtomic } from "./install.ts"
 
@@ -79,7 +79,13 @@ function defaultConfig(): Config {
   return cachedDefaults
 }
 
+function absent<T>(value: T | undefined): T | null {
+  return value === undefined ? null : value
+}
+
 function flatDefaults(cfg: Config): Record<string, unknown> {
+  const warn = cfg.usage?.warn
+  const stop = cfg.usage?.stop
   const out: Record<string, unknown> = {
     "runner.enabled": cfg.runner.enabled,
     "runner.max_concurrent": cfg.runner.max_concurrent,
@@ -87,6 +93,8 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     "runner.max_sessions_per_day": cfg.runner.max_sessions_per_day,
     "runner.require_configured_model": cfg.runner.require_configured_model,
     "runner.breaker.max_failures_per_day": cfg.runner.breaker.max_failures_per_day,
+    "runner.base_branch": absent(cfg.runner.base_branch),
+    "runner.worktrees_dir": absent(cfg.runner.worktrees_dir),
     "lease_minutes": cfg.leaseMinutes,
     "approvals.delegate": cfg.approvals.delegate,
     "approvals.keep": cfg.approvals.keep,
@@ -94,7 +102,12 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     "observability.show": cfg.observability.show,
     "observability.keep_days": cfg.observability.keep_days,
     "observability.log_file": cfg.observability.log_file,
-    "usage.warn": cfg.usage?.warn ?? {},
+    "usage.warn": warn ?? {},
+    "usage.stop": absent(stop),
+    "usage.warn.tokens": absent(warn?.tokens),
+    "usage.warn.cost": absent(warn?.cost),
+    "usage.stop.tokens": absent(stop?.tokens),
+    "usage.stop.cost": absent(stop?.cost),
     "families": cfg.families,
     "server.lock_retry_seconds": cfg.lockRetrySeconds,
   }
@@ -102,6 +115,13 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     out[`runner.limits.${name}.max_steps_per_session`] = cfg.runner.class_limits[name].max_steps_per_session
     out[`runner.limits.${name}.idle_stop_seconds`] = cfg.runner.class_limits[name].idle_stop_seconds
   }
+  return out
+}
+
+function roleFieldDefaults(name: string, className: RoleClass): Record<string, unknown> {
+  const parsed = parseRole(name, { class: className }) as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const field of ROLE_FIELDS) out[`roles.${name}.${field}`] = absent(parsed[field])
   return out
 }
 
@@ -173,6 +193,11 @@ export function readSettings(root: string, opts: { templates?: string; offered?:
     if (roles && typeof roles === "object" && !Array.isArray(roles)) {
       for (const name of Object.keys(roles)) {
         if (!/^[a-z][a-z0-9_-]*$/.test(name)) continue
+        const rawRole = (roles as Record<string, unknown>)[name]
+        const className = rawRole && typeof rawRole === "object" && !Array.isArray(rawRole) && LIMIT_CLASSES.includes((rawRole as { class?: RoleClass }).class as RoleClass)
+          ? (rawRole as { class: RoleClass }).class
+          : "executor"
+        Object.assign(defaults, roleFieldDefaults(name, className))
         for (const field of ROLE_FIELDS) consider.push(`roles.${name}.${field}`)
       }
     }
