@@ -148,7 +148,7 @@ test("a record names its epic when it is part of one", () => {
   assert.equal(rows.items.find((row) => row.id === epic.id)?.epic, undefined)
 })
 
-function chromeSkip(): string | false {
+function chromeBrowserSkip(): string | false {
   if (process.env[SB_PROFILE] || process.env[SB_ARGS]) return "sandbox not usable"
   if (!findChrome()) return "no Chrome"
   return false
@@ -192,7 +192,7 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
-test("activity hides the hour chart until two buckets have events", { skip: chromeSkip(), timeout: 120_000 }, async () => {
+test("activity hides the hour chart until two buckets have events", { skip: chromeBrowserSkip(), timeout: 120_000 }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
