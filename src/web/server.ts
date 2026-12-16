@@ -21,6 +21,7 @@ import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
 import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
+import { proposalRows } from "../context-proposals.ts"
 import { readSavedViews } from "../saved-views.ts"
 import { BUILTIN_VIEW } from "../view-query.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
@@ -752,6 +753,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
       if (path === "/api/context") {
         const context = readContext(boardDir)
+        const board = Board.openReadOnly(logPath, config)
+        let proposals: ReturnType<typeof proposalRows> = []
+        try { proposals = proposalRows(board.events) } finally { board.close() }
         return json(res, 200, {
           pitch: context.pitch ?? null,
           stage: context.stage ?? null,
@@ -759,6 +763,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           guidance: context.guidance ?? null,
           notes: readNotes(boardDir).map(({ id, title, author, date, text }) => ({ id, title, author, date, text })),
           updatedAt: contextUpdatedAt(boardDir),
+          proposals,
         })
       }
       if (path === "/api/views") {

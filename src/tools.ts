@@ -9,6 +9,7 @@ import { parkLine, projectionFacts, statusData, statusText, type StatusFacts } f
 import { boardHealth, boardNext } from "./health.ts"
 import { bareTaskWarning } from "./guards.ts"
 import { addAgentNote, boardDirFromLog } from "./context.ts"
+import { proposeContext } from "./context-proposals.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 import { viewsFromBoard } from "./views.ts"
 import { ancestorsOf, childrenOf, parentId, resolveRelation } from "./relations.ts"
@@ -379,6 +380,23 @@ export const TOOLS: ToolDef[] = [
       if (!name || name === "owner" || !role || role.mode === "interactive")
         throw new BoardError("note_role", "Only an agent role can add a note.", "The owner edits .board/context.yaml and deletes notes.")
       return addAgentNote(boardDirFromLog(b.logPath), name, i.title, i.text)
+    },
+  },
+  {
+    name: "board_context_propose",
+    description: "Suggest a change to .board/context.yaml. Agent roles only. The owner accepts or dismisses it. This does not write the file.",
+    input: obj({
+      field: { type: "string", enum: ["pitch", "stage", "focus", "guidance"] },
+      proposed: str("The new value. Empty clears the field."),
+      reason: str("Why, 1 to 300 characters"),
+      task: str("Optional record id this follows"),
+    }, ["field", "proposed", "reason"]),
+    run: (b, who, i) => {
+      const name = who.agent
+      const role = name ? b.config.roles[name] : undefined
+      if (!name || name === "owner" || !role || role.mode === "interactive")
+        throw new BoardError("note_role", "Only an agent role can propose context.", "The owner accepts or dismisses a proposal.")
+      return proposeContext(b, boardDirFromLog(b.logPath), name, i)
     },
   },
 ]

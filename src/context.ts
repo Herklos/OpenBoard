@@ -96,6 +96,13 @@ export function deleteAgentNote(boardDir: string, id: string): void {
   rmSync(path)
 }
 
+export function contextFieldValue(boardDir: string, field: "pitch" | "stage" | "focus" | "guidance"): string {
+  const loaded = loadRaw(boardDir)
+  if (!loaded.value || typeof loaded.value !== "object" || Array.isArray(loaded.value)) return ""
+  const value = (loaded.value as Record<string, unknown>)[field]
+  return typeof value === "string" ? value : ""
+}
+
 export function readContext(boardDir: string): ProductContext {
   const loaded = loadRaw(boardDir)
   if (loaded.error || loaded.value === undefined || loaded.value === null) return {}
@@ -188,5 +195,6 @@ export function sessionContext(boardDir: string): string {
       lines.push(`### ${note.title}`, `${note.author} · ${note.date}`, note.text, "")
     }
   }
+  lines.push("If this context is out of date for the work you did, call board_context_propose with a reason; the owner decides.")
   return lines.join("\n").trimEnd()
 }

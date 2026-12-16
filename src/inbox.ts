@@ -11,6 +11,7 @@ import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
 import { applyContextSave, deleteAgentNote } from "./context.ts"
+import { acceptProposal, dismissProposal } from "./context-proposals.ts"
 import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
 import { clip } from "./text.ts"
@@ -18,7 +19,7 @@ import { resolveRelation } from "./relations.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete", "link", "unlink", "repeat", "save_view", "delete_view"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_accept", "context_dismiss", "note_delete", "link", "unlink", "repeat", "save_view", "delete_view"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -409,6 +410,20 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         applyContextSave(boardLayout(board.logPath).boardDir, item.args)
         result = { saved: true }
         break
+      case "context_accept": {
+        const id = item.args.id
+        if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the proposal id.")
+        const value = item.args.value
+        if (value !== undefined && typeof value !== "string") throw invalid("schema_invalid", "value must be a string.", "Pass text.")
+        result = acceptProposal(board, boardLayout(board.logPath).boardDir, id, value as string | undefined)
+        break
+      }
+      case "context_dismiss": {
+        const id = item.args.id
+        if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the proposal id.")
+        result = dismissProposal(board, id)
+        break
+      }
       case "note_delete":
         deleteAgentNote(boardLayout(board.logPath).boardDir, String(item.args.id ?? ""))
         result = { deleted: item.args.id }

@@ -130,6 +130,19 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     }
     return { action, args }
   }
+  if (action === "context_accept" || action === "context_dismiss") {
+    const id = plain("id")
+    if (!id || !/^cp-[0-9a-f]{8}$/.test(id)) return { error: "invalid", field: "id" }
+    if (action === "context_dismiss") {
+      if (raw.value !== undefined) return { error: "invalid", field: "value" }
+      return { action, args: { id } }
+    }
+    if (raw.value === undefined) return { action, args: { id } }
+    if (typeof raw.value !== "string") return { error: "invalid", field: "value" }
+    const value = bodyText(raw.value)
+    if (value === null) return { error: "invalid", field: "value" }
+    return { action, args: { id, value: value.trim() } }
+  }
   if (action === "note_delete") {
     const id = raw.id
     if (typeof id !== "string" || !NOTE_ID.test(id)) return { error: "invalid", field: "id" }
