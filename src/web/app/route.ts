@@ -97,7 +97,7 @@ export function canonicalHash(hash: string, key: string): string {
   if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
   const params = hashParams(hash)
   const next = new URLSearchParams()
-  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked"]) {
+  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "release", "released"]) {
     const value = params.get(name)
     if (value) next.set(name, value)
   }
@@ -122,6 +122,22 @@ export function readBoardQuery(hash: string): BoardQuery {
     type: params.get("type") ?? "",
     blocked: params.get("blocked") === "1",
   }
+}
+
+export type RoadQuery = { release: string; released: boolean }
+
+export function readRoadQuery(hash: string): RoadQuery {
+  const params = hashSearch(hash).params
+  return { release: params.get("release") ?? "", released: params.get("released") === "1" }
+}
+
+export function withRoadQuery(hash: string, release: string, released: boolean): string {
+  const { path, params } = hashSearch(hash)
+  if (release && release !== "all") params.set("release", release)
+  else params.delete("release")
+  if (released) params.set("released", "1")
+  else params.delete("released")
+  return formatHash(path.startsWith("/") ? path : "/board/roadmap", params)
 }
 
 export function withBoardQuery(hash: string, scope: string, q: string, filters?: { epic?: string; agent?: string; type?: string; blocked?: boolean }): string {

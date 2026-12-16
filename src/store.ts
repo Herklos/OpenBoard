@@ -1885,6 +1885,9 @@ export class Board {
     if (this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is at a verification stage.`, "Use board_verify with accept, reject or blocked.")
     const e = this.entry(r)!
     const fields = input.fields === undefined ? undefined : { ...r.fields, ...checkedFields(input.fields, id, (recordId) => this.state.records.has(recordId)) }
+    const roleClass = this.config.roles[l.role]?.class
+    if (input.fields && Object.hasOwn(input.fields, "acceptance") && (roleClass === "executor" || roleClass === "validator"))
+      throw new BoardError("acceptance_frozen", "Acceptance criteria are frozen once a task is claimed.", "Hold the card and note the needed change; the planner or the owner changes acceptance and the card goes back to the queue.")
     const submitted = fields ? { ...r, fields } : r
     this.refuseCheckMismatch(submitted)
     const error = this.guardRefusal(submitted, e, "submit", this.config.roles[l.role]?.check, input.evidence, l.role)
