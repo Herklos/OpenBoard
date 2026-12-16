@@ -3,7 +3,7 @@ import type { BoardEvent } from "./events.ts"
 import { guardBlockedSentence, openClaimGuard, published } from "./guards.ts"
 import { recordUsage, usageStopReport } from "./stats.ts"
 import { stepLabel, type Board, type BoardRecord, type HistoryEntry } from "./store.ts"
-import { waitingEntry } from "./views.ts"
+import { unrecordedLease, waitingEntry } from "./views.ts"
 
 export type BoardStage = "draft" | "ready" | "running" | "review" | "needs_you" | "done" | "failed" | "cancelled"
 export type StageExtra = { ownerBlock?: boolean; budgetStop?: boolean; doneAt?: string }
@@ -193,7 +193,7 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
     if (depends.length) badges.push({ kind: "blocked", text: `Blocked by ${depends.join(", ")}` })
     if (children.length) badges.push({ kind: "subtasks", text: `${children.filter((child) => child.status === "done").length} of ${children.length}` })
     const role = roleName(record)
-    const reason = depends.length ? `waiting on ${depends.join(", ")}` : guard || blocks[0]?.cause || record.run.pending?.summary || record.run.reason || ""
+    const reason = depends.length ? `waiting on ${depends.join(", ")}` : unrecordedLease(record) || guard || blocks[0]?.cause || record.run.pending?.summary || record.run.reason || ""
     const area = record.tags.find((tag) => tag.startsWith("area:"))?.slice("area:".length)
     let epic = ""
     for (const link of record.links) {

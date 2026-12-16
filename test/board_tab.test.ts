@@ -74,6 +74,22 @@ test("a card's since is when it entered its stage", async () => {
   assert.notEqual(card?.since, fx.board.history(id).updated)
 })
 
+test("an expired lease that was not recorded shows the same reason as the board view", async () => {
+  let now = new Date("2026-12-16T12:00:00.000Z")
+  const fx = tmpBoard(() => now)
+  const id = readyTask({ board: fx.board } as never, "Work")
+  fx.board.claim("builder", A, id)
+  fx.board.close()
+  now = new Date("2026-12-16T13:00:00.000Z")
+  const ro = Board.openReadOnly(fx.logPath, fx.board.config, () => now)
+  ro.sweep()
+  assert.equal(ro.get(id).run.leaseExpired, true)
+  const { boardTab } = await import("../src/board-stage.ts")
+  const card = boardTab(ro, { now }).columns.flatMap((column) => column.cards).find((item) => item.id === id)
+  assert.equal(card?.reason, "lease expired (not yet recorded)")
+  ro.close()
+})
+
 test("step names on a card are sentence case and a chip that repeats the state is omitted", () => {
   assert.equal(stepTitle("planner.draft_spec"), "Draft spec")
   assert.equal(stepTitle("critique"), "Critique")
