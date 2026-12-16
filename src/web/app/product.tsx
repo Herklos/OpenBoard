@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { domains, getJson, loadRecord, openId, panel, postAction, revision, routeKey, writeMode } from "./data.ts"
 import { domainForKind, filePayload, inlineParts } from "./model.ts"
 import { ago, readOnlyReason } from "../text.ts"
@@ -49,6 +49,8 @@ export function SignalsScreen() {
   const [selected, setSelected] = useState("")
   const [body, setBody] = useState("")
   const [mode, setMode] = useState<"" | "create" | "decline">("")
+  const modeRef = useRef(mode)
+  modeRef.current = mode
   const [kind, setKind] = useState("spec_row")
   const [title, setTitle] = useState("")
   const [reason, setReason] = useState(REASONS[0]!)
@@ -81,7 +83,7 @@ export function SignalsScreen() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return
-      if (event.metaKey || event.ctrlKey || event.altKey || panel.value || openId.value || mode) return
+      if (event.metaKey || event.ctrlKey || event.altKey || panel.value || openId.value || modeRef.current) return
       const key = event.key.toLowerCase()
       if ((key !== "c" && key !== "d") || !item || blocked) return
       event.preventDefault()

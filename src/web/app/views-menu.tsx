@@ -27,6 +27,8 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   const [who, setWho] = useState("board")
   const [err, setErr] = useState("")
   const btn = useRef<HTMLButtonElement>(null)
+  const openRef = useRef(open)
+  openRef.current = open
   const write = writeMode.value
   useEffect(() => {
     const sync = () => setHash(location.hash)
@@ -37,7 +39,13 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   }, [])
   useLayoutEffect(() => {
     if (!open) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); btn.current?.focus() } }
+    const onKey = (event: KeyboardEvent) => {
+      if (!openRef.current || event.key !== "Escape") return
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+      btn.current?.focus()
+    }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
   }, [open])

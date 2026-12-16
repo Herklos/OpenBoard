@@ -9,7 +9,7 @@ import { Board } from "../src/store.ts"
 import { findChrome, readyTask, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
-function chromeSkip(): string | false {
+function chromeBrowserSkip(): string | false {
   if (process.env[SB_PROFILE] || process.env[SB_ARGS]) return "sandbox not usable"
   if (!findChrome()) return "no Chrome"
   return false
@@ -53,7 +53,7 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
-test("saved views apply, save, stay in this browser, and lock when read-only", { skip: chromeSkip() }, async () => {
+test("saved views apply, save, stay in this browser, and lock when read-only", { skip: chromeBrowserSkip() }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
