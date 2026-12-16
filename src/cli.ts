@@ -830,6 +830,16 @@ function previewOf(record: BoardRecord): string {
   if (evidence) lines.push(`evidence: ${evidence}`)
   return lines.join("\n")
 }
+function refuseNewerFormat(logPath: string, boardDir: string, err: (s: string) => void): boolean {
+  const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+  try {
+    const refusal = board.formatRefusal()
+    if (!refusal) return false
+    err(`${refusal.code}: ${refusal.message}`)
+    return true
+  } finally { board.close() }
+}
+
 async function gesture(cmd: string, rest: string[], root: string, boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {
   const logPath = join(boardDir, "log", "events.ndjson")
   if (cmd === "inbox") {
@@ -845,6 +855,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     out(`rejected: ${listed.rejected.join(" ") || "none"}`)
     return 0
   }
+  if (refuseNewerFormat(logPath, boardDir, err)) return 1
   if (cmd === "runner") {
     const sub = rest.find((arg) => !arg.startsWith("-"))
     knownFlags(rest, new Set(["--wait", "--note"]))
@@ -1307,6 +1318,8 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   line("ok", "board root", root)
   try {
     const board = Board.openReadOnly(join(root, ".board/log/events.ndjson"), loadConfig(join(root, ".board")))
+    const newer = board.formatRefusal()
+    if (newer) line("FAIL", "board format", newer.message)
     if (stop === "breaker") {
       const breaker = board.runner.breaker
       const role = breaker.tripped?.role || breaker.last?.role || "<role>"

@@ -62,6 +62,8 @@ export type StatusData = {
   product?: string
   /** First-run line until the checklist is done or dismissed. */
   setup?: string
+  /** Set when the journal's board_format is newer than this binary. */
+  formatNewer?: string
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -423,6 +425,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     ...(merge.length ? { merge } : {}),
     ...(facts.inbox && (facts.inbox.waiting > 0 || facts.inbox.rejected.length > 0) ? { inbox: facts.inbox } : {}),
     ...(product ? { product } : {}),
+    ...(board.formatRefusal() ? { formatNewer: `board_format_newer: ${board.formatRefusal()!.message}` } : {}),
   }
 }
 
@@ -543,6 +546,7 @@ export function statusText(data: StatusData): string {
   const lines = [
     `Server: ${server}`,
     runnerLine,
+    ...(data.formatNewer ? [data.formatNewer] : []),
     ...(data.product ? [data.product] : []),
     ...(data.setup ? [data.setup] : []),
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),

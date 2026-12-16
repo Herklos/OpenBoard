@@ -535,6 +535,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     let parsed: unknown
     try { parsed = JSON.parse(raw.toString("utf8")) } catch { return json(res, 400, { error: "invalid" }) }
     const payload = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+    {
+      const guard = Board.openReadOnly(logPath, config)
+      try {
+        const refusal = guard.formatRefusal()
+        if (refusal) return json(res, 409, { error: refusal.code, message: refusal.message, next: refusal.next })
+      } finally { guard.close() }
+    }
     if (isChat) {
       if (Object.keys(payload).length !== 1 || !isChatText(payload.text)) return json(res, 400, { error: "invalid" })
       const queued = deposit(boardDir, "chat", { text: payload.text }, undefined, new Date(), "web")
