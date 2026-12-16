@@ -49,7 +49,7 @@ export function SignalsScreen() {
   const [selected, setSelected] = useState("")
   const [body, setBody] = useState("")
   const [mode, setMode] = useState<"" | "create" | "decline">("")
-  const [kind, setKind] = useState("task")
+  const [kind, setKind] = useState("spec_row")
   const [title, setTitle] = useState("")
   const [reason, setReason] = useState(REASONS[0]!)
   const [note, setNote] = useState("")
@@ -85,19 +85,19 @@ export function SignalsScreen() {
       const key = event.key.toLowerCase()
       if ((key !== "c" && key !== "d") || !item || blocked) return
       event.preventDefault()
-      if (key === "c") { setKind("task"); setTitle(item.title); setMode("create") }
+      if (key === "c") { setKind("spec_row"); setTitle(item.title); setMode("create") }
       else { setReason(REASONS[0]!); setNote(""); setMode("decline") }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [item, blocked, mode])
-  const openCreate = () => { if (!item) return; setKind("task"); setTitle(item.title); setMode("create") }
+  const openCreate = () => { if (!item) return; setKind("spec_row"); setTitle(item.title); setMode("create") }
   const file = () => {
     if (!item) return
     const next = title.trim()
     if (!next) return
-    const filed = kind === "epic" ? "epic" : "task"
-    void postAction(filePayload({ kind: filed, title: next, body: "", domain: domainForKind(domains.value, filed), refs: [item.id] })).then((res) => toast(res.status === 202 ? (filed === "epic" ? "Epic filed" : "Task filed") : "Could not file"))
+    const filed = kind === "epic" ? "epic" : "spec_row"
+    void postAction(filePayload({ kind: filed, title: next, body: "", domain: domainForKind(domains.value, filed), refs: [item.id] })).then((res) => toast(res.status === 202 ? (filed === "epic" ? "Epic filed" : "Spec filed") : "Could not file"))
     setMode("")
   }
   const decline = () => {
@@ -145,10 +145,10 @@ export function SignalsScreen() {
                 <header class="signal-head"><KindIcon kind={item.kind} /><IdChip id={item.id} /><Pill kind={item.status} /></header>
                 <h2>{item.title}</h2>
                 <p class="meta">{item.kind} · {item.domain ?? "board"} · {ago(item.age)}{item.note ? ` · ${item.note}` : ""}</p>
-                {follow ? <div class="callout"><p>{follow}</p><button type="button" class="linkish" onClick={() => { openId.value = driver! }}>Open {driver}</button></div> : <p class="dash-box">No task yet.</p>}
+                {follow ? <div class="callout"><p>{follow}</p><button type="button" class="linkish" onClick={() => { openId.value = driver! }}>Open {driver}</button></div> : <p class="dash-box">No spec yet.</p>}
                 {body ? <Rich text={body} /> : null}
                 <div class="triage">
-                  <Button label="Create task C" variant="accent" disabled={blocked} title={blockTitle || "Create task C"} onClick={openCreate} />
+                  <Button label="Create spec C" variant="accent" disabled={blocked} title={blockTitle || "Create spec C"} onClick={openCreate} />
                   <span class="pop-anchor">
                     <Button label="Decline D" disabled={blocked} title={blockTitle || "Decline D"} onClick={() => { setReason(REASONS[0]!); setNote(""); setMode(mode === "decline" ? "" : "decline") }} />
                     {mode === "decline" && !blocked ? (
@@ -167,10 +167,10 @@ export function SignalsScreen() {
       </div>
       {mode === "create" && item && !blocked ? (
         <Dialog title={`Create from ${item.id}`} onClose={() => setMode("")} bare>
-          <form onSubmit={(event) => { event.preventDefault(); file() }}>
-            <Segmented label="Kind" value={kind} options={[{ id: "task", label: "Task" }, { id: "epic", label: "Epic" }]} onChange={setKind} />
+          <form class="signal-file" onSubmit={(event) => { event.preventDefault(); file() }}>
+            <Segmented label="Kind" value={kind} options={[{ id: "spec_row", label: "Spec" }, { id: "epic", label: "Epic" }]} onChange={setKind} />
             <Field label="Title" value={title} onChange={setTitle} />
-            <div class="actions"><Button label="Cancel" onClick={() => setMode("")} /><Button label="Create" variant="accent" onClick={file} /></div>
+            <div class="dialog-actions"><Button label="Cancel" onClick={() => setMode("")} /><Button label="Create" variant="accent" onClick={file} /></div>
           </form>
         </Dialog>
       ) : null}
