@@ -27,6 +27,7 @@ chrome_available() {
 
 step chrome chrome_available
 step typecheck npm run typecheck
+step lint npm run lint
 step test npm test
 step prerelease sh scripts/prerelease-check.sh
 step tear npm run test:tear
