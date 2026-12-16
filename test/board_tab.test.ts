@@ -1,13 +1,15 @@
 import assert from "node:assert/strict"
+import { cpSync, mkdirSync, renameSync } from "node:fs"
 import http from "node:http"
 import { test } from "node:test"
+import { join } from "node:path"
 import { loadConfig } from "../src/config.ts"
 import type { Config } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import type { BoardRecord } from "../src/store.ts"
 import { hashSearch, readBoardQuery, resolveRoute, withBoardQuery, type RouteRow } from "../src/web/app/route.ts"
 import { stepChip, stepTitle } from "../src/text.ts"
-import { A, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, doneTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 
 const NOW = new Date("2026-12-16T12:00:00.000Z")
 const roles = {
@@ -187,4 +189,93 @@ test("a board link keeps scope and q and still opens the board", () => {
   assert.equal(route.domain, "engineering")
   assert.equal(withBoardQuery("#domain=engineering&dscreen=board", "ops", "T-6"), "#domain=engineering&dscreen=board&scope=ops&q=T-6")
   assert.equal(withBoardQuery("#/board?scope=ops&q=ship&card=T-1", "all", ""), "#/board?card=T-1")
+  const filters = readBoardQuery("#/board?epic=E-1,none&agent=builder,reviewer&type=bug&blocked=1")
+  assert.equal(filters.epic, "E-1,none")
+  assert.equal(filters.agent, "builder,reviewer")
+  assert.equal(filters.type, "bug")
+  assert.equal(filters.blocked, true)
+  assert.equal(withBoardQuery("#/board?card=T-1", "all", "", { epic: "E-1", agent: "builder", type: "Bug", blocked: true }), "#/board?card=T-1&epic=E-1&agent=builder&type=Bug&blocked=1")
+  assert.equal(withBoardQuery("#/board?epic=E-1&scope=ops", "all", ""), "#/board?epic=E-1")
 })
+
+test("board filters keep an epic's descendants, none, agent, type and blocked, and counts follow the other filters", async () => {
+  const t = tmpBoard(() => new Date("2026-12-16T12:00:00.000Z"))
+  const epic = t.board.file({ kind: "epic", title: "Board filtering", fields: { acceptance: "filters" } }, "owner")
+  const spec = t.board.file({ kind: "spec_row", title: "spec" }, "owner")
+  const child = t.board.file({ kind: "task", title: "Child work", cites: [spec.id], links: [{ type: "part_of", target: epic.id }] }, "owner")
+  const grand = t.board.file({ kind: "task", title: "Grand work", cites: [spec.id], links: [{ type: "part_of", target: child.id }] }, "owner")
+  const loose = t.board.file({ kind: "task", title: "Loose", cites: [spec.id] }, "owner")
+  const bug = t.board.file({ kind: "task", title: "Crash", cites: [spec.id], fields: { type: "bug" }, links: [{ type: "depends_on", target: loose.id }] }, "owner")
+  t.board.claim("builder", A, child.id)
+  const finished = doneTask(t, "Shipped")
+  const { boardTab } = await import("../src/board-stage.ts")
+  const now = new Date("2026-12-16T12:00:00.000Z")
+  const ids = (tab: { columns: { cards: { id: string }[] }[] }) => tab.columns.flatMap((column) => column.cards.map((card) => card.id))
+  const all = boardTab(t.board, { now })
+  const epicHit = boardTab(t.board, { now, epic: epic.id })
+  for (const id of [epic.id, child.id, grand.id]) assert.equal(ids(epicHit).includes(id), true, id)
+  assert.equal(ids(epicHit).includes(loose.id), false)
+  const none = boardTab(t.board, { now, epic: "none" })
+  assert.equal(ids(none).includes(loose.id), true)
+  assert.equal(ids(none).includes(bug.id), true)
+  assert.equal(ids(none).includes(child.id), false)
+  assert.equal(ids(none).includes(epic.id), false)
+  const either = boardTab(t.board, { now, epic: `${epic.id},none` })
+  assert.equal(ids(either).includes(grand.id), true)
+  assert.equal(ids(either).includes(loose.id), true)
+  const builders = boardTab(t.board, { now, agent: "builder" })
+  assert.equal(ids(builders).includes(child.id), true)
+  assert.equal(ids(builders).includes(epic.id), false)
+  assert.equal(ids(builders).includes(finished), false)
+  const reviewers = boardTab(t.board, { now, agent: "reviewer" })
+  assert.equal(ids(reviewers).includes(finished), true)
+  const eitherRole = boardTab(t.board, { now, agent: "builder,reviewer" })
+  assert.equal(ids(eitherRole).includes(child.id), true)
+  assert.equal(ids(eitherRole).includes(finished), true)
+  const bugs = boardTab(t.board, { now, type: "bug" })
+  assert.deepEqual(ids(bugs), [bug.id])
+  const blocked = boardTab(t.board, { now, blocked: "1" })
+  assert.equal(ids(blocked).includes(bug.id), true)
+  assert.equal(ids(blocked).includes(child.id), false)
+  const both = boardTab(t.board, { now, epic: "none", type: "Bug", blocked: "1" })
+  assert.deepEqual(ids(both), [bug.id])
+  assert.deepEqual(ids(boardTab(t.board, { now, epic: epic.id, type: "bug" })), [])
+  assert.equal(epicHit.total, all.total)
+  assert.ok(epicHit.counts.all < all.counts.all)
+  assert.equal(epicHit.counts.bugs, 0)
+  assert.ok(all.counts.bugs >= 1)
+  const row = all.options.epics.find((item) => item.id === epic.id)
+  assert.ok(row)
+  assert.equal(row.draft, true)
+  assert.equal(row.done, 0)
+  assert.equal(row.total, 2)
+  assert.equal(all.options.agents.includes("builder"), true)
+  assert.equal(all.options.agents.includes("reviewer"), true)
+  assert.equal(all.options.types.includes("Bug"), true)
+  assert.ok(all.options.noEpic >= 1)
+  const project = webRoot(t)
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project, host: "127.0.0.1", port: 0 })
+  const call = (path: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port: web.port, path, headers: { authorization: `Bearer ${web.token}` } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end()
+  })
+  try {
+    const body = JSON.parse((await call(`/api/board?epic=${encodeURIComponent(epic.id)}&agent=builder`)).body) as { columns: { cards: { id: string }[] }[] }
+    assert.deepEqual(body.columns.flatMap((column) => column.cards.map((card) => card.id)).sort(), [child.id, grand.id].sort())
+  } finally {
+    await web.close()
+  }
+})
+
+function webRoot(t: { dir: string; logPath: string }): string {
+  renameSync(join(t.dir, "b"), join(t.dir, ".board"))
+  mkdirSync(join(t.dir, ".board", "log"), { recursive: true })
+  cpSync(t.logPath, join(t.dir, ".board", "log", "events.ndjson"))
+  return t.dir
+}

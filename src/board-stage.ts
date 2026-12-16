@@ -134,14 +134,90 @@ type TabCard = {
   untrusted: true
 }
 
-export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: string }): {
+function listParam(value: string | undefined): string[] {
+  return (value ?? "").split(",").map((item) => item.trim()).filter(Boolean)
+}
+
+function cardRole(record: BoardRecord): string {
+  if (record.run.phase === "leased" && record.run.lease?.role) return record.run.lease.role
+  const current = roleName(record)
+  if (current) return current
+  for (let i = record.flow.length - 1; i >= 0; i--) {
+    const role = stepLabel(record.flow[i])?.split(".")[0]
+    if (role && role !== "human") return role
+  }
+  return ""
+}
+
+function epicAncestors(record: BoardRecord, byId: Map<string, BoardRecord>): Set<string> {
+  const out = new Set<string>()
+  if (record.kind === "epic") out.add(record.id)
+  const stack = [record.id]
+  const seen = new Set<string>()
+  while (stack.length) {
+    const id = stack.pop()!
+    if (seen.has(id)) continue
+    seen.add(id)
+    const current = byId.get(id)
+    if (!current) continue
+    for (const link of current.links) {
+      if (link.type !== "part_of") continue
+      const parent = byId.get(link.target)
+      if (!parent || seen.has(parent.id)) continue
+      if (parent.kind === "epic") out.add(parent.id)
+      stack.push(parent.id)
+    }
+  }
+  return out
+}
+
+function partChildren(records: readonly BoardRecord[]): Map<string, BoardRecord[]> {
+  const kids = new Map<string, BoardRecord[]>()
+  for (const record of records) {
+    for (const link of record.links) {
+      if (link.type !== "part_of") continue
+      const list = kids.get(link.target) ?? []
+      list.push(record)
+      kids.set(link.target, list)
+    }
+  }
+  return kids
+}
+
+function descendantsOf(id: string, kids: Map<string, BoardRecord[]>): BoardRecord[] {
+  const out: BoardRecord[] = []
+  const stack = [...(kids.get(id) ?? [])]
+  const seen = new Set<string>()
+  while (stack.length) {
+    const child = stack.pop()!
+    if (seen.has(child.id)) continue
+    seen.add(child.id)
+    out.push(child)
+    for (const next of kids.get(child.id) ?? []) stack.push(next)
+  }
+  return out
+}
+
+export type BoardOptions = {
+  epics: { id: string; title: string; done: number; total: number; draft: boolean }[]
+  agents: string[]
+  types: string[]
+  noEpic: number
+}
+
+export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: string; epic?: string; agent?: string; type?: string; blocked?: string }): {
   columns: { stage: string; cards: TabCard[] }[]
   offscreen: { failed: number; cancelled: number; columns: { stage: string; cards: TabCard[] }[] }
   counts: { all: number; features: number; bugs: number; ops: number }
   total: number
+  options: BoardOptions
 } {
   const scope = opts.scope === "features" || opts.scope === "bugs" || opts.scope === "ops" ? opts.scope : "all"
   const needle = (opts.q ?? "").trim().toLowerCase().replace(/^#/, "")
+  const epicWanted = new Set(listParam(opts.epic))
+  const agentWanted = new Set(listParam(opts.agent).map((role) => role.toLowerCase()))
+  const typeWanted = new Set(listParam(opts.type).map((type) => type.toLowerCase()))
+  const blockedOnly = opts.blocked === "1"
   const records = board.records()
   const byId = new Map(records.map((record) => [record.id, record]))
   const events = board.events
@@ -150,6 +226,7 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
   let columnTotal = 0
   const buckets = new Map<BoardStage, TabCard[]>()
   for (const stage of [...VISIBLE, "failed", "cancelled"] as BoardStage[]) buckets.set(stage, [])
+  const staged: { record: BoardRecord; stage: BoardStage; type: string; role: string; epics: Set<string>; blocked: boolean }[] = []
   for (const record of records) {
     if (!BOARD_KINDS.has(record.kind)) continue
     const type = cardType(record)
@@ -172,17 +249,26 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
       doneAt,
     })
     if (!stage) continue
+    const epics = epicAncestors(record, byId)
+    const role = cardRole(record)
+    const blocked = depends.length > 0
+    staged.push({ record, stage, type, role, epics, blocked })
+    const passes = (!epicWanted.size || [...epics].some((id) => epicWanted.has(id)) || (epicWanted.has("none") && epics.size === 0))
+      && (!agentWanted.size || agentWanted.has(role.toLowerCase()))
+      && (!typeWanted.size || typeWanted.has(type.toLowerCase()))
+      && (!blockedOnly || blocked)
     const scopes = {
       features: inScope(type, record, "features"),
       bugs: inScope(type, record, "bugs"),
       ops: inScope(type, record, "ops"),
     }
+    if (inScope(type, record, scope) && stage !== "failed" && stage !== "cancelled") columnTotal++
+    if (!passes) continue
     counts.all++
     if (scopes.features) counts.features++
     if (scopes.bugs) counts.bugs++
     if (scopes.ops) counts.ops++
     if (!inScope(type, record, scope)) continue
-    if (stage !== "failed" && stage !== "cancelled") columnTotal++
     const hay = [record.id, record.title, ...record.tags].join(" ").toLowerCase()
     if (needle && !hay.includes(needle)) continue
     const total = record.flow.length
@@ -192,7 +278,7 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
     const badges: { kind: string; text: string }[] = []
     if (depends.length) badges.push({ kind: "blocked", text: `Blocked by ${depends.join(", ")}` })
     if (children.length) badges.push({ kind: "subtasks", text: `${children.filter((child) => child.status === "done").length} of ${children.length}` })
-    const role = roleName(record)
+    const whoRole = roleName(record)
     const reason = depends.length ? `waiting on ${depends.join(", ")}` : unrecordedLease(record) || guard || blocks[0]?.cause || record.run.pending?.summary || record.run.reason || ""
     const area = record.tags.find((tag) => tag.startsWith("area:"))?.slice("area:".length)
     let epic = ""
@@ -211,12 +297,31 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
       ...(area ? { area } : {}),
       ...(epic ? { crumb: { epic } } : {}),
       badges: badges.slice(0, 2),
-      who: record.run.phase === "leased" && record.run.lease ? record.run.lease.role : (role ?? ""),
+      who: record.run.phase === "leased" && record.run.lease ? record.run.lease.role : (whoRole ?? ""),
       since: stageSince(record, history),
       cost: costOf(events, record.id),
       untrusted: true,
     })
   }
+  const kids = partChildren(records)
+  const epicIds = new Set<string>()
+  for (const item of staged) {
+    if (item.record.kind === "epic") epicIds.add(item.record.id)
+    for (const id of item.epics) epicIds.add(id)
+  }
+  const epics = [...epicIds].map((id) => {
+    const record = byId.get(id)
+    const kidsOf = descendantsOf(id, kids).filter((child) => BOARD_KINDS.has(child.kind))
+    return {
+      id,
+      title: record?.title ?? id,
+      done: kidsOf.filter((child) => child.status === "done").length,
+      total: kidsOf.length,
+      draft: staged.some((item) => item.record.id === id && item.stage === "draft"),
+    }
+  }).sort((a, b) => a.id.localeCompare(b.id))
+  const agents = [...new Set(staged.map((item) => item.role).filter(Boolean))].sort()
+  const types = [...new Set(staged.map((item) => item.type))].sort()
   const columns = VISIBLE.map((stage) => ({ stage, cards: buckets.get(stage)! }))
   const failed = buckets.get("failed")!
   const cancelled = buckets.get("cancelled")!
@@ -225,5 +330,6 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
     offscreen: { failed: failed.length, cancelled: cancelled.length, columns: [{ stage: "failed", cards: failed }, { stage: "cancelled", cards: cancelled }] },
     counts,
     total: columnTotal,
+    options: { epics, agents, types, noEpic: staged.filter((item) => item.epics.size === 0).length },
   }
 }

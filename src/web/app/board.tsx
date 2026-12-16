@@ -4,9 +4,11 @@ import { useEffect, useState } from "preact/hooks"
 import { formatCost, stepChip } from "../../text.ts"
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { ageText } from "./present.ts"
-import { readBoardQuery, withBoardQuery } from "./route.ts"
+import { readBoardQuery, withBoardQuery, type BoardQuery } from "./route.ts"
 import { EmptyState } from "./states.tsx"
+import { Drawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
+import { PickList, PickMenu, type PickOption } from "./ui/pick.tsx"
 import { ViewMenu } from "./views-menu.tsx"
 
 type Card = {
@@ -25,7 +27,14 @@ type Card = {
   cost: { usd: number; partial?: true } | null
 }
 type Column = { stage: string; cards: Card[] }
-type Payload = { columns: Column[]; offscreen: { failed: number; cancelled: number; columns: Column[] }; counts: Record<string, number>; total: number }
+type EpicOption = { id: string; title: string; done: number; total: number; draft: boolean }
+type Payload = {
+  columns: Column[]
+  offscreen: { failed: number; cancelled: number; columns: Column[] }
+  counts: Record<string, number>
+  total: number
+  options?: { epics: EpicOption[]; agents: string[]; types: string[]; noEpic: number }
+}
 
 const STAGES: [string, string][] = [["draft", "Draft"], ["ready", "Ready"], ["running", "Running"], ["review", "Review"], ["needs_you", "Needs you"], ["done", "Done"]]
 const TYPE_ICON: Record<string, LucideIcon> = {
@@ -63,6 +72,8 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [off, setOff] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
+  const [menu, setMenu] = useState("")
+  const [sheet, setSheet] = useState(false)
   const live = connected.value
   const tick = revision.value
   useEffect(() => {
@@ -73,18 +84,24 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   useEffect(() => {
     if (!live) return
     let stop = false
-    const q = query.q ? `&q=${encodeURIComponent(query.q)}` : ""
-    void getJson(`/api/board?scope=${query.scope}${q}`).then((body) => { if (!stop) setPayload(body as Payload) }).catch(() => { if (!stop) setPayload(null) })
+    const params = new URLSearchParams({ scope: query.scope })
+    if (query.q) params.set("q", query.q)
+    if (query.epic) params.set("epic", query.epic)
+    if (query.agent) params.set("agent", query.agent)
+    if (query.type) params.set("type", query.type)
+    if (query.blocked) params.set("blocked", "1")
+    void getJson(`/api/board?${params}`).then((body) => { if (!stop) setPayload(body as Payload) }).catch(() => { if (!stop) setPayload(null) })
     return () => { stop = true }
-  }, [routeKey.value, live, tick, query.scope, query.q])
+  }, [routeKey.value, live, tick, query.scope, query.q, query.epic, query.agent, query.type, query.blocked])
   useEffect(() => {
     const id = jump(query.q)
     const cards = payload ? [...payload.columns, ...payload.offscreen.columns].flatMap((column) => column.cards) : []
     const card = id ? cards.find((item) => item.id.toLowerCase() === id.toLowerCase()) : undefined
     if (card) openId.value = card.id
   }, [payload, query.q])
-  const write = (scope: string, q: string) => {
-    const next = withBoardQuery(location.hash, scope, q)
+  const write = (patch: Partial<BoardQuery>) => {
+    const nextQuery = { ...query, ...patch }
+    const next = withBoardQuery(location.hash, nextQuery.scope, nextQuery.q, nextQuery)
     if (location.hash !== next) location.hash = next
     else setQuery(readBoardQuery(next))
   }
@@ -92,7 +109,16 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   const needs = columns.find((column) => column.stage === "needs_you")?.cards.length ?? 0
   const selected = picked ?? (needs > 0 ? "needs_you" : "draft")
   const shown = columns.reduce((sum, column) => sum + column.cards.length, 0)
-  const filtered = query.q.trim().length > 0
+  const filtered = query.q.trim().length > 0 || query.epic.length > 0 || query.agent.length > 0 || query.type.length > 0 || query.blocked
+  const options = payload?.options
+  const epicOptions: PickOption[] = [
+    ...(options?.epics ?? []).map((epic) => ({ id: epic.id, label: `${epic.id} ${epic.title}`, meta: epic.draft ? undefined : `${epic.done} of ${epic.total}`, draft: epic.draft, progress: epic.total ? epic.done / epic.total : 0 })),
+    { id: "none", label: "No epic", meta: `${options?.noEpic ?? 0} cards` },
+  ]
+  const agentOptions: PickOption[] = (options?.agents ?? []).map((role) => ({ id: role, label: role }))
+  const typeOptions: PickOption[] = (options?.types ?? []).map((type) => ({ id: type, label: type }))
+  const epicTitle = new Map((options?.epics ?? []).map((epic) => [epic.id, epic.title]))
+  const chips = filterChips(query, epicTitle)
   const hidden = payload?.offscreen
   const parts = [["Failed", hidden?.failed ?? 0], ["Cancelled", hidden?.cancelled ?? 0]].filter(([, count]) => Number(count) > 0)
   const offText = parts.length ? `Off screen: ${parts.map(([name, count]) => `${name} ${count}`).join(", ")}` : "Nothing"
@@ -101,16 +127,24 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
     <section data-board>
       <header class="page-head"><h1 data-screen-name>{title}</h1>{menu && <ViewMenu tab="board" tabLabel={title} />}</header>
       <div class="board-tools" data-board-tools>
-        <input data-board-search class="search" placeholder="Filter by title, ID or tag" value={query.q} onInput={(event) => write(query.scope, (event.currentTarget as HTMLInputElement).value)} />
+        <input data-board-search class="search" placeholder="Filter by title, ID or tag" value={query.q} onInput={(event) => write({ q: (event.currentTarget as HTMLInputElement).value })} />
         <div role="radiogroup" aria-label="Scope" class="scope">
-          {SCOPES.map(([id, label]) => <button type="button" role="radio" data-scope={id} aria-checked={query.scope === id ? "true" : "false"} onClick={() => write(id, query.q)}>{label} {payload?.counts[id] ?? 0}</button>)}
+          {SCOPES.map(([id, label]) => <button type="button" role="radio" data-scope={id} aria-checked={query.scope === id ? "true" : "false"} onClick={() => write({ scope: id as BoardQuery["scope"] })}>{label} {payload?.counts[id] ?? 0}</button>)}
         </div>
+        <div class="board-menus" data-board-menus>
+          <PickMenu name="epic" label={menuLabel("Epic", query.epic)} search="Search epics" options={epicOptions} value={splitList(query.epic)} open={menu === "epic"} onOpen={() => setMenu("epic")} onClose={() => setMenu("")} onApply={(value) => { write({ epic: value.join(",") }); setMenu("") }} />
+          <PickMenu name="agent" label={menuLabel("Agent", query.agent)} options={agentOptions} value={splitList(query.agent)} open={menu === "agent"} onOpen={() => setMenu("agent")} onClose={() => setMenu("")} onApply={(value) => { write({ agent: value.join(",") }); setMenu("") }} />
+          <PickMenu name="filter" label="Filter" options={typeOptions} value={splitList(query.type)} toggle={{ label: "Blocked", on: query.blocked }} open={menu === "filter"} onOpen={() => setMenu("filter")} onClose={() => setMenu("")} onApply={(value, blocked) => { write({ type: value.join(","), blocked }); setMenu("") }} />
+        </div>
+        <button type="button" class="board-filter board-filters-btn" data-board-filters onClick={() => setSheet(true)}>Filters</button>
       </div>
-      <div class="board-line">
-        <p>{filtered ? `${shown} of ${payload?.total ?? shown} cards` : `${shown} cards · Done for the last 7 days`}</p>
-        {filtered ? <button type="button" data-board-clear onClick={() => write(query.scope, "")}>Clear</button> : null}
+      <div class="board-line filter-chips" data-filter-chips>
+        {chips.map((chip) => <button type="button" class="chip-x" key={chip.key} aria-label={`Remove filter ${chip.label}`} onClick={() => write(chip.clear)}>{chip.label} ✕</button>)}
+        {filtered ? <button type="button" class="linkish" data-clear-filters onClick={() => write({ q: "", epic: "", agent: "", type: "", blocked: false })}>Clear all</button> : null}
+        <p data-board-count>{filtered ? `${shown} of ${payload?.total ?? shown} cards` : `${shown} cards · Done for the last 7 days`}</p>
         <button type="button" data-offscreen onClick={() => setOff((value) => !value)}>{offText}</button>
       </div>
+      {sheet ? <FilterSheet query={query} epics={epicOptions} agents={agentOptions} types={typeOptions} onClose={() => setSheet(false)} onApply={(next) => { write(next); setSheet(false) }} /> : null}
       <div class="col-switch" data-col-switch role="group" aria-label="Column">
         {STAGES.map(([id, label]) => <button type="button" data-col={id} aria-pressed={selected === id ? "true" : "false"} onClick={() => setPicked(id)}>{label} {columns.find((column) => column.stage === id)?.cards.length ?? 0}</button>)}
       </div>
@@ -134,6 +168,66 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
         <div class="board-fade" aria-hidden="true" />
       </div>
     </section>
+  )
+}
+
+function splitList(value: string): string[] {
+  return value.split(",").map((item) => item.trim()).filter(Boolean)
+}
+
+function menuLabel(name: string, value: string): string {
+  const items = splitList(value)
+  if (!items.length) return name
+  if (items.length === 1) return `${name} ${items[0] === "none" ? "No epic" : items[0]}`
+  return `${name} ${items.length}`
+}
+
+function filterChips(query: BoardQuery, titles: Map<string, string>): { key: string; label: string; clear: Partial<BoardQuery> }[] {
+  const chips: { key: string; label: string; clear: Partial<BoardQuery> }[] = []
+  for (const id of splitList(query.epic)) {
+    const label = id === "none" ? "Epic: No epic" : `Epic: ${id}${titles.get(id) ? ` ${titles.get(id)}` : ""}`
+    chips.push({ key: `epic:${id}`, label, clear: { epic: splitList(query.epic).filter((item) => item !== id).join(",") } })
+  }
+  for (const role of splitList(query.agent)) chips.push({ key: `agent:${role}`, label: `Agent: ${role}`, clear: { agent: splitList(query.agent).filter((item) => item !== role).join(",") } })
+  if (query.blocked) chips.push({ key: "blocked", label: "Blocked", clear: { blocked: false } })
+  for (const type of splitList(query.type)) chips.push({ key: `type:${type}`, label: type, clear: { type: splitList(query.type).filter((item) => item !== type).join(",") } })
+  return chips
+}
+
+function FilterSheet(props: {
+  query: BoardQuery
+  epics: PickOption[]
+  agents: PickOption[]
+  types: PickOption[]
+  onClose: () => void
+  onApply: (next: Partial<BoardQuery>) => void
+}) {
+  const [epic, setEpic] = useState(splitList(props.query.epic))
+  const [agent, setAgent] = useState(splitList(props.query.agent))
+  const [type, setType] = useState(splitList(props.query.type))
+  const [blocked, setBlocked] = useState(props.query.blocked)
+  return (
+    <Drawer title="Filters" onClose={props.onClose}>
+      <div class="filter-sheet" data-filter-sheet>
+        <h2>Filters</h2>
+        <section>
+          <h3>Epic</h3>
+          <PickList name="sheet-epic" search="Search epics" options={props.epics} draft={epic} onDraft={setEpic} onClear={() => setEpic([])} onApply={(ids) => props.onApply({ epic: ids.join(","), agent: agent.join(","), type: type.join(","), blocked })} />
+        </section>
+        <section>
+          <h3>Agent</h3>
+          <PickList name="sheet-agent" options={props.agents} draft={agent} onDraft={setAgent} onClear={() => setAgent([])} onApply={(ids) => props.onApply({ epic: epic.join(","), agent: ids.join(","), type: type.join(","), blocked })} />
+        </section>
+        <section>
+          <h3>Blocked</h3>
+          <label class="pick-row"><input type="checkbox" checked={blocked} onChange={(event) => setBlocked((event.currentTarget as HTMLInputElement).checked)} /><span>Blocked</span></label>
+        </section>
+        <section>
+          <h3>Type</h3>
+          <PickList name="sheet-type" options={props.types} draft={type} onDraft={setType} onClear={() => setType([])} onApply={(ids) => props.onApply({ epic: epic.join(","), agent: agent.join(","), type: ids.join(","), blocked })} />
+        </section>
+      </div>
+    </Drawer>
   )
 }
 

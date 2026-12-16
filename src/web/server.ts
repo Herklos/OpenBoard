@@ -794,6 +794,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             now: new Date(),
             scope: search.get("scope") ?? undefined,
             q: search.get("q") ?? undefined,
+            epic: search.get("epic") ?? undefined,
+            agent: search.get("agent") ?? undefined,
+            type: search.get("type") ?? undefined,
+            blocked: search.get("blocked") ?? undefined,
           }))
         } finally { board.close() }
       }
