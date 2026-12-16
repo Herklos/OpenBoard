@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { A, B, PASS, codeOf, readyTask, tmpBoard } from "./helpers.ts"
+import { A, B, PASS, codeOf, tmpBoard } from "./helpers.ts"
 import { TOOLS } from "../src/tools.ts"
 import { acceptanceLine } from "../src/web/app/model.ts"
 
@@ -13,11 +13,19 @@ const acceptance = [
 
 function atReview() {
   const t = tmpBoard()
-  const id = readyTask(t)
-  t.board.claim("builder", A, id)
-  t.board.submit(A.session, id, { evidence: PASS, fields: { acceptance } })
-  t.board.claim("reviewer", B, id)
-  return { t, id }
+  const spec = t.board.file({ kind: "spec_row", title: `spec` }, "planner")
+  t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, spec.id)
+  t.board.submit("s-plan", spec.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" }, spec.id)
+  t.board.verify("s-crit", spec.id, { verdict: "accept" })
+  t.board.decide(spec.id, "approve")
+  t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }, spec.id)
+  const task = t.board.file({ kind: "task", title: "task", cites: [spec.id], fields: { acceptance } }, "planner")
+  t.board.submit("s-split", spec.id, { summary: "tasks" })
+  t.board.claim("builder", A, task.id)
+  t.board.submit(A.session, task.id, { evidence: PASS })
+  t.board.claim("reviewer", B, task.id)
+  return { t, id: task.id }
 }
 
 test("board_verify schema accepts an optional criteria list", () => {

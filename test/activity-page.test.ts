@@ -213,6 +213,158 @@ test("activity cursor pages older rows and stays bounded without raw text", () =
   assert.equal(JSON.stringify(clipped).includes(longChange), false)
 })
 
+type RichRow = {
+  card: string | null
+  title?: string
+  summary: string
+  outcome?: string
+  eventCount: number
+  kind: string
+  day: string
+  actor: string
+  who?: { kind: string; name: string }
+  verb?: string
+  pill?: { code: string; label: string }
+  reason?: string
+  events?: number
+  tools?: { total: number; byName: Record<string, number> }
+  signal?: string
+  costUsd?: number
+}
+
+type RichPage = {
+  problems: number
+  rows: RichRow[]
+  days?: { day: string; items: number; costUsd: number }[]
+  summary: {
+    sessions: number
+    cardsDone: number
+    mostActiveRole: string | null
+    perHour: number[]
+    mostlyRole: string | null
+    cardsAdvanced: number
+    waitingOnYou: number
+    costUsd: number
+    hours: { count: number; minutes: number }[]
+    peak: { hour: number; minutes: number }
+    lastActivityAt?: string
+  }
+}
+
+const rich = (events: { ts: string; type: string; data: Record<string, unknown> }[], opts: Record<string, unknown> = {}, lines: ActivityLine[] = []) => page(events, opts, lines) as unknown as RichPage
+
+test("tool uses fold into one session row and a single event has no events count", () => {
+  const secret = "RAW_TOOL_OUTPUT_" + "z".repeat(80)
+  const ts = "2026-12-10T11:00:00.000Z"
+  const lines: ActivityLine[] = [
+    { ts, session: "s1", role: "builder", type: "start", card: "T-1" },
+    { ts, session: "s1", role: "builder", type: "tool", tool: "Read", target: secret, text: secret },
+    { ts, session: "s1", role: "builder", type: "tool", tool: "Read", target: secret },
+    { ts, session: "s1", role: "builder", type: "tool", tool: "search", target: secret },
+    { ts, session: "s1", role: "builder", type: "end", card: "T-1", outcome: "advanced", duration_ms: 12 * 60_000, cost: 0.42 },
+  ]
+  const events = [
+    { ts, type: "runner_started", data: { id: "T-1", role: "builder", session: "s1" } },
+    { ts, type: "runner_tool", data: { id: "T-1", role: "builder", session: "s1", tool: "Read", target: secret, output: secret } },
+    { ts, type: "runner_tool", data: { id: "T-1", role: "builder", session: "s1", tool: "Read", output: secret } },
+    { ts, type: "runner_tool", data: { id: "T-1", role: "builder", session: "s1", tool: "search", output: secret } },
+    { ts, type: "runner_stopped", data: { id: "T-1", role: "builder", session: "s1", outcome: "advanced", reason: "disk full" } },
+    { ts, type: "filed", data: { id: "T-8", title: "Gear", by: { role: "owner" }, via: "web" } },
+  ]
+  const seen = rich(events, {}, lines)
+  const session = seen.rows.filter((row) => row.card === "T-1")
+  assert.equal(session.length, 1)
+  assert.equal(seen.rows.some((row) => row.summary === "Agent used a tool" || row.summary.startsWith("Agent used a tool")), false)
+  assert.equal(session[0]!.tools?.total, 3)
+  assert.deepEqual(session[0]!.tools?.byName, { Read: 2, search: 1 })
+  assert.ok((session[0]!.events ?? 0) >= 3)
+  assert.equal(session[0]!.who?.kind, "agent")
+  assert.equal(session[0]!.who?.name, "builder")
+  assert.equal(session[0]!.verb, "worked")
+  assert.equal(session[0]!.pill?.code, "advanced")
+  assert.equal(typeof session[0]!.pill?.label, "string")
+  assert.equal(session[0]!.reason?.includes(secret) ?? false, false)
+  assert.equal(JSON.stringify(session[0]).includes(secret), false)
+  const alone = seen.rows.find((row) => row.card === "T-8")
+  assert.ok(alone)
+  assert.equal(alone!.eventCount, 1)
+  assert.equal(alone!.events, undefined)
+  assert.equal(alone!.who?.kind, "you")
+})
+
+test("a system file from a signal is sentence data, not a repeated title", () => {
+  const seen = rich([
+    { ts: "2026-12-10T08:55:00.000Z", type: "filed", data: { id: "K-3", title: "pnpm overrides or install", signal: { id: "S-7", source: "build" }, body: "RAW_SIGNAL_BODY" } },
+  ])
+  const row = seen.rows[0]
+  assert.ok(row)
+  assert.equal(row!.who?.kind, "system")
+  assert.equal(row!.who?.name, "OpenBoard")
+  assert.equal(row!.verb, "created")
+  assert.equal(row!.card, "K-3")
+  assert.equal(row!.title, "pnpm overrides or install")
+  assert.equal(row!.signal, "S-7")
+  assert.equal(row!.summary, "OpenBoard created K-3 from signal S-7")
+  assert.equal(row!.summary.includes("pnpm overrides"), false)
+  assert.equal(JSON.stringify(row).includes("RAW_SIGNAL_BODY"), false)
+  assert.equal(row!.events, undefined)
+})
+
+test("day headers total the items and cost, and the summary keeps the old fields", () => {
+  const lines: ActivityLine[] = [
+    { ts: "2026-12-10T09:00:00.000Z", session: "s1", role: "builder", type: "start", card: "T-1" },
+    { ts: "2026-12-10T09:12:00.000Z", session: "s1", role: "builder", type: "end", card: "T-1", outcome: "advanced", duration_ms: 12 * 60_000, cost: 0.4 },
+    { ts: "2026-12-10T10:00:00.000Z", session: "s2", role: "builder", type: "start", card: "T-2" },
+    { ts: "2026-12-10T10:06:00.000Z", session: "s2", role: "builder", type: "end", card: "T-2", outcome: "failed", duration_ms: 6 * 60_000, cost: 0.36 },
+    { ts: "2026-12-09T18:00:00.000Z", session: "s3", role: "reviewer", type: "start", card: "T-1" },
+    { ts: "2026-12-09T18:04:00.000Z", session: "s3", role: "reviewer", type: "end", card: "T-1", outcome: "advanced", duration_ms: 4 * 60_000, cost: 0.05 },
+  ]
+  const events = [
+    { ts: "2026-12-10T09:12:00.000Z", type: "advanced", data: { id: "T-1", status: "done", phase: "done", by: { role: "builder" }, session: "s1" } },
+    { ts: "2026-12-10T10:06:00.000Z", type: "held", data: { id: "T-2", title: "Wait", by: { role: "builder" }, session: "s2", reason: "rejected: needs a person" } },
+  ]
+  const seen = rich(events, {}, lines)
+  const today = seen.days?.find((day) => day.day === "2026-12-10")
+  const yesterday = seen.days?.find((day) => day.day === "2026-12-09")
+  assert.ok(today)
+  assert.equal(today!.items, seen.rows.filter((row) => row.day === "2026-12-10").length)
+  assert.equal(today!.costUsd, 0.76)
+  assert.ok(yesterday)
+  assert.equal(yesterday!.costUsd, 0.05)
+  assert.equal(seen.summary.sessions, 3)
+  assert.equal(seen.summary.cardsDone, 1)
+  assert.equal(seen.summary.mostActiveRole, "builder")
+  assert.equal(seen.summary.mostlyRole, "builder")
+  assert.equal(seen.summary.cardsAdvanced, 1)
+  assert.equal(seen.summary.waitingOnYou, 1)
+  assert.equal(seen.summary.costUsd, 0.81)
+  assert.equal(seen.summary.perHour.length, 24)
+  assert.equal(seen.summary.hours.length, 24)
+  assert.ok(seen.summary.hours.every((bucket) => typeof bucket.count === "number" && typeof bucket.minutes === "number"))
+  assert.ok(seen.summary.hours.some((bucket) => bucket.minutes === 0 && bucket.count === 0))
+  assert.equal(seen.summary.hours.reduce((sum, bucket) => sum + bucket.minutes, 0), 22)
+  assert.equal(seen.summary.peak.minutes, 12)
+  assert.equal(typeof seen.problems, "number")
+  const week = rich(events, { range: "7d" }, lines)
+  assert.equal(week.summary.hours.length, 7)
+  assert.equal(week.summary.perHour.length, 7)
+})
+
+test("an empty window still names the last activity", () => {
+  const ts = "2026-12-08T18:20:00.000Z"
+  const seen = rich([{ ts, type: "filed", data: { id: "T-1", title: "Old", by: { role: "builder" } } }])
+  assert.equal(seen.rows.length, 0)
+  assert.equal(seen.summary.sessions, 0)
+  assert.equal(seen.summary.costUsd, 0)
+  assert.equal(seen.summary.lastActivityAt, ts)
+  assert.equal(seen.summary.hours.length, 24)
+  assert.ok(seen.summary.hours.every((bucket) => bucket.count === 0 && bucket.minutes === 0))
+  assert.equal(typeof seen.problems, "number")
+  assert.equal(seen.problems, 0)
+  const none = rich([])
+  assert.equal(none.summary.lastActivityAt, undefined)
+})
+
 test("GET /api/activity serves the page when range is set and stays authenticated", async () => {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
