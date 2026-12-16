@@ -110,9 +110,15 @@ function moveColumn(delta: number): boolean {
     const index = buttons.findIndex((button) => button.getAttribute("aria-pressed") === "true")
     const next = buttons[index + delta]
     if (!next) return false
+    const stage = next.getAttribute("data-col")
     for (const card of document.querySelectorAll<HTMLElement>("[data-board] .bcard")) card.removeAttribute("aria-current")
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     next.click()
+    queueMicrotask(() => {
+      const card = document.querySelector<HTMLElement>(`[data-board] [data-stage="${stage}"] .bcard`)
+      if (!card) return
+      card.setAttribute("aria-current", "true")
+      focusRow(card)
+    })
     return true
   }
   const rows = listRows()
