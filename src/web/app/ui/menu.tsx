@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact"
 import { useLayoutEffect, useRef, useState } from "preact/hooks"
-import { Code } from "lucide-preact"
+import { Code } from "../icons.tsx"
 
 export function Menu(props: {
   label: string

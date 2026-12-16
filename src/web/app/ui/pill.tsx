@@ -1,5 +1,5 @@
-import type { LucideIcon } from "lucide-preact"
-import { AlertTriangle, Check, Clock, Gauge, Pause, Play, X } from "lucide-preact"
+import type { LucideIcon } from "../icons.tsx"
+import { AlertTriangle, Check, Clock, Gauge, Pause, Play, X } from "../icons.tsx"
 
 const VOCAB: Record<string, { label: string; tone: string; icon?: LucideIcon }> = {
   running: { label: "Running", tone: "accent", icon: Play },

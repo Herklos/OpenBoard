@@ -980,11 +980,16 @@ export function choosePayload(id: string, option: string, hash: string, note?: s
   return { action: "choose", id, option, hash, ...(note ? { note } : {}) }
 }
 
-export function filePayload(input: { kind: string; title: string; body: string; domain?: string; parent?: string }): Record<string, unknown> {
+export function domainForKind(rows: { name: string; owns?: string[] }[], kind: string): string | undefined {
+  return rows.find((row) => row.owns?.includes(kind))?.name
+}
+
+export function filePayload(input: { kind: string; title: string; body: string; domain?: string; parent?: string; refs?: string[] }): Record<string, unknown> {
   return {
     action: "file", kind: input.kind, title: input.title, body: input.body,
     ...(input.domain ? { domain: input.domain } : {}),
     ...(input.parent ? { parent: input.parent } : {}),
+    ...(input.refs?.length ? { refs: input.refs } : {}),
   }
 }
 

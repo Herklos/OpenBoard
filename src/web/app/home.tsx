@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { Check, Copy } from "lucide-preact"
+import { Check, Copy } from "./icons.tsx"
 import { activityEvents, domains, go, home, liveAgents, needs, openId, panel, postAction, setup, setupHold, writeMode } from "./data.ts"
 import { UsageStop } from "./states.tsx"
 import { activityLines } from "../event-label.ts"

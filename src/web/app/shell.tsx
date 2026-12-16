@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun, X } from "lucide-preact"
+import { Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun, X } from "./icons.tsx"
 import { HELP_GROUPS, SCHEME_KEY, helpHint, helpNote, helpTitle, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
 import { agentRunning, bootState, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, skeletonOn, statusKind, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
 import { AgentsScreen } from "./agents.tsx"

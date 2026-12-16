@@ -3,6 +3,7 @@ import { go, routeKey } from "./data.ts"
 import { ActivityScreen } from "./activity.tsx"
 import { BoardScreen } from "./board.tsx"
 import { RecordList } from "./lists.tsx"
+import { DecisionsScreen, SignalsScreen } from "./product.tsx"
 import { StatsScreen } from "./stats.tsx"
 import { ContextScreen } from "./context.tsx"
 
@@ -55,9 +56,9 @@ export function ScreenView() {
           { href: "#/product/context", label: "Context", on: key === "product:context" },
         ]}
       >
-        {key === "product:decisions" ? <RecordList title="Decisions" kinds={["decision"]} head={false} /> : null}
+        {key === "product:decisions" ? <DecisionsScreen /> : null}
         {key === "product:context" ? <ContextScreen /> : null}
-        {key === "product:signals" ? <RecordList title="Signals" kinds={["idea", "feedback", "risk"]} head={false} /> : null}
+        {key === "product:signals" ? <SignalsScreen /> : null}
       </Surface>
     )
   }

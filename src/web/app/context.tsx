@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
-import { Clock, StickyNote, TriangleAlert, Users, X } from "lucide-preact"
+import { Clock, StickyNote, TriangleAlert, Users, X } from "./icons.tsx"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
 import { Button } from "./ui/button.tsx"

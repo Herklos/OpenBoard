@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
-import type { LucideIcon } from "lucide-preact"
-import { Activity, AlertTriangle, ArrowRightLeft, Check, Clock, Pencil, Play, User, X } from "lucide-preact"
+import type { LucideIcon } from "./icons.tsx"
+import { Activity, AlertTriangle, ArrowRightLeft, Check, Clock, Pencil, Play, User, X } from "./icons.tsx"
 import { connected, getJson, go, openId, revision } from "./data.ts"
 import { formatHash, hashParams } from "./route.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"

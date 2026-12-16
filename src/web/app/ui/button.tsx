@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-preact"
+import type { LucideIcon } from "../icons.tsx"
 
 export function Button(props: {
   label: string

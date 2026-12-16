@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
-import { ArrowRightLeft, Bot, FileText, Search as SearchIcon, Square, X } from "lucide-preact"
+import { ArrowRightLeft, Bot, FileText, Search as SearchIcon, Square, X } from "./icons.tsx"
 import { agentHits, boardCards, composerSeed, domains, eventHits, getJson, go, home, openId, panel, writeMode } from "./data.ts"
 import { contextHash, cycleSearchGroup, cardIdQuery, hitRecordId, matchCardId, searchingLabel, searchHits, searchTabs, snippetParts, type SearchHit, type SearchNote } from "./model.ts"
 import { Button } from "./ui/button.tsx"
