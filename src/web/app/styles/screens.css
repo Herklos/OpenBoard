@@ -126,6 +126,38 @@ a.home-activity { display: block; color: inherit; text-decoration: none; }
 .surface-tabs { display: inline-flex; padding: 2px; gap: 2px; background: var(--surface-2); border-radius: var(--r-control); }
 .surface-tabs a { height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 6px; color: var(--ink-2); text-decoration: none; }
 .surface-tabs a[aria-selected="true"] { background: var(--surface-1); color: var(--ink); }
+.status-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border); margin: 0 0 12px; }
+.status-tabs button { flex: none; height: 36px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--ink-2); }
+.status-tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.signal-split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; min-width: 0; }
+.signal-list, .signal-detail { min-width: 0; }
+.signal-row { display: flex; flex-direction: column; align-items: flex-start; width: 100%; gap: 2px; padding: 8px 10px; border: 0; border-left: 3px solid transparent; background: transparent; color: inherit; text-align: left; }
+.signal-row[aria-current="true"] { border-left-color: var(--accent); background: var(--accent-soft); }
+.signal-main { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.signal-main .row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.signal-head { display: flex; align-items: center; gap: 8px; }
+.signal-detail h2 { margin: 8px 0; font: 650 var(--t-card) var(--font-sans); }
+.dash-box { margin: 0; border: 1px dashed var(--border-strong); border-radius: var(--r-card); padding: 12px; color: var(--ink-2); }
+.callout { background: var(--accent-soft); color: var(--ink); border-radius: var(--r-card); padding: 12px; }
+.callout p { margin: 0 0 8px; }
+.linkish { border: 0; background: transparent; color: var(--accent); padding: 0; }
+.triage { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.pop-anchor { position: relative; }
+.pop { position: absolute; z-index: 4; left: 0; bottom: calc(100% + 8px); width: min(280px, 80vw); padding: 12px; background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--r-card); }
+.pop fieldset { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.chips button { height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-1); color: var(--ink-2); }
+.chips button[aria-pressed="true"] { color: var(--ink); border-color: var(--accent); background: var(--accent-soft); }
+.decisions { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.decisions th, .decisions td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.decisions th { color: var(--ink-2); font: 600 var(--t-meta) var(--font-sans); }
+.decisions tbody tr { cursor: pointer; }
+.signal-body p { margin: 0 0 8px; }
+@media (max-width: 819px) {
+  .signal-split { display: block; }
+  .signal-split[data-detail="on"] .signal-list { display: none; }
+  .signal-split:not([data-detail="on"]) .signal-detail { display: none; }
+}
 .today b, .metrics b { display: block; font: 650 var(--t-metric) var(--font-sans); color: var(--ink); }
 .today .na, .metrics .na { font: 500 var(--t-card) var(--font-sans); }
 .subline, .today span span { display: block; color: var(--ink-2); font: 400 var(--t-meta) var(--font-sans); }

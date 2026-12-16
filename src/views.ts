@@ -310,6 +310,82 @@ export function waitingEntry(record: BoardRecord, history: ViewsHistory | undefi
   }
 }
 
+export type SignalLink = { id: string; status: string; phase: string; seq: number }
+export type SignalFace = { status: "new" | "progress" | "shipped" | "closed"; statusDrivenBy?: string; note?: string }
+
+export function signalStatus(signal: { status: string; run: { phase: string; reason?: string } }, linked: SignalLink[]): SignalFace {
+  if (signal.run.phase === "cancelled" || signal.status === "cancelled") {
+    const note = signal.run.reason
+    return { status: "closed", ...(note ? { note } : {}) }
+  }
+  const live = linked.filter((row) => row.phase !== "cancelled" && row.status !== "cancelled").sort((a, b) => a.seq - b.seq)
+  if (!live.length) return { status: "new" }
+  const open = live.find((row) => row.status !== "done" && row.phase !== "done")
+  if (open) return { status: "progress", statusDrivenBy: open.id }
+  return { status: "shipped", statusDrivenBy: live[0]!.id }
+}
+
+export function decisionStatus(record: { status: string; run: { phase: string; pending?: { reason?: unknown } } }): "needs" | "decided" | "superseded" | "open" {
+  if (record.run.phase === "cancelled" || record.status === "cancelled") return "superseded"
+  if (record.run.phase === "done" || record.status === "done") return "decided"
+  if (record.run.phase === "awaiting_approval" || record.run.pending?.reason) return "needs"
+  return "open"
+}
+
+const SIGNAL_KINDS = new Set(["idea", "feedback", "risk"])
+const SIGNAL_FILTER = new Set(["new", "progress", "shipped", "closed"])
+const DECISION_FILTER = new Set(["needs", "decided", "superseded"])
+
+export function signalsView(board: Board, now: Date, status?: string | null): { error: "invalid" } | { counts: { new: number; progress: number; shipped: number; closed: number }; items: { id: string; kind: string; title: string; domain: string | null; age: number; status: SignalFace["status"]; statusDrivenBy?: string; links: string[]; note?: string }[] } {
+  if (status && !SIGNAL_FILTER.has(status)) return { error: "invalid" }
+  const records = board.records()
+  const byRef = new Map<string, BoardRecord[]>()
+  for (const record of records) {
+    for (const id of record.refs ?? []) {
+      const list = byRef.get(id) ?? []
+      list.push(record)
+      byRef.set(id, list)
+    }
+  }
+  const counts = { new: 0, progress: 0, shipped: 0, closed: 0 }
+  const rows: { created: string; seq: number; id: string; kind: string; title: string; domain: string | null; age: number; status: SignalFace["status"]; statusDrivenBy?: string; links: string[]; note?: string }[] = []
+  for (const record of records) {
+    if (!SIGNAL_KINDS.has(record.kind)) continue
+    const linked = (byRef.get(record.id) ?? []).sort((a, b) => a.seq - b.seq)
+    const face = signalStatus(record, linked.map((row) => ({ id: row.id, status: row.status, phase: row.run.phase, seq: row.seq })))
+    counts[face.status] += 1
+    const created = board.history(record.id).created
+    rows.push({
+      created, seq: record.seq, id: record.id, kind: record.kind, title: record.title,
+      domain: domainOf(record, board.config), age: ageSeconds(created, now), status: face.status,
+      ...(face.statusDrivenBy ? { statusDrivenBy: face.statusDrivenBy } : {}),
+      links: linked.map((row) => row.id),
+      ...(face.note ? { note: face.note } : {}),
+    })
+  }
+  rows.sort((a, b) => b.created.localeCompare(a.created) || b.seq - a.seq)
+  const items = (status ? rows.filter((row) => row.status === status) : rows).map(({ created: _created, seq: _seq, ...row }) => row)
+  return { counts, items }
+}
+
+export function decisionsView(board: Board, status?: string | null): { error: "invalid" } | { counts: { all: number; needs: number; decided: number; superseded: number }; items: { id: string; title: string; status: string; from?: string; date: string }[] } {
+  if (status && !DECISION_FILTER.has(status)) return { error: "invalid" }
+  const counts = { all: 0, needs: 0, decided: 0, superseded: 0 }
+  const rows: { created: string; seq: number; id: string; title: string; status: string; from?: string; date: string }[] = []
+  for (const record of board.records()) {
+    if (record.kind !== "decision") continue
+    const face = decisionStatus(record)
+    counts.all += 1
+    if (face !== "open") counts[face] += 1
+    const from = record.links.find((link) => link.type === "part_of")?.target
+    const created = board.history(record.id).created
+    rows.push({ created, seq: record.seq, id: record.id, title: record.title, status: face, ...(from ? { from } : {}), date: created.slice(0, 10) })
+  }
+  rows.sort((a, b) => b.created.localeCompare(a.created) || b.seq - a.seq)
+  const items = (status ? rows.filter((row) => row.status === status) : rows).map(({ created: _created, seq: _seq, ...row }) => row)
+  return { counts, items }
+}
+
 function ageSeconds(sinceUtc: string, now: Date): number {
   const parsed = Date.parse(sinceUtc)
   if (!Number.isFinite(parsed)) return 0

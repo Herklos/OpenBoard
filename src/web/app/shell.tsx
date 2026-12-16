@@ -87,6 +87,7 @@ function moveList(delta: number): boolean {
   if (next.hasAttribute("data-row")) next.setAttribute("aria-selected", "true")
   next.focus()
   next.scrollIntoView({ block: "nearest" })
+  if (next.classList.contains("signal-row")) next.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }))
   return true
 }
 
@@ -192,7 +193,15 @@ export function Shell() {
       }
       if (event.key === "Enter") {
         const row = listRows().find(marked)
-        if (row) { event.preventDefault(); row.click() }
+        if (!row) return
+        event.preventDefault()
+        const signalId = row.dataset.id
+        if (row.classList.contains("signal-row") && signalId) {
+          noteDrawerOpener(row)
+          openId.value = signalId
+          return
+        }
+        row.click()
       }
     }
     window.addEventListener("keydown", onKey)

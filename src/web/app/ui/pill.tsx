@@ -21,6 +21,14 @@ const VOCAB: Record<string, { label: string; tone: string; icon?: LucideIcon }> 
   rejected: { label: "Rejected", tone: "danger", icon: X },
   expired: { label: "Expired", tone: "danger", icon: X },
   check: { label: "Check", tone: "danger", icon: X },
+  new: { label: "New", tone: "accent" },
+  progress: { label: "In progress", tone: "accent" },
+  shipped: { label: "Shipped", tone: "ok" },
+  closed: { label: "Not planned", tone: "neutral" },
+  needs: { label: "Needs you", tone: "warn" },
+  decided: { label: "Decided", tone: "ok" },
+  superseded: { label: "Superseded", tone: "neutral" },
+  open: { label: "Open", tone: "neutral" },
 }
 
 export function Pill({ kind }: { kind: string }) {

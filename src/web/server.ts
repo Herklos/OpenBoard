@@ -23,7 +23,8 @@ import { taskWithoutSpecWarning } from "../guards.ts"
 import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
 import { setupView } from "../setup.ts"
-import { pulseFromBoard, viewsFromBoard } from "../views.ts"
+import { decisionsView, pulseFromBoard, signalsView, viewsFromBoard } from "../views.ts"
+
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { cardEvents } from "../observe.ts"
 import { mergeFeed, sessionView, visibleActivity, withJournalSentences } from "./feed.ts"
@@ -822,6 +823,16 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           const limit = limitRaw !== null && /^\d+$/.test(limitRaw) ? Number(limitRaw) : undefined
           const page = cardEvents(board.events, readActivity(boardDir), id, { after, limit, roots: [root], roles: config.roles })
           return json(res, 200, { id, ...page })
+        } finally { board.close() }
+      }
+      if (path === "/api/signals" || path === "/api/product/decisions") {
+        const board = Board.openReadOnly(logPath, config)
+        try {
+          const view = path === "/api/signals"
+            ? signalsView(board, new Date(), search.get("status"))
+            : decisionsView(board, search.get("status"))
+          if ("error" in view) return json(res, 400, { error: "invalid" })
+          return json(res, 200, view)
         } finally { board.close() }
       }
       if (path === "/api/activity") {
