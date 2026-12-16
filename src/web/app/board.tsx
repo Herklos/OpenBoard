@@ -72,7 +72,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [off, setOff] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
-  const [menu, setMenu] = useState("")
+  const [pick, setPick] = useState("")
   const [sheet, setSheet] = useState(false)
   const live = connected.value
   const tick = revision.value
@@ -132,9 +132,9 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
           {SCOPES.map(([id, label]) => <button type="button" role="radio" data-scope={id} aria-checked={query.scope === id ? "true" : "false"} onClick={() => write({ scope: id as BoardQuery["scope"] })}>{label} {payload?.counts[id] ?? 0}</button>)}
         </div>
         <div class="board-menus" data-board-menus>
-          <PickMenu name="epic" label={menuLabel("Epic", query.epic)} search="Search epics" options={epicOptions} value={splitList(query.epic)} open={menu === "epic"} onOpen={() => setMenu("epic")} onClose={() => setMenu("")} onApply={(value) => { write({ epic: value.join(",") }); setMenu("") }} />
-          <PickMenu name="agent" label={menuLabel("Agent", query.agent)} options={agentOptions} value={splitList(query.agent)} open={menu === "agent"} onOpen={() => setMenu("agent")} onClose={() => setMenu("")} onApply={(value) => { write({ agent: value.join(",") }); setMenu("") }} />
-          <PickMenu name="filter" label="Filter" options={typeOptions} value={splitList(query.type)} toggle={{ label: "Blocked", on: query.blocked }} open={menu === "filter"} onOpen={() => setMenu("filter")} onClose={() => setMenu("")} onApply={(value, blocked) => { write({ type: value.join(","), blocked }); setMenu("") }} />
+          <PickMenu name="epic" label={menuLabel("Epic", query.epic)} search="Search epics" options={epicOptions} value={splitList(query.epic)} open={pick === "epic"} onOpen={() => setPick("epic")} onClose={() => setPick("")} onApply={(value) => { write({ epic: value.join(",") }); setPick("") }} />
+          <PickMenu name="agent" label={menuLabel("Agent", query.agent)} options={agentOptions} value={splitList(query.agent)} open={pick === "agent"} onOpen={() => setPick("agent")} onClose={() => setPick("")} onApply={(value) => { write({ agent: value.join(",") }); setPick("") }} />
+          <PickMenu name="filter" label="Filter" options={typeOptions} value={splitList(query.type)} toggle={{ label: "Blocked", on: query.blocked }} open={pick === "filter"} onOpen={() => setPick("filter")} onClose={() => setPick("")} onApply={(value, blocked) => { write({ type: value.join(","), blocked }); setPick("") }} />
         </div>
         <button type="button" class="board-filter board-filters-btn" data-board-filters onClick={() => setSheet(true)}>Filters</button>
       </div>

@@ -205,7 +205,7 @@ export type BoardOptions = {
   noEpic: number
 }
 
-export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: string; epic?: string; agent?: string; type?: string; blocked?: string }): {
+export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: string; epic?: string; agent?: string; type?: string; blocked?: boolean }): {
   columns: { stage: string; cards: TabCard[] }[]
   offscreen: { failed: number; cancelled: number; columns: { stage: string; cards: TabCard[] }[] }
   counts: { all: number; features: number; bugs: number; ops: number }
@@ -217,7 +217,7 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
   const epicWanted = new Set(listParam(opts.epic))
   const agentWanted = new Set(listParam(opts.agent).map((role) => role.toLowerCase()))
   const typeWanted = new Set(listParam(opts.type).map((type) => type.toLowerCase()))
-  const blockedOnly = opts.blocked === "1"
+  const blockedOnly = opts.blocked === true
   const records = board.records()
   const byId = new Map(records.map((record) => [record.id, record]))
   const events = board.events

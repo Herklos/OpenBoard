@@ -797,7 +797,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             epic: search.get("epic") ?? undefined,
             agent: search.get("agent") ?? undefined,
             type: search.get("type") ?? undefined,
-            blocked: search.get("blocked") ?? undefined,
+            blocked: search.get("blocked") === "1",
           }))
         } finally { board.close() }
       }

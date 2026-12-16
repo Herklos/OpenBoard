@@ -106,7 +106,10 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   const params = hashSearch(hash).params
   const scope = params.get("scope")
   const q = params.get("q") ?? ""
-  const chips = [tabLabel, scope === "features" ? "Features" : scope === "bugs" ? "Bugs" : scope === "ops" ? "Ops" : "All", q && `search "${q}"`].filter(Boolean) as string[]
+  const epic = params.get("epic")
+  const agent = params.get("agent")
+  const type = params.get("type")
+  const chips = [tabLabel, scope === "features" ? "Features" : scope === "bugs" ? "Bugs" : scope === "ops" ? "Ops" : "All", q && `search "${q}"`, epic && `epic ${epic}`, agent && `agent ${agent}`, type && `type ${type}`, params.get("blocked") === "1" && "Blocked"].filter(Boolean) as string[]
   return (
     <div class="view-pop">
       <button ref={btn} type="button" class="domain-switch" data-marker="views" aria-haspopup="menu" aria-expanded={open ? "true" : "false"} onClick={() => setOpen((value) => !value)}>{label} ▾</button>

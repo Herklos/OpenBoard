@@ -7,6 +7,7 @@ import { loadConfig } from "../src/config.ts"
 import type { Config } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import type { BoardRecord } from "../src/store.ts"
+import { capturedQuery, keepBoardQuery } from "../src/view-query.ts"
 import { hashSearch, readBoardQuery, resolveRoute, withBoardQuery, type RouteRow } from "../src/web/app/route.ts"
 import { stepChip, stepTitle } from "../src/text.ts"
 import { A, doneTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
@@ -196,6 +197,8 @@ test("a board link keeps scope and q and still opens the board", () => {
   assert.equal(filters.blocked, true)
   assert.equal(withBoardQuery("#/board?card=T-1", "all", "", { epic: "E-1", agent: "builder", type: "Bug", blocked: true }), "#/board?card=T-1&epic=E-1&agent=builder&type=Bug&blocked=1")
   assert.equal(withBoardQuery("#/board?epic=E-1&scope=ops", "all", ""), "#/board?epic=E-1")
+  assert.equal(keepBoardQuery("epic=E-1&agent=builder&type=Bug&blocked=1&card=T-1"), "epic=E-1&agent=builder&type=Bug&blocked=1")
+  assert.equal(capturedQuery("#/board?scope=bugs&epic=E-1&blocked=1", "board"), "scope=bugs&epic=E-1&blocked=1&tab=board")
 })
 
 test("board filters keep an epic's descendants, none, agent, type and blocked, and counts follow the other filters", async () => {
@@ -234,10 +237,10 @@ test("board filters keep an epic's descendants, none, agent, type and blocked, a
   assert.equal(ids(eitherRole).includes(finished), true)
   const bugs = boardTab(t.board, { now, type: "bug" })
   assert.deepEqual(ids(bugs), [bug.id])
-  const blocked = boardTab(t.board, { now, blocked: "1" })
+  const blocked = boardTab(t.board, { now, blocked: true })
   assert.equal(ids(blocked).includes(bug.id), true)
   assert.equal(ids(blocked).includes(child.id), false)
-  const both = boardTab(t.board, { now, epic: "none", type: "Bug", blocked: "1" })
+  const both = boardTab(t.board, { now, epic: "none", type: "Bug", blocked: true })
   assert.deepEqual(ids(both), [bug.id])
   assert.deepEqual(ids(boardTab(t.board, { now, epic: epic.id, type: "bug" })), [])
   assert.equal(epicHit.total, all.total)
