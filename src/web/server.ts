@@ -612,7 +612,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       throw error
     }
     try { return queueAction(res, payload, meta) }
-    finally { lock.release(); clickReplies.delete(res) }
+    finally {
+      lock.release()
+      if (!res.headersSent) clickReplies.get(res)?.({ status: 500, empty: true })
+      clickReplies.delete(res)
+    }
   }
 
   const queueChoice = (res: ServerResponse, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }) => {
