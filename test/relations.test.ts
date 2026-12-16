@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { A, codeOf, doneTask, openTask, tmpBoard } from "./helpers.ts"
+import { A, codeOf, doneTask, openTask, tmpBoard, waitForInbox } from "./helpers.ts"
 import { loadConfig } from "../src/config.ts"
 import { run } from "../src/cli.ts"
 import { EventLog } from "../src/events.ts"
@@ -280,9 +280,7 @@ test("link and unlink print the relation the owner typed", async () => {
   const apply = async (args: string[]) => {
     p.clear()
     const pending = p.cli([...args, "--wait", "3"])
-    const inbox = join(p.boardDir, "inbox")
-    for (let i = 0; i < 50 && !readdirSync(inbox).some((name) => name.endsWith(".json")); i++)
-      await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForInbox(join(p.boardDir, "inbox"))
     await drainInbox(p.board, p.boardDir)
     return pending
   }

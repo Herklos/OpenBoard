@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import http from "node:http"
-import { cpSync, mkdirSync, readdirSync } from "node:fs"
+import { cpSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
@@ -14,7 +14,7 @@ import { viewsFromBoard } from "../src/views.ts"
 import { afterFile, needSection } from "../src/web/app/model.ts"
 import { boardHealth } from "../src/health.ts"
 import { metaLine, runningEmpty } from "../src/web/app/present.ts"
-import { ROOT, tmp, tmpBoard } from "./helpers.ts"
+import { ROOT, tmp, tmpBoard, waitForInbox } from "./helpers.ts"
 
 const SENTENCE = "T-1 can't start: needs an approved spec (cite S-n, or file it as a spec)"
 const WARNING = "T-1 has no approved spec: the builder will not start it until it cites an approved spec row (S-n) or you file it as a spec"
@@ -120,13 +120,7 @@ test("filing a task without cites warns from the tool, the inbox and the CLI", a
   child.stderr?.setEncoding("utf8")
   child.stdout?.on("data", (chunk) => { out += chunk })
   child.stderr?.on("data", (chunk) => { out += chunk })
-  for (let i = 0; i < 50; i++) {
-    let names: string[] = []
-    try { names = readdirSync(join(boardDir, "inbox")) } catch { names = [] }
-    if (names.some((entry) => entry.endsWith(".json"))) break
-    if (child.exitCode !== null) break
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
+  await waitForInbox(join(boardDir, "inbox"), { child })
   await drainInbox(board, boardDir)
   const code = await new Promise<number>((resolve) => child.once("exit", (value) => resolve(value ?? 1)))
   assert.equal(code, 0, out)

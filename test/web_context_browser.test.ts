@@ -1,7 +1,5 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
@@ -9,7 +7,7 @@ import { addAgentNote } from "../src/context.ts"
 import { drainInbox } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, tmpProject } from "./helpers.ts"
+import { attachChromePage, findChrome, stylesReadySource, tmpProject, waitFor } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -21,24 +19,8 @@ function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): 
 }
 
 async function openChrome(browser: string) {
-  const profile = mkdtempSync(join(tmpdir(), "ob-context-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
-  let debug = ""
-  chrome.stderr.setEncoding("utf8")
-  chrome.stderr.on("data", (chunk) => { debug += chunk })
-  const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
-  }
-  const started = Date.now()
-  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
-  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
-  if (!port) { await close(); assert.fail(debug) }
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
-  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
-  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  const page = await attachChromePage(browser, "web-context")
+  const ws = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
@@ -56,18 +38,17 @@ async function openChrome(browser: string) {
   await send("Page.enable")
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
-  return { send, read, close: async () => { ws.close(); await close() } }
+  return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 
 async function loadedContextText(page: Awaited<ReturnType<typeof openChrome>>) {
-  const until = Date.now() + 8_000
   let text = ""
-  while (Date.now() < until) {
+  const ok = await waitFor(async () => {
     text = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
-    if (text && !text.includes("Loading…")) return text
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-  assert.fail(`context still loading: ${text}`)
+    return Boolean(text && !text.includes("Loading…"))
+  }, { timeout: 60_000, interval: 50 })
+  if (!ok) assert.fail(`context still loading: ${text}`)
+  return text
 }
 
 async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, theme: "dark" | "light", nonce = "1") {
@@ -92,6 +73,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
   const page = await openChrome(browser)
   const axe = async () => {
+    await page.read(stylesReadySource)
     await page.read(axeSource)
     return await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
   }
@@ -115,13 +97,11 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
       for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
         await show(page, url, theme, `filled-${theme}-${width}`)
-        const untilSaved = Date.now() + 8_000
         let text = ""
-        while (Date.now() < untilSaved) {
+        await waitFor(async () => {
           text = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
-          if (text.includes("5 of 5 notes") && text.includes("Saved")) break
-          await new Promise((resolve) => setTimeout(resolve, 80))
-        }
+          return text.includes("5 of 5 notes") && text.includes("Saved")
+        }, { timeout: 60_000, interval: 80 })
         assert.match(text, /5 of 5 notes/)
         assert.match(text, /Saved/)
         assert.deepEqual(await axe(), [], `${theme} ${width} filled`)
@@ -132,13 +112,11 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
         assert.equal(await page.read(`document.activeElement && document.activeElement.id`), "guidance")
         assert.deepEqual(await axe(), [], `${theme} ${width} over limit`)
         await page.read(`document.querySelector('[aria-label^="Delete note"]').click(); true`)
-        const focusUntil = Date.now() + 2_000
         let focused = ""
-        while (Date.now() < focusUntil) {
+        await waitFor(async () => {
           focused = String(await page.read(`document.activeElement && document.activeElement.getAttribute("aria-label")`) ?? "")
-          if (focused === "Cancel") break
-          await new Promise((resolve) => setTimeout(resolve, 30))
-        }
+          return focused === "Cancel"
+        }, { timeout: 60_000, interval: 30 })
         assert.equal(focused, "Cancel")
         const hit = await page.read(`(() => {
           const node = document.querySelector('[role="dialog"] [aria-label="Cancel"]')
@@ -163,13 +141,11 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
         })()`) as number
         assert.ok(contrast >= 4.5, `${theme} delete contrast ${contrast}`)
         await page.read(`document.querySelector('[role="dialog"] [aria-label="Cancel"]').click(); true`)
-        const backUntil = Date.now() + 2_000
         let back = ""
-        while (Date.now() < backUntil) {
+        await waitFor(async () => {
           back = String(await page.read(`document.activeElement && document.activeElement.getAttribute("aria-label")`) ?? "")
-          if (back.startsWith("Delete note")) break
-          await new Promise((resolve) => setTimeout(resolve, 30))
-        }
+          return back.startsWith("Delete note")
+        }, { timeout: 60_000, interval: 30 })
         assert.match(back, /^Delete note /)
         assert.deepEqual(await axe(), [], `${theme} ${width} delete`)
       }
@@ -183,25 +159,21 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     const boardDir = join(project.dir, ".board")
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
-    const until = Date.now() + 8_000
     let saved = ""
-    while (Date.now() < until) {
+    await waitFor(async () => {
       saved = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
-      if (saved === "Round trip") break
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
+      return saved === "Round trip"
+    }, { timeout: 60_000, interval: 100 })
     assert.equal(saved, "Round trip")
     await page.read(`document.querySelector('[aria-label^="Delete note"]').click(); true`)
     await page.read(`document.querySelector('[role="dialog"] [aria-label="Delete note"]').click(); true`)
     const again = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(again, boardDir) } finally { again.close() }
-    const gone = Date.now() + 8_000
     let warn = true
-    while (Date.now() < gone) {
+    await waitFor(async () => {
       warn = Boolean(await page.read(`document.body.innerText.includes("5 of 5 notes")`))
-      if (!warn) break
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
+      return !warn
+    }, { timeout: 60_000, interval: 100 })
     assert.equal(warn, false)
   } finally {
     await page.close()
@@ -225,6 +197,7 @@ test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChr
         const text = await loadedContextText(page)
         assert.match(text, /Read-only link: this page was opened with --read-only\./)
         assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']")`), null)
+        await page.read(stylesReadySource)
         await page.read(axeSource)
         const violations = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
         assert.deepEqual(violations, [], `${theme} ${width} read-only`)
@@ -275,13 +248,11 @@ test("save stays disabled until the first context load finishes", { skip: chrome
     assert.deepEqual(queued, [])
     assert.match(readFileSync(yaml, "utf8"), /Keep me/)
     await page.read(`window.__releaseContext = true`)
-    const until = Date.now() + 8_000
     let pitch = ""
-    while (Date.now() < until) {
+    await waitFor(async () => {
       pitch = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
-      if (pitch === "Keep me") break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+      return pitch === "Keep me"
+    }, { timeout: 60_000, interval: 50 })
     assert.equal(pitch, "Keep me")
     assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), false)
   } finally {

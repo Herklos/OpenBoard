@@ -1,7 +1,7 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
-import { existsSync, mkdtempSync, mkdirSync, cpSync } from "node:fs"
-import { execFileSync, spawnSync } from "node:child_process"
+import { existsSync, mkdtempSync, mkdirSync, cpSync, readdirSync, rmSync } from "node:fs"
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Board } from "../src/store.ts"
@@ -132,6 +132,99 @@ export function fixturePids(...args: string[]): number[] {
     if (args.some((arg) => tokens.includes(arg))) pids.push(Number(match[1]))
   }
   return pids
+}
+
+export async function waitFor(fn: () => boolean | Promise<boolean>, options?: { timeout?: number; interval?: number }): Promise<boolean> {
+  const timeout = options?.timeout ?? 30_000
+  const interval = options?.interval ?? 20
+  const deadline = Date.now() + timeout
+  for (;;) {
+    if (await fn()) return true
+    if (Date.now() >= deadline) return false
+    await new Promise((resolve) => setTimeout(resolve, interval))
+  }
+}
+
+export async function waitForInbox(dir: string, options?: { timeout?: number; child?: { exitCode: number | null } }): Promise<boolean> {
+  return waitFor(() => {
+    if (options?.child && options.child.exitCode !== null) return true
+    try { return readdirSync(dir).some((name) => name.endsWith(".json")) } catch { return false }
+  }, { timeout: options?.timeout ?? 15_000, interval: 20 })
+}
+
+export const stylesReadySource = `(async () => {
+  const pending = []
+  if (document.fonts && document.fonts.ready) pending.push(document.fonts.ready)
+  for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
+    if (link.sheet) continue
+    pending.push(new Promise((resolve) => {
+      link.addEventListener("load", () => resolve(true), { once: true })
+      link.addEventListener("error", () => resolve(true), { once: true })
+    }))
+  }
+  await Promise.all(pending)
+  return true
+})()`
+
+const chromeByKey = new Map<string, { proc: ChildProcess; port: string; profile: string; pages: number }>()
+const chromeAlloc = new Map<string, Promise<unknown>>()
+
+export async function attachChromePage(executable: string, key: string): Promise<{ webSocketDebuggerUrl: string; close: () => Promise<void> }> {
+  const previous = chromeAlloc.get(key) ?? Promise.resolve()
+  const allocated = previous.then(() => openChromePage(executable, key), () => openChromePage(executable, key))
+  chromeAlloc.set(key, allocated.then(() => {}, () => {}))
+  return allocated
+}
+
+async function openChromePage(executable: string, key: string): Promise<{ webSocketDebuggerUrl: string; close: () => Promise<void> }> {
+  let shared = chromeByKey.get(key)
+  if (!shared || shared.proc.exitCode !== null) {
+    const profile = mkdtempSync(join(tmpdir(), `ob-chrome-${key}-`))
+    const proc = spawn(executable, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+    let debug = ""
+    proc.stderr!.setEncoding("utf8")
+    proc.stderr!.on("data", (chunk) => { debug += chunk })
+    const started = Date.now()
+    while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
+    const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
+    if (!port) {
+      proc.kill("SIGTERM")
+      throw new Error(debug || "chrome did not start")
+    }
+    shared = { proc, port, profile, pages: 0 }
+    chromeByKey.set(key, shared)
+    const owned = shared
+    process.once("exit", () => {
+      try { owned.proc.kill("SIGTERM") } catch { /* already gone */ }
+      try { rmSync(owned.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
+    })
+  }
+  const list = await (await fetch(`http://127.0.0.1:${shared.port}/json/list`)).json() as { id: string; type: string; webSocketDebuggerUrl?: string }[]
+  const fresh = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl && shared!.pages === 0) ?? list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
+  let webSocketDebuggerUrl = fresh?.webSocketDebuggerUrl
+  let targetId = fresh?.id ?? ""
+  if (shared.pages > 0 || !webSocketDebuggerUrl) {
+    const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT" })
+    const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
+    webSocketDebuggerUrl = body.webSocketDebuggerUrl
+    targetId = body.id ?? ""
+  }
+  if (!webSocketDebuggerUrl) throw new Error("no page target")
+  shared.pages += 1
+  const slot = shared
+  const id = targetId
+  return {
+    webSocketDebuggerUrl,
+    close: async () => {
+      slot.pages -= 1
+      if (id) await fetch(`http://127.0.0.1:${slot.port}/json/close/${id}`).catch(() => undefined)
+      if (slot.pages > 0) return
+      slot.proc.kill("SIGTERM")
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      try { rmSync(slot.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
+      if (chromeByKey.get(key) === slot) chromeByKey.delete(key)
+    },
+  }
 }
 
 export async function killFixtureChildren(...args: string[]): Promise<void> {
