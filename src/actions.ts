@@ -1,4 +1,5 @@
 import { LIMITS, NOTE_ID, STAGES } from "./context.ts"
+import { parseViewName, parseViewQuery } from "./view-query.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { parseRepeat, RepeatError } from "./repeat.ts"
 import { Board, KINDS } from "./store.ts"
@@ -145,6 +146,15 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     if (raw.replace === true) args.replace = true
     if (raw.close === true) args.close = true
     return { action, args }
+  }
+  if (action === "save_view" || action === "delete_view") {
+    const name = parseViewName(raw.name)
+    if (!name.ok) return { error: name.error, field: name.field, message: name.message }
+    if (action === "delete_view") return { action, args: { name: name.name } }
+    if (raw.query === undefined) return { error: "invalid", field: "query", message: "A view query is required." }
+    const query = parseViewQuery(raw.query)
+    if (!query.ok) return { error: query.error, field: query.field, message: query.message }
+    return { action, args: { name: name.name, query: query.query } }
   }
   if (action === "runner_resume") {
     const role = plain("role")
