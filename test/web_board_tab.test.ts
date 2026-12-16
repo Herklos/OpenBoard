@@ -94,11 +94,13 @@ test("board tab columns, scope, search and contrast at 1280, 820 and 390", { ski
             tops, equal: tops.length > 0 && tops.every((top) => Math.abs(top - tops[0]) < 1),
             review: review ? Math.round(review.getBoundingClientRect().width) : 0,
             off, wrap,
+            legacy: document.querySelectorAll(".board-cols").length,
             switcher: Boolean(document.querySelector("[data-col-switch]")),
             needs: document.querySelector("[data-col='needs_you']")?.getAttribute("aria-pressed") || "",
             scroll: document.querySelector("[data-board-scroll]") ? getComputedStyle(document.querySelector("[data-board-scroll]")).flexWrap : "",
           }
-        })()`) as { equal: boolean; review: number; off: string; switcher: boolean; needs: string; scroll: string; tops: number[] }
+        })()`) as { equal: boolean; review: number; off: string; legacy: number; switcher: boolean; needs: string; scroll: string; tops: number[] }
+        assert.equal(layout.legacy, 0, `${theme} ${width} legacy board`)
         if (width >= 820) {
           assert.equal(layout.equal, true, `${theme} ${width} ${layout.tops?.join(",")}`)
           assert.equal(layout.scroll, "nowrap", `${theme} ${width}`)
