@@ -96,7 +96,7 @@ test("GET /api/board returns stages, scope counts and search, and a read-only to
   board.cancel(dropped.id, "nope")
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
   const call = (path: string, authorization?: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
     const req = http.request({ hostname: "127.0.0.1", port: web.port, path, method: "GET", headers: { host: `127.0.0.1:${web.port}`, ...(authorization ? { authorization } : {}) } }, (res) => {
       const chunks: Buffer[] = []

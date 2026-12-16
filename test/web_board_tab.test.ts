@@ -11,9 +11,9 @@ import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 
-function chromeSkip(): string | false {
-  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) return "sandbox not usable"
-  if (!findChrome()) return "no Chrome"
+function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
+  if (!chrome) return "no Chrome"
   return false
 }
 
@@ -55,7 +55,7 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
-test("board tab columns, scope, search and contrast at 1280, 820 and 390", { skip: chromeSkip() }, async () => {
+test("board tab columns, scope, search and contrast at 1280, 820 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
