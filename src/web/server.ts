@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { isDeepStrictEqual } from "node:util"
 import { actionFrom, isChatText } from "../actions.ts"
+import { cardVersion, conflictSentence } from "../card-version.ts"
 import { ChatStore, targetChanged, type Proposal } from "../chat.ts"
 import { basename, dirname, join, resolve, sep } from "node:path"
 import { readAgentModels } from "../agent-models.ts"
@@ -34,6 +35,7 @@ import { mergeFeed, sessionView, visibleActivity, withJournalSentences } from ".
 import { renderToday, renderWorking, todayFacts, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
 import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./queue.ts"
+import { createClicks, type ClickDone } from "./clicks.ts"
 import { openUrl } from "./open.ts"
 
 const GENESIS = "0".repeat(64)
@@ -74,6 +76,20 @@ export type WebOptions = {
   plugin?: Buffer
   open?: boolean
   opener?: (url: string) => void | Promise<void>
+  now?: () => Date
+  clickMax?: number
+}
+
+function readClick(value: unknown): string | undefined | false {
+  if (value === undefined) return
+  if (typeof value !== "string" || value.length < 8 || value.length > 64 || /\p{Cc}/u.test(value)) return false
+  return value
+}
+
+function readBase(value: unknown): number | undefined | false {
+  if (value === undefined) return
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return false
+  return value
 }
 
 export const ACTION_MAX = 8192
@@ -148,6 +164,8 @@ type Snap = {
   error?: string
 }
 
+const clickReplies = new WeakMap<ServerResponse, (done: ClickDone) => void>()
+
 function send(res: ServerResponse, status: number, body: string, type: string, extra: Record<string, string> = {}): void {
   const bytes = Buffer.byteLength(body)
   res.writeHead(status, { ...SECURITY, "Content-Type": type, "Content-Length": String(bytes), ...extra })
@@ -156,6 +174,7 @@ function send(res: ServerResponse, status: number, body: string, type: string, e
 }
 
 function empty(res: ServerResponse, status: number, extra: Record<string, string> = {}): void {
+  clickReplies.get(res)?.({ status, empty: true })
   send(res, status, "", "text/plain; charset=utf-8", extra)
 }
 
@@ -430,7 +449,22 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     return names.has(value)
   }
 
-  const json = (res: ServerResponse, status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json; charset=utf-8")
+  const clicks = createClicks(() => (options.now ?? (() => new Date()))().getTime(), options.clickMax)
+  const clock = () => options.now?.() ?? new Date()
+  const json = (res: ServerResponse, status: number, body: unknown) => {
+    clickReplies.get(res)?.({ status, body })
+    return send(res, status, JSON.stringify(body), "application/json; charset=utf-8")
+  }
+  const staleCard = (id: string, action: string, baseVersion: number | undefined): { code: "card_changed"; cardId: string; version: number; sentence: string } | undefined => {
+    if (baseVersion === undefined) return
+    const board = Board.openReadOnly(logPath, config)
+    try {
+      try { board.get(id) } catch { return }
+      const version = cardVersion(board.events, id)
+      if (version === baseVersion) return
+      return { code: "card_changed", cardId: id, version, sentence: conflictSentence(board, id, action, clock()) }
+    } finally { board.close() }
+  }
 
   const readLimited = (req: IncomingMessage, limit: number) => new Promise<Buffer | null>((resolve, reject) => {
     const chunks: Buffer[] = []
@@ -539,6 +573,27 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     let parsed: unknown
     try { parsed = JSON.parse(raw.toString("utf8")) } catch { return json(res, 400, { error: "invalid" }) }
     const payload = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+    const clickId = readClick(payload.clickId)
+    if (clickId === false) return json(res, 400, { error: "invalid" })
+    const baseVersion = readBase(payload.baseVersion)
+    if (baseVersion === false) return json(res, 400, { error: "invalid" })
+    delete payload.clickId
+    delete payload.baseVersion
+    const meta = { ...(typeof clickId === "string" ? { click: clickId } : {}), ...(typeof baseVersion === "number" ? { baseVersion } : {}) }
+    if (typeof clickId === "string") {
+      const prior = clicks.take(clickId)
+      if (prior) {
+        const done = await prior
+        if (done.empty) return empty(res, done.status)
+        return json(res, done.status, done.body)
+      }
+      let settled = false
+      clickReplies.set(res, (done) => {
+        if (settled) return
+        settled = true
+        clicks.finish(clickId, done)
+      })
+    }
     {
       const guard = Board.openReadOnly(logPath, config)
       try {
@@ -557,11 +612,15 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (error instanceof LockHeld) return json(res, 409, { error: "already_queued" })
       throw error
     }
-    try { return queueAction(res, payload) }
-    finally { lock.release() }
+    try { return queueAction(res, payload, meta) }
+    finally {
+      lock.release()
+      if (!res.headersSent) clickReplies.get(res)?.({ status: 500, empty: true })
+      clickReplies.delete(res)
+    }
   }
 
-  const queueChoice = (res: ServerResponse, payload: Record<string, unknown>) => {
+  const queueChoice = (res: ServerResponse, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }) => {
     const { id, option, hash, note } = payload
     if (typeof id !== "string" || typeof option !== "string" || typeof hash !== "string" ||
       (note !== undefined && typeof note !== "string")) return json(res, 400, { error: "invalid" })
@@ -587,8 +646,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const waiting = waitingItems(boardDir).find(({ item }) =>
         ["approve", "reject", "requeue", "cancel"].includes(item.action) && members.some((member) => member.id === item.args.id))
       if (waiting) return json(res, 409, { error: "already_queued", action: waiting.item.action, requestId: waiting.item.id })
+      const changed = staleCard(id, choice.action, meta.baseVersion)
+      if (changed) return json(res, 409, changed)
       const [lead] = members.map((member) => deposit(boardDir, choice.action,
-        { id: member.id, note: choice.note, choice: true }, decisionSeen(member), now, "web"))
+        { id: member.id, note: choice.note, choice: true }, decisionSeen(member), now, "web", undefined, meta.click || meta.baseVersion !== undefined ? meta : undefined))
       return json(res, 202, { queued: lead!.name, requestId: lead!.item.id })
     } catch (error) {
       if (!(error instanceof BoardError)) throw error
@@ -597,7 +658,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     } finally { board.close() }
   }
 
-  const queueAction = (res: ServerResponse, payload: Record<string, unknown>) => {
+  const queueAction = (res: ServerResponse, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }) => {
     const { action: name, proposalId, via, ...fields } = payload
     if (name === "proposal_reject") {
       if (via !== "web" || typeof proposalId !== "string" || Object.keys(fields).length !== 0) return json(res, 400, { error: "invalid" })
@@ -618,9 +679,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (stored.action !== name || !isDeepStrictEqual(stored.fields, fields)) return json(res, 409, { error: "proposal_mismatch" })
       proposal = stored
     }
-    if (name === "choose" && !proposal) return queueChoice(res, payload)
+    if (name === "choose" && !proposal) return queueChoice(res, payload, meta)
     const action = actionFrom(payload)
     if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}), ...(action.field ? { field: action.field } : {}) })
+    if (typeof action.args.id === "string") {
+      const changed = staleCard(action.args.id, action.action, meta.baseVersion)
+      if (changed) return json(res, 409, changed)
+    }
     if (action.action === "note_delete" && !existsSync(join(boardDir, "notes", `${String(action.args.id)}.md`)))
       return json(res, 404, { error: "not_found" })
     if (action.action === "rule_change" && action.args.version !== rulesVersion(boardDir))
@@ -670,7 +735,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         seen = { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: proposal.targetHash }
       } finally { board.close() }
     }
-    const queued = deposit(boardDir, action.action, action.args, seen, new Date(), "web", proposal?.id)
+    const queued = deposit(boardDir, action.action, action.args, seen, new Date(), "web", proposal?.id, meta.click || meta.baseVersion !== undefined ? meta : undefined)
     let warning: string | undefined
     if (action.action === "file" && action.args.kind === "task" && !(Array.isArray(action.args.cites) && action.args.cites.length)) {
       let next = "T-1"
