@@ -13,7 +13,7 @@ import { Board } from "../src/store.ts"
 import { TOOLS, runTool } from "../src/tools.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { formatTree, rollup } from "../src/rollup.ts"
-import { resolveRelation } from "../src/relations.ts"
+import { relationLines, resolveRelation } from "../src/relations.ts"
 import { recordUsage } from "../src/stats.ts"
 
 const ideas = (t: ReturnType<typeof tmpBoard>, n = 3) => Array.from({ length: n }, (_, i) => t.board.file({ kind: "idea", title: `idea ${i + 1}` }, "roadmapper").id)
@@ -325,6 +325,12 @@ test("tree names each record and prints cost only after a session", () => {
   const again = board.records()
   const priced = formatTree(epic, again, (id) => again.find((record) => record.id === id), recordUsage(board.events))
   assert.match(priced, new RegExp(`^${epic} Ship it epic open 1/2 \\(50%\\) \\$1\\.50 \\+1 unknown$`, "m"))
+})
+
+test("relation lines flatten a title that contains a newline and an escape", () => {
+  const title = "Bad\n\u001bTitle"
+  const lines = relationLines({ relations: { parent: [{ id: "E-1", title }] } })
+  assert.deepEqual(lines, ["Relations", "  parent: E-1 Bad Title"])
 })
 
 test("show prints the record view relations", async () => {

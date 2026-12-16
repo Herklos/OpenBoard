@@ -1,5 +1,7 @@
 // One hierarchy read model. Stored part_of is the parent. A task with no part_of and one cite of a spec row uses that spec as a derived parent.
 
+import { oneLine } from "./text.ts"
+
 export type HierarchyRecord = {
   id: string
   kind: string
@@ -139,7 +141,10 @@ export function relationLines(record: {
 }): string[] {
   const rel = record.relations
   if (!rel) return []
-  const names = (rows: RelationBrief[] | undefined) => (rows ?? []).map((row) => row.title ? `${row.id} ${row.title}` : row.id).join(", ")
+  const names = (rows: RelationBrief[] | undefined) => (rows ?? []).map((row) => {
+    const title = row.title ? oneLine(row.title).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "") : ""
+    return title ? `${row.id} ${title}` : row.id
+  }).join(", ")
   const lines: string[] = []
   const parent = names(rel.parent)
   if (parent) lines.push(`parent: ${parent}`)
