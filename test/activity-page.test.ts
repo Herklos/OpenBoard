@@ -38,6 +38,7 @@ function page(events: { ts: string; type: string; data: Record<string, unknown> 
       summary: string
       eventCount: number
       updates?: number
+      events?: number
       changes?: { field: string; from: string; to: string }[]
     }[]
     cursor?: string
@@ -137,12 +138,14 @@ test("consecutive edits fold into one row with old to new values", () => {
   ])
   assert.equal(edit!.card, "T-1")
   assert.equal(edit!.day, "2026-12-10")
+  assert.equal(edit!.events, undefined)
   const handoff = seen.rows.find((row) => row.summary === "left a handoff")
   assert.ok(handoff)
   assert.equal(JSON.stringify(seen).includes("secret handoff body"), false)
   const runner = seen.rows.filter((row) => row.kind === "runner")
   assert.equal(runner.length, 1)
   assert.equal(runner[0]!.eventCount, 3)
+  assert.equal(runner[0]!.events, undefined)
   assert.equal(runner[0]!.summary, "quiet")
 })
 

@@ -661,7 +661,7 @@ export function activityPage(input: {
     const { sort, ...rest } = row
     if (!rest.changes?.length) delete rest.changes
     if (!rest.updates || rest.updates < 2) delete rest.updates
-    if (rest.eventCount > 1) rest.events = rest.eventCount
+    if (rest.tools?.total && rest.eventCount > 1) rest.events = rest.eventCount
     else delete rest.events
     if (!rest.reason) delete rest.reason
     if (!rest.tools?.total) delete rest.tools

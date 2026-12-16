@@ -237,7 +237,7 @@ export function ActivityScreen() {
                     <p class="feed-sub">
                       {row.reason ? <span>{row.reason}</span> : null}
                       {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)}
-                      {row.events && row.events > 1 ? <button type="button" class="linkish" aria-expanded={opened} onClick={() => setOpen(opened ? null : key)}>{eventLabel(row.events)}</button> : null}
+                      {row.tools && row.tools.total > 0 && row.events && row.events > 1 ? <button type="button" class="linkish" aria-expanded={opened} onClick={() => setOpen(opened ? null : key)}>{eventLabel(row.events)}</button> : null}
                     </p>
                     {opened && row.tools ? <p class="tool-fold">{toolFold(row.tools)}</p> : null}
                   </article>
