@@ -23,6 +23,12 @@ const SESSION_TYPES = new Set([
 
 export type ActivityChange = { field: string; from: string; to: string }
 
+export type ActivityWho = { kind: "agent" | "you" | "system"; name: string }
+
+export type ActivityPill = { code: string; label: string }
+
+export type ActivityTools = { total: number; byName: Record<string, number> }
+
 export type ActivityRow = {
   ts: string
   day: string
@@ -39,6 +45,32 @@ export type ActivityRow = {
   updates?: number
   changes?: ActivityChange[]
   problem?: true
+  who: ActivityWho
+  verb: string
+  pill?: ActivityPill
+  reason?: string
+  events?: number
+  tools?: ActivityTools
+  signal?: string
+  costUsd?: number
+}
+
+export type ActivityDay = { day: string; items: number; costUsd: number }
+
+export type ActivityHour = { count: number; minutes: number }
+
+export type ActivitySummary = {
+  sessions: number
+  cardsDone: number
+  mostActiveRole: string | null
+  perHour: number[]
+  mostlyRole: string | null
+  cardsAdvanced: number
+  waitingOnYou: number
+  costUsd: number
+  hours: ActivityHour[]
+  peak: { hour: number; minutes: number }
+  lastActivityAt?: string
 }
 
 type Atom = ActivityRow & { sort: string }
@@ -167,6 +199,64 @@ function stamp(ts: string): { day: string; clock: string } {
   return { day: iso.slice(0, 10), clock: iso.slice(11, 16) }
 }
 
+const PILL_LABEL: Record<string, string> = {
+  advanced: "Advanced",
+  done: "Advanced",
+  approved: "Approved",
+  rejected: "Rejected",
+  failed: "Failed",
+  check: "Check failed",
+  expired: "Lease expired",
+  held: "Needs you",
+  needs_you: "Needs you",
+}
+
+function whoOf(role: string | undefined): ActivityWho {
+  if (role === "owner") return { kind: "you", name: "You" }
+  if (!role || role === "System") return { kind: "system", name: "OpenBoard" }
+  return { kind: "agent", name: role }
+}
+
+function pillOf(code: string | undefined): ActivityPill | undefined {
+  if (!code || code === "running") return undefined
+  const label = PILL_LABEL[code] ?? (code.charAt(0).toUpperCase() + code.slice(1))
+  return { code, label }
+}
+
+function signalOf(data: Record<string, unknown>): string | undefined {
+  const signal = data.signal
+  if (typeof signal === "string") {
+    const id = clean(signal, 40)
+    return id || undefined
+  }
+  if (isObject(signal) && typeof signal.id === "string") {
+    const id = clean(signal.id, 40)
+    return id || undefined
+  }
+  return undefined
+}
+
+function serverLine(value: string): string | undefined {
+  const text = clean(value, SHORT)
+  if (!text || text.length > SHORT) return undefined
+  return text
+}
+
+function toolsOf(counts: Map<string, number>): ActivityTools | undefined {
+  if (!counts.size) return undefined
+  const byName: Record<string, number> = {}
+  let total = 0
+  for (const [name, count] of counts) {
+    byName[name] = count
+    total += count
+  }
+  return total > 0 ? { total, byName } : undefined
+}
+
+function cents(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
 function iconFor(row: { kind: string; outcome?: string; problem?: true }): string {
   if (row.problem && row.outcome === "rejected") return "rejected"
   if (row.problem && row.outcome === "expired") return "expired"
@@ -193,8 +283,9 @@ export function activityPage(input: {
 }): {
   range: "24h" | "7d" | "30d"
   filter: "all" | "you" | "agents" | "problems"
-  summary: { sessions: number; cardsDone: number; mostActiveRole: string | null; perHour: number[] }
+  summary: ActivitySummary
   problems: number
+  days: ActivityDay[]
   rows: ActivityRow[]
   cursor?: string
 } {
@@ -204,7 +295,22 @@ export function activityPage(input: {
   const start = now - range.span
   const width = range.span / range.buckets
   const perHour = Array.from({ length: range.buckets }, () => 0)
+  const minuteBuckets = Array.from({ length: range.buckets }, () => 0)
   const roles = new Map<string, number>()
+  const advanced = new Set<string>()
+  const waiting = new Set<string>()
+  let costUsd = 0
+  let lastActivityAt = ""
+  const noteLast = (ts: string) => {
+    const at = Date.parse(ts)
+    if (!Number.isFinite(at) || at > now) return
+    if (!lastActivityAt || ts > lastActivityAt) lastActivityAt = ts
+  }
+  const bucketAt = (ts: string) => {
+    const at = Date.parse(ts)
+    if (!Number.isFinite(at)) return 0
+    return Math.min(range.buckets - 1, Math.max(0, Math.floor((at - start) / width)))
+  }
   const titles = input.titles ?? new Map<string, string>()
   const inWindow = (ts: string) => {
     const at = Date.parse(ts)
@@ -234,12 +340,20 @@ export function activityPage(input: {
     problem: boolean
     eventCount: number
     inRange: boolean
+    tools: Map<string, number>
+    toolLines: boolean
+    cost?: number
+    durationMs?: number
+    firstTs: string
   }
   const sessions = new Map<string, Sess>()
   const ensure = (id: string, role: string | undefined, ts: string): Sess => {
     const existing = sessions.get(id)
     if (existing) return existing
-    const created: Sess = { id, role: role || "", actor: actorOf(role, undefined), ts, cause: "", problem: false, eventCount: 0, inRange: false }
+    const created: Sess = {
+      id, role: role || "", actor: actorOf(role, undefined), ts, cause: "", problem: false, eventCount: 0, inRange: false,
+      tools: new Map(), toolLines: false, firstTs: ts,
+    }
     sessions.set(id, created)
     return created
   }
@@ -251,15 +365,31 @@ export function activityPage(input: {
     if (card) sess.card = card
     if (title) sess.title = title
     if (!sess.ts || ts > sess.ts) sess.ts = ts
+    if (!sess.firstTs || ts < sess.firstTs) sess.firstTs = ts
     if (inWindow(ts)) sess.inRange = true
     sess.eventCount++
   }
+  const noteTool = (sess: Sess, name: string | undefined) => {
+    if (!name) return
+    const tool = clean(name, 40)
+    if (!tool) return
+    sess.tools.set(tool, (sess.tools.get(tool) ?? 0) + 1)
+  }
 
   for (const line of input.lines ?? []) {
+    noteLast(line.ts)
     if (line.type === "text") continue
     addHit(line.ts, line.role)
     const sess = ensure(line.session, line.role, line.ts)
     noteSession(sess, line.ts, line.role, line.card, titleFor(line.card, {}))
+    if (line.type === "tool") {
+      noteTool(sess, line.tool)
+      sess.toolLines = true
+    }
+    if (line.type === "end") {
+      if (typeof line.duration_ms === "number" && line.duration_ms >= 0) sess.durationMs = line.duration_ms
+      if (typeof line.cost === "number" && Number.isFinite(line.cost)) sess.cost = line.cost
+    }
     if (line.type === "end" && line.outcome) sess.outcome = line.outcome
     if (line.outcome === "failed") {
       sess.problem = true
@@ -270,8 +400,9 @@ export function activityPage(input: {
   const atoms: Atom[] = []
   const done = new Set<string>()
   let sessionsInRange = 0
-  const push = (row: Omit<Atom, "day" | "clock" | "icon">) => {
+  const push = (row: Omit<Atom, "day" | "clock" | "icon" | "who" | "verb"> & Partial<Pick<Atom, "who" | "verb" | "pill" | "reason" | "tools" | "signal" | "costUsd">>) => {
     const when = stamp(row.ts)
+    const outcome = row.outcome
     const next: Atom = {
       ...row,
       day: when.day,
@@ -280,16 +411,33 @@ export function activityPage(input: {
       sort: row.sort,
       summary: clean(row.summary, DETAIL),
       card: row.card ?? null,
+      who: row.who ?? whoOf(row.role),
+      verb: row.verb ?? (row.kind === "session" ? "worked" : row.kind === "edit" ? "edited" : row.kind === "handoff" ? "handed" : "updated"),
+      ...(row.pill || pillOf(outcome) ? { pill: row.pill ?? pillOf(outcome) } : {}),
     }
     next.icon = iconFor(next)
     atoms.push(next)
   }
 
   for (const event of input.events) {
+    noteLast(event.ts)
     if (SKIP.has(event.type)) continue
     const data = event.data ?? {}
     const role = rawRole(data)
     const card = cardOf(data)
+    if (card && inWindow(event.ts) && (isDone(data) || data.outcome === "advanced" || data.outcome === "done")) advanced.add(card)
+    if (card && inWindow(event.ts) && (isRejection(data) || event.type === "held" || data.outcome === "needs_you")) waiting.add(card)
+    if (event.type === "runner_tool") {
+      const session = sessionOf(data)
+      if (!session) continue
+      const sess = ensure(session, role, event.ts)
+      if (sess.toolLines) continue
+      if (!inWindow(event.ts)) continue
+      addHit(event.ts, role || sess.role)
+      noteTool(sess, typeof data.tool === "string" ? data.tool : undefined)
+      noteSession(sess, event.ts, role, card, titleFor(card, data))
+      continue
+    }
     const title = titleFor(card, data)
     const session = sessionOf(data)
     if (isDone(data) && card && inWindow(event.ts)) done.add(card)
@@ -365,6 +513,16 @@ export function activityPage(input: {
       })
       continue
     }
+    const signal = event.type === "filed" ? signalOf(data) : undefined
+    if (signal && role !== "owner" && card) {
+      push({
+        ts: event.ts, kind: "agent", card, ...(title ? { title } : {}),
+        actor: "System", summary: `OpenBoard created ${card} from signal ${signal}`, eventCount: 1,
+        who: { kind: "system", name: "OpenBoard" }, verb: "created", signal,
+        sort: `a|${card}|${event.ts}`,
+      })
+      continue
+    }
     const problem = isRejection(data) || isLease(event.type, data) || isCheck(event.type, data) || isFailed(data)
     const outcome = isRejection(data) ? "rejected" : isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isFailed(data) ? "failed" : isDone(data) ? "done" : undefined
     let summary = event.type === "settings_saved" ? "Settings changed" : title || event.type
@@ -376,6 +534,7 @@ export function activityPage(input: {
       ts: event.ts, kind: person ? "person" : problem ? "problem" : "agent", card: card ?? null,
       ...(title ? { title } : {}), ...(role ? { role } : {}), actor: actorOf(role, data.via),
       summary, eventCount: 1, ...(outcome ? { outcome } : {}), ...(problem ? { problem: true as const } : {}),
+      verb: event.type === "filed" ? "created" : event.type === "approved" ? "approved" : event.type === "held" ? "held" : "updated",
       sort: `a|${card ?? ""}|${event.ts}`,
     })
   }
@@ -384,11 +543,27 @@ export function activityPage(input: {
     if (!sess.inRange) continue
     sessionsInRange++
     const outcome = sess.outcome || "running"
-    const summary = sess.problem ? (sess.cause || outcome) : (sess.cause || outcome)
+    const summary = sess.cause || outcome
+    if (sess.card && (outcome === "advanced" || outcome === "done")) advanced.add(sess.card)
+    if (sess.card && sess.problem && (outcome === "rejected" || outcome === "held" || outcome === "needs_you")) waiting.add(sess.card)
+    if (typeof sess.cost === "number") costUsd += sess.cost
+    let duration = sess.durationMs
+    if (duration === undefined && sess.firstTs) {
+      const span = Date.parse(sess.ts) - Date.parse(sess.firstTs)
+      if (Number.isFinite(span) && span > 0) duration = span
+    }
+    if (duration && duration > 0) {
+      const mins = Math.round(duration / 60000)
+      if (mins > 0) minuteBuckets[bucketAt(sess.ts)] = (minuteBuckets[bucketAt(sess.ts)] ?? 0) + mins
+    }
+    const reason = serverLine(sess.cause)
+    const tools = toolsOf(sess.tools)
     push({
       ts: sess.ts, kind: "session", card: sess.card ?? null, ...(sess.title ? { title: sess.title } : {}),
       outcome, ...(sess.role ? { role: sess.role } : {}), actor: sess.actor || "System",
       summary, eventCount: Math.max(1, sess.eventCount), ...(sess.problem ? { problem: true as const } : {}),
+      verb: "worked", ...(reason ? { reason } : {}), ...(tools ? { tools } : {}),
+      ...(typeof sess.cost === "number" ? { costUsd: cents(sess.cost) } : {}),
       sort: `s|${sess.id}`,
     })
   }
@@ -432,7 +607,7 @@ export function activityPage(input: {
   const needle = clean(input.q ?? "", 200).toLowerCase()
   const searched = needle ? burst.filter((row) => {
     const changes = (row.changes ?? []).flatMap((change) => [change.field, change.from, change.to])
-    const hay = [row.card, row.title, row.role, row.actor, row.outcome, row.summary, ...changes].filter(Boolean).join(" ").toLowerCase()
+    const hay = [row.card, row.title, row.role, row.actor, row.who.name, row.verb, row.outcome, row.pill?.label, row.reason, row.signal, row.summary, ...changes].filter(Boolean).join(" ").toLowerCase()
     return hay.includes(needle)
   }) : burst
   const problems = searched.filter((row) => row.problem).length
@@ -449,8 +624,29 @@ export function activityPage(input: {
     const { sort, ...rest } = row
     if (!rest.changes?.length) delete rest.changes
     if (!rest.updates || rest.updates < 2) delete rest.updates
+    if (rest.eventCount > 1) rest.events = rest.eventCount
+    else delete rest.events
+    if (!rest.reason) delete rest.reason
+    if (!rest.tools?.total) delete rest.tools
+    if (!rest.signal) delete rest.signal
+    if (!rest.pill) delete rest.pill
+    if (rest.costUsd === undefined) delete rest.costUsd
     return rest
   })
+  const days: ActivityDay[] = []
+  for (const row of visible) {
+    let day = days.find((item) => item.day === row.day)
+    if (!day) {
+      day = { day: row.day, items: 0, costUsd: 0 }
+      days.push(day)
+    }
+    day.items++
+    if (typeof row.costUsd === "number") day.costUsd = cents(day.costUsd + row.costUsd)
+  }
+  let peakHour = 0
+  for (let i = 1; i < minuteBuckets.length; i++) {
+    if ((minuteBuckets[i] ?? 0) >= (minuteBuckets[peakHour] ?? 0)) peakHour = i
+  }
   let best: string | null = null
   let bestN = 0
   for (const [role, count] of roles) {
@@ -462,8 +658,21 @@ export function activityPage(input: {
   return {
     range: range.name,
     filter,
-    summary: { sessions: sessionsInRange, cardsDone: done.size, mostActiveRole: best, perHour },
+    summary: {
+      sessions: sessionsInRange,
+      cardsDone: done.size,
+      mostActiveRole: best,
+      perHour,
+      mostlyRole: best,
+      cardsAdvanced: advanced.size,
+      waitingOnYou: waiting.size,
+      costUsd: cents(costUsd),
+      hours: perHour.map((count, index) => ({ count, minutes: minuteBuckets[index] ?? 0 })),
+      peak: { hour: peakHour, minutes: minuteBuckets[peakHour] ?? 0 },
+      ...(lastActivityAt ? { lastActivityAt } : {}),
+    },
     problems,
+    days,
     rows,
     ...(from + rows.length < visible.length ? { cursor: String(from + rows.length) } : {}),
   }

@@ -48,7 +48,7 @@ const bounded = (max: number) => ({ type: "string", maxLength: max })
 const textList = (maxItems: number, maxLength: number) => ({ type: "array", maxItems, items: bounded(maxLength) })
 const recordFields = {
   type: "object",
-  description: "Optional record fields. Other keys are kept. Unknown keys inside these objects are refused. OpenBoard computes usage, branch, owner_role, schema and evidence.verdict.",
+  description: "Optional record fields. Other keys are kept. Unknown keys inside these objects are refused. OpenBoard computes usage, branch, owner_role, schema and evidence.verdict. An executor or validator cannot send acceptance once the record is claimed (acceptance_frozen).",
   properties: {
     goal: bounded(280),
     acceptance: {

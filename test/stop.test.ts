@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url"
 import { run } from "../src/cli.ts"
 import { processStart, readLock } from "../src/lock.ts"
 import { gitEnv } from "../src/root.ts"
-import { reapOrphanedServe } from "../src/stop.ts"
+import { reapOrphanedServe, upCandidatePids } from "../src/stop.ts"
 import { killFixtureChildren, ROOT, tmp, tmpProject } from "./helpers.ts"
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -28,6 +28,19 @@ function board() {
   }
   return { ...p, stop, lock, record, recordFile: join(p.dir, ".board/state/up-serve.json"), done: () => rmSync(p.dir, { recursive: true, force: true }) }
 }
+
+test("ps listing keeps only openboard up candidates", () => {
+  const ps = [
+    "  11 /usr/local/bin/openboard up",
+    "  12 node /repo/src/main.ts up --no-opencode",
+    "  13 node /repo/dist/main.js up",
+    "  14 node /repo/src/server.ts",
+    "  15 /usr/local/bin/openboard stop",
+    "  16 up /usr/local/bin/openboard",
+    "  17 node /other/dist/main.js serve",
+  ].join("\n")
+  assert.deepEqual(upCandidatePids(ps), [11, 12, 13])
+})
 
 test("stop with nothing running says so and exits 0", async (t) => {
   const b = board()

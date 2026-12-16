@@ -115,6 +115,13 @@ const PROVIDER_ENV: Record<string, readonly string[]> = {
   perplexity: ["PERPLEXITY_API_KEY"],
 }
 
+export function providerEnvSecret(provider: string, env: NodeJS.ProcessEnv): string | undefined {
+  for (const key of PROVIDER_ENV[provider.toLowerCase()] ?? []) {
+    const value = env[key]
+    if (typeof value === "string" && value) return value
+  }
+}
+
 export function credentialState(provider: string, names: Set<string> | undefined, env: NodeJS.ProcessEnv): "present" | "missing" | "unknown" {
   const id = provider.toLowerCase()
   if (names?.has(id) || (PROVIDER_ENV[id]?.some((key) => Boolean(env[key])) ?? false)) return "present"

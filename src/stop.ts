@@ -153,14 +153,11 @@ function descendant(pid: number, root: number): boolean {
 }
 
 function processArgs(pid: number): string[] | undefined {
-  if (process.platform === "linux") {
-    try {
-      const args = readFileSync(`/proc/${pid}/cmdline`).toString("utf8").split("\0").filter(Boolean)
-      return args.length ? args : undefined
-    } catch { return }
-  }
-  const command = processCommand(pid)
-  return command ? command.split(" ") : undefined
+  if (process.platform !== "linux") return
+  try {
+    const args = readFileSync(`/proc/${pid}/cmdline`).toString("utf8").split("\0").filter(Boolean)
+    return args.length ? args : undefined
+  } catch { return }
 }
 
 function processCwd(pid: number): string | undefined {
@@ -184,6 +181,16 @@ function isOpenboardUp(args: string[]): boolean {
   })
 }
 
+export function upCandidatePids(ps: string): number[] {
+  const pids: number[] = []
+  for (const line of ps.split("\n")) {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(line)
+    if (!match) continue
+    if (isOpenboardUp(match[2]!.split(" "))) pids.push(Number(match[1]))
+  }
+  return pids
+}
+
 function onBoard(cwd: string, real: string): boolean {
   try { if (realpathSync(cwd) === real) return true } catch { return false }
   try { return realpathSync(boardRoot(cwd)) === real } catch { return false }
@@ -195,15 +202,17 @@ function discoverUps(root: string): Proc[] {
   const pids = process.platform === "linux"
     ? readdirSync("/proc").map(Number).filter((n) => Number.isInteger(n) && n > 0)
     : process.platform === "darwin"
-      ? (spawnSync("/bin/ps", ["-ax", "-o", "pid="], { encoding: "utf8", timeout: 1000 }).stdout.match(/\d+/g) ?? []).map(Number)
+      ? upCandidatePids(spawnSync("/bin/ps", ["-ax", "-o", "pid=,command="], { encoding: "utf8", timeout: 1000 }).stdout ?? "")
       : []
   const found: Proc[] = []
   for (const pid of pids) {
     if (pid === process.pid) continue
+    if (process.platform !== "darwin") {
+      const args = processArgs(pid)
+      if (!args || !isOpenboardUp(args)) continue
+    }
     const cwd = processCwd(pid)
     if (!cwd || !onBoard(cwd, real)) continue
-    const args = processArgs(pid)
-    if (!args || !isOpenboardUp(args)) continue
     const start = processStart(pid)
     if (!start || start === "unknown") continue
     found.push({ pid, start })
