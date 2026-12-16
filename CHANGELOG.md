@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.12.0 - 2026-12-16
+
+### Added
+- Two surfaces: Product (Signals, Decisions, Context) and Board (Board, Roadmap), with routes `#/product/signals`, `#/product/decisions`, `#/product/context`, `#/board`, `#/board/roadmap`, `#/needs`, `#/stats`, `#/activity` and `#/agents`, and keys `g h`, `g p`, `g b`, `g n`, `g s`, `g a`. Home's Today and Activity cards open Stats and Activity, which show "‹ Home".
+- Board tab across every installed domain: `GET /api/board` returns derived stages (Draft, Ready, Running, Review, Needs you, Done for the last 7 days), off-screen failed and cancelled counts and scope counts. One row of 280 px columns that never wraps, 52 px empty columns, cards with a type icon, plain step names, one state, the reason (blocked, guard, lease expired) and time in stage; search and All, Features, Bugs, Ops are kept in the address.
+- Board filters: Epic (with descendants, or "No epic"), Agent, Type and Blocked menus, removable chips with Clear all and "n of m cards", and a Filters sheet on phones; `GET /api/board` takes `epic`, `agent`, `type` and `blocked`.
+- Saved views: a View menu on Board and Roadmap applies "All work" or a saved view, saves the current query for everyone on the board (`.board/views.yaml`, `save_view` and `delete_view`) or only this browser, and deletes views. `GET /api/views`. Read-only links can apply views but not save or delete them.
+- Product Signals: ideas, feedback and risks with New, In progress, Shipped and Closed tabs (status follows the records that cite the signal), list and detail, J/K, Enter opens the drawer, C files a draft spec (or an epic) linked to the signal, D declines with a reason. Product Decisions with All, Needs you, Decided and Superseded filters. `GET /api/signals` and `GET /api/product/decisions`.
+- Relations: any record can be linked to any other with typed relations (parent and child, blocks and blocked-by, relates, duplicates). `openboard link`, `unlink`, `tree`, `file --parent`, `list --parent` and `list --blocked`; `link` and `unlink` on the inbox and `POST /api/action`; `board_link` takes `relation` and `replace`. Records show parent, ancestors, children and a rolled-up progress and cost; cards show parent, child count and progress. A `part_of` cycle, a second parent and a `depends_on` along the hierarchy are refused, and `openboard doctor` warns on old journals that have them.
+- Task types: engineering workflows `chore`, `bug-fix` and `spike` that need no approved spec, with `coding-task` labelled Feature. `openboard file --workflow`, optional workflow `label`, `summary` and `template`, and `workflow` on cards and in `POST /api/action`. Install them on an existing board with `openboard domain install engineering --force`.
+- Repeat cards: an owner marks a record ongoing with `repeat` (`every`, `until`, `max_runs`, `run_workflow`, a period budget, pause). The sweep files one child task when it is due and none is open. `openboard repeat pause|resume|run|set` and `openboard file --every|--until|--max-runs|--budget|--run-workflow`. A series is never claimable and is left out of board columns.
+- Board format guard: a `board_format` journal event newer than this OpenBoard makes every write refuse with `board_format_newer` (CLI, inbox, runner, tools and `POST /api/action`); reads keep working, `openboard doctor` and `openboard status` report it and `openboard up` does not start the runner.
+
+### Changed
+- The top bar is Home, Product, Board, Needs me, New, runner status, Agents, theme and search; the domain selector and the Activity and Stats buttons are gone. Below 480 px a bottom bar (Home, Product, Board, Needs me, More) replaces the links.
+- The no-spec warning fires only when the pinned flow's first step needs approved spec rows.
+- Filing a kind whose workflow is not installed names the domain to install (`openboard domain install <name>`).
+- The page script budget is 186 kB and the stylesheet budget 44 kB, raised by hand for the new screens.
+
+### Fixed
+- `openboard <command> --help` and `-h` print that command's usage.
+- The Home Today sessions value stays on one line.
+- A deep link that names a path and then a token (`#/product/context&t=…`) opens that path.
+- The context browser test waits for the loaded screen.
+
+### Migration
+- None for journals: old journals replay unchanged (records with several parents or a cycle are named by `openboard doctor`, and a record without `repeat` is unchanged); this release does not write `board_format`; stages are derived; the new GETs, actions and `.board/views.yaml` are additive. Old `#domain=…&dscreen=…` and `#screen=…` links open the matching surface; links to other domain screens open `#/board`.
+- Known: a signal filed from the Product screen needs the Product or Projects domain installed for its kind; the phone Filters sheet has one Apply per section.
+
 ## 0.11.2 - 2026-12-16
 
 ### Changed
