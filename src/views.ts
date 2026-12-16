@@ -236,6 +236,10 @@ function stepFraction(record: BoardRecord): string {
   return `${record.run.pos + 1}/${total}`
 }
 
+export function unrecordedLease(record: { run: { leaseExpired?: boolean } }): string {
+  return record.run.leaseExpired ? "lease expired (not yet recorded)" : ""
+}
+
 function leaseActive(record: BoardRecord, now: Date): LeaseView | null {
   const lease = record.run.lease
   if (record.run.phase !== "leased" || !lease || record.run.leaseExpired) return null
@@ -836,7 +840,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         role: expectedRole(record),
         tags: [...record.tags],
         openDependsOn: open,
-        blocked: open.length ? `waiting on ${open.join(", ")}` : record.run.leaseExpired ? "lease expired (not yet recorded)" : expired ? "lease expired" : (record.run.phase === "held" || record.run.phase === "failed") && record.run.reason ? record.run.reason : null,
+        blocked: open.length ? `waiting on ${open.join(", ")}` : unrecordedLease(record) || (expired ? "lease expired" : (record.run.phase === "held" || record.run.phase === "failed") && record.run.reason ? record.run.reason : null),
         lease,
         work: workOf(record, state.runner),
         untrusted: true,

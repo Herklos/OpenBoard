@@ -68,7 +68,7 @@ const PROBE = `(() => {
     overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     rail: Boolean(document.querySelector("aside[data-rail], .sidebar, nav.rail")),
     bottom: Boolean(document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none"),
-    columns: [...document.querySelectorAll(".column h2")].map((el) => (el.textContent || "").replace(/\\s+/g, " ").trim()),
+    columns: [...document.querySelectorAll("[data-board] [data-stage]")].map((el) => ((el.querySelector("h2") || el.querySelector("span"))?.textContent || "").replace(/\\s+/g, " ").trim()),
     pressed: [...document.querySelectorAll(".segmented button[aria-pressed='true']")].map((el) => (el.textContent || "").trim()),
     names,
     drawer: Boolean(document.querySelector(".drawer")),
@@ -287,7 +287,7 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.ok(probe.columns.some((label) => label.startsWith("Running")))
         assert.ok(probe.columns.some((label) => label.startsWith("Needs you")))
         assert.ok(probe.columns.some((label) => label.startsWith("Done")))
-        assert.match(probe.text, /Nothing here/)
+        assert.ok(probe.columns.includes("Ready"))
         assert.match(probe.text, /Filter chips/)
         await browser.read(`[...document.querySelectorAll(".bcard")].find((el) => (el.textContent || "").includes("Filter chips"))?.click(); true`)
         const drawerAt = Date.now()

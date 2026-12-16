@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "preact/hooks"
 import type { ComponentChildren } from "preact"
-
-const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
+import { FOCUSABLE } from "./dialog.tsx"
 
 let returnFocus: HTMLElement | null = null
 

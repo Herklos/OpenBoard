@@ -77,6 +77,6 @@ export function confirmBody(proposal: ChatCard): Record<string, unknown> {
   return { action: proposal.action, ...proposal.fields, proposalId: proposal.id, via: "web" }
 }
 
-export const READ_ONLY_REASON = "Read-only link: this page was opened with --read-only."
+export { readOnlyReason as READ_ONLY_REASON } from "../text.ts"
 export const LIMIT_TEXT = "Limit reached: 6 proposals this turn. Confirm or reject these before asking for more. The rest of the plan is in the reply text."
 export const OFFLINE_TEXT = "Board server offline: Your message was not sent. It stays in the box below."

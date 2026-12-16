@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { ArrowRightLeft, Bot, FileText, Search as SearchIcon, Square, X } from "lucide-preact"
 import { agentHits, boardCards, composerSeed, domains, eventHits, getJson, go, home, openId, panel, writeMode } from "./data.ts"
 import { contextHash, cycleSearchGroup, cardIdQuery, hitRecordId, matchCardId, searchingLabel, searchHits, searchTabs, snippetParts, type SearchHit, type SearchNote } from "./model.ts"
+import { readOnlyReason as READ_ONLY } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
-
-const READ_ONLY = "Read-only link: this page was opened with --read-only."
 const GROUP_LABEL: Record<SearchHit["group"], string> = {
   cards: "Cards", agents: "Agents", events: "Events and handoffs", notes: "Notes",
 }

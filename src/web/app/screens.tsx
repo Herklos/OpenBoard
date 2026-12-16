@@ -72,7 +72,7 @@ export function ScreenView() {
           { href: "#/board/roadmap", label: "Roadmap", on: key === "board:roadmap" },
         ]}
       >
-        {key === "board:roadmap" ? <RecordList title="Roadmap" kinds={["epic", "milestone"]} head={false} /> : <BoardScreen title="" />}
+        {key === "board:roadmap" ? <RecordList title="Roadmap" kinds={["epic", "milestone"]} head={false} /> : <BoardScreen />}
       </Surface>
     )
   }
