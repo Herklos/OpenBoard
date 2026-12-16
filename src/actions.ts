@@ -117,8 +117,10 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     const target = plain("target")
     if (!id || !relation || !target || !isRecordId(id) || !isRecordId(target)) return { error: "invalid" }
     if (raw.replace !== undefined && typeof raw.replace !== "boolean") return { error: "invalid" }
+    if (raw.close !== undefined && typeof raw.close !== "boolean") return { error: "invalid" }
     const args: Record<string, unknown> = { id, relation, target }
     if (raw.replace === true) args.replace = true
+    if (raw.close === true) args.close = true
     return { action, args }
   }
   if (action === "runner_resume") {
