@@ -10,7 +10,28 @@ import { EmptyState } from "./states.tsx"
 import { Drawer } from "./ui/drawer.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { PickList, PickMenu, type PickOption } from "./ui/pick.tsx"
-import { ViewMenu } from "./views-menu.tsx"
+import { ViewMenu, boardHashWithView, explicitBoardFilters, localViewQuery, storedDefault } from "./views-menu.tsx"
+
+function replaceBoardHash(next: string) {
+  if (location.hash === next) return
+  history.replaceState(null, "", `${location.pathname}${location.search}${next}`)
+  window.dispatchEvent(new HashChangeEvent("hashchange"))
+}
+
+function initialBoardQuery(): BoardQuery {
+  const hash = location.hash
+  if (explicitBoardFilters(hash)) return readBoardQuery(hash)
+  const picked = storedDefault()
+  if (picked?.scope === "browser") {
+    const query = localViewQuery(picked.name)
+    if (query) {
+      const next = boardHashWithView(hash, query)
+      if (next !== hash) history.replaceState(null, "", `${location.pathname}${location.search}${next}`)
+      return readBoardQuery(next)
+    }
+  }
+  return readBoardQuery(hash)
+}
 
 type Card = {
   id: string
@@ -70,7 +91,7 @@ function labelOf(stage: string): string {
 
 export function BoardScreen({ title = "Board", menu = true }: { title?: string; menu?: boolean } = {}) {
   const [payload, setPayload] = useState<Payload | null>(null)
-  const [query, setQuery] = useState(() => readBoardQuery(location.hash))
+  const [query, setQuery] = useState(initialBoardQuery)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [off, setOff] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
@@ -84,6 +105,19 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
     const sync = () => setQuery(readBoardQuery(location.hash))
     window.addEventListener("hashchange", sync)
     return () => window.removeEventListener("hashchange", sync)
+  }, [])
+  useEffect(() => {
+    const picked = storedDefault()
+    if (!picked || picked.scope !== "board" || explicitBoardFilters(location.hash)) return
+    let stop = false
+    void getJson("/api/views").then((body) => {
+      if (stop || explicitBoardFilters(location.hash)) return
+      const saved = (body as { saved?: { name: string; query: string }[] }).saved ?? []
+      const row = saved.find((item) => item.name.toLowerCase() === picked.name.toLowerCase())
+      if (!row) return
+      replaceBoardHash(boardHashWithView(location.hash, row.query))
+    }).catch(() => { /* the board stays unfiltered */ })
+    return () => { stop = true }
   }, [])
   useEffect(() => {
     if (!live) return

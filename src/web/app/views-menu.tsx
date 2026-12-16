@@ -30,8 +30,36 @@ function remember(name: string) {
   } catch { /* private mode */ }
 }
 
-function defaultName(): string {
+function readDefault(): string {
   try { return localStorage.getItem(DEFAULT) ?? "" } catch { return "" }
+}
+
+export function storedDefault(): { scope: "board" | "browser"; name: string } | null {
+  const raw = readDefault()
+  if (!raw) return null
+  if (raw.startsWith("board:")) return { scope: "board", name: raw.slice(6) }
+  return { scope: "browser", name: raw }
+}
+
+export function localViewQuery(name: string): string | null {
+  return readLocal().find((row) => sameName(row.name, name))?.query ?? null
+}
+
+export function explicitBoardFilters(hash: string): boolean {
+  const params = hashSearch(hash).params
+  return BOARD_QUERY_KEYS.some((key) => params.has(key))
+}
+
+export function boardHashWithView(hash: string, query: string): string {
+  const { path, params } = hashSearch(hash)
+  const incoming = new URLSearchParams(keepBoardQuery(query))
+  for (const key of BOARD_QUERY_KEYS) { params.delete(key); const value = incoming.get(key); if (value) params.set(key, value) }
+  const body = params.toString()
+  return path.startsWith("/") ? `#${path}${body ? `?${body}` : ""}` : body ? `#${body}` : "#"
+}
+
+function defaultKey(where: "board" | "browser", name: string): string {
+  return where === "board" ? `board:${name}` : name
 }
 
 function remembered(): string {
@@ -98,11 +126,7 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   const delta = current ? changedFilters(capturedQuery(hash, tab), current.query) : 0
   const edited = Boolean(current && delta > 0)
   const apply = (query: string, picked?: string) => {
-    const { path, params } = hashSearch(location.hash)
-    const incoming = new URLSearchParams(keepBoardQuery(query))
-    for (const key of BOARD_QUERY_KEYS) { params.delete(key); const value = incoming.get(key); if (value) params.set(key, value) }
-    const body = params.toString()
-    const next = path.startsWith("/") ? `#${path}${body ? `?${body}` : ""}` : body ? `#${body}` : "#"
+    const next = boardHashWithView(location.hash, query)
     if (picked !== undefined) { remember(picked); setFallback(picked) }
     if (location.hash !== next) location.hash = next
     setHash(next)
@@ -192,10 +216,10 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
     void navigator.clipboard?.writeText(url).then(() => toast("Link copied")).catch(() => toast(url))
     setMore("")
   }
-  const setDefault = (row: Row) => {
-    const key = `${row.name}`
+  const setDefault = (row: Row, where: "board" | "browser") => {
+    const key = defaultKey(where, row.name)
     try {
-      if (localStorage.getItem(DEFAULT) === key) localStorage.removeItem(DEFAULT)
+      if (readDefault() === key) localStorage.removeItem(DEFAULT)
       else localStorage.setItem(DEFAULT, key)
     } catch { toast("This browser could not store the default view.") }
     setMore("")
@@ -245,7 +269,7 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
         {more === row.name ? <ul class="menu view-actions" role="menu" data-view-actions>
           <li role="none"><button type="button" role="menuitem" data-view-rename-start={row.name} disabled={where === "board" && !write} title={where === "board" && !write ? READ_ONLY_VIEWS : "Rename"} onClick={() => { setRenaming(row.name); setErr("") }}>Rename</button></li>
           <li role="none"><button type="button" role="menuitem" data-view-move={row.name} disabled={!write} title={write ? "" : READ_ONLY_VIEWS} onClick={() => move(row, where === "board" ? "browser" : "board")}>{where === "board" ? "Keep only in this browser" : "Share to this board"}</button></li>
-          <li role="none"><button type="button" role="menuitemcheckbox" data-view-default={row.name} aria-checked={defaultName() === row.name ? "true" : "false"} onClick={() => setDefault(row)}>Open this view by default</button></li>
+          <li role="none"><button type="button" role="menuitemcheckbox" data-view-default={row.name} aria-checked={readDefault() === defaultKey(where, row.name) ? "true" : "false"} onClick={() => setDefault(row, where)}>Open this view by default</button></li>
           <li role="none"><button type="button" role="menuitem" data-view-link={row.name} onClick={() => copyLink(row)}>Copy link</button></li>
           <li role="none"><button type="button" role="menuitem" data-view-delete={row.name} aria-label={`Delete view ${row.name}`} disabled={where === "board" && !write} title={where === "board" && !write ? READ_ONLY_VIEWS : `Delete view ${row.name}`} onClick={() => remove(row, where)}>Delete</button></li>
         </ul> : null}
@@ -266,14 +290,14 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
         {groups.browser ? <li class="view-kicker" role="none">Only in this browser</li> : null}
         {groups.browser ? mine.map((row) => rowView(row, "browser")) : null}
         {groups.hint ? <li class="view-hint" role="none" data-view-hint>No saved views yet. Set filters on the board, then save them here, for everyone on this board or only in this browser.</li> : null}
-        <li class="view-foot" role="none"><button type="button" role="menuitem" data-save-current disabled={!write} title={write ? "Save current view" : READ_ONLY_VIEWS} onClick={() => { if (!write) return; setOpen(false); setAsk(true); setName(""); setErr(""); setWho("board") }}>Save current view...</button></li>
+        <li class="view-foot" role="none"><button type="button" role="menuitem" data-save-current title="Save current view" onClick={() => { setOpen(false); setAsk(true); setName(""); setErr(""); setWho(write ? "board" : "browser") }}>Save current view...</button></li>
       </ul> : null}
       {ask ? <Dialog title="Save current view" bare onClose={() => setAsk(false)}>
         <Field label="Name" value={name} hint={err} onChange={(value) => { setName(value); setErr("") }} />
         <p class="view-saves" data-view-saves>Saves: {saves}</p>
         <fieldset class="view-who">
           <legend>Who sees it</legend>
-          <label class={who === "board" ? "is-on" : ""}><input type="radio" name="view-who" checked={who === "board"} onChange={() => setWho("board")} /> This board</label>
+          <label class={who === "board" ? "is-on" : ""}><input type="radio" name="view-who" data-view-who="board" disabled={!write} title={write ? "This board" : READ_ONLY_VIEWS} checked={who === "board"} onChange={() => { if (write) setWho("board") }} /> This board</label>
           <label class={who === "browser" ? "is-on" : ""}><input type="radio" name="view-who" data-view-who="browser" checked={who === "browser"} onChange={() => setWho("browser")} /> Only this browser</label>
         </fieldset>
         <div class="dialog-actions">
