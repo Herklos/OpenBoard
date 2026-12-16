@@ -108,7 +108,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     }
     assert.match(listed, /Built in/)
     assert.match(listed, /All work/)
-    assert.match(listed, /Saved on this board/)
+    assert.match(listed, /On this board · everyone/)
     assert.match(listed, /Ops/)
     assert.match(listed, /search "deploy"/)
     const menuRoles = await page.read(`(() => {
@@ -154,7 +154,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
       if (savedMenu.includes("Ops only")) break
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
-    assert.match(savedMenu, /Saved on this board/)
+    assert.match(savedMenu, /On this board · everyone/)
     assert.match(savedMenu, /Ops only/)
     await page.read(`document.querySelector("[data-save-current]")?.click()`)
     await page.read(`(() => { const input = document.querySelector("#field-name"); input.value = "Mine"; input.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-view-who='browser']")?.click(); return true })()`)
@@ -173,7 +173,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
       if (local.includes("Mine")) break
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
-    assert.match(local, /Only this browser/)
+    assert.match(local, /Only in this browser/)
     assert.match(local, /Mine/)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
     const overflow = await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`)
@@ -203,18 +203,156 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     await locked.read(`document.querySelector("[data-marker='views']")?.click()`)
     const deleteUntil = Date.now() + 8_000
     while (Date.now() < deleteUntil) {
-      if (await locked.read(`document.querySelector("[aria-label='Delete view Ops']")`)) break
+      if (await locked.read(`document.querySelector("[data-view-more='Ops']")`)) break
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
     const title = String(await locked.read(`document.querySelector("[data-save-current]")?.getAttribute("title") || ""`))
     const disabled = await locked.read(`document.querySelector("[data-save-current]")?.disabled === true`)
     assert.equal(disabled, true)
     assert.match(title, /Read-only link: saving views needs a page opened without --read-only/)
+    await locked.read(`document.querySelector("[data-view-more='Ops']")?.click()`)
     const deleteTitle = String(await locked.read(`document.querySelector("[aria-label='Delete view Ops']")?.getAttribute("title") || ""`))
     assert.match(deleteTitle, /Read-only link/)
     assert.equal(await locked.read(`document.querySelector("[aria-label='Delete view Ops']")?.disabled === true`), true)
   } finally {
     await locked.close()
     await readOnly.close()
+  }
+})
+
+test("view menu groups, edited banner, row actions, done line, axe and 390", { skip: chromeBrowserSkip() }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  readyTask({ board } as never, "Ship the ledger")
+  board.close()
+  writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Build review\n  query: scope=bugs\n")
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+  try {
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    const until = Date.now() + 30_000
+    while (Date.now() < until) {
+      if (await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`)) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=ops" }]))`)
+    await page.send("Page.reload", { ignoreCache: true })
+    while (Date.now() < until) {
+      if (await page.read(`document.querySelector("[data-marker='views']")`)) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    await page.read(`document.querySelector("[data-marker='views']")?.click()`)
+    let menu = ""
+    const listed = Date.now() + 8_000
+    while (Date.now() < listed) {
+      menu = String(await page.read(`document.querySelector("[role='menu']")?.textContent || ""`))
+      if (menu.includes("Build review") && menu.includes("Mine")) break
+      await page.read(`document.querySelector("[data-marker='views']")?.click()`)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.match(menu, /On this board · everyone/)
+    assert.match(menu, /Only in this browser/)
+    assert.equal(await page.read(`!document.querySelector("[data-view-hint]")`), true)
+    await page.read(`document.querySelector("[data-view='Build review']")?.click()`)
+    const hashed = Date.now() + 8_000
+    while (Date.now() < hashed && !String(await page.read("location.hash")).includes("scope=bugs")) await new Promise((resolve) => setTimeout(resolve, 50))
+    await page.read(`document.querySelector("[data-scope='all']")?.click()`)
+    const edited = Date.now() + 8_000
+    let banner = ""
+    while (Date.now() < edited) {
+      await page.read(`document.querySelector("[data-marker='views']")?.click()`)
+      banner = String(await page.read(`document.querySelector("[data-view-edited]")?.textContent || ""`))
+      if (banner.includes("Build review") && banner.includes("filter")) break
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
+    assert.match(banner, /Current: Build review/)
+    assert.match(banner, /filter/)
+    await page.read(`document.querySelector("[data-view-reset]")?.click()`)
+    const reset = Date.now() + 8_000
+    while (Date.now() < reset && String(await page.read("location.hash")).includes("scope=")) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.match(String(await page.read("location.hash")), /scope=bugs/)
+    await page.read(`document.querySelector("[data-marker='views']")?.click()`)
+    await page.read(`document.querySelector("[data-view-more='Mine']")?.click()`)
+    const actions = String(await page.read(`document.querySelector("[data-view-actions]")?.textContent || ""`))
+    assert.match(actions, /Rename/)
+    assert.match(actions, /Share to this board/)
+    assert.match(actions, /Open this view by default/)
+    assert.match(actions, /Copy link/)
+    assert.match(actions, /Delete/)
+    await page.read(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (text) => { window.__copied = text; return Promise.resolve() } } })`)
+    await page.read(`(() => { if (!document.querySelector("[data-view-actions]")) { document.querySelector("[data-view-more='Mine']")?.click() } document.querySelector("[data-view-link='Mine']")?.click(); return true })()`)
+    const copied = Date.now() + 3_000
+    let link = ""
+    while (Date.now() < copied) {
+      link = String(await page.read(`window.__copied || ""`))
+      if (link.includes("scope=ops")) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.match(link, /scope=ops/)
+    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
+    const def = Date.now() + 3_000
+    while (Date.now() < def && !await page.read(`document.querySelector("[data-view-default='Mine']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    await page.read(`document.querySelector("[data-view-default='Mine']")?.click()`)
+    assert.equal(await page.read(`localStorage.getItem("openboard.view.default")`), "Mine")
+    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
+    const renameWait = Date.now() + 3_000
+    while (Date.now() < renameWait && !await page.read(`document.querySelector("[data-view-rename-start='Mine']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    await page.read(`document.querySelector("[data-view-rename-start='Mine']")?.click()`)
+    const inputWait = Date.now() + 3_000
+    while (Date.now() < inputWait && !await page.read(`document.querySelector("[data-view-rename='Mine']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    const renamedNow = String(await page.read(`(() => { const input = document.querySelector("[data-view-rename='Mine']"); if (!input) return "missing"; input.focus(); input.value = "Mine only"; input.dispatchEvent(new FocusEvent("blur")); return input.value + " :: " + (localStorage.getItem("openboard.views") || "") })()`))
+    assert.match(renamedNow, /Mine only/)
+    const renamed = Date.now() + 4_000
+    while (Date.now() < renamed && !String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine only/)
+    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine only']")?.click(); return true })()`)
+    const deleteWait = Date.now() + 3_000
+    while (Date.now() < deleteWait && !await page.read(`document.querySelector("[data-view-delete='Mine only']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    await page.read(`document.querySelector("[data-view-delete='Mine only']")?.click()`)
+    const gone = Date.now() + 4_000
+    while (Date.now() < gone && String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only"), false)
+    await page.read(`document.querySelector("[data-toast-undo]")?.click()`)
+    const back = Date.now() + 4_000
+    while (Date.now() < back && !String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine only/)
+    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine only']")?.click(); return true })()`)
+    const moveWait = Date.now() + 3_000
+    while (Date.now() < moveWait && !await page.read(`document.querySelector("[data-view-move='Mine only']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    await page.read(`window.__posts = []; const orig = window.fetch; window.fetch = function(url, init) { if (String(url).includes("/api/action") && init && init.body) window.__posts.push(String(init.body) + " " + ""); return orig.apply(this, arguments) }`)
+    await page.read(`document.querySelector("[data-view-move='Mine only']")?.click()`)
+    const posted = Date.now() + 3_000
+    let post = ""
+    while (Date.now() < posted) {
+      post = String(await page.read(`(window.__posts || []).join("\\n")`) ?? "")
+      if (post.includes("save_view")) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.match(post, /Mine only/)
+    const dropped = Date.now() + 4_000
+    while (Date.now() < dropped && String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only"), false)
+    const line = String(await page.read(`document.querySelector("[data-done-line]")?.textContent || ""`))
+    assert.match(line, /Last 7 days|No cards done yet/)
+    await page.read(`document.querySelector("[data-col-menu]")?.click()`)
+    const periods = String(await page.read(`document.querySelector("[data-done-menu]")?.textContent || ""`))
+    assert.match(periods, /Last 24 hours/)
+    assert.match(periods, /Last 7 days/)
+    assert.match(periods, /Last 30 days/)
+    assert.match(periods, /All time/)
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    await page.read(axeSource)
+    const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+    assert.deepEqual(axe, [])
+    const overflow = await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`)
+    assert.equal(overflow, true)
+  } finally {
+    await page.close()
+    await web.close()
   }
 })
