@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.2 - 2026-12-16
+
+### Changed
+- Orchestrator drawer: the composer is one row (field, then Send) with a left-aligned hint, and proposal cards put the state and the target on the header with expiry, Reject and Confirm on one row. A proposal with no domain or kind shows `Board · <Action> <id>`, chat bubbles keep line breaks, and the conversation log is keyboard-focusable.
+- A finished setup checklist keeps its "Set up this board" header, "5 of 5" and progress bar; Context labels, counters, callout and note rows match the design; search below 480 px is a full-screen sheet with a Search header and a Close button.
+- Large counts (tokens, calls and similar) show at most 3 significant digits with a k, M, B or T suffix, with the exact value on hover in the web UI and in human-readable CLI output. `--json` and stored numbers are unchanged. The page script budget is 161 kB.
+- The domain menu and the phone More menu no longer list the home domain, and a link that names a missing or invalid domain or screen opens the first real domain instead of Home. Home stays one click away on the logo.
+
+### Fixed
+- Stats shows a token and spend total as soon as one session reports usage (with a "partial" note), counts every kind of card that reaches done, and attributes per-card cost to the card a session advanced. The unused server-rendered stats page was removed.
+
+### Migration
+- None. Bookmarks that omitted a screen and expected General Home now open the first real domain.
+
 ## 0.11.1 - 2026-12-15
 
 ### Fixed
