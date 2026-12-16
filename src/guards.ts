@@ -61,7 +61,7 @@ export function checkFieldTypes(fields: Record<string, unknown>, id: string): Re
 
 export const dependencies = (record?: BoardRecord) => record?.links.filter((l) => l.type === "depends_on").map((l) => l.target) ?? []
 
-export function reaches(starts: string[], goal: string, get: Lookup): boolean {
+export function reaches(starts: string[], goal: string, get: Lookup, type = "depends_on"): boolean {
   const pending = [...starts]
   const seen = new Set<string>()
   while (pending.length) {
@@ -69,7 +69,7 @@ export function reaches(starts: string[], goal: string, get: Lookup): boolean {
     if (id === goal) return true
     if (seen.has(id)) continue
     seen.add(id)
-    for (const target of dependencies(get(id))) pending.push(target)
+    for (const link of get(id)?.links ?? []) if (link.type === type) pending.push(link.target)
   }
   return false
 }

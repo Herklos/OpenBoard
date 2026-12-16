@@ -170,6 +170,15 @@ A domain bundles roles (agents), skills, workflows, optional screens, and the re
 | `openboard domain install <name> [--force]` | Install a domain. Safe to rerun. |
 | `openboard domain remove <name>` | Remove an installed domain. `general` is always installed and cannot be removed. |
 
+| Command | Effect |
+| --- | --- |
+| `openboard link <id> <relation> <target> [--replace] [--close]` | Queue a typed relation. `--replace` changes the parent. `--close` cancels a duplicate. |
+| `openboard unlink <id> <relation> <target>` | Queue removal of that relation. |
+| `openboard file --parent <id>` | File the record as `part_of` that parent. |
+| `openboard list --parent <id>` | List children of that record. |
+| `openboard list --blocked` | List records with an unsettled dependency. |
+| `openboard tree <id>` | Print the subtree. Read-only. |
+
 Install writes the files the domain ships: `.opencode/agents/*.md`, `.opencode/skills/*`, `.board/workflows/*.yaml`, and `.board/domains/<name>.yaml` (`screens`, `roles`, `owns`). It tracks the installation in `.board/domains/installed.json`. One installed domain may own a given kind. Installing a second owner is refused.
 
 On an existing or upgraded project, `openboard doctor` lists missing full domains and the command to install each one. A missing `general` domain is a problem; `openboard doctor --fix` installs it, and `openboard up` installs it once and says so. Run `openboard domain install <name>` for any other domain you want, set each new agent's `model` line in `.opencode/agents`, then commit `.board` and `.opencode`. A running `openboard up` picks up the new roles, workflows, and screens without a restart.

@@ -1,4 +1,6 @@
 // Pure text of a views() JSON value. No color, no board access. Cells that do not fit end with ….
+import { relationLines } from "../../src/relations.ts"
+
 const ELLIPSIS = "…"
 const VISIBLE = "\uFFFD"
 export const VIEW_MENU = [
@@ -128,6 +130,8 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
     const record = result.record as {
       id: string; title: string; kind: string; status: string; phase: string; step: string; body: string
       tags: string[]; links: { type: string; target: string }[]; cites?: string[]
+      relations?: Parameters<typeof relationLines>[0]["relations"]
+      rollup?: { done: number; total: number }
       lease?: { role: string; session: string; expiresAt: string } | null
       reason?: string | null; pending?: string | null; blockers?: unknown[]
       lastVerdict?: { verdict: string; role: string | null; reason: string | null } | null
@@ -138,7 +142,8 @@ export function renderViews(result: Record<string, unknown>, width = 80): string
     push(`kind: ${record.kind}  status: ${record.status}  phase: ${record.phase}  step: ${record.step}`)
     if (record.cites?.length) push(`cites: ${record.cites.join(", ")}`)
     if (record.tags.length) push(`tags: ${record.tags.join(", ")}`)
-    for (const link of record.links) push(`${link.type}: ${link.target}`)
+    if (record.relations) for (const row of relationLines(record)) push(row)
+    else for (const link of record.links) push(`${link.type}: ${link.target}`)
     if (record.lease) push(`lease: ${record.lease.role} ${record.lease.session} until ${record.lease.expiresAt}`)
     if (record.reason) push(`reason: ${record.reason}`)
     if (record.pending) push(`pending: ${record.pending}`)

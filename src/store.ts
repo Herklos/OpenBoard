@@ -14,6 +14,7 @@ import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag, publishDecision } from "./decisions.ts"
 
 import { acceptanceCheckRefusal, acceptanceText, checkFieldTypes, dependencies, guardAt, published, reaches, type Refusal } from "./guards.ts"
+import { sharesHierarchy } from "./relations.ts"
 import { clip } from "./text.ts"
 
 /** Eligible records for a role, in filing order. Empty triggers match every eligible record. */
@@ -84,7 +85,7 @@ export type Run = {
   reason?: string
   leaseExpired?: boolean // only set on a read-only board, which cannot record the expiry
 }
-export const LINK_TYPES = ["depends_on", "related_to", "part_of", "ships_in", "targets", "supersedes"] as const
+export const LINK_TYPES = ["depends_on", "related_to", "part_of", "ships_in", "targets", "supersedes", "duplicates"] as const
 export type Link = { type: typeof LINK_TYPES[number]; target: string }
 export type LinkInput = { type: string; target: string } | { type: string; new: { title: string; kind?: string; criterion?: string } }
 type Fields = Record<string, unknown>
@@ -1599,7 +1600,7 @@ export class Board {
       indexed(index, () => {
         this.checkLinkTarget(id, link)
         if (parent.links.some((other) => sameLink(other, link))) throw duplicateLink(id, link)
-        this.checkDependencyCycle(id, link)
+        this.assertHierarchy(id, link, parent.links, parent.kind, parent.cites, false)
         parent.links.push(link)
       })
     }
@@ -1648,7 +1649,7 @@ export class Board {
     return target
   }
 
-  private changeLink(id: string, input: { type: string; target: string }, actorRole: string | undefined, remove: boolean): BoardRecord {
+  private changeLink(id: string, input: { type: string; target: string }, actorRole: string | undefined, remove: boolean, replace = false): BoardRecord {
     const r = this.rec(id)
     if (!isObject(input) || !Object.hasOwn(input, "type") || input.target == null || Object.hasOwn(input, "new")) throw invalidLink()
     const link = { type: linkType(input.type), target: String(input.target).trim() }
@@ -1665,23 +1666,50 @@ export class Board {
     } else {
       if (present || (link.type === "related_to" && published(r) && this.hasReverse(id, link)))
         throw duplicateLink(id, link)
-      this.checkDependencyCycle(id, link)
+      this.assertHierarchy(id, link, r.links, r.kind, r.cites, replace)
+      if (replace && link.type === "part_of") {
+        for (const old of [...r.links]) {
+          if (old.type !== "part_of") continue
+          this.commit("unlinked", { id, link: old, links: r.links.filter((other) => !sameLink(other, old)) })
+        }
+      }
       this.commit("linked", { id, link, links: [...r.links, link] })
     }
     return r
   }
 
-  link(id: string, link: { type: string; target: string }, actorRole?: string): BoardRecord {
-    return this.changeLink(id, link, actorRole, false)
+  link(id: string, link: { type: string; target: string }, actorRole?: string, opts?: { replace?: boolean }): BoardRecord {
+    return this.changeLink(id, link, actorRole, false, opts?.replace === true)
   }
 
   unlink(id: string, link: { type: string; target: string }, actorRole?: string): BoardRecord {
     return this.changeLink(id, link, actorRole, true)
   }
 
-  private checkDependencyCycle(id: string, link: Link) {
-    if (link.type === "depends_on" && reaches([link.target], id, (targetId) => this.state.records.get(targetId)))
+  private assertHierarchy(id: string, link: Link, links: Link[], kind: string, cites: string[], replace: boolean) {
+    if (link.type === "part_of") {
+      const parents = links.filter((other) => other.type === "part_of" && other.target !== link.target)
+      if (parents.length && !replace)
+        throw new BoardError("parent_exists", `${id} already has a parent ${parents[0]!.target}.`, "Unlink that parent first, or pass replace to change it.")
+      if (reaches([link.target], id, (targetId) => this.state.records.get(targetId), "part_of"))
+        throw new BoardError("hierarchy_cycle", `Linking ${id} under ${link.target} would make a cycle.`, "Choose a different parent, or remove a part_of link in the cycle.")
+    }
+    if (link.type === "depends_on" && reaches([link.target], id, (targetId) => this.state.records.get(targetId), "depends_on"))
       throw new BoardError("dependency_cycle", `${link.target} already depends on ${id}.`, "Choose a different dependency or remove a link in the cycle.")
+    const base = replace && link.type === "part_of" ? links.filter((other) => other.type !== "part_of") : links
+    const next = link.type === "part_of" ? [...base, link] : base
+    const get = (targetId: string) => targetId === id ? { id, kind, links: next, cites } : this.state.records.get(targetId)
+    const conflict = (left: string, right: string) => left !== right && sharesHierarchy(left, right, get)
+    if (link.type === "depends_on" && conflict(id, link.target))
+      throw new BoardError("hierarchy_block_conflict", `${id} cannot depend on ${link.target} because one is under the other.`, "Remove the parent link, or choose a record outside that hierarchy.")
+    if (link.type !== "part_of") return
+    if (next.some((other) => other.type === "depends_on" && conflict(id, other.target)))
+      throw new BoardError("hierarchy_block_conflict", `${id} cannot sit under ${link.target} while a dependency stays inside that hierarchy.`, "Remove the dependency, or choose a parent outside it.")
+    for (const other of this.state.records.values()) {
+      if (other.id === id) continue
+      if (other.links.some((item) => item.type === "depends_on" && item.target === id) && conflict(other.id, id))
+        throw new BoardError("hierarchy_block_conflict", `${other.id} depends on ${id}, and that link would sit inside the hierarchy.`, "Remove the dependency, or choose a parent outside it.")
+    }
   }
 
   private hasReverse(id: string, link: Link): boolean {
@@ -1699,11 +1727,14 @@ export class Board {
   linksOf(id: string) {
     const result = this.rec(id).links.map(({ type, target }) => {
       const other = this.state.records.get(target)
-      return { type: type as Link["type"] | "blocks", target, direction: "out" as "out" | "in", title: other?.title, status: other?.status }
+      return { type: type as Link["type"] | "blocks" | "duplicated_by", target, direction: "out" as "out" | "in", title: other?.title, status: other?.status }
     })
     for (const other of this.state.records.values()) {
       for (const link of other.links) {
-        if (link.target === id) result.push({ type: link.type === "depends_on" ? "blocks" : link.type, target: other.id, direction: "in", title: other.title, status: other.status })
+        if (link.target === id) {
+          const type = link.type === "depends_on" ? "blocks" : link.type === "duplicates" ? "duplicated_by" : link.type
+          result.push({ type, target: other.id, direction: "in", title: other.title, status: other.status })
+        }
       }
     }
     return result
@@ -1735,6 +1766,7 @@ export class Board {
     for (const r of [...this.state.records.values()].sort((a, b) => a.seq - b.seq)) {
       const e = this.entry(r)
       if (r.run.phase !== "queued" || !e || roleOfEntry(e) !== roleName) continue
+      if (r.links.some((link) => link.type === "duplicates")) continue
       if ((r.kind === "task" && this.blockedBy(r.id).length) || this.guardRefusal(r, e, "claim")) continue
       yield r
     }

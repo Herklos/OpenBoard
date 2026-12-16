@@ -9,6 +9,8 @@ import { familyOf, triggerMatches, type Config, type FlowEntry } from "./config.
 import { cardEvents, failureOf, liveAgents, roleIsBusy, runnerGate, waitingReason } from "./observe.ts"
 import { providerGuidance } from "./credentials.ts"
 import { acceptanceText, dependencies, guardBlockedSentence, openClaimGuard, published } from "./guards.ts"
+import { ancestorsOf, childrenOf, parentId } from "./relations.ts"
+import { rollup } from "./rollup.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
@@ -174,6 +176,9 @@ type Card = {
   blocked: string | null
   lease: LeaseView | null
   work: WorkView | null
+  parent?: string
+  childCount?: number
+  progress?: { done: number; total: number }
   untrusted?: true
 }
 type NeedsItem = Omit<NeedsReason, "summary" | "blockers"> & {
@@ -831,6 +836,9 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const lease = leaseActive(record, now)
       const open = openDepends(record, byId)
       const expired = record.run.phase === "leased" && !lease
+      const parent = parentId(record, (id) => byId.get(id))
+      const kids = childrenOf(record.id, index.records, (id) => byId.get(id))
+      const summary = kids.length && usage ? rollup(record.id, index.records, (id) => byId.get(id), usage, (item) => columnOf(item, state.config.roles, now), BOUNDS.roadmap) : undefined
       const card: Card = {
         id: record.id,
         title: record.title,
@@ -843,6 +851,8 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         blocked: open.length ? `waiting on ${open.join(", ")}` : unrecordedLease(record) || (expired ? "lease expired" : (record.run.phase === "held" || record.run.phase === "failed") && record.run.reason ? record.run.reason : null),
         lease,
         work: workOf(record, state.runner),
+        ...(parent ? { parent } : {}),
+        ...(summary ? { childCount: kids.length, progress: { done: summary.done, total: summary.total } } : {}),
         untrusted: true,
         ...signalsOf(record),
       }
@@ -953,35 +963,23 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   }
 
   if (want === "roadmap") {
-    const linkedTo = (id: string) => {
+    const hasParent = (record: BoardRecord, parentKind: string) => {
+      if (byId.get(parentId(record, (id) => byId.get(id)) ?? "")?.kind === parentKind) return true
+      return record.links.some((link) => link.type === "targets" && byId.get(link.target)?.kind === parentKind)
+    }
+    const roadChildren = (id: string) => {
       const seen = new Set<string>()
       const out: BoardRecord[] = []
-      for (const hit of index.inbound.get(id) ?? []) {
-        if (hit.type !== "part_of" && hit.type !== "targets") continue
-        if (seen.has(hit.record.id)) continue
-        seen.add(hit.record.id)
-        out.push(hit.record)
+      const add = (record?: BoardRecord) => {
+        if (!record || record.id === id || seen.has(record.id)) return
+        seen.add(record.id)
+        out.push(record)
+      }
+      for (const child of childrenOf(id, index.records, (key) => byId.get(key))) add(child)
+      for (const record of index.records) {
+        if (record.links.some((link) => link.type === "targets" && link.target === id)) add(record)
       }
       return out
-    }
-    const childIds = (parent: BoardRecord, kind: string) => {
-      const ids = new Set<string>()
-      for (const record of linkedTo(parent.id)) if (record.kind === kind) ids.add(record.id)
-      for (const link of parent.links) {
-        if (link.type !== "part_of" && link.type !== "targets") continue
-        const child = byId.get(link.target)
-        if (child?.kind === kind) ids.add(child.id)
-      }
-      return ofKind(index, kind).filter((record) => ids.has(record.id))
-    }
-    const hasParent = (record: BoardRecord, parentKind: string) => {
-      for (const link of record.links) {
-        if ((link.type === "part_of" || link.type === "targets") && byId.get(link.target)?.kind === parentKind) return true
-      }
-      for (const hit of index.inbound.get(record.id) ?? []) {
-        if ((hit.type === "part_of" || hit.type === "targets") && hit.record.kind === parentKind) return true
-      }
-      return false
     }
     let nodes = 0
     let treeCut = false
@@ -990,16 +988,14 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       if (nodes >= BOUNDS.roadmap) { treeCut = true; return }
       nodes++
       seen.add(record.id)
+      const kids = roadChildren(record.id)
       const counts = emptyCounts()
-      for (const item of linkedTo(record.id)) addCount(counts, item.status)
+      for (const item of kids) addCount(counts, item.status)
       const total = counts.open + counts.approved + counts.done + counts.held + counts.failed
-      const nextKind = record.kind === "roadmap_phase" ? "epic" : record.kind === "epic" ? "milestone" : ""
       const children: Record<string, unknown>[] = []
-      if (nextKind) {
-        for (const child of childIds(record, nextKind)) {
-          const node = toNode(child, seen)
-          if (node) children.push(node)
-        }
+      for (const child of kids) {
+        const node = toNode(child, seen)
+        if (node) children.push(node)
       }
       return {
         id: record.id, title: record.title, kind: record.kind,
@@ -1276,6 +1272,42 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     if (verdict && !structuredEvidence.verdict) structuredEvidence.verdict = {
       by: verdict.by?.role, result: verdict.event === "accepted" ? "approved" : "rejected",
     }
+    const getRec = (id: string) => byId.get(id)
+    const column = (item: BoardRecord) => columnOf(item, state.config.roles, now)
+    const brief = (item: BoardRecord) => ({ id: item.id, title: item.title, kind: item.kind, status: item.status, column: column(item) })
+    let relationCut = false
+    const group = (rows: BoardRecord[]) => {
+      const seen = new Set<string>()
+      const unique = rows.filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)))
+      const capped = capList(unique, BOUNDS.records)
+      if (capped.truncated) relationCut = true
+      return capped.items.map(brief)
+    }
+    const outgoing = (type: string) => record.links.flatMap((link) => {
+      if (link.type !== type) return []
+      const item = byId.get(link.target)
+      return item ? [item] : []
+    })
+    const pointed = (type: string) => index.records.filter((item) => item.links.some((link) => link.type === type && link.target === record.id))
+    const parentRec = (() => { const id = parentId(record, getRec); return id ? byId.get(id) : undefined })()
+    const kidRecords = childrenOf(record.id, index.records, getRec)
+    const kidCap = capList(kidRecords, BOUNDS.records)
+    if (kidCap.truncated) relationCut = true
+    const relations = {
+      parent: parentRec ? [brief(parentRec)] : [],
+      children: kidCap.items.map(brief),
+      blocked_by: group(outgoing("depends_on")),
+      blocks: group(pointed("depends_on")),
+      related: group([...outgoing("related_to"), ...pointed("related_to")]),
+      duplicates: group(outgoing("duplicates")),
+      duplicated_by: group(pointed("duplicates")),
+      spec: group(record.cites.flatMap((id) => { const item = byId.get(id); return item ? [item] : [] })),
+      derived_from: group((record.refs ?? []).flatMap((id) => { const item = byId.get(id); return item ? [item] : [] })),
+      ships_in: group(outgoing("ships_in")),
+      supersedes: group(outgoing("supersedes")),
+      superseded_by: group(pointed("supersedes")),
+    }
+    const roll = kidRecords.length && usage ? rollup(record.id, index.records, getRec, usage, column, BOUNDS.roadmap) : undefined
     const children = record.kind === "epic"
       ? [...new Set([...inboundOf(index, record.id, "part_of"), ...inboundOf(index, record.id, "targets")])].filter((child) => ["spec", "spec_row"].includes(child.kind)) : []
     const included = record.kind === "release" ? inboundOf(index, record.id, "ships_in").slice(0, BOUNDS.records)
@@ -1287,6 +1319,11 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       ...cardFields(record, true),
       column: columnOf(record, state.config.roles, now),
       ageSeconds: ageSeconds(sinceUtc, now),
+      parent: parentRec ? brief(parentRec) : null,
+      ancestors: ancestorsOf(record.id, getRec).map((item) => ({ id: item.id, title: item.title ?? "", kind: item.kind })),
+      children: relations.children,
+      ...(roll ? { rollup: roll } : {}),
+      relations,
       ...(children.length ? { progress: { done: children.filter((item) => published(item)).length, total: children.length } } : {}),
       ...(included.length ? { included } : {}),
       ...(Object.keys(structuredEvidence).length ? { evidence: structuredEvidence } : {}),
@@ -1336,7 +1373,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         const decisionFile = decisionFileOf(state.events, record.id)
         return decisionFile ? { decisionFile } : {}
       })(),
-      ...(historyCut ? { truncated: true } : {}),
+      ...(historyCut || relationCut ? { truncated: true } : {}),
     }
   }
 

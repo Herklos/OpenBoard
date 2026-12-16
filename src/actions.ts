@@ -111,6 +111,18 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     if (typeof id !== "string" || !NOTE_ID.test(id)) return { error: "invalid", field: "id" }
     return { action, args: { id } }
   }
+  if (action === "link" || action === "unlink") {
+    const id = plain("id")
+    const relation = plain("relation")
+    const target = plain("target")
+    if (!id || !relation || !target || !isRecordId(id) || !isRecordId(target)) return { error: "invalid" }
+    if (raw.replace !== undefined && typeof raw.replace !== "boolean") return { error: "invalid" }
+    if (raw.close !== undefined && typeof raw.close !== "boolean") return { error: "invalid" }
+    const args: Record<string, unknown> = { id, relation, target }
+    if (raw.replace === true) args.replace = true
+    if (raw.close === true) args.close = true
+    return { action, args }
+  }
   if (action === "runner_resume") {
     const role = plain("role")
     if (role === null) return { error: "invalid" }

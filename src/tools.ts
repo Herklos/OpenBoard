@@ -10,6 +10,9 @@ import { boardHealth, boardNext } from "./health.ts"
 import { bareTaskWarning } from "./guards.ts"
 import { addAgentNote, boardDirFromLog } from "./context.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
+import { ancestorsOf, childrenOf, parentId, resolveRelation } from "./relations.ts"
+import { rollup } from "./rollup.ts"
+import { recordUsage } from "./stats.ts"
 
 const statusFacts = new WeakMap<Board, () => StatusFacts>()
 export function bindStatus(board: Board, facts: () => StatusFacts) { statusFacts.set(board, facts) }
@@ -181,11 +184,20 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "board_link",
-    description: "Add or remove an outgoing link between existing records.",
-    input: obj({ id: str("Source record id"), type: str("Link type"), target: str("Target record id"), remove: { type: "boolean" } }, ["id", "type", "target"]),
+    description: "Add or remove one relation. relation accepts parent, child, blocks, blocked-by, relates, duplicates, or a stored link type. The link is stored on one record and the inverse is derived.",
+    input: obj({ id: str("Source record id"), type: str("Stored link type"), relation: str("Relation name"), target: str("Target record id"), remove: { type: "boolean" }, replace: { type: "boolean" } }, ["id", "target"]),
     run: (b, who, i) => {
-      const link = { type: i.type, target: i.target }
-      return detailedView(b, i.remove ? b.unlink(i.id, link, who.agent) : b.link(i.id, link, who.agent))
+      const name = typeof i.relation === "string" && i.relation ? i.relation : i.type
+      if (typeof name !== "string" || !name || typeof i.id !== "string" || typeof i.target !== "string")
+        throw new BoardError("invalid_link", "A link needs a relation and a target.", "Pass relation or type, plus target.")
+      let stored: { id: string; type: string; target: string }
+      try { stored = resolveRelation(name, i.id, i.target) } catch (e) {
+        const error = e as { code?: string; message?: string; next?: string }
+        throw new BoardError(error.code ?? "invalid_link_type", error.message ?? "Unknown relation.", error.next)
+      }
+      const link = { type: stored.type, target: stored.target }
+      const record = i.remove ? b.unlink(stored.id, link, who.agent) : b.link(stored.id, link, who.agent, { replace: i.replace === true })
+      return detailedView(b, record)
     },
   },
   {
@@ -272,9 +284,14 @@ export const TOOLS: ToolDef[] = [
   {
     name: "board_list",
     description: "List records. needs_you=true lists those waiting for a person.",
-    input: obj({ needs_you: { type: "boolean" }, status: str("open | approved | done | held | failed"), tag: str("Tag label") }),
-    run: (b, _who, i) => [
-      ...b.list({ needsYou: i.needs_you, status: i.status, tag: i.tag }).map((r) => {
+    input: obj({ needs_you: { type: "boolean" }, status: str("open | approved | done | held | failed"), tag: str("Tag label"), parent: str("Parent record id") }),
+    run: (b, _who, i) => {
+      const records = b.records()
+      const get = (id: string) => records.find((record) => record.id === id)
+      const rows = b.list({ needsYou: i.needs_you, status: i.status, tag: i.tag })
+        .filter((record) => typeof i.parent !== "string" || !i.parent || parentId(record, get) === i.parent)
+      return [
+      ...rows.map((r) => {
         const parked = i.needs_you === true ? parkLine(b, r) : undefined
         return parked ? { ...view(r), parked } : view(r)
       }),
@@ -294,7 +311,8 @@ export const TOOLS: ToolDef[] = [
           phase: "breaker", status: "held", resume: "openboard runner resume",
         }] : []),
       ] : []),
-    ],
+    ]
+    },
   },
   {
     name: "board_get",
@@ -303,7 +321,20 @@ export const TOOLS: ToolDef[] = [
     run: (b, _who, i) => {
       const r = b.get(i.id)
       const evidence_check = evidenceCheck(b, r)
-      return { ...detailedView(b, r), ...(evidence_check ? { evidence_check } : {}), review_notes: b.reviewNotes(i.id) }
+      const records = b.records()
+      const get = (id: string) => records.find((record) => record.id === id)
+      const parent = parentId(r, get)
+      const parentRec = parent ? get(parent) : undefined
+      const kids = childrenOf(r.id, records, get)
+      const shown = kids.slice(0, 100)
+      const hierarchy = {
+        parent: parentRec ? { id: parentRec.id, title: parentRec.title, kind: parentRec.kind, status: parentRec.status } : null,
+        ancestors: ancestorsOf(r.id, get).map((item) => ({ id: item.id, title: item.title ?? "", kind: item.kind })),
+        children: shown.map((item) => ({ id: item.id, title: item.title, kind: item.kind, status: item.status })),
+        ...(shown.length < kids.length ? { childrenTruncated: true } : {}),
+        ...(kids.length ? { rollup: rollup(r.id, records, get, recordUsage(b.events), () => "", 200) } : {}),
+      }
+      return { ...detailedView(b, r), ...hierarchy, ...(evidence_check ? { evidence_check } : {}), review_notes: b.reviewNotes(i.id) }
     },
   },
   {
