@@ -1,13 +1,13 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import { cardCost, cardFooter, cardTap, progressLabel } from "../src/web/app/card-format.ts"
-import { findChrome, readyTask, tmpProject } from "./helpers.ts"
+import { findChrome, readyTask, tmpProject, toGate } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 test("cost uses compact money, a partial mark, a budget and an em dash", () => {
@@ -91,6 +91,53 @@ async function openChrome(browser: string) {
 }
 
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+
+test("a Review plan button opens the drawer and posts nothing", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  cpSync(new URL("../templates/domains/projects/workflows", import.meta.url), join(project.dir, ".board/workflows"), { recursive: true })
+  cpSync(new URL("../templates/domains/projects/domain.yaml", import.meta.url), join(project.dir, ".board/domains/projects.yaml"))
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const epic = board.file({ kind: "epic", title: "Filter the ledger", domain: "projects", fields: { acceptance: "filters hold", budget: 12 } }, "owner")
+  toGate({ board } as never, epic.id)
+  board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const inbox = join(project.dir, ".board/inbox")
+  const queued = () => existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    const until = Date.now() + 30_000
+    let label = ""
+    while (Date.now() < until) {
+      label = String(await page.read(`(() => {
+        const card = [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Filter the ledger"))
+        return card?.querySelector("[data-act]")?.textContent || ""
+      })()`) ?? "")
+      if (label === "Review plan") break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(label, "Review plan")
+    await page.read(`(() => { [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Filter the ledger"))?.querySelector("[data-act]")?.click(); return true })()`)
+    const drawerUntil = Date.now() + 10_000
+    let opened = false
+    while (Date.now() < drawerUntil) {
+      opened = Boolean(await page.read(`document.querySelector("[role='dialog']") && (document.querySelector("[role='dialog']")?.textContent || "").includes("Filter the ledger")`))
+      if (opened) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(opened, true)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.deepEqual(queued(), [])
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
 
 test("board cards show attention only, one row, and compact density", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()

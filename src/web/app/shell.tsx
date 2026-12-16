@@ -209,16 +209,6 @@ export function Shell() {
         moveColumn(event.key === "ArrowRight" ? 1 : -1)
         return
       }
-      if (event.key === "1" && !meta && !event.altKey && document.querySelector("[data-board]")) {
-        const row = listRows().find(marked)
-        if (row?.closest("[data-stage]")?.getAttribute("data-stage") === "needs_you") {
-          event.preventDefault()
-          const act = row.querySelector<HTMLElement>("[data-act]")
-          if (act) act.click()
-          else row.click()
-          return
-        }
-      }
       if ((event.key === "j" || event.key === "k") && !meta && !event.altKey) {
         event.preventDefault()
         const moved = moveList(event.key === "j" ? 1 : -1)
