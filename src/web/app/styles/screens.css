@@ -142,6 +142,8 @@ a.home-activity { display: block; color: inherit; text-decoration: none; }
 .callout p { margin: 0 0 8px; }
 .linkish { border: 0; background: transparent; color: var(--accent); padding: 0; }
 .triage { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.signal-file { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.signal-file .dialog-actions { margin-top: 0; }
 .pop-anchor { position: relative; }
 .pop { position: absolute; z-index: 4; left: 0; bottom: calc(100% + 8px); width: min(280px, 80vw); padding: 12px; background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--r-card); }
 .pop fieldset { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }

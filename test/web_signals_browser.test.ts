@@ -91,20 +91,33 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
     await page.read(`location.hash = "#/product/signals"; true`)
     assert.equal(await page.until(`document.body.innerText.includes("Offline board") && (document.querySelector("[data-signal-detail]")?.innerText || "").includes("working")`), true)
     assert.equal(await page.read(`document.querySelector(".signal-row svg")?.getAttribute("aria-label")`), "idea")
-    assert.match(String(await page.read(`document.querySelector("[data-signal-detail]")?.innerText || ""`)), /No task yet/)
+    assert.match(String(await page.read(`document.querySelector("[data-signal-detail]")?.innerText || ""`)), /No spec yet/)
     assert.match(String(await page.read(`document.querySelector("[data-signal-detail]")?.innerText || ""`)), /working/)
-    await page.read(`document.querySelector('[aria-label="Create task C"]')?.click(); true`)
+    await page.read(press("c"))
     assert.equal(await page.until(`document.querySelector("[role=dialog] h2")?.textContent?.includes(${JSON.stringify(idea.id)})`), true)
     assert.equal(await page.read(`document.querySelector("#field-title")?.value`), "Offline board")
+    assert.equal(await page.read(`[...document.querySelectorAll("[role=dialog] .segmented button")].find((el) => el.getAttribute("aria-pressed") === "true")?.textContent`), "Spec")
     await page.read(`document.querySelector('[aria-label="Create"]')?.click(); true`)
     const filedAt = Date.now()
     let filed = false
     while (Date.now() - filedAt < 8_000) {
-      filed = inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "task")
+      filed = inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "spec_row")
       if (filed) break
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(filed, true)
+    await page.read(press("c"))
+    assert.equal(await page.until(`document.querySelector("[role=dialog] .segmented")`), true)
+    await page.read(`[...document.querySelectorAll("[role=dialog] .segmented button")].find((el) => el.textContent === "Epic")?.click(); true`)
+    await page.read(`document.querySelector('[aria-label="Create"]')?.click(); true`)
+    const epicAt = Date.now()
+    let epic = false
+    while (Date.now() - epicAt < 8_000) {
+      epic = inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "epic")
+      if (epic) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.equal(epic, true)
     await page.read(`document.querySelector('[aria-label="Decline D"]')?.click(); true`)
     assert.equal(await page.until(`document.querySelector("#field-note")`), true)
     await page.read(`document.querySelector("#field-note")?.focus(); document.querySelector("#field-note").value = "next year"; document.querySelector("#field-note").dispatchEvent(new Event("input", { bubbles: true })); true`)
@@ -181,10 +194,10 @@ test("a read-only link disables signal triage", { skip: chromeBrowserSkip(findCh
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
     await page.read(`location.hash = "#/product/signals"; true`)
-    assert.equal(await page.until(`document.querySelector('[aria-label="Create task C"]')`), true)
-    const create = await page.read(`document.querySelector('[aria-label="Create task C"]')?.disabled`)
+    assert.equal(await page.until(`document.querySelector('[aria-label="Create spec C"]')`), true)
+    const create = await page.read(`document.querySelector('[aria-label="Create spec C"]')?.disabled`)
     const decline = await page.read(`document.querySelector('[aria-label="Decline D"]')?.disabled`)
-    const title = String(await page.read(`document.querySelector('[aria-label="Create task C"]')?.title || ""`))
+    const title = String(await page.read(`document.querySelector('[aria-label="Create spec C"]')?.title || ""`))
     assert.equal(create, true)
     assert.equal(decline, true)
     assert.match(title, /Read-only/)
