@@ -11,6 +11,7 @@ import { ViewMenu } from "./views-menu.tsx"
 
 type CardAttention = {
   tone: "needs" | "blocked" | "fail" | "warn"
+  code?: string
   text: string
   action?: { verb: string; label: string; oneTap: boolean }
   moreOptions?: number
@@ -37,7 +38,7 @@ type Payload = {
   options?: { epics: EpicOption[]; agents: string[]; types: string[]; noEpic: number }
 }
 
-const STAGES: [string, string][] = [["draft", "Draft"], ["ready", "Ready"], ["running", "Running"], ["review", "Review"], ["needs_you", "Needs you"], ["done", "Done"]]
+const STAGES: [string, string][] = [["needs_you", "Needs you"], ["draft", "Draft"], ["ready", "Ready"], ["running", "Running"], ["review", "Review"], ["done", "Done"]]
 const TYPE_ICON: Record<string, LucideIcon> = {
   Epic: GitBranch, Spec: FileText, Feature: Square, Bug: AlertTriangle, Incident: AlertCircle,
   Chore: Pencil, Spike: Search, Deploy: Play, Release: GitBranch,
@@ -99,8 +100,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
     else setQuery(readBoardQuery(next))
   }
   const columns = payload?.columns ?? []
-  const needs = columns.find((column) => column.stage === "needs_you")?.cards.length ?? 0
-  const selected = picked ?? (needs > 0 ? "needs_you" : "draft")
+  const selected = picked ?? STAGES.find(([id]) => (columns.find((column) => column.stage === id)?.cards.length ?? 0) > 0)?.[0] ?? STAGES[0][0]
   const shown = columns.reduce((sum, column) => sum + column.cards.length, 0)
   const filtered = query.q.trim().length > 0 || query.epic.length > 0 || query.agent.length > 0 || query.type.length > 0 || query.blocked
   const options = payload?.options
@@ -248,11 +248,12 @@ function CardView({ card }: { card: Card }) {
   const foot = cardFooter(card)
   const attn = card.attention
   const mark = attn ? ATTN_MARK[attn.tone] : ""
+  const button = attn?.action ?? (attn?.code === "no_spec" ? { verb: "open", label: "Add spec", oneTap: false } : undefined)
   const open = (event: Event) => { event.preventDefault(); openId.value = card.id }
   const act = (event: Event) => {
     event.preventDefault()
     event.stopPropagation()
-    if (cardTap(attn?.action) === "open") openId.value = card.id
+    if (cardTap(button) === "open") openId.value = card.id
   }
   return (
     <article class="bcard" data-tone={attn?.tone} onClick={open}>
@@ -284,7 +285,7 @@ function CardView({ card }: { card: Card }) {
         <div class="bcard-attn" data-attention>
           <span aria-hidden="true">{mark}</span>
           <p>{attn.text}</p>
-          {attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
+          {button ? <button type="button" data-act onClick={act}>{button.label}</button> : null}
           {attn.moreOptions ? <button type="button" class="more-opt" data-act onClick={act}>{`or ${attn.moreOptions} other ›`}</button> : null}
         </div>
       ) : null}

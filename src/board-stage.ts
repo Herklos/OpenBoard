@@ -11,7 +11,7 @@ export type BoardStage = "draft" | "ready" | "running" | "review" | "needs_you" 
 export type StageExtra = { ownerBlock?: boolean; budgetStop?: boolean; doneAt?: string }
 
 const WEEK = 7 * 24 * 60 * 60 * 1000
-const VISIBLE = ["draft", "ready", "running", "review", "needs_you", "done"] as const
+const VISIBLE = ["needs_you", "draft", "ready", "running", "review", "done"] as const
 const BOARD_KINDS = new Set(["task", "spec", "spec_row", "epic", "milestone"])
 const TYPE_WORD: Record<string, string> = {
   feature: "Feature", bug: "Bug", chore: "Chore", spike: "Spike", deploy: "Deploy", incident: "Incident",

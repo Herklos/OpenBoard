@@ -140,6 +140,21 @@ test("board cards show attention only, one row, and compact density", { skip: ch
     assert.equal(probe.quote, false)
     assert.equal(probe.attentions, 1)
     assert.match(probe.sentence, /Which chip stays\?/)
+    const bare = await page.read(`(() => {
+      const card = [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Needs a spec"))
+      return card?.querySelector("[data-act]")?.textContent || ""
+    })()`)
+    assert.equal(bare, "Add spec")
+    await page.read(`(() => { [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Needs a spec"))?.querySelector("[data-act]")?.click(); return true })()`)
+    const specDrawer = Date.now() + 10_000
+    let openedSpec = false
+    while (Date.now() < specDrawer) {
+      openedSpec = Boolean(await page.read(`document.querySelector("[role='dialog']") && (document.querySelector("[role='dialog']")?.textContent || "").includes("Needs a spec")`))
+      if (openedSpec) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(openedSpec, true)
+    await page.read(`document.querySelector("[role='dialog'] button")?.click(); true`)
     assert.ok(probe.progress.every((label) => /\d+ of \d+/.test(label)))
     assert.equal(probe.nested, 0)
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "j", code: "KeyJ", windowsVirtualKeyCode: 74 })
