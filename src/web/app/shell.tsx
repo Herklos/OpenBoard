@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun, X } from "lucide-preact"
+import { Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, X } from "lucide-preact"
 import { HELP_GROUPS, SCHEME_KEY, helpHint, helpNote, helpTitle, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
 import { agentRunning, bootState, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, skeletonOn, statusKind, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
 import { AgentsScreen } from "./agents.tsx"
@@ -249,7 +249,7 @@ export function Shell() {
               <Button label="Agents" icon={Bot} iconOnly current={routeKey.value === "agents"} onClick={() => go("#/agents")} />
               {agentRunning.value ? <span class="agent-dot" aria-hidden="true" /> : null}
             </span>
-            <span class="slot slot-wide" data-slot="theme"><Button label={themeLabel} icon={scheme === "light" ? Sun : Moon} iconOnly onClick={toggleTheme} /></span>
+            <span class="slot slot-wide" data-slot="theme"><Button label={themeLabel} icon={Moon} iconOnly onClick={toggleTheme} /></span>
             <span class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></span>
           </div>
         </div>

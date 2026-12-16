@@ -310,11 +310,9 @@ test("evidence check: submit refuses a mismatch in the body or the acceptance fi
 
   const taskId = readyTask(filed, "submit fields")
   filed.board.claim("builder", A, taskId)
-  assert.equal(codeOf(() => filed.board.submit(A.session, taskId, { evidence: { check: "true", exit_code: 0 }, fields: { acceptance: MATCH } })), "wrong_check")
-  const badTask = refusal(() => filed.board.submit(A.session, taskId, { evidence: PASS, fields: { acceptance: PING } }))
-  assert.equal(badTask.code, "check_mismatch")
-  assert.match(badTask.message, quoted("npm test"))
-  assert.equal(refusal(() => filed.board.submit(A.session, taskId, { evidence: PASS, fields: { acceptance: MATCH } })).code, "no_error")
+  assert.equal(codeOf(() => filed.board.submit(A.session, taskId, { evidence: { check: "true", exit_code: 0 } })), "wrong_check")
+  assert.equal(codeOf(() => filed.board.submit(A.session, taskId, { evidence: PASS, fields: { acceptance: PING } })), "acceptance_frozen")
+  assert.equal(codeOf(() => filed.board.submit(A.session, taskId, { evidence: PASS, fields: { acceptance: MATCH } })), "acceptance_frozen")
 
   const changed = reload(tmpBoard(), (dir) => {
     writeFileSync(join(dir, "workflows/bare-build.yaml"), "name: bare-build\napplies_to: task\nflow:\n  - step: builder.implement\n    requires: [tests_pass]\n")

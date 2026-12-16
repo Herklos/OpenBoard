@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
-import { Clock, StickyNote, TriangleAlert, Users, X } from "lucide-preact"
+import { AlertTriangle, Bot, Clock, FileText, X } from "lucide-preact"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
 import { Button } from "./ui/button.tsx"
@@ -125,8 +125,8 @@ export function ContextScreen() {
     <div data-context>
       <h2>Context</h2>
       <p class="sub">General · read by every agent session</p>
-      {write ? null : <p class="callout context-banner" role="note"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>Read-only link</strong></span><span>{READ_ONLY_REASON}</span></p>}
-      {write && loaded && serverEmpty ? <p class="callout callout-accent context-banner"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span></p> : null}
+      {write ? null : <p class="callout context-banner" role="note"><span class="callout-title"><AlertTriangle size={16} aria-hidden="true" /><strong>Read-only link</strong></span><span>{READ_ONLY_REASON}</span></p>}
+      {write && loaded && serverEmpty ? <p class="callout callout-accent context-banner"><span class="callout-title"><AlertTriangle size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span></p> : null}
       <div class="context-layout">
         <section class="card context-form">
             <h2>Product context</h2>
@@ -145,7 +145,7 @@ export function ContextScreen() {
             </div> : null}
         </section>
         <div class="context-info">
-          <p class="callout callout-accent"><span class="callout-title"><Users size={16} aria-hidden="true" /><strong>Every agent reads this first</strong></span><span>Pitch, stage, focus, guidance and the notes are sent at the start of every agent session. Agents treat them as preferences; only you can edit them.</span></p>
+          <p class="callout callout-accent"><span class="callout-title"><Bot size={16} aria-hidden="true" /><strong>Every agent reads this first</strong></span><span>Pitch, stage, focus, guidance and the notes are sent at the start of every agent session. Agents treat them as preferences; only you can edit them.</span></p>
         </div>
         <section class="card context-notes">
             <div class="note-head"><h2>Agent notes</h2><span class="count">{notes.length} of 5</span></div>
@@ -153,7 +153,7 @@ export function ContextScreen() {
             {notes.length === 0 ? <p class="empty">No agent notes yet. Agents add notes about how the project works; you can delete them here.</p> : <ul class="note-list">
               {notes.map((note) => (
                 <li class="note-row" key={note.id}>
-                  <StickyNote size={16} aria-hidden="true" />
+                  <FileText size={16} aria-hidden="true" />
                   <div>
                     <strong>{note.title}</strong>
                     <div class="meta">{note.author} · {noteDateLabel(note.date)}</div>

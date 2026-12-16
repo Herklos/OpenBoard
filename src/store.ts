@@ -212,6 +212,7 @@ export type HistoryEntry = {
   reason?: string; summary?: string; commit?: string; evidence?: unknown
   milestone?: string
   files_changed?: string[]
+  rule?: string
 }
 export type HistoryBy = NonNullable<HistoryEntry["by"]>
 
@@ -650,15 +651,35 @@ function acceptanceWithStates(acceptance: unknown, criteria: { id: string; state
   return acceptance.map((item) => plainObject(item) && typeof item.id === "string" && byId.has(item.id) ? { ...item, state: byId.get(item.id) } : item)
 }
 
-function acceptanceItem(value: unknown, index: number, subject: string): { id: string; text: string; state?: string } {
+function acceptanceItem(value: unknown, index: number, subject: string): { id: string; text: string; state?: string; gate?: string; check?: string } {
   const path = `fields.acceptance[${index}]`
   if (!plainObject(value)) fieldError(subject, path, "must be an object with id and text.", "Provide id (1 to 16 characters) and text (at most 140).")
-  unknownField(subject, value, ["id", "text", "state"], path)
+  unknownField(subject, value, ["id", "text", "state", "gate", "check"], path)
   if (typeof value.id !== "string" || value.id.length < 1 || value.id.length > 16)
     fieldError(subject, `${path}.id`, "must be a string of 1 to 16 characters.", "Use an id of 1 to 16 characters.")
   const text = asText(value.text, 140, subject, `${path}.text`)
-  if (value.state === undefined) return { id: value.id, text }
-  return { id: value.id, text, state: oneOf(value.state, ["todo", "pass", "fail", "na"], subject, `${path}.state`, "Use todo, pass, fail or na, or omit state.") }
+  const state = value.state === undefined ? undefined : oneOf(value.state, ["todo", "pass", "fail", "na"], subject, `${path}.state`, "Use todo, pass, fail or na, or omit state.")
+  const gate = value.gate === undefined ? undefined : oneOf(value.gate, ["test", "review"], subject, `${path}.gate`, "Use test or review, or omit gate.")
+  if (value.check !== undefined && gate !== "test")
+    fieldError(subject, `${path}.check`, "is only for a test gate.", "Set gate to test, or omit check.")
+  const check = value.check === undefined ? undefined : asText(value.check, 80, subject, `${path}.check`)
+  return {
+    id: value.id, text,
+    ...(state === undefined ? {} : { state }),
+    ...(gate === undefined ? {} : { gate }),
+    ...(check === undefined ? {} : { check }),
+  }
+}
+
+const RULE_ID = /^[A-Z]{1,3}[0-9]{1,2}$/
+
+function checkedRule(value: unknown, known: readonly string[] | undefined): string | undefined {
+  if (value === undefined) return
+  if (typeof value !== "string" || !RULE_ID.test(value))
+    throw new BoardError("schema_invalid", "rule must look like OB4.", "Use 1 to 3 letters and 1 to 2 digits, such as OB4.")
+  if (known && !known.includes(value))
+    throw new BoardError("schema_invalid", `Unknown rule ${value}.`, known.length ? `Use one of ${known.join(", ")}.` : "Add the rule id to .board/rules.yaml.")
+  return value
 }
 
 function stringList(value: unknown, max: number, subject: string, path: string): string[] {
@@ -1048,12 +1069,14 @@ export class Board {
         } else {
           entry.event = lease ? d.reason ? "rejected" : "accepted" : "approved"
           entry.reason = d.reason
+          if (typeof d.rule === "string") entry.rule = d.rule
         }
         break
       case "held":
         entry.event = d.phase === "awaiting_approval" ? "approval_requested" : d.phase === "failed" ? "failed" : "held"
         entry.reason = d.reason
         entry.summary = d.pending?.summary
+        if (typeof d.rule === "string") entry.rule = d.rule
         break
       case "requeued":
         entry.event = "requeued"
@@ -1884,7 +1907,10 @@ export class Board {
     const l = this.holder(r, session)
     if (this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is at a verification stage.`, "Use board_verify with accept, reject or blocked.")
     const e = this.entry(r)!
-    const fields = input.fields === undefined ? undefined : { ...r.fields, ...checkedFields(input.fields, id, (recordId) => this.state.records.has(recordId)) }
+    const parsed = input.fields === undefined ? undefined : checkedFields(input.fields, id, (recordId) => this.state.records.has(recordId))
+    if (parsed && r.kind === "task" && Object.hasOwn(input.fields ?? {}, "acceptance") && JSON.stringify(r.fields.acceptance) !== JSON.stringify(parsed.acceptance))
+      throw new BoardError("acceptance_frozen", `${id} acceptance is frozen at claim.`, "Leave acceptance out of submit. Set it when the task is filed, before anyone claims it.")
+    const fields = parsed === undefined ? undefined : { ...r.fields, ...parsed }
     const submitted = fields ? { ...r, fields } : r
     this.refuseCheckMismatch(submitted)
     const error = this.guardRefusal(submitted, e, "submit", this.config.roles[l.role]?.check, input.evidence, l.role)
@@ -1934,12 +1960,15 @@ export class Board {
     return this.rec(id)
   }
 
-  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number; criteria?: unknown }): BoardRecord {
+  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number; criteria?: unknown; rule?: unknown }): BoardRecord {
     this.sweep()
     this.touch(session)
     const r = this.rec(id)
     const l = this.holder(r, session)
     if (!this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is not at a verification stage.`, "Use board_submit.")
+    if (v.rule !== undefined && v.verdict !== "reject")
+      throw new BoardError("schema_invalid", "A rule id is only for reject.", "Omit rule, or reject with the failing clause.")
+    const rule = v.verdict === "reject" ? checkedRule(v.rule, this.config.rules) : undefined
     const criteria = checkedCriteria(v.criteria)
     if (v.verdict === "accept" && criteria?.some((item) => item.state === "fail"))
       throw new BoardError("criteria_failed", "An accept cannot record a failed acceptance item.", "Use reject, and set that item to fail.")
@@ -1974,13 +2003,13 @@ export class Board {
     const loops = r.run.loops + 1
     const max = e.max_loops ?? 3
     if (loops >= max) {
-      if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}`, fields })
-      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, pending, fields })
+      if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}`, ...(rule ? { rule } : {}), fields })
+      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, ...(rule ? { rule } : {}), pending, fields })
       return this.rec(id)
     }
     const target = e.on_reject ? r.flow.findIndex((x) => "step" in x && x.step === e.on_reject) : r.run.pos - 1
     if (target < 0) throw new BoardError("bad_workflow", `on_reject target ${e.on_reject} not found.`)
-    this.commit("advanced", { id, pos: target, phase: "queued", loops, reason: v.reason, fields })
+    this.commit("advanced", { id, pos: target, phase: "queued", loops, reason: v.reason, ...(rule ? { rule } : {}), fields })
     return this.rec(id)
   }
 

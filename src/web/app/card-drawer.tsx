@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks"
 import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel, routeKey } from "./data.ts"
 import { formatHash, hashParams, hashPath } from "./route.ts"
 import { ActionRow } from "./actions.tsx"
-import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Circle, Copy, FileText, GitBranch, Pencil, Play, Search, ShieldCheck, Square, Terminal, X } from "lucide-preact"
+import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Copy, FileText, GitBranch, Pencil, Play, Search, Square, X } from "lucide-preact"
 import { activityIconName, childIconName, type ChildIconName } from "./activity-icon.ts"
 import { formatCost, formatTokenCount } from "../../text.ts"
 import { acceptanceLine, blockCopy, childTime, claimLine, commitChip, copyCommand, doneCopy, drawerFace, eventLabel, groupEvents, inlineParts, kindDomain, linkedRows, reviewCopy, runningCopy, stateDwell, summaryText, unblockActions, usageLine, type TimelineEvent, type TimelineGroup } from "./model.ts"
@@ -17,7 +17,7 @@ function list(value: unknown): Record<string, unknown>[] {
 }
 
 const EVENT_ICON = { alert: AlertTriangle, check: Check, branch: GitBranch, play: Play, stop: Square, activity: Activity }
-const CHILD_ICON: Record<ChildIconName, typeof Activity> = { ...EVENT_ICON, terminal: Terminal, file: FileText, pencil: Pencil, search: Search, shield: ShieldCheck }
+const CHILD_ICON: Record<ChildIconName, typeof Activity> = { ...EVENT_ICON, terminal: Square, file: FileText, pencil: Pencil, search: Search, shield: Check }
 
 function ChildIcon({ event }: { event: TimelineEvent }) {
   const Icon = CHILD_ICON[childIconName(event)]
@@ -228,6 +228,13 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const unblocks = unblockActions(row)
   const unblockPrimary = unblocks.find((action) => action.id === "file-spec")?.id ?? unblocks[0]?.id
   const metLine = acceptanceLine(acceptance)
+  const frozen = row.acceptanceFrozen === true
+  const sent = row.sentBack && typeof row.sentBack === "object" ? row.sentBack as { times?: unknown; rule?: unknown; clause?: unknown } : null
+  const sentTimes = typeof sent?.times === "number" ? sent.times : 0
+  const sentLabel = sentTimes === 1 ? "Sent back once" : sentTimes === 2 ? "Sent back twice" : sentTimes > 0 ? `Sent back ${sentTimes} times` : ""
+  const questions = list(row.questions)
+  const answered = questions.filter((item) => item.state === "answered").length
+  const journey = typeof row.journey === "string" ? row.journey : ""
   const done = doneCopy(row)
   const runUnblock = (action: string) => {
     if (action.startsWith("open:")) { openId.value = action.slice(5); return }
@@ -288,17 +295,33 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             : <span class={`pill pill-${chip.tone}`}>{chip.text}</span>
         ) : null}
         {summary ? <section class="drawer-section"><h3>Summary</h3><p><Inline text={summary} /></p></section> : null}
+        {sentLabel ? (
+          <p class="callout callout-danger">
+            <span class="callout-title"><strong>{sentLabel}</strong>{typeof sent?.rule === "string" && sent.rule ? <span>rule {sent.rule}</span> : null}</span>
+            {typeof sent?.clause === "string" && sent.clause ? <span>Failing clause: "{sent.clause}"</span> : null}
+          </p>
+        ) : null}
         {acceptance.length ? (
           <section class="drawer-section">
             <div class="section-head">
               <h3>Acceptance</h3>
+              {frozen ? <span class="meta">Frozen at claim</span> : null}
               {metLine ? <span class="meta">{metLine}</span> : null}
             </div>
             <ul class="checks">{acceptance.map((item) => {
               const state = item.state === "pass" ? "met" : item.state === "fail" ? "failed" : "pending"
-              const Icon = item.state === "pass" ? Check : item.state === "fail" ? X : Circle
-              return <li key={String(item.id ?? item.text)}><Icon size={16} aria-hidden="true" /> <span class="clip">{state}</span> {String(item.text ?? "")}</li>
+              const Icon = item.state === "pass" ? Check : item.state === "fail" ? X : Square
+              const gate = item.gate === "test" ? "test" : "review"
+              const check = typeof item.check === "string" && item.check ? item.check : ""
+              return <li key={String(item.id ?? item.text)}><Icon size={16} aria-hidden="true" /> <span><span class="clip">{state}</span>{String(item.text ?? "")}<span class="meta gate">gate {gate}{check ? ` · ${check}` : ""}</span></span></li>
             })}</ul>
+          </section>
+        ) : null}
+        {journey ? <section class="drawer-section"><h3>Journey</h3><p class="meta">{journey}</p></section> : null}
+        {questions.length ? (
+          <section class="drawer-section">
+            <div class="section-head"><h3>Questions</h3>{answered ? <span class="meta">{answered} answered</span> : null}</div>
+            <ul class="threads">{questions.map((item) => <li key={String(item.at ?? item.question)}><p><b>{String(item.askedBy ?? "")}</b> · {item.state === "answered" ? "answered" : "open"}</p><p>{String(item.question ?? "")}</p>{typeof item.answer === "string" ? <p><b>{String(item.answeredBy ?? "")}</b> {item.answer}</p> : null}</li>)}</ul>
           </section>
         ) : null}
         {links.length ? (

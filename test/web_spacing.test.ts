@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { addAgentNote } from "../src/context.ts"
 import { Board } from "../src/store.ts"
-import { A, findChrome, tmpProject } from "./helpers.ts"
+import { A, B, PASS, findChrome, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -356,6 +356,103 @@ test("phone search is a sheet with a Close button above the field", { skip: chro
       const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
       assert.deepEqual(axe, [], theme)
       await page.read(`document.querySelector("button[aria-label='Close']")?.click()`)
+    }
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("card drawer shows gates, sent back, journey and questions", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const root = join(project.dir, ".board")
+  const board = Board.open(join(root, "log/events.ndjson"), loadConfig(root))
+  const spec = board.file({ kind: "spec_row", title: "Limit the action route" }, "planner")
+  board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, spec.id)
+  board.submit("s-plan", spec.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" }, spec.id)
+  board.verify("s-crit", spec.id, { verdict: "accept" })
+  board.decide(spec.id, "approve")
+  board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }, spec.id)
+  const task = board.file({
+    kind: "task", title: "Rate-limit POST /api/action", cites: [spec.id],
+    fields: { acceptance: [
+      { id: "a", text: "Calls over the limit get 429", gate: "test", check: "api-limit.test.ts" },
+      { id: "b", text: "The limit is set in config", gate: "review" },
+    ] },
+  }, "planner")
+  board.submit("s-split", spec.id, { summary: "tasks" })
+  board.claim("builder", A, task.id)
+  board.block(A.session, task.id, "question", "Should the limit count per session?")
+  board.unblock(A.session, task.id, "Per session.")
+  board.submit(A.session, task.id, { evidence: PASS })
+  board.claim("reviewer", B, task.id)
+  board.verify(B.session, task.id, { verdict: "reject", reason: "The 11th call returns 429", rule: "OB4" })
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const contrastOf = `(() => {
+    const lum = (rgb) => {
+      const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
+      const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+      return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
+    }
+    const failures = []
+    const drawer = document.querySelector(".drawer")
+    if (!drawer) return ["missing drawer"]
+    if (drawer.scrollWidth > drawer.clientWidth + 1) failures.push("drawer overflow")
+    for (const node of [...drawer.querySelectorAll("*")]) {
+      if (node.getBoundingClientRect().width > drawer.clientWidth + 1) failures.push("wide " + (node.textContent || "").trim().slice(0, 40))
+    }
+    const nodes = [...drawer.querySelectorAll("h2, h3, p, li, span, b")].filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && (child.textContent || "").trim()))
+    for (const node of nodes) {
+      const style = getComputedStyle(node)
+      if (parseFloat(style.fontSize) > 18) continue
+      const fg = lum(style.color)
+      let bgNode = node
+      let bg = getComputedStyle(bgNode).backgroundColor
+      while (bgNode && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) { bgNode = bgNode.parentElement; bg = bgNode ? getComputedStyle(bgNode).backgroundColor : bg }
+      const ratio = (Math.max(fg, lum(bg)) + 0.05) / (Math.min(fg, lum(bg)) + 0.05)
+      if (ratio < 4.5) failures.push((node.textContent || "").trim().slice(0, 40) + " " + ratio.toFixed(2))
+    }
+    return failures
+  })()`
+  try {
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 820, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/board&t=${web.token}&card=${task.id}` })
+        await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        const until = Date.now() + 20_000
+        let text = ""
+        while (Date.now() < until) {
+          text = String(await page.read(`document.querySelector(".drawer")?.innerText ?? ""`))
+          if (text.includes("Frozen at claim") && text.includes("Sent back once") && text.includes("OB4") && text.includes("gate test")) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        assert.match(text, /Frozen at claim/, `${theme} ${width} ${text.slice(0, 400)}`)
+        assert.match(text, /Sent back once/)
+        assert.match(text, /OB4/)
+        assert.match(text, /The 11th call returns 429/)
+        assert.match(text, /gate test/)
+        assert.match(text, /api-limit\.test\.ts/)
+        assert.match(text, /gate review/)
+        assert.match(text, /journey/i)
+        assert.match(text, /questions/i)
+        assert.match(text, /answered/)
+        assert.match(text, /Should the limit count per session\?/)
+        assert.match(text, /Per session\./)
+        const contrast = await page.read(contrastOf) as string[]
+        assert.deepEqual(contrast, [], `${theme} ${width} ${contrast?.join("; ")}`)
+        if (width === 390) {
+          await page.read(axeSource)
+          const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+          assert.deepEqual(axe, [], `${theme} ${axe?.join("; ")}`)
+        }
+      }
     }
   } finally {
     await page.close()

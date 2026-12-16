@@ -13,9 +13,9 @@ const acceptance = [
 
 function atReview() {
   const t = tmpBoard()
-  const id = readyTask(t)
+  const id = readyTask(t, "task", { acceptance })
   t.board.claim("builder", A, id)
-  t.board.submit(A.session, id, { evidence: PASS, fields: { acceptance } })
+  t.board.submit(A.session, id, { evidence: PASS })
   t.board.claim("reviewer", B, id)
   return { t, id }
 }
