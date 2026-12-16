@@ -52,7 +52,18 @@ export type NeedsView = {
   latestHandoff?: Handoff
   usageStop?: { stopped?: boolean; key?: string; used?: number; limit?: number }
 }
-export type InboxItem = { requestId: string; action: string; targetId?: string; state?: string; ageMs?: number }
+export type InboxItem = {
+  requestId: string
+  action: string
+  targetId?: string
+  state?: string
+  ageMs?: number
+  file?: string
+  path?: string
+  createdAt?: string
+  error?: { code?: string; message?: string; next?: string }
+}
+export type RefusedFile = { id: string; action: string; target: string; message: string; next: string; path: string; ageMs: number }
 type InboxView = { writer?: { alive?: boolean }; items?: InboxItem[] }
 export type AgentsView = { roles?: { role?: string; model?: string; state?: { kind?: string }; startsToday?: number; dailyLimit?: number }[] }
 
@@ -90,7 +101,7 @@ export type EventHit = { id: string; title: string; group: "events"; record?: st
 export const boardCards = signal<BoardCard[]>([])
 export const agentHits = signal<AgentHit[]>([])
 export const eventHits = signal<EventHit[]>([])
-export const inboxRefused = signal<{ id: string; reason: string }[]>([])
+export const inboxRefused = signal<RefusedFile[]>([])
 export const inboxItems = signal<InboxItem[]>([])
 export const writerAlive = signal(false)
 export const bootState = signal<"loading" | "ready" | "error" | "expired">("loading")
@@ -138,6 +149,21 @@ export async function cancelQueued(requestId: string): Promise<void> {
   if (token) headers.set("Authorization", `Bearer ${token}`)
   await fetch(`/api/inbox/${encodeURIComponent(requestId)}`, { method: "DELETE", headers })
   void refresh()
+}
+
+async function rejectedGesture(requestId: string, method: string, suffix: string): Promise<void> {
+  const headers = new Headers()
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+  await fetch(`/api/inbox/rejected/${encodeURIComponent(requestId)}${suffix}`, { method, headers })
+  void refresh()
+}
+
+export function retryRejected(requestId: string): Promise<void> {
+  return rejectedGesture(requestId, "POST", "/retry")
+}
+
+export function dismissRejected(requestId: string): Promise<void> {
+  return rejectedGesture(requestId, "DELETE", "")
 }
 
 export async function postAction(payload: Record<string, unknown>): Promise<{ status: number; outcome: string; queued: string; warning?: string }> {
@@ -327,9 +353,14 @@ export async function refresh(): Promise<void> {
     eventHits.value = hits
     inboxItems.value = inboxView.items ?? []
     writerAlive.value = inboxView.writer?.alive === true
-    inboxRefused.value = (inboxView.items ?? []).filter((item) => item.state === "refused").map((item) => ({
-      id: String(item.targetId ?? ""),
-      reason: String((item as { error?: { message?: string } }).error?.message ?? ""),
+    inboxRefused.value = (inboxView.items ?? []).filter((item) => item.state === "refused" && item.requestId).map((item) => ({
+      id: item.requestId,
+      action: item.action,
+      target: item.targetId ?? "",
+      message: item.error?.message ?? "",
+      next: item.error?.next ?? "",
+      path: item.path ?? (item.file ? `.board/inbox/rejected/${item.file}` : ""),
+      ageMs: item.ageMs ?? 0,
     }))
     agents.value = (view.agents as AgentsView | undefined) ?? { roles: [] }
     liveAgents.value = Array.isArray(agentBody.agents) ? agentBody.agents : []

@@ -289,3 +289,58 @@ test("save stays disabled until the first context load finishes", { skip: chrome
     await web.close()
   }
 })
+
+test("context callout, form and side column share one gap", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const measure = `(() => {
+    const block = Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-4")))
+    const callout = document.querySelector(".context-banner")
+    const form = document.querySelector(".context-form")
+    const info = document.querySelector(".context-info")
+    const notes = document.querySelector(".context-notes")
+    const box = (node) => node.getBoundingClientRect()
+    const calloutBox = box(callout)
+    const formBox = box(form)
+    const infoBox = box(info)
+    const notesBox = box(notes)
+    return {
+      block,
+      calloutGap: Math.round(formBox.top - calloutBox.bottom),
+      columnGap: Math.round(infoBox.left - formBox.right),
+      formTop: Math.round(formBox.top),
+      infoTop: Math.round(infoBox.top),
+      stackGap: Math.round(infoBox.top - formBox.bottom),
+      notesGap: Math.round(notesBox.top - (infoBox.bottom <= notesBox.top ? infoBox.bottom : formBox.bottom)),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    }
+  })()`
+  try {
+    const gaps: number[] = []
+    for (const width of [1440, 820, 390] as const) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+      await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "light", `gap-${width}`)
+      await loadedContextText(page)
+      const box = await page.read(measure) as { block: number; calloutGap: number; columnGap: number; formTop: number; infoTop: number; stackGap: number; notesGap: number; overflow: boolean }
+      assert.equal(box.calloutGap, box.block, `${width} callout`)
+      assert.equal(box.notesGap, box.block, `${width} notes`)
+      assert.equal(box.overflow, false, `${width} overflow`)
+      if (width >= 820) {
+        assert.ok(box.columnGap > 0, `${width} column`)
+        assert.equal(box.formTop, box.infoTop, `${width} tops`)
+        gaps.push(box.columnGap)
+      } else {
+        assert.ok(box.infoTop > box.formTop, "stacked")
+        assert.equal(box.stackGap, box.block, "stack gap")
+      }
+    }
+    assert.equal(gaps[0], gaps[1])
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
