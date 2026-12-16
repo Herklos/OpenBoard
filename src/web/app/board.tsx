@@ -12,10 +12,10 @@ import { IdChip } from "./ui/id-chip.tsx"
 import { PickList, PickMenu, type PickOption } from "./ui/pick.tsx"
 import { ViewMenu, boardHashWithView, explicitBoardFilters, localViewQuery, storedDefault } from "./views-menu.tsx"
 
-function replaceBoardHash(next: string) {
+function replaceBoardHash(next: string, tell: boolean) {
   if (location.hash === next) return
-  history.replaceState(null, "", `${location.pathname}${location.search}${next}`)
-  window.dispatchEvent(new HashChangeEvent("hashchange"))
+  history.replaceState(null, "", location.pathname + location.search + next)
+  if (tell) dispatchEvent(new HashChangeEvent("hashchange"))
 }
 
 function initialBoardQuery(): BoardQuery {
@@ -26,7 +26,7 @@ function initialBoardQuery(): BoardQuery {
     const query = localViewQuery(picked.name)
     if (query) {
       const next = boardHashWithView(hash, query)
-      if (next !== hash) history.replaceState(null, "", `${location.pathname}${location.search}${next}`)
+      replaceBoardHash(next, false)
       return readBoardQuery(next)
     }
   }
@@ -115,8 +115,8 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
       const saved = (body as { saved?: { name: string; query: string }[] }).saved ?? []
       const row = saved.find((item) => item.name.toLowerCase() === picked.name.toLowerCase())
       if (!row) return
-      replaceBoardHash(boardHashWithView(location.hash, row.query))
-    }).catch(() => { /* the board stays unfiltered */ })
+      replaceBoardHash(boardHashWithView(location.hash, row.query), true)
+    }).catch(() => {})
     return () => { stop = true }
   }, [])
   useEffect(() => {

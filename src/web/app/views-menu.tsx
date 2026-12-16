@@ -208,11 +208,9 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
     setMore("")
   }
   const copyLink = (row: Row) => {
-    const { path } = hashSearch(location.hash)
-    const params = new URLSearchParams(keepBoardQuery(row.query))
-    const body = params.toString()
-    const hash = path.startsWith("/") ? `#${path}${body ? `?${body}` : ""}` : body ? `#${body}` : "#"
-    const url = `${location.origin}${location.pathname}${location.search}${hash}`
+    const path = hashSearch(location.hash).path
+    const hash = boardHashWithView(path ? `#${path}` : "#", row.query)
+    const url = location.origin + location.pathname + location.search + hash
     void navigator.clipboard?.writeText(url).then(() => toast("Link copied")).catch(() => toast(url))
     setMore("")
   }
