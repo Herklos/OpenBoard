@@ -73,7 +73,13 @@ function clearList(): void {
     row.removeAttribute("aria-current")
     row.removeAttribute("aria-selected")
   }
-  if (active instanceof HTMLElement && rows.includes(active)) active.blur()
+  if (active instanceof HTMLElement && rows.some((row) => row === active || row.contains(active))) active.blur()
+}
+
+function focusRow(row: HTMLElement): void {
+  const link = row.classList.contains("bcard") ? row.querySelector<HTMLElement>("a.st") : null
+  ;(link ?? row).focus()
+  row.scrollIntoView({ block: "nearest" })
 }
 
 function moveList(delta: number): boolean {
@@ -85,9 +91,24 @@ function moveList(delta: number): boolean {
   clearList()
   next.setAttribute("aria-current", "true")
   if (next.hasAttribute("data-row")) next.setAttribute("aria-selected", "true")
-  next.focus()
-  next.scrollIntoView({ block: "nearest" })
+  focusRow(next)
   if (next.classList.contains("signal-row")) next.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }))
+  return true
+}
+
+function moveColumn(delta: number): boolean {
+  if (!document.querySelector("[data-board]")) return false
+  const rows = listRows()
+  if (!rows.length) return false
+  const current = rows.findIndex(marked)
+  const row = rows[Math.max(0, current)]
+  const cols = [...document.querySelectorAll<HTMLElement>("[data-board] [data-stage]")]
+  const index = cols.indexOf(row?.closest("[data-stage]") as HTMLElement)
+  const next = cols[index + delta]?.querySelector<HTMLElement>(".bcard")
+  if (!next) return false
+  clearList()
+  next.setAttribute("aria-current", "true")
+  focusRow(next)
   return true
 }
 
@@ -178,6 +199,26 @@ export function Shell() {
       if (goKey === "g" && !meta && !event.altKey) { armed = true; return }
       if (event.key === "/") { event.preventDefault(); panel.value = "search"; return }
       if (event.key === "n" || event.key === "N") { event.preventDefault(); panel.value = "new"; return }
+      if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !meta && !event.altKey) {
+        event.preventDefault()
+        moveList(event.key === "ArrowDown" ? 1 : -1)
+        return
+      }
+      if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !meta && !event.altKey && document.querySelector("[data-board]")) {
+        event.preventDefault()
+        moveColumn(event.key === "ArrowRight" ? 1 : -1)
+        return
+      }
+      if (event.key === "1" && !meta && !event.altKey && document.querySelector("[data-board]")) {
+        const row = listRows().find(marked)
+        if (row?.closest("[data-stage]")?.getAttribute("data-stage") === "needs_you") {
+          event.preventDefault()
+          const act = row.querySelector<HTMLElement>("[data-act]")
+          if (act) act.click()
+          else row.click()
+          return
+        }
+      }
       if ((event.key === "j" || event.key === "k") && !meta && !event.altKey) {
         event.preventDefault()
         const moved = moveList(event.key === "j" ? 1 : -1)

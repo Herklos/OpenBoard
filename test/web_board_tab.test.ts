@@ -132,7 +132,7 @@ test("board tab columns, scope, search and contrast at 1280, 820 and 390", { ski
           assert.ok(phone.pageWidth <= phone.inner + 1, `${theme} page overflow ${phone.pageWidth}`)
           assert.ok(phone.cards.some((card) => card.svg && card.label), `${theme} type icon`)
           assert.ok(phone.cards.every((card) => card.svg && card.letter === ""), `${theme} type letter`)
-          assert.ok(phone.cards.every((card) => !card.now.includes("_") && card.now.toLowerCase() !== card.pill.toLowerCase()), `${theme} step chip`)
+          assert.ok(phone.cards.every((card) => card.pill === "" && card.now === ""), `${theme} no status bar or step chip`)
         }
         const axe = await page.read(`axe.run(document.querySelector("[data-board]"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.nodes.slice(0, 3).map((node) => node.target.join(" ") + " [" + node.html.slice(0, 120) + "]").join(" | ")))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)

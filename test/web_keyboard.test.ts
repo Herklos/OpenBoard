@@ -174,7 +174,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
       const style = card ? getComputedStyle(card) : null
       return {
         title: card?.querySelector(".bcard-title")?.textContent?.trim() ?? "",
-        focus: document.activeElement === card,
+        focus: document.activeElement === card?.querySelector("a.st"),
         outline: style?.outlineWidth ?? "",
         offset: style?.outlineOffset ?? "",
         hint: document.querySelector(".list-hint")?.textContent?.trim() ?? "",
