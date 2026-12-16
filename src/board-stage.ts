@@ -1,8 +1,10 @@
 import type { Config } from "./config.ts"
 import type { BoardEvent } from "./events.ts"
-import { guardBlockedSentence, openClaimGuard, published } from "./guards.ts"
+import { bareTaskWarning, guardBlockedSentence, openClaimGuard, published } from "./guards.ts"
+import { runsBySeries, seriesBlock } from "./repeat.ts"
 import { recordUsage, usageStopReport } from "./stats.ts"
 import { stepLabel, type Board, type BoardRecord, type HistoryEntry } from "./store.ts"
+import { stepTitle } from "./text.ts"
 import { unrecordedLease, waitingEntry } from "./views.ts"
 
 export type BoardStage = "draft" | "ready" | "running" | "review" | "needs_you" | "done" | "failed" | "cancelled"
@@ -116,6 +118,14 @@ function costOf(events: readonly Pick<BoardEvent, "type" | "data">[], id: string
   }
 }
 
+type StepMark = "done" | "run" | "wait" | "blocked" | "fail" | "queued" | "todo"
+type CardProgress =
+  | { mode: "steps"; steps: StepMark[]; current: number; stepName: string; loop?: { n: number; max: number }; subtasks?: { done: number; total: number } }
+  | { mode: "children"; done: number; total: number; checks?: { done: number; total: number } }
+type CardAction = { verb: "choose" | "approve" | "requeue" | "open"; label: string; oneTap: boolean }
+type CardAttention = { tone: "needs" | "blocked" | "fail" | "warn"; code: string; text: string; action?: CardAction; moreOptions?: number }
+type CardCost = { usd: number; partial?: true; tokens?: number; budgetUsd?: number } | null
+
 type TabCard = {
   id: string
   kind: string
@@ -127,11 +137,82 @@ type TabCard = {
   reason?: string
   area?: string
   crumb?: { epic: string }
+  ctx?: { area?: { name: string; color?: string }; parent?: { id: string; title: string; kind: string }; release?: { name: string } }
+  progress?: CardProgress
+  attention?: CardAttention
+  repeat?: { cadence: string; run: number; nextAt?: string }
   badges: { kind: string; text: string }[]
   who: string
+  whoLine: { role?: string; verb: "queued" | "running" | "waiting" | "blocked" | "failed" | "done" | "merged" | "filed" | "paused"; since: string; live: boolean }
   since: string
-  cost: { usd: number; partial?: true; tokens?: number } | null
+  cost: CardCost
   untrusted: true
+}
+
+const ATTENTION_FALLBACK: Record<CardAttention["tone"], string> = {
+  needs: "Waiting for your answer.",
+  blocked: "Blocked. Open to see why.",
+  fail: "Stopped. Open to see why.",
+  warn: "Check before it starts.",
+}
+
+function money(n: number): string {
+  const rounded = Math.round(n * 100) / 100
+  return `$${Number.isInteger(rounded) ? rounded : rounded}`
+}
+
+function cadenceOf(every?: string): string {
+  if (every === "7d") return "weekly"
+  if (every === "1d") return "daily"
+  if (every === "1h") return "hourly"
+  return every ?? ""
+}
+
+function named(title: string, id: string): string {
+  const text = title.trim()
+  return text || id
+}
+
+function questionText(record: BoardRecord, role: string): string {
+  const field = record.fields.question
+  const raw = typeof field === "string" ? field : record.run.pending?.reason?.summary
+  const text = typeof raw === "string" ? raw.trim() : ""
+  if (text.length > 0 && text.length <= 120 && text.endsWith("?")) return text
+  return `${role || "Someone"} has a question.`
+}
+
+function evidenceText(record: BoardRecord): string | undefined {
+  const evidence = record.run.last?.evidence
+  if (!evidence || typeof evidence !== "object") return
+  const check = (evidence as { check?: unknown }).check
+  const exit = (evidence as { exit_code?: unknown }).exit_code
+  if (typeof check !== "string" || !check || typeof exit !== "number") return
+  return `Evidence ready: ${check} passed (exit ${exit}). Accept to finish.`
+}
+
+function cardStop(events: readonly Pick<BoardEvent, "type" | "data">[], id: string): Record<string, unknown> | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.type !== "runner_stopped") continue
+    const data = event.data
+    const diag = data.diag && typeof data.diag === "object" ? data.diag as Record<string, unknown> : undefined
+    if (data.id === id || data.record === id || data.resume_for === id || diag?.card === id) return data
+  }
+}
+
+function providerUntil(events: readonly Pick<BoardEvent, "type" | "data">[], provider: string, now: Date): string | undefined {
+  let until = ""
+  let paused = false
+  for (const event of events) {
+    const name = typeof event.data.provider === "string" ? event.data.provider : ""
+    if (name.toLowerCase() !== provider.toLowerCase()) continue
+    if (event.type === "runner_provider_paused" && typeof event.data.until === "string") {
+      until = event.data.until
+      paused = true
+    } else if (event.type === "runner_provider_resumed") paused = false
+  }
+  if (!paused || Date.parse(until) <= now.getTime()) return
+  return until
 }
 
 function listParam(value: string | undefined): string[] {
@@ -198,6 +279,196 @@ function descendantsOf(id: string, kids: Map<string, BoardRecord[]>): BoardRecor
   return out
 }
 
+function whoLineOf(record: BoardRecord, stage: BoardStage, role: string, since: string, live: boolean, noSpec: boolean, blocked: boolean): TabCard["whoLine"] {
+  let verb: TabCard["whoLine"]["verb"] = "queued"
+  if (record.repeat?.paused) verb = "paused"
+  else if (live) verb = "running"
+  else if (stage === "failed" || record.run.phase === "failed") verb = "failed"
+  else if (noSpec) verb = "filed"
+  else if (stage === "needs_you") verb = "waiting"
+  else if (blocked) verb = "blocked"
+  else if (stage === "done") verb = record.run.last?.commit ? "merged" : "done"
+  else if (stage === "draft") verb = "filed"
+  return { ...(role ? { role } : {}), verb, since, live }
+}
+
+function cardContext(record: BoardRecord, byId: Map<string, BoardRecord>): TabCard["ctx"] {
+  const areaName = record.tags.find((tag) => tag.startsWith("area:"))?.slice("area:".length)
+  let parent: { id: string; title: string; kind: string } | undefined
+  for (const link of record.links) {
+    if (link.type !== "part_of" && link.type !== "targets") continue
+    const row = byId.get(link.target)
+    if (!row) continue
+    parent = { id: row.id, title: named(row.title, row.id), kind: row.kind }
+    break
+  }
+  let release: { name: string } | undefined
+  for (const link of record.links) {
+    const row = byId.get(link.target)
+    if (!row) continue
+    if (link.type !== "ships_in" && row.kind !== "milestone" && row.kind !== "release") continue
+    if (link.type !== "ships_in" && link.type !== "targets" && link.type !== "part_of") continue
+    if (parent && row.id === parent.id && link.type !== "ships_in") continue
+    release = { name: named(row.title, row.id) }
+    break
+  }
+  const ctx: NonNullable<TabCard["ctx"]> = {
+    ...(areaName ? { area: { name: areaName } } : {}),
+    ...(parent ? { parent } : {}),
+    ...(release ? { release } : {}),
+  }
+  return areaName || parent || release ? ctx : undefined
+}
+
+function cardProgress(record: BoardRecord, stage: BoardStage, parts: BoardRecord[], hide: boolean): CardProgress | undefined {
+  if (hide || stage === "done" || stage === "draft" || stage === "cancelled") return
+  if (record.kind === "spec" || record.kind === "spec_row" || record.kind === "epic") {
+    const acceptance = record.fields.acceptance
+    const checks = Array.isArray(acceptance) && acceptance.length
+      ? { done: acceptance.filter((item) => !!item && typeof item === "object" && (item as { state?: unknown }).state === "pass").length, total: acceptance.length }
+      : undefined
+    return { mode: "children", done: parts.filter((child) => child.status === "done").length, total: parts.length, ...(checks ? { checks } : {}) }
+  }
+  if (record.kind !== "task" || !record.flow.length) return
+  const pos = record.run.pos
+  const mark: StepMark = record.run.phase === "leased" ? "run"
+    : record.run.phase === "awaiting_approval" || record.run.phase === "held" ? "wait"
+    : record.run.phase === "failed" ? "fail"
+    : record.run.phase === "queued" ? "queued"
+    : "todo"
+  const steps = record.flow.map((_, index) => index < pos ? "done" as const : index === pos ? mark : "todo" as const)
+  const entry = record.flow[Math.min(pos, record.flow.length - 1)]
+  const loopEntry = entry && "max_loops" in entry && entry.max_loops ? entry : record.flow.find((item) => "max_loops" in item && item.max_loops)
+  const subtasks = parts.length ? { done: parts.filter((child) => child.status === "done").length, total: parts.length } : undefined
+  return {
+    mode: "steps",
+    steps,
+    current: Math.min(pos, Math.max(0, record.flow.length - 1)),
+    stepName: stepTitle(stepLabel(entry) ?? ""),
+    ...(record.run.loops > 0 && loopEntry && "max_loops" in loopEntry ? { loop: { n: record.run.loops, max: loopEntry.max_loops ?? 3 } } : {}),
+    ...(subtasks ? { subtasks } : {}),
+  }
+}
+
+function cardAttention(record: BoardRecord, input: {
+  stage: BoardStage
+  role: string
+  noSpec: boolean
+  depends: { id: string; title: string }[]
+  tasks: number
+  budget?: { used?: number; limit?: number; paused: number }
+  events: readonly Pick<BoardEvent, "type" | "data">[]
+  now: Date
+  type: string
+}): CardAttention | undefined {
+  const retry: CardAction = { verb: "requeue", label: "Retry", oneTap: true }
+  if (input.stage === "failed" || record.run.phase === "failed" || record.status === "failed") {
+    const stop = cardStop(input.events, record.id)
+    const limit = stop?.reason === "step_limit" && typeof stop.limit === "number" ? stop.limit : undefined
+    const role = typeof stop?.role === "string" ? stop.role : input.role
+    if (limit !== undefined && role) {
+      return { tone: "fail", code: "step_limit", text: `${role.charAt(0).toUpperCase()}${role.slice(1)} hit the ${limit}-step limit without a verdict.`, action: retry }
+    }
+    return { tone: "fail", code: "failed", text: ATTENTION_FALLBACK.fail, action: retry }
+  }
+  if (input.stage === "needs_you") {
+    const pending = record.run.pending
+    const gate = pending?.gate === true
+    if (pending && !gate) {
+      const options = pending.reason?.options ?? []
+      const pick = options.find((option) => option.recommended) ?? options[0]
+      return {
+        tone: "needs", code: "question", text: questionText(record, input.role),
+        ...(pick ? { action: { verb: "choose" as const, label: pick.label, oneTap: true } } : {}),
+        ...(options.length > 1 ? { moreOptions: options.length - 1 } : {}),
+      }
+    }
+    if (record.kind === "epic" && gate) {
+      const amount = typeof record.fields.budget === "number" ? record.fields.budget : undefined
+      return {
+        tone: "needs", code: "approve_plan",
+        text: amount === undefined ? ATTENTION_FALLBACK.needs : `${input.tasks} tasks planned · budget ${money(amount)}.`,
+        action: { verb: "open", label: "Review plan", oneTap: false },
+      }
+    }
+    if (gate && (input.type === "Deploy" || record.workflow.includes("deploy"))) {
+      return { tone: "needs", code: "approve_deploy", text: ATTENTION_FALLBACK.needs, action: { verb: "open", label: "Review deploy", oneTap: false } }
+    }
+    const evidence = evidenceText(record)
+    if (gate && evidence) return { tone: "needs", code: "approve_evidence", text: evidence, action: { verb: "approve", label: "Accept", oneTap: true } }
+    if (input.budget && typeof input.budget.used === "number" && typeof input.budget.limit === "number") {
+      return { tone: "needs", code: "budget", text: `Budget reached: ${money(input.budget.used)} of ${money(input.budget.limit)}. ${input.budget.paused} task paused.` }
+    }
+    if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done." }
+    if (gate) return { tone: "needs", code: "approve", text: ATTENTION_FALLBACK.needs, action: { verb: "approve", label: "Accept", oneTap: true } }
+    return { tone: "needs", code: "needs", text: ATTENTION_FALLBACK.needs }
+  }
+  if (input.depends.length) {
+    const first = input.depends[0]!
+    return { tone: "blocked", code: "blocked_by", text: `Blocked by ${first.id} ${first.title}. Starts when it is done.` }
+  }
+  const stop = cardStop(input.events, record.id)
+  if (stop?.reason === "step_limit" && typeof stop.limit === "number") {
+    const role = typeof stop.role === "string" ? stop.role : input.role
+    return { tone: "warn", code: "step_limit", text: `${role.charAt(0).toUpperCase()}${role.slice(1)} hit the ${stop.limit}-step limit without a verdict.` }
+  }
+  const lease = record.run.lease
+  if (lease && (record.run.leaseExpired || Date.parse(lease.expiresAt) <= input.now.getTime())) {
+    return { tone: "warn", code: "lease_lost", text: `${lease.role} stopped responding. Requeued.` }
+  }
+  const provider = typeof stop?.cause === "object" && stop.cause && typeof (stop.cause as { provider?: unknown }).provider === "string"
+    ? (stop.cause as { provider: string }).provider : ""
+  const until = provider ? providerUntil(input.events, provider, input.now) : undefined
+  if (provider && until) {
+    const name = provider.charAt(0).toUpperCase() + provider.slice(1)
+    return { tone: "warn", code: "provider_down", text: `${name} requests are failing. Retrying at ${new Date(until).toISOString().slice(11, 16)}.` }
+  }
+  if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done." }
+}
+
+function cardContract(record: BoardRecord, input: {
+  stage: BoardStage
+  who: string
+  since: string
+  live: boolean
+  noSpec: boolean
+  depends: string[]
+  parts: BoardRecord[]
+  byId: Map<string, BoardRecord>
+  events: readonly Pick<BoardEvent, "type" | "ts" | "data">[]
+  now: Date
+  budget?: { used?: number; limit?: number; paused: number }
+  repeatRuns: ReturnType<typeof runsBySeries>
+  historyCreated: string
+  type?: string
+}): Pick<TabCard, "ctx" | "progress" | "attention" | "repeat"> {
+  const type = input.type ?? cardType(record)
+  const titles = input.depends.map((id) => ({ id, title: named(input.byId.get(id)?.title ?? "", id) }))
+  const hide = input.depends.length > 0 || input.noSpec
+  const ctx = cardContext(record, input.byId)
+  const progress = cardProgress(record, input.stage, input.parts, hide)
+  const attention = cardAttention(record, {
+    stage: input.stage, role: input.who, noSpec: input.noSpec, depends: titles, tasks: input.parts.length,
+    budget: input.budget, events: input.events, now: input.now, type,
+  })
+  let repeat: TabCard["repeat"]
+  if (record.repeat) {
+    const block = seriesBlock(input.now, input.historyCreated || input.now.toISOString(), record.repeat, input.repeatRuns.get(record.id) ?? [], null)
+    repeat = { cadence: cadenceOf(record.repeat.every), run: block.runs, ...(block.next_due ? { nextAt: block.next_due } : {}) }
+  } else {
+    const from = input.events.find((event) => event.type === "filed" && event.data.id === record.id && event.data.repeat && typeof event.data.repeat === "object")
+    const seriesId = from && typeof (from.data.repeat as { from?: unknown }).from === "string" ? (from.data.repeat as { from: string }).from : ""
+    const series = seriesId ? input.byId.get(seriesId) : undefined
+    if (series?.repeat) {
+      const runs = [...(input.repeatRuns.get(seriesId) ?? [])].sort((a, b) => a.filedAt < b.filedAt ? -1 : a.filedAt > b.filedAt ? 1 : a.id < b.id ? -1 : 1)
+      const block = seriesBlock(input.now, input.historyCreated || input.now.toISOString(), series.repeat, runs, null)
+      const index = runs.findIndex((run) => run.id === record.id)
+      repeat = { cadence: cadenceOf(series.repeat.every), run: index < 0 ? runs.length : index + 1, ...(block.next_due ? { nextAt: block.next_due } : {}) }
+    }
+  }
+  return { ...(ctx ? { ctx } : {}), ...(progress ? { progress } : {}), ...(attention ? { attention } : {}), ...(repeat ? { repeat } : {}) }
+}
+
 export type BoardOptions = {
   epics: { id: string; title: string; done: number; total: number; draft: boolean }[]
   agents: string[]
@@ -221,7 +492,22 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
   const records = board.records()
   const byId = new Map(records.map((record) => [record.id, record]))
   const events = board.events
-  const budgetStop = usageStopReport(events, board.config.usage?.stop, opts.now).stopped
+  const budget = usageStopReport(events, board.config.usage?.stop, opts.now)
+  const budgetStop = budget.stopped
+  const kids = partChildren(records)
+  const repeatRuns = runsBySeries(events, (id) => {
+    const record = byId.get(id)
+    if (!record) return
+    return { status: record.status, phase: record.run.phase, column: "", sessions: 0 }
+  })
+  let budgetPaused = 0
+  if (budgetStop) {
+    for (const record of records) {
+      if (!BOARD_KINDS.has(record.kind) || record.run.phase !== "queued") continue
+      const klass = roleName(record) ? board.config.roles[roleName(record)!]?.class : undefined
+      if (klass !== "manager") budgetPaused++
+    }
+  }
   const counts = { all: 0, features: 0, bugs: 0, ops: 0 }
   let columnTotal = 0
   const buckets = new Map<BoardStage, TabCard[]>()
@@ -285,25 +571,39 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
     for (const link of record.links) {
       if ((link.type === "part_of" || link.type === "targets") && byId.get(link.target)?.kind === "epic") epic = link.target
     }
+    const who = record.run.phase === "leased" && record.run.lease ? record.run.lease.role : (whoRole ?? "")
+    const since = stageSince(record, history)
+    const live = leaseOn(record, opts.now)
+    const noSpec = guard.includes("needs an approved spec") || !!bareTaskWarning(record)
+    const parts = (kids.get(record.id) ?? [])
+    const spend = costOf(events, record.id)
+    const budgetUsd = record.kind === "epic" && typeof record.fields.budget === "number" ? record.fields.budget : undefined
     buckets.get(stage)!.push({
       id: record.id,
       kind: record.kind,
       type,
-      title: record.title,
+      title: named(record.title, record.id),
       stage,
       steps: { done, total, current },
       state: STATE[stage],
       ...(reason ? { reason } : {}),
       ...(area ? { area } : {}),
       ...(epic ? { crumb: { epic } } : {}),
+      ...cardContract(record, {
+        stage, who, since, live, noSpec, depends, parts, byId, events, now: opts.now,
+        budget: budgetStop && record.run.phase === "queued" && (roleName(record) ? board.config.roles[roleName(record)!]?.class : undefined) !== "manager"
+          ? { used: budget.used, limit: budget.limit, paused: budgetPaused }
+          : undefined,
+        repeatRuns, historyCreated: history?.created ?? "",
+      }),
       badges: badges.slice(0, 2),
-      who: record.run.phase === "leased" && record.run.lease ? record.run.lease.role : (whoRole ?? ""),
-      since: stageSince(record, history),
-      cost: costOf(events, record.id),
+      who,
+      whoLine: whoLineOf(record, stage, who, since, live, noSpec, depends.length > 0),
+      since,
+      cost: budgetUsd === undefined ? spend : { ...(spend ?? { usd: 0 }), budgetUsd },
       untrusted: true,
     })
   }
-  const kids = partChildren(records)
   const epicIds = new Set<string>()
   for (const item of staged) {
     if (item.record.kind === "epic") epicIds.add(item.record.id)
