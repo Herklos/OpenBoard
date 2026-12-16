@@ -1,5 +1,7 @@
 name: coding-task
 applies_to: task
+label: Feature
+summary: Implement an approved spec.
 flow:
   - step: builder.implement
     requires: [spec_rows_approved, tests_pass]

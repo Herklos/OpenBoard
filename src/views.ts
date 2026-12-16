@@ -36,7 +36,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
 export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate", "domain", "blockers", "options", "groupKey", "sameAs", "sameAsHash"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit", "roleSessions"] as const
-export const DOMAIN_FIELDS = ["name", "title", "icon", "owns", "screens", "default_new", "badge"] as const
+export const DOMAIN_FIELDS = ["name", "title", "icon", "owns", "screens", "default_new", "badge", "workflows"] as const
 export const RECORD_ROW_FIELDS = ["id", "title", "kind", "status", "column", "step", "role", "refs", "domain", "untrusted", "fields"] as const
 export const BOUNDS = {
   needs: 50,
@@ -169,6 +169,7 @@ type Card = {
   ageSeconds?: number
   id: string
   title: string
+  workflow?: string
   step: string
   role: string | null
   tags: string[]
@@ -842,6 +843,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const card: Card = {
         id: record.id,
         title: record.title,
+        workflow: record.workflow,
         ...cardFields(record),
         ageSeconds: ageSeconds(state.history(record.id)?.created ?? "", now),
         step: stepFraction(record),
@@ -1186,6 +1188,16 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         owns: [...owns],
         screens: structuredClone(domain.screens ?? []),
         ...(domain.default_new ? { default_new: domain.default_new } : {}),
+        workflows: domain.workflows.flatMap((name) => {
+          const workflow = state.config.workflows[name]
+          if (!workflow) return []
+          return [{
+            name: workflow.name,
+            applies_to: workflow.applies_to,
+            ...(workflow.label ? { label: workflow.label } : {}),
+            ...(workflow.summary ? { summary: workflow.summary } : {}),
+          }]
+        }),
         badge,
       }
     })
@@ -1222,6 +1234,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         title: record.title,
         kind: record.kind,
         status: record.status,
+        workflow: record.workflow,
         column: columnOf(record, state.config.roles, now),
         ...cardFields(record),
         ageSeconds: ageSeconds(state.history(record.id)?.created ?? "", now),

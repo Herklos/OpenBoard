@@ -14,12 +14,12 @@ import { localDayStart } from "../clock.ts"
 import { acquireLock, readLock, LockHeld } from "../lock.ts"
 import { cancelInboxItem, checkChoice, choiceOf, decisionSeen, deposit, inboxOverlay, inboxSignature, pendingHash, waitingItems } from "../inbox.ts"
 import { pluginDrift } from "../install.ts"
-import { Board, BoardError, stepLabel } from "../store.ts"
+import { Board, BoardError, selectWorkflow, stepLabel } from "../store.ts"
 import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
 import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
-import { taskWithoutSpecWarning } from "../guards.ts"
+import { bareTaskWarning } from "../guards.ts"
 import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
 import { setupView } from "../setup.ts"
@@ -673,7 +673,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const board = Board.openReadOnly(logPath, config)
         try { next = `T-${board.records().filter((record) => record.kind === "task").length + 1}` } finally { board.close() }
       } catch { /* the journal is not readable yet */ }
-      warning = taskWithoutSpecWarning(next)
+      try {
+        const flow = selectWorkflow(config, {
+          kind: "task",
+          ...(typeof action.args.workflow === "string" ? { workflow: action.args.workflow } : {}),
+          ...(typeof action.args.domain === "string" ? { domain: action.args.domain } : {}),
+        }).flow
+        warning = bareTaskWarning({ id: next, kind: "task", flow })
+      } catch { /* an unknown workflow is refused when the item is applied */ }
     }
     return json(res, 202, { queued: queued.name, requestId: queued.item.id, ...(warning ? { warning } : {}) })
   }

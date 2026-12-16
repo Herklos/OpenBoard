@@ -105,8 +105,10 @@ export function taskWithoutSpecWarning(id: string): string {
   return `${id} has no approved spec: the builder will not start it until it cites an approved spec row (S-n) or you file it as a spec`
 }
 
-export function bareTaskWarning(record: { id: string; kind: string; cites?: string[] }): string | undefined {
+export function bareTaskWarning(record: { id: string; kind: string; cites?: string[]; flow?: readonly object[] }): string | undefined {
   if (record.kind !== "task" || (record.cites?.length ?? 0) > 0) return
+  const first = record.flow?.[0] as { requires?: string[] } | undefined
+  if (!first?.requires?.includes("spec_rows_approved")) return
   return taskWithoutSpecWarning(record.id)
 }
 

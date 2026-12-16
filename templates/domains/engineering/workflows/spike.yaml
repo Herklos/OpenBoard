@@ -1,0 +1,12 @@
+name: spike
+applies_to: task
+label: Spike
+summary: Investigate and report findings, with no code change.
+template: |
+  ## Question
+
+  ## Findings
+
+flow:
+  - step: planner.investigate
+  - gate: human.approve

@@ -1,7 +1,8 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { loadConfig, parseDomain, type Domain, type Role } from "./config.ts"
+import { parse } from "yaml"
+import { loadConfig, parseDomain, parseWorkflow, type Domain, type Role } from "./config.ts"
 import { canonicalDomain, resolveInstalled } from "./domain-alias.ts"
 import { applyPlan, InitError, planBackup, planFiles, sha, type DomainReport, type Plan, type Write } from "./install.ts"
 import { Board } from "./store.ts"
@@ -193,6 +194,8 @@ function validate(root: string, domain: Domain, plan: Plan) {
       const workflow = cfg.workflows[name]
       if (!workflow || typeof workflow.applies_to !== "string" || !Array.isArray(workflow.flow) || !workflow.flow.length)
         throw new Error(`Missing or invalid workflow ${name}.`)
+      const workflowFile = join(staged, "workflows", `${name}.yaml`)
+      if (existsSync(workflowFile)) parseWorkflow(parse(readFileSync(workflowFile, "utf8"), { prettyErrors: false }), `${name}.yaml`)
       for (const entry of workflow.flow) {
         if (entry && "gate" in entry && typeof entry.gate === "string") continue
         if (entry && "file" in entry) continue // a filing entry (OB4); the engine refuses it until the runner exists

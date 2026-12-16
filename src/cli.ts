@@ -28,11 +28,11 @@ import { breakerLine, suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
-import { Board, BoardError, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
+import { Board, BoardError, selectWorkflow, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { hierarchyWarnings, parentId, relationLines, resolveRelation } from "./relations.ts"
 import { formatTree } from "./rollup.ts"
 import { recordUsage } from "./stats.ts"
-import { taskWithoutSpecWarning } from "./guards.ts"
+import { bareTaskWarning } from "./guards.ts"
 import { checkChoice, choiceOf, cleanText, clearRejected, decisionSeen, deposit, isSignalSignature, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
 import { renderViews, viewsFromBoard, waitingEntry } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
@@ -87,7 +87,7 @@ const HELP = `openboard ${version}
   openboard stop [--force]                  stop what holds the board: openboard up, or an opencode serve it left behind. --force also stops an opencode that up did not start
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
-  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--cites S-1] [--tag t] [--link type:ID] [--parent <id>] [--field key=value]... [--ref ID]...
+  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--workflow name] [--cites S-1] [--tag t] [--link type:ID] [--parent <id>] [--field key=value]... [--ref ID]...
   openboard link <id> <relation> <target> [--replace] [--close] [--wait <s>]
   openboard unlink <id> <relation> <target> [--wait <s>]
   openboard tree <id>                       subtree, one indented line per record
@@ -944,7 +944,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
   }
   const wait = waitSeconds(rest)
   if (cmd === "file") {
-    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--domain", "--cites", "--tag", "--link", "--parent", "--field", "--ref", "--wait"]))
+    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--domain", "--workflow", "--cites", "--tag", "--link", "--parent", "--field", "--ref", "--wait"]))
     const kind = flagValue(rest, "--kind")
     const title = flagValue(rest, "--title")
     if (!kind || !title || kind.startsWith("-") || title.startsWith("-")) throw new InitError("usage", `Usage: openboard file --kind <k> --title "…"\n\n${HELP}`)
@@ -982,6 +982,8 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     }
     const domain = flagValue(rest, "--domain")
     if (rest.includes("--domain") && (!domain || domain.startsWith("-"))) throw new InitError("usage", `Missing value for --domain.\n\n${HELP}`)
+    const workflow = flagValue(rest, "--workflow")
+    if (rest.includes("--workflow") && (!workflow || workflow.startsWith("-"))) throw new InitError("usage", `Missing value for --workflow.\n\n${HELP}`)
     const refs = flagValues(rest, "--ref")
     if (refs.some((ref) => !ref || ref.startsWith("--"))) throw new InitError("usage", "Pass --ref with a record id.")
     const cites = flagValues(rest, "--cites").filter((id) => id && !id.startsWith("-"))
@@ -993,8 +995,15 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
       ...(fields.size ? { fields: Object.fromEntries(fields) } : {}),
       ...(refs.length ? { refs } : {}),
       ...(domain ? { domain } : {}),
+      ...(workflow ? { workflow } : {}),
     })
-    const warning = kind === "task" && !cites.length ? taskWithoutSpecWarning(nextTaskId(logPath, boardDir)) : ""
+    let warning = ""
+    if (kind === "task" && !cites.length) {
+      try {
+        const flow = selectWorkflow(loadConfig(boardDir), { kind, ...(workflow ? { workflow } : {}), ...(domain ? { domain } : {}) }).flow
+        warning = bareTaskWarning({ id: nextTaskId(logPath, boardDir), kind, cites, flow }) ?? ""
+      } catch { /* an unknown workflow is refused when the item is applied */ }
+    }
     return finish(boardDir, name, wait, out, err, cmd, warning)
   }
   if (cmd === "start") {
@@ -1525,7 +1534,15 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     }
   } catch (e) { line("warn", "families", e instanceof Error ? e.message : String(e)) }
   const installedFlow = join(root, ".board/workflows/spec-change.yaml")
-  const templateFlow = here("../templates/domains/engineering/workflows/spec-change.yaml")
+  const templateDir = here("../templates/domains/engineering/workflows")
+  const templateFlow = join(templateDir, "spec-change.yaml")
+  if (existsSync(join(root, ".board/domains/engineering.yaml")) && existsSync(templateDir)) {
+    for (const file of readdirSync(templateDir).filter((name) => name.endsWith(".yaml"))) {
+      if (existsSync(join(root, ".board/workflows", file))) continue
+      const name = file.slice(0, -5)
+      line("warn", "workflow", `workflow ${name} is missing from .board/workflows. Run \`openboard domain install engineering --force\``)
+    }
+  }
   if (existsSync(installedFlow) && existsSync(templateFlow)
     && splitsTasks(readFileSync(templateFlow, "utf8"))
     && !splitsTasks(readFileSync(installedFlow, "utf8")))
