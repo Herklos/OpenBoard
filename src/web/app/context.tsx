@@ -7,10 +7,11 @@ import { Dialog } from "./ui/dialog.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 
 type Note = { id: string; title: string; author: string; date: string; text: string }
-type Payload = { pitch?: string | null; stage?: string | null; focus?: string | null; guidance?: string | null; notes?: Note[]; updatedAt?: string | null }
+type Payload = { version?: number; pitch?: string | null; stage?: string | null; focus?: string | null; guidance?: string | null; notes?: Note[]; updatedAt?: string | null }
 type Fields = { pitch: string; stage: string; focus: string; guidance: string }
 
 const EMPTY: Fields = { pitch: "", stage: "", focus: "", guidance: "" }
+let seenVersion = 0
 
 function textOf(value: string | null | undefined): string {
   return typeof value === "string" ? value : ""
@@ -67,6 +68,7 @@ export function ContextScreen() {
     if (!sent.current) setFields(next)
     setNotes(Array.isArray(body.notes) ? body.notes : [])
     setUpdatedAt(body.updatedAt ?? null)
+    seenVersion = body.version ?? 0
     setServerEmpty(!next.pitch && !next.stage && !next.focus && !next.guidance)
     setLoaded(true)
     if (sent.current && matches(body, sent.current)) { sent.current = null; setSaving(false); setFields(next) }
@@ -103,7 +105,7 @@ export function ContextScreen() {
     setError("")
     setSaving(true)
     sent.current = fields
-    void postAction({ action: "context_save", ...fields }).then((result) => {
+    void postAction({ action: "context_edit", baseVersion: seenVersion, fields }).then((result) => {
       if (result.status !== 202) { sent.current = null; setSaving(false); setError(result.outcome || "Could not save.") }
     })
   }

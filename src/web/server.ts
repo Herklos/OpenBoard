@@ -20,8 +20,8 @@ import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
-import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
-import { proposalRows } from "../context-proposals.ts"
+import { contextUpdatedAt, contextVersion, readContext, readNotes } from "../context.ts"
+import { suggestionRows } from "../context-suggestions.ts"
 import { readSavedViews } from "../saved-views.ts"
 import { BUILTIN_VIEW } from "../view-query.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
@@ -623,6 +623,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}), ...(action.field ? { field: action.field } : {}) })
     if (action.action === "note_delete" && !existsSync(join(boardDir, "notes", `${String(action.args.id)}.md`)))
       return json(res, 404, { error: "not_found" })
+    if (action.action === "context_edit" && contextVersion(boardDir).version !== action.args.baseVersion)
+      return json(res, 409, { error: "context_stale", message: "Context changed since you loaded it.", next: "reload" })
     if (action.action === "approve" || action.action === "reject") {
       const id = String(action.args.id)
       const board = Board.openReadOnly(logPath, config)
@@ -753,17 +755,22 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
       if (path === "/api/context") {
         const context = readContext(boardDir)
+        const meta = contextVersion(boardDir)
         const board = Board.openReadOnly(logPath, config)
-        let proposals: ReturnType<typeof proposalRows> = []
-        try { proposals = proposalRows(board.events) } finally { board.close() }
+        let suggestions: ReturnType<typeof suggestionRows> = []
+        try { suggestions = suggestionRows(board.events, boardDir) } finally { board.close() }
         return json(res, 200, {
+          version: meta.version,
+          savedBy: meta.savedBy,
+          savedAt: meta.savedAt,
           pitch: context.pitch ?? null,
           stage: context.stage ?? null,
           focus: context.focus ?? null,
           guidance: context.guidance ?? null,
           notes: readNotes(boardDir).map(({ id, title, author, date, text }) => ({ id, title, author, date, text })),
+          suggestions,
+          draft: null,
           updatedAt: contextUpdatedAt(boardDir),
-          proposals,
         })
       }
       if (path === "/api/views") {

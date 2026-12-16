@@ -44,8 +44,12 @@ export function contextProblems(boardDir: string): string[] {
   const body = loaded.value as Record<string, unknown>
   const problems: string[] = []
   for (const key of Object.keys(body)) {
-    if (key !== "pitch" && key !== "stage" && key !== "focus" && key !== "guidance") problems.push(`unknown field ${key}`)
+    if (key !== "pitch" && key !== "stage" && key !== "focus" && key !== "guidance" && key !== "version" && key !== "saved_by" && key !== "saved_at") problems.push(`unknown field ${key}`)
   }
+  if (body.version !== undefined && body.version !== null && (typeof body.version !== "number" || !Number.isInteger(body.version) || body.version < 0))
+    problems.push("version must be a non-negative integer")
+  if (body.saved_by !== undefined && body.saved_by !== null && typeof body.saved_by !== "string") problems.push("saved_by must be a string")
+  if (body.saved_at !== undefined && body.saved_at !== null && typeof body.saved_at !== "string") problems.push("saved_at must be a string")
   for (const key of ["pitch", "focus", "guidance"] as const) {
     const value = body[key]
     if (value === undefined || value === null) continue
@@ -63,7 +67,19 @@ export function contextUpdatedAt(boardDir: string): string | null {
 
 const CONTEXT_KEYS = ["pitch", "focus", "guidance", "stage"] as const
 
-export function applyContextSave(boardDir: string, args: Record<string, unknown>): void {
+export function contextVersion(boardDir: string): { version: number; savedBy: string | null; savedAt: string | null } {
+  const loaded = loadRaw(boardDir)
+  if (!loaded.value || typeof loaded.value !== "object" || Array.isArray(loaded.value)) return { version: 0, savedBy: null, savedAt: null }
+  const body = loaded.value as Record<string, unknown>
+  const version = typeof body.version === "number" && Number.isInteger(body.version) && body.version >= 0 ? body.version : 0
+  return {
+    version,
+    savedBy: typeof body.saved_by === "string" ? body.saved_by : null,
+    savedAt: typeof body.saved_at === "string" ? body.saved_at : null,
+  }
+}
+
+export function applyContextSave(boardDir: string, args: Record<string, unknown>, savedBy = "you", now = new Date()): void {
   const current: Record<string, string> = {}
   const loaded = loadRaw(boardDir)
   if (loaded.value && typeof loaded.value === "object" && !Array.isArray(loaded.value)) {
@@ -79,13 +95,15 @@ export function applyContextSave(boardDir: string, args: Record<string, unknown>
     if (value === "") delete current[key]
     else current[key] = value
   }
-  const path = contextPath(boardDir)
-  if (!Object.keys(current).length) {
-    if (existsSync(path)) rmSync(path)
-    return
+  const next: Record<string, unknown> = {
+    version: contextVersion(boardDir).version + 1,
+    saved_by: savedBy,
+    saved_at: now.toISOString(),
+    ...current,
   }
+  const path = contextPath(boardDir)
   const tmp = `${path}.${process.pid}.tmp`
-  writeFileSync(tmp, stringify(current))
+  writeFileSync(tmp, stringify(next))
   renameSync(tmp, path)
 }
 
@@ -195,6 +213,6 @@ export function sessionContext(boardDir: string): string {
       lines.push(`### ${note.title}`, `${note.author} · ${note.date}`, note.text, "")
     }
   }
-  lines.push("If this context is out of date for the work you did, call board_context_propose with a reason; the owner decides.")
+  lines.push("If this context is out of date for the work you did, call board_context_suggest with a reason; the owner decides.")
   return lines.join("\n").trimEnd()
 }
