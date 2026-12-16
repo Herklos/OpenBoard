@@ -245,7 +245,11 @@ a.home-activity { display: block; color: inherit; text-decoration: none; }
 .page-head { margin-bottom: 16px; }
 .board-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .board-tools .search { flex: 1 1 16rem; }
-.scope, .col-switch { display: flex; flex-wrap: wrap; gap: 4px; }
+.scope, .col-switch { display: flex; gap: 4px; }
+.scope { flex-wrap: wrap; }
+.col-switch { flex-wrap: nowrap; overflow-x: auto; min-width: 0; max-width: 100%; scrollbar-width: none; }
+.col-switch::-webkit-scrollbar { display: none; }
+.col-switch button { flex: 0 0 auto; }
 .scope button, .col-switch button { height: 36px; border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface-1); color: var(--ink); padding: 0 10px; }
 .scope button[aria-checked="true"], .col-switch button[aria-pressed="true"] { background: var(--surface-3); }
 .board-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; color: var(--ink); }

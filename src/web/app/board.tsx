@@ -1,5 +1,7 @@
+import { AlertCircle, AlertTriangle, FileText, GitBranch, Pencil, Play, Search, Square } from "lucide-preact"
+import type { LucideIcon } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks"
-import { formatCost } from "../../text.ts"
+import { formatCost, stepChip } from "../../text.ts"
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { ageText, BOARD_COLUMNS, kindChips, metaLine, pillKind, placeColumn, type BoardItem } from "./present.ts"
 import { readBoardQuery, withBoardQuery } from "./route.ts"
@@ -27,6 +29,10 @@ type Column = { stage: string; cards: Card[] }
 type Payload = { columns: Column[]; offscreen: { failed: number; cancelled: number; columns: Column[] }; counts: Record<string, number>; total: number }
 
 const STAGES: [string, string][] = [["draft", "Draft"], ["ready", "Ready"], ["running", "Running"], ["review", "Review"], ["needs_you", "Needs you"], ["done", "Done"]]
+const TYPE_ICON: Record<string, LucideIcon> = {
+  Epic: GitBranch, Spec: FileText, Feature: Square, Bug: AlertTriangle, Incident: AlertCircle,
+  Chore: Pencil, Spike: Search, Deploy: Play, Release: GitBranch,
+}
 const SCOPES: [string, string][] = [["all", "All"], ["features", "Features"], ["bugs", "Bugs"], ["ops", "Ops"]]
 
 function money(cost: Card["cost"]): string {
@@ -177,14 +183,18 @@ function CardView({ card }: { card: Card }) {
   const meta = [card.area, card.crumb?.epic].filter(Boolean).join(" · ")
   const when = card.since ? ageText(Math.max(0, Math.round((Date.now() - Date.parse(card.since)) / 1000))) : ""
   const steps = card.steps
-  const name = steps.current.split(".").pop()
+  const chip = stepChip(steps.current, card.state)
+  const Icon = TYPE_ICON[card.type] ?? Square
   return (
     <button type="button" class="bcard" onClick={() => { openId.value = card.id }}>
-      <span class="type-tile" aria-label={card.type}><span aria-hidden="true">{card.type.slice(0, 1)}</span></span>
+      <span class="type-tile" aria-label={card.type}><Icon size={14} aria-hidden="true" /></span>
       <span class="bcard-top"><IdChip id={card.id} /></span>
       <span class="bcard-title">{card.title}</span>
       {meta ? <span class="bcard-meta">{card.area ? <span class="area-sq" aria-hidden="true" /> : null}{meta}</span> : null}
-      {steps.total ? <span class="step-pipe">{Array.from({ length: steps.total }, (_, index) => <span key={index} class={index === steps.done && steps.done < steps.total ? "step-now" : "step-dot"}>{index === steps.done && steps.done < steps.total ? name : index < steps.done ? "✓" : "○"}</span>)}</span> : null}
+      {steps.total ? <span class="step-pipe">{Array.from({ length: steps.total }, (_, index) => {
+        const current = index === steps.done && steps.done < steps.total && chip
+        return <span key={index} class={current ? "step-now" : "step-dot"}>{current ? chip : index < steps.done ? "✓" : "○"}</span>
+      })}</span> : null}
       <span class={`pill pill-${tone(card.stage)}`}>{card.state}</span>
       {card.reason ? <span class="bcard-reason">{card.reason}</span> : null}
       {card.badges.map((badge) => <span key={badge.kind} class={badge.kind === "blocked" ? "badge badge-blocked" : "badge"}>{badge.text}</span>)}

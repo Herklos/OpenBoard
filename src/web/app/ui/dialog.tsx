@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "preact/hooks"
 import type { ComponentChildren } from "preact"
 
-const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
+export const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
 
 export function Dialog(props: { title: string; onClose: () => void; children: ComponentChildren; bare?: boolean; width?: number; titleId?: string }) {
   const ref = useRef<HTMLDivElement>(null)

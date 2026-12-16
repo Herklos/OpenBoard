@@ -6,7 +6,8 @@ import type { Config } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import type { BoardRecord } from "../src/store.ts"
 import { hashSearch, readBoardQuery, resolveRoute, withBoardQuery, type RouteRow } from "../src/web/app/route.ts"
-import { A, readyTask, tmpProject } from "./helpers.ts"
+import { stepChip, stepTitle } from "../src/text.ts"
+import { A, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 
 const NOW = new Date("2026-12-16T12:00:00.000Z")
 const roles = {
@@ -50,8 +51,35 @@ test("stageOf places each column and keeps a blocked card in its step column", a
   }), config, NOW), "running")
   assert.equal(stageOf(rec({ status: "done", run: { phase: "done" } }), config, NOW, { doneAt: "2026-12-14T12:00:00.000Z" }), "done")
   assert.equal(stageOf(rec({ status: "done", run: { phase: "done" } }), config, NOW, { doneAt: "2026-12-01T12:00:00.000Z" }), null)
+  assert.equal(stageOf(rec({ status: "done", run: { phase: "done" } }), config, NOW), null)
+  assert.equal(stageOf(rec({ status: "done", run: { phase: "done" } }), config, NOW, { doneAt: "" }), null)
   assert.equal(stageOf(rec({ status: "failed", run: { phase: "failed" } }), config, NOW), "failed")
   assert.equal(stageOf(rec({ status: "cancelled", run: { phase: "cancelled" } }), config, NOW), "cancelled")
+})
+
+test("a card's since is when it entered its stage", async () => {
+  let t = Date.parse("2026-12-16T12:00:00.000Z")
+  const fx = tmpBoard(() => new Date(t))
+  const id = readyTask({ board: fx.board } as never, "Work")
+  t = Date.parse("2026-12-16T13:00:00.000Z")
+  const claimed = fx.board.claim("builder", A, id)
+  assert.equal("record" in claimed, true)
+  const entered = new Date(t).toISOString()
+  t = Date.parse("2026-12-16T13:10:00.000Z")
+  fx.board.logDecision(A.session, id, "noted a detail")
+  const { boardTab } = await import("../src/board-stage.ts")
+  const tab = boardTab(fx.board, { now: new Date(t) })
+  const card = tab.columns.flatMap((column) => column.cards).find((item) => item.id === id)
+  assert.equal(card?.since, entered)
+  assert.notEqual(card?.since, fx.board.history(id).updated)
+})
+
+test("step names on a card are sentence case and a chip that repeats the state is omitted", () => {
+  assert.equal(stepTitle("planner.draft_spec"), "Draft spec")
+  assert.equal(stepTitle("critique"), "Critique")
+  assert.equal(stepChip("planner.draft_spec", "Draft"), "Draft spec")
+  assert.equal(stepChip("planner.draft", "Draft"), "")
+  assert.equal(stepChip("reviewer.critique", "Review"), "Critique")
 })
 
 test("GET /api/board returns stages, scope counts and search, and a read-only token can read it", async () => {

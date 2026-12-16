@@ -107,6 +107,30 @@ test("board tab columns, scope, search and contrast at 1280, 820 and 390", { ski
         } else {
           assert.equal(layout.switcher, true, `${theme} switcher`)
           assert.equal(layout.needs, "true", `${theme} needs you`)
+          const phone = await page.read(`(() => {
+            const bar = document.querySelector("[data-col-switch]")
+            const style = bar ? getComputedStyle(bar) : null
+            const pageWidth = document.documentElement.scrollWidth
+            const cards = [...document.querySelectorAll(".bcard")].map((card) => ({
+              label: card.querySelector(".type-tile")?.getAttribute("aria-label") || "",
+              svg: Boolean(card.querySelector(".type-tile svg")),
+              letter: (card.querySelector(".type-tile")?.textContent || "").trim(),
+              pill: (card.querySelector(".pill")?.textContent || "").trim(),
+              now: (card.querySelector(".step-now")?.textContent || "").trim(),
+            }))
+            return {
+              wrap: style?.flexWrap || "",
+              overflow: style?.overflowX || "",
+              pageWidth, inner: window.innerWidth,
+              cards,
+            }
+          })()`) as { wrap: string; overflow: string; pageWidth: number; inner: number; cards: { label: string; svg: boolean; letter: string; pill: string; now: string }[] }
+          assert.equal(phone.wrap, "nowrap", `${theme} column chips wrap`)
+          assert.equal(phone.overflow, "auto", `${theme} column chips scroll`)
+          assert.ok(phone.pageWidth <= phone.inner + 1, `${theme} page overflow ${phone.pageWidth}`)
+          assert.ok(phone.cards.some((card) => card.svg && card.label), `${theme} type icon`)
+          assert.ok(phone.cards.every((card) => card.svg && card.letter === ""), `${theme} type letter`)
+          assert.ok(phone.cards.every((card) => !card.now.includes("_") && card.now.toLowerCase() !== card.pill.toLowerCase()), `${theme} step chip`)
         }
         const axe = await page.read(`axe.run(document.querySelector("[data-board]"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.nodes.slice(0, 3).map((node) => node.target.join(" ") + " [" + node.html.slice(0, 120) + "]").join(" | ")))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)

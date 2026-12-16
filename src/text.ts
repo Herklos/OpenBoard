@@ -14,6 +14,18 @@ export function stepPhrase(n: number): string {
   return countPhrase(n, "step")
 }
 
+export function stepTitle(step: string): string {
+  const name = (step.split(".").pop() ?? step).replace(/_/g, " ").trim().toLowerCase()
+  if (!name) return ""
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+export function stepChip(step: string, state: string): string {
+  const label = stepTitle(step)
+  if (!label || label.toLowerCase() === state.trim().toLowerCase()) return ""
+  return label
+}
+
 export function formatCost(n: number): string {
   if (n !== 0 && Math.abs(n) < 0.01) return `${n < 0 ? "-" : ""}<$0.01`
   return `$${n.toFixed(2)}`

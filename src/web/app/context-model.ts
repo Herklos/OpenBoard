@@ -1,6 +1,6 @@
 export const STAGES = ["Idea", "MVP", "Live", "Maintenance"] as const
 export const LIMITS = { pitch: 150, focus: 140, guidance: 4000 } as const
-export const READ_ONLY_REASON = "Read-only link: this page was opened with --read-only."
+export { readOnlyReason as READ_ONLY_REASON } from "../text.ts"
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 

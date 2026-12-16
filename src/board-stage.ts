@@ -2,7 +2,8 @@ import type { Config } from "./config.ts"
 import type { BoardEvent } from "./events.ts"
 import { guardBlockedSentence, openClaimGuard, published } from "./guards.ts"
 import { recordUsage, usageStopReport } from "./stats.ts"
-import { stepLabel, type Board, type BoardRecord } from "./store.ts"
+import { stepLabel, type Board, type BoardRecord, type HistoryEntry } from "./store.ts"
+import { waitingEntry } from "./views.ts"
 
 export type BoardStage = "draft" | "ready" | "running" | "review" | "needs_you" | "done" | "failed" | "cancelled"
 export type StageExtra = { ownerBlock?: boolean; budgetStop?: boolean; doneAt?: string }
@@ -40,9 +41,8 @@ export function stageOf(record: BoardRecord, config: Config, now: Date, extra: S
   const budget = !!extra.budgetStop && klass !== "manager" && record.run.phase === "queued"
   if (record.run.phase === "awaiting_approval" || record.run.phase === "held" || extra.ownerBlock || budget) return "needs_you"
   if (record.run.phase === "done" || record.status === "done") {
-    if (!extra.doneAt) return "done"
-    const at = Date.parse(extra.doneAt)
-    if (!Number.isFinite(at) || now.getTime() - at <= WEEK) return "done"
+    const at = extra.doneAt ? Date.parse(extra.doneAt) : NaN
+    if (Number.isFinite(at) && now.getTime() - at <= WEEK) return "done"
     return null
   }
   if (klass === "manager") return "draft"
@@ -69,6 +69,21 @@ function inScope(type: string, record: BoardRecord, scope: string): boolean {
     return type === "Deploy" || type === "Incident" || (type === "Chore" && repeating)
   }
   return true
+}
+
+const QUIET_HISTORY = new Set(["decision_logged"])
+
+function stageSince(record: BoardRecord, history: { created: string; updated: string; entries: readonly HistoryEntry[] } | undefined): string {
+  const phase = record.run.phase
+  if (phase === "awaiting_approval" || phase === "held" || phase === "failed") {
+    const entry = waitingEntry(record, history)
+    if (entry) return entry.ts
+  }
+  const entries = history?.entries ?? []
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (!QUIET_HISTORY.has(entries[i]!.event)) return entries[i]!.ts
+  }
+  return history?.created ?? ""
 }
 
 function openBlocks(events: readonly Pick<BoardEvent, "type" | "data">[], id: string): { kind: string; cause: string }[] {
@@ -148,8 +163,9 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
     const blocks = openBlocks(events, record.id).filter((block) => block.kind !== "dependency")
     const refusal = openClaimGuard(record, (id) => byId.get(id), () => records, opts.now)
     const guard = refusal ? guardBlockedSentence(record.id, refusal) : ""
-    let doneAt = ""
-    try { doneAt = board.history(record.id).updated } catch { doneAt = "" }
+    let history: { created: string; updated: string; entries: readonly HistoryEntry[] } | undefined
+    try { history = board.history(record.id) } catch { history = undefined }
+    const doneAt = history?.updated ?? ""
     const stage = stageOf(record, board.config, opts.now, {
       ownerBlock: blocks.length > 0 || !!guard,
       budgetStop,
@@ -196,7 +212,7 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
       ...(epic ? { crumb: { epic } } : {}),
       badges: badges.slice(0, 2),
       who: record.run.phase === "leased" && record.run.lease ? record.run.lease.role : (role ?? ""),
-      since: doneAt,
+      since: stageSince(record, history),
       cost: costOf(events, record.id),
       untrusted: true,
     })
