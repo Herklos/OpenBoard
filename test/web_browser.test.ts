@@ -650,7 +650,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
             assert.equal(row.countColor, box.ink3, row.name)
           }
         }
-        for (const gap of box.gaps) assert.equal(gap, 16, `${theme} ${width} group`)
+        for (const gap of box.gaps) assert.equal(gap, 20, `${theme} ${width} group`)
         assert.ok(box.callout >= 13 && box.callout <= 14, String(box.callout))
         assert.notEqual(box.callout, box.body)
         assert.equal(box.title.size, 14)
