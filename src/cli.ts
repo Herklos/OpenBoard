@@ -136,7 +136,37 @@ function warnPluginDrift(root: string, currentVersion: string, plugin: Buffer, e
   err(`warning: this project's OpenBoard plugin is ${drift.installed}, the CLI is ${drift.current}. Run openboard doctor --fix, then restart openboard up.`)
 }
 
+function commandUsage(argv: string[]): string | undefined {
+  if (!argv.includes("--help") && !argv.includes("-h")) return
+  const words = argv.filter((arg) => arg !== "--help" && arg !== "-h" && !arg.startsWith("-"))
+  if (!words.length) return
+  const prefix = `openboard ${words.join(" ")}`
+  const lines = HELP.split("\n")
+  const hits: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
+    const trimmed = line.trimStart()
+    if (trimmed !== prefix && !trimmed.startsWith(`${prefix} `)) continue
+    hits.push(line)
+    const indent = line.match(/^ */)?.[0].length ?? 0
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = lines[j]!
+      if (!next.trim() || next.trimStart().startsWith("openboard ")) break
+      const nextIndent = next.match(/^ */)?.[0].length ?? 0
+      if (nextIndent <= indent) break
+      hits.push(next)
+      i = j
+    }
+  }
+  return hits.length ? hits.join("\n") : undefined
+}
+
 export async function run(argv: string[], cwd: string, out: (s: string) => void = (s) => process.stdout.write(s + "\n"), err: (s: string) => void = (s) => process.stderr.write(s + "\n"), now: () => Date = () => new Date(), signal?: AbortSignal): Promise<number> {
+  const usage = commandUsage(argv)
+  if (usage) {
+    out(usage)
+    return 0
+  }
   const [cmd, ...rest] = argv
   const flag = (n: string) => rest.includes(n)
   const value = (n: string) => (rest.includes(n) ? rest[rest.indexOf(n) + 1] : undefined)

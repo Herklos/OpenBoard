@@ -59,6 +59,17 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
+async function loadedContextText(page: Awaited<ReturnType<typeof openChrome>>) {
+  const until = Date.now() + 8_000
+  let text = ""
+  while (Date.now() < until) {
+    text = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+    if (text && !text.includes("Loading…")) return text
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  assert.fail(`context still loading: ${text}`)
+}
+
 async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, theme: "dark" | "light", nonce = "1") {
   const stamped = url.replace("/#", `/?v=${nonce}#`)
   await page.send("Page.navigate", { url: stamped })
@@ -90,7 +101,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
       for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
         await show(page, url, theme)
-        const text = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+        const text = await loadedContextText(page)
         assert.match(text, /No context yet/)
         assert.match(text, /Not saved yet/)
         assert.equal(await page.read(`document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none"`), width < 480)
@@ -211,7 +222,7 @@ test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChr
       for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
         await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, theme)
-        const text = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+        const text = await loadedContextText(page)
         assert.match(text, /Read-only link: this page was opened with --read-only\./)
         assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']")`), null)
         await page.read(axeSource)
