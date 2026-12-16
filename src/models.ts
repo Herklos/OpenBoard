@@ -20,6 +20,10 @@ export function modelsOfferedSync(bin: string, env: NodeJS.ProcessEnv): Set<stri
   try { return parseModels(execFileSync(catalogBin(bin), ["models"], { ...options(env), stdio: ["ignore", "pipe", "ignore"] })) } catch { return }
 }
 
+export function modelsOfferedFromEnv(env: NodeJS.ProcessEnv): Set<string> | undefined {
+  return modelsOfferedSync(env.OPENBOARD_OPENCODE_BIN || "opencode", env)
+}
+
 export function modelsOffered(bin: string, env: NodeJS.ProcessEnv): Promise<Set<string> | undefined> {
   return new Promise((done) => execFile(catalogBin(bin), ["models"], options(env), (error, out) => done(error ? undefined : parseModels(out))))
 }

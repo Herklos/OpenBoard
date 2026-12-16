@@ -34,7 +34,7 @@ import { renderToday, renderWorking, todayFacts, todayNumbers, workingNow, type 
 import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./queue.ts"
 import { openUrl } from "./open.ts"
-import { modelsOfferedSync } from "../models.ts"
+import { modelsOfferedFromEnv } from "../models.ts"
 import { readSettings, setPaused, SettingsError, writeSettings } from "../settings.ts"
 import { fileURLToPath } from "node:url"
 
@@ -807,7 +807,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
       if (path === "/api/settings") {
         const templates = fileURLToPath(new URL("../../templates", import.meta.url))
-        const offered = modelsOfferedSync(process.env.OPENBOARD_OPENCODE_BIN || "opencode", process.env)
+        const offered = modelsOfferedFromEnv(process.env)
         return json(res, 200, readSettings(root, { templates, offered }))
       }
       if (path === "/api/context") {
