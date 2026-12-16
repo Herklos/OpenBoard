@@ -241,3 +241,70 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await web.close()
   }
 })
+
+test("narrow board keys stay in the visible column and switch it", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  board.file({ kind: "spec_row", title: "Alpha draft" }, "planner")
+  board.file({ kind: "spec_row", title: "Beta draft" }, "planner")
+  board.file({ kind: "task", title: "Gamma ready", workflow: "chore" }, "owner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const column = `(() => {
+    const on = document.querySelector(".bcol.is-on, .bcol-fold.is-on")
+    const current = document.querySelector(".bcard[aria-current='true']")
+    const pressed = document.querySelector("[data-col-switch] [aria-pressed='true']")
+    return {
+      stage: on?.getAttribute("data-stage") ?? "",
+      title: current?.querySelector(".bcard-title")?.textContent?.trim() ?? "",
+      hidden: Boolean(current && getComputedStyle(current.closest(".bcol, .bcol-fold")).display === "none"),
+      pressed: pressed?.getAttribute("data-col") ?? "",
+    }
+  })()`
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
+    await ready(page, `document.querySelectorAll(".bcard").length >= 3`)
+    await ready(page, `document.querySelector(".bcol.is-on")?.getAttribute("data-stage") === "draft"`)
+    await page.read(key("j"))
+    let state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.title, "Alpha draft")
+    assert.equal(state.hidden, false)
+    assert.equal(state.stage, "draft")
+    await page.read(key("j"))
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.title, "Beta draft")
+    assert.equal(state.stage, "draft")
+    await page.read(key("ArrowDown"))
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.title, "Beta draft")
+    assert.equal(state.stage, "draft")
+    await page.read(key("ArrowRight"))
+    await ready(page, `document.querySelector(".bcol.is-on, .bcol-fold.is-on")?.getAttribute("data-stage") === "ready"`)
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.stage, "ready")
+    assert.equal(state.pressed, "ready")
+    assert.equal(state.hidden, false)
+    await page.read(key("j"))
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.title, "Gamma ready")
+    assert.equal(state.stage, "ready")
+    await page.read(key("ArrowLeft"))
+    await ready(page, `document.querySelector(".bcol.is-on, .bcol-fold.is-on")?.getAttribute("data-stage") === "draft"`)
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.stage, "draft")
+    assert.equal(state.pressed, "draft")
+    await page.read(key("k"))
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.stage, "draft")
+    assert.equal(state.hidden, false)
+    assert.notEqual(state.title, "Gamma ready")
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})

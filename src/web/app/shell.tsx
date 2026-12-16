@@ -53,10 +53,17 @@ function finePointer(): boolean {
   try { return window.matchMedia("(hover: hover) and (pointer: fine)").matches } catch { return false }
 }
 
+function narrowBoard(): boolean {
+  try { return window.matchMedia("(max-width: 479px)").matches } catch { return false }
+}
+
 function listRows(): HTMLElement[] {
   const needs = document.querySelector("[data-needs-page]")
   if (needs) return [...needs.querySelectorAll<HTMLElement>("[data-row]")]
-  if (document.querySelector("[data-board]")) return [...document.querySelectorAll<HTMLElement>("[data-board] .bcard")]
+  if (document.querySelector("[data-board]")) {
+    const selector = narrowBoard() ? "[data-board] .bcol.is-on .bcard" : "[data-board] .bcard"
+    return [...document.querySelectorAll<HTMLElement>(selector)]
+  }
   if (document.querySelector("ul.rows")) return [...document.querySelectorAll<HTMLElement>("ul.rows .row")]
   if (document.querySelector(".feed")) return [...document.querySelectorAll<HTMLElement>(".feed [data-list-item]")]
   return []
@@ -98,6 +105,16 @@ function moveList(delta: number): boolean {
 
 function moveColumn(delta: number): boolean {
   if (!document.querySelector("[data-board]")) return false
+  if (narrowBoard()) {
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-col-switch] [data-col]")]
+    const index = buttons.findIndex((button) => button.getAttribute("aria-pressed") === "true")
+    const next = buttons[index + delta]
+    if (!next) return false
+    for (const card of document.querySelectorAll<HTMLElement>("[data-board] .bcard")) card.removeAttribute("aria-current")
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    next.click()
+    return true
+  }
   const rows = listRows()
   if (!rows.length) return false
   const current = rows.findIndex(marked)
