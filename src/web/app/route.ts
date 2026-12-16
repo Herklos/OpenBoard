@@ -72,6 +72,19 @@ export function hashParams(hash: string): URLSearchParams {
   return new URLSearchParams(raw)
 }
 
+export function takeHashToken(hash: string): { token: string; hash: string } {
+  const raw = hash.startsWith("#") || hash === "" ? hash : `#${hash}`
+  const params = hashParams(raw)
+  const token = params.get("t") ?? params.get("token") ?? ""
+  if (!token) return { token: "", hash: raw }
+  params.delete("t")
+  params.delete("token")
+  const path = hashPath(raw)
+  if (path) return { token, hash: formatHash(path, params) }
+  const next = params.toString()
+  return { token, hash: next ? `#${next}` : "" }
+}
+
 export function formatHash(path: string, params: URLSearchParams): string {
   const query = params.toString()
   if (!query) return `#${path}`

@@ -183,12 +183,23 @@ export { home, liveAgents, needs, activityEvents } from "./src/web/app/data.ts"`
       title: node.getAttribute("title"),
       text: node.textContent,
     }))
-    assert.deepEqual(titled("sessions"), [
-      { title: "1500", text: "1.5k" },
-      { title: "2000", text: "2k" },
-    ])
+    const sessions = metric("sessions").querySelector("b")
+    assert.equal(sessions.textContent, "1.5k / 2k")
+    assert.equal(sessions.childNodes.length, 1)
+    assert.equal(sessions.childNodes[0].nodeType, 3)
     assert.deepEqual(titled("done"), [{ title: "1200", text: "1.2k" }])
     assert.deepEqual(titled("failed"), [{ title: "1000", text: "1k" }])
+    ui.home.value = {
+      todayFacts: {
+        sessions: 2, limit: 20, done: 0, failures: 0,
+        failureNote: "", spend: "n/a", spendReason: "not reported", tokens: "n/a", tokensReason: "not reported",
+      },
+    }
+    ui.render(ui.h(ui.HomeScreen, null), root)
+    const plain = metric("sessions").querySelector("b")
+    assert.equal(plain.textContent, "2 / 20")
+    assert.equal(plain.childNodes.length, 1)
+    assert.equal(plain.childNodes[0].nodeType, 3)
   } finally {
     ui.render(null, root)
   }

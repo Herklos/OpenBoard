@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { canonicalHash, resolveRoute, type RouteCurrent, type RouteRow } from "../src/web/app/route.ts"
+import { canonicalHash, resolveRoute, takeHashToken, type RouteCurrent, type RouteRow } from "../src/web/app/route.ts"
 
 const rows: RouteRow[] = [
   { name: "general", scope: "global", screens: [{ id: "home", title: "Home", builtin: "home" }] },
@@ -161,6 +161,19 @@ test("a card on a new path keeps that path", () => {
   const route = resolveRoute("#/product/decisions&card=D-1", realRows, { key: "home", domain: "" })
   assert.equal(route.key, "product:decisions")
   assert.equal(route.newKind, "decision")
+})
+
+test("a path-first hash keeps the path and yields the token", () => {
+  for (const hash of ["#/product/context&t=TOKEN", "#/product/context?t=TOKEN"]) {
+    const taken = takeHashToken(hash)
+    assert.equal(taken.token, "TOKEN", hash)
+    assert.equal(taken.hash, "#/product/context", hash)
+    assert.equal(resolveRoute(taken.hash, realRows, null).key, "product:context", hash)
+  }
+  assert.deepEqual(takeHashToken("#/product/context&token=TOKEN&card=D-1"), { token: "TOKEN", hash: "#/product/context&card=D-1" })
+  assert.deepEqual(takeHashToken("#t=TOKEN&screen=home"), { token: "TOKEN", hash: "#screen=home" })
+  assert.deepEqual(takeHashToken("#t=TOKEN"), { token: "TOKEN", hash: "" })
+  assert.deepEqual(takeHashToken("#/product/context"), { token: "", hash: "#/product/context" })
 })
 
 test("an unknown path resolves to Board, never Home", () => {
