@@ -84,7 +84,7 @@ export function sharesHierarchy(a: string, b: string, get: (id: string) => Hiera
     const seen = new Set<string>()
     let current = get(start)
     while (current) {
-      const parent = parentId(current, get)
+      const parent = current.links.find((link) => link.type === "part_of")?.target
       if (!parent || seen.has(parent)) return false
       if (parent === goal) return true
       seen.add(parent)

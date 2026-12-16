@@ -1,6 +1,6 @@
 {
   "name": "unknown link type",
-  "description": "blocks is not a link type a caller may set. See test/links.test.ts.",
+  "description": "friends_with is not a relation a caller may set. See test/links.test.ts.",
   "tags": [
     "links"
   ],
@@ -44,7 +44,7 @@
       "tool": "board_link",
       "input": {
         "id": "I-1",
-        "type": "blocks",
+        "type": "friends_with",
         "target": "I-2"
       },
       "expect": {
