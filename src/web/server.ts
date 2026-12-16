@@ -23,6 +23,7 @@ import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
 import { contextUpdatedAt, contextVersion, readContext, readNotes } from "../context.ts"
 import { suggestionRows } from "../context-suggestions.ts"
+import { contextDraftView } from "../context-draft.ts"
 import { readRules, rulesVersion } from "../rules.ts"
 import { readSavedViews, viewsRev } from "../saved-views.ts"
 import { BUILTIN_VIEW } from "../view-query.ts"
@@ -693,7 +694,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     if (action.action === "note_delete" && !existsSync(join(boardDir, "notes", `${String(action.args.id)}.md`)))
       return json(res, 404, { error: "not_found" })
-    if (action.action === "context_edit" && contextVersion(boardDir).version !== action.args.baseVersion)
+    if ((action.action === "context_edit" || action.action === "context_save") && contextVersion(boardDir).version !== action.args.baseVersion)
       return json(res, 409, { error: "context_stale", message: "Context changed since you loaded it.", next: "reload" })
     if (action.action === "rule_change" && action.args.version !== rulesVersion(boardDir))
       return json(res, 409, { error: "stale_rules", message: "The rules file changed." })
@@ -911,7 +912,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const meta = contextVersion(boardDir)
         const board = Board.openReadOnly(logPath, config)
         let suggestions: ReturnType<typeof suggestionRows> = []
-        try { suggestions = suggestionRows(board.events, boardDir) } finally { board.close() }
+        let draft: ReturnType<typeof contextDraftView> = null
+        try {
+          suggestions = suggestionRows(board.events, boardDir)
+          draft = contextDraftView(board, boardDir)
+        } finally { board.close() }
         return json(res, 200, {
           version: meta.version,
           savedBy: meta.savedBy,
@@ -922,7 +927,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           guidance: context.guidance ?? null,
           notes: readNotes(boardDir).map(({ id, title, author, date, text }) => ({ id, title, author, date, text })),
           suggestions,
-          draft: null,
+          draft,
           updatedAt: contextUpdatedAt(boardDir),
         })
       }

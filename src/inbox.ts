@@ -13,6 +13,8 @@ import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
 import { applyContextSave, contextVersion, deleteAgentNote } from "./context.ts"
 import { approveSuggestion, dismissSuggestion } from "./context-suggestions.ts"
+import { discardContextDraft, fileContextScan, refuseGenerate, saveContextDraft } from "./context-draft.ts"
+import { loadConfig } from "./config.ts"
 import { applyRuleChange } from "./rules.ts"
 import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
@@ -21,7 +23,7 @@ import { resolveRelation } from "./relations.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -114,6 +116,14 @@ export function appliedItemIds(board: Board): Set<string> {
 export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date(), via?: "web", proposalId?: string, meta?: { click?: string; baseVersion?: number }): { name: string; item: InboxItem } {
   const dir = inboxDir(boardDir)
   mkdirSync(dir, { recursive: true })
+  if (action === "context_generate") {
+    const mode = args.mode
+    if (mode !== "fill" && mode !== "update") throw new BoardError("invalid", "mode must be fill or update.", "Pass fill or update.")
+    const logPath = join(boardDir, "log", "events.ndjson")
+    const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+    try { refuseGenerate(board, boardDir, mode, waitingItems(boardDir).map(({ item }) => item)) }
+    finally { board.close() }
+  }
   const id = randomBytes(8).toString("hex")
   const created_at = now.toISOString()
   const stamp = created_at.replace(/[-:]/g, "").replace(".", "").replace("Z", "Z")
@@ -434,8 +444,26 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         dismissSetup(board)
         result = { dismissed: true }
         break
-      case "context_save":
-        throw new BoardError("invalid", "context_save is reserved for draft review.", "Use context_edit.")
+      case "context_generate": {
+        const mode = item.args.mode
+        if (mode !== "fill" && mode !== "update") throw invalid("schema_invalid", "mode must be fill or update.", "Pass fill or update.")
+        const dir = boardLayout(board.logPath).boardDir
+        const record = fileContextScan(board, dir, mode, waitingItems(dir).map(({ item: waiting }) => waiting), item.id)
+        const warning = bareTaskWarning(record)
+        result = { ...decisionState(record), kind: record.kind, title: record.title, ...(warning ? { warning } : {}) }
+        break
+      }
+      case "context_save": {
+        const dir = boardLayout(board.logPath).boardDir
+        result = saveContextDraft(board, dir, item.args, (fields, savedBy) => applyContextSave(dir, fields, savedBy))
+        break
+      }
+      case "context_draft_discard": {
+        const id = item.args.id
+        if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the draft id.")
+        result = discardContextDraft(board, id)
+        break
+      }
       case "context_edit": {
         const dir = boardLayout(board.logPath).boardDir
         const base = item.args.baseVersion
