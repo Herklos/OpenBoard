@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
-import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel } from "./data.ts"
+import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel, routeKey } from "./data.ts"
+import { formatHash, hashParams, hashPath } from "./route.ts"
 import { ActionRow } from "./actions.tsx"
 import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Circle, Copy, FileText, GitBranch, Pencil, Play, Search, ShieldCheck, Square, Terminal, X } from "lucide-preact"
 import { activityIconName, childIconName, type ChildIconName } from "./activity-icon.ts"
@@ -96,28 +97,39 @@ function withGroup(record: Record<string, unknown> | null, id: string): Record<s
   return item
 }
 
+function cardPath(): string {
+  return hashPath(location.hash) || (routeKey.value === "home" ? "/" : "")
+}
+
 function cardHash(id: string): void {
   try {
     if (typeof location === "undefined" || typeof history === "undefined") return
-    const params = new URLSearchParams(location.hash.replace(/^#/, ""))
+    const params = hashParams(location.hash)
     if (params.get("card") === id || params.get("record") === id) return
     params.delete("record")
+    params.delete("screen")
+    params.delete("domain")
+    params.delete("dscreen")
     params.set("card", id)
-    history.pushState({ obCard: id }, "", `${location.pathname}${location.search}#${params.toString()}`)
+    const path = cardPath() || "/"
+    history.pushState({ obCard: id }, "", `${location.pathname}${location.search}${formatHash(path, params)}`)
   } catch { /* unit tests have no document URL */ }
 }
 
 function dropCard(id: string): void {
   try {
     if (typeof location === "undefined" || typeof history === "undefined") return
-    const params = new URLSearchParams(location.hash.replace(/^#/, ""))
+    const params = hashParams(location.hash)
     if (params.get("card") !== id && params.get("record") !== id) return
     const state = history.state as { obCard?: string } | null
     if (state?.obCard === id) { history.back(); return }
     params.delete("card")
     params.delete("record")
-    const next = params.toString()
-    history.replaceState(null, "", `${location.pathname}${location.search}${next ? `#${next}` : ""}`)
+    params.delete("screen")
+    params.delete("domain")
+    params.delete("dscreen")
+    const path = cardPath() || "/"
+    history.replaceState(null, "", `${location.pathname}${location.search}${formatHash(path, params)}`)
   } catch { /* unit tests have no document URL */ }
 }
 
@@ -340,7 +352,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
 
 export function openFromHash(): void {
   if (typeof location === "undefined") return
-  const params = new URLSearchParams(location.hash.replace(/^#/, ""))
+  const params = hashParams(location.hash)
   const next = params.get("card") || params.get("record") || ""
   if (openId.value !== next) openId.value = next
 }

@@ -338,53 +338,24 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.ok(probe.pressed.includes("30 days"))
         assert.equal(probe.overflow, false, `overflow stats ${width}`)
         assert.equal(probe.bottom, width < 480)
-        await browser.read(`location.hash = "#domain=engineering&dscreen=tasks"; true`)
-        const tasksAt = Date.now()
-        let tasksReady = false
-        while (Date.now() - tasksAt < 10_000) {
-          tasksReady = Boolean(await browser.read(`document.body.innerText.includes("Older review") && document.body.innerText.includes("Filter work")`))
-          if (tasksReady) break
-          await new Promise((resolve) => setTimeout(resolve, 50))
+        for (const old of ["#domain=engineering&dscreen=tasks", "#domain=engineering&dscreen=specs", "#domain=engineering&dscreen=reviews"]) {
+          await browser.read(`location.hash = ${JSON.stringify(old)}; true`)
+          const landedAt = Date.now()
+          let landed = false
+          while (Date.now() - landedAt < 10_000) {
+            landed = Boolean(await browser.read(`document.body.innerText.includes("Filter chips") && location.hash.includes("/board")`))
+            if (landed) break
+            await new Promise((resolve) => setTimeout(resolve, 50))
+          }
+          assert.ok(landed, `old hash ${old} at ${width}`)
+          const titles = await browser.read(`[...document.querySelectorAll(".bcard-title")].map((node) => (node.textContent || "").trim())`) as string[]
+          assert.ok(titles.includes("Filter chips"), titles.join("|"))
+          assert.ok(titles.includes("Older review"), titles.join("|"))
         }
-        assert.ok(tasksReady, `tasks ${width}`)
-        probe = await browser.read(PROBE) as typeof probe & { rowTitles: string[]; current: string; feedIcons: number; problemLabel: string }
-        assert.ok(probe.text.includes("Filter work"))
-        assert.ok(probe.rowTitles.includes("Older review"))
-        assert.ok(probe.rowTitles.includes("Newer review"))
-        assert.ok(probe.rowTitles.includes("Filter chips"))
-        assert.match(probe.text, /of \d+/)
-        assert.equal(probe.current, "")
         await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
-        probe = await browser.read(PROBE) as typeof probe
-        assert.equal(probe.current, probe.rowTitles[0], "j focuses the first task")
+        const focused = String(await browser.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`))
+        assert.ok(focused.length > 0, "j focuses a board card")
         await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
-        await browser.read(`location.hash = "#domain=engineering&dscreen=specs"; true`)
-        await new Promise((resolve) => setTimeout(resolve, 80))
-        probe = await browser.read(PROBE) as typeof probe
-        assert.ok(probe.text.includes("Add shout"))
-        assert.ok(probe.text.includes("Filter work"))
-        await browser.read(`location.hash = "#domain=engineering&dscreen=reviews"; true`)
-        const reviewsAt = Date.now()
-        let reviewsReady = false
-        while (Date.now() - reviewsAt < 10_000) {
-          reviewsReady = Boolean(await browser.read(`document.body.innerText.includes("Older review") && document.body.innerText.includes("Newer review")`))
-          if (reviewsReady) break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        assert.ok(reviewsReady, `reviews ${width}`)
-        probe = await browser.read(PROBE) as typeof probe
-        assert.deepEqual(probe.rowTitles, ["Older review", "Newer review"])
-        assert.equal(probe.current, "")
-        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
-        probe = await browser.read(PROBE) as typeof probe
-        assert.equal(probe.current, "Older review")
-        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
-        probe = await browser.read(PROBE) as typeof probe
-        assert.equal(probe.current, "Newer review")
-        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); true`)
-        probe = await browser.read(PROBE) as typeof probe
-        assert.equal(probe.drawer, true)
-        await browser.read(`document.querySelector(".drawer .btn")?.click(); true`)
         probe = await browser.read(PROBE) as typeof probe
         assert.equal(probe.overflow, false, `overflow lists ${width}`)
       }

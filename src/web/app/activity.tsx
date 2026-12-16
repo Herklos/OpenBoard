@@ -1,7 +1,8 @@
 import { useEffect, useState } from "preact/hooks"
 import type { LucideIcon } from "lucide-preact"
 import { Activity, AlertTriangle, ArrowRightLeft, Check, Clock, Pencil, Play, User, X } from "lucide-preact"
-import { connected, getJson, openId, revision } from "./data.ts"
+import { connected, getJson, go, openId, revision } from "./data.ts"
+import { formatHash, hashParams } from "./route.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { countedSentence, eventSentence } from "../event-label.ts"
 import { eventLabel, hourBars, problemsLabel, sameActor, shownStat, windowRange } from "./present.ts"
@@ -58,7 +59,7 @@ function RowIcon({ name }: { name: string }) {
 }
 
 function readQuery(): { range: string; filter: string; q: string } {
-  const params = new URLSearchParams(location.hash.replace(/^#/, ""))
+  const params = hashParams(location.hash)
   const range = params.get("range")
   const filter = params.get("filter")
   return {
@@ -69,15 +70,15 @@ function readQuery(): { range: string; filter: string; q: string } {
 }
 
 function writeQuery(patch: { range?: string; filter?: string; q?: string }): void {
-  const params = new URLSearchParams(location.hash.replace(/^#/, ""))
-  params.set("screen", "activity")
+  const params = hashParams(location.hash)
+  params.delete("screen")
   if (patch.range) params.set("range", patch.range)
   if (patch.filter) params.set("filter", patch.filter)
   if (patch.q !== undefined) {
     if (patch.q) params.set("q", patch.q)
     else params.delete("q")
   }
-  const next = `#${params.toString()}`
+  const next = formatHash("/activity", params)
   if (location.hash !== next) location.hash = next
 }
 
@@ -133,7 +134,11 @@ export function ActivityScreen() {
   return (
     <section>
       <header class="page-head">
-        <h1 data-screen-name>Activity</h1>
+        <div>
+          <a class="back-home" href="#/" onClick={(event) => { event.preventDefault(); go("#/") }}>‹ Home</a>
+          <h1 data-screen-name>Activity</h1>
+          <p class="sub">Opened from Home</p>
+        </div>
         <div class="head-controls">
           <Segmented label="Activity filter" value={query.filter} options={[
             { id: "all", label: "All" },

@@ -15,9 +15,12 @@ function storedKind(): string {
 }
 
 export function defaultKind(): string {
+  const key = routeKey.value
+  if (key === "board") return "task"
+  if (key === "board:roadmap") return "epic"
+  if (key === "product:decisions") return "decision"
+  if (key === "product:signals" || key === "product:context") return "idea"
   const domain = domains.value.find((row) => row.name === domainName.value)
-  const screen = routeKey.value.startsWith("domain:") ? domain?.screens.find((item) => routeKey.value.endsWith(`:${item.id}`)) : undefined
-  if (screen?.kind) return screen.kind
   const saved = storedKind()
   if (saved && KINDS.includes(saved)) return saved
   if (domains.value.some((row) => row.name === "engineering")) return "spec_row"

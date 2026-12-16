@@ -26,10 +26,10 @@ export function BoardScreen({ title }: { title: string }) {
   const shown = items.filter((item) => active === "all" || item.kind === active)
   return (
     <section>
-      <header class="page-head">
-        <h1 data-screen-name>{title}</h1>
+      {title || chips.length > 1 ? <header class="page-head">
+        {title ? <h1 data-screen-name>{title}</h1> : null}
         {chips.length > 1 ? <Segmented label="Kind" value={active} options={chips.map((chip) => ({ id: chip.id, label: chip.label }))} onChange={setKind} /> : null}
-      </header>
+      </header> : null}
       {items.length === 0 ? <EmptyState kind="board" /> : null}
       <div class="board-cols">
         {BOARD_COLUMNS.map((column) => {

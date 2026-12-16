@@ -123,7 +123,7 @@ export function ContextScreen() {
   const shown = (value: string) => value || "Not set"
   return (
     <div data-context>
-      <h1>Context</h1>
+      <h2>Context</h2>
       <p class="sub">General · read by every agent session</p>
       {write ? null : <p class="callout context-banner" role="note"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>Read-only link</strong></span><span>{READ_ONLY_REASON}</span></p>}
       {write && loaded && serverEmpty ? <p class="callout callout-accent context-banner"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span></p> : null}

@@ -30,7 +30,9 @@ export function Button(props: {
       onClick={(event) => props.onClick?.(event)}
     >
       {Icon ? <Icon size={18} aria-hidden="true" /> : null}
-      {props.iconOnly ? null : <span class={props.textClass}>{props.label}</span>}
+      {props.iconOnly ? null : props.textClass === "new-label" && props.label.startsWith("New ")
+        ? <span class="new-label"><span>New</span> <span class="new-noun">{props.label.slice(4)}</span></span>
+        : <span class={props.textClass}>{props.label}</span>}
     </button>
   )
 }

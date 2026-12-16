@@ -47,10 +47,10 @@ test("setup card maps /api/setup onto the five Home rows", () => {
 })
 
 test("Open Context uses the Context tab when that screen exists", () => {
-  assert.equal(generalContextHash([{ id: "context" }, { id: "home" }]), "#domain=general&dscreen=context")
-  assert.equal(generalContextHash([{ id: "board" }]), "#domain=general&dscreen=board")
-  assert.equal(generalContextHash([]), "#domain=general")
-  assert.equal(generalContextHash(undefined), "#domain=general")
+  assert.equal(generalContextHash([{ id: "context" }, { id: "home" }]), "#/product/context")
+  assert.equal(generalContextHash([{ id: "board" }]), "#/product/context")
+  assert.equal(generalContextHash([]), "#/product/context")
+  assert.equal(generalContextHash(undefined), "#/product/context")
 })
 
 function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
@@ -264,10 +264,10 @@ test("Dismiss posts setup_dismiss and New spec opens the composer on spec", { sk
     let hash = ""
     while (Date.now() < untilCtx) {
       hash = String(await page.read(`location.hash`))
-      if (hash.includes("domain=general")) break
+      if (hash.includes("/product/context")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    assert.match(hash, /domain=general/)
+    assert.match(hash, /\/product\/context/)
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
     const untilHome = Date.now() + 15_000
     while (Date.now() < untilHome) {

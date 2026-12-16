@@ -4,7 +4,7 @@ import { criteriaCount, epicGroups, metaLine, pillKind, progressBar, recordsQuer
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 
-export function RecordList({ title, kinds, statuses = [], reviews }: { title: string; kinds: string[]; statuses?: string[]; reviews?: boolean }) {
+export function RecordList({ title, kinds, statuses = [], reviews, head = true }: { title: string; kinds: string[]; statuses?: string[]; reviews?: boolean; head?: boolean }) {
   const [items, setItems] = useState<BoardItem[]>([])
   const [titles, setTitles] = useState<Map<string, string>>(new Map())
   const live = connected.value
@@ -29,7 +29,7 @@ export function RecordList({ title, kinds, statuses = [], reviews }: { title: st
   const groups = epicGroups(rows, titles)
   return (
     <section>
-      <header class="page-head"><h1 data-screen-name>{title}</h1></header>
+      {head ? <header class="page-head"><h1 data-screen-name>{title}</h1></header> : null}
       {groups.length === 0 ? <p class="empty">Nothing here</p> : groups.map((group) => (
         <section class="epic" key={group.id || "none"}>
           <header class="epic-head">

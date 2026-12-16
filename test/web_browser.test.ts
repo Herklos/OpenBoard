@@ -219,36 +219,81 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
   }
 })
 
-test("the domain menu hides the home domain and the logo opens Home", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the two surfaces use the new shell at 1280 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   const page = await openChrome(browser)
+  const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
-    assert.equal(await page.until(`document.querySelector("h1")?.textContent === "Board"`), true)
-    await page.read(`document.querySelector(".domain .domain-switch")?.click(); true`)
-    assert.equal(await page.until(`document.querySelector(".domain [role='menu']")`), true)
-    const labels = await page.read(`[...document.querySelectorAll(".domain [role='menuitemradio']")].map((node) => node.textContent || "")`) as string[]
-    assert.ok(labels.some((label) => label.includes("Engineering")), labels.join("|"))
-    assert.equal(labels.some((label) => label.includes("General")), false, labels.join("|"))
-    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
-    await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
-    assert.equal(await page.until(`document.querySelector("nav.bottom + ul.menu, ul.menu")`), true)
-    const more = String(await page.read(`[...document.querySelectorAll("ul.menu")].map((node) => node.innerText).join("\\n")`) ?? "")
-    assert.equal(more.includes("General"), false, more)
-    await page.read(`document.querySelector("a.brand")?.click(); true`)
-    assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
-    assert.equal(await page.read(`location.hash.includes("screen=home")`), true)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; location.hash = "#/"; true`)
+        assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true, `${theme} ${width}`)
+        const bar = await page.read(`(() => {
+          const nav = [...document.querySelectorAll(".nav-links a")].map((node) => (node.textContent || "").replace(/\\s+/g, " ").trim())
+          const bottom = document.querySelector("[data-bottom]")
+          const bottomShown = Boolean(bottom && getComputedStyle(bottom).display !== "none")
+          const bottomItems = [...document.querySelectorAll("[data-bottom] a, [data-bottom] button")].map((node) => (node.textContent || "").replace(/\\s+/g, " ").trim())
+          const slots = [...document.querySelectorAll("[data-slot]")].map((node) => node.getAttribute("data-slot"))
+          return {
+            nav,
+            bottomShown,
+            bottomItems,
+            domain: Boolean(document.querySelector(".domain, .domain-switch")),
+            slots,
+            current: document.querySelector("a.brand")?.getAttribute("aria-current") ?? "",
+          }
+        })()`) as { nav: string[]; bottomShown: boolean; bottomItems: string[]; domain: boolean; slots: string[]; current: string }
+        assert.deepEqual(bar.nav, ["Product", "Board", "Needs me"], `${theme} ${width}`)
+        assert.equal(bar.domain, false, `${theme} ${width}`)
+        assert.equal(bar.slots.includes("activity"), false, `${theme} ${width}`)
+        assert.equal(bar.slots.includes("stats"), false, `${theme} ${width}`)
+        assert.equal(bar.current, "page", `${theme} ${width}`)
+        assert.equal(bar.bottomShown, width < 480, `${theme} ${width}`)
+        if (width < 480) assert.deepEqual(bar.bottomItems, ["Home", "Product", "Board", "Needs me", "More"], `${theme} ${width}`)
+        await page.read(axeSource)
+        const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width}`)
+      }
+    }
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    const today = await page.read(`document.querySelector("a.today .vh")?.textContent?.trim()`) as string
+    const activity = await page.read(`document.querySelector("a.home-activity .vh")?.textContent?.trim()`) as string
+    assert.equal(today, "Today, open Stats")
+    assert.equal(activity, "Activity, open Activity")
+    await page.read(`document.querySelector("a.today")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector("h1")?.textContent === "Stats"`), true)
+    assert.equal(await page.read(`document.querySelector(".back-home")?.textContent`), "‹ Home")
+    assert.match(String(await page.read(`document.body.innerText`)), /Opened from Home/)
+    assert.equal(await page.read(`document.querySelector(".nav-links a[aria-current='page']")`), null)
+    await page.read(`document.querySelector(".back-home")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
+    await page.read(`document.querySelector("a.home-activity")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector("h1")?.textContent === "Activity"`), true)
+    assert.match(String(await page.read(`location.hash`)), /\/activity/)
+    await page.read(`location.hash = "#/product/signals"; true`)
+    assert.equal(await page.until(`document.querySelector("[role='tab'][aria-selected='true']")?.textContent === "Signals"`), true)
+    await page.read(`document.querySelector("[role='tablist'] a[href='#/product/decisions']")?.click(); true`)
+    assert.equal(await page.until(`location.hash.includes("/product/decisions")`), true)
+    await page.read(`location.hash = "#/"; true`)
+    assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
+    await page.read(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "g", bubbles: true })); window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })); true`)
+    assert.equal(await page.until(`location.hash.includes("/board") && document.querySelector("h1")?.textContent === "Board"`), true)
+    const label = await page.read(`document.querySelector("[data-slot='new'] button")?.getAttribute("aria-label")`) as string
+    assert.equal(label, "New task")
   } finally {
     await page.close()
     await web.close()
   }
 })
 
-test("the status pill keeps short text at 390 and 360", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the status pill is a dot under 820", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -270,30 +315,27 @@ test("the status pill keeps short text at 390 and 360", { skip: chromeBrowserSki
           return style.display !== "none" && style.visibility !== "hidden" && node.getClientRects().length > 0 && style.position !== "absolute"
         })
         const bottom = document.querySelector("[data-bottom]")
-        const present = ["a.brand", ".domain", "[data-slot='status']", "[data-slot='search']", "[data-slot='new']"].map((sel) => Boolean(document.querySelector(sel)))
+        const present = ["a.brand", "[data-slot='status']", "[data-slot='search']", "[data-slot='new']"].map((sel) => Boolean(document.querySelector(sel)))
         return {
+          name: pill?.getAttribute("aria-label") ?? "",
           text: visible?.textContent ?? "",
-          label: visible ? visible.getBoundingClientRect().width : 0,
           dot: dot ? dot.getBoundingClientRect().width : 0,
-          font: visible ? parseFloat(getComputedStyle(visible).fontSize) : 0,
-          truncated: visible ? visible.scrollWidth > visible.clientWidth + 1 : true,
-          lines: visible ? visible.getClientRects().length : 0,
           pillH: pill ? pill.getBoundingClientRect().height : 0,
           overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
           bottom: Boolean(bottom && getComputedStyle(bottom).display !== "none"),
           present,
+          domain: Boolean(document.querySelector(".domain")),
           barW: bar ? bar.getBoundingClientRect().width : 0,
         }
-      })()`) as { text: string; label: number; dot: number; font: number; truncated: boolean; lines: number; pillH: number; overflow: boolean; bottom: boolean; present: boolean[]; barW: number }
-      assert.equal(probe.text, "No board server", `${width} text`)
-      assert.ok(probe.label > probe.dot, `${width} label ${probe.label} dot ${probe.dot}`)
-      assert.ok(probe.font >= 12, `${width} font ${probe.font}`)
-      assert.equal(probe.truncated, false, `${width} truncated`)
-      assert.equal(probe.lines, 1, `${width} lines`)
-      assert.ok(Math.abs(probe.pillH - 40) <= 1, `${width} height ${probe.pillH}`)
+      })()`) as { name: string; text: string; dot: number; pillH: number; overflow: boolean; bottom: boolean; present: boolean[]; domain: boolean; barW: number }
+      assert.equal(probe.name, "No board server", `${width} name`)
+      assert.equal(probe.text, "", `${width} hidden text`)
+      assert.ok(Math.abs(probe.dot - 9) <= 1, `${width} dot ${probe.dot}`)
+      assert.ok(Math.abs(probe.pillH - 9) <= 1, `${width} height ${probe.pillH}`)
       assert.equal(probe.overflow, false, `${width} overflow`)
       assert.equal(probe.bottom, true, `${width} bottom`)
-      assert.deepEqual(probe.present, [true, true, true, true, true], `${width} bar`)
+      assert.equal(probe.domain, false, `${width} domain`)
+      assert.deepEqual(probe.present, [true, true, true, true], `${width} bar`)
     }
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     const wide = await page.read(`document.querySelector("[data-status]")?.getBoundingClientRect().height ?? 0`) as number
@@ -471,7 +513,7 @@ test("a card or record hash keeps the Board on screen", { skip: chromeBrowserSki
   store.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   const page = await openChrome(browser)
-  const boardUp = `document.querySelector("h1")?.textContent === "Board" && document.querySelector("a.tab[aria-current='page']")?.textContent === "Board" && Boolean(document.querySelector(".drawer"))`
+  const boardUp = `document.querySelector("h1")?.textContent === "Board" && document.querySelector("[role='tab'][aria-selected='true']")?.textContent === "Board" && Boolean(document.querySelector(".drawer"))`
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board&card=${encodeURIComponent(filed.id)}` })
     assert.equal(await page.until(boardUp), true)
@@ -582,7 +624,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
       }
     }
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
-    assert.equal(await page.until(`document.querySelector("[data-context] h1")?.textContent === "Context" && document.querySelector(".note-row")`), true)
+    assert.equal(await page.until(`document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && document.querySelector(".note-row")`), true)
     for (const width of [1280, 390] as const) {
       for (const theme of ["dark", "light"] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })

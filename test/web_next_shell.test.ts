@@ -1,10 +1,9 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { parseDomain } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { tmpProject } from "./helpers.ts"
 
@@ -12,11 +11,8 @@ const { startWeb } = await import("../src/web/server.ts")
 
 const STATE_CEILING_MS = 30_000
 const WIDTHS = [1440, 820, 390] as const
-const ORDER = ["new", "status", "activity", "stats", "agents", "theme", "search"]
+const ORDER = ["new", "status", "agents", "theme", "search"]
 const SCREENS = ["#screen=home", "#screen=needs", "#screen=activity", "#screen=stats", "#screen=agents", "#domain=engineering&dscreen=board"]
-const ENGINEERING_TABS = (parseDomain("engineering", readFileSync(new URL("../templates/domains/engineering/domain.yaml", import.meta.url), "utf8")).screens ?? [])
-  .filter((screen) => screen.builtin !== "agents" && screen.builtin !== "home")
-  .map((screen) => screen.title)
 
 function findChrome(): string | undefined {
   const candidates = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter((path): path is string => Boolean(path))
@@ -170,13 +166,11 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
         assert.equal(probe.overflow, false, `overflow at ${width} ${hash}`)
         assert.deepEqual(probe.unnamed, [], `names at ${width} ${hash}`)
         assert.ok(probe.screen.length > 0, `placeholder at ${width} ${hash}`)
-        assert.equal(probe.domainClipped, false, `domain clipped at ${width}: ${probe.domainShown}`)
-        assert.equal(probe.domainAria, "Engineering", `domain name at ${width}`)
-        if (probe.domainShown) assert.equal(probe.domainShown, probe.domainAria, `clipped domain at ${width}: ${probe.domainShown}`)
-        else assert.equal(probe.domainChip, true, `domain chip at ${width}`)
-        if (hash.includes("domain=engineering")) assert.deepEqual(probe.tabs, ENGINEERING_TABS, `tabs at ${width}`)
+        assert.equal(probe.domainAria, "", `no domain selector at ${width}`)
+        const surfaces = await browser.read(`[...document.querySelectorAll(".nav-links a")].map((node) => (node.textContent || "").replace(/\\s+/g, " ").trim())`) as string[]
+        assert.deepEqual(surfaces, ["Product", "Board", "Needs me"], `surfaces at ${width} ${hash}`)
         if (width < 480) {
-          assert.deepEqual(probe.bottomItems.map((item) => item.text), ["Home", "Needs me", "Activity", "Agents", "More"])
+          assert.deepEqual(probe.bottomItems.map((item) => item.text), ["Home", "Product", "Board", "Needs me", "More"])
           for (const item of probe.bottomItems) {
             assert.equal(item.svg, true, item.text)
             assert.ok(item.h >= 44 && item.w >= 44, `${item.text} ${item.w}x${item.h}`)
@@ -189,11 +183,10 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
       }
       if (width === 1440) assert.equal(new Set(needsX).size, 1, `Needs me x ${needsX.join(",")}`)
     }
-    assert.equal(new Set(sizes.map((box) => box.h)).size, 1, `status height ${JSON.stringify(sizes)}`)
     assert.ok(sizes[0]!.h > 0)
     assert.ok(sizes[0]!.w > sizes[0]!.h, `text pill ${JSON.stringify(sizes[0])}`)
-    assert.ok(Math.abs(sizes[1]!.w - sizes[1]!.h) <= 1, `dot square ${JSON.stringify(sizes[1])}`)
-    assert.ok(sizes[2]!.w > sizes[2]!.h, `short text ${JSON.stringify(sizes[2])}`)
+    assert.ok(Math.abs(sizes[1]!.w - 9) <= 2 && Math.abs(sizes[1]!.h - 9) <= 2, `dot at 820 ${JSON.stringify(sizes[1])}`)
+    assert.ok(Math.abs(sizes[2]!.w - 9) <= 2 && Math.abs(sizes[2]!.h - 9) <= 2, `dot at 390 ${JSON.stringify(sizes[2])}`)
     const themeBefore = await browser.read(`document.documentElement.dataset.theme`) as string
     const shot = async () => {
       const message = await browser.send("Page.captureScreenshot", { format: "png" }) as { result?: { data?: string } }

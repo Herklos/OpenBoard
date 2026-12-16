@@ -1,7 +1,8 @@
 import { useEffect, useState } from "preact/hooks"
 import { formatCost, formatTokenCount } from "../../text.ts"
 import { duration, kpiCards, kpiCycle, kpiSpend, kpiTokens, occupancyTitle, throughputTitle, timeHeld, timeMerge, timeTitle, timeWorking, timeYou, usageByModel } from "../text.ts"
-import { connected, getJson, revision } from "./data.ts"
+import { connected, getJson, go, revision } from "./data.ts"
+import { formatHash, hashParams } from "./route.ts"
 import { shownStat, statsTiles, timeEmpty, tokenHeadline, usageName, usagePartial } from "./present.ts"
 import { Segmented } from "./ui/segmented.tsx"
 
@@ -26,7 +27,7 @@ function money(value: unknown): { text: string; reason?: string } {
 }
 
 function readSince(): "7d" | "30d" {
-  return new URLSearchParams(location.hash.replace(/^#/, "")).get("since") === "30d" ? "30d" : "7d"
+  return hashParams(location.hash).get("since") === "30d" ? "30d" : "7d"
 }
 
 export function StatsScreen() {
@@ -46,10 +47,11 @@ export function StatsScreen() {
     return () => { stop = true }
   }, [since, live, tick])
   const setRange = (id: string) => {
-    const params = new URLSearchParams(location.hash.replace(/^#/, ""))
-    params.set("screen", "stats")
+    const params = hashParams(location.hash)
+    params.delete("screen")
     params.set("since", id)
-    location.hash = `#${params.toString()}`
+    const next = formatHash("/stats", params)
+    if (location.hash !== next) location.hash = next
   }
   const days = Array.isArray(view.chart?.days) ? view.chart.days : []
   const tiles = statsTiles(view)
@@ -78,7 +80,11 @@ export function StatsScreen() {
   return (
     <section>
       <header class="page-head">
-        <h1 data-screen-name>Stats</h1>
+        <div>
+          <a class="back-home" href="#/" onClick={(event) => { event.preventDefault(); go("#/") }}>‹ Home</a>
+          <h1 data-screen-name>Stats</h1>
+          <p class="sub">Opened from Home</p>
+        </div>
         <Segmented label="Stats range" value={since} options={[{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }]} onChange={setRange} />
       </header>
       <div class="kpis">

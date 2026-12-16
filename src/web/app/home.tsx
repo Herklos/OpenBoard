@@ -135,8 +135,9 @@ export function HomeScreen() {
       <p class="sub">{pageDate(new Date(now))}</p>
       <SetupChecklist />
       <AskBar />
-      <a class="today" href="#screen=stats" onClick={(event) => { event.preventDefault(); go("#screen=stats") }}>
-        <span data-metric="sessions"><b>{facts ? <>{count(facts.sessions)} / {count(facts.limit)}</> : "n/a"}</b><span>Sessions</span><span class="meter" aria-hidden="true"><i style={`width:${pct}%`} /></span></span>
+      <a class="today" href="#/stats" onClick={(event) => { event.preventDefault(); go("#/stats") }}>
+        <span class="jump"><span class="vh">Today, open Stats</span>Stats ›</span>
+        <span data-metric="sessions"><b>{facts ? <>{count(facts.sessions)} / {count(facts.limit)}</> : "n/a"}</b><span>Sessions</span><span class="meter"><i style={`width:${pct}%`} /></span></span>
         <span data-metric="done"><b>{facts ? count(facts.done) : "n/a"}</b><span>Cards done</span></span>
         <span data-metric="failed"><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? count(facts.failures) : "n/a"}</b><span>Failed</span>{facts?.failureNote ? <span class="subline">{facts.failureNote}</span> : null}</span>
         <span data-metric="spend"><b class={spend.value === "n/a" || spend.value === "partial" ? "na" : ""}>{spend.value}</b><span>Spend</span><span class="subline" title={typeof facts?.tokens === "number" ? String(facts.tokens) : undefined}>{spend.sub}</span></span>
@@ -220,14 +221,14 @@ export function HomeScreen() {
               </button>
             ) : <p class="quiet">No handoff yet.</p>}
           </Card>
-          <Card>
-            <header class="row-head"><h2>Today</h2><a href="#screen=activity" onClick={(event) => { event.preventDefault(); go("#screen=activity") }}>Activity</a></header>
+          <a class="card home-activity" href="#/activity" onClick={(event) => { event.preventDefault(); go("#/activity") }}>
+            <span class="jump"><span class="vh">Activity, open Activity</span>Activity ›</span>
             <ul data-timeline>
               {timeline.length ? timeline.map(({ line, index }) => (
                 <li key={`${index}-${line}`}>{line}</li>
               )) : <li class="quiet">No events yet.</li>}
             </ul>
-          </Card>
+          </a>
         </div>
       </div>
     </div>
