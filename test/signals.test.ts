@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
 import { test } from "node:test"
 import http from "node:http"
 import { loadConfig } from "../src/config.ts"
@@ -48,6 +49,17 @@ function call(port: number, path: string, token: string): Promise<{ status: numb
     req.end()
   })
 }
+
+test("signal screens are Preact views, not injected HTML", () => {
+  const product = readFileSync(new URL("../src/web/app/product.tsx", import.meta.url), "utf8")
+  const server = readFileSync(new URL("../src/web/server.ts", import.meta.url), "utf8")
+  assert.equal(product.includes("dangerouslySetInnerHTML"), false)
+  assert.equal(existsSync(new URL("../src/web/product_page.ts", import.meta.url)), false)
+  assert.equal(server.includes("/api/signals/page"), false)
+  assert.equal(server.includes("/api/product/decisions/page"), false)
+  assert.equal(existsSync(new URL("../src/web/app/icons.tsx", import.meta.url)), false)
+  assert.match(readFileSync(new URL("../src/web/app/shell.tsx", import.meta.url), "utf8"), /from "lucide-preact"/)
+})
 
 test("signals and decisions endpoints filter read-only views", async () => {
   const project = tmpProject()
@@ -106,6 +118,8 @@ test("signals and decisions endpoints filter read-only views", async () => {
     const needs = JSON.parse((await call(web.port, "/api/product/decisions?status=needs", web.token)).body) as { items: { id: string }[] }
     assert.deepEqual(needs.items.map((item) => item.id), [waiting.id])
     assert.equal((await call(web.port, "/api/signals?status=nope", web.token)).status, 400)
+    assert.equal((await call(web.port, "/api/signals/page", web.token)).status, 404)
+    assert.equal((await call(web.port, "/api/product/decisions/page", web.token)).status, 404)
   } finally {
     await web.close()
   }

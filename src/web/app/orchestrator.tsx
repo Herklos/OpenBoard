@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { Check, ChevronDown, ChevronRight, Clock, X } from "./icons.tsx"
+import { Check, ChevronDown, ChevronRight, Clock, X } from "lucide-preact"
 import { agents, getJson, openId, panel, postAction, revision, writeMode } from "./data.ts"
 import { Drawer, noteDrawerOpener } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"

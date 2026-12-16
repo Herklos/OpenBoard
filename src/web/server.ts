@@ -24,7 +24,7 @@ import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
 import { setupView } from "../setup.ts"
 import { decisionsView, pulseFromBoard, signalsView, viewsFromBoard } from "../views.ts"
-import { decisionsPage, signalsPage } from "./product_page.ts"
+
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { cardEvents } from "../observe.ts"
 import { mergeFeed, sessionView, visibleActivity, withJournalSentences } from "./feed.ts"
@@ -825,13 +825,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           return json(res, 200, { id, ...page })
         } finally { board.close() }
       }
-      if (path === "/api/signals" || path === "/api/signals/page" || path === "/api/product/decisions" || path === "/api/product/decisions/page") {
+      if (path === "/api/signals" || path === "/api/product/decisions") {
         const board = Board.openReadOnly(logPath, config)
         try {
-          const page = path.endsWith("/page")
-          const view = path.startsWith("/api/signals")
-            ? (page ? signalsPage(board, new Date(), search, write) : signalsView(board, new Date(), search.get("status")))
-            : (page ? decisionsPage(board, search) : decisionsView(board, search.get("status")))
+          const view = path === "/api/signals"
+            ? signalsView(board, new Date(), search.get("status"))
+            : decisionsView(board, search.get("status"))
           if ("error" in view) return json(res, 400, { error: "invalid" })
           return json(res, 200, view)
         } finally { board.close() }
