@@ -1,4 +1,4 @@
-export const BOARD_QUERY_KEYS = ["scope", "q", "tab"] as const
+export const BOARD_QUERY_KEYS = ["scope", "q", "tab", "epic", "agent", "type", "blocked"] as const
 export const BUILTIN_VIEW = "All work"
 export const VIEW_CAP = 50
 export const READ_ONLY_VIEWS = "Read-only link: saving views needs a page opened without --read-only."
@@ -56,6 +56,13 @@ export function viewSummary(query: string): string {
   if (tab) parts.push(tab)
   const q = params.get("q")
   if (q) parts.push(`search "${q}"`)
+  const epic = params.get("epic")
+  if (epic) parts.push(`epic ${epic}`)
+  const agent = params.get("agent")
+  if (agent) parts.push(`agent ${agent}`)
+  const type = params.get("type")
+  if (type) parts.push(`type ${type}`)
+  if (params.get("blocked") === "1") parts.push("Blocked")
   return parts.join(" · ")
 }
 

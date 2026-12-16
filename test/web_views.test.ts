@@ -96,6 +96,8 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
     assert.match(String(await page.read(`document.querySelector("[data-marker='views']")?.textContent || ""`)), /All work/)
+    const boardHeads = await page.read(`[...document.querySelectorAll("h1, h2")].map((el) => (el.textContent || "").trim()).filter((text) => text === "Board").length`)
+    assert.equal(boardHeads, 1)
     await page.read(`document.querySelector("[data-marker='views']")?.click()`)
     let listed = ""
     const listedUntil = Date.now() + 8_000
@@ -109,6 +111,14 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     assert.match(listed, /Saved on this board/)
     assert.match(listed, /Ops/)
     assert.match(listed, /search "deploy"/)
+    const menuRoles = await page.read(`(() => {
+      const menu = document.querySelector("[role='menu']")
+      const allowed = new Set(["none", "presentation", "group", "menuitem", "menuitemcheckbox", "menuitemradio"])
+      const rows = [...(menu?.children ?? [])].filter((el) => !allowed.has(el.getAttribute("role") || ""))
+      const buttons = [...(menu?.querySelectorAll("button") ?? [])].filter((el) => !(el.getAttribute("role") || "").startsWith("menuitem"))
+      return { rows: rows.map((el) => el.className), buttons: buttons.map((el) => (el.textContent || "").trim()) }
+    })()`) as { rows: string[]; buttons: string[] }
+    assert.deepEqual(menuRoles, { rows: [], buttons: [] })
     await page.read(`document.querySelector("[data-view='Ops']")?.click()`)
     const hashed = Date.now() + 8_000
     let href = ""

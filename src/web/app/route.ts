@@ -97,7 +97,7 @@ export function canonicalHash(hash: string, key: string): string {
   if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
   const params = hashParams(hash)
   const next = new URLSearchParams()
-  for (const name of ["card", "record", "since", "range", "filter", "q", "scope"]) {
+  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked"]) {
     const value = params.get(name)
     if (value) next.set(name, value)
   }
@@ -108,18 +108,38 @@ export function hashSearch(hash: string): { path: string; params: URLSearchParam
   return { path: hashPath(hash), params: hashParams(hash) }
 }
 
-export function readBoardQuery(hash: string): { scope: "all" | "features" | "bugs" | "ops"; q: string } {
-  const scope = hashSearch(hash).params.get("scope")
+export type BoardQuery = { scope: "all" | "features" | "bugs" | "ops"; q: string; epic: string; agent: string; type: string; blocked: boolean }
+
+export function readBoardQuery(hash: string): BoardQuery {
+  const params = hashSearch(hash).params
+  const scope = params.get("scope")
   const picked = scope === "features" || scope === "bugs" || scope === "ops" ? scope : "all"
-  return { scope: picked, q: hashSearch(hash).params.get("q") ?? "" }
+  return {
+    scope: picked,
+    q: params.get("q") ?? "",
+    epic: params.get("epic") ?? "",
+    agent: params.get("agent") ?? "",
+    type: params.get("type") ?? "",
+    blocked: params.get("blocked") === "1",
+  }
 }
 
-export function withBoardQuery(hash: string, scope: string, q: string): string {
+export function withBoardQuery(hash: string, scope: string, q: string, filters?: { epic?: string; agent?: string; type?: string; blocked?: boolean }): string {
   const { path, params } = hashSearch(hash)
   if (scope && scope !== "all") params.set("scope", scope)
   else params.delete("scope")
   if (q) params.set("q", q)
   else params.delete("q")
+  if (filters) {
+    if (filters.epic) params.set("epic", filters.epic)
+    else params.delete("epic")
+    if (filters.agent) params.set("agent", filters.agent)
+    else params.delete("agent")
+    if (filters.type) params.set("type", filters.type)
+    else params.delete("type")
+    if (filters.blocked) params.set("blocked", "1")
+    else params.delete("blocked")
+  }
   const body = params.toString()
   if (path.startsWith("/")) return `#${path}${body ? `?${body}` : ""}`
   return `#${body}`
