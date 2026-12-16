@@ -38,7 +38,7 @@ import { checkChoice, choiceOf, cleanText, clearRejected, decisionSeen, deposit,
 import { renderViews, viewsFromBoard, waitingEntry } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
 import { nodeOnPathDecision } from "./node-path.ts"
-import { readAgentModels } from "./agent-models.ts"
+import { readAgentModels, referencedProviders } from "./agent-models.ts"
 import { authReports, readStoredCredentials } from "./auth-check.ts"
 import { credentialState, credentialWarnings, doctorOpencodeEnv, providerGuidance, readCredentialIndex, resolveAuthProviders, type CredentialIndex } from "./credentials.ts"
 import { missingModels } from "./models.ts"
@@ -1642,12 +1642,9 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
 
   const providers = providerLine(root, process.env)
   line(providers.level, "providers", providers.detail)
-  const authAgents = readdirNames(join(root, ".opencode", "agents")).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
-  const authModels = readAgentModels(root, authAgents)
-  const stored = readStoredCredentials(root, process.env, Object.values(authModels).flatMap((model) => {
-    const provider = model?.split("/")[0]
-    return provider ? [provider] : []
-  }))
+  let roleNames: string[] = []
+  try { roleNames = Object.keys(loadConfig(join(root, ".board")).roles) } catch {}
+  const stored = readStoredCredentials(root, process.env, referencedProviders(root, roleNames))
   for (const row of await authReports(stored)) line(row.level, "auth", row.detail)
   const modelsBin = process.env.OPENBOARD_OPENCODE_BIN || onPath("opencode", process.env)
   let modelCheck = true

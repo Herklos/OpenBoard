@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { referencedProviders } from "./agent-models.ts"
 import { providerEnvSecret } from "./credentials.ts"
 import { jsoncCode } from "./models.ts"
 import { opencodeDirs } from "./sandbox.ts"
@@ -170,11 +171,7 @@ export async function authReports(creds: readonly AuthCredential[], fetchImpl: A
   return rows
 }
 
-export async function authWarningLines(root: string, models: Record<string, string | undefined>, env: NodeJS.ProcessEnv, fetchImpl?: AuthFetch): Promise<string[]> {
-  const referenced = Object.values(models).flatMap((model) => {
-    const provider = model?.split("/")[0]
-    return provider ? [provider] : []
-  })
-  const rows = await authReports(readStoredCredentials(root, env, referenced), fetchImpl)
+export async function authWarningLines(root: string, roles: readonly string[], env: NodeJS.ProcessEnv, fetchImpl?: AuthFetch): Promise<string[]> {
+  const rows = await authReports(readStoredCredentials(root, env, referencedProviders(root, roles)), fetchImpl)
   return rows.filter((row) => row.level === "warn").map((row) => row.detail).sort()
 }
