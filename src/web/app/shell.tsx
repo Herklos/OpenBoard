@@ -1,8 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
-import { Activity, BarChart3, Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun, X } from "lucide-preact"
+import { Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun, X } from "lucide-preact"
 import { HELP_GROUPS, SCHEME_KEY, helpHint, helpNote, helpTitle, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
-import { agentRunning, bootState, domainName, domains, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, skeletonOn, statusKind, statusShort, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
-import { homeDomain } from "./route.ts"
+import { agentRunning, bootState, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, skeletonOn, statusKind, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
 import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
@@ -15,7 +14,7 @@ import { isOrchestratorShortcut } from "./orchestrator-model.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
-import { Menu, MenuItem } from "./ui/menu.tsx"
+import { MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
 import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, StoppedBanner, ViewError } from "./states.tsx"
 
@@ -36,25 +35,19 @@ function Mark() {
   )
 }
 
-function Tabs({ row }: { row?: boolean }) {
-  const current = domainName.value
-  const domain = domains.value.find((item) => item.name === current)
-  if (!domain) return null
-  return (
-    <nav class={row ? "tabs tabs-row" : "tabs tabs-inline"} aria-label={row ? undefined : "Sections"}>
-      {domain.screens.map((screen) => {
-        const home = screen.builtin === "home"
-        const hash = home
-          ? `#screen=home&domain=${encodeURIComponent(domain.name)}`
-          : `#domain=${encodeURIComponent(domain.name)}&dscreen=${encodeURIComponent(screen.id)}`
-        const on = home ? routeKey.value === "home" && domainName.value === domain.name : routeKey.value === `domain:${domain.name}:${screen.id}`
-        return <a class="tab" href={hash} aria-current={on ? "page" : undefined} onClick={(event) => { event.preventDefault(); go(hash) }}>{screen.title}</a>
-      })}
-    </nav>
-  )
+function Glyph({ d }: { d: string }) {
+  return <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
 }
 
 const HINT_KEY = "openboard-list-hint"
+const GO_HASH: Record<string, string> = {
+  h: "#/",
+  p: "#/product/signals",
+  b: "#/board",
+  n: "#/needs",
+  s: "#/stats",
+  a: "#/activity",
+}
 
 function finePointer(): boolean {
   try { return window.matchMedia("(hover: hover) and (pointer: fine)").matches } catch { return false }
@@ -143,11 +136,10 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
 }
 
 export function Shell() {
-  const [menu, setMenu] = useState<"domain" | "more" | "">("")
+  const [menu, setMenu] = useState<"more" | "">("")
   const [scheme, setScheme] = useState(themeMode(storedScheme()))
   const [hint, setHint] = useState(false)
   const fine = useMedia("(hover: hover) and (pointer: fine)")
-  const narrow = useMedia("(max-width: 479px)")
   useEffect(() => {
     openFromHash()
     window.addEventListener("hashchange", openFromHash)
@@ -160,9 +152,10 @@ export function Shell() {
     return () => window.clearTimeout(id)
   }, [hint])
   useEffect(() => {
+    let armed = false
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null
-      const typing = Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"))
+      const typing = Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable))
       const meta = event.metaKey || event.ctrlKey
       const metaK = meta && event.key.toLowerCase() === "k"
       if (event.key === "Escape") { setMenu(""); panel.value = ""; if (!event.defaultPrevented) clearList(); return }
@@ -173,7 +166,15 @@ export function Shell() {
         return
       }
       if (isOrchestratorShortcut(event)) { event.preventDefault(); noteDrawerOpener(document.activeElement); panel.value = "orchestrator"; return }
-      if (typing || panel.value || openId.value) return
+      if (typing || panel.value || openId.value) { armed = false; return }
+      const goKey = event.key.toLowerCase()
+      if (armed) {
+        armed = false
+        const dest = GO_HASH[goKey]
+        if (dest) { event.preventDefault(); go(dest) }
+        return
+      }
+      if (goKey === "g" && !meta && !event.altKey) { armed = true; return }
       if (event.key === "/") { event.preventDefault(); panel.value = "search"; return }
       if (event.key === "n" || event.key === "N") { event.preventDefault(); panel.value = "new"; return }
       if ((event.key === "j" || event.key === "k") && !meta && !event.altKey) {
@@ -197,7 +198,6 @@ export function Shell() {
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [])
-  const domain = domains.value.find((item) => item.name === domainName.value)
   const themeNext = nextThemeMode(scheme, prefersLight())
   const themeLabel = themeNext === "light" ? schemeToLight : themeNext === "dark" ? schemeToDark : schemeToSystem
   const toggleTheme = () => {
@@ -207,53 +207,43 @@ export function Shell() {
     setScheme(next)
   }
   if (bootState.value === "expired") return <ExpiredLink />
-  const globalOn = (id: string) => routeKey.value === id
-  const listed = (item: { scope?: string; screens: { builtin?: string }[] }) => item.scope !== "global" && !homeDomain(item)
-  const others = domains.value.filter((item) => item.name !== domainName.value && listed(item))
+  const productOn = routeKey.value.startsWith("product:")
+  const boardOn = routeKey.value === "board" || routeKey.value === "board:roadmap"
+  const homeOn = routeKey.value === "home"
+  const needsOn = routeKey.value === "needs"
   return (
     <>
       <header class="shell">
         <div class="bar">
-          <a class="brand" href="#screen=home" aria-label="OpenBoard Home" title="Home" onClick={(event) => { event.preventDefault(); go("#screen=home") }}>
+          <a class="brand" href="#/" aria-label="OpenBoard Home" title="Home" aria-current={homeOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/") }}>
             <Mark />
             <span class="wordmark">OpenBoard</span>
           </a>
-          <button type="button" class="needs" data-needs title="Needs me" onClick={() => go("#screen=needs")}>
-            <Inbox size={18} aria-hidden="true" />
-            <span class="needs-label">Needs me</span>
-            {needsCount.value > 0 ? <span class="needs-badge" aria-hidden="true">{needsCount.value}</span> : null}
-          </button>
-          <span class="divider" aria-hidden="true" />
-          <Menu class="domain" label={domain?.title ?? "Domain"} icon={domain?.icon} open={menu === "domain"} onToggle={() => setMenu(menu === "domain" ? "" : "domain")}>
-            {domains.value.filter((item) => listed(item)).map((item) => (
-              <MenuItem
-                label={item.title}
-                detail={item.waiting ? String(item.waiting) : ""}
-                checked={item.name === domainName.value}
-                onSelect={() => { setMenu(""); go(`#domain=${encodeURIComponent(item.name)}&dscreen=${encodeURIComponent(item.screens[0]?.id ?? "board")}`) }}
-              />
-            ))}
-          </Menu>
-          <Tabs />
+          <nav class="nav-links" aria-label="Surfaces">
+            <a class="nav-link" href="#/product/signals" aria-current={productOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/product/signals") }}><Glyph d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z" /><span>Product</span></a>
+            <a class="nav-link" href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><span>Board</span></a>
+            <a class="nav-link" href="#/needs" data-needs aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}>
+              <Inbox size={18} aria-hidden="true" />
+              <span class="needs-label">Needs me</span>
+              {needsCount.value > 0 ? <span class="needs-badge" aria-hidden="true">{needsCount.value}</span> : null}
+            </a>
+          </nav>
+          <span class="screen-title">{routeName.value}</span>
           <div class="grow" />
           <div class="cluster" data-cluster="right">
             <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" onClick={() => { panel.value = "new" }} /></span>
             <button type="button" class="status-ctl slot slot-status" data-slot="status" data-status data-tone={statusTone.value} aria-label={statusText.value} title={statusText.value}>
               <span class="status-dot" aria-hidden="true" />
               <span class="status-text">{statusText.value}</span>
-              <span class="status-short">{statusShort.value}</span>
             </button>
-            <span class="slot slot-wide" data-slot="activity"><Button label="Activity" icon={Activity} iconOnly current={globalOn("activity")} onClick={() => go("#screen=activity")} /></span>
-            <span class="slot slot-wide" data-slot="stats"><Button label="Stats" icon={BarChart3} iconOnly current={globalOn("stats")} onClick={() => go("#screen=stats")} /></span>
             <span class="slot slot-wide" data-slot="agents">
-              <Button label="Agents" icon={Bot} iconOnly current={globalOn("agents")} onClick={() => go("#screen=agents")} />
+              <Button label="Agents" icon={Bot} iconOnly current={routeKey.value === "agents"} onClick={() => go("#/agents")} />
               {agentRunning.value ? <span class="agent-dot" aria-hidden="true" /> : null}
             </span>
             <span class="slot slot-wide" data-slot="theme"><Button label={themeLabel} icon={scheme === "light" ? Sun : Moon} iconOnly onClick={toggleTheme} /></span>
             <span class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></span>
           </div>
         </div>
-        <Tabs row />
       </header>
       {restarted.value ? <RestartStrip /> : null}
       {offline.value ? <OfflineBanner seconds={retryIn.value} /> : null}
@@ -268,20 +258,16 @@ export function Shell() {
         {bootState.value === "ready" && !["home", "agents", "needs", "states"].includes(routeKey.value) ? <ScreenView /> : null}
       </main>
       <nav class="bottom" data-bottom aria-label="Primary">
-        <a href="#screen=home" aria-current={globalOn("home") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=home") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
-        <a href="#screen=needs" aria-current={globalOn("needs") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span></a>
-        <a href="#screen=activity" aria-current={globalOn("activity") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=activity") }}><Activity size={18} aria-hidden="true" /><span>Activity</span></a>
-        <a href="#screen=agents" aria-current={globalOn("agents") ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#screen=agents") }}><Bot size={18} aria-hidden="true" /><span>Agents</span></a>
+        <a href="#/" aria-current={homeOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
+        <a href="#/product/signals" aria-current={productOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/product/signals") }}><Glyph d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z" /><span>Product</span></a>
+        <a href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><span>Board</span></a>
+        <a href="#/needs" aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span>{needsCount.value > 0 ? <span class="needs-badge" aria-hidden="true">{needsCount.value}</span> : null}</a>
         <button type="button" aria-label="More" title="More" aria-expanded={menu === "more" ? "true" : "false"} onClick={() => setMenu(menu === "more" ? "" : "more")}><Ellipsis size={18} aria-hidden="true" /><span>More</span></button>
       </nav>
       {menu === "more" ? (
         <ul class="menu" role="menu" style="position:fixed;right:8px;bottom:64px">
-          <MenuItem label="Stats" onSelect={() => { setMenu(""); go("#screen=stats") }} />
+          <MenuItem label="Agents" onSelect={() => { setMenu(""); go("#/agents") }} />
           <MenuItem label={themeLabel} onSelect={() => { toggleTheme(); setMenu("") }} />
-          {fine && narrow ? <MenuItem label={helpTitle} onSelect={() => { setMenu(""); panel.value = "help" }} /> : null}
-          {others.map((item) => (
-            <MenuItem label={item.title} detail={item.waiting ? String(item.waiting) : ""} onSelect={() => { setMenu(""); go(`#domain=${encodeURIComponent(item.name)}&dscreen=${encodeURIComponent(item.screens[0]?.id ?? "board")}`) }} />
-          ))}
         </ul>
       ) : null}
       {panel.value === "search" ? <Search onClose={() => { panel.value = "" }} /> : null}

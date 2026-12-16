@@ -1,24 +1,79 @@
-import { domains, domainName, routeKey, routeName } from "./data.ts"
+import type { ComponentChildren } from "preact"
+import { go, routeKey } from "./data.ts"
 import { ActivityScreen } from "./activity.tsx"
 import { BoardScreen } from "./board.tsx"
 import { RecordList } from "./lists.tsx"
 import { StatsScreen } from "./stats.tsx"
 import { ContextScreen } from "./context.tsx"
-import { Card } from "./ui/card.tsx"
+
+function Surface(props: {
+  title: string
+  sub?: string
+  label: string
+  tabs: { href: string; label: string; on: boolean }[]
+  children: ComponentChildren
+}) {
+  const selected = props.tabs.find((tab) => tab.on) ?? props.tabs[0]
+  return (
+    <section class="surface">
+      <header class="page-head">
+        <div>
+          <h1 data-screen-name>{props.title}</h1>
+          {props.sub ? <p class="sub">{props.sub}</p> : null}
+        </div>
+        <div class="surface-tabs" role="tablist" aria-label={props.label}>
+          {props.tabs.map((tab) => (
+            <a
+              role="tab"
+              key={tab.href}
+              href={tab.href}
+              id={tab.on ? "surface-tab" : undefined}
+              aria-selected={tab.on ? "true" : "false"}
+              onClick={(event) => { event.preventDefault(); go(tab.href) }}
+            >{tab.label}</a>
+          ))}
+        </div>
+      </header>
+      <div role="tabpanel" id="surface-panel" aria-labelledby={selected ? "surface-tab" : undefined}>{props.children}</div>
+    </section>
+  )
+}
 
 export function ScreenView() {
   const key = routeKey.value
   if (key === "activity") return <ActivityScreen />
   if (key === "stats") return <StatsScreen />
-  if (key.startsWith("domain:")) {
-    const domain = domains.value.find((item) => item.name === domainName.value)
-    const screen = domain?.screens.find((item) => key === `domain:${domain.name}:${item.id}`)
-    const title = screen?.title ?? routeName.value
-    if (screen?.builtin === "context" || screen?.id === "context") return <ContextScreen />
-    if (screen?.id === "board" || screen?.builtin === "board") return <BoardScreen title={title} />
-    if (screen?.id === "reviews") return <RecordList title={title} kinds={["task", "spec_row"]} statuses={screen.statuses} reviews />
-    if (screen?.id === "tasks") return <RecordList title={title} kinds={["task"]} statuses={screen.statuses} />
-    if (screen?.id === "specs") return <RecordList title={title} kinds={["spec_row", "spec"]} statuses={screen.statuses} />
+  if (key.startsWith("product:")) {
+    return (
+      <Surface
+        title="Product"
+        sub="Signals, decisions and context"
+        label="Product"
+        tabs={[
+          { href: "#/product/signals", label: "Signals", on: key === "product:signals" },
+          { href: "#/product/decisions", label: "Decisions", on: key === "product:decisions" },
+          { href: "#/product/context", label: "Context", on: key === "product:context" },
+        ]}
+      >
+        {key === "product:decisions" ? <RecordList title="Decisions" kinds={["decision"]} head={false} /> : null}
+        {key === "product:context" ? <ContextScreen /> : null}
+        {key === "product:signals" ? <RecordList title="Signals" kinds={["idea", "feedback", "risk"]} head={false} /> : null}
+      </Surface>
+    )
   }
-  return <Card><h1 data-screen-name>{routeName.value}</h1></Card>
+  if (key === "board" || key === "board:roadmap") {
+    return (
+      <Surface
+        title="Board"
+        label="Board"
+        tabs={[
+          { href: "#/board", label: "Board", on: key === "board" },
+          { href: "#/board/roadmap", label: "Roadmap", on: key === "board:roadmap" },
+        ]}
+      >
+        {key === "board:roadmap" ? <RecordList title="Roadmap" kinds={["epic", "milestone"]} head={false} /> : <BoardScreen title="" />}
+      </Surface>
+    )
+  }
+  return null
 }

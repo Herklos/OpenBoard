@@ -3,69 +3,117 @@ export type RouteRow = { name: string; scope?: string; defaultNew?: string; scre
 export type RouteCurrent = { key: string; domain: string }
 export type ResolvedRoute = { key: string; name: string; domain: string; newKind: string }
 
-const GLOBALS: Record<string, string> = {
-  home: "Home",
-  needs: "Needs me",
-  activity: "Activity",
-  stats: "Stats",
-  agents: "Agents",
-  states: "States",
+const PATHS: Record<string, { key: string; name: string; newKind: string }> = {
+  "/": { key: "home", name: "Home", newKind: "" },
+  "/product": { key: "product:signals", name: "Product", newKind: "idea" },
+  "/product/signals": { key: "product:signals", name: "Product", newKind: "idea" },
+  "/product/decisions": { key: "product:decisions", name: "Product", newKind: "decision" },
+  "/product/context": { key: "product:context", name: "Product", newKind: "idea" },
+  "/board": { key: "board", name: "Board", newKind: "task" },
+  "/board/roadmap": { key: "board:roadmap", name: "Board", newKind: "epic" },
+  "/needs": { key: "needs", name: "Needs me", newKind: "" },
+  "/stats": { key: "stats", name: "Stats", newKind: "" },
+  "/activity": { key: "activity", name: "Activity", newKind: "" },
+  "/agents": { key: "agents", name: "Agents", newKind: "" },
+}
+
+const KEY_PATH: Record<string, string> = {}
+for (const [path, spec] of Object.entries(PATHS)) {
+  if (!KEY_PATH[spec.key]) KEY_PATH[spec.key] = path
+}
+
+const BOARD_SCREENS = new Set(["board", "tasks", "specs", "reviews"])
+const GLOBALS: Record<string, { key: string; name: string; newKind: string }> = {
+  home: { key: "home", name: "Home", newKind: "" },
+  needs: { key: "needs", name: "Needs me", newKind: "" },
+  activity: { key: "activity", name: "Activity", newKind: "" },
+  stats: { key: "stats", name: "Stats", newKind: "" },
+  agents: { key: "agents", name: "Agents", newKind: "" },
+  states: { key: "states", name: "States", newKind: "" },
 }
 
 export function homeDomain(row: { screens: { builtin?: string }[] }): boolean {
   return row.screens[0]?.builtin === "home"
 }
 
-function realRow(rows: RouteRow[]): RouteRow | undefined {
-  return rows.find((row) => row.scope !== "global" && !homeDomain(row))
+function filingDomain(rows: RouteRow[], preferred?: string | null): string {
+  if (preferred && rows.some((row) => row.name === preferred)) return preferred
+  const real = rows.find((row) => row.scope !== "global" && !homeDomain(row))
+  return (real ?? rows.find((row) => row.scope !== "global") ?? rows[0])?.name ?? ""
 }
 
-function landing(row: RouteRow): RouteScreen | undefined {
-  return homeDomain(row) ? row.screens.find((screen) => screen.builtin !== "home") : row.screens[0]
+function routeOf(spec: { key: string; name: string; newKind: string }, rows: RouteRow[], domain?: string | null): ResolvedRoute {
+  return { key: spec.key, name: spec.name, domain: filingDomain(rows, domain), newKind: spec.newKind }
 }
 
-function screenRoute(row: RouteRow, tab: RouteScreen): ResolvedRoute {
-  if (tab.builtin === "home") return { key: "home", name: "Home", domain: row.name, newKind: row.defaultNew ?? "" }
-  return { key: `domain:${row.name}:${tab.id}`, name: tab.title, domain: row.name, newKind: tab.kind ?? row.defaultNew ?? "" }
+function known(key: string, rows: RouteRow[], domain: string): ResolvedRoute | null {
+  const path = KEY_PATH[key]
+  if (path) return routeOf(PATHS[path]!, rows, domain)
+  const global = GLOBALS[key]
+  if (global) return routeOf(global, rows, domain)
+  return null
 }
 
-function fallback(rows: RouteRow[]): ResolvedRoute {
-  const picked = realRow(rows)
-  const tab = picked ? landing(picked) : undefined
-  if (picked && tab) return screenRoute(picked, tab)
-  const only = rows.find((row) => row.scope !== "global") ?? rows[0]
-  return { key: "home", name: "Home", domain: only?.name ?? "", newKind: only?.defaultNew ?? "" }
+export function hashPath(hash: string): string {
+  const raw = hash.replace(/^#/, "")
+  const cut = raw.search(/[&?]/)
+  const head = cut < 0 ? raw : raw.slice(0, cut)
+  if (!head.startsWith("/")) return ""
+  return head.length > 1 && head.endsWith("/") ? head.slice(0, -1) : head
 }
 
-function kept(rows: RouteRow[], current: RouteCurrent): ResolvedRoute {
-  if (GLOBALS[current.key]) {
-    const row = rows.find((item) => item.name === current.domain)
-    return { key: current.key, name: GLOBALS[current.key], domain: current.domain, newKind: row?.defaultNew ?? "" }
+export function hashParams(hash: string): URLSearchParams {
+  const raw = hash.replace(/^#/, "")
+  const path = hashPath(hash)
+  if (path) {
+    const cut = raw.search(/[&?]/)
+    return new URLSearchParams(cut < 0 ? "" : raw.slice(cut + 1))
   }
-  const match = /^domain:([^:]+):(.+)$/.exec(current.key)
-  if (match) {
-    const row = rows.find((item) => item.name === (current.domain || match[1]))
-    const tab = row?.screens.find((screen) => screen.id === match[2])
-    return { key: current.key, name: tab?.title ?? "Home", domain: current.domain, newKind: tab?.kind ?? row?.defaultNew ?? "" }
+  return new URLSearchParams(raw)
+}
+
+export function formatHash(path: string, params: URLSearchParams): string {
+  const query = params.toString()
+  if (!query) return `#${path}`
+  return path === "/" ? `#/?${query}` : `#${path}&${query}`
+}
+
+export function canonicalHash(hash: string, key: string): string {
+  if (key === "states") return hash.startsWith("#") ? hash : `#${hash}`
+  const path = KEY_PATH[key]
+  if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
+  const params = hashParams(hash)
+  const next = new URLSearchParams()
+  for (const name of ["card", "record", "since", "range", "filter", "q"]) {
+    const value = params.get(name)
+    if (value) next.set(name, value)
   }
-  return { key: current.key, name: current.key, domain: current.domain, newKind: "" }
+  return formatHash(path, next)
 }
 
 export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurrent | null): ResolvedRoute {
-  const params = new URLSearchParams(hash.replace(/^#/, ""))
+  const path = hashPath(hash)
+  const params = hashParams(hash)
   const screen = params.get("screen")
   const domainParam = params.get("domain")
   const dscreen = params.get("dscreen")
   const overlay = Boolean(params.get("card") || params.get("record"))
-  if (!screen && !domainParam && !dscreen) return overlay && current ? kept(rows, current) : fallback(rows)
-  if (screen && GLOBALS[screen]) {
-    const domain = domainParam || realRow(rows)?.name || rows.find((row) => row.scope !== "global")?.name || ""
-    const row = rows.find((item) => item.name === domain)
-    return { key: screen, name: GLOBALS[screen], domain, newKind: row?.defaultNew ?? "" }
+  if (path) {
+    const spec = PATHS[path]
+    if (spec) return routeOf(spec, rows, domainParam)
+    return routeOf(PATHS["/board"]!, rows, domainParam)
   }
-  const picked = domainParam ? rows.find((row) => row.name === domainParam) : undefined
-  if (!picked) return fallback(rows)
-  const exact = dscreen ? picked.screens.find((item) => item.id === dscreen) : undefined
-  const tab = exact ?? landing(picked)
-  return tab ? screenRoute(picked, tab) : fallback(rows)
+  if (screen && GLOBALS[screen]) return routeOf(GLOBALS[screen], rows, domainParam)
+  if (domainParam || dscreen) {
+    if (dscreen === "context") return routeOf(PATHS["/product/context"]!, rows, domainParam)
+    if (dscreen && BOARD_SCREENS.has(dscreen)) return routeOf(PATHS["/board"]!, rows, domainParam)
+    return routeOf(PATHS["/board"]!, rows, domainParam)
+  }
+  if (overlay && current) {
+    const stay = known(current.key, rows, current.domain)
+    if (stay) return stay
+    return routeOf(PATHS["/board"]!, rows, current.domain)
+  }
+  if (overlay) return routeOf(PATHS["/board"]!, rows)
+  return routeOf(PATHS["/"]!, rows)
 }

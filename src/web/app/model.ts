@@ -947,13 +947,9 @@ export function snippetParts(text: string, query: string): { text: string; mark:
 
 export function contextHash(rows: { name: string; scope?: string; screens: { id: string; title: string }[] }[]): string {
   const general = rows.find((row) => row.name === "general") ?? rows.find((row) => row.scope === "global")
-  if (!general) return "#screen=home"
+  if (!general) return "#/"
   const tab = general.screens.find((screen) => screen.id === "context" || screen.title.toLowerCase() === "context")
-  if (tab) return `#domain=${encodeURIComponent(general.name)}&dscreen=${encodeURIComponent(tab.id)}`
-  const first = general.screens[0]
-  return first
-    ? `#domain=${encodeURIComponent(general.name)}&dscreen=${encodeURIComponent(first.id)}`
-    : `#domain=${encodeURIComponent(general.name)}`
+  return tab ? "#/product/context" : "#/"
 }
 
 export function agentSearchMeta(agent: { state?: string; lastEventAt?: string } | undefined, now = Date.now()): string {
@@ -1019,8 +1015,6 @@ export function setupCard(payload: SetupPayload | null | undefined): SetupCard {
   return { mode: "steps", count, rows }
 }
 
-export function generalContextHash(screens: { id: string }[] | undefined): string {
-  if (screens?.some((screen) => screen.id === "context")) return "#domain=general&dscreen=context"
-  const first = screens?.[0]?.id
-  return first ? `#domain=general&dscreen=${encodeURIComponent(first)}` : "#domain=general"
+export function generalContextHash(_screens: { id: string }[] | undefined): string {
+  return "#/product/context"
 }

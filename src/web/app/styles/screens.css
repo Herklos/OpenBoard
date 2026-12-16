@@ -114,7 +114,18 @@ h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--r-card);
+  color: inherit;
+  text-decoration: none;
 }
+.today .jump { grid-column: 1 / -1; }
+.jump { color: var(--accent); font: 600 var(--t-body) var(--font-sans); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+a.today:hover, a.home-activity:hover { border-color: var(--border-strong); }
+a.home-activity { display: block; color: inherit; text-decoration: none; }
+.back-home { display: block; color: var(--accent); text-decoration: none; margin-bottom: 4px; }
+.surface-tabs { display: inline-flex; padding: 2px; gap: 2px; background: var(--surface-2); border-radius: var(--r-control); }
+.surface-tabs a { height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 6px; color: var(--ink-2); text-decoration: none; }
+.surface-tabs a[aria-selected="true"] { background: var(--surface-1); color: var(--ink); }
 .today b, .metrics b { display: block; font: 650 var(--t-metric) var(--font-sans); color: var(--ink); }
 .today .na, .metrics .na { font: 500 var(--t-card) var(--font-sans); }
 .subline, .today span span { display: block; color: var(--ink-2); font: 400 var(--t-meta) var(--font-sans); }

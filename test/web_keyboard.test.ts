@@ -231,8 +231,10 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await ready(page, `document.querySelector("h1")?.textContent?.includes("Home")`)
     await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
     const fineMore = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim()).join("|")`) ?? "")
-    assert.match(fineMore, /Keyboard shortcuts/)
-    await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].find((node) => (node.textContent || "").includes("Keyboard shortcuts"))?.click(); true`)
+    assert.match(fineMore, /Agents/)
+    assert.match(fineMore, /theme/i)
+    assert.equal(fineMore.includes("Keyboard shortcuts"), false)
+    await page.read(key("?"))
     await ready(page, `Boolean(document.querySelector(".dialog"))`)
   } finally {
     await page.close()

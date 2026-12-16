@@ -49,7 +49,7 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
-const ORDER = ["new", "status", "activity", "stats", "agents", "theme", "search"]
+const ORDER = ["new", "status", "agents", "theme", "search"]
 
 const DRAWER = `(() => {
   const drawer = document.querySelector(".drawer")
@@ -145,7 +145,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     assert.equal(layout.rail, false)
     await page.read(`document.querySelector(".drawer-head button[aria-label='Close (Esc)']")?.click(); true`)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
-    const fromList = await openCard("domain=engineering&dscreen=tasks", ".row")
+    const fromList = await openCard("domain=engineering&dscreen=tasks", ".bcard")
     assert.equal(fromList.head, true)
     assert.equal(fromList.body, true)
     assert.equal(fromList.title, "Drawer card")

@@ -108,6 +108,7 @@ export const HELP_GROUPS: { title: string; rows: { label: string; chords: string
     { label: "Search", chords: [["⌘", "K"], ["/"] ] },
     { label: "Orchestrator", chords: [["⌘", "J"]] },
     { label: "This sheet", chords: [["?"]] },
+    { label: "Go to", chords: [["g h"], ["g p"], ["g b"], ["g n"], ["g s"], ["g a"]] },
   ] },
   { title: "Lists", rows: [
     { label: "Next / previous", chords: [["j"], ["k"]] },

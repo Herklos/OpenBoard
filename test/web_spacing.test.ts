@@ -64,7 +64,7 @@ test("findChrome checks the default macOS Chrome install", () => {
   if (existsSync(MAC_CHROME)) assert.equal(findChrome({}), MAC_CHROME)
 })
 
-const ORDER = ["new", "status", "activity", "stats", "agents", "theme", "search"]
+const ORDER = ["new", "status", "agents", "theme", "search"]
 
 test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()

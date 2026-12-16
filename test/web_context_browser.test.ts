@@ -67,7 +67,7 @@ async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, t
     await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
     const heading = String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "")
     const got = String(await page.read(`document.documentElement.dataset.theme || ""`) ?? "")
-    if (heading === "Context" && got === theme) return
+    if (heading === "Product" && got === theme) return
     await new Promise((resolve) => setTimeout(resolve, 80))
   }
   assert.fail(`context ${theme}`)

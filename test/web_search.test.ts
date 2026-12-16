@@ -56,6 +56,6 @@ test("search mark text keeps raw characters for the renderer to escape", () => {
 
 test("Go to Context uses the Context tab, or the General domain", () => {
   const general = { name: "general", scope: "global", screens: [{ id: "home", title: "Home" }] }
-  assert.equal(contextHash([general]), "#domain=general&dscreen=home")
-  assert.equal(contextHash([{ ...general, screens: [...general.screens, { id: "context", title: "Context" }] }]), "#domain=general&dscreen=context")
+  assert.equal(contextHash([general]), "#/")
+  assert.equal(contextHash([{ ...general, screens: [...general.screens, { id: "context", title: "Context" }] }]), "#/product/context")
 })

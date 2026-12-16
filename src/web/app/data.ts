@@ -4,7 +4,7 @@ import type { TodayFacts } from "../live.ts"
 import type { SetupPayload } from "./model.ts"
 import { agentSearchMeta } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
-import { resolveRoute } from "./route.ts"
+import { canonicalHash, resolveRoute } from "./route.ts"
 import { showSkeleton, statusPill, SKELETON_AFTER_MS } from "./states.ts"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
@@ -166,9 +166,11 @@ export async function loadCardEvents(id: string, after?: number): Promise<{ even
 }
 
 function labelFor(kind: string | undefined): string {
-  if (kind === "spec" || kind === "spec_row") return "New spec"
   if (kind === "epic") return "New epic"
-  return "New task"
+  if (kind === "idea") return "New signal"
+  if (kind === "decision") return "New decision"
+  if (kind === "task") return "New task"
+  return "New"
 }
 
 function titleOf(name: string, title?: string): string {
@@ -186,6 +188,8 @@ function applyRoute(rows: DomainRow[]): void {
   routeName.value = next.name
   domainName.value = next.domain
   newLabel.value = labelFor(next.newKind)
+  const nextHash = canonicalHash(location.hash, next.key)
+  if (nextHash !== location.hash) history.replaceState(null, "", `${location.pathname}${location.search}${nextHash}`)
 }
 
 function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number, quota?: string): void {
