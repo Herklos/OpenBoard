@@ -42,6 +42,31 @@ The planner's `children.spec_row` is 0. While that role holds a spec, it cannot 
 
 An approved spec that no task cites is a line under `Needs attention` in `openboard status` and in `BOARD.md` (`S-1 approved, no task cites it`). `openboard list --needs-you` does not list it. There is no decision to take. After the workflow is installed, the planner claims `split_tasks` on a newly approved spec. A spec already approved on the old flow stays finished. File its tasks, or file a new spec.
 
+## Ongoing records
+
+An ongoing record is a series. It is never claimed and it never reaches Done. Only `openboard cancel` ends it, and that leaves its runs alone. A run is an ordinary task, a child of the series (`part_of`), with its own history and cost.
+
+File one with the owner, or mark an existing record:
+
+```
+openboard file --kind task --title "Keep dependencies up to date" --workflow chore --every 7d --budget 25/month
+openboard repeat set T-1 --every 1d --until 2026-12-31 --max-runs 12 --run-workflow chore
+```
+
+`--every` is `<n>h` or `<n>d`, from 1h to 365d. Leave it off for a series that only runs when you ask. `--until` is a real `YYYY-MM-DD` (the series stops after that UTC day). `--max-runs` is an integer of at least 1. `--budget` is `<usd>/<day|week|month>`. `--run-workflow` is required when the series itself is not a task, and it must apply to `task`.
+
+The sweep files at most one run per series. The next run is due one interval after the latest run was filed (or after the series, when it has no runs). Downtime does not catch up. No run is filed while one run is still open, while the series is paused, after `until` or `max_runs`, when the run's claim guards would refuse it, or when the known spend of this UTC day, week (Monday) or month is at the cap. A run whose sessions reported no cost counts as missing and does not count as zero. After three failed or cancelled runs in a row (or `pause_after_failures`), the series pauses itself: `paused after N failed runs`.
+
+```
+openboard repeat pause T-1
+openboard repeat resume T-1
+openboard repeat run T-1
+```
+
+`repeat run` ignores the clock and still obeys the other rules. `repeat set` replaces the schedule and keeps a pause until `resume`. `openboard list` marks a series. `openboard show` prints the schedule and why a run is or is not due. The board view lists series under `ongoing` instead of a column. A run card carries `series` and `run` (its place among that series' runs). Needs me lists an auto-paused series, and a series whose next run is refused by a claim guard, with the command that fixes it.
+
+Only the owner sets `repeat`. A role that passes it to `board_file`, or a `fields.repeat` on submit, is refused.
+
 ## Follow the board
 
 `openboard board` prints what is waiting, the task columns and the agents. It does not take the lock and it does not write the journal.

@@ -38,7 +38,7 @@ function recordFile(r: BoardRecord, history: ReturnType<Board["history"]>, lease
     id, kind, title, status, phase: run.phase, step: currentStep(r) ?? null,
     position: `${run.pos + 1}/${r.flow.length}`, workflow, domain: domain ?? null, cites, links, tags, fields,
     lease: lease && { role: lease.role, model: lease.model, family: lease.family, expires: lease.expiresAt },
-    reason: run.reason, waiting_for_you: run.pending?.summary, created, updated,
+    reason: run.reason, waiting_for_you: run.pending?.summary, ...(r.repeat ? { repeat: r.repeat } : {}), created, updated,
   }
   const lines = ["---"]
   for (const [key, value] of Object.entries(front)) if (value !== undefined) lines.push(`${key}: ${flow(value)}`)

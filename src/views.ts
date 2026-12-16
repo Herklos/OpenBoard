@@ -9,6 +9,7 @@ import { familyOf, triggerMatches, type Config, type FlowEntry } from "./config.
 import { cardEvents, failureOf, liveAgents, roleIsBusy, runnerGate, waitingReason } from "./observe.ts"
 import { providerGuidance } from "./credentials.ts"
 import { acceptanceText, dependencies, guardBlockedSentence, openClaimGuard, published } from "./guards.ts"
+import { runsBySeries, seriesBlock, type SeriesBlock } from "./repeat.ts"
 import { ancestorsOf, childrenOf, parentId } from "./relations.ts"
 import { rollup } from "./rollup.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
@@ -633,6 +634,42 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   const out: Record<string, unknown> = { version: 1, now: now.toISOString() }
   let cut = false
   const usage = !want || ["record", "records", "needs", "board"].includes(want) ? recordUsage(state.events) : undefined
+  const repeatRuns = runsBySeries(state.events, (id) => {
+    const record = byId.get(id)
+    if (!record) return
+    const spent = usage?.get(id)
+    return {
+      status: record.status, phase: record.run.phase, column: columnOf(record, state.config.roles, now),
+      sessions: spent?.sessions ?? 0, ...(spent?.cost_usd === undefined ? {} : { cost_usd: spent.cost_usd }),
+    }
+  })
+  const runNo = new Map<string, { series: string; run: number }>()
+  for (const [seriesId, runs] of repeatRuns) {
+    const ordered = [...runs].sort((a, b) => a.filedAt < b.filedAt ? -1 : a.filedAt > b.filedAt ? 1 : a.id < b.id ? -1 : 1)
+    ordered.forEach((run, index) => runNo.set(run.id, { series: seriesId, run: index + 1 }))
+  }
+  const spawnGuardOf = (record: BoardRecord): { sentence: string; command: string } | null => {
+    if (!record.repeat) return null
+    const name = record.repeat.run_workflow ?? (record.kind === "task" ? record.workflow : "")
+    const workflow = name ? state.config.workflows[name] : undefined
+    if (!workflow) return null
+    const cites = record.kind === "spec_row" && record.status === "approved" ? [record.id] : [...record.cites]
+    const shadow: BoardRecord = {
+      ...record, id: `${record.id}#run`, kind: "task", workflow: name, flow: workflow.flow, cites, links: [], status: "open",
+      run: { pos: 0, phase: "queued", loops: 0 },
+    }
+    const refusal = openClaimGuard(shadow, (id) => byId.get(id), () => index.records, now)
+    if (!refusal) return null
+    const pending = cites.find((id) => byId.get(id)?.status !== "approved")
+    const command = refusal.code === "spec_rows_not_approved" && pending ? `openboard approve ${pending} --yes` : refusal.next
+    return { sentence: guardBlockedSentence(record.id, refusal), command }
+  }
+  const describeSeries = (record: BoardRecord): { block: SeriesBlock; guard: { sentence: string; command: string } | null } | undefined => {
+    if (!record.repeat) return
+    const guard = spawnGuardOf(record)
+    const block = seriesBlock(now, state.history(record.id)?.created ?? now.toISOString(), record.repeat, repeatRuns.get(record.id) ?? [], guard?.sentence ?? null)
+    return { block, guard }
+  }
   function cardFields(record: BoardRecord, full = false) {
     const { goal, acceptance, scope, risks, notes } = record.fields
     const role = expectedRole(record) ?? roleOf(record.flow.slice(0, record.run.pos + 1).findLast((entry) => "step" in entry))
@@ -791,6 +828,23 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         waitingReason: { kind: "guard", code: guard.code, text: guard.text }, untrusted: true,
       })
     }
+    for (const record of index.records) {
+      const described = describeSeries(record)
+      if (!described) continue
+      const { block, guard } = described
+      const paused = block.paused?.auto === true
+      const blocked = !!guard && block.reason === guard.sentence
+      if (!paused && !blocked) continue
+      if (items.some((item) => item.id === record.id)) continue
+      const sinceUtc = state.history(record.id)?.created ?? ""
+      const text = block.reason ?? ""
+      items.push({
+        id: record.id, title: record.title, kind: record.kind, ...cardFields(record, true),
+        sinceUtc, ageSeconds: ageSeconds(sinceUtc, now), decision: text, summary: text,
+        evidence: null, submitter: null, reply: "", commands: paused ? [`openboard repeat resume ${record.id}`] : [guard!.command],
+        seen: null, requeueable: false, gate: false, domain: domainOf(record, state.config), blocked: text, untrusted: true,
+      })
+    }
     items.sort((a, b) => a.sinceUtc < b.sinceUtc ? -1 : a.sinceUtc > b.sinceUtc ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     const groups = new Map<string, NeedsItem[]>()
     for (const item of items) {
@@ -833,7 +887,19 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       matched.push(record)
     }
     matched.sort((a, b) => a.seq - b.seq || (a.id < b.id ? -1 : 1))
+    const ongoing: Record<string, unknown>[] = []
     for (const record of matched) {
+      if (record.repeat) {
+        const described = describeSeries(record)
+        if (described) {
+          const { block } = described
+          ongoing.push({
+            id: record.id, title: record.title, kind: record.kind, every: block.every, next_due: block.next_due,
+            paused: block.paused, reason: block.reason, runs: block.runs, last_run: block.last_run, spend_period: block.spend_period,
+          })
+        }
+        continue
+      }
       const lease = leaseActive(record, now)
       const open = openDepends(record, byId)
       const expired = record.run.phase === "leased" && !lease
@@ -857,6 +923,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         ...(summary ? { childCount: kids.length, progress: { done: summary.done, total: summary.total } } : {}),
         untrusted: true,
         ...signalsOf(record),
+        ...(runNo.get(record.id) ? { series: runNo.get(record.id)!.series, run: runNo.get(record.id)!.run } : {}),
       }
       const column = columnOf(record, state.config.roles, now)
       columns.get(column)!.push(card)
@@ -868,7 +935,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       return { id, cards: capped.items, ...(capped.truncated ? { truncated: true } : {}) }
     })
     noteCut(boardCut || undefined)
-    out.board = { kind, columns: rendered, ...(boardCut ? { truncated: true } : {}) }
+    out.board = { kind, columns: rendered, ongoing, ...(boardCut ? { truncated: true } : {}) }
   }
 
   if (!want || want === "agents") {
@@ -1387,6 +1454,13 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         return decisionFile ? { decisionFile } : {}
       })(),
       ...(historyCut || relationCut ? { truncated: true } : {}),
+      ...(() => {
+        const described = describeSeries(record)
+        const meta = runNo.get(record.id)
+        if (described) return { series: described.block }
+        if (meta) return { series: meta.series, run: meta.run }
+        return {}
+      })(),
     }
   }
 

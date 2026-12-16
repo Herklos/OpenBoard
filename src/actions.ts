@@ -1,5 +1,6 @@
 import { LIMITS, NOTE_ID, STAGES } from "./context.ts"
 import { canonicalDomain } from "./domain-alias.ts"
+import { parseRepeat, RepeatError } from "./repeat.ts"
 import { Board, KINDS } from "./store.ts"
 
 export type Seen = { phase: string; step: string; pendingHash: string }
@@ -79,6 +80,25 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
       args.links = [{ type: "part_of", target: raw.parent }]
     }
     if (filedBody) args.body = filedBody
+    if (raw.repeat !== undefined) {
+      try { args.repeat = parseRepeat(raw.repeat) } catch (error) {
+        if (error instanceof RepeatError) return { error: "invalid", message: error.message }
+        return { error: "invalid" }
+      }
+    }
+    return { action, args }
+  }
+  if (action === "repeat") {
+    const id = plain("id")
+    const op = plain("op")
+    if (!id || !isRecordId(id) || (op !== "set" && op !== "pause" && op !== "resume" && op !== "run")) return { error: "invalid" }
+    const args: Record<string, unknown> = { id, op }
+    if (op === "set") {
+      try { args.repeat = parseRepeat(raw.repeat) } catch (error) {
+        if (error instanceof RepeatError) return { error: "invalid", message: error.message }
+        return { error: "invalid" }
+      }
+    } else if (raw.repeat !== undefined) return { error: "invalid" }
     return { action, args }
   }
   if (action === "start") {

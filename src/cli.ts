@@ -28,6 +28,7 @@ import { breakerLine, suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
 import { parkLine } from "./status.ts"
+import { repeatFromFlags, RepeatError } from "./repeat.ts"
 import { Board, BoardError, selectWorkflow, stepLabel, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { hierarchyWarnings, parentId, relationLines, resolveRelation } from "./relations.ts"
 import { formatTree } from "./rollup.ts"
@@ -87,7 +88,9 @@ const HELP = `openboard ${version}
   openboard stop [--force]                  stop what holds the board: openboard up, or an opencode serve it left behind. --force also stops an opencode that up did not start
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
-  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--workflow name] [--cites S-1] [--tag t] [--link type:ID] [--parent <id>] [--field key=value]... [--ref ID]...
+  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--workflow name] [--cites S-1] [--tag t] [--link type:ID] [--parent <id>] [--field key=value]... [--ref ID]... [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>]
+  openboard repeat pause|resume|run <id> [--wait <s>]
+  openboard repeat set <id> [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>] [--wait <s>]
   openboard link <id> <relation> <target> [--replace] [--close] [--wait <s>]
   openboard unlink <id> <relation> <target> [--wait <s>]
   openboard tree <id>                       subtree, one indented line per record
@@ -106,7 +109,7 @@ const HELP = `openboard ${version}
   openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose | -v]
                                         start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|normal|verbose overrides .board/config.yaml observability.terminal (default normal)
 
-file, signal, approve, reject, requeue, cancel, start, runner, link and unlink write .board/inbox/ and do not call a model. An approve or reject note is at most 2000 characters.
+file, signal, approve, reject, requeue, cancel, start, runner, repeat, link and unlink write .board/inbox/ and do not call a model. An approve or reject note is at most 2000 characters.
 list, show, board, tree, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
 up starts opencode serve here (the server writes the journal) and web; it never writes .board/log/ itself.
 doctor only reads; doctor --fix writes only the files listed in its plan.
@@ -374,7 +377,7 @@ Next:
               if (parent && parentId(r, get) !== parent) continue
               if (flag("--blocked") && !board.blockedBy(r.id).length) continue
               const step = r.run.phase === "done" ? "done" : (stepLabel(r.flow[r.run.pos]) ?? "")
-              out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r, expiredLease(board, r, now())).padEnd(18)} ${step.padEnd(22)} ${r.title}`)
+              out(`${r.id.padEnd(6)} ${r.kind.padEnd(10)} ${r.status.padEnd(9)} ${phaseOf(r, expiredLease(board, r, now())).padEnd(18)} ${step.padEnd(22)} ${r.title}${r.repeat ? "  series" : ""}`)
               if (flag("--needs-you")) {
                 const parked = parkLine(board, r)
                 if (parked) out(parked)
@@ -400,12 +403,19 @@ Next:
           }
           const step = r.run.phase === "done" || r.run.pos >= r.flow.length ? "done" : `${r.run.pos + 1}/${r.flow.length}`
           const expired = expiredLease(board, r, now())
-          out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r, expired)}   workflow: ${r.workflow}   step: ${step}`)
+          const place = r.repeat ? "series" : `step: ${step}`
+          out(`${r.id}  ${r.title}\nkind: ${r.kind}   status: ${r.status}   phase: ${phaseOf(r, expired)}   workflow: ${r.workflow}   ${place}`)
           const blocked = claimBlockedSentence(board, r, now())
           if (blocked) out(blocked)
           if (r.cites.length) out(`cites: ${r.cites.join(", ")}`)
           const viewed = viewsFromBoard(board, { now: now(), view: "record", id: r.id })
           const recordView = viewed.record
+          if (recordView && typeof recordView === "object" && "series" in recordView && recordView.series && typeof recordView.series === "object") {
+            const series = recordView.series as { every: string | null; until: string | null; max_runs: number | null; paused: { reason: string } | null; next_due: string | null; reason: string | null; runs: number }
+            const schedule = [series.every ? `every ${series.every}` : "manual", series.until ? `until ${series.until}` : "", series.max_runs ? `max ${series.max_runs}` : ""].filter(Boolean).join(" ")
+            out(`schedule: ${schedule}`)
+            out(`series: ${series.runs} runs${series.next_due ? `, next ${series.next_due}` : ""}${series.paused ? `, paused: ${series.paused.reason}` : ""}${series.reason ? ` — ${series.reason}` : ""}`)
+          }
           if (recordView && typeof recordView === "object") {
             for (const line of relationLines(recordView as Parameters<typeof relationLines>[0])) out(line)
           }
@@ -534,6 +544,7 @@ Next:
         return await doctor(root, out)
       }
       case "file":
+      case "repeat":
       case "signal":
       case "choose":
       case "approve":
@@ -943,8 +954,9 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     return finish(boardDir, name, wait, out, err, cmd)
   }
   const wait = waitSeconds(rest)
+  if (cmd === "repeat") return repeatGesture(rest, root, boardDir, out, err)
   if (cmd === "file") {
-    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--domain", "--workflow", "--cites", "--tag", "--link", "--parent", "--field", "--ref", "--wait"]))
+    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--domain", "--workflow", "--cites", "--tag", "--link", "--parent", "--field", "--ref", "--wait", "--every", "--until", "--max-runs", "--budget", "--run-workflow"]))
     const kind = flagValue(rest, "--kind")
     const title = flagValue(rest, "--title")
     if (!kind || !title || kind.startsWith("-") || title.startsWith("-")) throw new InitError("usage", `Usage: openboard file --kind <k> --title "…"\n\n${HELP}`)
@@ -987,6 +999,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     const refs = flagValues(rest, "--ref")
     if (refs.some((ref) => !ref || ref.startsWith("--"))) throw new InitError("usage", "Pass --ref with a record id.")
     const cites = flagValues(rest, "--cites").filter((id) => id && !id.startsWith("-"))
+    const repeat = repeatFlags(rest, boardDir)
     const { name } = deposit(boardDir, "file", {
       kind, title, ...(body !== undefined ? { body } : {}),
       cites,
@@ -996,6 +1009,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
       ...(refs.length ? { refs } : {}),
       ...(domain ? { domain } : {}),
       ...(workflow ? { workflow } : {}),
+      ...(repeat ? { repeat } : {}),
     })
     let warning = ""
     if (kind === "task" && !cites.length) {
@@ -1053,6 +1067,52 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
   const { name } = deposit(boardDir, cmd, { id, ...(note !== undefined ? { note } : {}) }, seen)
   return finish(boardDir, name, wait, out, err, cmd)
 }
+function repeatValue(rest: string[], name: string): string | undefined {
+  if (!rest.includes(name)) return
+  const value = flagValue(rest, name)
+  if (!value || value.startsWith("-")) throw new InitError("usage", `Missing value for ${name}.`, "Pass the value after the flag.")
+  return value
+}
+
+function repeatFlags(rest: string[], boardDir: string) {
+  const every = repeatValue(rest, "--every")
+  const until = repeatValue(rest, "--until")
+  const maxRuns = repeatValue(rest, "--max-runs")
+  const budget = repeatValue(rest, "--budget")
+  const runWorkflow = repeatValue(rest, "--run-workflow")
+  if (every === undefined && until === undefined && maxRuns === undefined && budget === undefined && runWorkflow === undefined) return
+  try {
+    const repeat = repeatFromFlags({ every, until, maxRuns, budget, runWorkflow })
+    if (repeat.run_workflow) selectWorkflow(loadConfig(boardDir), { kind: "task", workflow: repeat.run_workflow })
+    return repeat
+  } catch (error) {
+    if (error instanceof RepeatError) throw new InitError(error.code, error.message, error.next)
+    if (error instanceof BoardError) throw new InitError(error.code, error.message, error.next)
+    throw error
+  }
+}
+
+async function repeatGesture(rest: string[], root: string, boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {
+  knownFlags(rest, new Set(["--wait", "--every", "--until", "--max-runs", "--budget", "--run-workflow"]))
+  const wait = waitSeconds(rest)
+  const skip = new Set<number>()
+  for (let i = 0; i < rest.length; i++) if (["--wait", "--every", "--until", "--max-runs", "--budget", "--run-workflow"].includes(rest[i]!)) skip.add(i + 1)
+  const positional = rest.filter((arg, index) => !arg.startsWith("-") && !skip.has(index))
+  const op = positional[0]
+  const id = positional[1]
+  if ((op === "pause" || op === "resume" || op === "run") && id && positional.length === 2) {
+    const { name } = deposit(boardDir, "repeat", { id, op })
+    return finish(boardDir, name, wait, out, err, "repeat")
+  }
+  if (op === "set" && id && positional.length === 2) {
+    const repeat = repeatFlags(rest, boardDir)
+    if (!repeat) throw new InitError("usage", "Usage: openboard repeat set <id> [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>]", "Pass at least one schedule flag.")
+    const { name } = deposit(boardDir, "repeat", { id, op, repeat })
+    return finish(boardDir, name, wait, out, err, "repeat")
+  }
+  throw new InitError("usage", `Usage: openboard repeat pause|resume|run <id> [--wait <s>]\n       openboard repeat set <id> [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>]`)
+}
+
 const QUEUED_LINE = "queued for the server (not applied yet); openboard inbox shows it"
 function linkSentence(boardDir: string, cmd: string, text: string, name: string): string {
   if (text.startsWith("queued ")) return QUEUED_LINE
@@ -1075,8 +1135,26 @@ function linkSentence(boardDir: string, cmd: string, text: string, name: string)
   if (typeof body.closed === "string") line += ` and cancelled ${body.closed}`
   return line
 }
+function repeatSentence(boardDir: string, text: string, name: string): string {
+  if (text.startsWith("queued ")) return QUEUED_LINE
+  let body: { id?: unknown }
+  try { body = JSON.parse(text) } catch { return text }
+  let args: Record<string, unknown> = {}
+  try {
+    const saved = JSON.parse(readFileSync(join(boardDir, "inbox", "done", name), "utf8")) as { args?: Record<string, unknown> }
+    if (saved.args && typeof saved.args === "object") args = saved.args
+  } catch { /* the stored link is still named */ }
+  const id = typeof body.id === "string" ? body.id : ""
+  const series = typeof args.id === "string" ? args.id : ""
+  if (args.op === "pause" && id) return `paused ${id}`
+  if (args.op === "resume" && id) return `resumed ${id}`
+  if (args.op === "set" && id) return `changed the schedule of ${id}`
+  if (args.op === "run" && id && series) return `filed ${id} as the next run of ${series}`
+  return text
+}
 function decisionText(boardDir: string, cmd: string, text: string, name = ""): string {
   if (cmd === "link" || cmd === "unlink") return linkSentence(boardDir, cmd, text, name)
+  if (cmd === "repeat") return repeatSentence(boardDir, text, name)
   if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue" && cmd !== "cancel" && cmd !== "file") return text
   if (text.startsWith("queued ")) return QUEUED_LINE
   let body: { id?: unknown; phase?: unknown; step?: unknown; already?: unknown; kind?: unknown; title?: unknown }
@@ -1104,7 +1182,14 @@ function decisionText(boardDir: string, cmd: string, text: string, name = ""): s
     } catch { /* the id is still named */ }
   }
   const warning = typeof (body as { warning?: unknown }).warning === "string" ? `\n${(body as { warning: string }).warning}` : ""
-  if (cmd === "file") return `filed ${id}${filed ? ` · ${filed}` : ""}${step ? ` · next ${step} (${phase})` : ""}${warning}`
+  let filedMark = step ? ` · next ${step} (${phase})` : ""
+  if (cmd === "file" && id) {
+    try {
+      const board = Board.openReadOnly(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+      try { if (board.get(id).repeat) filedMark = " · series" } finally { board.close() }
+    } catch { /* the id is still named */ }
+  }
+  if (cmd === "file") return `filed ${id}${filed ? ` · ${filed}` : ""}${filedMark}${warning}`
   if (cmd === "approve") return `approved ${id} · now ${step || phase} (${phase})`
   if (cmd === "reject") return `rejected ${id} · back to ${phase}${step ? ` (${step})` : ""}`
   if (cmd === "cancel") return `cancelled ${id}`

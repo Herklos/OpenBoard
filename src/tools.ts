@@ -10,6 +10,7 @@ import { boardHealth, boardNext } from "./health.ts"
 import { bareTaskWarning } from "./guards.ts"
 import { addAgentNote, boardDirFromLog } from "./context.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
+import { viewsFromBoard } from "./views.ts"
 import { ancestorsOf, childrenOf, parentId, resolveRelation } from "./relations.ts"
 import { rollup } from "./rollup.ts"
 import { recordUsage } from "./stats.ts"
@@ -173,10 +174,14 @@ export const TOOLS: ToolDef[] = [
         type: str("Link type"), target: str("Existing record id"),
         new: obj({ title: str("New record title"), kind: str(KINDS.join(" | ")), criterion: str("New record criterion") }, ["title"]),
       }, ["type"]) },
+      repeat: { type: "object", description: "Ongoing schedule. Owner only. every is <n>h or <n>d." },
     }, ["kind", "title"]),
     run: (b, who, i) => {
+      if (i.repeat !== undefined && who.agent !== "owner")
+        throw new BoardError("repeat_owner_only", "Only the owner can set a repeat.", "Ask the owner to file the series.")
       const record = b.file({
         kind: i.kind, title: i.title, body: i.body, cites: i.cites, refs: i.refs, dependsOn: i.depends_on, links: i.links, fields: i.fields, workflow: i.workflow, domain: i.domain,
+        ...(who.agent === "owner" && i.repeat !== undefined ? { repeat: i.repeat } : {}),
       }, who.agent, undefined, who.session)
       const warning = bareTaskWarning(record)
       return { ...view(record), ...(warning ? { warning } : {}) }
@@ -334,7 +339,8 @@ export const TOOLS: ToolDef[] = [
         ...(shown.length < kids.length ? { childrenTruncated: true } : {}),
         ...(kids.length ? { rollup: rollup(r.id, records, get, recordUsage(b.events), () => "", 200) } : {}),
       }
-      return { ...detailedView(b, r), ...hierarchy, ...(evidence_check ? { evidence_check } : {}), review_notes: b.reviewNotes(i.id) }
+      const series = r.repeat ? (viewsFromBoard(b, { now: new Date(), view: "record", id: r.id }).record as { series?: unknown } | undefined)?.series : undefined
+      return { ...detailedView(b, r), ...(r.repeat ? { repeat: r.repeat } : {}), ...(series ? { series } : {}), ...hierarchy, ...(evidence_check ? { evidence_check } : {}), review_notes: b.reviewNotes(i.id) }
     },
   },
   {
