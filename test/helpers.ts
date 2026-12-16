@@ -82,7 +82,7 @@ export const codeOf = (f: () => unknown): string => {
 
 type TB = ReturnType<typeof tmpBoard>
 /** A task whose cited spec row is approved, so a builder may claim it. */
-export function readyTask(t: TB, title = "task") {
+export function readyTask(t: TB, title = "task", fields?: Record<string, unknown>) {
   const s = t.board.file({ kind: "spec_row", title: `spec for ${title}` }, "planner")
   t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, s.id)
   t.board.submit("s-plan", s.id, { summary: "draft" })
@@ -90,7 +90,7 @@ export function readyTask(t: TB, title = "task") {
   t.board.verify("s-crit", s.id, { verdict: "accept" })
   t.board.decide(s.id, "approve")
   t.board.claim("planner", { session: "s-split", model: "anthropic/claude-opus-5-5", agent: "planner" }, s.id)
-  const task = t.board.file({ kind: "task", title, cites: [s.id] }, "planner")
+  const task = t.board.file({ kind: "task", title, cites: [s.id], ...(fields ? { fields } : {}) }, "planner")
   t.board.submit("s-split", s.id, { summary: "tasks" })
   return task.id
 }

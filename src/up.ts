@@ -5,7 +5,8 @@ import { existsSync } from "node:fs"
 import { createServer } from "node:net"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { readAgentModels } from "./agent-models.ts"
+import { configuredAgentNames, readAgentModels } from "./agent-models.ts"
+import { authWarningLines } from "./auth-check.ts"
 import { missingCredentials } from "./credentials.ts"
 import { missingModels } from "./models.ts"
 import { loadConfig } from "./config.ts"
@@ -211,8 +212,9 @@ export async function runUp(opts: UpOptions): Promise<number> {
   const domains = logLevel === "quiet" ? [] : listDomains(root, templates)
   const domainTitles = new Map(domains.map(({ name, title }) => [name, title]))
   const config = logLevel === "quiet" ? undefined : loadConfig(boardDir)
-  const models = config ? readAgentModels(root, [...new Set([...Object.keys(config.roles), "primary"])]) : {}
-  const startup = () => {
+  const roleNames = config ? Object.keys(config.roles) : []
+  const models = config ? readAgentModels(root, configuredAgentNames(roleNames)) : {}
+  const startup = async () => {
     if (!config) return
     const available = domains.filter((d) => !d.installed).map((d) => clean(d.title)).join(" · ")
     const installed = domains.filter((d) => d.installed).map((d) => clean(d.title)).join(" · ")
@@ -228,6 +230,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
       for (const problem of missingModels(root, models, bin, process.env)) out(`  warn      ${clean(problem)}`)
       for (const problem of missingCredentials(root, models, bin, process.env)) out(`  warn      ${clean(problem)}`)
     }
+    for (const problem of await authWarningLines(root, roleNames, process.env)) out(`  warn      ${clean(problem)}`)
     for (const warning of config.warnings ?? []) out(`  warn      ${clean(warning)}`)
     out(`  runner    ${clean(gate.runner)}${gate.runner === "off" ? ` (${clean(gate.why)})` : ""} · ${clean(max_concurrent)} concurrent · ${clean(max_per_role)} per role · ${clean(max_sessions_per_day)} sessions/day · sandbox ${clean(sandbox)}`)
     try {
@@ -354,7 +357,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
     reportExit(child!.exitCode)
     return await shutdown(1)
   }
-  startup()
+  await startup()
   if (opencodeLine) out(opencodeLine())
   journal = startUpLog({ root, logPath: join(logDir, "events.ndjson"), level: logLevel, pinned: opts.logPinned === true, out, now: () => new Date(), domainTitles, secrets, reloadModels: () => runOpencodeReload(process.env) })
   if (!removeSignals) watchExit()
