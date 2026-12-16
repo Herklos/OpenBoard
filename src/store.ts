@@ -1908,7 +1908,11 @@ export class Board {
     if (this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is at a verification stage.`, "Use board_verify with accept, reject or blocked.")
     const e = this.entry(r)!
     const parsed = input.fields === undefined ? undefined : checkedFields(input.fields, id, (recordId) => this.state.records.has(recordId))
-    if (parsed && r.kind === "task" && Object.hasOwn(input.fields ?? {}, "acceptance") && JSON.stringify(r.fields.acceptance) !== JSON.stringify(parsed.acceptance))
+    const roleClass = this.config.roles[l.role]?.class
+    const sentAcceptance = input.fields !== undefined && Object.hasOwn(input.fields, "acceptance")
+    if (sentAcceptance && (roleClass === "executor" || roleClass === "validator"))
+      throw new BoardError("acceptance_frozen", "Acceptance criteria are frozen once a task is claimed.", "Hold the card and note the needed change; the planner or the owner changes acceptance and the card goes back to the queue.")
+    if (parsed && r.kind === "task" && sentAcceptance && JSON.stringify(r.fields.acceptance) !== JSON.stringify(parsed.acceptance))
       throw new BoardError("acceptance_frozen", `${id} acceptance is frozen at claim.`, "Leave acceptance out of submit. Set it when the task is filed, before anyone claims it.")
     const fields = parsed === undefined ? undefined : { ...r.fields, ...parsed }
     const submitted = fields ? { ...r, fields } : r

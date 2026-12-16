@@ -252,6 +252,31 @@ test("openboard up with --token-file inside .board/ exits after spawn and releas
   try { process.kill(ocPid, 0); assert.fail("child still alive") } catch { /* expected */ }
 })
 
+test("a provider only in a non-role agent file is not checked by doctor or up", async (t) => {
+  const p = tmpProject()
+  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
+  assert.equal(p.cli(["init"]).code, 0)
+  writeFileSync(join(p.dir, ".opencode/agents/note-taker.md"), "---\nmodel: groq/llama-3.3-70b-versatile\n---\n")
+  const home = tmp()
+  const key = "sk-SENTINEL-groq-do-not-print"
+  const isolated = {
+    HOME: home,
+    XDG_CONFIG_HOME: home,
+    XDG_DATA_HOME: home,
+    XDG_STATE_HOME: home,
+    GROQ_API_KEY: key,
+    PATH: "/usr/bin:/bin",
+  }
+  const doctor = p.cli(["doctor"], isolated)
+  assert.equal(doctor.out.includes(key), false)
+  assert.doesNotMatch(doctor.out, /groq credential/)
+  const bin = fakeOpencode(p.dir)
+  const started = runUp(t, p.dir, [], { ...isolated, OPENBOARD_OPENCODE_BIN: bin, OPENBOARD_UP_TIMEOUT_MS: "10000" })
+  await waitFor(() => /Ctrl\+C stops both/.test(started.out()))
+  assert.equal(started.out().includes(key), false)
+  assert.doesNotMatch(started.out(), /groq credential/)
+})
+
 test("openboard up skips the model warning when the configured model check is off", async (t) => {
   const p = tmpProject()
   t.after(() => rmSync(p.dir, { recursive: true, force: true }))

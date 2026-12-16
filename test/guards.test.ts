@@ -311,7 +311,8 @@ test("evidence check: submit refuses a mismatch in the body or the acceptance fi
   const taskId = readyTask(filed, "submit fields")
   filed.board.claim("builder", A, taskId)
   assert.equal(codeOf(() => filed.board.submit(A.session, taskId, { evidence: { check: "true", exit_code: 0 } })), "wrong_check")
-  assert.equal(codeOf(() => filed.board.submit(A.session, taskId, { evidence: PASS, fields: { acceptance: PING } })), "acceptance_frozen")
+  const badTask = refusal(() => filed.board.submit(A.session, taskId, { evidence: PASS, fields: { acceptance: PING } }))
+  assert.equal(badTask.code, "acceptance_frozen")
   assert.equal(codeOf(() => filed.board.submit(A.session, taskId, { evidence: PASS, fields: { acceptance: MATCH } })), "acceptance_frozen")
 
   const changed = reload(tmpBoard(), (dir) => {
