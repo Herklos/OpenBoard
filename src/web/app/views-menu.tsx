@@ -1,13 +1,14 @@
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { hashSearch } from "./route.ts"
 import { Dialog } from "./ui/dialog.tsx"
 import { Field } from "./ui/field.tsx"
 import { toast } from "./ui/toast.tsx"
-import { READ_ONLY_VIEWS, activeViewName, capturedQuery, keepBoardQuery, viewSummary } from "../../view-query.ts"
+import { BOARD_QUERY_KEYS, READ_ONLY_VIEWS, activeViewName, capturedQuery, keepBoardQuery, viewSummary } from "../../view-query.ts"
 
 type Row = { name: string; query: string }
 const LOCAL = "openboard.views"
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 function readLocal(): Row[] {
   try {
@@ -25,6 +26,7 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   const [name, setName] = useState("")
   const [who, setWho] = useState("board")
   const [err, setErr] = useState("")
+  const btn = useRef<HTMLButtonElement>(null)
   const write = writeMode.value
   useEffect(() => {
     const sync = () => setHash(location.hash)
@@ -35,16 +37,15 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   }, [])
   useEffect(() => {
     if (!open) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false) } }
-    window.addEventListener("keydown", onKey)
-    return () => { window.removeEventListener("keydown", onKey) }
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); btn.current?.focus() } }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
   }, [open])
   const label = activeViewName(hashSearch(hash).params.toString(), tab, [...saved, ...mine])
   const apply = (query: string) => {
     const { path, params } = hashSearch(location.hash)
-    for (const key of ["scope", "q", "tab"]) params.delete(key)
     const incoming = new URLSearchParams(keepBoardQuery(query))
-    for (const key of ["scope", "q", "tab"]) { const value = incoming.get(key); if (value) params.set(key, value) }
+    for (const key of BOARD_QUERY_KEYS) { params.delete(key); const value = incoming.get(key); if (value) params.set(key, value) }
     const body = params.toString()
     const next = path.startsWith("/") ? `#${path}${body ? `?${body}` : ""}` : body ? `#${body}` : "#"
     if (location.hash !== next) location.hash = next
@@ -54,29 +55,32 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   const remove = (row: Row, where: "board" | "browser") => {
     if (!write) return
     if (where === "browser") {
-      const next = readLocal().filter((item) => item.name.toLowerCase() !== row.name.toLowerCase())
+      const next = readLocal().filter((item) => !sameName(item.name, row.name))
       try { localStorage.setItem(LOCAL, JSON.stringify(next)); setMine(next) } catch { toast("This browser could not update saved views.") }
       return
     }
     void postAction({ action: "delete_view", name: row.name }).then((result) => {
       if (result.status !== 202) toast(result.outcome || "Could not delete the view.")
-      else setSaved((rows) => rows.filter((item) => item.name.toLowerCase() !== row.name.toLowerCase()))
+      else setSaved((rows) => rows.filter((item) => !sameName(item.name, row.name)))
     })
   }
-  const list = (rows: Row[], where: "board" | "browser") => rows.map((row) => (
-    <li class="view-row" key={`${where}:${row.name}`}>
-      <button type="button" data-view={row.name} onClick={() => apply(row.query)}><span>{row.name}</span><span class="view-sum">{viewSummary(row.query)}</span></button>
-      <button type="button" class="view-x" aria-label={`Delete view ${row.name}`} title={write ? `Delete view ${row.name}` : READ_ONLY_VIEWS} disabled={!write} onClick={() => remove(row, where)}>✕</button>
-    </li>
-  ))
+  const list = (rows: Row[], where: "board" | "browser") => rows.map((row) => {
+    const label = `Delete view ${row.name}`
+    return (
+      <li class="view-row" key={`${where}:${row.name}`}>
+        <button type="button" data-view={row.name} onClick={() => apply(row.query)}><span>{row.name}</span><span class="view-sum">{viewSummary(row.query)}</span></button>
+        <button type="button" class="view-x" aria-label={label} title={write ? label : READ_ONLY_VIEWS} disabled={!write} onClick={() => remove(row, where)}>✕</button>
+      </li>
+    )
+  })
   const save = () => {
     const trimmed = name.trim()
     if (!trimmed || trimmed.length > 60 || /\p{Cc}/u.test(name)) { setErr("A view name is 1 to 60 characters."); return }
-    if (trimmed.toLowerCase() === "all work") { setErr("All work is built in."); return }
+    if (sameName(trimmed, "all work")) { setErr("All work is built in."); return }
     const query = capturedQuery(hash, tab)
     if (who === "browser") {
       const rows = readLocal()
-      const index = rows.findIndex((row) => row.name.toLowerCase() === trimmed.toLowerCase())
+      const index = rows.findIndex((row) => sameName(row.name, trimmed))
       if (index < 0 && rows.length >= 50) { toast("This browser keeps at most 50 saved views."); return }
       const next = rows.slice()
       if (index >= 0) next[index] = { name: trimmed, query }
@@ -88,15 +92,16 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
     }
     void postAction({ action: "save_view", name: trimmed, query }).then((result) => {
       if (result.status !== 202) toast(result.outcome || "Could not save the view.")
-      else setAsk(false)
+      else { setSaved((rows) => [...rows.filter((row) => !sameName(row.name, trimmed)), { name: trimmed, query }]); setAsk(false) }
     })
   }
-  const scope = hashSearch(hash).params.get("scope")
-  const q = hashSearch(hash).params.get("q") ?? ""
+  const params = hashSearch(hash).params
+  const scope = params.get("scope")
+  const q = params.get("q") ?? ""
   const chips = [tabLabel, scope === "features" ? "Features" : scope === "bugs" ? "Bugs" : scope === "ops" ? "Ops" : "All", q && `search "${q}"`].filter(Boolean) as string[]
   return (
     <div class="view-pop">
-      <button type="button" class="domain-switch" data-marker="views" aria-haspopup="menu" aria-expanded={open ? "true" : "false"} onClick={() => setOpen((value) => !value)}>{label} ▾</button>
+      <button ref={btn} type="button" class="domain-switch" data-marker="views" aria-haspopup="menu" aria-expanded={open ? "true" : "false"} onClick={() => setOpen((value) => !value)}>{label} ▾</button>
       {open ? <ul class="menu" role="menu">
         <li class="view-kicker">Built in</li>
         <li><button type="button" data-view="All work" onClick={() => apply("")}>All work</button></li>

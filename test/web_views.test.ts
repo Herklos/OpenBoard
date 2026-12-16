@@ -137,6 +137,15 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     assert.match(body, /save_view/)
     assert.match(body, /Ops only/)
     await page.read(`document.querySelector("[data-marker='views']")?.click()`)
+    let savedMenu = ""
+    const savedMenuUntil = Date.now() + 8_000
+    while (Date.now() < savedMenuUntil) {
+      savedMenu = String(await page.read(`document.querySelector("[role='menu']")?.textContent || ""`))
+      if (savedMenu.includes("Ops only")) break
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
+    assert.match(savedMenu, /Saved on this board/)
+    assert.match(savedMenu, /Ops only/)
     await page.read(`document.querySelector("[data-save-current]")?.click()`)
     await page.read(`(() => { const input = document.querySelector("#field-name"); input.value = "Mine"; input.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-view-who='browser']")?.click(); return true })()`)
     await page.read(`document.querySelector("[data-view-save]")?.click()`)
