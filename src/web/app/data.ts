@@ -4,7 +4,7 @@ import type { TodayFacts } from "../live.ts"
 import type { SetupPayload } from "./model.ts"
 import { agentSearchMeta } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
-import { canonicalHash, resolveRoute } from "./route.ts"
+import { canonicalHash, resolveRoute, takeHashToken } from "./route.ts"
 import { showSkeleton, statusPill, SKELETON_AFTER_MS } from "./states.ts"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
@@ -108,17 +108,11 @@ let seq = 0
 let timer = 0
 
 function readToken(): string {
-  const hash = location.hash.replace(/^#/, "")
-  const params = new URLSearchParams(hash)
-  const compact = /^t=([^&]*)/.exec(hash)
-  const fromHash = compact?.[1] ? decodeURIComponent(compact[1]) : (params.get("t") ?? params.get("token") ?? "")
-  if (fromHash) {
-    token = fromHash
+  const taken = takeHashToken(location.hash)
+  if (taken.token) {
+    token = taken.token
     try { sessionStorage.setItem("openboard-token", token) } catch { /* private mode */ }
-    params.delete("t")
-    params.delete("token")
-    const next = params.toString()
-    history.replaceState(null, "", location.pathname + location.search + (next ? `#${next}` : ""))
+    if (taken.hash !== location.hash) history.replaceState(null, "", location.pathname + location.search + taken.hash)
     return token
   }
   try { token = sessionStorage.getItem("openboard-token") ?? "" } catch { token = "" }

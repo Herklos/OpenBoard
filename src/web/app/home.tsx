@@ -137,7 +137,7 @@ export function HomeScreen() {
       <AskBar />
       <a class="today" href="#/stats" onClick={(event) => { event.preventDefault(); go("#/stats") }}>
         <span class="jump"><span class="vh">Today, open Stats</span>Stats ›</span>
-        <span data-metric="sessions"><b>{facts ? <>{count(facts.sessions)} / {count(facts.limit)}</> : "n/a"}</b><span>Sessions</span><span class="meter"><i style={`width:${pct}%`} /></span></span>
+        <span data-metric="sessions"><b>{facts ? `${formatTokenCount(facts.sessions)} / ${formatTokenCount(facts.limit)}` : "n/a"}</b><span>Sessions</span><span class="meter"><i style={`width:${pct}%`} /></span></span>
         <span data-metric="done"><b>{facts ? count(facts.done) : "n/a"}</b><span>Cards done</span></span>
         <span data-metric="failed"><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? count(facts.failures) : "n/a"}</b><span>Failed</span>{facts?.failureNote ? <span class="subline">{facts.failureNote}</span> : null}</span>
         <span data-metric="spend"><b class={spend.value === "n/a" || spend.value === "partial" ? "na" : ""}>{spend.value}</b><span>Spend</span><span class="subline" title={typeof facts?.tokens === "number" ? String(facts.tokens) : undefined}>{spend.sub}</span></span>
