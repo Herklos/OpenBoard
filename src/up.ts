@@ -9,6 +9,7 @@ import { readAgentModels } from "./agent-models.ts"
 import { missingCredentials } from "./credentials.ts"
 import { missingModels } from "./models.ts"
 import { loadConfig } from "./config.ts"
+import { Board } from "./store.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { installDomain, installedDomains, listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
@@ -192,6 +193,15 @@ export async function runUp(opts: UpOptions): Promise<number> {
     err("Pass --read-only to serve a non-loopback host; write mode is loopback only.")
     return 1
   }
+
+  const formatBoard = Board.openReadOnly(join(logDir, "events.ndjson"), loadConfig(boardDir))
+  try {
+    const refusal = formatBoard.formatRefusal()
+    if (refusal) {
+      err(`board_format_newer: ${refusal.message}`)
+      return 1
+    }
+  } finally { formatBoard.close() }
 
   const templates = fileURLToPath(new URL("../templates", import.meta.url))
   if (!installedDomains(root).some((domain) => canonicalDomain(domain.name) === "general")) {

@@ -207,6 +207,8 @@ The `/board` dialog in the TUI client plugin (OB15) is separate from the `/board
 
 ## Inbox (OB18)
 
+A `board_format` event records the journal shape this binary understands (`data.version`, currently 1). Replay accepts it and stores the version on the board. A version higher than this binary knows opens the board read-only for writes: inbox processing, CLI gestures, runner claims, MCP tools and `POST /api/action` refuse with `board_format_newer` and tell the owner to update OpenBoard. Reads (`list`, `show`, board views, web GET, `status`) keep working. `openboard doctor` reports it as an error, `openboard status` prints one line, and `openboard up` exits without starting the runner. This binary does not write `board_format` and does not migrate the journal.
+
 The CLI does not append to the journal. It renames a complete JSON file into `.board/inbox/`. The writing server applies it with the same `Board` methods as the owner agent and stamps `via: "cli"` and `by: { role: "owner" }` (no model, no family). The effect event carries the item id. A later start that already sees that id only moves the file. `inbox_applied` is the audit line. There is no second transaction API on the log, so the item id on the effect is what makes a crash between the effect and the move safe.
 
 A reader watches the directory. A valid item is a write, so it `acquireLock`s and becomes the writer. If the lock is already live, it does not touch the file.

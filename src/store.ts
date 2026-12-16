@@ -51,6 +51,14 @@ function workflowInstallHint(kind: string): string {
   return `Install it with: ${names.sort().map((name) => `openboard domain install ${name}`).join(", ")}`
 }
 
+/** Journal shape this binary can write. A higher `board_format` event is read-only. */
+export const BOARD_FORMAT = 1
+
+export function formatNewerHint(product?: string): string {
+  const who = product?.trim() ? product.trim() : "a newer version"
+  return `This board was migrated by OpenBoard ${who}; update OpenBoard (install.sh) to write to it.`
+}
+
 export class BoardError extends Error {
   readonly code: string
   readonly next?: string
@@ -260,10 +268,12 @@ type State = {
   history: Map<string, History>
   logged: Map<string, Lease>
   runner: RunnerState
+  format: number
+  formatBy?: string
 }
 const emptyBreaker = (): RunnerState["breaker"] => ({ day: "", starts: 0, exhausted: 0 })
 const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {}, quiet: {}, resume: {}, worktrees: {}, breaker: emptyBreaker() })
-const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map(), runner: emptyRunner() })
+const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map(), runner: emptyRunner(), format: BOARD_FORMAT })
 export const snapshotSum = (state: SnapshotState) => createHash("sha256").update(canonical(state)).digest("hex")
 export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entry.step : "gate" in entry ? entry.gate : undefined)
 
@@ -769,6 +779,7 @@ export class Board {
         if (seq > 0) {
           this.state = state
           this.applied = seq
+          for (const e of log.events.slice(0, seq)) if (e.type === "board_format") this.noteFormat(e)
           for (const e of log.events.slice(seq)) this.apply(e)
           this.restored = seq
           return
@@ -799,6 +810,13 @@ export class Board {
   get events(): readonly BoardEvent[] { return this.log.events }
 
   get writable(): boolean { return this.log.writable }
+  /** Folded `board_format` version. Absent events stay at {@link BOARD_FORMAT}. */
+  get format(): number { return this.state.format }
+  formatRefusal(): BoardError | undefined {
+    if (this.format <= BOARD_FORMAT) return
+    const hint = formatNewerHint(this.state.formatBy)
+    return new BoardError("board_format_newer", hint, hint)
+  }
   get logPath(): string { return this.log.path }
   static readonly NOTE_MAX = 500
   static readonly DECISION_NOTE_MAX = 2000
@@ -1122,11 +1140,24 @@ export class Board {
         r.run.reason = typeof d.note === "string" ? d.note : undefined
         break
       }
+      case "board_format":
+        this.noteFormat(e)
+        break
     }
+  }
+
+  private noteFormat(e: BoardEvent) {
+    const version = e.data.version
+    if (typeof version !== "number" || !Number.isFinite(version)) return
+    this.state.format = version
+    const product = e.data.product
+    this.state.formatBy = typeof product === "string" && product.trim() ? product.trim() : undefined
   }
 
   private commit(type: string, data: Record<string, unknown>): BoardEvent {
     if (!this.log.writable) throw new BoardError("read_only", "This board was opened read-only.", "Run the command from the server, or use openboard list/show/verify/doctor.")
+    const newer = this.formatRefusal()
+    if (newer) throw newer
     const merged: Record<string, unknown> = { ...this.stamp, ...data }
     for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key]
     const ts = this.now().toISOString()
@@ -1224,7 +1255,7 @@ export class Board {
     for (const r of this.state.records.values()) {
       const l = r.run.lease
       if (r.run.phase === "leased" && l && Date.parse(l.expiresAt) <= t) {
-        if (this.log.writable) this.commit("lease_expired", { id: r.id, session: l.session })
+        if (this.log.writable && !this.formatRefusal()) this.commit("lease_expired", { id: r.id, session: l.session })
         else {
           this.apply({ type: "lease_expired", data: { id: r.id, session: l.session } } as unknown as BoardEvent)
           r.run.leaseExpired = true
@@ -1236,7 +1267,7 @@ export class Board {
     return expired
   }
   releaseOrphanLeases(): string[] {
-    if (!this.log.writable) return []
+    if (!this.log.writable || this.formatRefusal()) return []
     let current: BoardEvent | undefined
     const link = new Map<string, BoardEvent | undefined>()
     const ended = new Set(["released", "lease_expired", "lease_released", "advanced", "held", "requeued"])
@@ -1457,7 +1488,7 @@ export class Board {
   }
 
   private retryHandoffs() {
-    if (!this.log.writable || this.handoffsBusy) return
+    if (!this.log.writable || this.handoffsBusy || this.formatRefusal()) return
     for (const record of [...this.state.records.values()]) this.fireHandoffs(record)
   }
 
