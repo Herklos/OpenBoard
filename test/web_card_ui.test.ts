@@ -1,0 +1,254 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { loadConfig } from "../src/config.ts"
+import { Board } from "../src/store.ts"
+import { cardCost, cardFooter, cardTap, progressLabel } from "../src/web/app/card-format.ts"
+import { findChrome, readyTask, tmpProject, toGate } from "./helpers.ts"
+import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
+
+test("cost uses compact money, a partial mark, a budget and an em dash", () => {
+  assert.equal(cardCost(null).text, "—")
+  assert.equal(cardCost(null).name, "No cost yet")
+  assert.equal(cardCost({ usd: 1.86 }).text, "$1.86")
+  assert.equal(cardCost({ usd: 12300 }).text, "$12.3k")
+  assert.equal(cardCost({ usd: 0.42, partial: true }).text, "≥ $0.42")
+  assert.equal(cardCost({ usd: 0 }).text === "$0.00", false)
+  const epic = cardCost({ usd: 9.85, budgetUsd: 15 })
+  assert.equal(epic.text, "$9.85 / $15")
+  assert.equal(epic.warn, false)
+  assert.equal(cardCost({ usd: 12, budgetUsd: 15 }).warn, true)
+})
+
+test("progress labels name the step and n of m", () => {
+  assert.equal(progressLabel({ mode: "steps", steps: ["done", "run"], current: 1, stepName: "Review" }), "Review · step 2 of 2")
+  assert.equal(progressLabel({
+    mode: "steps", steps: ["done", "run"], current: 1, stepName: "Review", loop: { n: 2, max: 3 }, subtasks: { done: 2, total: 3 },
+  }), "Review · loop 2 of 3 · 2 of 3 subtasks")
+  assert.equal(progressLabel({ mode: "children", done: 2, total: 5, checks: { done: 3, total: 4 } }), "2 of 5 tasks · 3 of 4 checks")
+  assert.equal(progressLabel(undefined), "")
+})
+
+test("a draft child footer names the parent and a live line keeps the role", () => {
+  assert.equal(cardFooter({ stage: "draft", ctx: { parent: { id: "E-6", title: "Filter", kind: "epic" } } }), "starts when you approve E-6")
+  const since = new Date(Date.now() - 12 * 60 * 1000).toISOString()
+  assert.match(cardFooter({ stage: "running", whoLine: { role: "builder", verb: "running", since, live: true } }), /^builder · running /)
+})
+
+test("one-tap verbs open the drawer when the server has no inverse", () => {
+  assert.equal(cardTap({ verb: "open", label: "Review plan", oneTap: false }), "open")
+  assert.equal(cardTap({ verb: "approve", label: "Accept", oneTap: true }), "open")
+  assert.equal(cardTap({ verb: "choose", label: "Keep", oneTap: true }), "open")
+  assert.equal(cardTap({ verb: "requeue", label: "Retry", oneTap: true }), "open")
+  assert.equal(cardTap(undefined), "open")
+})
+
+function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
+  if (!chrome) return "no Chrome"
+  return false
+}
+
+async function openChrome(browser: string) {
+  const profile = mkdtempSync(join(tmpdir(), "ob-card-ui-"))
+  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+  let debug = ""
+  chrome.stderr.setEncoding("utf8")
+  chrome.stderr.on("data", (chunk) => { debug += chunk })
+  const close = async () => {
+    chrome.kill("SIGTERM")
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile */ }
+  }
+  const started = Date.now()
+  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
+  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
+  if (!port) { await close(); assert.fail(debug) }
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
+  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
+  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
+  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  let seq = 0
+  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
+    const done = pending.get(message.id)
+    if (done) { pending.delete(message.id); done(message) }
+  })
+  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
+    const id = ++seq
+    pending.set(id, resolve)
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  await send("Runtime.enable")
+  await send("Page.enable")
+  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  return { send, read, close: async () => { ws.close(); await close() } }
+}
+
+const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+
+test("a Review plan button opens the drawer and posts nothing", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  cpSync(new URL("../templates/domains/projects/workflows", import.meta.url), join(project.dir, ".board/workflows"), { recursive: true })
+  cpSync(new URL("../templates/domains/projects/domain.yaml", import.meta.url), join(project.dir, ".board/domains/projects.yaml"))
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const epic = board.file({ kind: "epic", title: "Filter the ledger", domain: "projects", fields: { acceptance: "filters hold", budget: 12 } }, "owner")
+  toGate({ board } as never, epic.id)
+  board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const inbox = join(project.dir, ".board/inbox")
+  const queued = () => existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    const until = Date.now() + 30_000
+    let label = ""
+    while (Date.now() < until) {
+      label = String(await page.read(`(() => {
+        const card = [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Filter the ledger"))
+        return card?.querySelector("[data-act]")?.textContent || ""
+      })()`) ?? "")
+      if (label === "Review plan") break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(label, "Review plan")
+    await page.read(`(() => { [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Filter the ledger"))?.querySelector("[data-act]")?.click(); return true })()`)
+    const drawerUntil = Date.now() + 10_000
+    let opened = false
+    while (Date.now() < drawerUntil) {
+      opened = Boolean(await page.read(`document.querySelector("[role='dialog']") && (document.querySelector("[role='dialog']")?.textContent || "").includes("Filter the ledger")`))
+      if (opened) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(opened, true)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.deepEqual(queued(), [])
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("board cards show attention only, one row, and compact density", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  readyTask({ board } as never, "Ship the ledger")
+  board.file({ kind: "task", title: "Needs a spec" }, "owner")
+  const summary = "Quoted bar (S-2): Builder evidence..."
+  const asked = board.file({ kind: "task", title: "Which chip?", cites: [board.records().find((record) => record.kind === "spec_row")!.id] }, "owner")
+  board.claim("builder", { session: "s-q", model: "openai/gpt-6.2-sol", agent: "builder" }, asked.id)
+  board.requestApproval("s-q", asked.id, summary, { summary: "Which chip stays?", options: [{ id: "keep", label: "Keep", recommended: true }, { id: "drop", label: "Drop" }] })
+  board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    const until = Date.now() + 30_000
+    let ready = false
+    while (Date.now() < until) {
+      const text = String(await page.read(`document.querySelector("[data-board]")?.innerText || ""`) ?? "")
+      if (text.includes("Which chip?")) { ready = true; break }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(ready, true)
+    const probe = await page.read(`(() => {
+      const cards = [...document.querySelectorAll(".bcard")]
+      const ask = cards.find((card) => (card.textContent || "").includes("Which chip?"))
+      const nested = cards.filter((card) => card.querySelector("a button, a a, button a, button button")).length
+      return {
+        articles: cards.filter((card) => card.tagName === "ARTICLE").length,
+        pills: document.querySelectorAll(".bcard .pill, .bcard .idchip, .bcard .step-pipe, .bcard .bcard-reason").length,
+        quote: (document.querySelector("[data-board]")?.innerText || "").includes("Quoted bar"),
+        attentions: ask ? ask.querySelectorAll("[data-attention]").length : -1,
+        sentence: ask?.querySelector("[data-attention]")?.textContent || "",
+        progress: [...document.querySelectorAll(".prog-label")].map((node) => node.textContent || ""),
+        costName: document.querySelector(".bcard-cost")?.getAttribute("aria-label") || document.querySelector(".bcard-cost")?.textContent,
+        nested,
+        ring: getComputedStyle(document.querySelector("a.st") || document.body).outlineStyle,
+      }
+    })()`) as { articles: number; pills: number; quote: boolean; attentions: number; sentence: string; progress: string[]; costName: string; nested: number; ring: string }
+    assert.ok(probe.articles > 0)
+    assert.equal(probe.pills, 0)
+    assert.equal(probe.quote, false)
+    assert.equal(probe.attentions, 1)
+    assert.match(probe.sentence, /Which chip stays\?/)
+    const bare = await page.read(`(() => {
+      const card = [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Needs a spec"))
+      return card?.querySelector("[data-act]")?.textContent || ""
+    })()`)
+    assert.equal(bare, "Add spec")
+    await page.read(`(() => { [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Needs a spec"))?.querySelector("[data-act]")?.click(); return true })()`)
+    const specDrawer = Date.now() + 10_000
+    let openedSpec = false
+    while (Date.now() < specDrawer) {
+      openedSpec = Boolean(await page.read(`document.querySelector("[role='dialog']") && (document.querySelector("[role='dialog']")?.textContent || "").includes("Needs a spec")`))
+      if (openedSpec) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(openedSpec, true)
+    await page.read(`document.querySelector("[role='dialog'] button")?.click(); true`)
+    assert.ok(probe.progress.every((label) => /\d+ of \d+/.test(label)))
+    assert.equal(probe.nested, 0)
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "j", code: "KeyJ", windowsVirtualKeyCode: 74 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "j", code: "KeyJ", windowsVirtualKeyCode: 74 })
+    const ring = await page.read(`(() => {
+      const card = document.querySelector(".bcard[aria-current='true']")
+      return card ? getComputedStyle(card).outlineWidth : ""
+    })()`)
+    assert.equal(ring, "2px")
+    await page.read(axeSource)
+    const axe = await page.read(`axe.run(document.querySelector("[data-board]"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.id === "nested-interactive").map((item) => item.id))`) as string[]
+    assert.deepEqual(axe, [])
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const phone = await page.read(`(() => {
+      const needs = document.querySelector("[data-col='needs_you']")?.getAttribute("aria-pressed")
+      const card = document.querySelector(".bcol.is-on .bcard")
+      const col = document.querySelector(".bcol.is-on")
+      const width = card && col ? Math.round(card.getBoundingClientRect().width) : 0
+      const colW = col ? Math.round(col.getBoundingClientRect().width) : 0
+      const button = card?.querySelector("[data-act]")
+      const buttonH = button ? Math.round(button.getBoundingClientRect().height) : 0
+      return { needs, width, colW, buttonH }
+    })()`) as { needs: string; width: number; colW: number; buttonH: number }
+    assert.equal(phone.needs, "true")
+    assert.ok(phone.width > phone.colW - 32, `${phone.width} ${phone.colW}`)
+    if (phone.buttonH) assert.ok(phone.buttonH >= 28)
+    await page.read(`document.querySelector("[data-display]")?.click(); true`)
+    const menuUntil = Date.now() + 5_000
+    let menu = false
+    while (Date.now() < menuUntil) {
+      menu = Boolean(await page.read(`Boolean(document.querySelector("[data-density-menu]"))`))
+      if (menu) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(menu, true)
+    await page.read(`[...document.querySelectorAll("[data-density-menu] button")].find((button) => (button.textContent || "").includes("Compact"))?.click(); true`)
+    const compact = await page.read(`document.querySelector("[data-board]")?.getAttribute("data-density")`)
+    assert.equal(compact, "compact")
+    const hidden = await page.read(`(() => {
+      const card = document.querySelector(".bcard")
+      const button = card?.querySelector("[data-act]")
+      return button ? getComputedStyle(button).display : "none"
+    })()`)
+    assert.equal(hidden, "none")
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})

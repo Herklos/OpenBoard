@@ -77,6 +77,7 @@ test("a task with no approved spec warns and hides progress", async () => {
   assert.equal(card!.progress, undefined)
   assert.deepEqual(card!.attention, {
     tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done.",
+    action: { verb: "open", label: "Add spec", oneTap: false },
   })
   assert.equal(card!.whoLine.verb, "filed")
 })

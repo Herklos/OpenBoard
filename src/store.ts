@@ -2008,7 +2008,7 @@ export class Board {
     const max = e.max_loops ?? 3
     if (loops >= max) {
       if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}`, ...(rule ? { rule } : {}), fields })
-      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, ...(rule ? { rule } : {}), pending, fields })
+      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, pending, ...(rule ? { rule } : {}), fields })
       return this.rec(id)
     }
     const target = e.on_reject ? r.flow.findIndex((x) => "step" in x && x.step === e.on_reject) : r.run.pos - 1

@@ -26,18 +26,19 @@ const VOCAB: Record<string, { label: string; tone: string; icon?: LucideIcon }> 
   shipped: { label: "Shipped", tone: "ok" },
   closed: { label: "Not planned", tone: "neutral" },
   needs: { label: "Needs you", tone: "warn" },
+  needs_you: { label: "Needs you", tone: "warn", icon: Pause },
   decided: { label: "Decided", tone: "ok" },
   superseded: { label: "Superseded", tone: "neutral" },
   open: { label: "Open", tone: "neutral" },
 }
 
-export function Pill({ kind }: { kind: string }) {
+export function Pill({ kind, label }: { kind: string; label?: string }) {
   const spec = VOCAB[kind] ?? { label: kind, tone: "neutral" }
   const Icon = spec.icon
   return (
     <span class={`pill pill-${spec.tone}`}>
       {Icon ? <Icon size={12} aria-hidden="true" /> : null}
-      {spec.label}
+      {label ?? spec.label}
     </span>
   )
 }

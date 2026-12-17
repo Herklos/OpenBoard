@@ -261,12 +261,12 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "board_verify",
-    description: "Verify a submitted record you claimed as a verifier: accept, reject (with the failing clause quoted) or blocked. Optional criteria records one pass, fail or na state per acceptance id. An accept cannot include fail. A reject may cite a rule id such as OB4.",
+    description: "Verify a submitted record you claimed as a verifier: accept, reject (with the failing clause quoted) or blocked. Optional criteria records one pass, fail or na state per acceptance id. An accept cannot include fail. On reject, pass rule with the standing rule id the work breaks, such as OB4.",
     input: obj({
       id: str("Record id"),
       verdict: { type: "string", enum: ["accept", "reject", "blocked"] },
       reason: str("Required for reject"),
-      rule: str("Optional rule id on reject, such as OB4"),
+      rule: str("Optional rule id on reject, such as OB4 or OB5"),
       minors: { type: "integer", minimum: 0 },
       needs,
       criteria: {

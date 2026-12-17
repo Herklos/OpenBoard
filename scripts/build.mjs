@@ -103,7 +103,10 @@ try {
     target: "node22",
     legalComments: "none",
     banner: { js: "import { createRequire as __cr } from \"node:module\"; const require = __cr(import.meta.url);" },
-    define: { OPENBOARD_VERSION: JSON.stringify(version) },
+    define: {
+      OPENBOARD_VERSION: JSON.stringify(version),
+      OPENBOARD_STANDARD_RULES: JSON.stringify(readFileSync(join(root, "templates/rules/standard.yaml"), "utf8")),
+    },
     logLevel: "warning",
   })
   writeFileSync(join(stage, "BUILD.json"), `${JSON.stringify(stamp)}\n`)

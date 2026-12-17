@@ -1,13 +1,11 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { addAgentNote } from "../src/context.ts"
 import { Board } from "../src/store.ts"
-import { A, B, PASS, findChrome, tmpProject } from "./helpers.ts"
+import { A, B, PASS, attachChromePage, findChrome, stylesReadySource, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -20,24 +18,8 @@ function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): 
 }
 
 async function openChrome(browser: string) {
-  const profile = mkdtempSync(join(tmpdir(), "ob-accept-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
-  let debug = ""
-  chrome.stderr.setEncoding("utf8")
-  chrome.stderr.on("data", (chunk) => { debug += chunk })
-  const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
-  }
-  const started = Date.now()
-  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
-  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
-  if (!port) { await close(); assert.fail(debug) }
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
-  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
-  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  const page = await attachChromePage(browser, "web-spacing")
+  const ws = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
@@ -55,7 +37,7 @@ async function openChrome(browser: string) {
   await send("Page.enable")
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
-  return { send, read, close: async () => { ws.close(); await close() } }
+  return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 
 const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -64,7 +46,7 @@ test("findChrome checks the default macOS Chrome install", () => {
   if (existsSync(MAC_CHROME)) assert.equal(findChrome({}), MAC_CHROME)
 })
 
-const ORDER = ["new", "status", "agents", "theme", "search"]
+const ORDER = ["search", "new", "agents", "settings"]
 
 test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
@@ -124,6 +106,7 @@ test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserS
     for (const line of ["Nothing needs you", "No cards yet", "No sessions yet", "Could not load the board", "Retry", "Offline", "Retry now", "Server restarted", "This link has expired", "Stopped: usage limit", "Resume until 00:00", "rejected", "Approve queued", "Stalled", "Running", "Idle", "Runner paused", "No board server", "openboard up", "Committing", "Committed", "Commit failed"]) {
       assert.match(sheet, new RegExp(line), line)
     }
+    await page.read(stylesReadySource)
     await page.read(axeSource)
     const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
     assert.deepEqual(axe, [])
@@ -278,6 +261,7 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
         assert.equal(box.above, true, `${theme} ${width}`)
         const contrast = await page.read(contrastOf) as string[]
         assert.deepEqual(contrast, [], `${theme} ${width} ${contrast?.join("; ")}`)
+        await page.read(stylesReadySource)
         await page.read(axeSource)
         const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
@@ -348,6 +332,7 @@ test("phone search is a sheet with a Close button above the field", { skip: chro
     const closed = Date.now() + 5_000
     while (Date.now() < closed && await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(await page.read(`Boolean(document.querySelector("[data-search]"))`), false)
+    await page.read(stylesReadySource)
     await page.read(axeSource)
     for (const theme of ["dark", "light"] as const) {
       await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; document.querySelector("[data-slot='search'] button")?.click(); true`)

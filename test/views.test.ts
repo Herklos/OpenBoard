@@ -645,6 +645,10 @@ test("view and column names are locked to the contract", () => {
   assert.doesNotMatch(contract, /`usage_stopped` \(a `runner\.stop` file that starts with `usage`\)/)
   assert.match(contract, /sets that check to `warn`, never `fail`\. and `release` \(release pace from `release` records:/)
   assert.doesNotMatch(contract, /never `fail` and `release`/)
+  assert.match(contract, /`mostlyRole` \(the busiest role among agent roles only, so `owner` is left out/)
+  assert.doesNotMatch(contract, /`mostlyRole` \(the same role as `mostActiveRole`\)/)
+  assert.match(contract, /`events` is set to the folded count only when the row has tools and `eventCount` is greater than 1/)
+  assert.doesNotMatch(contract, /`events` is the folded count and is omitted when that count is 1/)
 })
 
 test("actorOf labels owner via, runner_*, system events and by/lease/last roles", () => {

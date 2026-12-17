@@ -1,7 +1,7 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
-import { existsSync, mkdtempSync, mkdirSync, cpSync } from "node:fs"
-import { execFileSync, spawnSync } from "node:child_process"
+import { existsSync, mkdtempSync, mkdirSync, cpSync, readdirSync, rmSync } from "node:fs"
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Board } from "../src/store.ts"
@@ -132,6 +132,150 @@ export function fixturePids(...args: string[]): number[] {
     if (args.some((arg) => tokens.includes(arg))) pids.push(Number(match[1]))
   }
   return pids
+}
+
+export async function waitFor(fn: () => boolean | Promise<boolean>, options?: { timeout?: number; interval?: number }): Promise<boolean> {
+  const timeout = options?.timeout ?? 30_000
+  const interval = options?.interval ?? 20
+  const deadline = Date.now() + timeout
+  for (;;) {
+    if (await fn()) return true
+    if (Date.now() >= deadline) return false
+    await new Promise((resolve) => setTimeout(resolve, interval))
+  }
+}
+
+type InboxChild = {
+  exitCode: number | null
+  stdout?: { on(event: "data", listener: (chunk: string | Buffer) => void): unknown } | null
+  stderr?: { on(event: "data", listener: (chunk: string | Buffer) => void): unknown } | null
+}
+
+function inboxDeposited(dir: string): boolean {
+  try { return readdirSync(dir).some((name) => name.endsWith(".json")) } catch { return false }
+}
+
+export async function waitForInbox(dir: string, options?: { timeout?: number; child?: InboxChild }): Promise<boolean> {
+  const child = options?.child
+  let output = ""
+  const take = (chunk: string | Buffer) => { output += typeof chunk === "string" ? chunk : chunk.toString("utf8") }
+  child?.stdout?.on("data", take)
+  child?.stderr?.on("data", take)
+  return waitFor(async () => {
+    if (inboxDeposited(dir)) return true
+    if (child && child.exitCode !== null) {
+      await new Promise((resolve) => setImmediate(resolve))
+      if (inboxDeposited(dir)) return true
+      throw new Error(output.trim() || "exited before depositing an inbox file")
+    }
+    return false
+  }, { timeout: options?.timeout ?? 15_000, interval: 20 })
+}
+
+const THEME_PAINT = {
+  dark: { background: "13,17,23", color: "230,237,243", colorScheme: "dark" },
+  light: { background: "246,247,249", color: "20,24,31", colorScheme: "light" },
+} as const
+
+export function themeChannels(value: string): string {
+  return (value.match(/\d+/g) ?? []).slice(0, 3).join(",")
+}
+
+export function themePaintMatches(theme: "dark" | "light", got: { background: string; color: string; colorScheme: string }): boolean {
+  const want = THEME_PAINT[theme]
+  return got.colorScheme.trim() === want.colorScheme && themeChannels(got.background) === want.background && themeChannels(got.color) === want.color
+}
+
+export function themeReadySource(theme: "dark" | "light"): string {
+  const want = THEME_PAINT[theme]
+  return `(() => {
+    const channels = (value) => (String(value).match(/\\d+/g) || []).slice(0, 3).join(",")
+    const body = getComputedStyle(document.body)
+    const scheme = getComputedStyle(document.documentElement).colorScheme.trim()
+    return document.documentElement.dataset.theme === ${JSON.stringify(theme)} && scheme === ${JSON.stringify(want.colorScheme)} && channels(body.backgroundColor) === ${JSON.stringify(want.background)} && channels(body.color) === ${JSON.stringify(want.color)}
+  })()`
+}
+
+export const stylesReadySource = `(async () => {
+  const pending = []
+  if (document.fonts && document.fonts.ready) pending.push(document.fonts.ready)
+  for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
+    if (link.sheet) continue
+    pending.push(new Promise((resolve) => {
+      link.addEventListener("load", () => resolve(true), { once: true })
+      link.addEventListener("error", () => resolve(true), { once: true })
+    }))
+  }
+  await Promise.all(pending)
+  const deadline = performance.now() + 2000
+  const pendingMotion = () => document.getAnimations().some((anim) => {
+    const timing = anim.effect && anim.effect.getTiming ? anim.effect.getTiming() : null
+    if (timing && (timing.iterations === Infinity || timing.duration === Infinity)) return false
+    return anim.playState === "running"
+  })
+  while (pendingMotion() && performance.now() < deadline) await new Promise((resolve) => requestAnimationFrame(() => resolve(true)))
+  return true
+})()`
+
+const chromeByKey = new Map<string, { proc: ChildProcess; port: string; profile: string; pages: number }>()
+const chromeAlloc = new Map<string, Promise<unknown>>()
+
+export async function attachChromePage(executable: string, key: string): Promise<{ webSocketDebuggerUrl: string; close: () => Promise<void> }> {
+  const previous = chromeAlloc.get(key) ?? Promise.resolve()
+  const allocated = previous.then(() => openChromePage(executable, key), () => openChromePage(executable, key))
+  chromeAlloc.set(key, allocated.then(() => {}, () => {}))
+  return allocated
+}
+
+async function openChromePage(executable: string, key: string): Promise<{ webSocketDebuggerUrl: string; close: () => Promise<void> }> {
+  let shared = chromeByKey.get(key)
+  if (!shared || shared.proc.exitCode !== null) {
+    const profile = mkdtempSync(join(tmpdir(), `ob-chrome-${key}-`))
+    const proc = spawn(executable, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+    let debug = ""
+    proc.stderr!.setEncoding("utf8")
+    proc.stderr!.on("data", (chunk) => { debug += chunk })
+    const started = Date.now()
+    while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
+    const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
+    if (!port) {
+      proc.kill("SIGTERM")
+      throw new Error(debug || "chrome did not start")
+    }
+    shared = { proc, port, profile, pages: 0 }
+    chromeByKey.set(key, shared)
+    const owned = shared
+    process.once("exit", () => {
+      try { owned.proc.kill("SIGTERM") } catch { /* already gone */ }
+      try { rmSync(owned.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
+    })
+  }
+  const list = await (await fetch(`http://127.0.0.1:${shared.port}/json/list`)).json() as { id: string; type: string; webSocketDebuggerUrl?: string }[]
+  const fresh = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl && shared!.pages === 0) ?? list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
+  let webSocketDebuggerUrl = fresh?.webSocketDebuggerUrl
+  let targetId = fresh?.id ?? ""
+  if (shared.pages > 0 || !webSocketDebuggerUrl) {
+    const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT" })
+    const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
+    webSocketDebuggerUrl = body.webSocketDebuggerUrl
+    targetId = body.id ?? ""
+  }
+  if (!webSocketDebuggerUrl) throw new Error("no page target")
+  shared.pages += 1
+  const slot = shared
+  const id = targetId
+  return {
+    webSocketDebuggerUrl,
+    close: async () => {
+      slot.pages -= 1
+      if (id) await fetch(`http://127.0.0.1:${slot.port}/json/close/${id}`).catch(() => undefined)
+      if (slot.pages > 0) return
+      slot.proc.kill("SIGTERM")
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      try { rmSync(slot.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
+      if (chromeByKey.get(key) === slot) chromeByKey.delete(key)
+    },
+  }
 }
 
 export async function killFixtureChildren(...args: string[]): Promise<void> {

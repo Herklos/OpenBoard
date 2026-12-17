@@ -15,6 +15,16 @@ function useNow(): number {
   return now
 }
 
+function openActivity(role: string): void {
+  go(`#/activity?q=${encodeURIComponent(role)}`)
+}
+
+function activateAgent(role: string, event: { key: string; preventDefault: () => void }): void {
+  if (event.key !== "Enter" && event.key !== " ") return
+  event.preventDefault()
+  openActivity(role)
+}
+
 function pillKind(agent: LiveAgent): string {
   if (agent.state === "running") return "running"
   if ((agent.why ?? "").startsWith("Waiting for you")) return "waiting"
@@ -50,7 +60,7 @@ export function AgentsScreen() {
         const last = agent.recentEvents?.at(-1)
         return (
           <Card key={agent.role}>
-            <article data-agent={agent.role}>
+            <article data-agent={agent.role} role="link" tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
               <header class="agent-head">
                 <b>{agent.role}</b>
                 <Pill kind={pillKind(agent)} />
@@ -73,7 +83,7 @@ export function AgentsScreen() {
                 ))}
               </ul>
               {agent.card?.id ? (
-                <a href={`#record=${encodeURIComponent(agent.card.id)}`} onClick={(event) => { event.preventDefault(); openId.value = agent.card!.id! }}>Open card timeline</a>
+                <a href={`#record=${encodeURIComponent(agent.card.id)}`} onClick={(event) => { event.preventDefault(); event.stopPropagation(); openId.value = agent.card!.id! }} onKeyDown={(event) => event.stopPropagation()}>Open card timeline</a>
               ) : null}
             </article>
           </Card>
@@ -83,10 +93,12 @@ export function AgentsScreen() {
         <h2>Not running</h2>
         <ul data-idle>
           {idle.map((agent) => (
-            <li key={agent.role}>
-              <b>{agent.role}</b>
-              <span data-why>{agent.why}</span>
-              <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>
+            <li key={agent.role} data-agent={agent.role}>
+              <button tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
+                <b>{agent.role}</b>
+                <span data-why>{agent.why}</span>
+                <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>
+              </button>
             </li>
           ))}
           {idle.length ? null : <li class="quiet">Every role is active.</li>}

@@ -38,6 +38,7 @@ function page(events: { ts: string; type: string; data: Record<string, unknown> 
       summary: string
       eventCount: number
       updates?: number
+      events?: number
       changes?: { field: string; from: string; to: string }[]
     }[]
     cursor?: string
@@ -137,12 +138,14 @@ test("consecutive edits fold into one row with old to new values", () => {
   ])
   assert.equal(edit!.card, "T-1")
   assert.equal(edit!.day, "2026-12-10")
+  assert.equal(edit!.events, undefined)
   const handoff = seen.rows.find((row) => row.summary === "left a handoff")
   assert.ok(handoff)
   assert.equal(JSON.stringify(seen).includes("secret handoff body"), false)
   const runner = seen.rows.filter((row) => row.kind === "runner")
   assert.equal(runner.length, 1)
   assert.equal(runner[0]!.eventCount, 3)
+  assert.equal(runner[0]!.events, undefined)
   assert.equal(runner[0]!.summary, "quiet")
 })
 
@@ -348,6 +351,48 @@ test("day headers total the items and cost, and the summary keeps the old fields
   const week = rich(events, { range: "7d" }, lines)
   assert.equal(week.summary.hours.length, 7)
   assert.equal(week.summary.perHour.length, 7)
+})
+
+test("mostly role counts agent work only", () => {
+  const ts = "2026-12-10T11:00:00.000Z"
+  const lines: ActivityLine[] = [
+    { ts, session: "s1", role: "owner", type: "end" },
+    { ts, session: "s2", role: "owner", type: "end" },
+  ]
+  const seen = rich([
+    { ts, type: "filed", data: { id: "T-1", title: "Note", by: { role: "owner" }, via: "web" } },
+  ], {}, lines)
+  assert.equal(seen.summary.mostlyRole, null)
+  const agents = rich([
+    { ts, type: "filed", data: { id: "T-1", title: "Note", by: { role: "builder" } } },
+    { ts, type: "runner_started", data: { role: "builder", session: "s-b" } },
+    { ts, type: "runner_stopped", data: { role: "builder", session: "s-b", outcome: "advanced" } },
+  ], {}, [
+    { ts, session: "s-b", role: "builder", type: "start", card: "T-1" },
+    { ts, session: "s-b", role: "builder", type: "end", card: "T-1", outcome: "advanced", duration_ms: 60_000 },
+  ])
+  assert.equal(agents.summary.mostlyRole, "builder")
+})
+
+test("system events are sentences and never a raw event key", () => {
+  const ts = "2026-12-10T11:00:00.000Z"
+  const types = ["agents_changed", "config_reloaded", "settings_saved", "runner_started", "runner_model", "board_ping"]
+  const seen = rich(types.map((type, index) => ({
+    ts: new Date(Date.parse(ts) + index * 1000).toISOString(),
+    type,
+    data: type === "agents_changed" ? { files: ["builder.md"] } : {},
+  })))
+  const summaries = seen.rows.map((row) => row.summary)
+  assert.ok(summaries.includes("OpenBoard refreshed the agents"))
+  assert.ok(summaries.includes("OpenBoard reloaded the config"))
+  assert.ok(summaries.includes("OpenBoard saved settings"))
+  assert.ok(summaries.includes("OpenBoard updated the runner"))
+  assert.ok(summaries.includes("OpenBoard updated the board"))
+  for (const summary of summaries) {
+    assert.equal(/[a-z]_[a-z0-9_]/.test(summary), false, summary)
+    for (const type of types) assert.equal(summary.includes(type), false, summary)
+    assert.match(summary, /^OpenBoard /)
+  }
 })
 
 test("an empty window still names the last activity", () => {

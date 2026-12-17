@@ -13,7 +13,7 @@ import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
 import { localDayStart } from "../clock.ts"
 import { acquireLock, readLock, LockHeld } from "../lock.ts"
-import { cancelInboxItem, checkChoice, choiceOf, decisionSeen, deposit, inboxOverlay, inboxSignature, pendingHash, waitingItems } from "../inbox.ts"
+import { cancelInboxItem, checkChoice, choiceOf, decisionSeen, deposit, dismissRejected, inboxOverlay, inboxSignature, pendingHash, retryRejected, waitingItems } from "../inbox.ts"
 import { pluginDrift } from "../install.ts"
 import { Board, BoardError, selectWorkflow, stepLabel } from "../store.ts"
 import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
@@ -22,6 +22,7 @@ import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
 import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
+import { readRules, rulesVersion } from "../rules.ts"
 import { readSavedViews } from "../saved-views.ts"
 import { BUILTIN_VIEW } from "../view-query.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
@@ -687,6 +688,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     if (action.action === "note_delete" && !existsSync(join(boardDir, "notes", `${String(action.args.id)}.md`)))
       return json(res, 404, { error: "not_found" })
+    if (action.action === "rule_change" && action.args.version !== rulesVersion(boardDir))
+      return json(res, 409, { error: "stale_rules", message: "The rules file changed." })
     if (action.action === "approve" || action.action === "reject") {
       const id = String(action.args.id)
       const board = Board.openReadOnly(logPath, config)
@@ -789,7 +792,28 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         void handleWrite(req, res, path === "/api/chat").catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
+      const rejectedRetry = write ? /^\/api\/inbox\/rejected\/([^/]+)\/retry$/.exec(path) : null
+      const rejectedDrop = write ? /^\/api\/inbox\/rejected\/([^/]+)$/.exec(path) : null
       const cancel = write ? /^\/api\/inbox\/([^/]+)$/.exec(path) : null
+      if (write && method === "POST" && rejectedRetry) {
+        if (!writeChecks(req, res) || !acceptWrite(res)) return
+        let id = rejectedRetry[1]!
+        try { id = decodeURIComponent(id) } catch { return json(res, 400, { error: "invalid" }) }
+        const result = retryRejected(boardDir, id)
+        if (result.status === "retried") return json(res, 200, { retried: true, name: result.name })
+        if (result.status === "not_found") return json(res, 404, { error: "not_found" })
+        if (result.status === "invalid") return json(res, 409, { error: "invalid" })
+        return json(res, 400, { error: "invalid" })
+      }
+      if (write && method === "DELETE" && rejectedDrop) {
+        if (!writeChecks(req, res) || !acceptWrite(res)) return
+        let id = rejectedDrop[1]!
+        try { id = decodeURIComponent(id) } catch { return json(res, 400, { error: "invalid" }) }
+        const result = dismissRejected(boardDir, id)
+        if (result === "bad_id") return json(res, 400, { error: "invalid" })
+        if (result === "not_found") return json(res, 404, { error: "not_found" })
+        return json(res, 200, { dismissed: true })
+      }
       if (write && method === "DELETE" && cancel) {
         handleCancel(req, res, cancel[1]!)
         return
@@ -815,6 +839,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
+      if (path === "/api/rules") return json(res, 200, readRules(boardDir))
       if (path === "/api/context") {
         const context = readContext(boardDir)
         return json(res, 200, {
