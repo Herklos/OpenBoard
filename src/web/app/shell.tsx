@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Ellipsis, Home, Inbox, Plus, Search as SearchIcon, X } from "lucide-preact"
 import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
-import { bootState, go, home, liveAgents, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
+import { bootState, go, home, liveAgents, needs, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
 import { revealRejected } from "./rejected/model.ts"
 import { agentPill, agentsPopover, limitBack } from "./states.ts"
 import { formatElapsed } from "./present.ts"
@@ -296,6 +296,8 @@ export function Shell() {
   }))
   const pop = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit })
   const pauseAll = () => { void postAction({ action: "runner_stop" }); setMenu("") }
+  const suggestionCount = needs.value.suggestions?.count ?? 0
+  const needsDetail = suggestionCount > 0 ? `: ${(needs.value.items ?? []).length} cards, ${suggestionCount} suggestions` : ""
   return (
     <>
       <header class="shell">
@@ -309,7 +311,7 @@ export function Shell() {
             <a class="nav-link" href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><span>Board</span></a>
             <a class="nav-link" href="#/needs" data-needs aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}>
               <Inbox size={18} aria-hidden="true" />
-              <span class="needs-label">Needs me</span>
+              <span class="needs-label">Needs me</span>{needsDetail ? <span class="vh">{needsDetail}</span> : null}
               {needsCount.value > 0 ? <span class="needs-badge" aria-hidden="true">{needsCount.value}</span> : null}
             </a>
           </nav>
@@ -358,7 +360,7 @@ export function Shell() {
         <a href="#/" aria-current={homeOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
         <a href="#/product/signals" aria-current={productOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/product/signals") }}><Glyph d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z" /><span>Product</span></a>
         <a href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><span>Board</span></a>
-        <a href="#/needs" aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span>{needsCount.value > 0 ? <span class="needs-badge" aria-hidden="true">{needsCount.value}</span> : null}</a>
+        <a href="#/needs" aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span>{needsDetail ? <span class="vh">{needsDetail}</span> : null}{needsCount.value > 0 ? <span class="needs-badge" aria-hidden="true">{needsCount.value}</span> : null}</a>
         <button type="button" aria-label="More" title="More" aria-expanded={menu === "more" ? "true" : "false"} onClick={() => setMenu(menu === "more" ? "" : "more")}><Ellipsis size={18} aria-hidden="true" /><span>More</span></button>
       </nav>
       {menu === "more" ? (

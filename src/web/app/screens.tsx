@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact"
-import { domains, domainName, go, routeKey, routeName } from "./data.ts"
+import { domains, domainName, go, needs, routeKey, routeName } from "./data.ts"
 import { BoardScreen } from "./board.tsx"
 import { RecordList } from "./lists.tsx"
 import { loadScreen } from "./states.tsx"
@@ -53,6 +53,7 @@ export function ScreenView() {
   if (key === "activity") return <ActivityScreen />
   if (key === "stats") return <StatsScreen />
   if (key.startsWith("product:")) {
+    const suggestionCount = needs.value.suggestions?.count ?? 0
     return (
       <Surface
         title="Product"
@@ -61,7 +62,7 @@ export function ScreenView() {
         tabs={[
           { href: "#/product/signals", label: "Signals", on: key === "product:signals" },
           { href: "#/product/decisions", label: "Decisions", on: key === "product:decisions" },
-          { href: "#/product/context", label: "Context", on: key === "product:context" },
+          { href: "#/product/context", label: suggestionCount ? `Context ${suggestionCount}` : "Context", on: key === "product:context" },
         ]}
       >
         {key === "product:decisions" ? <DecisionsScreen /> : null}
