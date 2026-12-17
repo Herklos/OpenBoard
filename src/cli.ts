@@ -7,7 +7,8 @@ import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isLegacyRunnerTrigger, LEGACY_RUNNER_LIMITS, loadConfig, splitsTasks } from "./config.ts"
-import { contextProblems } from "./context.ts"
+import { contextProblems, contextVersion, readContext } from "./context.ts"
+import { suggestionRows } from "./context-suggestions.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { localTime } from "./clock.ts"
@@ -34,6 +35,7 @@ import { hierarchyWarnings, parentId, relationLines, resolveRelation } from "./r
 import { formatTree } from "./rollup.ts"
 import { recordUsage } from "./stats.ts"
 import { bareTaskWarning } from "./guards.ts"
+import { actionFrom } from "./actions.ts"
 import { checkChoice, choiceOf, cleanText, clearRejected, decisionSeen, deposit, isSignalSignature, listInbox, NO_SERVER, pendingHash, summaryOf, waitForItem } from "./inbox.ts"
 import { renderViews, viewsFromBoard, waitingEntry } from "./views.ts"
 import { doctorBuild } from "./stamp.ts"
@@ -90,6 +92,11 @@ const HELP = `openboard ${version}
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
   openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--workflow name] [--cites S-1] [--tag t] [--link type:ID] [--parent <id>] [--field key=value]... [--ref ID]... [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>]
+  openboard context                            print context.yaml, its version and pending suggestions
+  openboard context list                       same as openboard context
+  openboard context set [--pitch "…"] [--stage Idea|MVP|Live|Maintenance] [--focus "…"] [--guidance "…"] [--wait <s>]
+  openboard context approve <id> [--wait <s>]
+  openboard context dismiss <id> [--wait <s>]
   openboard repeat pause|resume|run <id> [--wait <s>]
   openboard repeat set <id> [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>] [--wait <s>]
   openboard link <id> <relation> <target> [--replace] [--close] [--wait <s>]
@@ -110,8 +117,8 @@ const HELP = `openboard ${version}
   openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose | -v]
                                         start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|normal|verbose overrides .board/config.yaml observability.terminal (default normal)
 
-file, signal, approve, reject, requeue, cancel, start, runner, repeat, link and unlink write .board/inbox/ and do not call a model. An approve or reject note is at most 2000 characters.
-list, show, board, tree, stats, status, tail, rebuild, export, verify, doctor, inbox and web never write .board/log/. In write mode web only queues .board/inbox/.
+file, signal, approve, reject, requeue, cancel, start, runner, repeat, link, unlink, context set, context approve and context dismiss write .board/inbox/ and do not call a model. An approve or reject note is at most 2000 characters.
+list, show, board, tree, stats, status, tail, rebuild, export, verify, doctor, inbox, context, context list and web never write .board/log/. In write mode web only queues .board/inbox/.
 up starts opencode serve here (the server writes the journal) and web; it never writes .board/log/ itself.
 doctor only reads; doctor --fix writes only the files listed in its plan.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
@@ -544,6 +551,7 @@ Next:
         }
         return await doctor(root, out)
       }
+      case "context":
       case "file":
       case "repeat":
       case "signal":
@@ -887,6 +895,7 @@ function refuseNewerFormat(logPath: string, boardDir: string, err: (s: string) =
 
 async function gesture(cmd: string, rest: string[], root: string, boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {
   const logPath = join(boardDir, "log", "events.ndjson")
+  if (cmd === "context") return contextGesture(rest, boardDir, out, err)
   if (cmd === "inbox") {
     knownFlags(rest, new Set(["--clear-rejected"]))
     if (rest.includes("--clear-rejected")) {
@@ -1093,6 +1102,63 @@ function repeatFlags(rest: string[], boardDir: string) {
   }
 }
 
+function contextList(boardDir: string, out: (s: string) => void) {
+  const context = readContext(boardDir)
+  out(`version: ${contextVersion(boardDir).version}`)
+  for (const field of ["pitch", "stage", "focus", "guidance"] as const) {
+    const value = context[field]
+    if (value) out(`${field}: ${value}`)
+  }
+  const logPath = join(boardDir, "log", "events.ndjson")
+  if (!existsSync(logPath)) return
+  const board = Board.openReadOnly(logPath, loadConfig(boardDir))
+  try {
+    for (const row of suggestionRows(board.events, boardDir)) {
+      const who = row.task ? `${row.role}, ${row.task.id}` : row.role
+      out(`${row.id} ${row.field}: "${row.from}" -> "${row.to}" (${who}): ${row.reason}`)
+    }
+  } finally { board.close() }
+}
+
+async function contextGesture(rest: string[], boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {
+  const usage = `Usage: openboard context [list]\n       openboard context set [--pitch "…"] [--stage Idea|MVP|Live|Maintenance] [--focus "…"] [--guidance "…"] [--wait <s>]\n       openboard context approve <id> [--wait <s>]\n       openboard context dismiss <id> [--wait <s>]`
+  knownFlags(rest, new Set(["--wait", "--pitch", "--stage", "--focus", "--guidance"]))
+  const wait = rest.includes("--wait") ? waitSeconds(rest) : 10
+  const skip = new Set<number>()
+  for (let i = 0; i < rest.length; i++) if (["--wait", "--pitch", "--stage", "--focus", "--guidance"].includes(rest[i]!)) skip.add(i + 1)
+  const positional = rest.filter((arg, index) => !arg.startsWith("-") && !skip.has(index))
+  const sub = positional[0] ?? "list"
+  if ((sub === "list" || positional.length === 0) && positional.length <= 1 && !rest.some((arg) => ["--pitch", "--stage", "--focus", "--guidance"].includes(arg))) {
+    contextList(boardDir, out)
+    return 0
+  }
+  if (refuseNewerFormat(join(boardDir, "log", "events.ndjson"), boardDir, err)) return 1
+  if (sub === "set" && positional.length === 1) {
+    const args: Record<string, unknown> = {}
+    for (const field of ["pitch", "stage", "focus", "guidance"] as const) {
+      const flagName = `--${field}`
+      if (!rest.includes(flagName)) continue
+      const value = flagValue(rest, flagName)
+      if (value === undefined || value.startsWith("-")) throw new InitError("usage", usage)
+      args[field] = value
+    }
+    if (!Object.keys(args).length) throw new InitError("usage", usage, "Pass at least one field.")
+    const parsed = actionFrom({ action: "context_edit", baseVersion: contextVersion(boardDir).version, fields: args })
+    if ("error" in parsed) throw new InitError(parsed.error, parsed.message ?? "Invalid context.", "Check the field limits.")
+    const { name } = deposit(boardDir, "context_edit", parsed.args)
+    return finish(boardDir, name, wait, out, err, "context-set")
+  }
+  if ((sub === "approve" || sub === "dismiss") && positional.length === 2) {
+    const id = positional[1]!
+    if (!/^sg-[0-9a-f]{8}$/.test(id)) throw new InitError("usage", usage, "Pass a suggestion id.")
+    const parsed = actionFrom({ action: sub === "approve" ? "context_suggestion_approve" : "context_suggestion_dismiss", id })
+    if ("error" in parsed) throw new InitError(parsed.error, parsed.message ?? "Invalid suggestion.", "Pass a suggestion id.")
+    const { name } = deposit(boardDir, parsed.action, parsed.args)
+    return finish(boardDir, name, wait, out, err, sub === "approve" ? "context-approve" : "context-dismiss")
+  }
+  throw new InitError("usage", usage)
+}
+
 async function repeatGesture(rest: string[], root: string, boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {
   knownFlags(rest, new Set(["--wait", "--every", "--until", "--max-runs", "--budget", "--run-workflow"]))
   const wait = waitSeconds(rest)
@@ -1136,6 +1202,16 @@ function linkSentence(boardDir: string, cmd: string, text: string, name: string)
   if (typeof body.closed === "string") line += ` and cancelled ${body.closed}`
   return line
 }
+function contextSentence(cmd: string, text: string): string {
+  if (text.startsWith("queued ")) return QUEUED_LINE
+  let body: { id?: unknown; outcome?: unknown; saved?: unknown }
+  try { body = JSON.parse(text) } catch { return text }
+  const id = typeof body.id === "string" ? body.id : ""
+  if (cmd === "context-set" && body.saved === true) return "saved context"
+  if (cmd === "context-approve" && body.outcome === "approved" && id) return `approved ${id}`
+  if (cmd === "context-dismiss" && body.outcome === "dismissed" && id) return `dismissed ${id}`
+  return text
+}
 function repeatSentence(boardDir: string, text: string, name: string): string {
   if (text.startsWith("queued ")) return QUEUED_LINE
   let body: { id?: unknown }
@@ -1156,6 +1232,7 @@ function repeatSentence(boardDir: string, text: string, name: string): string {
 function decisionText(boardDir: string, cmd: string, text: string, name = ""): string {
   if (cmd === "link" || cmd === "unlink") return linkSentence(boardDir, cmd, text, name)
   if (cmd === "repeat") return repeatSentence(boardDir, text, name)
+  if (cmd === "context-set" || cmd === "context-approve" || cmd === "context-dismiss") return contextSentence(cmd, text)
   if (cmd !== "approve" && cmd !== "reject" && cmd !== "requeue" && cmd !== "cancel" && cmd !== "file") return text
   if (text.startsWith("queued ")) return QUEUED_LINE
   let body: { id?: unknown; phase?: unknown; step?: unknown; already?: unknown; kind?: unknown; title?: unknown }

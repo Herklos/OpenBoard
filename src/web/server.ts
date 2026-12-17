@@ -21,7 +21,8 @@ import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
-import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
+import { contextUpdatedAt, contextVersion, readContext, readNotes } from "../context.ts"
+import { suggestionRows } from "../context-suggestions.ts"
 import { readRules, rulesVersion } from "../rules.ts"
 import { readSavedViews, viewsRev } from "../saved-views.ts"
 import { BUILTIN_VIEW } from "../view-query.ts"
@@ -581,8 +582,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const baseVersion = readBase(payload.baseVersion)
     if (baseVersion === false) return json(res, 400, { error: "invalid" })
     delete payload.clickId
-    delete payload.baseVersion
-    const meta = { ...(typeof clickId === "string" ? { click: clickId } : {}), ...(typeof baseVersion === "number" ? { baseVersion } : {}) }
+    const cardBase = payload.action === "context_edit" ? undefined : baseVersion
+    if (payload.action !== "context_edit") delete payload.baseVersion
+    const meta = { ...(typeof clickId === "string" ? { click: clickId } : {}), ...(typeof cardBase === "number" ? { baseVersion: cardBase } : {}) }
     if (typeof clickId === "string") {
       const prior = clicks.take(clickId)
       if (prior) {
@@ -691,6 +693,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     if (action.action === "note_delete" && !existsSync(join(boardDir, "notes", `${String(action.args.id)}.md`)))
       return json(res, 404, { error: "not_found" })
+    if (action.action === "context_edit" && contextVersion(boardDir).version !== action.args.baseVersion)
+      return json(res, 409, { error: "context_stale", message: "Context changed since you loaded it.", next: "reload" })
     if (action.action === "rule_change" && action.args.version !== rulesVersion(boardDir))
       return json(res, 409, { error: "stale_rules", message: "The rules file changed." })
     if (action.action === "approve" || action.action === "reject") {
@@ -904,12 +908,21 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/rules") return json(res, 200, readRules(boardDir))
       if (path === "/api/context") {
         const context = readContext(boardDir)
+        const meta = contextVersion(boardDir)
+        const board = Board.openReadOnly(logPath, config)
+        let suggestions: ReturnType<typeof suggestionRows> = []
+        try { suggestions = suggestionRows(board.events, boardDir) } finally { board.close() }
         return json(res, 200, {
+          version: meta.version,
+          savedBy: meta.savedBy,
+          savedAt: meta.savedAt,
           pitch: context.pitch ?? null,
           stage: context.stage ?? null,
           focus: context.focus ?? null,
           guidance: context.guidance ?? null,
           notes: readNotes(boardDir).map(({ id, title, author, date, text }) => ({ id, title, author, date, text })),
+          suggestions,
+          draft: null,
           updatedAt: contextUpdatedAt(boardDir),
         })
       }

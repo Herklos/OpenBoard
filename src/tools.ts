@@ -9,6 +9,7 @@ import { parkLine, projectionFacts, statusData, statusText, type StatusFacts } f
 import { boardHealth, boardNext } from "./health.ts"
 import { bareTaskWarning } from "./guards.ts"
 import { addAgentNote, boardDirFromLog } from "./context.ts"
+import { suggestContext, suggestNote } from "./context-suggestions.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 import { viewsFromBoard } from "./views.ts"
 import { ancestorsOf, childrenOf, parentId, resolveRelation } from "./relations.ts"
@@ -374,14 +375,37 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "board_note",
-    description: "Add an agent note under .board/notes/. Agent roles only. Title at most 80 characters, text at most 1000. At most 5 notes. Cannot edit or delete a note or .board/context.yaml.",
+    description: "Add an agent note under .board/notes/. Agent roles only. Title at most 80 characters, text at most 1000. At most 5 notes. A sixth note becomes a suggestion to replace the oldest. Cannot edit or delete a note or .board/context.yaml.",
     input: obj({ title: str("One line, at most 80 characters"), text: str("Note text, at most 1000 characters") }, ["title", "text"]),
     run: (b, who, i) => {
       const name = who.agent
       const role = name ? b.config.roles[name] : undefined
       if (!name || name === "owner" || !role || role.mode === "interactive")
         throw new BoardError("note_role", "Only an agent role can add a note.", "The owner edits .board/context.yaml and deletes notes.")
-      return addAgentNote(boardDirFromLog(b.logPath), name, i.title, i.text)
+      const dir = boardDirFromLog(b.logPath)
+      try { return addAgentNote(dir, name, i.title, i.text) }
+      catch (error) {
+        if (!(error instanceof BoardError) || error.code !== "too_many_notes") throw error
+        const title = typeof i.title === "string" ? i.title.trim() : ""
+        const text = typeof i.text === "string" ? i.text.trim() : ""
+        return suggestNote(b, dir, name, title, text, who)
+      }
+    },
+  },
+  {
+    name: "board_context_suggest",
+    description: "Suggest a change to .board/context.yaml. Agent roles only. The owner approves or dismisses it. This does not write the file.",
+    input: obj({
+      field: { type: "string", enum: ["pitch", "stage", "focus", "guidance"] },
+      value: str("The new value. Empty clears the field."),
+      reason: str("Why, 1 to 300 characters"),
+    }, ["field", "value", "reason"]),
+    run: (b, who, i) => {
+      const name = who.agent
+      const role = name ? b.config.roles[name] : undefined
+      if (!name || name === "owner" || !role || role.mode === "interactive")
+        throw new BoardError("note_role", "Only an agent role can suggest context.", "The owner approves or dismisses a suggestion.")
+      return suggestContext(b, boardDirFromLog(b.logPath), name, i, who)
     },
   },
 ]

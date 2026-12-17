@@ -4,13 +4,20 @@ export { readOnlyReason as READ_ONLY_REASON } from "../text.ts"
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
+function grouped(n: number): string {
+  return n.toLocaleString("en-US")
+}
+
 export function countLabel(n: number, limit: number): string {
-  return `${n.toLocaleString("en-US")} / ${limit.toLocaleString("en-US")}`
+  return `${grouped(n)} / ${grouped(limit)}`
 }
 
 export function overLimitMessage(n: number, limit: number): string {
-  const over = n - limit
-  return `${n.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")} characters. Remove ${over.toLocaleString("en-US")} to save.`
+  return `${grouped(n)} of ${grouped(limit)} characters. Remove ${grouped(n - limit)} to save.`
+}
+
+export function contextEditPayload(baseVersion: number, fields: { pitch: string; stage: string; focus: string; guidance: string }) {
+  return { action: "context_edit" as const, baseVersion, fields }
 }
 
 export function contextProblemsOf(fields: { pitch: string; stage: string; focus: string; guidance: string }): string[] {

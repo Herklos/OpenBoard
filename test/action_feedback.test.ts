@@ -59,14 +59,14 @@ test("a repeated clickId is applied once and returns the same body, including wh
   const { boardDir } = openBoard(project.dir)
   const clickId = "click-same-01"
   try {
-    const first = post({ action: "context_save", pitch: "One", clickId })
-    const second = post({ action: "context_save", pitch: "Two", clickId })
+    const first = post({ action: "setup_dismiss", pitch: "One", clickId })
+    const second = post({ action: "setup_dismiss", pitch: "Two", clickId })
     const [a, b] = await Promise.all([first, second])
     assert.equal(a.status, b.status)
     assert.equal(a.body, b.body)
     assert.equal(a.status, 202)
     assert.equal(inboxNames(boardDir).length, 1)
-    const again = await post({ action: "context_save", pitch: "Three", clickId })
+    const again = await post({ action: "setup_dismiss", pitch: "Three", clickId })
     assert.equal(again.status, a.status)
     assert.equal(again.body, a.body)
     assert.equal(inboxNames(boardDir).length, 1)
@@ -83,7 +83,7 @@ test("a duplicate clickId gets the same error when the first request fails", asy
   chmodSync(chatLog, 0o000)
   const { web, post } = await webOn(project.dir)
   const clickId = "click-fail-01"
-  const payload = { action: "context_save", pitch: "One", clickId, proposalId: "0123456789abcdef", via: "web" }
+  const payload = { action: "setup_dismiss", pitch: "One", clickId, proposalId: "0123456789abcdef", via: "web" }
   try {
     const first = post(payload)
     const second = post({ ...payload, pitch: "Two" })
@@ -104,8 +104,8 @@ test("different click ids both apply", async () => {
   const { web, post } = await webOn(project.dir)
   const { boardDir } = openBoard(project.dir)
   try {
-    const a = await post({ action: "context_save", pitch: "A", clickId: "click-aaaa" })
-    const b = await post({ action: "context_save", pitch: "B", clickId: "click-bbbb" })
+    const a = await post({ action: "setup_dismiss", pitch: "A", clickId: "click-aaaa" })
+    const b = await post({ action: "setup_dismiss", pitch: "B", clickId: "click-bbbb" })
     assert.equal(a.status, 202)
     assert.equal(b.status, 202)
     assert.notEqual(a.body, b.body)
@@ -120,14 +120,14 @@ test("a clickId expires after 10 minutes", async () => {
   const { web, post } = await webOn(project.dir, { now: () => new Date(now) })
   const { boardDir } = openBoard(project.dir)
   try {
-    const first = await post({ action: "context_save", pitch: "A", clickId: "click-expire" })
+    const first = await post({ action: "setup_dismiss", pitch: "A", clickId: "click-expire" })
     assert.equal(first.status, 202)
     now += 10 * 60 * 1000
-    const same = await post({ action: "context_save", pitch: "B", clickId: "click-expire" })
+    const same = await post({ action: "setup_dismiss", pitch: "B", clickId: "click-expire" })
     assert.equal(same.body, first.body)
     assert.equal(inboxNames(boardDir).length, 1)
     now += 1
-    const again = await post({ action: "context_save", pitch: "C", clickId: "click-expire" })
+    const again = await post({ action: "setup_dismiss", pitch: "C", clickId: "click-expire" })
     assert.equal(again.status, 202)
     assert.notEqual(again.body, first.body)
     assert.equal(inboxNames(boardDir).length, 2)
@@ -140,11 +140,11 @@ test("click memory is bounded", async () => {
   const { web, post } = await webOn(project.dir, { clickMax: 2 })
   const { boardDir } = openBoard(project.dir)
   try {
-    assert.equal((await post({ action: "context_save", pitch: "1", clickId: "click-old1" })).status, 202)
-    assert.equal((await post({ action: "context_save", pitch: "2", clickId: "click-old2" })).status, 202)
-    assert.equal((await post({ action: "context_save", pitch: "3", clickId: "click-new3" })).status, 202)
-    const forgotten = await post({ action: "context_save", pitch: "1b", clickId: "click-old1" })
-    const kept = await post({ action: "context_save", pitch: "3b", clickId: "click-new3" })
+    assert.equal((await post({ action: "setup_dismiss", pitch: "1", clickId: "click-old1" })).status, 202)
+    assert.equal((await post({ action: "setup_dismiss", pitch: "2", clickId: "click-old2" })).status, 202)
+    assert.equal((await post({ action: "setup_dismiss", pitch: "3", clickId: "click-new3" })).status, 202)
+    const forgotten = await post({ action: "setup_dismiss", pitch: "1b", clickId: "click-old1" })
+    const kept = await post({ action: "setup_dismiss", pitch: "3b", clickId: "click-new3" })
     assert.equal(forgotten.status, 202)
     assert.equal(kept.status, 202)
     assert.equal(inboxNames(boardDir).length, 4)
@@ -212,7 +212,7 @@ test("click is recorded on the journal event and ignored by the fold", async () 
   const { web, post } = await webOn(project.dir)
   const clickId = "click-journal"
   try {
-    assert.equal((await post({ action: "context_save", pitch: "Noted", clickId })).status, 202)
+    assert.equal((await post({ action: "setup_dismiss", pitch: "Noted", clickId })).status, 202)
     await drainInbox(board, boardDir)
     const applied = board.events.filter((event) => event.data.click === clickId)
     assert.ok(applied.length >= 1)

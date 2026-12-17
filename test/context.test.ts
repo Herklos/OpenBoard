@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { CLASS_LIMITS, loadConfig, type RunnerConfig } from "../src/config.ts"
 import { actionFrom } from "../src/actions.ts"
-import { addAgentNote, contextProblems, readContext, readNotes, sessionContext } from "../src/context.ts"
+import { addAgentNote, contextProblems, contextVersion, readContext, readNotes, sessionContext } from "../src/context.ts"
 import { applyItem, type InboxItem } from "../src/inbox.ts"
 import { Runner } from "../src/runner.ts"
 import { Board } from "../src/store.ts"
@@ -57,7 +57,7 @@ test("context.yaml parses, checks the stage, and names the length limits", () =>
   assert.match(contextProblems(dir).join("\n"), /YAML|yaml/)
 })
 
-test("an agent note is a file, a sixth note is refused, and the owner and primary cannot add one", () => {
+test("an agent note is a file, a sixth note is a suggestion, and the owner and primary cannot add one", () => {
   const { boardDir, board } = opened()
   try {
     const tool = TOOLS.find((item) => item.name === "board_note")!
@@ -77,8 +77,9 @@ test("an agent note is a file, a sixth note is refused, and the owner and primar
     assert.match(notes[0]!.text, /bearer/)
     for (let i = 0; i < 4; i++) assert.equal(run("reviewer", { title: `n${i}`, text: "more" }).error, undefined)
     const sixth = run("planner", { title: "sixth", text: "no" })
-    assert.ok(sixth.error)
-    assert.match(`${sixth.message} ${sixth.next}`, /ask the owner to delete one/i)
+    assert.equal(sixth.error, undefined)
+    assert.equal(sixth.state, "pending")
+    assert.equal(sixth.field, "note")
     assert.equal(readdirSync(join(boardDir, "notes")).length, 5)
     for (const agent of ["owner", "primary"]) {
       const refused = run(agent, { title: "nope", text: "nope" })
@@ -123,6 +124,7 @@ test("the runner's first prompt carries product context and notes as data", asyn
     assert.match(text, /## Agent notes/)
     assert.match(text, /Watch the cap/)
     assert.match(text, /Five notes is the cap/)
+    assert.match(text, /call board_context_suggest with a reason; the owner decides/)
     assert.ok(sessionContext(boardDir).includes("## Product context"))
   } finally { t.board.close() }
 })
@@ -190,30 +192,34 @@ function ownerItem(action: string, args: Record<string, unknown>): InboxItem {
   return { version: 1, id: "b".repeat(16), created_at: "2026-01-01T00:00:00.000Z", by: { user: "owner" }, action, args }
 }
 
-test("context_save validates limits and note_delete rejects a path", () => {
-  const over = actionFrom({ action: "context_save", guidance: "g".repeat(4001) })
+test("context_edit validates limits and note_delete rejects a path", () => {
+  const over = actionFrom({ action: "context_edit", baseVersion: 0, fields: { guidance: "g".repeat(4001) } })
   assert.deepEqual(over, { error: "too_large", field: "guidance" })
-  const stage = actionFrom({ action: "context_save", stage: "Beta" })
+  const stage = actionFrom({ action: "context_edit", baseVersion: 0, fields: { stage: "Beta" } })
   assert.deepEqual(stage, { error: "invalid", field: "stage" })
-  const ok = actionFrom({ action: "context_save", pitch: "Ship", stage: "MVP", focus: "", guidance: "Stay\nput" })
-  assert.deepEqual(ok, { action: "context_save", args: { pitch: "Ship", stage: "MVP", focus: "", guidance: "Stay\nput" } })
+  const ok = actionFrom({ action: "context_edit", baseVersion: 0, fields: { pitch: "Ship", stage: "MVP", focus: "", guidance: "Stay\nput" } })
+  assert.deepEqual(ok, { action: "context_edit", args: { baseVersion: 0, fields: { pitch: "Ship", stage: "MVP", focus: "", guidance: "Stay\nput" } } })
+  assert.equal("error" in actionFrom({ action: "context_save", pitch: "Ship" }), true)
   assert.equal("error" in actionFrom({ action: "note_delete", id: "../context.yaml" }), true)
   assert.equal("error" in actionFrom({ action: "note_delete", id: "n-a" }), true)
   assert.deepEqual(actionFrom({ action: "note_delete", id: "n-20261205-abcdef01" }), { action: "note_delete", args: { id: "n-20261205-abcdef01" } })
 })
 
-test("context_save writes context.yaml and note_delete removes one note", () => {
+test("context_edit writes context.yaml and note_delete removes one note", () => {
   const held = opened()
   try {
     writeFileSync(join(held.boardDir, "context.yaml"), "pitch: Old\nextra: keep-me-out\n")
     const note = addAgentNote(held.boardDir, "releaser", "Release checklist", "Bump the tag.", new Date("2026-12-05T00:00:00Z"))
-    applyItem(held.board, ownerItem("context_save", { pitch: "Ship", stage: "Live", focus: "", guidance: "Line\n2" }))
+    applyItem(held.board, ownerItem("context_edit", { baseVersion: 0, fields: { pitch: "Ship", stage: "Live", focus: "", guidance: "Line\n2" } }))
     assert.deepEqual(readContext(held.boardDir), { pitch: "Ship", stage: "Live", guidance: "Line\n2" })
     const raw = readFileSync(join(held.boardDir, "context.yaml"), "utf8")
     assert.doesNotMatch(raw, /extra/)
-    assert.equal(held.board.events.some((event) => event.type === "inbox_applied" && event.data.action === "context_save"), true)
-    applyItem(held.board, ownerItem("context_save", { pitch: "", stage: "", focus: "", guidance: "" }))
-    assert.equal(existsSync(join(held.boardDir, "context.yaml")), false)
+    assert.match(raw, /version: 1/)
+    assert.match(raw, /saved_by: you/)
+    assert.equal(held.board.events.some((event) => event.type === "inbox_applied" && event.data.action === "context_edit"), true)
+    applyItem(held.board, ownerItem("context_edit", { baseVersion: 1, fields: { pitch: "", stage: "", focus: "", guidance: "" } }))
+    assert.equal(readContext(held.boardDir).pitch, undefined)
+    assert.equal(contextVersion(held.boardDir).version, 2)
     applyItem(held.board, ownerItem("note_delete", { id: note.id }))
     assert.equal(existsSync(join(held.boardDir, "notes", `${note.id}.md`)), false)
     assert.throws(() => applyItem(held.board, ownerItem("note_delete", { id: note.id })), /not_found/)
@@ -221,7 +227,7 @@ test("context_save writes context.yaml and note_delete removes one note", () => 
   } finally { held.board.close() }
 })
 
-test("a read-only server refuses context_save and note_delete", async () => {
+test("a read-only server refuses context_edit and note_delete", async () => {
   const project = tmpProject()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
@@ -235,7 +241,7 @@ test("a read-only server refuses context_save and note_delete", async () => {
     req.end()
   })
   try {
-    assert.equal((await post(JSON.stringify({ action: "context_save", pitch: "X" }))).status, 405)
+    assert.equal((await post(JSON.stringify({ action: "context_edit", baseVersion: 0, fields: { pitch: "X" } }))).status, 405)
     assert.equal((await post(JSON.stringify({ action: "note_delete", id: "n-20261205-abcdef01" }))).status, 405)
   } finally { await web.close() }
 })

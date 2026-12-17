@@ -112,24 +112,33 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     return { action, args }
   }
   if (action === "runner_stop" || action === "setup_dismiss") return { action, args: {} }
-  if (action === "context_save") {
-    const args: Record<string, unknown> = {}
+  if (action === "context_save") return { error: "invalid", message: "context_save is reserved for draft review.", field: "action" }
+  if (action === "context_edit") {
+    if (typeof raw.baseVersion !== "number" || !Number.isInteger(raw.baseVersion) || raw.baseVersion < 0) return { error: "invalid", field: "baseVersion" }
+    if (!raw.fields || typeof raw.fields !== "object" || Array.isArray(raw.fields)) return { error: "invalid", field: "fields" }
+    const source = raw.fields as Record<string, unknown>
+    const fields: Record<string, unknown> = {}
     for (const key of ["pitch", "focus", "guidance"] as const) {
-      if (raw[key] === undefined) continue
-      if (typeof raw[key] !== "string") return { error: "invalid", field: key }
-      const parsed = key === "guidance" ? bodyText(raw[key] as string) : flatten(raw[key] as string)
+      if (source[key] === undefined) continue
+      if (typeof source[key] !== "string") return { error: "invalid", field: key }
+      const parsed = key === "guidance" ? bodyText(source[key] as string) : flatten(source[key] as string)
       if (parsed === null) return { error: "invalid", field: key }
       const value = key === "guidance" ? parsed.trim() : parsed
       if (value.length > LIMITS[key]) return { error: "too_large", field: key }
-      args[key] = value
+      fields[key] = value
     }
-    if (raw.stage !== undefined) {
-      if (typeof raw.stage !== "string") return { error: "invalid", field: "stage" }
-      const stage = flatten(raw.stage)
+    if (source.stage !== undefined) {
+      if (typeof source.stage !== "string") return { error: "invalid", field: "stage" }
+      const stage = flatten(source.stage)
       if (stage && !(STAGES as readonly string[]).includes(stage)) return { error: "invalid", field: "stage" }
-      args.stage = stage
+      fields.stage = stage
     }
-    return { action, args }
+    return { action, args: { baseVersion: raw.baseVersion, fields } }
+  }
+  if (action === "context_suggestion_approve" || action === "context_suggestion_dismiss") {
+    const id = plain("id")
+    if (!id || !/^sg-[0-9a-f]{8}$/.test(id)) return { error: "invalid", field: "id" }
+    return { action, args: { id } }
   }
   if (action === "note_delete") {
     const id = raw.id
