@@ -289,3 +289,105 @@ test("save stays disabled until the first context load finishes", { skip: chrome
     await web.close()
   }
 })
+
+test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const measure = `(() => {
+    const box = (node) => node.getBoundingClientRect()
+    const screen = document.querySelector("main.screen")
+    const screenStyle = getComputedStyle(screen)
+    const padX = Math.round(parseFloat(screenStyle.paddingLeft))
+    const padY = Math.round(parseFloat(screenStyle.paddingTop))
+    const content = Math.round(screen.clientWidth - parseFloat(screenStyle.paddingLeft) - parseFloat(screenStyle.paddingRight))
+    const head = box(document.querySelector(".page-head"))
+    const heading = box(document.querySelector("[data-context] > h2"))
+    const sub = box(document.querySelector("[data-context] > .sub"))
+    const callout = document.querySelector(".context-banner")
+    const form = document.querySelector(".context-form")
+    const info = document.querySelector(".context-info")
+    const notes = document.querySelector(".context-notes")
+    const calloutBox = box(callout)
+    const formBox = box(form)
+    const infoBox = box(info)
+    const notesBox = box(notes)
+    const formStyle = getComputedStyle(form)
+    const title = box(form.querySelector("h2"))
+    const fields = [...form.querySelectorAll(":scope > .field")]
+    const first = fields[0]
+    const label = box(first.querySelector(".field-line"))
+    const control = box(first.querySelector("input, textarea"))
+    const side = document.querySelector(".context-side")
+    return {
+      padX,
+      padY,
+      content,
+      maxWidth: screenStyle.maxWidth,
+      headerGap: Math.round(heading.top - head.bottom),
+      headingGap: Math.round(calloutBox.top - sub.bottom),
+      calloutGap: Math.round(formBox.top - calloutBox.bottom),
+      columnGap: Math.round(infoBox.left - formBox.right),
+      sideWidth: Math.round(box(side).width),
+      formTop: Math.round(formBox.top),
+      infoTop: Math.round(infoBox.top),
+      stackGap: Math.round(infoBox.top - formBox.bottom),
+      notesGap: Math.round(notesBox.top - infoBox.bottom),
+      cardPad: Math.round(parseFloat(formStyle.paddingTop)),
+      radius: Math.round(parseFloat(formStyle.borderTopLeftRadius)),
+      border: Math.round(parseFloat(formStyle.borderTopWidth)),
+      titleGap: Math.round(box(first).top - title.bottom),
+      fieldGap: Math.round(box(fields[1]).top - box(fields[0]).bottom),
+      labelGap: Math.round(control.top - label.bottom),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    }
+  })()`
+  try {
+    for (const width of [1440, 820, 390] as const) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 1100, deviceScaleFactor: 1, mobile: width < 480 })
+      await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "light", `gap-${width}`)
+      await loadedContextText(page)
+      const box = await page.read(measure) as {
+        padX: number; padY: number; content: number; maxWidth: string; headerGap: number; headingGap: number
+        calloutGap: number; columnGap: number; sideWidth: number; formTop: number; infoTop: number; stackGap: number
+        notesGap: number; cardPad: number; radius: number; border: number; titleGap: number; fieldGap: number; labelGap: number; overflow: boolean
+      }
+      assert.equal(box.padY, 24, `${width} pad top`)
+      assert.equal(box.padX, width === 1440 ? 32 : width === 820 ? 16 : 12, `${width} pad side`)
+      if (width === 1440) assert.equal(box.content, 1120, "content width")
+      assert.equal(box.headerGap, 16, `${width} header`)
+      assert.equal(box.headingGap, 24, `${width} heading`)
+      assert.equal(box.calloutGap, 24, `${width} callout`)
+      assert.equal(box.notesGap, 24, `${width} notes`)
+      assert.equal(box.cardPad, width === 390 ? 16 : 20, `${width} card pad`)
+      assert.equal(box.radius, 12, `${width} radius`)
+      assert.equal(box.border, 1, `${width} border`)
+      assert.equal(box.titleGap, 16, `${width} title`)
+      assert.equal(box.fieldGap, 20, `${width} fields`)
+      assert.equal(box.labelGap, 6, `${width} label`)
+      assert.equal(box.overflow, false, `${width} overflow`)
+      if (width === 390) {
+        assert.ok(box.infoTop > box.formTop, `${width} stacked`)
+        assert.equal(box.stackGap, 24, `${width} stack`)
+      } else {
+        assert.equal(box.columnGap, 24, `${width} column`)
+        assert.equal(box.sideWidth, 320, `${width} side`)
+        assert.equal(box.formTop, box.infoTop, `${width} tops`)
+      }
+    }
+    await page.read(`(() => { const input = document.querySelector("#pitch"); input.value = "x".repeat(200); input.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`)
+    const help = await page.read(`(() => {
+      const field = document.querySelector("#pitch").closest(".field")
+      const control = field.querySelector("input")
+      const hint = field.querySelector("[role='alert']")
+      return Math.round(hint.getBoundingClientRect().top - control.getBoundingClientRect().bottom)
+    })()`) as number
+    assert.equal(help, 4, "help")
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})

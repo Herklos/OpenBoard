@@ -261,7 +261,7 @@ export function Shell() {
             <span class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></span>
             <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" onClick={() => { panel.value = "new" }} /></span>
             <span class="slot slot-agents" data-slot="agents">
-              <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} aria-label={pill.label} title={pill.label} aria-haspopup="dialog" aria-expanded={menu === "agents" ? "true" : "false"} aria-current={agentsOn ? "page" : undefined} onClick={() => setMenu(menu === "agents" ? "" : "agents")}>
+              <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.label} title={pill.label} aria-haspopup="dialog" aria-expanded={menu === "agents" ? "true" : "false"} aria-current={agentsOn ? "page" : undefined} onClick={() => { if (statusKind.value === "rejected") { setMenu(""); go("#/needs"); return } setMenu(menu === "agents" ? "" : "agents") }}>
                 <Bot size={16} aria-hidden="true" />
                 {pill.mark === "pause" ? <Glyph d="M6 4v10M12 4v10" /> : pill.mark === "limit" ? <Glyph d="M9 3.5 15.5 15H2.5zM9 8v3M9 13.2v.4" /> : <span class="agents-mark" data-mark={pill.mark} aria-hidden="true" />}
                 <span class="agents-words">{pill.label}</span>
