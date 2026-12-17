@@ -138,7 +138,7 @@ main[data-dim="true"] { opacity: 0.55; }
 [data-composer] .field input, [data-composer] .field textarea, .composer-lines input {
   border-color: var(--border-strong); background: var(--surface-2); color: var(--ink);
 }
-[data-composer] .field input::placeholder, [data-composer] .field textarea::placeholder, .composer-lines input::placeholder { color: var(--ink-2); opacity: 1; }
+.composer-lines input::placeholder { color: var(--ink-3); opacity: 1; }
 .composer-notes:empty { display: none; }
 .composer-notes p { margin: 0; color: var(--ink-2); font: 400 var(--t-row) var(--font-sans); }
 .composer-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0 4px 0 8px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2); color: var(--ink); }
@@ -152,7 +152,9 @@ main[data-dim="true"] { opacity: 0.55; }
 .composer-pick-foot { margin: 0; padding: 6px 12px 8px; color: var(--ink-2); font: 400 var(--t-meta) var(--font-sans); }
 .composer-pair { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .composer-lines { display: flex; flex-direction: column; gap: 8px; }
-.composer-disc { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; color: var(--ink); font: 500 var(--t-body) var(--font-sans); text-align: left; cursor: pointer; }
+.composer-disc { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; color: var(--accent); font: 500 var(--t-body) var(--font-sans); text-align: left; cursor: pointer; }
+.composer-disc .chev { flex: none; display: inline-flex; transition: transform 160ms; }
+.composer-disc[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .composer-count { color: var(--ink-2); font: 500 var(--t-meta) var(--font-sans); }
 .composer-lines ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .composer-lines li { display: flex; align-items: center; gap: 8px; }

@@ -182,3 +182,41 @@ test("POST /api/action returns the file warning and the composer toasts it", asy
   afterFile({}, () => notes.push("no"))
   assert.deepEqual(notes, [WARNING])
 })
+
+test("POST /api/action does not warn when the task is filed under a spec row", async () => {
+  const rootedBoard = rooted()
+  const spec = rootedBoard.board.file({ kind: "spec_row", title: "Bound retries" }, "planner")
+  const epic = rootedBoard.board.file({ kind: "epic", title: "Recovery" }, "owner")
+  rootedBoard.board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: rootedBoard.root, host: "127.0.0.1", port: 0, write: true })
+  const post = (payload: Record<string, unknown>) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const body = JSON.stringify(payload)
+    const req = http.request({
+      hostname: "127.0.0.1", port: web.port, path: "/api/action", method: "POST",
+      headers: {
+        host: `127.0.0.1:${web.port}`,
+        authorization: `Bearer ${web.token}`,
+        origin: `http://127.0.0.1:${web.port}`,
+        "content-type": "application/json",
+        "content-length": String(Buffer.byteLength(body)),
+      },
+    }, (response) => {
+      const chunks: Buffer[] = []
+      response.on("data", (chunk) => chunks.push(chunk))
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
+  try {
+    const underSpec = await post({ action: "file", kind: "task", title: "Under the spec", parent: spec.id })
+    assert.equal(underSpec.status, 202)
+    assert.equal((JSON.parse(underSpec.body) as { warning?: string }).warning, undefined)
+    const underEpic = await post({ action: "file", kind: "task", title: "Under the epic", parent: epic.id })
+    assert.equal(underEpic.status, 202)
+    assert.equal((JSON.parse(underEpic.body) as { warning?: string }).warning, WARNING)
+  } finally {
+    await web.close()
+  }
+})

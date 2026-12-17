@@ -56,7 +56,7 @@ export function Composer({ onClose }: { onClose: () => void }) {
   const cards = [...boardCards.value, ...known.filter((card) => !boardCards.value.some((row) => row.id === card.id))]
   const parentCard = cards.find((card) => card.id === parent)
   const shownType = taskTypeFor(taskType, parent)
-  const approved = Boolean(parent && parentCard?.state === "Approved")
+  const approved = Boolean(parent && known.some((card) => card.id === parent && card.state === "Approved"))
   const installed = domains.value.map((domain) => domain.name)
   const domain = resolveDomain(row, installed) ?? row.domain
   const domainTitle = domains.value.find((item) => item.name === domain)?.title ?? domain

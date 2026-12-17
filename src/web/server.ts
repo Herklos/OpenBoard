@@ -21,6 +21,7 @@ import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
+import { specCite } from "../relations.ts"
 import { contextUpdatedAt, contextVersion, readContext, readNotes } from "../context.ts"
 import { suggestionRows } from "../context-suggestions.ts"
 import { readRules, rulesVersion } from "../rules.ts"
@@ -746,20 +747,16 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       return json(res, 409, { error: "stale", message: "Saved views changed. Reload and try again." })
     const queued = deposit(boardDir, action.action, action.args, seen, new Date(), "web", proposal?.id, meta.click || meta.baseVersion !== undefined ? meta : undefined)
     let warning: string | undefined
-    if (action.action === "file" && action.args.kind === "task" && !(Array.isArray(action.args.cites) && action.args.cites.length)) {
-      let next = "T-1"
+    if (action.action === "file" && action.args.kind === "task") {
+      let next = "T-1", cited = false
       try {
         const board = Board.openReadOnly(logPath, config)
-        try { next = `T-${board.records().filter((record) => record.kind === "task").length + 1}` } finally { board.close() }
-      } catch { /* the journal is not readable yet */ }
-      try {
-        const flow = selectWorkflow(config, {
-          kind: "task",
-          ...(typeof action.args.workflow === "string" ? { workflow: action.args.workflow } : {}),
-          ...(typeof action.args.domain === "string" ? { domain: action.args.domain } : {}),
-        }).flow
-        warning = bareTaskWarning({ id: next, kind: "task", flow })
-      } catch { /* an unknown workflow is refused when the item is applied */ }
+        try {
+          next = `T-${board.records().filter((record) => record.kind === "task").length + 1}`
+          cited = Boolean(specCite(action.args.kind, action.args.cites, action.args.links, (id) => board.get(id).kind).cites?.length)
+        } finally { board.close() }
+      } catch { cited = Array.isArray(action.args.cites) && Boolean(action.args.cites.length) }
+      if (!cited) try { warning = bareTaskWarning({ id: next, kind: "task", flow: selectWorkflow(config, { kind: "task", ...(typeof action.args.workflow === "string" ? { workflow: action.args.workflow } : {}), ...(typeof action.args.domain === "string" ? { domain: action.args.domain } : {}) }).flow }) } catch { /* an unknown workflow is refused when the item is applied */ }
     }
     return json(res, 202, { queued: queued.name, requestId: queued.item.id, ...(warning ? { warning } : {}) })
   }

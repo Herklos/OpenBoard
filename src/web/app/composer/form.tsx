@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-preact"
 import type { FieldDef } from "./kinds.ts"
 import { Segmented } from "../ui/segmented.tsx"
 
@@ -70,6 +71,7 @@ function Lines({ field, props }: { field: FieldDef; props: Parameters<typeof Com
   return (
     <div class="composer-lines" key={field.id}>
       <button type="button" class="composer-disc" aria-expanded={open ? "true" : "false"} onClick={() => props.onOpen(field.id, !open)}>
+        <span class="chev"><ChevronRight size={16} aria-hidden="true" /></span>
         <span>{field.label}</span>
         {!open && filled ? <span class="composer-count">{filled}</span> : null}
       </button>
