@@ -3,6 +3,7 @@ import { ruleChangeArgs } from "./rules.ts"
 import { parseViewName, parseViewQuery } from "./view-query.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { parseRepeat, RepeatError } from "./repeat.ts"
+import { parseFiles } from "./attachments/apply.ts"
 import { Board, KINDS } from "./store.ts"
 
 export type Seen = { phase: string; step: string; pendingHash: string }
@@ -90,6 +91,11 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
       args.cites = raw.cites
     }
     if (filedBody) args.body = filedBody
+    if (raw.attachments !== undefined) {
+      try { args.attachments = parseFiles(raw.attachments) } catch (error) {
+        return { error: "invalid", message: error instanceof Error ? error.message : "Invalid attachments." }
+      }
+    }
     if (raw.repeat !== undefined) {
       try { args.repeat = parseRepeat(raw.repeat) } catch (error) {
         if (error instanceof RepeatError) return { error: "invalid", message: error.message }
@@ -224,6 +230,18 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
       renameFrom = from.name
     }
     return { action, args: { name: name.name, query: query.query, ...base, ...(renameFrom ? { renameFrom } : {}) } }
+  }
+  if (action === "attach" || action === "detach") {
+    const id = plain("id")
+    if (!id || !isRecordId(id)) return { error: "invalid" }
+    if (action === "detach") {
+      const sha256 = plain("sha256")
+      if (!sha256 || !/^[a-f0-9]{64}$/.test(sha256)) return { error: "invalid" }
+      return { action, args: { id, sha256 } }
+    }
+    try { return { action, args: { id, files: parseFiles(raw.files) } } } catch (error) {
+      return { error: "invalid", message: error instanceof Error ? error.message : "Invalid attachments." }
+    }
   }
   if (action === "runner_resume") {
     const role = plain("role")

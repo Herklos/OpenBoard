@@ -16,6 +16,7 @@ import { viewsFromBoard } from "./views.ts"
 import { ancestorsOf, childrenOf, parentId, resolveRelation } from "./relations.ts"
 import { rollup } from "./rollup.ts"
 import { recordUsage } from "./stats.ts"
+import { withAttachments } from "./attachments/view.ts"
 
 const statusFacts = new WeakMap<Board, () => StatusFacts>()
 export function bindStatus(board: Board, facts: () => StatusFacts) { statusFacts.set(board, facts) }
@@ -140,11 +141,11 @@ function evidenceCheck(b: Board, r: BoardRecord): string | undefined {
 
 const detailedView = (b: Board, r: BoardRecord) => {
   const links = b.linksOf(r.id)
-  return {
+  return withAttachments(b, r.id, {
     ...view(r), owner_notes: b.ownerNotes(r.id), links, blocked_by: b.blockedBy(r.id),
     blocks_count: new Set(links.filter((l) => l.type === "blocks").map((l) => l.target)).size,
     related_count: new Set(links.filter((l) => l.type === "related_to").map((l) => l.target)).size,
-  }
+  })
 }
 
 export const READ_TOOLS = new Set(["board_list", "board_get", "board_status", "board_health", "board_next"])
@@ -217,12 +218,12 @@ export const TOOLS: ToolDef[] = [
       const r = b.claim(who.agent ?? "", who)
       if ("none" in r) return { none: true }
       const evidence_check = evidenceCheck(b, r.record)
-      return {
+      return withAttachments(b, r.record.id, {
         ...view(r.record), ...(evidence_check ? { evidence_check } : {}), you_are_verifying: r.verifies, owner_notes: b.ownerNotes(r.record.id),
         review_notes: b.reviewNotes(r.record.id),
         ...(r.resumed_from ? { resumed_from: r.resumed_from } : {}),
         ...(r.handoff ? { handoff: r.handoff } : {}),
-      }
+      })
     },
   },
   {
