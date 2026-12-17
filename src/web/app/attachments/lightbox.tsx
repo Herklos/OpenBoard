@@ -1,15 +1,19 @@
 import { h } from "preact"
 import { useEffect } from "preact/hooks"
-import { ChevronRight } from "lucide-preact"
+import { ChevronRight, ImageOff } from "lucide-preact"
 import { Dialog } from "../ui/dialog.tsx"
 import { formatBytes, type AttachItem } from "./state.ts"
 import { captionText } from "./lines.ts"
 import { saveAttachment } from "./chip.tsx"
 import { useBlob } from "./upload.ts"
+import { isHeicName, lightboxCaption } from "./heic/text.ts"
+import { useHeicView } from "./heic/view.ts"
 
 export default function Lightbox(props: { items: AttachItem[]; index: number; ordinals?: Map<string, number>; onIndex: (n: number) => void; onClose: () => void }) {
   const item = props.items[props.index]!
-  const url = useBlob(item.sha256 ?? "")
+  const heic = isHeicName(item.name)
+  const view = useHeicView(heic ? item.sha256 ?? "" : "")
+  const url = useBlob(heic ? "" : item.sha256 ?? "")
   const n = props.index + 1
   const total = props.items.length
   const go = (index: number) => { if (index >= 0 && index < total) props.onIndex(index) }
@@ -28,11 +32,15 @@ export default function Lightbox(props: { items: AttachItem[]; index: number; or
   const line = captionText(item, item.session ? props.ordinals?.get(item.session) : undefined)
   const purpose = line.split(" · ")[0] ?? line
   const rest = line.slice(purpose.length)
+  const copy = heic ? lightboxCaption(item.name, item.size, view.state) : undefined
+  const src = heic ? view.url : url || item.preview
   return h(Dialog, { title: item.name, bare: true, initialFocus: total > 1 ? "[data-lb-next]" : "[data-lb-close]", onClose: props.onClose, children: [
     h("p", { class: "att-z" }, `${formatBytes(item.size)} · ${n} of ${total}`),
     h("figure", null,
-      h("img", { class: "lb", src: url || item.preview, alt: item.name }),
-      h("figcaption", { class: "lb-cap" }, h("b", null, purpose), rest, item.note ? h("p", { class: "att-note", dir: "auto" }, item.note) : null)),
+      heic && view.state === "none"
+        ? h("div", { class: "att-fallback" }, h(ImageOff, { size: 24, "aria-hidden": true }), h("h3", null, copy?.heading), h("p", null, copy?.body), h("button", { type: "button", class: "btn btn-accent", onClick: () => { if (item.sha256) void saveAttachment(item.sha256, item.name) } }, copy?.download))
+        : h("img", { class: "lb", src, alt: copy?.alt ?? item.name }),
+      h("figcaption", { class: "lb-cap" }, h("b", null, purpose), rest, item.note ? h("p", { class: "att-note", dir: "auto" }, item.note) : null, copy?.line ? h("p", { class: "meta" }, copy.line, copy.download && view.state === "preview" ? h("button", { type: "button", class: "btn btn-ghost", onClick: () => { if (item.sha256) void saveAttachment(item.sha256, item.name) } }, copy.download) : null) : null)),
     h("div", { class: "composer-actions" },
       h("button", { type: "button", class: "btn", "data-lb-close": true, "aria-label": "Close", onClick: props.onClose }, "Close"),
       stepBtn("Previous image", -1),

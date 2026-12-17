@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process"
 import { readdirSync } from "node:fs"
 import { join, relative } from "node:path"
-import { ignoreLines, journalCommit } from "./install.ts"
+import { commitFlags, ignoreLines, type CommitFlags } from "./install.ts"
 import { gitEnv } from "./root.ts"
 
 export type AuditRow = { path: string; problem: "local_tracked" | "shared_ignored"; rule?: string }
@@ -14,8 +14,8 @@ function matcher(pattern: string): RegExp {
 }
 
 /** Local means OpenBoard writes it for one machine or run, so git ignores it. Everything else under .board and .opencode is shared. */
-export function isLocal(path: string, commitJournal: boolean): boolean {
-  return ignoreLines(commitJournal).some((pattern) => matcher(pattern).test(path))
+export function isLocal(path: string, flags: CommitFlags = {}): boolean {
+  return ignoreLines(flags).some((pattern) => matcher(pattern).test(path))
 }
 
 const files = (root: string, dir: string): string[] =>
@@ -31,8 +31,8 @@ const present = (root: string) => [".board", ".opencode"].flatMap((dir) => { try
 
 /** Shared files on disk. A repair matches ignore patterns against these, not against git's last matching rule. */
 export function sharedPaths(root: string): string[] {
-  const commit = journalCommit(root)
-  return present(root).filter((path) => !isLocal(path, commit))
+  const flags = commitFlags(root)
+  return present(root).filter((path) => !isLocal(path, flags))
 }
 
 function glob(pattern: string): string {
@@ -60,7 +60,7 @@ function hides(pattern: string, path: string): boolean {
 /** Tracked local paths and ignored shared paths under .board and .opencode, or undefined when this is not a git checkout. */
 export function auditGit(root: string): AuditRow[] | undefined {
   if (git(root, ["rev-parse", "--is-inside-work-tree"]).status !== 0) return
-  const commit = journalCommit(root)
+  const flags = commitFlags(root)
   const onDisk = present(root)
   const onDiskSet = new Set(onDisk)
   const tracked = new Set(git(root, ["ls-files", "-z", "--", ".board", ".opencode"]).stdout.split("\0").filter(Boolean))
@@ -69,7 +69,7 @@ export function auditGit(root: string): AuditRow[] | undefined {
   for (let i = 0; i + 3 < fields.length; i += 4)
     if (!fields[i + 2]!.startsWith("!")) ignored.set(fields[i + 3]!, `${fields[i]}:${fields[i + 1]}`)
   return [...new Set([...onDisk, ...tracked])].sort().flatMap((path): AuditRow[] => {
-    if (isLocal(path, commit)) return tracked.has(path) && path !== ".board/log/events.ndjson" ? [{ path, problem: "local_tracked" }] : []
+    if (isLocal(path, flags)) return tracked.has(path) && path !== ".board/log/events.ndjson" ? [{ path, problem: "local_tracked" }] : []
     if (!onDiskSet.has(path)) return []
     const rule = ignored.get(path)
     return rule ? [{ path, problem: "shared_ignored", rule }] : []

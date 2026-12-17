@@ -1,0 +1,112 @@
+import { spawn } from "node:child_process"
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import type { IncomingMessage, ServerResponse } from "node:http"
+import { join } from "node:path"
+import { blobPath } from "./store.ts"
+
+const BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"])
+const MAX_JPEG = 4 * 1024 * 1024
+const TIMEOUT_MS = 20_000
+
+export type PreviewTool = { bin: string; args: (blob: string, out: string) => string[] }
+
+export const DEFAULT_PREVIEW_TOOLS: PreviewTool[] = [
+  { bin: "sips", args: (blob, out) => ["-s", "format", "jpeg", "-Z", "2048", blob, "--out", out] },
+  { bin: "heif-convert", args: (blob, out) => ["-q", "85", blob, out] },
+]
+
+export function isHeif(head: Buffer): boolean {
+  return head.length >= 12 && head.subarray(4, 8).toString("ascii") === "ftyp" && BRANDS.has(head.subarray(8, 12).toString("ascii"))
+}
+
+const inflight = new Map<string, Promise<string | undefined>>()
+
+function run(bin: string, args: string[]): Promise<"ok" | "enoent" | "fail"> {
+  return new Promise((resolve) => {
+    const child = spawn(bin, args, { stdio: "ignore" })
+    let settled = false
+    const done = (value: "ok" | "enoent" | "fail") => { if (!settled) { settled = true; clearTimeout(timer); resolve(value) } }
+    const timer = setTimeout(() => { child.kill("SIGKILL"); done("fail") }, TIMEOUT_MS)
+    child.on("error", (error) => done((error as NodeJS.ErrnoException).code === "ENOENT" ? "enoent" : "fail"))
+    child.on("close", (code) => done(code === 0 ? "ok" : "fail"))
+  })
+}
+
+function jpegOk(path: string): boolean {
+  let fd: number | undefined
+  try {
+    const size = statSync(path).size
+    if (size < 3 || size > MAX_JPEG) return false
+    fd = openSync(path, "r")
+    const head = Buffer.alloc(3)
+    if (readSync(fd, head, 0, 3, 0) < 3) return false
+    return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff
+  } catch { return false } finally { if (fd !== undefined) closeSync(fd) }
+}
+
+function ensureCache(boardDir: string) {
+  const dir = join(boardDir, "cache")
+  mkdirSync(join(dir, "previews"), { recursive: true })
+  const ignore = join(dir, ".gitignore")
+  try { if (lstatSync(ignore).isFile()) return } catch { /* write */ }
+  writeFileSync(ignore, "*\n")
+}
+
+async function convert(boardDir: string, sha: string, tools: PreviewTool[]): Promise<string | undefined> {
+  const blob = blobPath(boardDir, sha)
+  if (!blob) return
+  let head: Buffer
+  try { head = readFileSync(blob).subarray(0, 16) } catch { return }
+  if (!isHeif(head)) return
+  ensureCache(boardDir)
+  const dest = join(boardDir, "cache", "previews", `${sha}.jpg`)
+  try { if (lstatSync(dest).isFile() && jpegOk(dest)) return dest } catch { /* convert */ }
+  const tmp = join(boardDir, "cache", "previews", `${sha}.${process.pid}.tmp.jpg`)
+  try {
+    for (const tool of tools) {
+      rmSync(tmp, { force: true })
+      const result = await run(tool.bin, tool.args(blob, tmp))
+      if (result === "enoent") continue
+      if (result === "ok" && jpegOk(tmp)) { renameSync(tmp, dest); return dest }
+      break
+    }
+  } catch { /* discard */ } finally { rmSync(tmp, { force: true }) }
+  rmSync(dest, { force: true })
+  return
+}
+
+export function previewPath(boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS): Promise<string | undefined> {
+  const current = inflight.get(sha)
+  if (current) return current
+  const job = convert(boardDir, sha, tools).finally(() => inflight.delete(sha))
+  inflight.set(sha, job)
+  return job
+}
+
+const secure = {
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "sandbox; default-src 'none'",
+}
+
+export async function servePreview(req: IncomingMessage, res: ServerResponse, boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS): Promise<void> {
+  if (!/^[a-f0-9]{64}$/.test(sha)) {
+    res.writeHead(404, { ...secure, "Cache-Control": "no-store" })
+    res.end()
+    return
+  }
+  const path = await previewPath(boardDir, sha, tools)
+  if (!path) {
+    res.writeHead(404, { ...secure, "Cache-Control": "no-store" })
+    res.end()
+    return
+  }
+  const body = readFileSync(path)
+  res.writeHead(200, {
+    ...secure,
+    "Cache-Control": "private, max-age=31536000, immutable",
+    "Content-Type": "image/jpeg",
+    "Content-Length": String(body.length),
+  })
+  if (req.method === "HEAD") { res.end(); return }
+  res.end(body)
+}

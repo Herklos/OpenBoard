@@ -24,38 +24,52 @@ export function devPluginWarning(version: string): string {
   return `plugin loads from this checkout's src/plugin.ts (dev entry), not the installed openboard ${version}`
 }
 const INSTALL = ".board/install.json"
-export const ignoreLines = (commitJournal: boolean) => [
+export type CommitFlags = { journal?: boolean; attachments?: boolean }
+
+export const ignoreLines = (flags: CommitFlags = {}) => [
   ".board/state/", ".board/records/", ".board/BOARD.md",
-  ...(commitJournal ? [".board/log/*.tmp"] : [".board/log/"]),
+  ...(flags.journal ? [".board/log/*.tmp"] : [".board/log/"]),
   ".board/runner.stop",
-  ...(commitJournal ? [".board/log/.lock"] : []),
-  ".board/inbox/", ".board/chat/", ".board/attachments/", ".board/.domain-*/", ".board/**/*.bak-*", ".gitignore.bak-*",
+  ...(flags.journal ? [".board/log/.lock"] : []),
+  ".board/inbox/", ".board/chat/",
+  ...(flags.attachments ? [".board/attachments/.tmp/"] : [".board/attachments/"]),
+  ".board/cache/",
+  ".board/.domain-*/", ".board/**/*.bak-*", ".gitignore.bak-*",
 ]
+
+/** `journal.commit` and `attachments.commit` in .board/config.yaml. Both default to local. */
+export function commitFlags(root: string): { journal: boolean; attachments: boolean } {
+  try {
+    const raw = parse(readFileSync(join(root, ".board", "config.yaml"), "utf8"))
+    return { journal: raw?.journal?.commit === true, attachments: raw?.attachments?.commit === true }
+  } catch { return { journal: false, attachments: false } }
+}
 
 /** `journal.commit: true` in .board/config.yaml keeps the journal in git. The default keeps it local. */
 export function journalCommit(root: string): boolean {
-  try { return parse(readFileSync(join(root, ".board", "config.yaml"), "utf8"))?.journal?.commit === true }
-  catch { return false }
+  return commitFlags(root).journal
 }
 
 export const RUNTIME_DIRS = [".board/inbox", ".board/state"]
 
-export function missingIgnoreLines(text: string, commitJournal = false): string[] {
+export function missingIgnoreLines(text: string, flags: CommitFlags = {}): string[] {
   const have = text.split("\n").map((line) => line.trim())
-  return ignoreLines(commitJournal).filter((line) => !have.includes(line) && !have.includes(line.replace(/\/$/, "")) && !have.includes(line.replace(/\/?$/, "/")))
+  return ignoreLines(flags).filter((line) => !have.includes(line) && !have.includes(line.replace(/\/$/, "")) && !have.includes(line.replace(/\/?$/, "/")))
 }
 
 const covers = (have: string, line: string) => have === line || have === line.replace(/\/$/, "") || have === line.replace(/\/?$/, "/")
 
 /** Ignore text after this install. With `journal.commit`, the directory rule is dropped so `events.ndjson` can be added. */
-export function gitignoreText(text: string, commitJournal = false): string {
-  const drop = commitJournal ? new Set([".board/log/", ".board/log", "/.board/log/", "/.board/log"]) : new Set<string>()
+export function gitignoreText(text: string, flags: CommitFlags = {}): string {
+  const drop = new Set<string>()
+  if (flags.journal) for (const line of [".board/log/", ".board/log", "/.board/log/", "/.board/log"]) drop.add(line)
+  if (flags.attachments) for (const line of [".board/attachments/", ".board/attachments", "/.board/attachments/"]) drop.add(line)
   const lines = text.length ? text.split("\n") : []
   if (lines.at(-1) === "") lines.pop()
   const kept = lines.filter((line) => !drop.has(line.trim()))
-  for (const line of ignoreLines(commitJournal))
+  for (const line of ignoreLines(flags))
     if (!kept.some((have) => covers(have.trim(), line))) kept.push(line)
-  if (!commitJournal) {
+  if (!flags.journal) {
     const bare = (line: string) => line.trim().replace(/^\//, "")
     const ignoresDir = (line: string) => !line.trim().startsWith("!") && covers(bare(line), ".board/log/")
     const unignores = (line: string) => {
@@ -212,7 +226,7 @@ export function planInit(target: string, o: InitOptions): { plan: Plan; report: 
   const ignoreStat = lstatSync(ig, { throwIfNoEntry: false })
   if (!ignoreStat || ignoreStat.isFile()) {
     const old = ignoreStat ? readFileSync(ig, "utf8") : ""
-    const next = gitignoreText(old, journalCommit(dir))
+    const next = gitignoreText(old, commitFlags(dir))
     if (next !== old) {
       plan.push({ path: ".gitignore", data: next })
       r.gitignore = ignoreStat ? "appended" : "created"

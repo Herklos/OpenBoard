@@ -14,20 +14,26 @@ export function attachmentsDir(boardDir: string): string {
   return join(boardDir, "attachments")
 }
 
-export function storeBytes(boardDir: string): number {
+export function storeUsage(boardDir: string): { bytes: number; files: number } {
   const dir = attachmentsDir(boardDir)
   let names: string[]
-  try { names = readdirSync(dir) } catch { return 0 }
-  let total = 0
+  try { names = readdirSync(dir) } catch { return { bytes: 0, files: 0 } }
+  let bytes = 0
+  let files = 0
   for (const name of names) {
     if (name === ".tmp" || name.startsWith(".")) continue
     const full = join(dir, name)
     let st
     try { st = lstatSync(full) } catch { continue }
     if (st.isSymbolicLink() || !st.isFile()) continue
-    total += st.size
+    bytes += st.size
+    files += 1
   }
-  return total
+  return { bytes, files }
+}
+
+export function storeBytes(boardDir: string): number {
+  return storeUsage(boardDir).bytes
 }
 
 function commitTemp(boardDir: string, tmp: string, bytes: number, head: Buffer, sha256: string): PutResult {
