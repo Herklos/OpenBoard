@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Clock, FileText, TriangleAlert, X } from "lucide-preact"
 import { getJson, postAction, writeMode } from "./data.ts"
-import { ContextDraftPanels, type ContextDraft, type ContextStale } from "./context-draft.tsx"
+import { ContextDraftPanels, type ContextDraft, type ContextStale } from "./context/draft.tsx"
 import { contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
 import { RulesSection } from "./rules.tsx"
 import { Button } from "./ui/button.tsx"

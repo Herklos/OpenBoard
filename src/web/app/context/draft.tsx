@@ -1,8 +1,8 @@
 import { useState } from "preact/hooks"
 import { TriangleAlert } from "lucide-preact"
-import { postAction } from "./data.ts"
-import { DRAFT_FIELDS, DRAFT_LABELS, contextSaveFromDraft, saveFieldsLabel } from "./context-model.ts"
-import { Button } from "./ui/button.tsx"
+import { postAction } from "../data.ts"
+import { DRAFT_FIELDS, DRAFT_LABELS, contextSaveFromDraft, saveFieldsLabel } from "../context-model.ts"
+import { Button } from "../ui/button.tsx"
 
 export type DraftField = { value: string; current: string; evidence: { label: string; ref: string }[] }
 export type ContextDraft = {

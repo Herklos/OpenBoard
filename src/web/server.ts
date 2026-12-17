@@ -582,8 +582,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const baseVersion = readBase(payload.baseVersion)
     if (baseVersion === false) return json(res, 400, { error: "invalid" })
     delete payload.clickId
-    const cardBase = payload.action === "context_edit" ? undefined : baseVersion
-    if (payload.action !== "context_edit") delete payload.baseVersion
+    const keepBase = payload.action === "context_edit" || payload.action === "context_save"
+    const cardBase = keepBase ? undefined : baseVersion
+    if (!keepBase) delete payload.baseVersion
     const meta = { ...(typeof clickId === "string" ? { click: clickId } : {}), ...(typeof cardBase === "number" ? { baseVersion: cardBase } : {}) }
     if (typeof clickId === "string") {
       const prior = clicks.take(clickId)
