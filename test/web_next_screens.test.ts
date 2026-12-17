@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
+import { appendActivity } from "../src/activity.ts"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
@@ -243,7 +244,11 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
   board.submit("s-new", newer.id, { evidence: PASS, summary: "newer" })
   board.claim("reviewer", { ...B, session: "s-new-rev", agent: "reviewer" }, newer.id)
   board.file({ kind: "task", title: "Filter chips", body: "Chip summary line" }, "owner")
+  board.note("runner_tool", { role: "builder", session: "s-new", tool: "Read" })
   board.close()
+  const now = new Date()
+  for (let i = 0; i < 12; i++) appendActivity(join(project.dir, ".board"), { session: "s-new", role: "builder", type: "tool", tool: i < 6 ? "Read" : "search", card: newer.id }, now)
+  appendActivity(join(project.dir, ".board"), { session: "s-new", role: "builder", type: "end", outcome: "advanced", card: newer.id, cost: 0.42, duration_ms: 12 * 60_000 }, now)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   const browser = await openChrome(chrome, "ob-next-screens-")
   try {
@@ -298,13 +303,40 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         probe = await browser.read(PROBE) as typeof probe
         assert.match(probe.text, /Activity/)
         assert.match(probe.text, /Sessions/)
-        assert.match(probe.text, /Cards done/)
-        assert.match(probe.text, /Most active/)
-        assert.ok(probe.feedIcons > 0, "activity row icon")
+        assert.match(probe.text, /Cards advanced/)
+        assert.match(probe.text, /Waiting on you/)
+        assert.doesNotMatch(probe.text, /Most active role/)
+        assert.doesNotMatch(probe.text, /Problems 0/)
+        assert.doesNotMatch(probe.text, /Agent used a tool/)
+        const activityProbe = await browser.read(`(() => {
+          const chart = document.querySelector("[data-activity-chart]")
+          const hours = chart ? [...chart.querySelectorAll("[data-hour]")] : []
+          const head = document.querySelector(".day-head")
+          const toolRow = [...document.querySelectorAll(".feed-row")].some((el) => /^\\s*agent used a tool/i.test(el.textContent || ""))
+          return {
+            cards: document.querySelectorAll("[data-activity-summary]").length,
+            hours: hours.length,
+            stubs: hours.filter((el) => el.hasAttribute("data-stub")).length,
+            sticky: head ? getComputedStyle(head).position : "",
+            toolRow,
+            alone: document.querySelector(".tool-fold"),
+          }
+        })()`) as { cards: number; hours: number; stubs: number; sticky: string; toolRow: boolean; alone: unknown }
+        assert.equal(activityProbe.cards, 1)
+        assert.ok(activityProbe.hours !== 1, "one stray hour bar")
+        if (activityProbe.hours > 1) assert.ok(activityProbe.stubs > 0, "empty hours are stubs")
+        assert.equal(activityProbe.sticky, "sticky")
+        assert.equal(activityProbe.toolRow, false)
+        assert.equal(activityProbe.alone, null)
+        const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+        await browser.read(axeSource)
+        const axe = await browser.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `activity ${theme} ${width} ${axe?.join("; ")}`)
         await browser.read(`location.hash = "#screen=activity&range=7d&filter=problems"; true`)
         await new Promise((resolve) => setTimeout(resolve, 80))
         probe = await browser.read(PROBE) as typeof probe
-        assert.match(probe.problemLabel, /^Problems \d+$/)
+        assert.equal(probe.problemLabel, "Problems")
+        assert.doesNotMatch(probe.problemLabel, /Problems 0/)
         assert.ok(probe.pressed.includes("7 d"))
         assert.equal(probe.overflow, false, `overflow activity ${width}`)
         await browser.read(`location.hash = "#screen=stats&since=30d"; true`)
