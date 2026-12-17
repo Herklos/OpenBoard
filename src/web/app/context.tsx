@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
-import { Clock, StickyNote, TriangleAlert, Users, X } from "lucide-preact"
+import { Bot, Clock, FileText, TriangleAlert, X } from "lucide-preact"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
 import { RulesSection } from "./rules.tsx"
@@ -150,7 +150,7 @@ export function ContextScreen() {
         </section>
         <div class="context-side">
         <div class="context-info">
-          <p class="callout callout-accent"><span class="callout-title"><Users size={16} aria-hidden="true" /><strong>Every agent reads this first</strong></span><span>Pitch, stage, focus, guidance and the notes are sent at the start of every agent session. Agents treat them as preferences; only you can edit them.</span></p>
+          <p class="callout callout-accent"><span class="callout-title"><Bot size={16} aria-hidden="true" /><strong>Every agent reads this first</strong></span><span>Pitch, stage, focus, guidance and the notes are sent at the start of every agent session. Agents treat them as preferences; only you can edit them.</span></p>
         </div>
         <section class="card context-notes">
             <div class="note-head"><h2>Agent notes</h2><span class="count">{notes.length} of 5</span></div>
@@ -158,7 +158,7 @@ export function ContextScreen() {
             {notes.length === 0 ? <p class="empty">No agent notes yet. Agents add notes about how the project works; you can delete them here.</p> : <ul class="note-list">
               {notes.map((note) => (
                 <li class="note-row" key={note.id}>
-                  <StickyNote size={16} aria-hidden="true" />
+                  <FileText size={16} aria-hidden="true" />
                   <div>
                     <strong>{note.title}</strong>
                     <div class="meta">{note.author} · {noteDateLabel(note.date)}</div>

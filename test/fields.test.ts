@@ -260,8 +260,8 @@ test("structured needs validate references and actions, stamp objects and projec
 test("verification persists verdicts and record views expose structured metadata", () => {
   const t = tmpBoard()
   const acceptance = [item("1")]
-  const id = readyTask(t, "task", { acceptance })
   const fields = { goal: "Ship", acceptance, risks: [{ text: "Open" }], evidence: { tests: { total: 1, passed: 1, failed: 0 } } }
+  const id = readyTask(t, "task", fields)
   for (const [verdict, result] of [["reject", "changes"], ["blocked", "blocked"], ["accept", "approved"]] as const) {
     if (verdict !== "accept") {
       t.board.claim("builder", A, id)
