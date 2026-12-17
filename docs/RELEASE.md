@@ -1,4 +1,4 @@
-# Release 0.12.3
+# Release 0.12.4
 
 This file does nothing. The repository does not publish or tag anything.
 
@@ -23,20 +23,20 @@ spikes/run_all.sh
 When the gate and the matrix are acceptable, set the version and the date, then commit, tag and push the tag.
 
 ```fish
-# edit package.json version to 0.12.3
-# edit the CHANGELOG heading to: ## 0.12.3 - YYYY-MM-DD
+# edit package.json version to 0.12.4
+# edit the CHANGELOG heading to: ## 0.12.4 - YYYY-MM-DD
 ```
 
 ```fish
-git commit -m "Release 0.12.3"
+git commit -m "Release 0.12.4"
 ```
 
 ```fish
-git tag -a v0.12.3
+git tag -a v0.12.4
 ```
 
 ```fish
-git push origin v0.12.3
+git push origin v0.12.4
 ```
 
 Build the local archive in a temporary directory if you want the tarball. Do not publish it from this file.
