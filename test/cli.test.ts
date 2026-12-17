@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { ROOT, tmp, tmpProject } from "./helpers.ts"
+import { ROOT, tmp, tmpProject, waitForInbox } from "./helpers.ts"
 import { Board } from "../src/store.ts"
 import { drainInbox } from "../src/inbox.ts"
 import { sandboxUsable } from "../src/sandbox.ts"
@@ -539,8 +539,7 @@ test("approve, reject and requeue print the new state", async () => {
   }
   const finish = async (args: string[]) => {
     const started = run(args)
-    for (let i = 0; i < 50 && !readdirSync(join(boardDir, "inbox")).some((name) => name.endsWith(".json")); i++)
-      await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForInbox(join(boardDir, "inbox"), { child: started.child })
     await drainInbox(board, boardDir)
     const code = await new Promise<number>((resolve) => started.child.once("exit", (code) => resolve(code ?? 1)))
     return { code, out: started.text() }
@@ -565,10 +564,8 @@ test("approve, reject and requeue print the new state", async () => {
   assert.doesNotMatch(filed.out, /\{"id"/)
   const moved = run(["file", "--kind", "spec_row", "--title", "Moved before read", "--wait", "3"])
   const movedInbox = join(boardDir, "inbox")
-  const movedUntil = Date.now() + 2000
-  let movedName = ""
-  while (!movedName && Date.now() < movedUntil) movedName = readdirSync(movedInbox).find((entry) => entry.endsWith(".json")) ?? ""
-  assert.ok(movedName, "file item was not deposited")
+  assert.ok(await waitForInbox(movedInbox), "file item was not deposited")
+  const movedName = readdirSync(movedInbox).find((entry) => entry.endsWith(".json")) ?? ""
   await drainInbox(board, boardDir)
   const movedId = board.records().find((record) => record.title === "Moved before read")!.id
   board.claim("planner", { session: "s-move", model: "anthropic/claude-opus-5-5", agent: "planner" }, movedId)
@@ -588,10 +585,8 @@ test("approve, reject and requeue print the new state", async () => {
   board.verify("s-rev-3", held.id, { verdict: "accept" })
   const raced = run(["reject", held.id, "--note", "hold it", "--wait", "3"])
   const inbox = join(boardDir, "inbox")
-  const deadline = Date.now() + 2000
-  let name = ""
-  while (!name && Date.now() < deadline) name = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
-  assert.ok(name, "reject item was not deposited")
+  assert.ok(await waitForInbox(inbox), "reject item was not deposited")
+  const name = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
   const item = JSON.parse(readFileSync(join(inbox, name), "utf8"))
   board.note("inbox_applied", { item: item.id, action: "reject", result: { id: held.id, phase: "held", step: "human.approve" } })
   board.decide(held.id, "reject", "hold it")
@@ -610,10 +605,8 @@ test("approve, reject and requeue print the new state", async () => {
   board.claim("reviewer", { session: "s-rev-4", model: "openai/gpt-6.2-sol", agent: "reviewer" }, again.id)
   board.verify("s-rev-4", again.id, { verdict: "accept" })
   const recovered = run(["reject", again.id, "--note", "hold it", "--wait", "3"])
-  const until = Date.now() + 2000
-  let recoveredName = ""
-  while (!recoveredName && Date.now() < until) recoveredName = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
-  assert.ok(recoveredName)
+  assert.ok(await waitForInbox(inbox))
+  const recoveredName = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
   const recoveredItem = JSON.parse(readFileSync(join(inbox, recoveredName), "utf8"))
   board.note("inbox_applied", { item: recoveredItem.id, action: "reject", result: { id: again.id, phase: "held", step: "human.approve" } })
   board.decide(again.id, "reject", "hold it")
@@ -630,10 +623,8 @@ test("approve, reject and requeue print the new state", async () => {
   board.claim("reviewer", { session: "s-rev-5", model: "openai/gpt-6.2-sol", agent: "reviewer" }, crashed.id)
   board.verify("s-rev-5", crashed.id, { verdict: "accept" })
   const stopped = run(["reject", crashed.id, "--note", "hold it", "--wait", "3"])
-  const crashUntil = Date.now() + 2000
-  let crashName = ""
-  while (!crashName && Date.now() < crashUntil) crashName = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
-  assert.ok(crashName)
+  assert.ok(await waitForInbox(inbox))
+  const crashName = readdirSync(inbox).find((entry) => entry.endsWith(".json")) ?? ""
   const crashItem = JSON.parse(readFileSync(join(inbox, crashName), "utf8"))
   board.runStamped({ via: "cli", item: crashItem.id, by: { role: "owner" } }, () => {
     board.decide(crashed.id, "reject", "hold it")

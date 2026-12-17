@@ -11,7 +11,7 @@ import { drainInbox } from "../src/inbox.ts"
 import { Board, BoardError } from "../src/store.ts"
 import { runTool, TOOLS } from "../src/tools.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { A, ROOT, tmp, tmpBoard } from "./helpers.ts"
+import { A, ROOT, tmp, tmpBoard, waitForInbox } from "./helpers.ts"
 
 const PLAN = { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }
 
@@ -254,12 +254,7 @@ test("file and repeat commands deposit inbox items and refuse bad values", async
   child.stderr?.setEncoding("utf8")
   child.stdout?.on("data", (chunk) => { out += chunk })
   child.stderr?.on("data", (chunk) => { out += chunk })
-  for (let i = 0; i < 50; i++) {
-    const waiting = readdirSync(join(held.boardDir, "inbox")).filter((name) => name.endsWith(".json"))
-    if (waiting.length) break
-    if (child.exitCode !== null) break
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
+  await waitForInbox(join(held.boardDir, "inbox"), { child })
   const live = Board.open(held.logPath, loadConfig(held.boardDir))
   await drainInbox(live, held.boardDir)
   const exit = await new Promise<number>((resolve) => child.once("exit", (value) => resolve(value ?? 1)))
@@ -301,12 +296,7 @@ test("file and repeat commands deposit inbox items and refuse bad values", async
     child.stderr?.setEncoding("utf8")
     child.stdout?.on("data", (chunk) => { text += chunk })
     child.stderr?.on("data", (chunk) => { text += chunk })
-    for (let i = 0; i < 50; i++) {
-      const waiting = readdirSync(join(held.boardDir, "inbox")).filter((name) => name.endsWith(".json"))
-      if (waiting.length) break
-      if (child.exitCode !== null) break
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    }
+    await waitForInbox(join(held.boardDir, "inbox"), { child })
     await drainInbox(applying, held.boardDir)
     const status = await new Promise<number>((resolve) => child.once("exit", (value) => resolve(value ?? 1)))
     return { status, text }

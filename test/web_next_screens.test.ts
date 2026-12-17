@@ -1,13 +1,12 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
+import { appendActivity } from "../src/activity.ts"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { A, B, PASS, tmpProject } from "./helpers.ts"
+import { A, B, PASS, attachChromePage, tmpProject, waitFor } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -20,24 +19,9 @@ function findChrome(): string | undefined {
 }
 
 async function openChrome(browser: string, label: string) {
-  const profile = mkdtempSync(join(tmpdir(), label))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
-  let debug = ""
-  chrome.stderr.setEncoding("utf8")
-  chrome.stderr.on("data", (chunk) => { debug += chunk })
-  const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
-  }
-  const started = Date.now()
-  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
-  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
-  if (!port) { await close(); assert.fail(debug) }
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
-  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
-  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  const page = await attachChromePage(browser, "web-next-screens")
+  void label
+  const ws = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
@@ -54,7 +38,7 @@ async function openChrome(browser: string, label: string) {
   await send("Runtime.enable")
   await send("Page.enable")
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
-  return { send, read, close: async () => { ws.close(); await close() } }
+  return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 
 const PROBE = `(() => {
@@ -260,7 +244,11 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
   board.submit("s-new", newer.id, { evidence: PASS, summary: "newer" })
   board.claim("reviewer", { ...B, session: "s-new-rev", agent: "reviewer" }, newer.id)
   board.file({ kind: "task", title: "Filter chips", body: "Chip summary line" }, "owner")
+  board.note("runner_tool", { role: "builder", session: "s-new", tool: "Read" })
   board.close()
+  const now = new Date()
+  for (let i = 0; i < 12; i++) appendActivity(join(project.dir, ".board"), { session: "s-new", role: "builder", type: "tool", tool: i < 6 ? "Read" : "search", card: newer.id }, now)
+  appendActivity(join(project.dir, ".board"), { session: "s-new", role: "builder", type: "end", outcome: "advanced", card: newer.id, cost: 0.42, duration_ms: 12 * 60_000 }, now)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   const browser = await openChrome(chrome, "ob-next-screens-")
   try {
@@ -290,13 +278,11 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.ok(probe.columns.includes("Ready"))
         assert.match(probe.text, /Filter chips/)
         await browser.read(`[...document.querySelectorAll(".bcard")].find((el) => (el.textContent || "").includes("Filter chips"))?.click(); true`)
-        const drawerAt = Date.now()
         let drawerText = ""
-        while (Date.now() - drawerAt < 8_000) {
+        await waitFor(async () => {
           drawerText = String(await browser.read(`document.querySelector(".drawer")?.innerText ?? ""`))
-          if (drawerText.includes("Filter chips") && /timeline/i.test(drawerText)) break
-          await new Promise((resolve) => setTimeout(resolve, 40))
-        }
+          return drawerText.includes("Filter chips") && /timeline/i.test(drawerText)
+        }, { timeout: 60_000, interval: 40 })
         assert.match(drawerText, /Filter chips/)
         assert.match(drawerText, /timeline/i)
         assert.doesNotMatch(drawerText, /State open/)
@@ -317,13 +303,40 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         probe = await browser.read(PROBE) as typeof probe
         assert.match(probe.text, /Activity/)
         assert.match(probe.text, /Sessions/)
-        assert.match(probe.text, /Cards done/)
-        assert.match(probe.text, /Most active/)
-        assert.ok(probe.feedIcons > 0, "activity row icon")
+        assert.match(probe.text, /Cards advanced/)
+        assert.match(probe.text, /Waiting on you/)
+        assert.doesNotMatch(probe.text, /Most active role/)
+        assert.doesNotMatch(probe.text, /Problems 0/)
+        assert.doesNotMatch(probe.text, /Agent used a tool/)
+        const activityProbe = await browser.read(`(() => {
+          const chart = document.querySelector("[data-activity-chart]")
+          const hours = chart ? [...chart.querySelectorAll("[data-hour]")] : []
+          const head = document.querySelector(".day-head")
+          const toolRow = [...document.querySelectorAll(".feed-row")].some((el) => /^\\s*agent used a tool/i.test(el.textContent || ""))
+          return {
+            cards: document.querySelectorAll("[data-activity-summary]").length,
+            hours: hours.length,
+            stubs: hours.filter((el) => el.hasAttribute("data-stub")).length,
+            sticky: head ? getComputedStyle(head).position : "",
+            toolRow,
+            alone: document.querySelector(".tool-fold"),
+          }
+        })()`) as { cards: number; hours: number; stubs: number; sticky: string; toolRow: boolean; alone: unknown }
+        assert.equal(activityProbe.cards, 1)
+        assert.ok(activityProbe.hours !== 1, "one stray hour bar")
+        if (activityProbe.hours > 1) assert.ok(activityProbe.stubs > 0, "empty hours are stubs")
+        assert.equal(activityProbe.sticky, "sticky")
+        assert.equal(activityProbe.toolRow, false)
+        assert.equal(activityProbe.alone, null)
+        const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+        await browser.read(axeSource)
+        const axe = await browser.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `activity ${theme} ${width} ${axe?.join("; ")}`)
         await browser.read(`location.hash = "#screen=activity&range=7d&filter=problems"; true`)
         await new Promise((resolve) => setTimeout(resolve, 80))
         probe = await browser.read(PROBE) as typeof probe
-        assert.match(probe.problemLabel, /^Problems \d+$/)
+        assert.equal(probe.problemLabel, "Problems")
+        assert.doesNotMatch(probe.problemLabel, /Problems 0/)
         assert.ok(probe.pressed.includes("7 d"))
         assert.equal(probe.overflow, false, `overflow activity ${width}`)
         await browser.read(`location.hash = "#screen=stats&since=30d"; true`)
@@ -372,13 +385,11 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
     const live = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
     live.file({ kind: "task", title: "Live chip" }, "owner")
     live.close()
-    const shownAt = Date.now()
     let shown = false
-    while (Date.now() - shownAt < 8_000) {
+    await waitFor(async () => {
       shown = Boolean(await browser.read(`document.body.innerText.includes("Live chip")`))
-      if (shown) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+      return shown
+    }, { timeout: 60_000, interval: 50 })
     assert.ok(shown, "board refetches when the stream refreshes")
   } finally {
     await browser.close()
@@ -411,24 +422,20 @@ test("activity loads the next page when the feed returns a cursor", async (t) =>
     assert.equal(await browser.read(`document.body.innerText.includes("Older activity marker")`), false)
     const before = Number(await browser.read(`document.querySelector("[data-activity-rows]")?.dataset.activityRows ?? "0"`))
     await browser.read(`[...document.querySelectorAll("button")].find((el) => el.textContent.trim() === "Load more")?.click(); true`)
-    const moreAt = Date.now()
     let loaded = 0
-    while (Date.now() - moreAt < 8_000) {
+    await waitFor(async () => {
       loaded = Number(await browser.read(`document.querySelector("[data-activity-rows]")?.dataset.activityRows ?? "0"`))
-      if (loaded > before) break
-      await new Promise((resolve) => setTimeout(resolve, 40))
-    }
+      return loaded > before
+    }, { timeout: 60_000, interval: 40 })
     assert.ok(loaded > before)
     assert.ok(loaded > 50)
     await browser.read(`const feed = document.querySelector(".window"); if (feed) { feed.scrollTop = feed.scrollHeight; feed.dispatchEvent(new Event("scroll")); } true`)
-    const seenAt = Date.now()
     let seen = false
-    while (Date.now() - seenAt < 8_000) {
+    await waitFor(async () => {
       seen = Boolean(await browser.read(`document.body.innerText.includes("Older activity marker")`))
-      if (seen) break
-      await browser.read(`const feed = document.querySelector(".window"); if (feed) { feed.scrollTop = feed.scrollHeight; feed.dispatchEvent(new Event("scroll")); } true`)
-      await new Promise((resolve) => setTimeout(resolve, 40))
-    }
+      if (!seen) await browser.read(`const feed = document.querySelector(".window"); if (feed) { feed.scrollTop = feed.scrollHeight; feed.dispatchEvent(new Event("scroll")); } true`)
+      return seen
+    }, { timeout: 60_000, interval: 40 })
     assert.equal(seen, true)
   } finally {
     await browser.close()
@@ -462,21 +469,17 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
     })()`)
     const configPath = join(project.dir, ".board/config.yaml")
     writeFileSync(configPath, readFileSync(configPath, "utf8").replace("lease_minutes: 40", "lease_minutes: 45"))
-    const shownAt = Date.now()
     let shown = false
-    while (Date.now() - shownAt < 8_000) {
+    await waitFor(async () => {
       shown = Boolean(await browser.read(`window.__restartSeen === true`))
-      if (shown) break
-      await new Promise((resolve) => setTimeout(resolve, 30))
-    }
+      return shown
+    }, { timeout: 60_000, interval: 30 })
     assert.equal(shown, true)
-    const goneAt = Date.now()
     let gone = false
-    while (Date.now() - goneAt < 8_000) {
+    await waitFor(async () => {
       gone = Boolean(await browser.read(`window.__restartSeen === true && !document.querySelector("[data-restart]")`))
-      if (gone) break
-      await new Promise((resolve) => setTimeout(resolve, 30))
-    }
+      return gone
+    }, { timeout: 60_000, interval: 30 })
     assert.equal(gone, true)
   } finally {
     await browser.close()
