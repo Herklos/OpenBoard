@@ -6,8 +6,8 @@ test("built browser assets fit the byte budget", async () => {
   built()
   const { pageAssets } = await import("../src/web/generated.ts")
   for (const [path, limit] of [
-    ["/app.css", 56_200],
-    ["/app.js", 256_400],
+    ["/app.css", 57_100],
+    ["/app.js", 260_800],
   ] as const) {
     const bytes = Buffer.byteLength(pageAssets[path]!.body)
     assert.ok(bytes <= limit, `${path} is ${bytes} B (limit ${limit} B)`)

@@ -1,4 +1,4 @@
-export type Attachment = { sha256: string; name: string; type: string; bytes: number; at: string; purpose?: string; role?: string; session?: string; note?: string }
+export type Attachment = { sha256: string; name: string; type: string; bytes: number; at: string; purpose?: string; role?: string; session?: string; model?: string; note?: string }
 
 type EventLike = { type: string; ts?: string; data: Record<string, unknown> }
 
@@ -14,6 +14,7 @@ export function attachmentsOf(events: readonly EventLike[], id: string): Attachm
       const purpose = text("purpose")
       const role = text("role")
       const session = text("session")
+      const model = text("model")
       const note = text("note")
       list.push({
         sha256,
@@ -24,6 +25,7 @@ export function attachmentsOf(events: readonly EventLike[], id: string): Attachm
         ...(purpose ? { purpose } : {}),
         ...(role ? { role } : {}),
         ...(session ? { session } : {}),
+        ...(model ? { model } : {}),
         ...(note ? { note } : {}),
       })
     } else if (event.type === "attachment_removed") {

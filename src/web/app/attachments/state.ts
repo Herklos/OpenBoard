@@ -11,6 +11,12 @@ export type AttachItem = {
   retry?: boolean
   sha256?: string
   preview?: string
+  purpose?: string
+  role?: string
+  session?: string
+  model?: string
+  note?: string
+  at?: string
 }
 
 export type IncomingFile = { key: string; name: string; size: number; type: string; preview?: string }
