@@ -123,7 +123,7 @@ const HELP = `openboard ${version}
                                         start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|normal|verbose overrides .board/config.yaml observability.terminal (default normal)
 
 file, signal, approve, reject, requeue, cancel, start, runner, repeat, link, unlink, context set, context generate, context save, context discard, context approve and context dismiss write .board/inbox/ and do not call a model. An approve or reject note is at most 2000 characters.
-list, show, board, tree, stats, status, tail, rebuild, export, verify, doctor, inbox, context, context list and web never write .board/log/. In write mode web only queues .board/inbox/.
+list, show, board, tree, stats, status, tail, rebuild, export, verify, doctor, inbox, context, context list, context draft and web never write .board/log/. In write mode web only queues .board/inbox/.
 up starts opencode serve here (the server writes the journal) and web; it never writes .board/log/ itself.
 doctor only reads; doctor --fix writes only the files listed in its plan.
 inbox --clear-rejected deletes files in .board/inbox/rejected/ only.
