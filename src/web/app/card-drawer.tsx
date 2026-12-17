@@ -67,7 +67,12 @@ function TimelineBlock({ group, expanded, onToggle }: { group: TimelineGroup; ex
   }
   return (
     <li>
-      <button type="button" class="timeline-toggle" aria-expanded={expanded ? "true" : "false"} onClick={() => onToggle(!expanded)}>
+      <button type="button" class="timeline-toggle" aria-expanded={expanded ? "true" : "false"} onClick={() => onToggle(!expanded)} onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return
+        event.preventDefault()
+        onToggle(!expanded)
+        event.currentTarget.focus()
+      }}>
         <span class="chev"><ChevronRight size={16} aria-hidden="true" /></span>
         <EventIcon event={{ seq: 0, t: "", verb: group.outcome || group.label }} />
         <span>{bits.join(" · ")}</span>
