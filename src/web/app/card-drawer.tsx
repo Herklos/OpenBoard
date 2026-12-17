@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel, routeKey } from "./data.ts"
+import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel, revision, routeKey, writeMode } from "./data.ts"
 import { formatHash, hashParams, hashPath } from "./route.ts"
 import { ActionRow } from "./actions.tsx"
 import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Copy, FileText, GitBranch, Pencil, Play, Search, Square, Terminal, X } from "lucide-preact"
@@ -10,6 +10,7 @@ import { leaseView } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
+import { AttachSection, type SavedAttachment } from "./attachments/section.tsx"
 
 
 function list(value: unknown): Record<string, unknown>[] {
@@ -177,6 +178,11 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
     return () => { stop = true; clearTimeout(timer) }
   }, [id, attempt])
   useEffect(() => {
+    let stop = false
+    void loadRecord(id).then((row) => { if (!stop && row) setRecord(row) }).catch(() => {})
+    return () => { stop = true }
+  }, [id, revision.value])
+  useEffect(() => {
     const incoming = liveEvents.value.filter((row) => row.card === id)
     if (!incoming.length) return
     setEvents((current) => {
@@ -295,6 +301,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             : <span class={`pill pill-${chip.tone}`}>{chip.text}</span>
         ) : null}
         {summary ? <section class="drawer-section"><h3>Summary</h3><p><Inline text={summary} /></p></section> : null}
+        {phase === "ready" ? <AttachSection id={id} readOnly={!writeMode.value} saved={list(row.attachments) as SavedAttachment[]} /> : null}
         {sentLabel ? (
           <p class="callout callout-danger">
             <span class="callout-title"><strong>{sentLabel}</strong>{typeof sent?.rule === "string" && sent.rule ? <span>rule {sent.rule}</span> : null}</span>

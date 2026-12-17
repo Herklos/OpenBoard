@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle, CirclePause, CircleX, FileText, GitBranch, Pencil, Play, Search, Square, TriangleAlert } from "lucide-preact"
+import { AlertCircle, AlertTriangle, CirclePause, CircleX, FileText, GitBranch, Paperclip, Pencil, Play, Search, Square, TriangleAlert } from "lucide-preact"
 import type { LucideIcon } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks"
 import { doneSummary } from "../../view-query.ts"
@@ -48,6 +48,7 @@ type Card = {
   repeat?: { cadence: string; run: number }
   whoLine?: { role?: string; verb: string; since: string; live: boolean }
   cost: { usd: number; partial?: boolean; budgetUsd?: number } | null
+  attachments?: number
 }
 type Column = { stage: string; cards: Card[] }
 type EpicOption = { id: string; title: string; done: number; total: number; draft: boolean }
@@ -311,6 +312,7 @@ function CardView({ card }: { card: Card }) {
         <span class="type-tile" role="img" aria-label={card.type}><Icon size={14} aria-hidden="true" /></span>
         <span class="bcard-id">{card.id}</span>
         {card.repeat?.cadence ? <span class="bcard-repeat">↻ {card.repeat.cadence}</span> : null}
+        {card.attachments ? <span class="bcard-att"><Paperclip size={14} aria-hidden="true" />{card.attachments}<span class="clip"> attachment{card.attachments === 1 ? "" : "s"}</span></span> : null}
       </header>
       {card.ctx ? (
         <p class="bcard-ctx">

@@ -9,6 +9,8 @@ import { ComposerFields } from "./form.tsx"
 import { keptNote, kindById, kindGroups, removedNote, resolveDomain, taskTypeFor, type FieldDef } from "./kinds.ts"
 import { ParentPicker } from "./parent.tsx"
 import { composerPayload } from "./payload.ts"
+import { attachHint, fileBlocked, payloadAttachments, type AttachItem } from "../attachments/state.ts"
+import { AttachTray } from "../attachments/tray.tsx"
 
 const KIND_KEY = "openboard-kind"
 
@@ -50,6 +52,7 @@ export function Composer({ onClose }: { onClose: () => void }) {
   const [server, setServer] = useState("")
   const [pending, setPending] = useState(false)
   const [picker, setPicker] = useState(false)
+  const [attach, setAttach] = useState<AttachItem[]>([])
   const [known, setKnown] = useState<{ id: string; title: string; state?: string }[]>([])
   const row = kindById(kindId)
   const groups = kindGroups(domains.value, domainName.value)
@@ -113,9 +116,14 @@ export function Composer({ onClose }: { onClose: () => void }) {
       return
     }
     if (pending || !write) return
+    if (fileBlocked(attach)) {
+      const live = document.getElementById("composer-live")
+      if (live) live.textContent = document.getElementById("composer-hint")?.textContent ?? ""
+      return
+    }
     setPending(true)
     setServer("")
-    const res = await postAction({ action: "file", ...composerPayload({ id: kindId, installed, values, lines, taskType: shownType, parent: parent || undefined }) })
+    const res = await postAction({ action: "file", ...composerPayload({ id: kindId, installed, values, lines, taskType: shownType, parent: parent || undefined, attachments: payloadAttachments(attach) }) })
     setPending(false)
     if (res.status !== 202) { setServer(res.outcome); return }
     try { sessionStorage.setItem(KIND_KEY, kindId) } catch { /* ignore */ }
@@ -165,14 +173,15 @@ export function Composer({ onClose }: { onClose: () => void }) {
           onPick={() => setPicker(true)}
           onSpec={() => choose("spec")}
         />
+        <AttachTray readOnly={!write} onItems={setAttach} />
         <div class="composer-foot">
-          <p class="hint" id="composer-hint">{row.hint}</p>
+          <p class="hint" id="composer-hint">{attachHint(attach) || row.hint}</p>
           {server ? <div class="composer-bar bad" role="alert"><p>Could not file: {server}</p></div> : null}
           {!write ? <p class="composer-bar ro" id="composer-ro">This link is read-only. Open the write link from openboard web to file.</p> : null}
           <div class="composer-actions">
             <span class="composer-keys">{mac ? "⌘↵" : "Ctrl+↵"} to file · Esc to cancel</span>
             <Button label="Cancel" onClick={onClose} />
-            <button type="submit" class="btn btn-accent" disabled={pending || !write} aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby={write ? "composer-hint" : "composer-hint composer-ro"}>{pending ? "Filing…" : `File ${name}`}</button>
+            <button type="submit" class="btn btn-accent" disabled={pending || !write || fileBlocked(attach)} aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby={fileBlocked(attach) ? "composer-hint" : write ? "composer-hint" : "composer-hint composer-ro"}>{pending ? "Filing…" : `File ${name}`}</button>
           </div>
         </div>
       </form>

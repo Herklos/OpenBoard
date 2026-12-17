@@ -109,7 +109,7 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
       assert.equal(res.headers["cache-control"], "no-store")
       assert.equal(res.headers["x-content-type-options"], "nosniff")
       assert.equal(res.headers["referrer-policy"], "no-referrer")
-      assert.equal(res.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+      assert.equal(res.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'")
       assert.equal(res.headers["access-control-allow-origin"], undefined)
       assert.equal(res.body.includes(web.token), false)
       assert.doesNotMatch(res.body, /Visible task|events\.ndjson|"seq"/)
@@ -171,7 +171,7 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
       assert.equal(sample.headers["cache-control"], "no-store")
       assert.equal(sample.headers["x-content-type-options"], "nosniff")
       assert.equal(sample.headers["referrer-policy"], "no-referrer")
-      assert.equal(sample.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+      assert.equal(sample.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'")
       assert.equal(sample.headers["access-control-allow-origin"], undefined)
     }
     const manifest = await call(web.port, "GET", "/manifest.webmanifest", auth(web.token))

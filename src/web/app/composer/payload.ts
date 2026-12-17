@@ -16,6 +16,7 @@ export function composerPayload(input: {
   lines?: Record<string, string[]>
   taskType?: string
   parent?: string
+  attachments?: { sha256: string; name: string }[]
 }): Record<string, unknown> {
   const row = kindById(input.id)
   const values = input.values ?? {}
@@ -40,5 +41,6 @@ export function composerPayload(input: {
     body: parts.join("\n\n"),
     ...(acceptance.length ? { fields: { acceptance: acceptance.map((text, index) => ({ id: `a${index + 1}`, text })) } } : {}),
     ...(input.parent ? { parent: input.parent } : {}),
+    ...(input.attachments?.length ? { attachments: input.attachments } : {}),
   }
 }

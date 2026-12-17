@@ -43,6 +43,7 @@ import { modelsOfferedFromEnv } from "../models.ts"
 import { readSettings, setPaused, SettingsError, writeSettings } from "../settings.ts"
 import { fileURLToPath } from "node:url"
 import { getAttachment, putAttachment } from "../attachments/http.ts"
+import { recordAttachments, stampBoard } from "../attachments/view.ts"
 
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
@@ -57,7 +58,7 @@ const POLL_MS = 1000
 const SECURITY = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'",
   "Referrer-Policy": "no-referrer",
 }
 
@@ -941,7 +942,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/board") {
         const board = Board.openReadOnly(logPath, config)
         try {
-          return json(res, 200, boardTab(board, {
+          return json(res, 200, stampBoard(board, boardTab(board, {
             now: new Date(),
             scope: search.get("scope") ?? undefined,
             q: search.get("q") ?? undefined,
@@ -950,7 +951,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             type: search.get("type") ?? undefined,
             blocked: search.get("blocked") === "1",
             done: search.get("done") ?? undefined,
-          }))
+          })))
         } finally { board.close() }
       }
       const view = /^\/api\/view\/([A-Za-z0-9_-]+)$/.exec(decoded)
@@ -975,7 +976,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           return line.type === "tool" && typeof line.ok === "boolean" && (line.card === record[1] || claimed.has(line.session))
         })
         return send(res, 200, JSON.stringify({
-          ...view, ...(tools.length ? {
+          ...view, ...recordAttachments(logPath, config, record[1]!), ...(tools.length ? {
             stepCount: tools.length,
             steps: tools.slice(-50).map((line) => line.tool ?? "Tool call"),
           } : {}),

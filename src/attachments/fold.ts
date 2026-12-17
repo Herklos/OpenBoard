@@ -24,3 +24,24 @@ export function attachmentsOf(events: readonly EventLike[], id: string): Attachm
   }
   return list
 }
+
+export function attachmentCounts(events: readonly EventLike[]): Map<string, number> {
+  const lists = new Map<string, string[]>()
+  for (const event of events) {
+    if (event.type !== "attachment_added" && event.type !== "attachment_removed") continue
+    const id = event.data.id
+    const sha256 = event.data.sha256
+    if (typeof id !== "string" || typeof sha256 !== "string") continue
+    const list = lists.get(id) ?? []
+    if (!lists.has(id)) lists.set(id, list)
+    if (event.type === "attachment_added") {
+      if (!list.includes(sha256)) list.push(sha256)
+    } else {
+      const index = list.indexOf(sha256)
+      if (index >= 0) list.splice(index, 1)
+    }
+  }
+  const counts = new Map<string, number>()
+  for (const [id, list] of lists) if (list.length) counts.set(id, list.length)
+  return counts
+}
