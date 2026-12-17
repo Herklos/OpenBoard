@@ -104,11 +104,46 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     assert.equal(marks.empty, false)
     await page.read(`document.querySelector("[data-slot=new] button")?.click(); true`)
     assert.equal(await page.until(`document.querySelector("[data-attach]")`), true)
-    const upload = release()
+    await page.read(`(() => {
+      const origOpen = XMLHttpRequest.prototype.open
+      const origSend = XMLHttpRequest.prototype.send
+      window.__heldSend = []
+      window.__sawDisabled = null
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this.__hold = method === "PUT" && String(url).includes("/api/attachment")
+        return origOpen.apply(this, arguments)
+      }
+      XMLHttpRequest.prototype.send = function(body) {
+        if (this.__hold) { window.__heldSend.push({ xhr: this, body }); return }
+        return origSend.call(this, body)
+      }
+      window.__releaseUpload = () => {
+        XMLHttpRequest.prototype.open = origOpen
+        XMLHttpRequest.prototype.send = origSend
+        const row = window.__heldSend.shift()
+        if (!row) return false
+        origSend.call(row.xhr, row.body)
+        return true
+      }
+      const form = document.querySelector("[data-composer]")
+      const obs = new MutationObserver(() => {
+        if (window.__sawDisabled !== null) return
+        if (!form.querySelector("[data-s=up]")) return
+        window.__sawDisabled = form.querySelector("button[type=submit]")?.disabled === true
+      })
+      obs.observe(form, { subtree: true, childList: true, attributes: true })
+      return true
+    })()`)
+    const heldPut = page.paused()
     await page.setFile("[data-composer] [data-attach]", [small])
-    assert.equal(await page.until(`document.querySelector("[data-composer] button[type=submit]")?.disabled === true`), true)
-    await upload
+    assert.equal(await page.until(`window.__heldSend.length === 1 && window.__sawDisabled !== null`), true)
+    assert.equal(await page.read(`window.__sawDisabled`), true)
+    assert.equal(await page.read(`document.querySelector("[data-composer] button[type=submit]")?.disabled === true`), true)
+    assert.equal(await page.read(`window.__releaseUpload()`), true)
+    const pausedPut = await heldPut
+    await page.send("Fetch.continueRequest", { requestId: pausedPut.requestId })
     assert.equal(await page.until(`document.querySelector("[data-composer] [data-s=done]")`), true)
+    assert.equal(await page.read(`document.querySelector("[data-composer] button[type=submit]")?.disabled === false`), true)
     await page.setFile("[data-composer] [data-attach]", [big])
     assert.equal(await page.until(`[...document.querySelectorAll("[data-composer] .att-i")].some((node) => node.textContent.includes("Over 10 MB"))`), true)
     assert.match(String(await page.read(`document.querySelector("#composer-hint")?.textContent || ""`)), /won't be attached/)

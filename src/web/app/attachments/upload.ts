@@ -104,6 +104,8 @@ export function useUploads() {
   return { items, note, addFiles, remove, retry }
 }
 
+export type Uploads = ReturnType<typeof useUploads>
+
 export function useSurfaceFiles(host: { current: HTMLElement | null }, readOnly: boolean, addFiles: (files: File[]) => void, onReadOnly: () => void) {
   const bag = useRef({ readOnly, addFiles, onReadOnly })
   bag.current = { readOnly, addFiles, onReadOnly }

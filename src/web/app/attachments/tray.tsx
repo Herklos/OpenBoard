@@ -1,16 +1,13 @@
 import { h } from "preact"
-import { useEffect, useRef } from "preact/hooks"
+import { useRef } from "preact/hooks"
 import { Paperclip } from "lucide-preact"
-import { attachHint, attachLabel, CAP, type AttachItem } from "./state.ts"
+import { attachHint, attachLabel, CAP } from "./state.ts"
 import { AttachChip, FileButton } from "./chip.tsx"
-import { useSurfaceFiles, useUploads } from "./upload.ts"
+import { useSurfaceFiles, type Uploads } from "./upload.ts"
 
-export function AttachTray(props: { readOnly: boolean; onItems: (items: AttachItem[]) => void }) {
-  const { items, note, addFiles, remove, retry } = useUploads()
+export function AttachTray(props: { readOnly: boolean; uploads: Uploads }) {
+  const { items, note, addFiles, remove, retry } = props.uploads
   const host = useRef<HTMLDivElement>(null)
-  const onItems = useRef(props.onItems)
-  onItems.current = props.onItems
-  useEffect(() => { onItems.current(items) }, [items])
   useSurfaceFiles(host, props.readOnly, addFiles, () => document.getElementById("composer-ro")?.focus())
   const label = attachLabel(items)
   return h("div", { class: "att", ref: host, "data-drop": "Drop to attach", role: "group", "aria-label": "Attachments" },
