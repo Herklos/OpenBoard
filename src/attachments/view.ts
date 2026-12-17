@@ -4,10 +4,18 @@ import { Board } from "../store.ts"
 import { attachmentCounts, attachmentsOf } from "./fold.ts"
 import { blobPath } from "./store.ts"
 
-export function recordAttachments(logPath: string, config: Config, id: string): { attachments?: { sha256: string; name: string; type: string; bytes: number }[] } {
+export function recordAttachments(logPath: string, config: Config, id: string): { attachments?: { sha256: string; name: string; type: string; bytes: number; at?: string; purpose?: string; role?: string; session?: string; model?: string; note?: string }[] } {
   const board = Board.openReadOnly(logPath, config)
   try {
-    const rows = attachmentsOf(board.events, id).map(({ sha256, name, type, bytes }) => ({ sha256, name, type, bytes }))
+    const rows = attachmentsOf(board.events, id).map(({ sha256, name, type, bytes, at, purpose, role, session, model, note }) => ({
+      sha256, name, type, bytes,
+      ...(at ? { at } : {}),
+      ...(purpose ? { purpose } : {}),
+      ...(role ? { role } : {}),
+      ...(session ? { session } : {}),
+      ...(model ? { model } : {}),
+      ...(note ? { note } : {}),
+    }))
     return rows.length ? { attachments: rows } : {}
   } finally { board.close() }
 }
@@ -26,13 +34,18 @@ export function stampBoard<T>(board: Board, body: T): T {
   return body
 }
 
-export function attachmentPayload(board: Board, id: string): { name: string; type: string; bytes: number; path: string }[] | undefined {
+export function attachmentPayload(board: Board, id: string): { name: string; type: string; bytes: number; path: string; purpose?: string; by?: string; session?: string }[] | undefined {
   const boardDir = dirname(dirname(board.logPath))
   const rows = []
   for (const row of attachmentsOf(board.events, id)) {
     const path = blobPath(boardDir, row.sha256)
     if (!path) continue
-    rows.push({ name: row.name, type: row.type, bytes: row.bytes, path })
+    rows.push({
+      name: row.name, type: row.type, bytes: row.bytes, path,
+      ...(row.purpose ? { purpose: row.purpose } : {}),
+      ...(row.role ? { by: row.role } : {}),
+      ...(row.session ? { session: row.session } : {}),
+    })
   }
   return rows.length ? rows : undefined
 }
@@ -45,5 +58,8 @@ export function withAttachments<T extends object>(board: Board, id: string, body
 export function showAttachmentLines(events: Parameters<typeof attachmentsOf>[0], id: string): string[] {
   const rows = attachmentsOf(events, id)
   if (!rows.length) return []
-  return ["Attachments:", ...rows.map((row) => `  ${row.name}  ${row.type}  ${row.bytes}  ${row.sha256.slice(0, 12)}`)]
+  return ["Attachments:", ...rows.map((row) => {
+    const mark = [row.purpose, row.role].filter((part) => part).join("  ")
+    return `  ${row.name}${mark ? `  ${mark}` : ""}  ${row.type}  ${row.bytes}  ${row.sha256.slice(0, 12)}`
+  })]
 }

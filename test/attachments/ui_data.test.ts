@@ -34,8 +34,13 @@ test("the record view lists attachments and a board card count is omitted at zer
   board.close()
   const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
   try {
-    const record = JSON.parse((await call(web.port, `/api/record/${withFile}`, web.token)).body) as { attachments?: { sha256: string; name: string; type: string; bytes: number }[] }
-    assert.deepEqual(record.attachments, [{ sha256: stored.sha256, name: "shot.png", type: stored.type, bytes: stored.bytes }])
+    const record = JSON.parse((await call(web.port, `/api/record/${withFile}`, web.token)).body) as { attachments?: { sha256: string; name: string; type: string; bytes: number; at?: string }[] }
+    const row = record.attachments?.[0]
+    assert.equal(row?.sha256, stored.sha256)
+    assert.equal(row?.name, "shot.png")
+    assert.equal(row?.type, stored.type)
+    assert.equal(row?.bytes, stored.bytes)
+    assert.match(row?.at ?? "", /T/)
     const bare = JSON.parse((await call(web.port, `/api/record/${empty}`, web.token)).body) as { attachments?: unknown }
     assert.equal(bare.attachments, undefined)
     const tab = JSON.parse((await call(web.port, "/api/board", web.token)).body) as { columns: { cards: { id: string; attachments?: number }[] }[] }

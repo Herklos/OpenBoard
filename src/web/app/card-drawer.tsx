@@ -10,6 +10,7 @@ import { leaseView } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
+import { applyAttachmentTimeline, sessionOrdinals } from "./attachments/lines.ts"
 import { AttachSection, type SavedAttachment } from "./attachments/section.tsx"
 import { useRecordReload } from "./attachments/reload.ts"
 
@@ -206,7 +207,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const evidence = list(row.evidence && typeof row.evidence === "object" ? (row.evidence as { files?: unknown }).files : [])
   const usage = row.usage && typeof row.usage === "object" ? row.usage as { tokens?: unknown; cost_usd?: unknown } : {}
   const seenSeq = new Set(events.map((event) => event.seq))
-  const timeline = groupEvents([...events, ...historyEvents(list(row.history)).filter((event) => !seenSeq.has(event.seq))], row.lease)
+  const timeline = applyAttachmentTimeline(groupEvents([...events, ...historyEvents(list(row.history)).filter((event) => !seenSeq.has(event.seq))], row.lease), events)
   const visible = timeline.slice(0, shown)
   const summary = summaryText(row.goal, row.body)
   const review = reviewCopy(row)
@@ -294,7 +295,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             : <span class={`pill pill-${chip.tone}`}>{chip.text}</span>
         ) : null}
         {summary ? <section class="drawer-section"><h3>Summary</h3><p><Inline text={summary} /></p></section> : null}
-        {phase === "ready" ? <AttachSection id={id} readOnly={!writeMode.value} saved={list(row.attachments) as SavedAttachment[]} /> : null}
+        {phase === "ready" ? <AttachSection id={id} readOnly={!writeMode.value} ordinals={sessionOrdinals(events)} saved={list(row.attachments) as SavedAttachment[]} /> : null}
         {sentLabel ? (
           <p class="callout callout-danger">
             <span class="callout-title"><strong>{sentLabel}</strong>{typeof sent?.rule === "string" && sent.rule ? <span>rule {sent.rule}</span> : null}</span>

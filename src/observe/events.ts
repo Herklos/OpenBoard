@@ -1,4 +1,5 @@
 import { shortenTarget, type ActivityLine } from "../activity.ts"
+import { attachmentsOf } from "../attachments/fold.ts"
 import type { Role } from "../config.ts"
 import { logText } from "../tail.ts"
 import { clip, isObject, type JournalEvent } from "./shared.ts"
@@ -26,7 +27,7 @@ export type CardEvent = {
   seq: number
   t: string
   session?: string
-  kind: "tool" | "status" | "runner" | "handoff" | "worklog"
+  kind: "tool" | "status" | "runner" | "handoff" | "worklog" | "attach"
   verb: string
   target?: string
   durationMs?: number
@@ -79,12 +80,21 @@ function buildStream(events: readonly JournalEvent[], activity: readonly Activit
   const cursor = new Map<string, number>()
   const phase = new Map<string, string>()
   const claimRole = new Map<string, string>()
+  const liveFiles = card ? new Set(attachmentsOf(events, card).map((row) => row.sha256)) : new Set<string>()
   const built: CardEvent[] = []
   for (const event of events) {
     if (typeof event.seq !== "number") continue
     const data = event.data
     const session = dataSession(data)
     const role = dataRole(data)
+    if (card && event.type === "attachment_added" && data.id === card && typeof data.sha256 === "string" && liveFiles.has(data.sha256)) {
+      const purpose = typeof data.purpose === "string" && data.purpose ? data.purpose : undefined
+      built.push({
+        seq: event.seq, t: event.ts, kind: "attach", verb: "Attached", target: typeof data.name === "string" && data.name ? data.name : "file",
+        ...(session ? { session } : {}), ...(role ? { role } : {}), ...(purpose ? { reason: purpose } : {}),
+      })
+      continue
+    }
     const id = typeof data.id === "string" ? data.id : card
     if (card && data.id === card && event.type === "claimed" && role) claimRole.set(card, role)
     if (!card && scope.session && session === scope.session && event.type === "claimed" && role && typeof data.id === "string") claimRole.set(data.id, role)
