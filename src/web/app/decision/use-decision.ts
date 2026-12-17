@@ -33,16 +33,21 @@ export function useDecision(id: string, badge: string): DecisionView {
   const [live, setLive] = useState("")
   const [tick, setTick] = useState(0)
   const prev = useRef<{ kind: DecisionKind; action: DecisionAction }>({ kind: "idle", action: "approve" })
+  const pending = useRef<{ action: DecisionAction; at: number } | null>(null)
   const stamp = useRef<{ requestId: string; age: number; at: number } | null>(null)
   const card = useRef(id)
   const switched = card.current !== id
-  if (switched) card.current = id
+  if (switched) {
+    card.current = id
+    pending.current = null
+  }
   const sentNow = switched ? null : sent
   const appliedNow = switched ? null : applied
   const liveNow = switched ? "" : live
   useEffect(() => {
     stamp.current = null
     prev.current = { kind: "idle", action: "approve" }
+    pending.current = null
     setSent(null)
     setApplied(null)
     setLive("")
@@ -81,10 +86,19 @@ export function useDecision(id: string, badge: string): DecisionView {
     return () => clearTimeout(timer)
   }, [id, inboxItems.value, writerAlive.value, tick])
   useEffect(() => {
+    if (pendingKind(kind)) {
+      pending.current = { action, at: sentNow?.at ?? pending.current?.at ?? Date.now() }
+    } else if (kind === "refused" && pending.current) {
+      const sentAge = Date.now() - pending.current.at
+      const newer = inboxRefused.value.some((row) => row.target === id && (row.action === "approve" || row.action === "reject") && row.ageMs <= 600000 && row.ageMs <= sentAge)
+      if (newer) pending.current = null
+    }
     const was = prev.current
-    if (pendingKind(was.kind) && kind === "idle" && badge !== "Needs review") {
-      setApplied({ action: was.action, badge })
-      setLive(was.action === "approve" ? `Approved. Moved to ${badge}.` : `Rejected. Moved back to ${badge}.`)
+    const remembered = pending.current
+    if (remembered && kind === "idle" && badge !== "Needs review") {
+      pending.current = null
+      setApplied({ action: remembered.action, badge })
+      setLive(remembered.action === "approve" ? `Approved. Moved to ${badge}.` : `Rejected. Moved back to ${badge}.`)
     } else if (kind === "queued" && was.kind !== "queued" && was.kind !== "slow") {
       setLive(action === "approve" ? "Approval sent." : "Rejection sent.")
     } else if (kind === "offline" && was.kind !== "offline") {
@@ -94,7 +108,7 @@ export function useDecision(id: string, badge: string): DecisionView {
       setLive(action === "approve" ? `Approval didn\u2019t apply. ${reason}` : `Rejection didn\u2019t apply. ${reason}`)
     }
     prev.current = { kind, action }
-  }, [kind, action, badge, raw.reason, id])
+  }, [kind, action, badge, raw.reason, id, sentNow, inboxRefused.value])
   useEffect(() => {
     if (!appliedNow) return
     const root = document.querySelector?.(".drawer")
