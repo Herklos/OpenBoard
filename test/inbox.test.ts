@@ -488,11 +488,8 @@ test("the CLI queues a file and shows a reader as a server that will apply it", 
   assert.match(help.out, /openboard approve/)
   assert.match(help.out, /openboard start/)
   const webAt = help.out.indexOf("openboard web")
-  const writers = ["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner", "repeat", "link", "unlink", "context set", "context generate", "context save", "context discard", "context approve", "context dismiss"]
-  const readers = ["list", "show", "board", "tree", "stats", "status", "tail", "rebuild", "export", "verify", "doctor", "inbox", "context", "context list", "context draft", "web"]
-  const listed = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
-  const fileAt = help.out.indexOf(`${listed(writers)} write`)
-  const readAt = help.out.indexOf(`${listed(readers)} never write`)
+  const fileAt = help.out.indexOf("file, signal, approve, reject, requeue, cancel, start, runner, repeat, link, unlink, context set, context generate, context save, context discard, context approve and context dismiss write")
+  const readAt = help.out.indexOf("list, show, board, tree, stats, status, tail, rebuild, export, verify, doctor, inbox, context, context list, context draft and web never write")
   const clearAt = help.out.indexOf("inbox --clear-rejected deletes")
   assert.ok(webAt > 0 && webAt < fileAt && fileAt < readAt && readAt < clearAt)
   const unknown = p.cli(["file", "--kind", "spec_row", "--title", "x", "--nope"])

@@ -7,9 +7,8 @@ import { createInterface } from "node:readline"
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isLegacyRunnerTrigger, LEGACY_RUNNER_LIMITS, loadConfig, splitsTasks } from "./config.ts"
-import { contextProblems, contextVersion, readContext } from "./context.ts"
-import { suggestionRows } from "./context-suggestions.ts"
-import { contextDraftView } from "./context-draft.ts"
+import { contextProblems, contextVersion } from "./context.ts"
+import { contextDraftWrite, contextList, contextSentence, printDraft } from "./context/cli.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { runnerAvailability } from "./runner.ts"
 import { localTime } from "./clock.ts"
@@ -1107,41 +1106,6 @@ function repeatFlags(rest: string[], boardDir: string) {
   }
 }
 
-function contextList(boardDir: string, out: (s: string) => void) {
-  const context = readContext(boardDir)
-  out(`version: ${contextVersion(boardDir).version}`)
-  for (const field of ["pitch", "stage", "focus", "guidance"] as const) {
-    const value = context[field]
-    if (value) out(`${field}: ${value}`)
-  }
-  const logPath = join(boardDir, "log", "events.ndjson")
-  if (!existsSync(logPath)) return
-  const board = Board.openReadOnly(logPath, loadConfig(boardDir))
-  try {
-    for (const row of suggestionRows(board.events, boardDir)) {
-      const who = row.task ? `${row.role}, ${row.task.id}` : row.role
-      out(`${row.id} ${row.field}: "${row.from}" -> "${row.to}" (${who}): ${row.reason}`)
-    }
-  } finally { board.close() }
-}
-
-function printDraft(boardDir: string, out: (s: string) => void) {
-  const logPath = join(boardDir, "log", "events.ndjson")
-  if (!existsSync(logPath)) { out("No context draft."); return }
-  const board = Board.openReadOnly(logPath, loadConfig(boardDir))
-  try {
-    const draft = contextDraftView(board, boardDir)
-    if (!draft) { out("No context draft."); return }
-    out(`${draft.status} ${draft.id} base ${draft.baseVersion}${draft.stale ? " stale" : ""}`)
-    const run = [draft.run.agent, draft.run.model].filter(Boolean).join(" ")
-    if (run) out(run)
-    for (const [field, row] of Object.entries(draft.fields)) {
-      if (!row) continue
-      out(`${field}: ${row.value}`)
-    }
-  } finally { board.close() }
-}
-
 async function contextGesture(rest: string[], boardDir: string, out: (s: string) => void, err: (s: string) => void): Promise<number> {
   const usage = `Usage: openboard context [list]\n       openboard context set [--pitch "…"] [--stage Idea|MVP|Live|Maintenance] [--focus "…"] [--guidance "…"] [--wait <s>]\n       openboard context generate [--update] [--wait <s>]\n       openboard context draft\n       openboard context save <draft> --accept f1,f2 [--edit f=value] [--wait <s>]\n       openboard context discard <draft> [--wait <s>]\n       openboard context approve <id> [--wait <s>]\n       openboard context dismiss <id> [--wait <s>]`
   knownFlags(rest, new Set(["--wait", "--pitch", "--stage", "--focus", "--guidance", "--update", "--accept", "--edit"]))
@@ -1154,47 +1118,10 @@ async function contextGesture(rest: string[], boardDir: string, out: (s: string)
     contextList(boardDir, out)
     return 0
   }
-  if (sub === "draft" && positional.length === 1) {
-    printDraft(boardDir, out)
-    return 0
-  }
+  if (sub === "draft" && positional.length === 1) { printDraft(boardDir, out); return 0 }
   if (refuseNewerFormat(join(boardDir, "log", "events.ndjson"), boardDir, err)) return 1
-  if (sub === "generate" && positional.length === 1) {
-    const parsed = actionFrom({ action: "context_generate", mode: rest.includes("--update") ? "update" : "fill" })
-    if ("error" in parsed) throw new InitError(parsed.error, parsed.message ?? "Invalid generate.", "Pass --update to refresh a filled context.")
-    try {
-      const { name } = deposit(boardDir, "context_generate", parsed.args)
-      return finish(boardDir, name, wait, out, err, "file")
-    } catch (error) {
-      if (error instanceof BoardError) throw new InitError(error.code, error.message, error.next)
-      throw error
-    }
-  }
-  if (sub === "save" && positional.length === 2) {
-    const draftId = positional[1]!
-    const fields: Record<string, { decision: string; value?: string }> = {}
-    const accept = flagValue(rest, "--accept")
-    if (accept && !accept.startsWith("-")) {
-      for (const field of accept.split(",").map((part) => part.trim()).filter(Boolean)) fields[field] = { decision: "accepted" }
-    }
-    for (let i = 0; i < rest.length; i++) {
-      if (rest[i] !== "--edit") continue
-      const raw = rest[i + 1]
-      if (!raw || raw.startsWith("-") || !raw.includes("=")) throw new InitError("usage", usage, "Pass --edit field=value.")
-      const cut = raw.indexOf("=")
-      fields[raw.slice(0, cut)] = { decision: "edited", value: raw.slice(cut + 1) }
-    }
-    const parsed = actionFrom({ action: "context_save", draftId, baseVersion: contextVersion(boardDir).version, fields })
-    if ("error" in parsed) throw new InitError(parsed.error, parsed.message ?? "Invalid draft save.", "Accept or edit at least one field.")
-    const { name } = deposit(boardDir, "context_save", parsed.args)
-    return finish(boardDir, name, wait, out, err, "context-set")
-  }
-  if (sub === "discard" && positional.length === 2) {
-    const parsed = actionFrom({ action: "context_draft_discard", id: positional[1] })
-    if ("error" in parsed) throw new InitError(parsed.error, parsed.message ?? "Invalid draft.", "Pass a draft id.")
-    const { name } = deposit(boardDir, "context_draft_discard", parsed.args)
-    return finish(boardDir, name, wait, out, err, "context-discard")
-  }
+  const drafted = await contextDraftWrite(sub, positional, rest, boardDir, out, err, usage, wait, finish)
+  if (drafted !== undefined) return drafted
   if (sub === "set" && positional.length === 1) {
     const args: Record<string, unknown> = {}
     for (const field of ["pitch", "stage", "focus", "guidance"] as const) {
@@ -1263,17 +1190,6 @@ function linkSentence(boardDir: string, cmd: string, text: string, name: string)
   }
   if (typeof body.closed === "string") line += ` and cancelled ${body.closed}`
   return line
-}
-function contextSentence(cmd: string, text: string): string {
-  if (text.startsWith("queued ")) return QUEUED_LINE
-  let body: { id?: unknown; outcome?: unknown; saved?: unknown }
-  try { body = JSON.parse(text) } catch { return text }
-  const id = typeof body.id === "string" ? body.id : ""
-  if (cmd === "context-set" && body.saved === true) return "saved context"
-  if (cmd === "context-approve" && body.outcome === "approved" && id) return `approved ${id}`
-  if (cmd === "context-dismiss" && body.outcome === "dismissed" && id) return `dismissed ${id}`
-  if (cmd === "context-discard" && body.outcome === "discarded" && id) return `discarded ${id}`
-  return text
 }
 function repeatSentence(boardDir: string, text: string, name: string): string {
   if (text.startsWith("queued ")) return QUEUED_LINE

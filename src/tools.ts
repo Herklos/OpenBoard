@@ -9,8 +9,8 @@ import { parkLine, projectionFacts, statusData, statusText, type StatusFacts } f
 import { boardHealth, boardNext } from "./health.ts"
 import { bareTaskWarning } from "./guards.ts"
 import { addAgentNote, boardDirFromLog } from "./context.ts"
-import { suggestContext, suggestNote } from "./context-suggestions.ts"
-import { draftContext } from "./context-draft.ts"
+import { suggestNote } from "./context-suggestions.ts"
+import { contextTools } from "./context/tools.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 import { viewsFromBoard } from "./views.ts"
 import { ancestorsOf, childrenOf, parentId, resolveRelation } from "./relations.ts"
@@ -393,36 +393,7 @@ export const TOOLS: ToolDef[] = [
       }
     },
   },
-  {
-    name: "board_context_suggest",
-    description: "Suggest a change to .board/context.yaml. Agent roles only. The owner approves or dismisses it. This does not write the file.",
-    input: obj({
-      field: { type: "string", enum: ["pitch", "stage", "focus", "guidance"] },
-      value: str("The new value. Empty clears the field."),
-      reason: str("Why, 1 to 300 characters"),
-    }, ["field", "value", "reason"]),
-    run: (b, who, i) => {
-      const name = who.agent
-      const role = name ? b.config.roles[name] : undefined
-      if (!name || name === "owner" || !role || role.mode === "interactive")
-        throw new BoardError("note_role", "Only an agent role can suggest context.", "The owner approves or dismisses a suggestion.")
-      return suggestContext(b, boardDirFromLog(b.logPath), name, i, who)
-    },
-  },
-  {
-    name: "board_context_draft",
-    description: "Propose .board/context.yaml fields from inside a context-scan task. Agent roles only. Does not write the file. Send only fields that should change.",
-    input: obj({
-      fields: { type: "object", description: "pitch, stage, focus or guidance, each {value, evidence:[{label, ref}]}" },
-    }, ["fields"]),
-    run: (b, who, i) => {
-      const name = who.agent
-      const role = name ? b.config.roles[name] : undefined
-      if (!name || name === "owner" || !role || role.mode === "interactive")
-        throw new BoardError("note_role", "Only an agent role can draft context.", "The owner saves or discards a draft.")
-      return draftContext(b, boardDirFromLog(b.logPath), i, who)
-    },
-  },
+  ...contextTools,
 ]
 
 /** Owner-only tool: registered for the owner agent and denied to every work agent in .opencode/agents. */

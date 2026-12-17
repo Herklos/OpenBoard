@@ -11,10 +11,9 @@ import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
-import { applyContextSave, contextVersion, deleteAgentNote } from "./context.ts"
+import { deleteAgentNote } from "./context.ts"
 import { approveSuggestion, dismissSuggestion } from "./context-suggestions.ts"
-import { discardContextDraft, fileContextScan, refuseGenerate, saveContextDraft } from "./context-draft.ts"
-import { loadConfig } from "./config.ts"
+import { applyContextAction, guardContextDeposit } from "./context/inbox.ts"
 import { applyRuleChange } from "./rules.ts"
 import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
@@ -116,14 +115,7 @@ export function appliedItemIds(board: Board): Set<string> {
 export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date(), via?: "web", proposalId?: string, meta?: { click?: string; baseVersion?: number }): { name: string; item: InboxItem } {
   const dir = inboxDir(boardDir)
   mkdirSync(dir, { recursive: true })
-  if (action === "context_generate") {
-    const mode = args.mode
-    if (mode !== "fill" && mode !== "update") throw new BoardError("invalid", "mode must be fill or update.", "Pass fill or update.")
-    const logPath = join(boardDir, "log", "events.ndjson")
-    const board = Board.openReadOnly(logPath, loadConfig(boardDir))
-    try { refuseGenerate(board, boardDir, mode, waitingItems(boardDir).map(({ item }) => item)) }
-    finally { board.close() }
-  }
+  if (action === "context_generate") guardContextDeposit(boardDir, action, args, waitingItems(boardDir).map(({ item }) => item))
   const id = randomBytes(8).toString("hex")
   const created_at = now.toISOString()
   const stamp = created_at.replace(/[-:]/g, "").replace(".", "").replace("Z", "Z")
@@ -444,37 +436,12 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         dismissSetup(board)
         result = { dismissed: true }
         break
-      case "context_generate": {
-        const mode = item.args.mode
-        if (mode !== "fill" && mode !== "update") throw invalid("schema_invalid", "mode must be fill or update.", "Pass fill or update.")
-        const dir = boardLayout(board.logPath).boardDir
-        const record = fileContextScan(board, dir, mode, waitingItems(dir).map(({ item: waiting }) => waiting), item.id)
-        const warning = bareTaskWarning(record)
-        result = { ...decisionState(record), kind: record.kind, title: record.title, ...(warning ? { warning } : {}) }
+      case "context_generate":
+      case "context_save":
+      case "context_draft_discard":
+      case "context_edit":
+        result = applyContextAction(board, item, waitingItems(boardLayout(board.logPath).boardDir).map(({ item: waiting }) => waiting))
         break
-      }
-      case "context_save": {
-        const dir = boardLayout(board.logPath).boardDir
-        result = saveContextDraft(board, dir, item.args, (fields, savedBy) => applyContextSave(dir, fields, savedBy))
-        break
-      }
-      case "context_draft_discard": {
-        const id = item.args.id
-        if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the draft id.")
-        result = discardContextDraft(board, id)
-        break
-      }
-      case "context_edit": {
-        const dir = boardLayout(board.logPath).boardDir
-        const base = item.args.baseVersion
-        const fields = item.args.fields
-        if (typeof base !== "number" || !Number.isInteger(base)) throw invalid("schema_invalid", "baseVersion is required.", "Reload and send the current version.")
-        if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw invalid("schema_invalid", "fields is required.", "Send the fields to save.")
-        if (contextVersion(dir).version !== base) throw new BoardError("context_stale", "Context changed since you loaded it.", "reload")
-        applyContextSave(dir, fields as Record<string, unknown>, "you")
-        result = { saved: true }
-        break
-      }
       case "context_suggestion_approve": {
         const id = item.args.id
         if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the suggestion id.")

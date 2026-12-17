@@ -22,8 +22,7 @@ import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from 
 import { boardHealth, boardNext } from "./health.ts"
 import { setupView } from "./setup.ts"
 import { BoardError, historyActorOf, stepLabel, type Board, type BoardRecord, type HistoryBy, type HistoryEntry, type NeedsReason, type RunnerState } from "./store.ts"
-import { suggestionRows } from "./context-suggestions.ts"
-import { contextDraftNeed } from "./context-draft.ts"
+import { contextNeeds } from "./context/needs.ts"
 import { clip } from "./text.ts"
 import { branchView } from "./worktree.ts"
 
@@ -958,9 +957,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const exposeStop = shownStop.stopped || shownStop.unknown ? shownStop : undefined
     const handoff = latestHandoff(state.events, byId)
     const usageToday = partialUsageText(todayUsage(state.events, now))
-    const contextDraft = contextDraftNeed(state.events)
-    const ids = opts.needsIds ? [...visible.map(({ id }) => id), ...(contextDraft ? [contextDraft.id] : [])] : undefined
-    out.needs = { items: capped.items, contextSuggestions: suggestionRows(state.events, opts.boardDir), ...(contextDraft ? { contextDraft } : {}), ...(ids ? { ids } : {}), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}), ...(handoff ? { latestHandoff: handoff } : {}), ...(usageToday ? { usageToday } : {}) }
+    out.needs = { items: capped.items, ...contextNeeds(state.events, opts.boardDir, opts.needsIds ? visible.map(({ id }) => id) : undefined), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}), ...(handoff ? { latestHandoff: handoff } : {}), ...(usageToday ? { usageToday } : {}) }
   }
 
   if (!want || want === "board") {

@@ -21,9 +21,8 @@ import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
-import { contextUpdatedAt, contextVersion, readContext, readNotes } from "../context.ts"
-import { suggestionRows } from "../context-suggestions.ts"
-import { contextDraftView } from "../context-draft.ts"
+import { contextVersion } from "../context.ts"
+import { contextPayload } from "../context/page.ts"
 import { readRules, rulesVersion } from "../rules.ts"
 import { readSavedViews, viewsRev } from "../saved-views.ts"
 import { BUILTIN_VIEW } from "../view-query.ts"
@@ -907,30 +906,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         return json(res, 200, readSettings(root, { templates, offered }))
       }
       if (path === "/api/rules") return json(res, 200, readRules(boardDir))
-      if (path === "/api/context") {
-        const context = readContext(boardDir)
-        const meta = contextVersion(boardDir)
-        const board = Board.openReadOnly(logPath, config)
-        let suggestions: ReturnType<typeof suggestionRows> = []
-        let draft: ReturnType<typeof contextDraftView> = null
-        try {
-          suggestions = suggestionRows(board.events, boardDir)
-          draft = contextDraftView(board, boardDir)
-        } finally { board.close() }
-        return json(res, 200, {
-          version: meta.version,
-          savedBy: meta.savedBy,
-          savedAt: meta.savedAt,
-          pitch: context.pitch ?? null,
-          stage: context.stage ?? null,
-          focus: context.focus ?? null,
-          guidance: context.guidance ?? null,
-          notes: readNotes(boardDir).map(({ id, title, author, date, text }) => ({ id, title, author, date, text })),
-          suggestions,
-          draft,
-          updatedAt: contextUpdatedAt(boardDir),
-        })
-      }
+      if (path === "/api/context") return json(res, 200, contextPayload(boardDir, logPath, config))
       if (path === "/api/views") {
         return json(res, 200, { builtin: [{ name: BUILTIN_VIEW, query: "" }], saved: readSavedViews(boardDir), rev: viewsRev(boardDir) })
       }

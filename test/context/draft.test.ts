@@ -3,16 +3,16 @@ import http from "node:http"
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { actionFrom } from "../src/actions.ts"
-import { run } from "../src/cli.ts"
-import { contextVersion, readContext } from "../src/context.ts"
-import { pendingDraft } from "../src/context-draft.ts"
-import { loadConfig } from "../src/config.ts"
-import { applyItem, deposit, drainInbox, type InboxItem } from "../src/inbox.ts"
-import { Board, BoardError, type BoardEvent } from "../src/store.ts"
-import { runTool, TOOLS } from "../src/tools.ts"
-import { viewsFromBoard } from "../src/views.ts"
-import { tmp, tmpBoard } from "./helpers.ts"
+import { actionFrom } from "../../src/actions.ts"
+import { run } from "../../src/cli.ts"
+import { contextVersion, readContext } from "../../src/context.ts"
+import { pendingDraft } from "../../src/context/draft.ts"
+import { loadConfig } from "../../src/config.ts"
+import { applyItem, deposit, drainInbox, type InboxItem } from "../../src/inbox.ts"
+import { Board, BoardError, type BoardEvent } from "../../src/store.ts"
+import { runTool, TOOLS } from "../../src/tools.ts"
+import { viewsFromBoard } from "../../src/views.ts"
+import { tmp, tmpBoard } from "../helpers.ts"
 
 function ev(type: string, data: Record<string, unknown>, ts: string, seq = 1): BoardEvent {
   return { seq, ts, type, data, prev: "0", hash: "0" }
@@ -167,7 +167,7 @@ test("GET /api/context returns a generating draft and a ready draft, and recompu
   writeFileSync(join(boardDir, "context.yaml"), "pitch: Old\nversion: 1\n")
   const filed = generate(board, "update")
   board.claim("planner", PLAN, filed.id)
-  const { startWeb } = await import("../src/web/server.ts")
+  const { startWeb } = await import("../../src/web/server.ts")
   const web = await startWeb({ root, host: "127.0.0.1", port: 0 })
   const get = () => new Promise<Record<string, unknown>>((resolve, reject) => {
     const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/context", method: "GET", headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` } }, (res) => {
