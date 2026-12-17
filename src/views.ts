@@ -12,6 +12,7 @@ import { acceptanceText, dependencies, guardBlockedSentence, openClaimGuard, pub
 import { runsBySeries, seriesBlock, type SeriesBlock } from "./repeat.ts"
 import { ancestorsOf, childrenOf, parentId } from "./relations.ts"
 import { rollup } from "./rollup.ts"
+import { cardVersions } from "./card-version.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
@@ -670,12 +671,14 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const block = seriesBlock(now, state.history(record.id)?.created ?? now.toISOString(), record.repeat, repeatRuns.get(record.id) ?? [], guard?.sentence ?? null)
     return { block, guard }
   }
+  const versions = cardVersions(state.events)
   function cardFields(record: BoardRecord, full = false) {
     const { goal, acceptance, scope, risks, notes } = record.fields
     const role = expectedRole(record) ?? roleOf(record.flow.slice(0, record.run.pos + 1).findLast((entry) => "step" in entry))
     const depends = full ? dependencies(record) : []
     const spend = usage?.get(record.id)
     return {
+      version: versions.get(record.id) ?? 0,
       ...(role ? { owner_role: role } : {}),
       ...(typeof goal === "string" && full ? { goal } : {}),
       ...(Array.isArray(acceptance) ? { acceptance } : typeof acceptance === "string" && full ? { legacyAcceptance: acceptance } : {}),
@@ -1090,12 +1093,69 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     }))
     const risks = capList(flat("risk"), BOUNDS.roadmap)
     const ideas = capList(flat("idea"), BOUNDS.roadmap)
-    if (treeCut || risks.truncated || ideas.truncated) cut = true
+    const stageNames = ["done", "review", "running", "ready", "needs_you", "draft"] as const
+    const cardKinds = new Set(["task", "spec", "spec_row", "epic", "milestone"])
+    const roadStage = (record: BoardRecord): (typeof stageNames)[number] | null => {
+      if (record.run.phase === "cancelled" || record.status === "cancelled") return null
+      if (record.run.phase === "failed" || record.status === "failed") return null
+      const lease = record.run.lease
+      if (record.run.phase === "leased" && lease && !record.run.leaseExpired && Date.parse(lease.expiresAt) > now.getTime()) return "running"
+      if (record.run.phase === "awaiting_approval" || record.run.phase === "held") return "needs_you"
+      if (record.run.phase === "done" || record.status === "done") return "done"
+      const role = record.run.pos >= record.flow.length ? "" : (stepLabel(record.flow[record.run.pos])?.split(".")[0] ?? "")
+      const klass = role ? state.config.roles[role]?.class : undefined
+      if (klass === "manager") return "draft"
+      if (klass === "validator") return "review"
+      return "ready"
+    }
+    const rows = index.records.filter((record) => record.kind === "release" || record.kind === "milestone")
+    const rowIds = new Set(rows.map((record) => record.id))
+    const linkedRows = (record: BoardRecord): string[] => {
+      const found = new Set<string>()
+      const seen = new Set<string>()
+      const stack = [record]
+      while (stack.length) {
+        const current = stack.pop()!
+        if (seen.has(current.id)) continue
+        seen.add(current.id)
+        for (const link of current.links) {
+          if (link.type !== "part_of" && link.type !== "targets") continue
+          if (rowIds.has(link.target)) found.add(link.target)
+          const next = byId.get(link.target)
+          if (next && !seen.has(next.id)) stack.push(next)
+        }
+      }
+      return [...found]
+    }
+    const stageByRow = new Map<string, Record<(typeof stageNames)[number], number>>()
+    for (const row of rows) stageByRow.set(row.id, { done: 0, review: 0, running: 0, ready: 0, needs_you: 0, draft: 0 })
+    for (const record of index.records) {
+      if (!cardKinds.has(record.kind) || rowIds.has(record.id)) continue
+      const stage = roadStage(record)
+      if (!stage) continue
+      for (const id of linkedRows(record)) stageByRow.get(id)![stage]++
+    }
+    const releaseRows = rows.map((record) => {
+      const stages = stageByRow.get(record.id)!
+      const total = stageNames.reduce((sum, name) => sum + stages[name], 0)
+      return {
+        id: record.id,
+        title: record.title,
+        kind: record.kind,
+        date: fieldOrNotSet(record.fields, "date"),
+        released: record.run.phase === "done" || record.status === "done",
+        stages,
+        toGo: total - stages.done,
+      }
+    }).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1))
+    const releaseList = capList(releaseRows, BOUNDS.roadmap)
+    if (treeCut || risks.truncated || ideas.truncated || releaseList.truncated) cut = true
     out.roadmap = {
       nodes: roots,
       risks: risks.items,
       ideas: ideas.items,
-      ...(treeCut || risks.truncated || ideas.truncated ? { truncated: true } : {}),
+      releases: releaseList.items,
+      ...(treeCut || risks.truncated || ideas.truncated || releaseList.truncated ? { truncated: true } : {}),
     }
   }
 
