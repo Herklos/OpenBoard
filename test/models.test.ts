@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join, relative } from "node:path"
 import { test } from "node:test"
-import { modelProblem, modelsOfferedSync, parseModels, projectDefinesProviders } from "../src/models.ts"
+import { modelProblem, modelsOfferedFromEnv, modelsOfferedSync, parseModels, projectDefinesProviders } from "../src/models.ts"
 import { tmp } from "./helpers.ts"
 
 test("parseModels reads one provider/model per line and ignores anything else", () => {
@@ -50,6 +50,8 @@ test("the catalog probe resolves a relative opencode path from the working direc
     chmodSync(script, 0o755)
     const rel = `./${relative(process.cwd(), script)}`
     assert.equal(modelsOfferedSync(rel, process.env)?.has("xai/grok-4.5"), true)
+    const { OPENBOARD_OPENCODE_BIN: _prev, ...rest } = process.env
+    assert.equal(modelsOfferedFromEnv({ ...rest, OPENBOARD_OPENCODE_BIN: rel })?.has("xai/grok-4.5"), true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
