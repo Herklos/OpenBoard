@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { viewsFromBoard } from "../src/views.ts"
 import { readyTask, tmpBoard } from "./helpers.ts"
 import { homePill } from "../src/web/app/model.ts"
-import { dayHeading, epicGroups, eventLabel, hourChart, kindChips, lastActivityCopy, metaLine, moveRow, pillKind, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, toolFold, usageName, windowRange } from "../src/web/app/present.ts"
+import { dayHeading, epicGroups, eventLabel, hourBars, hourChart, kindChips, lastActivityCopy, metaLine, moveRow, pillKind, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, toolFold, usageName, windowRange } from "../src/web/app/present.ts"
 
 test("board columns map engine columns and hide zero kind chips", () => {
   assert.equal(placeColumn({ column: "queued", status: "open" }), "draft")
@@ -84,6 +84,17 @@ test("an hourly chart keeps empty hours as stubs", () => {
   assert.equal(dayHeading("2026-12-16", new Date("2026-12-16T12:00:00Z")), "Today · Wed 16 Dec")
   assert.match(lastActivityCopy("2026-12-14T18:20:00Z", "24h").body, /Mon 14 Dec at 18:20/)
   assert.match(lastActivityCopy("2026-12-14T18:20:00Z", "24h").title, /24 hours/)
+})
+
+test("an hourly chart is hidden unless two buckets have events", () => {
+  assert.equal(hourBars([]), null)
+  assert.equal(hourBars([0, 0, 0]), null)
+  assert.equal(hourBars([0, 2, 0]), null)
+  assert.equal(hourBars([4]), null)
+  const bars = hourBars([0, 2, 1, 0])
+  assert.ok(bars)
+  assert.deepEqual(bars.map((bar) => bar.count), [0, 2, 1, 0])
+  assert.deepEqual(bars.map((bar) => bar.height), [0, 100, 50, 0])
 })
 
 test("a missing model is not reported", () => {

@@ -212,6 +212,12 @@ export function hourChart(hours: { minutes: number }[]): { bars: HourBar[]; empt
   }
 }
 
+export function hourBars(counts: number[]): { count: number; height: number }[] | null {
+  if (counts.filter((count) => count > 0).length < 2) return null
+  const peak = Math.max(...counts)
+  return counts.map((count) => ({ count, height: Math.round(count / peak * 100) }))
+}
+
 export function hourAxis(count: number, now = new Date()): string[] {
   if (count === 24) {
     const marks = [0, 6, 12, 18, 23]
