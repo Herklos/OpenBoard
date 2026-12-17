@@ -259,6 +259,17 @@ a.home-activity { display: block; color: inherit; text-decoration: none; }
 .note-row p { margin: 4px 0 0; }
 .note-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.rules { margin-top: 24px; }
+.rules .sub { margin-bottom: 8px; max-width: 68ch; }
+.rule-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.rule-row { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto auto; gap: 8px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.rule-id { font: 500 13px / 18px var(--font-mono); }
+.rule-text { min-width: 0; }
+.rules .field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+@media (max-width: 700px) {
+  .rule-row { grid-template-columns: 3.5rem minmax(0, 1fr); }
+  .rule-row .pill, .rule-row .btn { grid-column: 2; }
+}
 .rejected-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .rejected-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .rejected-list code { overflow-wrap: anywhere; }
