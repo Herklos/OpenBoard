@@ -81,6 +81,14 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
       if (!isRecordId(raw.parent)) return { error: "invalid" }
       args.links = [{ type: "part_of", target: raw.parent }]
     }
+    if (raw.fields !== undefined) {
+      if (!fileFields(raw.fields)) return { error: "invalid", field: "fields" }
+      args.fields = raw.fields
+    }
+    if (raw.cites !== undefined) {
+      if (!Array.isArray(raw.cites) || raw.cites.length > 8 || !raw.cites.every(isRecordId)) return { error: "invalid" }
+      args.cites = raw.cites
+    }
     if (filedBody) args.body = filedBody
     if (raw.repeat !== undefined) {
       try { args.repeat = parseRepeat(raw.repeat) } catch (error) {
@@ -186,6 +194,18 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     return { action, args }
   }
   return { error: "unknown_action" }
+}
+
+function fileFields(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false
+  const row = value as Record<string, unknown>
+  if (Object.keys(row).length !== 1 || !Array.isArray(row.acceptance) || row.acceptance.length > 12) return false
+  return row.acceptance.every((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false
+    const keys = Object.keys(item as object)
+    const entry = item as Record<string, unknown>
+    return keys.length === 2 && keys.includes("id") && keys.includes("text") && typeof entry.id === "string" && typeof entry.text === "string"
+  })
 }
 
 export function isRecordId(value: unknown): value is string {

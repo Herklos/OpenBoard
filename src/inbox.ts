@@ -266,19 +266,33 @@ function applySignal(board: Board, args: Record<string, unknown>) {
   return board.fileSignal({ source, signature, title, body })
 }
 
+function specCite(board: Board, kind: unknown, cites: string[] | undefined, links: { type: string; target: string }[] | undefined) {
+  const cited = cites?.filter(Boolean) ?? []
+  if (kind !== "task" || cited.length || !links) return { cites: cited.length ? cited : undefined, links }
+  const part = links.find((link) => link.type === "part_of")
+  if (!part) return { cites: undefined, links }
+  let parentKind = ""
+  try { parentKind = board.get(part.target).kind } catch { parentKind = "" }
+  if (parentKind !== "spec_row") return { cites: undefined, links }
+  return { cites: [part.target], links: links.filter((link) => link !== part) }
+}
+
 function applyFile(board: Board, args: Record<string, unknown>): { id: string; phase: string; step: string; kind: string; title: string; warning?: string } {
   const title = checkText(args.title, "title")
   const body = checkBody(args.body, "body")
   if (!title || !title.trim()) invalid("schema_invalid", "A title is required.", "Pass --title.")
   if (typeof args.kind !== "string") invalid("schema_invalid", "kind is required.", "Pass --kind.")
+  const givenCites = Array.isArray(args.cites) ? args.cites.filter((id): id is string => typeof id === "string") : undefined
+  const givenLinks = Array.isArray(args.links) ? args.links as { type: string; target: string }[] : undefined
+  const linked = specCite(board, args.kind, givenCites, givenLinks)
   const record = board.file({
     kind: args.kind,
     title,
     body,
     fields: args.fields as Record<string, unknown> | undefined,
     refs: args.refs as string[] | undefined,
-    cites: Array.isArray(args.cites) ? args.cites.filter((id): id is string => typeof id === "string") : undefined,
-    links: Array.isArray(args.links) ? args.links as { type: string; target: string }[] : undefined,
+    cites: linked.cites,
+    links: linked.links,
     workflow: typeof args.workflow === "string" ? args.workflow : undefined,
     domain: typeof args.domain === "string" ? args.domain : undefined,
     ...(args.repeat !== undefined ? { repeat: args.repeat } : {}),

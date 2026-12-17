@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Ellipsis, Home, Inbox, Plus, Search as SearchIcon, X } from "lucide-preact"
 import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
-import { bootState, go, home, liveAgents, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus } from "./data.ts"
+import { bootState, go, home, liveAgents, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
 import { agentPill, agentsPopover, limitBack } from "./states.ts"
 import { formatElapsed } from "./present.ts"
 import { SettingsScreen } from "./settings.tsx"
@@ -9,7 +9,8 @@ import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
 import { Screen } from "./screen.tsx"
-import { Composer } from "./composer.tsx"
+import { Composer } from "./composer/composer.tsx"
+import { readOnlyReason } from "../text.ts"
 import { Search } from "./search.tsx"
 import { CardDrawer, openFromHash } from "./card-drawer.tsx"
 import { Orchestrator } from "./orchestrator.tsx"
@@ -233,7 +234,7 @@ export function Shell() {
       }
       if (goKey === "g" && !meta && !event.altKey) { armed = true; return }
       if (event.key === "/") { event.preventDefault(); panel.value = "search"; return }
-      if (event.key === "n" || event.key === "N") { event.preventDefault(); panel.value = "new"; return }
+      if (event.key === "n" || event.key === "N") { event.preventDefault(); if (writeMode.value) panel.value = "new"; return }
       if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !meta && !event.altKey) {
         event.preventDefault()
         moveList(event.key === "ArrowDown" ? 1 : -1)
@@ -313,7 +314,7 @@ export function Shell() {
           <div class="grow" />
           <div class="cluster" data-cluster="right">
             <span class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></span>
-            <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" onClick={() => { panel.value = "new" }} /></span>
+            <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" disabled={!writeMode.value} title={writeMode.value ? newLabel.value : readOnlyReason} onClick={() => { if (writeMode.value) panel.value = "new" }} /></span>
             <span class="slot slot-agents" data-slot="agents">
               <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.label} title={pill.label} aria-haspopup="dialog" aria-expanded={menu === "agents" ? "true" : "false"} aria-current={agentsOn ? "page" : undefined} onClick={() => { if (statusKind.value === "rejected") { setMenu(""); go("#/needs"); return } setMenu(menu === "agents" ? "" : "agents") }}>
                 <Bot size={16} aria-hidden="true" />

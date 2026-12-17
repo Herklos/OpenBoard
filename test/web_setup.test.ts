@@ -279,10 +279,10 @@ test("Dismiss posts setup_dismiss and New spec opens the composer on spec", { sk
     let kind = ""
     while (Date.now() < untilNew) {
       kind = String(await page.read(`document.querySelector("[data-composer] select")?.value || ""`))
-      if (kind === "spec_row") break
+      if (kind === "spec") break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    assert.equal(kind, "spec_row")
+    assert.equal(kind, "spec")
     await page.read(`document.querySelector("[data-composer]")?.closest("[role='dialog'], dialog, .dialog")?.querySelector("button")?.click()`)
     await page.read(`document.querySelector("button[aria-label='Dismiss']")?.click()`)
     const untilGone = Date.now() + 10_000
