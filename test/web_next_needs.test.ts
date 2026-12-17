@@ -221,9 +221,14 @@ test("needs me, search and composer fit 1280, 820 and 390", async (t) => {
       }
     }
     await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); true`)
-    const search = String(await browser.read(`document.querySelector("[data-search]")?.textContent ?? ""`) ?? "")
+    let search = ""
+    await waitFor(async () => {
+      search = String(await browser.read(`document.querySelector("[data-search]")?.textContent ?? ""`) ?? "")
+      return /Searching/.test(search)
+    }, { timeout: 20_000, interval: 50 })
     assert.match(search, /Searching/)
     await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
+    await waitFor(async () => !(await browser.read(`Boolean(document.querySelector("[data-search]"))`)), { timeout: 10_000, interval: 50 })
     assert.equal(await browser.read(`Boolean(document.querySelector("[data-search]"))`), false)
     await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })); true`)
     assert.equal(await browser.read(`Boolean(document.querySelector("[data-composer]"))`), false)
