@@ -108,7 +108,7 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     "usage.warn.cost": absent(warn?.cost),
     "usage.stop.tokens": absent(stop?.tokens),
     "usage.stop.cost": absent(stop?.cost),
-    "families": cfg.families,
+    "families": cfg.families, "attachments.commit": false,
     "server.lock_retry_seconds": cfg.lockRetrySeconds,
   }
   for (const name of LIMIT_CLASSES) {
