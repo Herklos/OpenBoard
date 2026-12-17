@@ -13,7 +13,7 @@ import { Board } from "../src/store.ts"
 import { TOOLS, runTool } from "../src/tools.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { formatTree, rollup } from "../src/rollup.ts"
-import { relationLines, resolveRelation } from "../src/relations.ts"
+import { relationLines, resolveRelation, specCite } from "../src/relations.ts"
 import { recordUsage } from "../src/stats.ts"
 
 const ideas = (t: ReturnType<typeof tmpBoard>, n = 3) => Array.from({ length: n }, (_, i) => t.board.file({ kind: "idea", title: `idea ${i + 1}` }, "roadmapper").id)
@@ -402,4 +402,16 @@ test("record and board views expose the hierarchy and the action API accepts lin
   assert.equal("error" in unlinked, false)
   assert.equal(actionFrom({ action: "link", id: task }).error, "invalid")
   assert.equal(actionFrom({ action: "unlink", relation: "parent" }).error, "invalid")
+})
+
+test("a task filed under a spec row keeps a cite and drops that part_of", () => {
+  const links = [{ type: "part_of", target: "S-1" }, { type: "related_to", target: "E-1" }]
+  assert.deepEqual(specCite("task", undefined, links, (id) => id === "S-1" ? "spec_row" : "epic"), {
+    cites: ["S-1"],
+    links: [{ type: "related_to", target: "E-1" }],
+  })
+  assert.deepEqual(specCite("task", ["", "S-2"], links, () => "spec_row"), { cites: ["S-2"], links })
+  assert.equal(specCite("epic", undefined, links, () => "spec_row").cites, undefined)
+  assert.equal(specCite("task", undefined, [{ type: "part_of", target: "E-1" }], () => "epic").cites, undefined)
+  assert.deepEqual(specCite("task", undefined, undefined, () => "spec_row"), { cites: undefined, links: undefined })
 })
