@@ -1,0 +1,8 @@
+name: suggestion-revise
+applies_to: task
+label: Revise suggestion
+summary: Revise one suggestion after an owner note. Hidden.
+template: |
+  Read the suggestion, the current target value and the thread in the task body. Call board_rule_suggest or board_context_suggest once with revises set to that suggestion id. You may keep the text and explain why in reason. Do not write the rules or context files.
+flow:
+  - step: planner.investigate

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { isMap, isSeq, parse, parseDocument, type YAMLMap } from "yaml"
+import { isMap, isSeq, parse, parseDocument, type Document, type YAMLMap, type YAMLSeq } from "yaml"
 import { BoardError } from "./store.ts"
 
 declare const OPENBOARD_STANDARD_RULES: string
@@ -45,6 +45,35 @@ export function rulesVersion(boardDir: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 16)
 }
 
+function parsedRules(boardDir: string): unknown {
+  const path = rulesPath(boardDir)
+  if (!existsSync(path)) return undefined
+  try { return parse(readFileSync(path, "utf8")) } catch { return undefined }
+}
+
+export function rulesVersionNum(boardDir: string): number {
+  const value = parsedRules(boardDir)
+  if (!value || typeof value !== "object" || Array.isArray(value)) return 0
+  const version = (value as { version?: unknown }).version
+  return typeof version === "number" && Number.isInteger(version) && version >= 0 ? version : 0
+}
+
+export function nextLocalRuleId(boardDir: string): string {
+  let next = 1
+  for (const rule of readRules(boardDir).rules) {
+    const match = /^L(\d+)$/.exec(rule.id)
+    if (match) next = Math.max(next, Number(match[1]) + 1)
+  }
+  return `L${next}`
+}
+
+function versionMatches(boardDir: string, version: string): boolean {
+  if (version === rulesVersion(boardDir)) return true
+  const value = parsedRules(boardDir)
+  const explicit = !!value && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, "version")
+  return explicit && /^\d+$/.test(version) && Number(version) === rulesVersionNum(boardDir)
+}
+
 function oneLine(value: unknown, label: string): string | undefined {
   if (value === undefined) return undefined
   if (typeof value !== "string" || /\p{Cc}/u.test(value) || value.includes("\n") || value.length > LINE)
@@ -55,13 +84,11 @@ function oneLine(value: unknown, label: string): string | undefined {
 }
 
 function repoRows(boardDir: string): RepoRow[] {
-  const path = rulesPath(boardDir)
-  if (!existsSync(path)) return []
-  let value: unknown
-  try { value = parse(readFileSync(path, "utf8")) } catch { return [] }
-  if (!Array.isArray(value)) return []
+  const value = parsedRules(boardDir)
+  const list = Array.isArray(value) ? value : value && typeof value === "object" && Array.isArray((value as { rules?: unknown }).rules) ? (value as { rules: unknown[] }).rules : undefined
+  if (!list) return []
   const rows: RepoRow[] = []
-  for (const item of value) {
+  for (const item of list) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue
     const row = item as Record<string, unknown>
     if (typeof row.id !== "string" || !RULE_ID.test(row.id)) continue
@@ -122,7 +149,7 @@ export function applyRuleChange(boardDir: string, args: Record<string, unknown>)
   const shaped = ruleChangeArgs(args)
   if ("error" in shaped) throw new BoardError(shaped.error, "Invalid rule change.", "Pass id, status and version.")
   const { id, status, version } = shaped.args as { id: string; status: RepoRow["status"]; version: string }
-  if (version !== rulesVersion(boardDir))
+  if (!versionMatches(boardDir, version))
     throw new BoardError("stale_rules", "The rules file changed.", "Reload the rules and send the version you read.")
   const text = oneLine(shaped.args.text, "text")
   const note = oneLine(shaped.args.note, "note")
@@ -137,12 +164,7 @@ export function applyRuleChange(boardDir: string, args: Record<string, unknown>)
   if (status === "changed" && !text) throw new BoardError("invalid", "A changed rule needs text.", "Write the statement.")
   if (status === "declined" && !note) throw new BoardError("invalid", "A declined rule needs a note.", "Say why.")
   const path = rulesPath(boardDir)
-  const current = existsSync(path) ? readFileSync(path, "utf8") : ""
-  const doc = parseDocument(current.trim() ? current : "[]\n")
-  if (doc.errors.length) throw new BoardError("invalid", ".board/rules.yaml is not valid YAML.", "Fix the file.")
-  if (doc.contents == null) (doc as { contents: unknown }).contents = doc.createNode([])
-  const list = doc.contents
-  if (!isSeq(list)) throw new BoardError("invalid", ".board/rules.yaml must be a list.", "Use a list of rules.")
+  const { doc, list } = rulesDocument(boardDir)
   const items = list.items as unknown[]
   let found = items.find((item): item is YAMLMap => isMap(item) && item.get("id") === id)
   if (!found) {
@@ -152,6 +174,32 @@ export function applyRuleChange(boardDir: string, args: Record<string, unknown>)
   found.set("status", status)
   if (text) found.set("text", text)
   if (note) found.set("note", note)
+  saveRulesDocument(path, doc)
+}
+
+function rulesDocument(boardDir: string): { doc: Document; list: YAMLSeq } {
+  const path = rulesPath(boardDir)
+  const current = existsSync(path) ? readFileSync(path, "utf8") : ""
+  const doc = parseDocument(current.trim() ? current : "[]\n")
+  if (doc.errors.length) throw new BoardError("invalid", ".board/rules.yaml is not valid YAML.", "Fix the file.")
+  if (isMap(doc.contents)) {
+    const rules = doc.get("rules")
+    if (!isSeq(rules)) throw new BoardError("invalid", ".board/rules.yaml rules must be a list.", "Use a list of rules.")
+    return { doc, list: rules }
+  }
+  if (doc.contents != null && !isSeq(doc.contents)) throw new BoardError("invalid", ".board/rules.yaml must be a list or a versioned mapping.", "Fix the file.")
+  const list = (isSeq(doc.contents) ? doc.contents : doc.createNode([])) as YAMLSeq
+  const map = doc.createNode({}) as YAMLMap
+  map.set("rules", list)
+  ;(doc as { contents: unknown }).contents = map
+  return { doc, list }
+}
+
+function saveRulesDocument(path: string, doc: Document): void {
+  if (!isMap(doc.contents)) throw new BoardError("invalid", ".board/rules.yaml must be a versioned mapping.", "Fix the file.")
+  const current = doc.contents.get("version")
+  const prev = typeof current === "number" && Number.isInteger(current) && current >= 0 ? current : 0
+  doc.contents.set("version", prev + 1)
   const tmp = `${path}.${process.pid}.tmp`
   writeFileSync(tmp, String(doc))
   renameSync(tmp, path)

@@ -24,7 +24,8 @@ import { bareTaskWarning } from "../guards.ts"
 import { specCite } from "../relations.ts"
 import { contextVersion } from "../context.ts"
 import { contextPayload } from "../context/page.ts"
-import { readRules, rulesVersion } from "../rules.ts"
+import { rulesVersion } from "../rules.ts"
+import { rulesApi } from "../suggestions/api.ts"
 import { readSavedViews, viewsRev } from "../saved-views.ts"
 import { BUILTIN_VIEW } from "../view-query.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
@@ -910,7 +911,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const offered = modelsOfferedFromEnv(process.env)
         return json(res, 200, readSettings(root, { templates, offered }))
       }
-      if (path === "/api/rules") return json(res, 200, readRules(boardDir))
+      if (path === "/api/rules") return json(res, 200, rulesApi(boardDir, logPath, config))
       if (path === "/api/context") return json(res, 200, contextPayload(boardDir, logPath, config))
       if (path === "/api/views") {
         return json(res, 200, { builtin: [{ name: BUILTIN_VIEW, query: "" }], saved: readSavedViews(boardDir), rev: viewsRev(boardDir) })

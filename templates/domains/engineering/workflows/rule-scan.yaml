@@ -1,0 +1,8 @@
+name: rule-scan
+applies_to: task
+label: Rule scan
+summary: Suggest rules from the repo. Nothing is saved until the owner approves.
+template: |
+  Read the repo, the active rules, the declined and refused rules, and send-back notes from the last 30 days. Suggest at most five rules with board_rule_suggest. decline is allowed when you include a reason. Do not write .board/rules.yaml.
+flow:
+  - step: planner.investigate

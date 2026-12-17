@@ -1,6 +1,7 @@
 import { LIMITS, NOTE_ID, STAGES } from "./context.ts"
 export { applyBranchAction } from "./action/branch.ts"
 import { ruleChangeArgs } from "./rules.ts"
+import { suggestionActionFrom } from "./suggestions/action-parse.ts"
 import { parseViewName, parseViewQuery } from "./view-query.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { parseRepeat, RepeatError } from "./repeat.ts"
@@ -261,6 +262,8 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     if (!id || !of) return { error: "invalid" }
     return { action, args: { id, of } }
   }
+  const suggestion = suggestionActionFrom(action, raw)
+  if (suggestion) return suggestion
   if (action === "runner_resume") {
     const role = plain("role")
     if (role === null) return { error: "invalid" }

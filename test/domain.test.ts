@@ -56,7 +56,7 @@ test("init installs the engineering domain: skills, workflows, domain file and m
     { id: "context", title: "Context", layout: "context", builtin: "context" },
   ])
   assert.equal(cfg.domains.engineering!.title, "Engineering")
-  assert.deepEqual(cfg.domains.engineering!.workflows, ["coding-task", "chore", "bug-fix", "spike", "spec-change", "decision-record", "context-scan"])
+  assert.deepEqual(cfg.domains.engineering!.workflows, ["coding-task", "chore", "bug-fix", "spike", "spec-change", "decision-record", "context-scan", "rule-scan", "suggestion-revise"])
 })
 
 test("installing a skeleton domain adds its workflows and roles, marked skeleton in the manifest", () => {

@@ -3,6 +3,6 @@ applies_to: task
 label: Context scan
 summary: Draft product context from the repo. The draft is not saved until the owner accepts it.
 template: |
-  Read README and docs/, the package manifest, and the last 50 commits. Read board records with the board tools and the read tools only. Then call board_context_draft once. The argument is {fields: {<field>: {value, evidence: [{label, ref}]}}}. In update mode send only a field whose value differs from the current one. In fill mode send only a field that is empty. Limits: pitch at most 150 characters, stage is Idea, MVP, Live or Maintenance, focus at most 140 characters, guidance at most 4000 characters. Do not write .board/context.yaml.
+  Read README and docs/, the package manifest, and the last 50 commits. Read board records with the board tools and the read tools only. Then call board_context_draft once. The argument is {fields: {<field>: {value, evidence: [{label, ref}]}}}. In update mode send only a field whose value differs from the current one. In fill mode send only a field that is empty. Limits: pitch at most 150 characters, stage is Idea, MVP, Live or Maintenance, focus at most 140 characters, guidance at most 4000 characters. Do not write .board/context.yaml. Also call board_context_suggest for each field that should change. Those suggestions are recorded as source scan for this task. The owner approves them; do not write .board/context.yaml.
 flow:
   - step: planner.investigate

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { dirname, join } from "node:path"
 import { parse, stringify } from "yaml"
 import { activeRules } from "./rules.ts"
+import { SUGGEST_LINE } from "./suggestions/prompt.ts"
 import { BoardError } from "./store.ts"
 import { clip } from "./text.ts"
 
@@ -220,6 +221,6 @@ export function sessionContext(boardDir: string): string {
     for (const rule of rules) lines.push(`${rule.id}: ${rule.text}`)
     lines.push("")
   }
-  lines.push("If this context is out of date for the work you did, call board_context_suggest with a reason; the owner decides. A context-scan task calls board_context_draft and does not write the file.")
+  lines.push(SUGGEST_LINE)
   return lines.join("\n").trimEnd()
 }
