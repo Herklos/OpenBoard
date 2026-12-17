@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import http from "node:http"
-import { mkdirSync, symlinkSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { boardHealth } from "../../src/health.ts"
 import { projectionFiles } from "../../src/projections.ts"
+import { brokenSymlinks, doctorStall } from "../../src/stall/doctor.ts"
 import { loopGuardInfo, runnerStall } from "../../src/stall/status.ts"
 import { statusData, statusText, projectionFacts } from "../../src/status.ts"
 import { viewsFromBoard } from "../../src/views.ts"
@@ -110,7 +112,7 @@ test("openboard status prints the stall and doctor warns about blocked work and 
   assert.match(links.out, /pkg\/broken|broken/)
 })
 
-test("GET /api/board, /api/view/needs and /api/health include stall", async () => {
+test("GET /api/board, /api/view/needs, /api/health and /api/snapshot include stall", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
   const { Board } = await import("../../src/store.ts")
@@ -148,7 +150,48 @@ test("GET /api/board, /api/view/needs and /api/health include stall", async () =
     assert.equal(boardBody.stall.blockers[0].reason, "suspended")
     assert.equal(boardBody.stall.blockers[0].suspendedUntil, "2026-12-09T18:00:00.000Z")
     assert.equal(boardBody.stall.blockers[0].resetsAt, "2026-12-09T18:00:00.000Z")
+    const snap = JSON.parse(await get("/api/snapshot")) as { views: { needs: { stall: { blockers: unknown[] }; blockers: unknown[] } } }
+    assert.ok(snap.views.needs.stall)
+    assert.ok(Array.isArray(snap.views.needs.blockers))
+    assert.deepEqual(snap.views.needs.blockers, snap.views.needs.stall.blockers)
   } finally { await web.close() }
+})
+
+test("runner.enabled false stalls ready work without a stop file", async () => {
+  const t = tmpBoard(() => now)
+  readyTask(t, "idle")
+  t.board.config.runner.enabled = false
+  const stall = runnerStall(t.board, { now, stopFile: false })
+  assert.equal(stall.stalled, true)
+  assert.equal(stall.paused, true)
+  assert.equal(stall.stopFile, false)
+  assert.equal(stall.readyBlockedCount > 0, true)
+  assert.ok(stall.blockers.some((row) => row.reason === "paused"))
+  t.board.close()
+
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfgPath = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8").replace("\n  enabled: true\n", "\n  enabled: false\n"))
+  const { Board } = await import("../../src/store.ts")
+  const { loadConfig } = await import("../../src/config.ts")
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => now)
+  readyTask({ dir: p.dir, logPath: p.log, board, reopen: () => board })
+  board.close()
+  const doctor = p.cli(["doctor"])
+  assert.match(doctor.out, /blocked, 0 running/)
+  assert.match(doctor.out, /set runner.enabled: true/)
+})
+
+test("brokenSymlinks counts every dangling link and keeps 8 samples", () => {
+  const root = mkdtempSync(join(tmpdir(), "ob-links-"))
+  for (let i = 0; i < 12; i++) symlinkSync(join(root, `missing-${i}`), join(root, `link-${String(i).padStart(2, "0")}`))
+  const found = brokenSymlinks(root)
+  assert.equal(found.total, 12)
+  assert.equal(found.samples.length, 8)
+  const row = doctorStall(root).find((item) => item.name === "symlinks")
+  assert.match(row?.detail ?? "", /12 broken symlinks \(first 8:/)
+  for (const sample of found.samples) assert.ok(row?.detail.includes(sample))
 })
 
 test("blockers sort by readyBlockedCount and carry ISO times plus the trigger card", () => {

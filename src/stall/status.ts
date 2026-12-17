@@ -19,7 +19,7 @@ export type StallSuspension = {
   triggerCard?: string
 }
 
-export type StallReason = "suspended" | "daily_limit" | "paused" | "usage_stopped" | "offline"
+export type StallReason = "suspended" | "daily_limit" | "paused" | "usage_stopped"
 export type StallAction = "resume_role" | "resume_runner" | "resume_usage" | "open_agents" | "raise_limit" | "inspect_card"
 
 export type StallTrigger = {
@@ -94,7 +94,7 @@ function triggerCard(board: StallBoard, role: string): string | undefined {
   }
 }
 
-const TIE = ["usage_stopped", "daily_limit", "suspended", "paused", "offline"] as const
+const TIE = ["usage_stopped", "daily_limit", "suspended", "paused"] as const
 
 type CauseBits = { message?: string; code?: string; kind?: string }
 
@@ -205,6 +205,8 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
   const used = board.runner.days[day] ?? 0
   const resetsAt = new Date(Date.parse(`${day}T00:00:00.000Z`) + 86_400_000).toISOString()
   const stopFile = opts.stopFile === true
+  const runnerOff = board.config.runner.enabled === false
+  const paused = stopFile || runnerOff
   const usage = usageStopReport(board.events, board.config.usage?.stop, now)
   const suspended: StallSuspension[] = Object.entries(board.runner.suspended).map(([role, held]) => ({
     role,
@@ -217,11 +219,12 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
   const heldRoles = new Set(suspended.map((row) => row.role))
   const daily = limit > 0 && used >= limit
   const ready = readyRows(board)
-  const blocked = (role: string) => stopFile || usage.stopped || daily || heldRoles.has(role)
+  const blocked = (role: string) => paused || usage.stopped || daily || heldRoles.has(role)
   const readyBlockedCount = ready.filter((row) => blocked(row.role)).length
   const running = runningCount(board)
   const why: string[] = []
   if (stopFile) why.push("a runner stop file is present (remove .board/runner.stop)")
+  if (runnerOff) why.push("runner.enabled is false (set runner.enabled: true)")
   if (usage.stopped) why.push(`usage stop on ${usage.key} (openboard runner resume usage)`)
   if (daily) why.push(`daily limit ${used}/${limit}, resets ${resetsAt} (runner.max_sessions_per_day)`)
   for (const row of suspended) {
@@ -240,7 +243,7 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
     if (!best || !limit || best.starts < limit * 0.25) return
     return triggerOf(board, best.id, day)
   }
-  if (stopFile) {
+  if (paused) {
     push({ reason: "paused", roles: "all", readyBlockedCount: ready.length, actions: ["resume_runner", "open_agents"] })
   }
   if (usage.stopped && usage.key && typeof usage.used === "number" && typeof usage.limit === "number") {
@@ -281,7 +284,7 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
     readyCount: ready.length,
     runningCount: running,
     readyBlockedCount,
-    paused: stopFile,
+    paused,
     stopFile,
     suspended,
     dailyLimit: { used, limit, resetsAt },
