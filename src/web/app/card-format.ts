@@ -5,13 +5,23 @@ export type CardProgress =
   | { mode: "steps"; steps: string[]; current: number; stepName: string; loop?: { n: number; max: number }; subtasks?: { done: number; total: number } }
   | { mode: "children"; done: number; total: number; checks?: { done: number; total: number } }
 
-export function cardCost(cost: CardCost): { text: string; name?: string; title?: string; warn: boolean } {
-  if (!cost || !Number.isFinite(cost.usd)) return { text: "—", name: "No cost yet", title: "No cost yet", warn: false }
+export function cardCost(cost: CardCost): { text: string; name?: string; title?: string; warn: boolean; show: boolean } {
+  if (!cost || !Number.isFinite(cost.usd)) return { text: "—", name: "No cost yet", title: "No cost yet", warn: false, show: false }
   const body = compactUsd(cost.usd)
   const budget = typeof cost.budgetUsd === "number" ? compactUsd(cost.budgetUsd) : ""
   const text = cost.partial ? `≥ ${body}` : budget ? `${body} / ${budget}` : body
   const warn = typeof cost.budgetUsd === "number" && cost.budgetUsd > 0 && cost.usd / cost.budgetUsd >= 0.8
-  return { text, warn }
+  return { text, warn, show: cost.usd > 0 }
+}
+
+export function cardReason(id: string, text: string): string {
+  const token = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const lead = new RegExp(`^${token}(?=$|[\\s:])`, "i")
+  if (!lead.test(text)) return text
+  let body = text.replace(lead, "").replace(/^\s*:?\s*/, "")
+  body = body.replace(/^(can't start:\s*)(?=can't start:)/i, "")
+  if (!body) return text
+  return body.charAt(0).toUpperCase() + body.slice(1)
 }
 
 function compactUsd(n: number): string {

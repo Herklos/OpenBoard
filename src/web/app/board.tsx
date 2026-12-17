@@ -1,8 +1,8 @@
-import { AlertCircle, AlertTriangle, FileText, GitBranch, Pencil, Play, Search, Square } from "lucide-preact"
+import { AlertCircle, AlertTriangle, CirclePause, CircleX, FileText, GitBranch, Pencil, Play, Search, Square, TriangleAlert } from "lucide-preact"
 import type { LucideIcon } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks"
 import { doneSummary } from "../../view-query.ts"
-import { cardCost, cardFooter, cardTap, progressLabel, type CardProgress } from "./card-format.ts"
+import { cardCost, cardFooter, cardReason, cardTap, progressLabel, type CardProgress } from "./card-format.ts"
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { readBoardQuery, withBoardQuery, type BoardQuery } from "./route.ts"
 import { EmptyState } from "./states.tsx"
@@ -67,7 +67,8 @@ const TYPE_ICON: Record<string, LucideIcon> = {
 }
 const SCOPES: [string, string][] = [["all", "All"], ["features", "Features"], ["bugs", "Bugs"], ["ops", "Ops"]]
 const DENSITY_KEY = "openboard-density"
-const ATTN_MARK: Record<CardAttention["tone"], string> = { needs: "⏸", blocked: "⚠", fail: "✕", warn: "⚠" }
+const ATTN_ICON: Record<CardAttention["tone"], LucideIcon> = { needs: CirclePause, blocked: TriangleAlert, fail: CircleX, warn: TriangleAlert }
+const ATTN_LABEL: Record<CardAttention["tone"], string> = { needs: "Needs you", blocked: "Blocked", fail: "Failed", warn: "Warning" }
 
 function readDensity(): "comfortable" | "compact" {
   try { return localStorage.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable" } catch { return "comfortable" }
@@ -296,7 +297,7 @@ function CardView({ card }: { card: Card }) {
   const label = progressLabel(card.progress)
   const foot = cardFooter(card)
   const attn = card.attention
-  const mark = attn ? ATTN_MARK[attn.tone] : ""
+  const AttnIcon = attn ? ATTN_ICON[attn.tone] : null
   const open = (event: Event) => { event.preventDefault(); openId.value = card.id }
   const act = (event: Event) => {
     event.preventDefault()
@@ -305,13 +306,12 @@ function CardView({ card }: { card: Card }) {
   }
   return (
     <article class="bcard" data-tone={attn?.tone} onClick={open}>
+      <a class="st bcard-title" href={`#card=${encodeURIComponent(card.id)}`} onClick={open}>{card.title}</a>
       <header class="bcard-head">
         <span class="type-tile" role="img" aria-label={card.type}><Icon size={14} aria-hidden="true" /></span>
         <span class="bcard-id">{card.id}</span>
         {card.repeat?.cadence ? <span class="bcard-repeat">↻ {card.repeat.cadence}</span> : null}
-        <span class={`bcard-cost${cost.warn ? " is-warn" : ""}`} title={cost.title} aria-label={cost.name}>{cost.text}</span>
       </header>
-      <a class="st bcard-title" href={`#card=${encodeURIComponent(card.id)}`} onClick={open}>{card.title}</a>
       {card.ctx ? (
         <p class="bcard-ctx">
           {card.ctx.area ? <span class="ctx-area"><i class="area-sq" style={{ background: card.ctx.area.color || "var(--ink-3)" }} aria-hidden="true" />{card.ctx.area.name}</span> : null}
@@ -329,15 +329,22 @@ function CardView({ card }: { card: Card }) {
           {label ? <p class="prog-label">{label}</p> : null}
         </div>
       ) : null}
-      {attn ? (
+      {attn && AttnIcon ? (
         <div class="bcard-attn" data-attention>
-          <span aria-hidden="true">{mark}</span>
-          <p>{attn.text}</p>
-          {attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
-          {attn.moreOptions ? <button type="button" class="more-opt" data-act onClick={act}>{`or ${attn.moreOptions} other ›`}</button> : null}
+          <AttnIcon size={16} aria-hidden="true" />
+          <div class="attn-copy">
+            <p class="attn-label">{ATTN_LABEL[attn.tone]}</p>
+            <p>{cardReason(card.id, attn.text)}</p>
+          </div>
+          {attn.action || attn.moreOptions ? (
+            <div class="attn-acts">
+              {attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
+              {attn.moreOptions ? <button type="button" class="more-opt" data-act onClick={act}>{`or ${attn.moreOptions} other ›`}</button> : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
-      <footer class="bcard-foot">{card.whoLine?.live ? <span class="live-dot" title="Live" /> : null}<span>{foot}</span></footer>
+      <footer class="bcard-foot">{card.whoLine?.live ? <span class="live-dot" title="Live" /> : null}<span>{foot}</span>{cost.show ? <span class={`bcard-cost${cost.warn ? " is-warn" : ""}`} title={cost.title} aria-label={cost.name}>{cost.text}</span> : null}</footer>
     </article>
   )
 }

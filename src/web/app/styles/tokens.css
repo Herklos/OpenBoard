@@ -21,6 +21,7 @@
   --danger-soft: #3d2224;
   --info-soft: #1a3340;
   --shadow-card: none;
+  --shadow-card-hover: 0 6px 16px rgb(0 0 0 / 35%);
   --shadow-dialog: 0 16px 40px rgb(0 0 0 / 40%);
 }
 
@@ -47,6 +48,7 @@
   --danger-soft: #fdecea;
   --info-soft: #e2f2f8;
   --shadow-card: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-card-hover: 0 4px 12px rgb(16 24 40 / 8%), 0 1px 2px rgb(16 24 40 / 6%);
   --shadow-dialog: 0 16px 40px rgb(0 0 0 / 40%);
 }
 
