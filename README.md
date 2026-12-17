@@ -1,5 +1,49 @@
 # OpenBoard
 
+A local board where agents do the work and a person approves it. The journal stays in the repo.
+
+![The board, as a task is added, built, reviewed by another model family, and approved](docs/img/hero.gif)
+
+A task goes from To do to Done. A builder works it in its own worktree, a reviewer from another model family checks it, and you approve. The loop is 12 seconds.
+
+## How it works
+
+A planner files the work, a builder implements it, and a reviewer from a different model family checks the evidence. The card keeps the steps, the check, and the cost.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/drawer-dark.png">
+  <img src="docs/img/drawer-light.png" alt="Card drawer for Rate-limit POST /api/action, with the check, the cost, and Approve" width="1100">
+</picture>
+
+## Decide in one place
+
+Needs me lists what is waiting on you. A question can offer up to three options, with one marked recommended.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/needs-dark.png">
+  <img src="docs/img/needs-light.png" alt="Needs me, with a spike that asks you to pick one of three options" width="1100">
+</picture>
+
+## See what happened
+
+Activity groups the journal by card and session and shows the cost.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/activity-dark.png">
+  <img src="docs/img/activity-light.png" alt="Activity, with sessions grouped by card and the cost of each" width="1100">
+</picture>
+
+## Or stay in the terminal
+
+`openboard up` prints the board and the web URL. `openboard approve` queues the decision. The light board is also saved for sharing.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/cli-dark.png">
+  <img src="docs/img/cli-light.png" alt="Terminal output of openboard up --no-opencode and openboard approve T-24 --yes on the demo board" width="1100">
+</picture>
+
+![The board in the light theme](docs/img/social.png)
+
 OpenBoard is a board inside [opencode](https://opencode.ai) V2. It tracks records, workflows, claims with leases, a check by a different model family, and a decision by a person. The truth is an append-only journal under `.board/`. The runtime is an opencode plugin, not a daemon.
 
 One project has one `.board`, in the main checkout. An executor with `isolation: worktree` works on `board/<id>-<slug>` in a worktree beside the checkout. A person merges that branch. The journal is not merged.
