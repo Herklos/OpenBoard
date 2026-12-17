@@ -44,6 +44,14 @@ test("a view error names the status and path and offers retry", () => {
   assert.equal(error.action, "Retry")
 })
 
+test("a failed chunk import reuses ViewError and its Retry copy", () => {
+  const src = readFileSync(new URL("../src/web/app/states.tsx", import.meta.url), "utf8")
+  assert.match(src, /ViewError/)
+  assert.match(src, /onRetry/)
+  assert.doesNotMatch(src, /The page script did not arrive/)
+  assert.doesNotMatch(src, /["']Reload["']/)
+})
+
 test("offline, restart, and expired link copy", () => {
   assert.equal(offlineBanner(4).title, "Offline")
   assert.match(offlineBanner(4).body, /Reconnecting in 4 s/)

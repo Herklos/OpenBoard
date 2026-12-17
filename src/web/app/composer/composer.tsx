@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { boardCards, composerParent, composerSeed, domainName, domains, getJson, panel, postAction, routeKey, writeMode } from "../data.ts"
 import { afterFile } from "../model.ts"
-import { readOnlyReason } from "../../text.ts"
 import { Button } from "../ui/button.tsx"
 import { Dialog } from "../ui/dialog.tsx"
 import { toast } from "../ui/toast.tsx"

@@ -278,8 +278,6 @@ a.home-activity { display: block; color: inherit; text-decoration: none; }
 .rejected-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .page-head, .head-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .view-pop { position: relative; margin-left: auto; max-width: 100%; }
-.view-pop .domain-name { max-width: 12rem; }
-.view-pop .domain-chip { display: none; }
 .view-pop .menu { right: 0; left: auto; min-width: 240px; max-width: min(320px, calc(100vw - 32px)); }
 .view-pop .menu button { height: auto; min-height: 32px; justify-content: flex-start; text-align: left; color: var(--ink); white-space: normal; }
 .view-kicker { margin: 8px 8px 2px; color: var(--ink); font: 650 12px / 16px var(--font-sans); }
@@ -303,7 +301,6 @@ a.home-activity { display: block; color: inherit; text-decoration: none; }
 .view-who legend { margin-bottom: 4px; font: 650 12px / 16px var(--font-sans); }
 .field input[aria-invalid="true"], .field textarea[aria-invalid="true"] { border-color: var(--danger); }
 @media (max-width: 479px) {
-  .view-pop .domain-name { max-width: 7rem; }
   .view-pop .menu { position: fixed; top: 112px; left: 8px; right: 8px; width: auto; min-width: 0; max-width: none; }
 }
 .board-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }

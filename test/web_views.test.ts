@@ -370,7 +370,13 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     assert.match(String(await page.read("location.hash")), /scope=bugs/)
     await page.read(`document.querySelector("[data-marker='views']")?.click()`)
     await page.read(`document.querySelector("[data-view-more='Mine']")?.click()`)
-    const actions = String(await page.read(`document.querySelector("[data-view-actions]")?.textContent || ""`))
+    const actionsUntil = Date.now() + 8_000
+    let actions = ""
+    while (Date.now() < actionsUntil) {
+      actions = String(await page.read(`document.querySelector("[data-view-actions]")?.textContent || ""`))
+      if (actions.includes("Rename")) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
     assert.match(actions, /Rename/)
     assert.match(actions, /Share to this board/)
     assert.match(actions, /Open this view by default/)

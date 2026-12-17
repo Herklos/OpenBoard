@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { hashSearch } from "./route.ts"
-import { Dialog } from "./ui/dialog.tsx"
-import { Field } from "./ui/field.tsx"
 import { toast } from "./ui/toast.tsx"
 import { BOARD_QUERY_KEYS, BUILTIN_VIEW, READ_ONLY_VIEWS, activeViewName, capturedQuery, changedFilters, keepBoardQuery, viewGroups, viewSummary } from "../../view-query.ts"
 
@@ -66,6 +64,20 @@ function remembered(): string {
   try { return sessionStorage.getItem(CURRENT) ?? "" } catch { return "" }
 }
 
+type Manage = typeof import("./views/manage.tsx")
+let manageMod: Manage | null = null
+
+function useManage(on: boolean): Manage | null {
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (!on || manageMod) return
+    let stop = false
+    void import("./views/manage.tsx").then((mod) => { manageMod = mod; if (!stop) setTick((n) => n + 1) })
+    return () => { stop = true }
+  }, [on])
+  return manageMod
+}
+
 export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   const [open, setOpen] = useState(false)
   const [ask, setAsk] = useState(false)
@@ -83,6 +95,9 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
   const openRef = useRef(open)
   openRef.current = open
   const write = writeMode.value
+  const manage = useManage(open || ask || more !== "")
+  const Actions = manage?.ViewActions
+  const SaveDialog = manage?.SaveViewDialog
   const pull = async (want?: string, gone?: string) => {
     for (let i = 0; i < 30; i++) {
       try {
@@ -264,13 +279,7 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
           </button>
         )}
         <button type="button" role="menuitem" class="view-more" data-view-more={row.name} aria-haspopup="menu" aria-label={`Actions for ${row.name}`} title={write || where === "browser" ? `Actions for ${row.name}` : READ_ONLY_VIEWS} onClick={(event) => openActions(event, row.name)} onKeyDown={(event) => { if (event.key === "F10" && event.shiftKey) openActions(event, row.name) }}>⋯</button>
-        {more === row.name ? <ul class="menu view-actions" role="menu" data-view-actions>
-          <li role="none"><button type="button" role="menuitem" data-view-rename-start={row.name} disabled={where === "board" && !write} title={where === "board" && !write ? READ_ONLY_VIEWS : "Rename"} onClick={() => { setRenaming(row.name); setErr("") }}>Rename</button></li>
-          <li role="none"><button type="button" role="menuitem" data-view-move={row.name} disabled={!write} title={write ? "" : READ_ONLY_VIEWS} onClick={() => move(row, where === "board" ? "browser" : "board")}>{where === "board" ? "Keep only in this browser" : "Share to this board"}</button></li>
-          <li role="none"><button type="button" role="menuitemcheckbox" data-view-default={row.name} aria-checked={readDefault() === defaultKey(where, row.name) ? "true" : "false"} onClick={() => setDefault(row, where)}>Open this view by default</button></li>
-          <li role="none"><button type="button" role="menuitem" data-view-link={row.name} onClick={() => copyLink(row)}>Copy link</button></li>
-          <li role="none"><button type="button" role="menuitem" data-view-delete={row.name} aria-label={`Delete view ${row.name}`} disabled={where === "board" && !write} title={where === "board" && !write ? READ_ONLY_VIEWS : `Delete view ${row.name}`} onClick={() => remove(row, where)}>Delete</button></li>
-        </ul> : null}
+        {more === row.name && Actions ? <Actions name={row.name} where={where} write={write} isDefault={readDefault() === defaultKey(where, row.name)} onRename={() => { setRenaming(row.name); setErr("") }} onMove={() => move(row, where === "board" ? "browser" : "board")} onDefault={() => setDefault(row, where)} onLink={() => copyLink(row)} onDelete={() => remove(row, where)} /> : null}
       </li>
     )
   }
@@ -290,19 +299,7 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
         {groups.hint ? <li class="view-hint" role="none" data-view-hint>No saved views yet. Set filters on the board, then save them here, for everyone on this board or only in this browser.</li> : null}
         <li class="view-foot" role="none"><button type="button" role="menuitem" data-save-current title="Save current view" onClick={() => { setOpen(false); setAsk(true); setName(""); setErr(""); setWho(write ? "board" : "browser") }}>Save current view...</button></li>
       </ul> : null}
-      {ask ? <Dialog title="Save current view" bare onClose={() => setAsk(false)}>
-        <Field label="Name" value={name} hint={err} onChange={(value) => { setName(value); setErr("") }} />
-        <p class="view-saves" data-view-saves>Saves: {saves}</p>
-        <fieldset class="view-who">
-          <legend>Who sees it</legend>
-          <label class={who === "board" ? "is-on" : ""}><input type="radio" name="view-who" data-view-who="board" disabled={!write} title={write ? "This board" : READ_ONLY_VIEWS} checked={who === "board"} onChange={() => { if (write) setWho("board") }} /> This board</label>
-          <label class={who === "browser" ? "is-on" : ""}><input type="radio" name="view-who" data-view-who="browser" checked={who === "browser"} onChange={() => setWho("browser")} /> Only this browser</label>
-        </fieldset>
-        <div class="dialog-actions">
-          <button type="button" class="btn btn-ghost" onClick={() => setAsk(false)}>Cancel</button>
-          <button type="button" class="btn btn-accent" data-view-save onClick={save}>Save view</button>
-        </div>
-      </Dialog> : null}
+      {ask && SaveDialog ? <SaveDialog name={name} err={err} saves={saves} who={who} write={write} onName={(value) => { setName(value); setErr("") }} onWho={setWho} onClose={() => setAsk(false)} onSave={save} /> : null}
       {err && renaming ? <p role="alert" class="view-err">{err}</p> : null}
     </div>
   )
