@@ -193,8 +193,9 @@ export function NeedsScreen() {
               })}
             </section>
           ) : null
-          return section === "approval" ? [block, <ContextRulesRow key="context-rules" />] : [block]
+          return block
         })}
+        <ContextRulesRow key="context-rules" />
       </div>
     </div>
   )
