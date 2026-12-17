@@ -5,6 +5,7 @@ import { writeAtomic, type Write } from "./install.ts"
 import { breakerLine, loginGroups, loginNeededLine, suspensionLine } from "./cause.ts"
 import { inboxSummary } from "./inbox.ts"
 import { parkLine, projectionFacts, specsWithoutTasks, statusData, statusText } from "./status.ts"
+import { runnerStall } from "./stall/status.ts"
 import { stepLabel, snapshotSum, type Board, type BoardRecord, type HistoryEntry, type Lease } from "./store.ts"
 import { clip } from "./text.ts"
 
@@ -52,13 +53,12 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
   const lines = ["# Board", "", seq ? `Journal position: seq ${seq}, hash ${hash.slice(0, 12)}` : "empty journal", "", "## Needs you", ""]
   const waiting = records.filter(({ run }) => run.phase === "awaiting_approval" || run.phase === "held")
   const tripped = board.runner.breaker?.tripped?.day === board.utcDay() ? board.runner.breaker.tripped : undefined
-  if (!waiting.length && !suspended.length && !tripped) lines.push("Nothing waits for you.")
-  for (const record of waiting) {
-    const { id, title, run } = record
-    const raw = parkLine(board, record, true) ?? run.pending?.summary ?? run.reason
-    const detail = raw ? bound(raw) : undefined
-    lines.push(`- ${recordLink(id)} ${run.phase}: ${markdown(title)}${detail ? ` — ${markdown(detail)}` : ""}`)
-  }
+  const stall = runnerStall(board, { now: new Date(board.events.at(-1)?.ts ?? 0), stopFile: false })
+  const daily = stall.dailyLimit.limit > 0 && stall.dailyLimit.used >= stall.dailyLimit.limit
+    ? [`- daily_limit: ${stall.dailyLimit.used}/${stall.dailyLimit.limit} sessions, resets ${stall.dailyLimit.resetsAt}. Set runner.max_sessions_per_day or wait for the next UTC day.`]
+    : []
+  if (!waiting.length && !suspended.length && !tripped && !daily.length) lines.push("Nothing waits for you.")
+  for (const line of daily) lines.push(line)
   const groups = loginGroups(suspended.map(({ role, cause }) => ({ role, cause })))
   const grouped = new Set(groups.flatMap((group) => group.roles))
   for (const group of groups) lines.push(`- ${loginNeededLine(group.provider, group.roles)}`)
@@ -67,6 +67,12 @@ function boardFile(board: Board, seq: number, hash: string, records: BoardRecord
     lines.push(`- ${suspensionLine(markdown(role), failures, until, cause, true)}`)
   }
   if (tripped) lines.push(`- ${breakerLine(markdown(tripped.role), tripped.count, tripped.cause)}`)
+  for (const record of waiting) {
+    const { id, title, run } = record
+    const raw = parkLine(board, record, true) ?? run.pending?.summary ?? run.reason
+    const detail = raw ? bound(raw) : undefined
+    lines.push(`- ${recordLink(id)} ${run.phase}: ${markdown(title)}${detail ? ` — ${markdown(detail)}` : ""}`)
+  }
   const unrecorded = board.records().filter((record) => record.run.leaseExpired).map((record) => `${record.id} lease expired (not yet recorded)`)
   const noted = [...attention, ...unrecorded]
   if (noted.length) {

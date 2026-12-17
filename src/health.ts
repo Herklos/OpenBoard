@@ -7,6 +7,7 @@ import { dependencies, openClaimGuard, published } from "./guards.ts"
 import { runnerNextSessions } from "./runner.ts"
 import { openRunnerSessions } from "./status.ts"
 import { claimOrder, type Board, type BoardRecord } from "./store.ts"
+import { runnerStall, type RunnerStall } from "./stall/status.ts"
 
 const DAY = 86_400_000
 const STALL_MS = 15 * 60_000
@@ -14,7 +15,7 @@ const READY_MS = 7 * DAY
 
 export type HealthState = "ok" | "warn" | "fail" | "na"
 export type HealthCheck = { id: string; label: string; state: HealthState; sentence: string; ids?: string[] }
-export type BoardHealth = { tag: "Unhealthy" | "At risk" | "Healthy"; checks: HealthCheck[] }
+export type BoardHealth = { tag: "Unhealthy" | "At risk" | "Healthy"; checks: HealthCheck[]; stall: RunnerStall; blockers: RunnerStall["blockers"] }
 export type NextItem = { id: string; title: string; role: string | null; reason: string }
 
 const tagOf = (checks: HealthCheck[]): BoardHealth["tag"] =>
@@ -130,7 +131,8 @@ export function boardHealth(board: Board, now: Date): BoardHealth {
     }, failed),
     release,
   ]
-  return { tag: tagOf(checks), checks }
+  const stall = runnerStall(board, { now })
+  return { tag: tagOf(checks), checks, stall, blockers: stall.blockers }
 }
 
 function quotaPauses(board: Board): string[] {

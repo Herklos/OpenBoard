@@ -76,6 +76,7 @@ export interface Ops {
   release(self: Open, session: string, id: string): void
   decide(self: Open, id: string, decision: "approve" | "reject", note?: string, choice?: boolean): BoardRecord
   requeue(self: Open, id: string, note?: string): BoardRecord
+  parkCardFailure(self: Open, id: string, opts: { kind: string; count: number; message: string }): BoardRecord | undefined
   checkedRepeat(self: Open, value: unknown, kind: string, workflow: string): Repeat
   filedAtOf(self: Open, id: string): string
   seriesRuns(self: Open, id: string): RepeatRun[]

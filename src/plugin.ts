@@ -21,6 +21,7 @@ import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
 import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { guardReadFailure } from "./stall/read-hook.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
 import { gitWriteRoots } from "./worktree.ts"
@@ -601,9 +602,7 @@ export default {
       if (sandbox === "on" && READ_ROLES.has(String(e.agent ?? "")) && FILE_READ_TOOLS.has(String(e.tool ?? ""))) {
         try { enforceReadTools({ sandbox, role: String(e.agent), tool: String(e.tool), root: base, input: e.input, allow: readToolAllow(root) }) }
         catch (err) {
-          const message = err instanceof Error && err.message.startsWith("read, grep and glob are confined to ") ? err.message : readConfinementLine(sandbox, base, readToolAllow(root))
-          if (runner?.owns(sid)) runner.noteDenial(sid, { action: String(e.tool), resource: writeResource(e.input) || base })
-          throw refusal("outside_project", message, "Read inside the project.")
+          guardReadFailure(err, () => { if (runner?.owns(sid)) runner.noteDenial(sid, { action: String(e.tool), resource: writeResource(e.input) || base }) }, (message) => refusal("outside_project", message, "Read inside the project."), () => readConfinementLine(sandbox, base, readToolAllow(root)))
         }
       }
     })
