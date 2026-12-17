@@ -1,11 +1,14 @@
 import { useEffect, useState } from "preact/hooks"
-import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel, routeKey, writeMode } from "./data.ts"
+import { liveEvents, loadCardEvents, loadRecord, needs, openId, panel, routeKey, writeMode } from "./data.ts"
 import { formatHash, hashParams, hashPath } from "./route.ts"
 import { ActionRow } from "./actions.tsx"
 import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Copy, FileText, GitBranch, Pencil, Play, Search, Square, Terminal, X } from "lucide-preact"
 import { activityIconName, childIconName, type ChildIconName } from "./activity-icon.ts"
 import { formatCost, formatTokenCount } from "../../text.ts"
-import { acceptanceLine, blockCopy, childTime, claimLine, commitChip, copyCommand, doneCopy, drawerFace, eventLabel, groupEvents, inlineParts, kindDomain, linkedRows, reviewCopy, runningCopy, stateDwell, summaryText, unblockActions, usageLine, type TimelineEvent, type TimelineGroup } from "./model.ts"
+import { acceptanceLine, blockCopy, childTime, claimLine, commitChip, copyCommand, doneCopy, drawerFace, eventLabel, groupEvents, inlineParts, kindDomain, reviewCopy, runningCopy, stateDwell, summaryText, unblockActions, usageLine, type TimelineEvent, type TimelineGroup } from "./model.ts"
+import { LinkedSection } from "./links/section.tsx"
+import { DecisionCalloutView, DecisionHoldView } from "./decision/chrome.tsx"
+import { useDecision } from "./decision/use-decision.ts"
 import { leaseView } from "./present.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
@@ -211,12 +214,12 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const visible = timeline.slice(0, shown)
   const summary = summaryText(row.goal, row.body)
   const review = reviewCopy(row)
-  const links = linkedRows(row)
   const fileLabel = evidence.length ? usageLine({}, evidence.length) : ""
   const usageText = [usageLine(usage, 0), fileLabel].filter(Boolean).join(" · ")
   const copy = (path: string) => { void navigator.clipboard?.writeText(path) }
   const title = String(row.title ?? "").trim() || id
   const face = drawerFace({ ...row, id })
+  const gate = useDecision(id, phase === "ready" ? face.badge : "")
   const who = claimLine(row)
   const dwell = stateDwell(row)
   const metaLine = [who, dwell].filter(Boolean).join(" · ")
@@ -245,7 +248,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   }
   return (
     <Drawer title={phase === "ready" ? title : id} labelledBy={phase === "ready" ? "card-title" : undefined} focusSelector={phase === "ready" ? "#card-title" : undefined} onClose={close}>
-      <header class="drawer-head">
+      <div class="drawer-head">
         <div class="drawer-idrow">
           {id ? <IdChip id={id} /> : null}
           {phase === "ready" && kindLine ? <p class="meta">{kindLine}</p> : null}
@@ -255,7 +258,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         {phase === "ready" ? <h2 id="card-title" class="drawer-title" tabIndex={-1}>{title}</h2> : null}
         {phase === "ready" ? (
           <div class="drawer-state">
-            <span class={`pill pill-${face.tone}`}>{face.badge}</span>
+            <span class={`pill pill-${gate.pill?.tone ?? face.tone}`}>{gate.pill?.text ?? face.badge}</span>
             {face.stepTotal > 0 ? <span class="meta">Step {face.stepN} of {face.stepTotal}</span> : null}
           </div>
         ) : null}
@@ -266,28 +269,30 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           </div>
         ) : null}
         {phase === "ready" && metaLine ? <p class="meta">{metaLine}</p> : null}
-      </header>
+      </div>
+      <p class="vh" role="status" aria-live="polite">{gate.live}</p>
       <div class="drawer-body">
         {phase === "loading" && skeleton ? <div class="skeleton" aria-hidden="true"><span /><span /><span /></div> : null}
         {phase === "error" ? <p class="callout">Could not load {id} <Button label="Retry" onClick={() => setAttempt((value) => value + 1)} /></p> : null}
         {phase === "missing" ? <p class="callout">{id} no longer exists <Button label="Close" onClick={close} /></p> : null}
-        {phase === "ready" && face.callout === "blocked" ? (
+        {phase === "ready" && gate.callout ? <DecisionCalloutView callout={gate.callout} /> : null}
+        {phase === "ready" && !gate.callout && face.callout === "blocked" ? (
           <p class="callout callout-danger" role="alert">
             <span class="callout-title"><AlertTriangle size={16} aria-hidden="true" /><strong>Blocked: {blocked.title}</strong></span>
             {blocked.detail ? <span>{blocked.detail}</span> : null}
             {unblocks.length ? <span class="actions">{unblocks.map((action) => <Button key={action.id} label={action.label} variant={action.id === unblockPrimary ? "accent" : "ghost"} onClick={() => runUnblock(action.id)} />)}</span> : null}
           </p>
         ) : null}
-        {phase === "ready" && face.callout === "running" ? (
+        {phase === "ready" && !gate.callout && face.callout === "running" ? (
           <p class="callout callout-accent">
             <span class="callout-title"><Play size={16} aria-hidden="true" /><strong>{running.work}</strong></span>
             {running.extra ? <span>{running.extra}</span> : null}
             {running.leaseLeft ? <span class={leaseBar.warn ? "lease warn" : "lease"} aria-hidden="true"><i style={`width:${Math.round(leaseBar.ratio * 100)}%`} /></span> : null}
           </p>
         ) : null}
-        {phase === "ready" && face.callout === "review" ? <p class="callout callout-warn"><span class="callout-title"><AlertCircle size={16} aria-hidden="true" /><strong>{review.title}</strong></span><span>{review.sentence}</span></p> : null}
-        {phase === "ready" && face.callout === "done" ? <p class="callout callout-ok"><span class="callout-title"><Check size={16} aria-hidden="true" /><strong>{done.title}</strong></span>{done.line ? <span>{done.line}</span> : null}</p> : null}
-        {phase === "ready" && face.callout === "wait" && row.waitingReason && typeof row.waitingReason === "object" && typeof (row.waitingReason as { text?: unknown }).text === "string"
+        {phase === "ready" && !gate.callout && face.callout === "review" ? <p class="callout callout-warn"><span class="callout-title"><AlertCircle size={16} aria-hidden="true" /><strong>{review.title}</strong></span><span>{review.sentence}</span></p> : null}
+        {phase === "ready" && !gate.callout && face.callout === "done" ? <p class="callout callout-ok"><span class="callout-title"><Check size={16} aria-hidden="true" /><strong>{done.title}</strong></span>{done.line ? <span>{done.line}</span> : null}</p> : null}
+        {phase === "ready" && !gate.callout && face.callout === "wait" && row.waitingReason && typeof row.waitingReason === "object" && typeof (row.waitingReason as { text?: unknown }).text === "string"
           ? <p class="callout">{(row.waitingReason as { text: string }).text}</p> : null}
         {chip ? (
           chip.copy
@@ -325,24 +330,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             <ul class="threads">{questions.map((item) => <li key={String(item.at ?? item.question)}><p><b>{String(item.askedBy ?? "")}</b> · {item.state === "answered" ? "answered" : "open"}</p><p>{String(item.question ?? "")}</p>{typeof item.answer === "string" ? <p><b>{String(item.answeredBy ?? "")}</b> {item.answer}</p> : null}</li>)}</ul>
           </section>
         ) : null}
-        {links.length ? (
-          <section class="drawer-section">
-            <h3>Linked</h3>
-            <ul class="links">{links.map((link) => {
-              const title = link.title || boardCards.value.find((card) => card.id === link.id)?.title || ""
-              return (
-                <li key={`${link.relation}:${link.id}`}>
-                  <button type="button" class="link-row" onClick={() => { openId.value = link.id }}>
-                    <span>{link.relation}</span>
-                    <IdChip id={link.id} />
-                    {title ? <span>{title}</span> : null}
-                    {link.state ? <span class={`pill pill-${link.tone ?? "neutral"}`}>{link.state}</span> : null}
-                  </button>
-                </li>
-              )
-            })}</ul>
-          </section>
-        ) : null}
+        {phase === "ready" ? <LinkedSection relations={row.relations as Record<string, unknown> | undefined} rollup={row.rollup as { done?: number; total?: number } | undefined} selfDone={face.badge === "Done"} onOpen={(next) => { openId.value = next }} /> : null}
         {usageText ? (
           <section class="drawer-section">
             <h3>Usage</h3>
@@ -366,10 +354,10 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           </section>
         ) : null}
       </div>
-      <footer class="drawer-foot">
-        {phase === "ready" ? <ActionRow item={withGroup(record, id)} place="drawer" /> : null}
+      <div class="drawer-foot">
+        {phase === "ready" && gate.hold ? <DecisionHoldView hold={gate.hold} /> : phase === "ready" ? <ActionRow item={withGroup(record, id)} place="drawer" retry={gate.retry ?? undefined} onDecide={gate.mark} /> : null}
         {phase === "ready" ? <Button label="Copy CLI" icon={Copy} class="quiet" onClick={() => { const command = copyCommand(withGroup(record ?? { id }, id)); if (command) void navigator.clipboard?.writeText(command) }} /> : null}
-      </footer>
+      </div>
     </Drawer>
   )
 }

@@ -383,7 +383,7 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
         assert.ok(layout.name)
         assert.equal(layout.scroll, true, `${width} ${theme}`)
         await page.read(stylesReadySource)
-        const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id))`) as string[]
+        const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
       }
     }
@@ -498,7 +498,7 @@ test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", {
           }
           await page.read(stylesReadySource)
           assert.equal(await page.until(themeReadySource(theme)), true, `${scene} ${theme} ${width} theme`)
-          const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help + " " + item.nodes.slice(0, 2).map((node) => node.target.join(" ")).join(" | ")))`) as string[]
+          const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id + " " + item.help + " " + item.nodes.slice(0, 2).map((node) => node.target.join(" ")).join(" | ")))`) as string[]
           assert.deepEqual(axe, [], `${scene} ${theme} ${width} ${axe?.join("; ")}`)
           const contrast = await page.read(`(() => {
             const lum = (rgb) => {

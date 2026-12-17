@@ -205,11 +205,34 @@ test("board and task lists open the styled card drawer", async (t) => {
     assert.equal(fromHome.bg, fromNeeds.bg)
     assert.equal(fromActivity.bg, fromNeeds.bg)
     assert.equal(fromHome.font, fromNeeds.font)
-    const opener = await page.read(`(() => {
-      const node = document.querySelector(".linkish")
-      node?.focus()
-      return document.activeElement === node
-    })()`)
+    const armedAt = Date.now()
+    let armed = false
+    while (Date.now() - armedAt < 4_000) {
+      armed = Boolean(await page.read(`document.querySelector(".drawer")?.contains(document.activeElement)`))
+      if (armed) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.equal(armed, true)
+    await page.read(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
+    const shutAt = Date.now()
+    let shut = false
+    while (Date.now() - shutAt < 4_000) {
+      shut = Boolean(await page.read(`!document.querySelector(".drawer")`))
+      if (shut) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.equal(shut, true)
+    const openerAt = Date.now()
+    let opener = false
+    while (Date.now() - openerAt < 4_000) {
+      opener = Boolean(await page.read(`(() => {
+        const node = document.querySelector(".linkish")
+        node?.focus()
+        return document.activeElement === node
+      })()`))
+      if (opener) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
     assert.equal(opener, true)
     await page.read(`document.querySelector(".linkish")?.click(); true`)
     const focusAt = Date.now()
@@ -331,7 +354,7 @@ test("a linked card opens in the same drawer and Back returns to the previous ca
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&card=${encodeURIComponent(task.id)}` })
     await waitTitle("Linked task")
-    await page.read(`([...document.querySelectorAll(".link-row")].find((node) => node.textContent.includes(${JSON.stringify(spec.id)})))?.click(); true`)
+    await page.read(`([...document.querySelectorAll(".lrow")].find((node) => node.textContent.includes(${JSON.stringify(spec.id)})))?.click(); true`)
     await waitTitle("Linked spec")
     assert.match(String(await page.read(`location.hash`)), new RegExp(`card=${spec.id}`))
     await page.read(`history.back(); true`)

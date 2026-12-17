@@ -14,7 +14,7 @@ function seenOf(item: NeedRow): Seen | null {
   return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
 }
 
-export function ActionRow({ item, place, left = 0, onExit }: { item: NeedRow; place?: "drawer"; left?: number; onExit?: () => void }) {
+export function ActionRow({ item, place, left = 0, onExit, retry, onDecide }: { item: NeedRow; place?: "drawer"; left?: number; onExit?: () => void; retry?: { id: string; label: string }; onDecide?: (id: "approve" | "reject") => void }) {
   const actions = place === "drawer" ? drawerFooterActions(item) : cardActions(item)
   const spec = place === "drawer" ? "" : specTarget(item)
   const [noteFor, setNoteFor] = useState("")
@@ -29,7 +29,7 @@ export function ActionRow({ item, place, left = 0, onExit }: { item: NeedRow; pl
           <p class="meta" id="drawer-ro">{composerReadOnly}</p>
           {actions.length ? <div class="actions">
             {actions.map((action) => (
-              <Button label={action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} disabled title={composerReadOnly} />
+              <Button label={retry?.id === action.id ? retry.label : action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} disabled title={composerReadOnly} />
             ))}
           </div> : null}
         </div>
@@ -94,14 +94,15 @@ export function ActionRow({ item, place, left = 0, onExit }: { item: NeedRow; pl
             key={action.id}
             cardId={id}
             action={action.id}
-            label={action.label}
+            label={retry?.id === action.id ? retry.label : action.label}
             title={action.detail ?? action.label}
             variant={action.filled ? "accent" : "ghost"}
             baseVersion={version}
             left={left}
             shortcut={rowShortcut(action.id, hasOptions, Boolean(action.filled))}
+            fresh={retry?.id === action.id}
             before={() => send(action)}
-            onDone={() => { if (Array.isArray(item.options) && item.options.length) setAnswered(true) }}
+            onDone={() => { if (action.id === "approve" || action.id === "reject") onDecide?.(action.id); if (Array.isArray(item.options) && item.options.length) setAnswered(true) }}
             onExit={onExit}
           />
         ))}

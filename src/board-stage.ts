@@ -197,7 +197,7 @@ function evidenceText(record: BoardRecord): string | undefined {
   const check = (evidence as { check?: unknown }).check
   const exit = (evidence as { exit_code?: unknown }).exit_code
   if (typeof check !== "string" || !check || typeof exit !== "number") return
-  return `Evidence ready: ${check} passed (exit ${exit}). Accept to finish.`
+  return `Evidence ready: ${check} passed (exit ${exit}). Approve to finish.`
 }
 
 function cardStop(events: readonly Pick<BoardEvent, "type" | "data">[], id: string): Record<string, unknown> | undefined {
@@ -406,12 +406,12 @@ function cardAttention(record: BoardRecord, input: {
       return { tone: "needs", code: "approve_deploy", text: ATTENTION_FALLBACK.needs, action: { verb: "open", label: "Review deploy", oneTap: false } }
     }
     const evidence = evidenceText(record)
-    if (gate && evidence) return { tone: "needs", code: "approve_evidence", text: evidence, action: { verb: "approve", label: "Accept", oneTap: true } }
+    if (gate && evidence) return { tone: "needs", code: "approve_evidence", text: evidence, action: { verb: "approve", label: "Approve", oneTap: true } }
     if (input.budget && typeof input.budget.used === "number" && typeof input.budget.limit === "number") {
       return { tone: "needs", code: "budget", text: `Budget reached: ${money(input.budget.used)} of ${money(input.budget.limit)}. ${input.budget.paused} task paused.` }
     }
     if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done.", action: addSpec }
-    if (gate) return { tone: "needs", code: "approve", text: ATTENTION_FALLBACK.needs, action: { verb: "approve", label: "Accept", oneTap: true } }
+    if (gate) return { tone: "needs", code: "approve", text: ATTENTION_FALLBACK.needs, action: { verb: "approve", label: "Approve", oneTap: true } }
     return { tone: "needs", code: "needs", text: ATTENTION_FALLBACK.needs }
   }
   if (input.depends.length) {

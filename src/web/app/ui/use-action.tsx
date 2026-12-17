@@ -44,6 +44,7 @@ export function useAction(props: {
   left?: number
   onDone?: () => void
   onExit?: () => void
+  fresh?: boolean
 }) {
   actionRev.value
   const button = useRef<HTMLButtonElement>(null)
@@ -52,7 +53,9 @@ export function useAction(props: {
   const [showUndo, setShowUndo] = useState(false)
   const view = runner.view(props.cardId, props.action)
   const labels = verbLabels(props.label)
-  const phase = view?.phase ?? "idle"
+  const raw = view?.phase ?? "idle"
+  const quiet = Boolean(props.fresh) && (raw === "done" || raw === "exit" || raw === "left")
+  const phase = quiet ? "idle" : raw
   const shown = phase === "pending" ? labels.pending : phase === "done" || phase === "exit" ? labels.done : labels.idle
   const locked = Boolean(props.disabled) || runner.locked(props.cardId) || phase === "pressed" || phase === "pending" || phase === "done" || phase === "exit"
   useEffect(() => {

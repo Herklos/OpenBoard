@@ -185,7 +185,7 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
     await page.read(`location.hash = ${JSON.stringify(`#/board&card=${task.id}`)}; true`)
     assert.equal(await page.until(`document.querySelector(".drawer h4")`), true)
     const heads = await page.read(`[...document.querySelectorAll(".drawer h4")].map((node) => node.textContent.replace(/\\s+/g, " ").trim())`) as string[]
-    assert.deepEqual(heads, ["Inputs 1", "Outputs 2", "Evidence 1"])
+    assert.deepEqual(heads, ["Inputs 1", "Outputs 2", "Evidence 1", "Part of"])
     const openRemoves = Number(await page.read(`document.querySelectorAll(".drawer .att-x, .drawer button[aria-label^='Remove ']").length`))
     const openFiles = Number(await page.read(`document.querySelectorAll(".drawer .att-n, .drawer .att-th").length`))
     assert.ok(openRemoves > 0)
@@ -258,7 +258,7 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
       for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
         await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
-        const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id + " " + item.help))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
         const wide = await page.read(`document.documentElement.scrollWidth <= window.innerWidth + 1`)
         assert.equal(wide, true, `${theme} ${width}`)
@@ -275,7 +275,7 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
     runTool(boardAttach, later, reviewer, { id: task.id, path: second, purpose: "evidence" })
     runTool(boardAttach, later, reviewer, { id: task.id, path: third, purpose: "evidence" })
     later.close()
-    assert.equal(await page.until(`document.querySelector(".drawer [aria-live]")?.textContent.includes("Reviewer attached 3 evidence files")`), true)
+    assert.equal(await page.until(`[...document.querySelectorAll(".drawer [aria-live]")].some((node) => node.textContent.includes("Reviewer attached 3 evidence files"))`), true)
     const finished = Board.open(project.log, loadConfig(boardDir))
     finished.verify(B.session, task.id, { verdict: "accept" })
     finished.close()

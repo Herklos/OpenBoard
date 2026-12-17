@@ -52,7 +52,7 @@ test("a draft child footer names the parent and a live line keeps the role", () 
 
 test("one-tap verbs post the action and open stays a link", () => {
   assert.equal(cardTap({ verb: "open", label: "Review plan", oneTap: false }), "open")
-  assert.equal(cardTap({ verb: "approve", label: "Accept", oneTap: true }), "act")
+  assert.equal(cardTap({ verb: "approve", label: "Approve", oneTap: true }), "act")
   assert.equal(cardTap({ verb: "choose", label: "Keep", oneTap: true }), "act")
   assert.equal(cardTap({ verb: "requeue", label: "Retry", oneTap: true }), "act")
   assert.equal(cardTap(undefined), "open")
@@ -61,7 +61,7 @@ test("one-tap verbs post the action and open stays a link", () => {
 test("one-tap attention bodies are accepted", () => {
   const seen = { phase: "held", step: "build", pendingHash: "abc" }
   const bodies = [
-    oneTapPayload("T-1", { verb: "approve", label: "Accept", seen }),
+    oneTapPayload("T-1", { verb: "approve", label: "Approve", seen }),
     oneTapPayload("T-1", { verb: "reject", label: "Send back", seen }),
     oneTapPayload("T-1", { verb: "requeue", label: "Retry", seen }),
     oneTapPayload("T-1", { verb: "cancel", label: "Cancel", seen }),
