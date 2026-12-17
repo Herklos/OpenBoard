@@ -29,7 +29,7 @@ export const ignoreLines = (commitJournal: boolean) => [
   ...(commitJournal ? [".board/log/*.tmp"] : [".board/log/"]),
   ".board/runner.stop",
   ...(commitJournal ? [".board/log/.lock"] : []),
-  ".board/inbox/", ".board/chat/", ".board/.domain-*/", ".board/**/*.bak-*", ".gitignore.bak-*",
+  ".board/inbox/", ".board/chat/", ".board/attachments/", ".board/.domain-*/", ".board/**/*.bak-*", ".gitignore.bak-*",
 ]
 
 /** `journal.commit: true` in .board/config.yaml keeps the journal in git. The default keeps it local. */

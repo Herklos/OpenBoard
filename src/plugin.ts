@@ -599,9 +599,9 @@ export default {
         toolStarts.set(`${sid}\0${e.tool}`, { at: Date.now(), target: toolTarget(e.input, [base, root]) })
       if (writesProtected(base, guardsFor(sid), e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
       if (sandbox === "on" && READ_ROLES.has(String(e.agent ?? "")) && FILE_READ_TOOLS.has(String(e.tool ?? ""))) {
-        try { enforceReadTools({ sandbox, role: String(e.agent), tool: String(e.tool), root: base, input: e.input, allow: readToolAllow() }) }
+        try { enforceReadTools({ sandbox, role: String(e.agent), tool: String(e.tool), root: base, input: e.input, allow: readToolAllow(root) }) }
         catch (err) {
-          const message = err instanceof Error && err.message.startsWith("read, grep and glob are confined to ") ? err.message : readConfinementLine(sandbox, base, readToolAllow())
+          const message = err instanceof Error && err.message.startsWith("read, grep and glob are confined to ") ? err.message : readConfinementLine(sandbox, base, readToolAllow(root))
           if (runner?.owns(sid)) runner.noteDenial(sid, { action: String(e.tool), resource: writeResource(e.input) || base })
           throw refusal("outside_project", message, "Read inside the project.")
         }
@@ -666,9 +666,9 @@ export default {
             if (e.effect === "deny") e.message = "denied by the agent's shell rules"
           }
         }
-      } else if (sandbox === "on" && READ_ROLES.has(String(e.agent ?? "")) && FILE_READ_TOOLS.has(String(e.action)) && readTargetsOutside(fileRoot(sid), String(e.action), e.input, resources, readToolAllow())) {
+      } else if (sandbox === "on" && READ_ROLES.has(String(e.agent ?? "")) && FILE_READ_TOOLS.has(String(e.action)) && readTargetsOutside(fileRoot(sid), String(e.action), e.input, resources, readToolAllow(root))) {
         e.effect = confineReadEffect(e.effect === "deny" || e.effect === "allow" || e.effect === "ask" ? e.effect : "ask", true)
-        e.message = readConfinementLine("on", fileRoot(sid), readToolAllow())
+        e.message = readConfinementLine("on", fileRoot(sid), readToolAllow(root))
         if (owned) deny(String(e.action), String(resources[0] ?? (writeResource(e.input) || fileRoot(sid))))
       } else if (owned && FILE.has(String(e.action)) && (resources.some((r) => outsideProject(fileRoot(sid), e.action, { path: String(r) })) || outsideProject(fileRoot(sid), String(e.action), e.input) || writesProtected(fileRoot(sid), guardsFor(sid), String(e.action), e.input))) {
         e.effect = "deny"
@@ -678,7 +678,7 @@ export default {
       } else if (owned) {
         const tree = locationRunner()?.directoryOf(sid)
         const asked = ["read", "grep", "glob", "edit", "external_directory"]
-        if (tree && asked.includes(String(e.action)) && resources.length > 0 && resources.every((resource) => worktreeResource(tree, String(resource))) && e.effect !== "deny") e.effect = "allow"
+        if (asked.includes(String(e.action)) && resources.length > 0 && resources.every((resource) => (!!tree && worktreeResource(tree, String(resource))) || (["read", "grep", "glob", "external_directory"].includes(String(e.action)) && worktreeResource(join(root, ".board", "attachments"), String(resource)))) && e.effect !== "deny") e.effect = "allow"
       }
       if (owned && e.effect === "ask") {
         e.effect = "deny"

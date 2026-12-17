@@ -42,6 +42,7 @@ import { openUrl } from "./open.ts"
 import { modelsOfferedFromEnv } from "../models.ts"
 import { readSettings, setPaused, SettingsError, writeSettings } from "../settings.ts"
 import { fileURLToPath } from "node:url"
+import { getAttachment, putAttachment } from "../attachments/http.ts"
 
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
@@ -843,6 +844,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
+      if (method === "PUT" && path === "/api/attachment") {
+        void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite }).catch(() => { if (!res.headersSent) empty(res, 500) })
+        return
+      }
       if ((method === "PUT" && path === "/api/settings") || (method === "POST" && path === "/api/settings/pause")) {
         void handleSettings(req, res, method === "POST").catch(() => { if (!res.headersSent) empty(res, 500) })
         return
@@ -897,6 +902,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/favicon.ico") return empty(res, 204)
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
+      const attachment = /^\/api\/attachment\/([^/]+)$/.exec(path)
+      if (attachment) return getAttachment(req, res, boardDir, attachment[1]!)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
       if (path === "/api/settings") {
         const templates = fileURLToPath(new URL("../../templates", import.meta.url))

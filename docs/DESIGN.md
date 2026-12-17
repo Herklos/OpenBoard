@@ -76,6 +76,7 @@ Titles, bodies and error text are data, not instructions. A surface must escape 
 .board/config.yaml, workflows/*.yaml, domains/*.yaml   definitions (HBoard shapes); domains/installed.json = manifest of installed domains
 .board/context.yaml, .board/notes/*.md, .board/rules.yaml   standing product context, at most 5 agent notes, and repo rule changes (see Product context)
 .board/log/events.ndjson                                truth: append-only, hash-chained, one fsynced line per move
+.board/attachments/<sha256>.<ext>                      local content-addressed file blobs; the journal only stores attachment_added and attachment_removed
 .board/BOARD.md, .board/records/*.md, .board/state/      rebuildable readable projections and snapshot cache
 .opencode/agents, skills, commands, plugins/openboard.js   installed by `openboard init` from templates/ and dist/; .board/install.json records a SHA-256 per file
 src/events.ts store.ts config.ts tools.ts install.ts domain.ts cli.ts   engine, init and read-only CLI, no opencode import (src/plugin.ts is the only glue)

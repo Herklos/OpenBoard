@@ -5,6 +5,7 @@ import { addPlannerTaskWrite, removeLegacyRunnerLimits, removeLegacyRunnerTrigge
 import { canonicalDomain, resolveInstalled } from "./domain-alias.ts"
 import { installedDomains, planDomain } from "./domain.ts"
 import { auditGit, sharedIgnoreLines, sharedPaths } from "./gitaudit.ts"
+import { orphanBlobs } from "./attachments/gc.ts"
 import { planBackup, planInit, readInstall, type Plan } from "./install.ts"
 
 const FLOW = ".board/workflows/spec-change.yaml"
@@ -122,6 +123,7 @@ export function planFix(root: string, o: { templates: string; plugin: string; ve
     }
     report.skipped.push(...domain.report.skipped)
   }
+  for (const path of orphanBlobs(root, new Date())) plan.push({ path })
   const prefix = o.dryRun ? "would fix" : "fix"
   const lines: string[] = []
   if (plan.length === 0 && !pmCustom.length) lines.push("nothing to fix")
