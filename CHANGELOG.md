@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.12.2 - 2026-12-17
+
+### Added
+- Attachments in the web UI: the composer Attach chip shows upload progress and `N/10` once eight files are on the card; the card drawer Attachments section is a grid with a lightbox and undo; a board card shows a paperclip and the file count.
+- Agents can attach files with `board_attach` (`purpose` is `input`, `output` or `evidence`), and the journal stores the role, session and model. An agent can add at most 6 of the 10 files on a record. The tool refuses a record the agent does not hold and did not file (`not_yours`), a symlink (`symlink`), a path outside the session tree (`outside`), a protected directory (`protected_path`), a name that looks like a secret (`secret_name`), an empty file (`empty`) and a file over 10 MiB (`too_large`).
+- The drawer groups those files into Inputs, Outputs and Evidence and names who added each one (you, or the agent role). The lightbox caption and the timeline rows use the same line.
+- README: a hero GIF and light and dark screenshots of the drawer, Needs me, Activity and the CLI, plus `docs/img/social.png`. `node scripts/readme-shots/run.mjs` records them from a seeded board; `node scripts/readme-shots.mjs encode` writes the GIF from the frames.
+
+### Changed
+- Activity, Stats, Agents, Roadmap, Product, Context, Settings, search, the orchestrator drawer, the lightbox and the view management panels load from separate scripts. The first script is 100,348 B (it was 256,327 B), the stylesheet is 56,453 B and all scripts together are 271,392 B. The page budgets are set to those sizes (the script budget was 260,800 B).
+- When the gate passes it prints how many tests ran (`N tests ran, floor 1000`, `MIN_TESTS` overrides the floor).
+
+### Fixed
+- The context browser test waits for the Saving state instead of reading the footer once.
+- Attachments: a Done card no longer shows the remove button on its files, the lightbox note sits right under the image instead of far below a small one, and a timeline row expands on a script-triggered click as well as a user click.
+
+### Migration
+- None for journals and boards: they load unchanged. The attachment fields `purpose`, `role`, `session`, `model` and `note` are additive.
+
 ## 0.12.1 - 2026-12-17
 
 ### Added
