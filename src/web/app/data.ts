@@ -5,7 +5,7 @@ import type { SetupPayload } from "./model.ts"
 import { agentSearchMeta } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
 import { canonicalHash, resolveRoute, takeHashToken } from "./route.ts"
-import { showSkeleton, statusPill, SKELETON_AFTER_MS } from "./states.ts"
+import { showSkeleton, statusPill, type StatusInput, SKELETON_AFTER_MS } from "./states.ts"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
 export type DomainRow = {
@@ -87,6 +87,7 @@ export const statusText = signal("Offline")
 export const statusShort = signal("Offline")
 export const statusKind = signal("offline")
 export const statusTone = signal("muted")
+export const shellStatus = signal<StatusInput>({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
 export const newLabel = signal("New task")
 export const connected = signal(false)
 export const revision = signal(0)
@@ -214,7 +215,7 @@ function applyRoute(rows: DomainRow[]): void {
 }
 
 function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number, quota?: string): void {
-  const pill = statusPill({
+  const input: StatusInput = {
     connected: connected.value,
     journalLive: snap.journal === "live",
     runnerOn: snap.runner?.state === "on",
@@ -223,7 +224,9 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
     running,
     blocked,
     ...(quota ? { quota } : {}),
-  })
+  }
+  shellStatus.value = input
+  const pill = statusPill(input)
   statusText.value = pill.text
   statusShort.value = pill.short
   statusKind.value = pill.kind
@@ -248,7 +251,8 @@ function failRefresh(error: unknown): void {
   }
   offline.value = true
   connected.value = false
-  const offlinePill = statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
+  shellStatus.value = { connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }
+  const offlinePill = statusPill(shellStatus.value)
   statusText.value = offlinePill.text
   statusShort.value = offlinePill.short
   statusKind.value = offlinePill.kind
@@ -256,7 +260,7 @@ function failRefresh(error: unknown): void {
 }
 
 export async function refresh(): Promise<void> {
-  if (!token) { bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; statusShort.value = "Offline"; statusKind.value = "offline"; skeletonOn.value = false; return }
+  if (!token) { bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; statusShort.value = "Offline"; statusKind.value = "offline"; shellStatus.value = { connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }; skeletonOn.value = false; return }
   try {
     const [snap, inboxView, pulse, agentBody] = await Promise.all([
       getJson("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,

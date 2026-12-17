@@ -15,6 +15,7 @@ const PATHS: Record<string, { key: string; name: string; newKind: string }> = {
   "/stats": { key: "stats", name: "Stats", newKind: "" },
   "/activity": { key: "activity", name: "Activity", newKind: "" },
   "/agents": { key: "agents", name: "Agents", newKind: "" },
+  "/settings": { key: "settings", name: "Settings", newKind: "" },
 }
 
 const KEY_PATH: Record<string, string> = {}
@@ -29,6 +30,7 @@ const GLOBALS: Record<string, { key: string; name: string; newKind: string }> = 
   activity: { key: "activity", name: "Activity", newKind: "" },
   stats: { key: "stats", name: "Stats", newKind: "" },
   agents: { key: "agents", name: "Agents", newKind: "" },
+  settings: { key: "settings", name: "Settings", newKind: "" },
   states: { key: "states", name: "States", newKind: "" },
 }
 

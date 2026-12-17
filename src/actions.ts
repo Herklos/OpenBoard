@@ -1,4 +1,5 @@
 import { LIMITS, NOTE_ID, STAGES } from "./context.ts"
+import { ruleChangeArgs } from "./rules.ts"
 import { parseViewName, parseViewQuery } from "./view-query.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { parseRepeat, RepeatError } from "./repeat.ts"
@@ -134,6 +135,11 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     const id = raw.id
     if (typeof id !== "string" || !NOTE_ID.test(id)) return { error: "invalid", field: "id" }
     return { action, args: { id } }
+  }
+  if (action === "rule_change") {
+    const change = ruleChangeArgs(raw)
+    if ("error" in change) return change
+    return { action, args: change.args }
   }
   if (action === "link" || action === "unlink") {
     const id = plain("id")

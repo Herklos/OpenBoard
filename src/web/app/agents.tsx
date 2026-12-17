@@ -93,10 +93,12 @@ export function AgentsScreen() {
         <h2>Not running</h2>
         <ul data-idle>
           {idle.map((agent) => (
-            <li key={agent.role} role="link" tabIndex={0} data-agent={agent.role} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
-              <b>{agent.role}</b>
-              <span data-why>{agent.why}</span>
-              <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>
+            <li key={agent.role} data-agent={agent.role}>
+              <button tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
+                <b>{agent.role}</b>
+                <span data-why>{agent.why}</span>
+                <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>
+              </button>
             </li>
           ))}
           {idle.length ? null : <li class="quiet">Every role is active.</li>}
