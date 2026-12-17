@@ -92,7 +92,7 @@ function currentOf(boardDir: string, field: SuggestionField): string {
   return contextFieldValue(boardDir, field)
 }
 
-export function suggestContext(board: Board, boardDir: string, role: string, input: { field?: unknown; value?: unknown; reason?: unknown }, who: Pick<Actor, "session" | "card"> = { session: "" }): { id: string; field: ContextField; state: "pending" } {
+export function suggestContext(board: Board, boardDir: string, role: string, input: { field?: unknown; value?: unknown; reason?: unknown; evidence?: unknown; revises?: unknown; source?: unknown; batch?: unknown; session?: unknown; model?: unknown; thread?: unknown }, who: Pick<Actor, "session" | "card"> = { session: "" }): { id: string; field: ContextField; state: "pending" } {
   const field = fieldOf(input.field)
   if (!field) throw new BoardError("invalid", "invalid field", "Use pitch, stage, focus or guidance.")
   if (typeof input.value !== "string") throw new BoardError("invalid", "invalid value", "Send a string.")
@@ -103,7 +103,16 @@ export function suggestContext(board: Board, boardDir: string, role: string, inp
   const current = contextFieldValue(boardDir, field)
   if (input.value === current) throw new BoardError("no_change", "That is already the current value.", "Suggest a different value.")
   const task = taskFrom(board, who)
-  const id = writeSuggestion(board, boardDir, { field, from: current, to: input.value, reason, role, ...(task ? { task } : {}) })
+  const id = writeSuggestion(board, boardDir, {
+    field, from: current, to: input.value, reason, role, ...(task ? { task } : {}),
+    ...(Array.isArray(input.evidence) ? { evidence: input.evidence } : {}),
+    ...(typeof input.revises === "string" ? { revises: input.revises } : {}),
+    ...(input.source === "scan" || input.source === "revise" || input.source === "session" ? { source: input.source } : {}),
+    ...(input.batch === null || typeof input.batch === "string" ? { batch: input.batch } : {}),
+    ...(typeof input.session === "string" ? { session: input.session } : {}),
+    ...(typeof input.model === "string" ? { model: input.model } : {}),
+    ...(Array.isArray(input.thread) ? { thread: input.thread } : {}),
+  })
   return { id, field, state: "pending" }
 }
 
@@ -119,7 +128,7 @@ export function suggestNote(board: Board, boardDir: string, role: string, title:
   return { id, field: "note", state: "pending" }
 }
 
-function writeSuggestion(board: Board, boardDir: string, row: { field: SuggestionField; from: string; to: string; reason: string; role: string; title?: string; task?: SuggestionTask }): string {
+function writeSuggestion(board: Board, boardDir: string, row: { field: SuggestionField; from: string; to: string; reason: string; role: string; title?: string; task?: SuggestionTask; evidence?: unknown; revises?: string; source?: string; batch?: string | null; session?: string; model?: string; thread?: unknown }): string {
   const pending = pendingSuggestions(board.events)
   const older = pending.find((item) => item.field === row.field)
   const id = `sg-${randomBytes(4).toString("hex")}`
@@ -128,6 +137,13 @@ function writeSuggestion(board: Board, boardDir: string, row: { field: Suggestio
     id, field: row.field, from: row.from, to: row.to, reason: row.reason, role: row.role, baseVersion: contextVersion(boardDir).version,
     ...(row.task ? { task: row.task } : {}),
     ...(row.title ? { title: row.title } : {}),
+    ...(row.evidence ? { evidence: row.evidence } : {}),
+    ...(row.revises ? { revises: row.revises } : {}),
+    ...(row.source ? { source: row.source } : {}),
+    ...(row.batch !== undefined ? { batch: row.batch } : {}),
+    ...(row.session ? { session: row.session } : {}),
+    ...(row.model ? { model: row.model } : {}),
+    ...(row.thread ? { thread: row.thread } : {}),
   })
   return id
 }
