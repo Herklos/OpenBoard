@@ -1,10 +1,13 @@
-import { useEffect, useState } from "preact/hooks"
+import { useCallback, useEffect, useState } from "preact/hooks"
 import { getJson, postAction, writeMode } from "./data.ts"
+import { SuggestionGroup } from "./suggestions/group.tsx"
+import type { ScanView, Sug } from "./suggestions/model.ts"
+import { ScanBar } from "./suggestions/scan-bar.tsx"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 
 type Rule = { id: string; text: string; status: string; note?: string }
-type Body = { version?: string; rules?: Rule[] }
+type Body = { version?: string; versionNum?: number; nextRuleId?: string; rules?: Rule[]; suggestions?: Sug[]; refused?: Sug[]; scan?: ScanView; otherScanBusy?: boolean }
 
 function mark(rule: Rule): string {
   if (rule.status === "declined") return `Declined · ${rule.note ?? ""}`
@@ -21,7 +24,12 @@ export function RulesSection() {
   const [text, setText] = useState("")
   const [note, setNote] = useState("")
   const [err, setErr] = useState("")
-  useEffect(() => { void getJson("/api/rules").then((next) => setBody(next as Body)).catch(() => setErr("Could not load rules.")) }, [])
+  const reload = useCallback(async () => {
+    const next = await getJson("/api/rules") as Body
+    setBody(next)
+    return next.suggestions ?? []
+  }, [])
+  useEffect(() => { void reload().catch(() => setErr("Could not load rules.")) }, [reload])
   const rules = body.rules ?? []
   const count = (status: string) => rules.filter((rule) => rule.status === status).length
   const current = edit && edit !== "new" ? edit : null
@@ -44,11 +52,13 @@ export function RulesSection() {
     <section class="card rules" aria-labelledby="rules-title">
       <div class="note-head">
         <h2 id="rules-title">Rules agents follow</h2>
+        <ScanBar target="rules" write={write} scan={body.scan ?? { state: "idle" }} otherBusy={body.otherScanBusy === true} onReload={reload} />
         {write ? <Button label="Add rule" onClick={() => { setEdit("new"); setRuleId(""); setText(""); setNote(""); setErr("") }} /> : null}
       </div>
       <p class="sub">Standard set from OpenBoard, plus this repo's changes. Reviewers cite a rule id when they send work back. Saved in .board/rules.yaml.</p>
       <p class="count">{count("standard")} standard · {count("changed")} changed · {count("declined")} declined · {count("added")} this repo</p>
       {err && !edit ? <p class="hot" role="alert">{err}</p> : null}
+      <SuggestionGroup mode="rules" rows={body.suggestions ?? []} refused={body.refused ?? []} version={body.versionNum ?? 0} write={write} nextRuleId={body.nextRuleId} cap={10} approveAll reload={reload} gone={(row) => row.kind !== "add" && !(body.rules ?? []).some((rule) => rule.id === row.ref && rule.status !== "declined")} currentOf={(row) => (body.rules ?? []).find((rule) => rule.id === row.ref)?.text ?? row.from ?? ""} />
       <ul class="rule-list">
         {rules.map((rule) => (
           <li class="rule-row" data-rule={rule.id} key={rule.id}>

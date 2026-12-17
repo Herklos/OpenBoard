@@ -1,5 +1,5 @@
 import { useRef, useState } from "preact/hooks"
-import { cancelQueued, inboxItems, needs, needsCount, openId, writerAlive } from "./data.ts"
+import { cancelQueued, go, inboxItems, needs, needsCount, openId, writerAlive } from "./data.ts"
 import { RejectedCard } from "./rejected/card.tsx"
 import { ActionRow } from "./actions.tsx"
 import { ageLabel, blockerAge, cardTitle, decidePayload, decisionTag, groupTag, kindFilters, needSection, needSentences, oldestLine, sectionLabel, type NeedRow, type SectionId, type Seen } from "./model.ts"
@@ -15,6 +15,28 @@ import { runner, say } from "./ui/use-action.tsx"
 import { toast } from "./ui/toast.tsx"
 
 const PILL: Record<SectionId, string> = { approval: "approval", blocked: "blocked", question: "waiting" }
+
+function ContextRulesRow() {
+  const summary = needs.value.suggestions
+  const count = summary?.count ?? 0
+  if (!count) return null
+  const refs = summary?.refs ?? []
+  const shown = refs.slice(0, 5)
+  const extra = refs.length - shown.length
+  const oldest = summary?.oldest ? Date.parse(summary.oldest) : NaN
+  const age = Number.isFinite(oldest) ? ageLabel(Math.max(0, (Date.now() - oldest) / 1000)) : ""
+  const meta = `${shown.join(" · ")}${extra > 0 ? ` · +${extra} more` : ""}${age ? ` · oldest ${age}` : ""}`
+  const review = () => { go("#/product/context"); window.setTimeout(() => document.getElementById("suggestions")?.scrollIntoView(), 50) }
+  return (
+    <section>
+      <h2>Context & rules {count}</h2>
+      <article class="need sugg" data-suggestions-need>
+        <div class="t"><b>{count === 1 ? "1 suggestion" : `${count} suggestions`}</b><span>{meta}</span></div>
+        <button type="button" class="btn btn-ghost" onClick={review}>Review</button>
+      </article>
+    </section>
+  )
+}
 
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((row) => row && typeof row === "object") as Record<string, unknown>[] : []
@@ -158,20 +180,20 @@ export function NeedsScreen() {
         return { status: 202 }
       }} /></div> : null}
       <RejectedCard />
-      {items.length === 0 ? <EmptyState kind="needs" /> : null}
+      {items.length === 0 && !(needs.value.suggestions?.count) ? <EmptyState kind="needs" /> : null}
       <div data-list>
-        {sections.map((section) => {
+        {sections.flatMap((section) => {
           const rows = visible.filter((item) => needSection(item) === section)
-          if (!rows.length) return null
-          return (
-            <section>
+          const block = rows.length ? (
+            <section key={section}>
               <h2>{sectionLabel(section)}</h2>
               {rows.map((item) => {
                 const id = String(item.id ?? "")
                 return <NeedCard key={id} item={item} left={remainingAfter(visible.indexOf(item), visible.length)} picked={selected.includes(id)} onPick={pick} />
               })}
             </section>
-          )
+          ) : null
+          return section === "approval" ? [block, <ContextRulesRow key="context-rules" />] : [block]
         })}
       </div>
     </div>

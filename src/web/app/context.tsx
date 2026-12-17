@@ -1,18 +1,20 @@
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Clock, FileText, TriangleAlert, X } from "lucide-preact"
 import { getJson, postAction, writeMode } from "./data.ts"
-import { ContextDraftPanels, type ContextDraft, type ContextStale } from "./context/draft.tsx"
+import type { ContextStale } from "./context/draft.tsx"
 import { contextEditPayload, contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
 import { RulesSection } from "./rules.tsx"
-import { ActionButton, ActionError } from "./ui/action-button.tsx"
+import { SuggestionGroup } from "./suggestions/group.tsx"
+import type { ScanView, Sug } from "./suggestions/model.ts"
+import { ScanBar } from "./suggestions/scan-bar.tsx"
+import { ActionButton } from "./ui/action-button.tsx"
 import { actionRev, runner } from "./ui/use-action.tsx"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 
 type Note = { id: string; title: string; author: string; date: string; text: string }
-type Suggestion = { id: string; field: string; from: string; to: string; reason: string; baseVersion?: number }
-type Payload = { version?: number; pitch?: string | null; stage?: string | null; focus?: string | null; guidance?: string | null; notes?: Note[]; suggestions?: Suggestion[]; updatedAt?: string | null; draft?: ContextDraft | null; stale?: ContextStale }
+type Payload = { version?: number; pitch?: string | null; stage?: string | null; focus?: string | null; guidance?: string | null; notes?: Note[]; suggestions?: Sug[]; refused?: Sug[]; scan?: ScanView; otherScanBusy?: boolean; updatedAt?: string | null; stale?: ContextStale }
 type Fields = { pitch: string; stage: string; focus: string; guidance: string }
 
 const EMPTY: Fields = { pitch: "", stage: "", focus: "", guidance: "" }
@@ -34,6 +36,7 @@ function TextRow(props: {
   placeholder: string
   multiline?: boolean
   disabled?: boolean
+  badge?: number
   inputRef: { current: HTMLInputElement | HTMLTextAreaElement | null }
   onChange: (value: string) => void
 }) {
@@ -43,6 +46,7 @@ function TextRow(props: {
     <div class="field">
       <span class="field-line">
         <label for={props.id}>{props.label}</label>
+        {props.badge ? <span class="pill pill-info">{props.badge}<span class="vh"> {props.badge === 1 ? "suggestion" : "suggestions"}</span></span> : null}
         <span class={over ? "hot" : "count"}>{countLabel(props.value.length, props.limit)}</span>
       </span>
       {props.multiline
@@ -65,12 +69,13 @@ export function ContextScreen() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [errorNext, setErrorNext] = useState("")
-  const [draft, setDraft] = useState<ContextDraft | null>(null)
   const [stale, setStale] = useState<ContextStale>(null)
-  const [asked, setAsked] = useState(false)
-  const posting = useRef(false)
   const [pending, setPending] = useState<Note | null>(null)
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [suggestions, setSuggestions] = useState<Sug[]>([])
+  const [refused, setRefused] = useState<Sug[]>([])
+  const [scan, setScan] = useState<ScanView>({ state: "idle" })
+  const [otherScan, setOtherScan] = useState(false)
+  const [version, setVersion] = useState(0)
   const [receipt, setReceipt] = useState("")
   const [now, setNow] = useState(Date.now())
   const sent = useRef<Fields | null>(null)
@@ -84,12 +89,13 @@ export function ContextScreen() {
     if (!sent.current) setFields(next)
     setNotes(Array.isArray(body.notes) ? body.notes : [])
     setSuggestions(Array.isArray(body.suggestions) ? body.suggestions : [])
+    setRefused(Array.isArray(body.refused) ? body.refused : [])
+    setScan(body.scan ?? { state: "idle" })
+    setOtherScan(body.otherScanBusy === true)
+    setVersion(body.version ?? 0)
     setUpdatedAt(body.updatedAt ?? null)
     seenVersion = body.version ?? 0
     setServerEmpty(!next.pitch && !next.stage && !next.focus && !next.guidance)
-    const live = body.draft && (body.draft.status === "generating" || body.draft.status === "ready") ? body.draft : null
-    setDraft(live)
-    if (live) setAsked(false)
     setStale(body.stale && typeof body.stale.reason === "string" ? body.stale : null)
     setLoaded(true)
     if (sent.current && matches(body, sent.current)) { sent.current = null; setSaving(false); setFields(next) }
@@ -112,14 +118,11 @@ export function ContextScreen() {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => { stop = true; window.clearInterval(timer); window.clearTimeout(pullTimer.current) }
   }, [])
-  useEffect(() => {
-    if (draft?.status !== "generating") return
-    let stop = false
-    const timer = window.setInterval(() => {
-      void getJson("/api/context").then((body) => { if (!stop) apply(body as Payload) }).catch(() => { /* keep trying */ })
-    }, 3_000)
-    return () => { stop = true; window.clearInterval(timer) }
-  }, [draft?.status])
+  const reloadSuggestions = useCallback(async () => {
+    const body = await getJson("/api/context") as Payload
+    apply(body)
+    return body.suggestions ?? []
+  }, [])
   useEffect(() => {
     if (pending || !opener.current) return
     opener.current.focus()
@@ -172,39 +175,22 @@ export function ContextScreen() {
       <p class="sub">General · read by every agent session</p>
       <div class="context-stack">
       {write ? null : <p class="callout context-banner" role="note"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>Read-only link</strong></span><span>{READ_ONLY_REASON}</span></p>}
-      <ContextDraftPanels write={write} empty={serverEmpty} loaded={loaded} stale={stale} onError={(message, next) => { setError(message); setErrorNext(next ?? "") }} onGenerate={(mode) => {
-        if (!write || posting.current) return
-        setError("")
-        setErrorNext("")
-        posting.current = true
-        void postAction({ action: "context_generate", mode }).then((result) => {
-          posting.current = false
-          if (result.status !== 202) { setError(result.outcome || "Could not start."); setErrorNext(result.code === "no_workflow" ? result.next ?? "" : ""); return }
-          setAsked(true)
-          pullSoon()
-        })
-      }} onSettled={pullSoon} draft={draft} pending={asked && !draft} />
+      {write && loaded && serverEmpty ? <div class="callout callout-accent context-banner"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span></div> : null}
+      {write && loaded && !serverEmpty && stale ? <div class="callout context-banner" role="status"><span class="callout-title"><strong>Context may be out of date</strong></span><span>{stale.reason}</span></div> : null}
       <div class="context-layout">
-        {suggestions.length ? <section class="card" data-suggestions>{suggestions.map((row) => (
-          <article key={row.id} data-row data-id={row.id}>
-            <p>{row.field}: {row.to}</p>
-            <p class="meta">{row.reason}</p>
-            <ActionButton cardId={row.id} action="context_suggestion_approve" label="Accept" baseVersion={row.baseVersion} payload={{ action: "context_suggestion_approve", id: row.id }} />
-            <ActionButton cardId={row.id} action="context_suggestion_dismiss" label="Dismiss" variant="ghost" optimistic="dismiss" baseVersion={row.baseVersion} payload={{ action: "context_suggestion_dismiss", id: row.id }} />
-            <ActionError cardId={row.id} />
-          </article>
-        ))}</section> : null}
+        <SuggestionGroup mode="context" rows={suggestions} refused={refused} version={version} write={write} changedAt={updatedAt} approveAll reload={reloadSuggestions} />
         <section class="card context-form">
+            <ScanBar target="context" empty={serverEmpty} write={write} scan={scan} otherBusy={otherScan} onReload={reloadSuggestions} />
             <h2>Product context</h2>
-            {write ? <TextRow id="pitch" label="Pitch" value={fields.pitch} limit={LIMITS.pitch} placeholder="One line: what it is and for whom" disabled={!loaded} inputRef={pitchRef} onChange={set("pitch")} /> : <p><span class="field-line"><strong>Pitch</strong><span class="count">{countLabel(fields.pitch.length, LIMITS.pitch)}</span></span>{shown(fields.pitch)}</p>}
+            {write ? <TextRow id="pitch" label="Pitch" value={fields.pitch} limit={LIMITS.pitch} placeholder="One line: what it is and for whom" disabled={!loaded} badge={suggestions.filter((row) => row.ref === "pitch").length} inputRef={pitchRef} onChange={set("pitch")} /> : <p><span class="field-line"><strong>Pitch</strong><span class="count">{countLabel(fields.pitch.length, LIMITS.pitch)}</span></span>{shown(fields.pitch)}</p>}
             <div class="field">
-              <span>Stage</span>
+              <span>Stage{suggestions.some((row) => row.ref === "stage") ? <span class="pill pill-info">1<span class="vh"> suggestion</span></span> : null}</span>
               {write
                 ? <Segmented label="Stage" value={fields.stage} options={STAGES.map((id) => ({ id, label: id }))} disabled={!loaded} onChange={set("stage")} />
                 : fields.stage ? <span class="pill pill-accent">{fields.stage}</span> : <span>Not set</span>}
             </div>
-            {write ? <TextRow id="focus" label="Current focus" value={fields.focus} limit={LIMITS.focus} placeholder="The one goal right now" disabled={!loaded} inputRef={focusRef} onChange={set("focus")} /> : <p><span class="field-line"><strong>Current focus</strong><span class="count">{countLabel(fields.focus.length, LIMITS.focus)}</span></span>{shown(fields.focus)}</p>}
-            {write ? <TextRow id="guidance" label="Agent guidance" value={fields.guidance} limit={LIMITS.guidance} placeholder="Standing instructions every agent reads before planning" multiline disabled={!loaded} inputRef={guidanceRef} onChange={set("guidance")} /> : <p><span class="field-line"><strong>Agent guidance</strong><span class="count">{countLabel(fields.guidance.length, LIMITS.guidance)}</span></span>{shown(fields.guidance)}</p>}
+            {write ? <TextRow id="focus" label="Current focus" value={fields.focus} limit={LIMITS.focus} placeholder="The one goal right now" disabled={!loaded} badge={suggestions.filter((row) => row.ref === "focus").length} inputRef={focusRef} onChange={set("focus")} /> : <p><span class="field-line"><strong>Current focus</strong><span class="count">{countLabel(fields.focus.length, LIMITS.focus)}</span></span>{shown(fields.focus)}</p>}
+            {write ? <TextRow id="guidance" label="Agent guidance" value={fields.guidance} limit={LIMITS.guidance} placeholder="Standing instructions every agent reads before planning" multiline disabled={!loaded} badge={suggestions.filter((row) => row.ref === "guidance").length} inputRef={guidanceRef} onChange={set("guidance")} /> : <p><span class="field-line"><strong>Agent guidance</strong><span class="count">{countLabel(fields.guidance.length, LIMITS.guidance)}</span></span>{shown(fields.guidance)}</p>}
             {write ? <div class="context-foot">
               <p role={error ? "alert" : "status"} data-save-receipt class={problems.length ? "hot" : undefined}>{saving ? <Clock size={16} aria-hidden="true" /> : null}{receipt || error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: updatedAt, now }) : "Loading…")}{errorNext ? <> <code>{errorNext}</code></> : null}</p>
               <ActionButton cardId="context" action="context_edit" label="Save" variant={problems.length || !loaded ? "ghost" : "accent"} disabled={!loaded} title="Save" shortcut="save" before={saveBody} onDone={() => { const clock = new Date(); setReceipt(`Saved · ${String(clock.getHours()).padStart(2, "0")}:${String(clock.getMinutes()).padStart(2, "0")}`); window.setTimeout(() => setReceipt(""), 3000) }} />
@@ -225,6 +211,7 @@ export function ContextScreen() {
                     <strong>{note.title}</strong>
                     <div class="meta">{note.author} · {noteDateLabel(note.date)}</div>
                     <p class="clamp">{note.text}</p>
+                    {suggestions.some((row) => row.target === "note" && (row.ref === note.id || (row.ref === "note" && note.id === notes[0]?.id))) ? <span class="pill pill-info">Replaced if you approve</span> : null}
                   </div>
                   {write ? <Button label={`Delete note ${note.title}`} icon={X} iconOnly onClick={(event) => { opener.current = event.currentTarget; setPending(note) }} /> : null}
                 </li>
