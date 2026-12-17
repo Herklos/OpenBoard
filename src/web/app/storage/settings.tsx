@@ -4,7 +4,7 @@ import { Check, HardDrive, Info } from "lucide-preact"
 import { token } from "../data.ts"
 import { setCommitMode } from "./mode.ts"
 import { ConfirmCommit } from "./confirm.tsx"
-import { LFS_TRACK, usageBand, usageText, usageWarning } from "./text.ts"
+import { commitLive, LFS_TRACK, usageBand, usageText, usageWarning } from "./text.ts"
 
 const HINT = "openboard-lfs-hint"
 
@@ -51,14 +51,21 @@ export function AttachmentsSettings() {
       const headers = new Headers({ "Content-Type": "application/json" })
       if (token) headers.set("Authorization", `Bearer ${token}`)
       const res = await fetch("/api/attachments/commit", { method: "POST", headers, body: JSON.stringify({ commit, version: row.version }) })
-      const body = await res.json().catch(() => null) as (Storage & { backup?: string }) | null
-      if (!res.ok || !body) { setLive("Couldn't update .gitignore. Run openboard doctor --fix."); return }
+      const body = await res.json().catch(() => null) as (Storage & { backup?: string; error?: string; message?: string }) | null
+      if (!res.ok || !body || typeof body.commit !== "boolean") {
+        const live = commitLive(res.ok ? 0 : res.status, body?.error, body?.message)
+        setLive(live.text)
+        if (live.reload) load()
+        return
+      }
       setRow(body)
       setCommitMode(body.commit)
       setOpen(false)
       const backup = body.backup ? ` Backed up .gitignore to ${body.backup}.` : ""
       setLive(commit ? `Attachments are now committed with the repo.${backup}` : "Attachments are local only again.")
       queueMicrotask(() => document.getElementById("storage-mode")?.focus())
+    } catch {
+      setLive(commitLive(0).text)
     } finally { setBusy(false) }
   }
   if (!row) return h("h2", null, "Attachments")

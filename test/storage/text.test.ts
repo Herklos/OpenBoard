@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { isHeicName, isShot, lightboxCaption, tileLabel } from "../../src/web/app/attachments/heic/text.ts"
-import { usageBand, usageText, usageWarning } from "../../src/web/app/storage/text.ts"
+import { commitLive, usageBand, usageText, usageWarning } from "../../src/web/app/storage/text.ts"
 
 test("usage text uses whole megabytes and a singular file", () => {
   assert.equal(usageText(0, 0), "0 KB of 1 GB · 0 files")
@@ -14,6 +14,17 @@ test("usage text uses whole megabytes and a singular file", () => {
   assert.equal(usageBand(limit), "full")
   assert.equal(usageWarning("full"), "Store full. New uploads are blocked.")
   assert.equal(usageWarning("ok"), undefined)
+})
+
+test("commit failure copy names gitignore only for that error", () => {
+  assert.deepEqual(commitLive(500, "gitignore_failed"), { text: "Couldn't update .gitignore. Run openboard doctor --fix.", reload: false })
+  assert.deepEqual(commitLive(409, "settings_stale"), { text: "Settings changed on disk. Reloaded — try again.", reload: true })
+  assert.deepEqual(commitLive(409, "settings_unreadable", "Config is unreadable"), { text: "Config is unreadable", reload: false })
+  assert.deepEqual(commitLive(400, "invalid"), { text: "Couldn't update attachment storage.", reload: false })
+  assert.deepEqual(commitLive(401), { text: "Couldn't update attachment storage.", reload: false })
+  assert.deepEqual(commitLive(405, "method", "Use GET"), { text: "Use GET", reload: false })
+  assert.deepEqual(commitLive(0), { text: "Couldn't update attachment storage.", reload: false })
+  assert.deepEqual(commitLive(500, "other", "Couldn't update .gitignore. Run openboard doctor --fix."), { text: "Couldn't update .gitignore. Run openboard doctor --fix.", reload: false })
 })
 
 test("HEIC names join the shot grid and the tile and caption copy", () => {

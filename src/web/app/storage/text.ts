@@ -25,6 +25,17 @@ export function usageWarning(band: "ok" | "warn" | "full"): string | undefined {
   if (band === "full") return "Store full. New uploads are blocked."
 }
 
+const GITIGNORE_LIVE = "Couldn't update .gitignore. Run openboard doctor --fix."
+const STALE_LIVE = "Settings changed on disk. Reloaded — try again."
+const GENERIC_LIVE = "Couldn't update attachment storage."
+
+export function commitLive(status: number, error?: string, message?: string): { text: string; reload: boolean } {
+  if (status === 500 && error === "gitignore_failed") return { text: GITIGNORE_LIVE, reload: false }
+  if (status === 409 && error === "settings_stale") return { text: STALE_LIVE, reload: true }
+  const text = message?.trim()
+  return { text: text ? text : GENERIC_LIVE, reload: false }
+}
+
 export function pendingLine(files: number, bytes: number): string | undefined {
   if (!files) return
   const noun = files === 1 ? "file" : "files"
