@@ -76,7 +76,7 @@ export function agentPill(input: StatusInput & { failures?: number; back?: strin
     const back = input.back ?? "00:00"
     return { kind: "limit", label: `Limit · back ${back}`, count: "", tone: "warn", mark: "limit" }
   }
-  if (input.rejected > 0) return { kind: "rejected", label: `${input.rejected} rejected inbox files, show in Needs me`, count: "", tone: "danger", mark: "fail" }
+  if (input.rejected > 0) return { kind: "rejected", label: `${rejectedFiles(input.rejected)}, show in Needs me`, count: "", tone: "danger", mark: "fail" }
   if (input.runnerOn && input.running > 0) return { kind: "running", label: `${input.running} running`, count: String(input.running), tone: "ok", mark: "dot" }
   if ((input.failures ?? 0) > 0) return { kind: "failed", label: `${input.failures} failed`, count: String(input.failures), tone: "danger", mark: "fail" }
   if (input.runnerOn && (input.blocked ?? 0) > 0) return { kind: "waiting", label: base.text, count: String(input.blocked), tone: "warn", mark: "limit" }
@@ -97,11 +97,15 @@ export function agentsPopover(input: { running: SessionRow[]; sessions?: number;
   }
 }
 
+function rejectedFiles(n: number): string {
+  return `${n} rejected inbox ${n === 1 ? "file" : "files"}`
+}
+
 export function statusPill(input: StatusInput): { kind: string; text: string; short: string } {
   if (!input.connected) return { kind: "offline", text: "Offline · reconnecting", short: "Offline" }
   if (!input.journalLive) return { kind: "stopped", text: "No board server", short: "No board server" }
   if (input.usage) return { kind: "usage", text: "Stopped: usage limit", short: "Usage stop" }
-  if (input.rejected > 0) return { kind: "rejected", text: `${input.rejected} rejected inbox files`, short: `${input.rejected} rejected` }
+  if (input.rejected > 0) return { kind: "rejected", text: rejectedFiles(input.rejected), short: `${input.rejected} rejected` }
   if (input.runnerOn && input.running > 0) return { kind: "running", text: `Running · ${input.running} agents`, short: `Running · ${input.running}` }
   if (input.runnerOn && input.quota) return { kind: "waiting", text: `Paused · ${input.quota} quota`, short: `${input.quota} quota` }
   if (input.runnerOn && (input.blocked ?? 0) > 0) return { kind: "waiting", text: `Waiting · ${input.blocked} blocked`, short: `${input.blocked} blocked` }

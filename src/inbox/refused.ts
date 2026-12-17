@@ -53,7 +53,8 @@ function submitterOf(parsed: Record<string, unknown>): string | undefined {
   const via = typeof parsed.via === "string" ? cleanText(parsed.via, 80) : ""
   const by = objectOf(parsed.by)
   const role = by && typeof by.role === "string" ? cleanText(by.role, 80) : ""
-  const text = [via, role].filter(Boolean).join(" / ")
+  const owner = parsed.action !== "chat" && !role && by && typeof by.user === "string" && cleanText(by.user, 80) ? "you" : ""
+  const text = [via, role || owner].filter(Boolean).join(" / ")
   return text || undefined
 }
 
