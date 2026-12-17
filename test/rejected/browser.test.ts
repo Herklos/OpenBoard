@@ -2,9 +2,11 @@ import assert from "node:assert/strict"
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
+import { loadConfig } from "../../src/config.ts"
 import { acquireLock } from "../../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
-import { attachChromePage, findChrome, stylesReadySource, tmpProject } from "../helpers.ts"
+import { Board } from "../../src/store.ts"
+import { A, B, PASS, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpProject } from "../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -62,6 +64,18 @@ test("the rejected card and header pill show details and act on the files", { sk
   }
   writeRejected("aaaaaaaaaaaaaaaa", "approve")
   writeRejected("bbbbbbbbbbbbbbbb", "requeue")
+  const board = Board.open(project.log, loadConfig(boardDir))
+  const seeded = approvedSpecAndTask({ board } as Parameters<typeof approvedSpecAndTask>[0])
+  board.claim("builder", A, seeded.task.id)
+  board.submit(A.session, seeded.task.id, { summary: "draft", evidence: PASS })
+  board.claim("reviewer", B, seeded.task.id)
+  board.verify(B.session, seeded.task.id, { verdict: "blocked", reason: "Needs a person" })
+  const live = board.file({ kind: "spec_row", title: "Needs a decision" }, "planner")
+  board.claim("planner", { session: "s-live", model: "anthropic/claude-opus-5-5", agent: "planner" }, live.id)
+  board.submit("s-live", live.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-crit-2", model: "openai/gpt-6.2-sol", agent: "reviewer" }, live.id)
+  board.verify("s-crit-2", live.id, { verdict: "accept" })
+  board.close()
   mkdirSync(join(boardDir, "log"), { recursive: true })
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
   const lock = acquireLock(join(boardDir, "log"))
@@ -78,7 +92,7 @@ test("the rejected card and header pill show details and act on the files", { sk
     })()`) as { onNeeds: boolean; rows: number; details: boolean[]; buttons: { label: string; h: number; described: string }[][] }
     assert.equal(before.onNeeds, false)
     await page.read(`document.querySelector("[data-status]").click(); true`)
-    assert.equal(await page.until(`location.hash.includes("/needs") && document.activeElement?.tagName === "H2" && document.querySelector("[data-rejected-files].is-revealed")`), true)
+    assert.equal(await page.until(`location.hash.includes("/needs") && document.activeElement?.tagName === "H2" && document.querySelector("[data-rejected-files].is-revealed") && document.querySelector("[aria-label='Filters']")`), true)
     const opened = await page.read(`(() => {
       const rows = [...document.querySelectorAll("[data-rejected-files] [data-row]")]
       const buttons = (row) => [...row.querySelectorAll(".rejected-actions button")].map((button) => ({ label: button.getAttribute("aria-label"), h: Math.round(button.getBoundingClientRect().height), described: Boolean(button.getAttribute("aria-describedby")) }))
@@ -86,6 +100,34 @@ test("the rejected card and header pill show details and act on the files", { sk
     })()`) as { rows: number; details: boolean[]; buttons: { label: string; h: number; described: boolean }[][] }
     assert.equal(opened.rows, 2)
     assert.deepEqual(opened.details, [false, false])
+    const space = await page.read(`(() => {
+      const box = (el) => el.getBoundingClientRect()
+      const textBox = (el) => {
+        const node = [...el.childNodes].find((child) => child.nodeType === 3 && (child.textContent || "").trim())
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        return range.getBoundingClientRect()
+      }
+      const card = document.querySelector("[data-rejected-files]")
+      const cardBox = box(card)
+      const rows = [...card.querySelectorAll("[data-row]")]
+      const heading = textBox(card.querySelector("h2"))
+      const last = textBox(rows.at(-1).querySelector("summary"))
+      const prev = textBox(rows[0].querySelector("summary"))
+      const nextRow = rows[1]
+      const divider = box(nextRow).top
+      const next = textBox(nextRow.querySelector(".rejected-what"))
+      return {
+        above: cardBox.top - box(card.previousElementSibling).bottom,
+        below: box(card.nextElementSibling).top - cardBox.bottom,
+        ends: Math.abs((cardBox.bottom - last.bottom) - (heading.top - cardBox.top)),
+        split: Math.abs((divider - prev.bottom) - (next.top - divider)),
+      }
+    })()`) as { above: number; below: number; ends: number; split: number }
+    assert.ok(space.above >= 12, JSON.stringify(space))
+    assert.ok(space.below >= 24, JSON.stringify(space))
+    assert.ok(space.ends <= 3, JSON.stringify(space))
+    assert.ok(space.split <= 3, JSON.stringify(space))
     for (const row of opened.buttons) {
       assert.deepEqual(row.map((button) => button.label), ["Retry", "Open S-1", "Dismiss"])
       for (const button of row) {
