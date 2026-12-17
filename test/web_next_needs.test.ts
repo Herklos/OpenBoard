@@ -226,9 +226,8 @@ test("needs me, search and composer fit 1280, 820 and 390", async (t) => {
     await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
     assert.equal(await browser.read(`Boolean(document.querySelector("[data-search]"))`), false)
     await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })); true`)
-    const composer = String(await browser.read(`document.querySelector("[data-composer]")?.textContent ?? ""`) ?? "")
-    assert.match(composer, /File/)
-    assert.match(composer, /What and why/)
+    assert.equal(await browser.read(`Boolean(document.querySelector("[data-composer]"))`), false)
+    assert.equal(await browser.read(`document.querySelector("[data-slot='new'] button")?.disabled`), true)
   } finally {
     await browser.close()
     await web.close()
