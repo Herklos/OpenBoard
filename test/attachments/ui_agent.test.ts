@@ -177,7 +177,7 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
   const reviewer = { ...B, model: "gpt-6.2-sol (openai)", root: project.dir }
   runTool(boardAttach, board, reviewer, { id: task.id, path: proof, purpose: "evidence", note: "After: e-hero" })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
@@ -186,6 +186,10 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
     assert.equal(await page.until(`document.querySelector(".drawer h4")`), true)
     const heads = await page.read(`[...document.querySelectorAll(".drawer h4")].map((node) => node.textContent.replace(/\\s+/g, " ").trim())`) as string[]
     assert.deepEqual(heads, ["Inputs 1", "Outputs 2", "Evidence 1"])
+    const openRemoves = Number(await page.read(`document.querySelectorAll(".drawer .att-x, .drawer button[aria-label^='Remove ']").length`))
+    const openFiles = Number(await page.read(`document.querySelectorAll(".drawer .att-n, .drawer .att-th").length`))
+    assert.ok(openRemoves > 0)
+    assert.ok(openFiles > 0)
     const labels = await page.read(`[...document.querySelectorAll(".att-by, .att-who")].map((node) => node.textContent.replace(/\\s+/g, " ").trim())`) as string[]
     assert.ok(labels.includes("you"))
     assert.ok(labels.includes("builder"))
@@ -212,11 +216,40 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
     assert.match(cap, /Evidence · reviewer · session \d+ · gpt-6\.2-sol \(openai\) · \d{2}:\d{2}/)
     assert.match(cap, /After: e-hero/)
     assert.equal(await page.read(`document.querySelector(".lb-cap .att-note")?.innerHTML.includes("<img")`), false)
+    const box = await page.read(`(() => {
+      const img = document.querySelector(".lb")?.getBoundingClientRect()
+      const cap = document.querySelector(".lb-cap")?.getBoundingClientRect()
+      return img && cap ? { gap: cap.top - img.bottom, h: img.height } : { gap: 999, h: 999 }
+    })()`) as { gap: number; h: number }
+    assert.ok(box.gap <= 40 && box.gap >= -1, JSON.stringify(box))
+    assert.ok(box.h < 120, JSON.stringify(box))
     await page.read(`document.querySelector("[data-lb-close]")?.click(); true`)
     assert.equal(await page.until(`!document.querySelector(".lb-cap")`), true)
     const files = String(await page.read(`[...document.querySelectorAll(".timeline-toggle")].map((node) => node.textContent).join("\\n")`))
     assert.match(files, /· \d+ file/)
-    await page.read(`[...document.querySelectorAll(".timeline-toggle")].find((node) => /reviewer/.test(node.textContent))?.click(); true`)
+    const probe = String(await page.read(`(() => {
+      const node = [...document.querySelectorAll(".timeline-toggle")].find((el) => el.getAttribute("aria-expanded") === "false")
+      if (!node) return ""
+      node.dataset.probe = "t"
+      return node.getAttribute("aria-expanded")
+    })()`))
+    assert.equal(probe, "false")
+    await page.read(`document.querySelector(".timeline-toggle[data-probe=t]").click(); true`)
+    assert.equal(await page.until(`document.querySelector(".timeline-toggle[data-probe=t]")?.getAttribute("aria-expanded") === "true"`), true)
+    assert.match(String(await page.read(`document.querySelector(".timeline-toggle[data-probe=t]")?.parentElement?.innerText || ""`)), /Attached \d+/)
+    await page.read(`(() => {
+      document.querySelectorAll("[aria-current],[aria-selected]").forEach((node) => { node.removeAttribute("aria-current"); node.removeAttribute("aria-selected") })
+      document.querySelector(".timeline-toggle[data-probe=t]").focus()
+      return document.activeElement === document.querySelector(".timeline-toggle[data-probe=t]")
+    })()`)
+    const beforeEnter = String(await page.read(`document.querySelector(".timeline-toggle[data-probe=t]").getAttribute("aria-expanded")`))
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    const afterEnter = String(await page.read(`document.querySelector(".timeline-toggle[data-probe=t]").getAttribute("aria-expanded")`))
+    assert.notEqual(afterEnter, beforeEnter)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(String(await page.read(`document.querySelector(".timeline-toggle[data-probe=t]").getAttribute("aria-expanded")`)), afterEnter)
     assert.equal(await page.until(`document.body.innerText.includes("Attached 1 evidence file: after.png")`), true)
     assert.match(String(await page.read(`document.body.innerText`)), /You attached 1 input file/)
     await page.read(axeSource)
@@ -243,6 +276,10 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
     runTool(boardAttach, later, reviewer, { id: task.id, path: third, purpose: "evidence" })
     later.close()
     assert.equal(await page.until(`document.querySelector(".drawer [aria-live]")?.textContent.includes("Reviewer attached 3 evidence files")`), true)
+    const finished = Board.open(project.log, loadConfig(boardDir))
+    finished.verify(B.session, task.id, { verdict: "accept" })
+    finished.close()
+    assert.equal(await page.until(`document.querySelectorAll(".drawer .att-n, .drawer .att-th").length > 0 && document.querySelectorAll(".drawer .att-x, .drawer button[aria-label^='Remove ']").length === 0`), true)
   } finally {
     await page.close()
     await web.close()

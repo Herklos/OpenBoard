@@ -13,7 +13,7 @@ export type SavedAttachment = { sha256: string; name: string; type: string; byte
 
 const detach = (id: string, sha256: string) => { void authed("/api/action", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "detach", id, sha256 }) }).catch(() => {}) }
 
-function Thumb(props: { item: AttachItem; readOnly: boolean; sessionText: string; onOpen: () => void; onRemove: () => void }) {
+function Thumb(props: { item: AttachItem; readOnly: boolean; noRemove: boolean; sessionText: string; onOpen: () => void; onRemove: () => void }) {
   const url = useBlob(props.item.sha256 ?? "")
   const item = props.item
   const sr = item.role ? `, by ${item.role}${props.sessionText ? `, ${props.sessionText}` : ""}` : ", added by you"
@@ -21,12 +21,12 @@ function Thumb(props: { item: AttachItem; readOnly: boolean; sessionText: string
     h("button", { type: "button", class: "att-th", "aria-label": `${item.name}${sr}${item.note ? `. Note: ${item.note}` : ""}`, onClick: props.onOpen },
       h("img", { src: url || item.preview, alt: "" }),
       h("span", { class: "att-by", "aria-hidden": true }, item.role ? h(Bot, { size: 12, "aria-hidden": true }) : null, item.role || "you", item.note ? h(MessageSquare, { size: 12, "aria-hidden": true }) : null)),
-    props.readOnly ? null : h(RemoveButton, { name: item.name, onClick: props.onRemove }))
+    props.readOnly || props.noRemove ? null : h(RemoveButton, { name: item.name, onClick: props.onRemove }))
 }
 
 const Lightbox = loadScreen(() => import("./lightbox.tsx"), "quiet")
 
-export function AttachSection(props: { id: string; saved: SavedAttachment[]; readOnly: boolean; ordinals?: Map<string, number> }) {
+export function AttachSection(props: { id: string; saved: SavedAttachment[]; readOnly: boolean; noRemove?: boolean; ordinals?: Map<string, number> }) {
   const uploads = useUploads()
   const host = useRef<HTMLElement>(null)
   const [gone, setGone] = useState<{ sha: string; row: SavedAttachment } | null>(null)
@@ -108,10 +108,10 @@ export function AttachSection(props: { id: string; saved: SavedAttachment[]; rea
     return h("div", { key: group.purpose },
       h("h4", { class: "att-h", id }, group.title, " ", h("span", null, String(group.items.length))),
       h("div", { class: "att", role: "list", "aria-labelledby": id },
-        shots.length ? h("div", { class: "att-g", role: "none" }, shots.map((item) => h(Thumb, { key: item.key, item, readOnly: props.readOnly, sessionText: item.role ? phrase(item) : "", onOpen: () => setOpen(images.indexOf(item)), onRemove: () => dropSaved(item.sha256 ?? item.key) }))) : null,
+        shots.length ? h("div", { class: "att-g", role: "none" }, shots.map((item) => h(Thumb, { key: item.key, item, readOnly: props.readOnly, noRemove: !!props.noRemove, sessionText: item.role ? phrase(item) : "", onOpen: () => setOpen(images.indexOf(item)), onRemove: () => dropSaved(item.sha256 ?? item.key) }))) : null,
         files.map((item) => {
           const noteId = item.note ? `note-${item.sha256 ?? item.key}` : ""
-          const chip = h(AttachChip, { key: item.key, item, list: !item.note, describedBy: noteId || undefined, author: authorLabel(item.role), sessionText: item.role && phrase(item) ? `, ${phrase(item)}` : undefined, readOnly: props.readOnly, onRemove: dropSaved, onRetry: uploads.retry, onOpen: (key: string) => { const row = all.find((entry) => entry.key === key); if (row?.sha256) void saveAttachment(row.sha256, row.name) } })
+          const chip = h(AttachChip, { key: item.key, item, list: !item.note, describedBy: noteId || undefined, author: authorLabel(item.role), sessionText: item.role && phrase(item) ? `, ${phrase(item)}` : undefined, readOnly: props.readOnly, noRemove: props.noRemove, onRemove: dropSaved, onRetry: uploads.retry, onOpen: (key: string) => { const row = all.find((entry) => entry.key === key); if (row?.sha256) void saveAttachment(row.sha256, row.name) } })
           return item.note ? h("div", { key: item.key, class: "att-w", role: "listitem" }, chip, h("p", { class: "att-note", id: noteId, dir: "auto" }, item.note)) : chip
         })))
   }) : h("p", { class: "hint" }, "No files yet.", h("span", { class: "att-more" }, " Drop or paste them here, or use Add.")),
