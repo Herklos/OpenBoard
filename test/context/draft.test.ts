@@ -215,7 +215,7 @@ test("GET /api/context returns a generating draft and a ready draft, and recompu
 
 test("GET /api/context stale is null on a fresh context and names ten cards done after an older save", async () => {
   const { root, boardDir, board } = opened()
-  const { startWeb } = await import("../src/web/server.ts")
+  const { startWeb } = await import("../../src/web/server.ts")
   const web = await startWeb({ root, host: "127.0.0.1", port: 0 })
   const get = () => new Promise<Record<string, unknown>>((resolve, reject) => {
     const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/context", method: "GET", headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` } }, (res) => {
