@@ -120,7 +120,46 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     return { action, args }
   }
   if (action === "runner_stop" || action === "setup_dismiss") return { action, args: {} }
-  if (action === "context_save") return { error: "invalid", message: "context_save is reserved for draft review.", field: "action" }
+  if (action === "context_generate") {
+    if (raw.mode !== "fill" && raw.mode !== "update") return { error: "invalid", field: "mode" }
+    return { action, args: { mode: raw.mode } }
+  }
+  if (action === "context_draft_discard") {
+    const id = plain("id")
+    if (!id || !/^dr-[0-9a-f]{8}$/.test(id)) return { error: "invalid", field: "id" }
+    return { action, args: { id } }
+  }
+  if (action === "context_save") {
+    if (typeof raw.baseVersion !== "number" || !Number.isInteger(raw.baseVersion) || raw.baseVersion < 0) return { error: "invalid", field: "baseVersion" }
+    if (!raw.fields || typeof raw.fields !== "object" || Array.isArray(raw.fields)) return { error: "invalid", field: "fields" }
+    const draftId = plain("draftId")
+    if (draftId === null || (draftId !== undefined && !/^dr-[0-9a-f]{8}$/.test(draftId))) return { error: "invalid", field: "draftId" }
+    const source = raw.fields as Record<string, unknown>
+    const fields: Record<string, unknown> = {}
+    let accepted = 0
+    for (const key of ["pitch", "stage", "focus", "guidance"] as const) {
+      if (source[key] === undefined) continue
+      const row = source[key]
+      if (!row || typeof row !== "object" || Array.isArray(row)) return { error: "invalid", field: key }
+      const decision = (row as { decision?: unknown }).decision
+      if (decision !== "accepted" && decision !== "rejected" && decision !== "edited") return { error: "invalid", field: key }
+      const item: Record<string, unknown> = { decision }
+      if ((row as { value?: unknown }).value !== undefined || decision === "edited" || (decision === "accepted" && !draftId)) {
+        const rawValue = (row as { value?: unknown }).value
+        if (typeof rawValue !== "string") return { error: "invalid", field: key }
+        const parsed = key === "guidance" ? bodyText(rawValue) : flatten(rawValue)
+        if (parsed === null) return { error: "invalid", field: key }
+        const value = key === "guidance" ? parsed.trim() : parsed
+        if (key !== "stage" && value.length > LIMITS[key]) return { error: "too_large", field: key }
+        if (key === "stage" && value && !(STAGES as readonly string[]).includes(value)) return { error: "invalid", field: key }
+        item.value = value
+      }
+      if (decision === "accepted" || decision === "edited") accepted++
+      fields[key] = item
+    }
+    if (!accepted) return { error: "nothing_to_save", message: "Nothing was accepted." }
+    return { action, args: { baseVersion: raw.baseVersion, fields, ...(draftId ? { draftId } : {}) } }
+  }
   if (action === "context_edit") {
     if (typeof raw.baseVersion !== "number" || !Number.isInteger(raw.baseVersion) || raw.baseVersion < 0) return { error: "invalid", field: "baseVersion" }
     if (!raw.fields || typeof raw.fields !== "object" || Array.isArray(raw.fields)) return { error: "invalid", field: "fields" }

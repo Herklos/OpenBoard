@@ -48,7 +48,7 @@ export type HomeView = {
 }
 export type NeedsView = {
   items?: NeedItem[]
-  ids?: string[]
+  ids?: string[]; contextDraft?: { id: string; count: number }
   latestHandoff?: Handoff
   usageStop?: { stopped?: boolean; key?: string; used?: number; limit?: number }
 }

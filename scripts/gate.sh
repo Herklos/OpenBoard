@@ -28,7 +28,7 @@ chrome_available() {
 step chrome chrome_available
 step typecheck npm run typecheck
 step lint npm run lint
-step test npm test
+step test node --test --test-reporter=spec test/**/*.test.ts
 step prerelease sh scripts/prerelease-check.sh
 step tear npm run test:tear
 step conformance npm run conformance
@@ -37,12 +37,20 @@ step node-check find . -name '*.mjs' -not -path './node_modules/*' -not -path '.
 n=$(node --input-type=module -e '
 import { readdirSync, readFileSync } from "node:fs"
 let n = 0
-for (const file of readdirSync("test")) {
-  if (!file.endsWith(".ts") || file === "skips.test.ts") continue
-  for (const line of readFileSync("test/" + file, "utf8").split("\n")) {
-    if (/skip/.test(line) && /quarantined:/.test(line)) n++
+const walk = (dir) => {
+  for (const file of readdirSync(dir)) {
+    const path = dir + "/" + file
+    if (file === "skips.test.ts") continue
+    try {
+      if (readdirSync(path)) { walk(path); continue }
+    } catch { /* a file */ }
+    if (!file.endsWith(".test.ts")) continue
+    for (const line of readFileSync(path, "utf8").split("\n")) {
+      if (/skip/.test(line) && /quarantined:/.test(line)) n++
+    }
   }
 }
+walk("test")
 process.stdout.write(String(n))
 ')
 echo "gate: $n quarantined"

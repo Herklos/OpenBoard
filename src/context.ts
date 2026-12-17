@@ -220,6 +220,6 @@ export function sessionContext(boardDir: string): string {
     for (const rule of rules) lines.push(`${rule.id}: ${rule.text}`)
     lines.push("")
   }
-  lines.push("If this context is out of date for the work you did, call board_context_suggest with a reason; the owner decides.")
+  lines.push("If this context is out of date for the work you did, call board_context_suggest with a reason; the owner decides. A context-scan task calls board_context_draft and does not write the file.")
   return lines.join("\n").trimEnd()
 }

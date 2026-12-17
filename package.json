@@ -18,9 +18,9 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test --test-reporter=spec test/*.test.ts",
+    "test": "node --test --test-reporter=spec test/**/*.test.ts",
     "conformance": "node conformance/run.ts",
-    "check": "node --test test/*.test.ts",
+    "check": "node --test test/**/*.test.ts",
     "lint": "node scripts/check-size.mjs",
     "typecheck": "tsc -p clients/tsconfig.json && tsc -p tsconfig.src.json",
     "test:tear": "tear test test/tear/*.tear.ts --runs 50 --concurrency 1 && tear test test/tear/inbox.tear.ts --runs 50 --concurrency 2",

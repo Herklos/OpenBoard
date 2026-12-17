@@ -495,7 +495,7 @@ export default {
             }
             const writing = !READ_TOOLS.has(def.name)
             const who: Actor = { session: sessionID, agent: String(c.agent), model }
-            if (def.name === "board_claim" || def.name === "board_context_suggest" || def.name === "board_note") {
+            if (def.name === "board_claim" || def.name === "board_context_suggest" || def.name === "board_context_draft" || def.name === "board_note") {
               const card = runner?.cardOf(sessionID)
               if (card) who.card = card
             }
