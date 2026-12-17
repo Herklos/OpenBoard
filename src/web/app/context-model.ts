@@ -20,6 +20,25 @@ export function contextEditPayload(baseVersion: number, fields: { pitch: string;
   return { action: "context_edit" as const, baseVersion, fields }
 }
 
+export const DRAFT_FIELDS = ["pitch", "stage", "focus", "guidance"] as const
+
+export const DRAFT_LABELS: Record<(typeof DRAFT_FIELDS)[number], string> = {
+  pitch: "Pitch",
+  stage: "Stage",
+  focus: "Current focus",
+  guidance: "Agent guidance",
+}
+
+export function contextSaveFromDraft(draftId: string, baseVersion: number, fields: readonly string[], checked: ReadonlySet<string>) {
+  const body: Record<string, { decision: "accepted" | "rejected" }> = {}
+  for (const field of fields) body[field] = { decision: checked.has(field) ? "accepted" : "rejected" }
+  return { action: "context_save" as const, draftId, baseVersion, fields: body }
+}
+
+export function saveFieldsLabel(n: number): string {
+  return n === 1 ? "Save 1 field" : `Save ${n} fields`
+}
+
 export function contextProblemsOf(fields: { pitch: string; stage: string; focus: string; guidance: string }): string[] {
   const out: string[] = []
   if (fields.pitch.length > LIMITS.pitch) out.push("pitch")
