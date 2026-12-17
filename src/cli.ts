@@ -1363,7 +1363,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   } else line("FAIL", "sandbox", `${process.platform}: no sandbox is built`)
   if (sandboxOpts.env_allow.includes("*")) line("warn", "sandbox env", "env_allow * keeps every variable except OPENCODE*")
   else line("ok", "sandbox env", `allowlist${sandboxOpts.env_allow.length ? ` plus ${sandboxOpts.env_allow.join(", ")}` : ""}`)
-  line(sandboxState === "on" ? "ok" : "warn", "read tools", readConfinementLine(sandboxState, root, readToolAllow()))
+  line(sandboxState === "on" ? "ok" : "warn", "read tools", readConfinementLine(sandboxState, root, readToolAllow(root)))
 
   try {
     const cfg = loadConfig(join(root, ".board"))

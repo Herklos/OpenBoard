@@ -278,8 +278,8 @@ export function writesProtected(root: string, protectedDirs: string[], tool: str
 export const FILE_READ_TOOLS = new Set(["read", "grep", "glob"])
 export const READ_ROLES = new Set(["builder", "reviewer", "planner"])
 
-export function readToolAllow(): string[] {
-  return []
+export function readToolAllow(root?: string): string[] {
+  return root ? [join(root, ".board", "attachments")] : []
 }
 
 const WORKTREE_ACTIONS = ["read", "grep", "glob", "edit", "external_directory"] as const
