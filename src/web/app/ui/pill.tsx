@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-preact"
-import { AlertTriangle, Check, Clock, Gauge, Pause, Play, X } from "lucide-preact"
+import { AlertTriangle, Check, Clock, Pause, Play, X } from "lucide-preact"
 
 const VOCAB: Record<string, { label: string; tone: string; icon?: LucideIcon }> = {
   running: { label: "Running", tone: "accent", icon: Play },
@@ -9,7 +9,7 @@ const VOCAB: Record<string, { label: string; tone: string; icon?: LucideIcon }> 
   question: { label: "Question", tone: "warn", icon: Pause },
   blocked: { label: "Blocked", tone: "danger", icon: AlertTriangle },
   failed: { label: "Failed", tone: "danger", icon: X },
-  limit: { label: "Limit", tone: "info", icon: Gauge },
+  limit: { label: "Limit", tone: "info", icon: Clock },
   done: { label: "Done", tone: "ok", icon: Check },
   approved: { label: "Approved", tone: "ok", icon: Check },
   queued: { label: "Queued", tone: "info", icon: Clock },

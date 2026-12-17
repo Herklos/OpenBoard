@@ -469,6 +469,8 @@ export type Config = {
   families: { contains: string; family: string }[]
   workflows: Record<string, Workflow>
   warnings?: string[]
+  /** Ids from `.board/rules.yaml` when that file exists. */
+  rules?: string[]
 }
 
 const DEFAULT_FAMILIES = [
@@ -725,6 +727,24 @@ function ignoredRoleFields(file: string, domainRoles: unknown, configRoles: unkn
   return warnings
 }
 
+const RULE_ID = /^[A-Z]{1,3}[0-9]{1,2}$/
+
+function loadRules(boardDir: string): string[] | undefined {
+  const path = join(boardDir, "rules.yaml")
+  if (!existsSync(path)) return
+  let raw: unknown
+  try { raw = parse(readFileSync(path, "utf8"), { prettyErrors: false }) } catch { throw new Error("rules.yaml did not parse.") }
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" && Array.isArray((raw as { rules?: unknown }).rules) ? (raw as { rules: unknown[] }).rules : null
+  if (!list) throw new Error("rules.yaml must be a list of rule ids, or { rules: [...] }.")
+  const ids: string[] = []
+  for (const item of list) {
+    const id = typeof item === "string" ? item : item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string" ? (item as { id: string }).id : ""
+    if (!RULE_ID.test(id) || ids.includes(id)) throw new Error(`rules.yaml has an invalid rule id ${JSON.stringify(item)}.`)
+    ids.push(id)
+  }
+  return ids
+}
+
 export function loadConfig(boardDir: string): Config {
   const cfgPath = join(boardDir, "config.yaml")
   const raw = existsSync(cfgPath) ? (parse(readFileSync(cfgPath, "utf8"), { prettyErrors: false }) ?? {}) : {}
@@ -782,7 +802,8 @@ export function loadConfig(boardDir: string): Config {
   const lockRetrySeconds = retrySeconds(server && typeof server === "object" ? server.lock_retry_seconds : undefined)
   const observability = parseObservability(raw.observability)
   const warnings = domainRoles.flatMap((source) => ignoredRoleFields(source.file, source.roles, raw.roles))
-  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds, ...(warnings.length ? { warnings } : {}) }
+  const rules = loadRules(boardDir)
+  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds, ...(warnings.length ? { warnings } : {}), ...(rules ? { rules } : {}) }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

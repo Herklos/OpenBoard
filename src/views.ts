@@ -17,6 +17,7 @@ import { decisionSeen, groupHash } from "./inbox.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
 import { boardRoot } from "./root.ts"
+import { duration } from "./web/text.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
 import { boardHealth, boardNext } from "./health.ts"
 import { setupView } from "./setup.ts"
@@ -588,6 +589,88 @@ function inboundOf(index: StateIndex, id: string, type: string): BoardRecord[] {
     out.push(hit.record)
   }
   return out
+}
+
+const STAGE_ORDER = ["draft", "ready", "running", "review", "needs_you"] as const
+
+function stageName(flow: readonly FlowEntry[], pos: number, phase: string, leased: boolean, roles: Config["roles"]): (typeof STAGE_ORDER)[number] | null {
+  if (phase === "cancelled" || phase === "failed" || phase === "done") return null
+  if (leased || phase === "leased") return "running"
+  if (phase === "awaiting_approval" || phase === "held") return "needs_you"
+  const step = flow[pos]
+  if (!step || !("step" in step)) return null
+  const klass = roles[step.step.split(".")[0] ?? ""]?.class
+  if (klass === "manager") return "draft"
+  if (klass === "validator") return "review"
+  return "ready"
+}
+
+function walkStages(
+  events: readonly { ts: string; type: string; data: Record<string, unknown> }[],
+  id: string,
+  flow: readonly FlowEntry[],
+  roles: Config["roles"],
+  nowMs?: number,
+): { times: { stage: (typeof STAGE_ORDER)[number]; ms: number }[]; now: (typeof STAGE_ORDER)[number] | null } {
+  const totals: Record<(typeof STAGE_ORDER)[number], number> = { draft: 0, ready: 0, running: 0, review: 0, needs_you: 0 }
+  let pos = 0
+  let phase = "queued"
+  let leased = false
+  let stage: (typeof STAGE_ORDER)[number] | null = null
+  let since = 0
+  let started = false
+  const close = (at: number) => { if (stage && at > since) totals[stage] += at - since }
+  for (const event of events) {
+    if (event.data.id !== id) continue
+    const at = Date.parse(event.ts)
+    if (!Number.isFinite(at)) continue
+    if (!started && event.type !== "filed") continue
+    close(at)
+    if (event.type === "filed") { pos = 0; phase = "queued"; leased = false }
+    else if (event.type === "claimed") { leased = true; phase = "leased" }
+    else if (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released" || event.type === "requeued") { leased = false; phase = "queued" }
+    else if (event.type === "advanced" || event.type === "held") {
+      leased = false
+      if (typeof event.data.pos === "number") pos = event.data.pos
+      if (typeof event.data.phase === "string") phase = event.data.phase
+    } else if (event.type === "cancelled") { leased = false; phase = "cancelled" }
+    stage = stageName(flow, pos, phase, leased, roles)
+    since = at
+    started = true
+  }
+  if (started && nowMs !== undefined) close(nowMs)
+  return { times: STAGE_ORDER.map((name) => ({ stage: name, ms: totals[name] })), now: started ? stage : null }
+}
+
+function sentBackOf(events: readonly { type: string; data: Record<string, unknown> }[], id: string): { times: number; rule?: string; clause: string } | undefined {
+  const rows = events.filter((event) => {
+    if (event.data.id !== id) return false
+    if (event.type === "advanced" && typeof event.data.reason === "string" && event.data.last === undefined) return true
+    return event.type === "held" && typeof event.data.reason === "string" && event.data.reason.startsWith("loop_exhausted:")
+  })
+  if (!rows.length) return
+  const last = rows[rows.length - 1]!
+  const reason = String(last.data.reason)
+  const clause = reason.startsWith("loop_exhausted:") ? reason.slice("loop_exhausted:".length).trim() : reason
+  const rule = typeof last.data.rule === "string" ? last.data.rule : undefined
+  return { times: rows.length, ...(rule ? { rule } : {}), clause }
+}
+
+function questionThreads(events: readonly { ts: string; type: string; data: Record<string, unknown> }[], id: string) {
+  const open: { question: string; askedBy: string; at: string; state: "open" | "answered"; answer?: string; answeredBy?: string; answeredAt?: string }[] = []
+  const done: typeof open = []
+  for (const event of events) {
+    if (event.data.id !== id) continue
+    if (event.type === "block" && event.data.kind === "question" && typeof event.data.cause === "string") {
+      open.push({ question: event.data.cause, askedBy: typeof event.data.role === "string" ? event.data.role : "", at: event.ts, state: "open" })
+    } else if (event.type === "unblock") {
+      const answer = typeof event.data.note === "string" && event.data.note ? event.data.note : undefined
+      const answeredBy = typeof event.data.role === "string" ? event.data.role : undefined
+      for (const item of open) done.push({ ...item, state: "answered", ...(answer ? { answer } : {}), ...(answeredBy ? { answeredBy } : {}), answeredAt: event.ts })
+      open.length = 0
+    }
+  }
+  return [...done, ...open]
 }
 
 export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknown> {
@@ -1505,7 +1588,23 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       reason: record.run.reason ?? null,
       pending: record.run.pending?.summary ?? null,
       last: record.run.last ? { role: record.run.last.role, family: record.run.last.family, model: record.run.last.model, summary: record.run.last.summary ?? null, commit: record.run.last.commit ?? null, evidence: record.run.last.evidence ?? null } : null,
-      lastVerdict: verdict ? { verdict: verdict.event === "accepted" ? "accept" : "reject", role: verdict.by?.role ?? null, reason: verdict.reason ?? null, ts: verdict.ts } : null,
+      lastVerdict: verdict ? { verdict: verdict.event === "accepted" ? "accept" : "reject", role: verdict.by?.role ?? null, reason: verdict.reason ?? null, ts: verdict.ts, ...(verdict.rule ? { rule: verdict.rule } : {}) } : null,
+      ...(() => {
+        const clock = walkStages(state.events, record.id, record.flow, state.config.roles, now.getTime())
+        const sent = sentBackOf(state.events, record.id)
+        const threads = questionThreads(state.events, record.id)
+        const frozen = record.kind === "task" && state.events.some((event) => event.type === "claimed" && event.data.id === record.id)
+        const stageWord: Record<string, string> = { draft: "Draft", ready: "Ready", running: "Running", review: "Review", needs_you: "Needs you" }
+        const journey = clock.times.flatMap((item) => item.ms > 0 ? [`${stageWord[item.stage]} ${duration(item.ms)}${item.stage === clock.now ? " now" : ""}`] : []).join(" · ")
+        return {
+          stageTimes: clock.times,
+          ...(clock.now ? { stageNow: clock.now } : {}),
+          ...(journey ? { journey } : {}),
+          ...(sent ? { sentBack: sent } : {}),
+          ...(threads.length ? { questions: threads } : {}),
+          ...(frozen ? { acceptanceFrozen: true } : {}),
+        }
+      })(),
       history: entries.slice(-BOUNDS.history),
       events: cardEvents(state.events, opts.activity ?? [], record.id, { limit: 100, roots: opts.roots ?? (opts.project ? [opts.project] : []), roles: state.config.roles }).events,
       ...signalsOf(record),
