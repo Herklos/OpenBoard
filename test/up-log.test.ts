@@ -161,7 +161,7 @@ for (const level of ["quiet", "info", "verbose"] as const) {
       line("held", { id: "T-4", phase: "held", reason: "needs review" }),
       line("decided", { id: "E-1", via: "form" }),
       line("inbox_applied", { action: "approve", result: { id: "E-1" }, via: "web" }),
-      line("inbox_refused", { error: { code: "stale_approval", message: "secret" } }),
+      line("inbox_refused", { id: "K-3", error: { code: "duplicate_link", message: "secret" } }),
       line("chat_message", { text: "secret chat" }),
       line("filed", { id: "T-5", kind: "task", title: "long ".repeat(20) }),
       line("filed", { id: "T-6", kind: "task", title: "torn" }).trimEnd(),
@@ -192,7 +192,7 @@ for (const level of ["quiet", "info", "verbose"] as const) {
     const rest = [
       ["flow", "E-1 decided via form"],
       ["inbox", "approve E-1 via web"],
-      ["inbox", "rejected: stale_approval"],
+      ["inbox", "rejected K-3: duplicate_link"],
       ["flow", `filed T-5 task “${"long ".repeat(20)}” by owner`],
     ]
     const expected = level === "quiet" ? failures : [...flow, ...(level === "verbose" ? verboseOnly : []), ...failures, ...rest, ...(level === "verbose" ? laterStop : [])]

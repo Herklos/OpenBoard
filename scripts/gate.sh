@@ -28,7 +28,7 @@ chrome_available() {
 step chrome chrome_available
 step typecheck npm run typecheck
 step lint npm run lint
-step test node --test --test-reporter=spec test/**/*.test.ts
+step test node --test --test-reporter=spec 'test/**/*.test.ts'
 step prerelease sh scripts/prerelease-check.sh
 step tear npm run test:tear
 step conformance npm run conformance

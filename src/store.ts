@@ -1290,20 +1290,14 @@ export class Board {
   }
 
   private land(id: string, roleName: string, transition: ReturnType<Board["advanceFrom"]>, extra?: Record<string, unknown>): BoardRecord {
-    const current = this.rec(id)
-    this.checkPublication(current, transition.status)
+    this.dropRedundantReverses(id, transition.status)
     this.commit("advanced", { id, ...transition, ...extra })
     let next = this.rec(id)
     const gate = next.flow[next.run.pos]
     if (next.run.phase === "awaiting_approval" && next.run.pending?.gate === true && gate && "gate" in gate && this.policyCloses(next, roleName)) {
       const closed = this.advanceFrom(next, next.run.pos)
       const status = gate.then?.status ?? closed.status
-      try { this.checkPublication(next, status) }
-      catch (error) {
-        if (!(error instanceof BoardError)) throw error
-        this.fireHandoffs(next)
-        return next
-      }
+      this.dropRedundantReverses(id, status)
       this.commit("advanced", { id, ...closed, status, by: "policy" })
       next = this.rec(id)
     }
@@ -1772,11 +1766,11 @@ export class Board {
     return this.state.records.get(link.target)?.links.some((other) => other.type === "related_to" && other.target === id) ?? false
   }
 
-  private checkPublication(r: BoardRecord, status?: string) {
+  private dropRedundantReverses(id: string, status?: string) {
     if (status !== "approved" && status !== "done") return
-    for (const link of r.links) {
-      if (link.type === "related_to" && published(this.state.records.get(link.target)) && this.hasReverse(r.id, link))
-        throw duplicateLink(r.id, link)
+    for (const link of this.rec(id).links) {
+      if (link.type !== "related_to" || !published(this.state.records.get(link.target)) || !this.hasReverse(id, link)) continue
+      this.commit("unlinked", { id, link, links: this.rec(id).links.filter((other) => !sameLink(other, link)) })
     }
   }
 
@@ -2057,7 +2051,7 @@ export class Board {
     const g = this.entry(r) as Extract<FlowEntry, { gate: string }>
     const t = this.advanceFrom(r, r.run.pos)
     const status = g.then?.status ?? t.status
-    this.checkPublication(r, status)
+    this.dropRedundantReverses(id, status)
     this.commit("advanced", { id, ...t, status, ...(kept ? { note: kept } : {}) })
     const next = this.rec(id)
     this.fireHandoffs(next)

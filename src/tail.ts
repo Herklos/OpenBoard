@@ -464,7 +464,7 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
     case "inbox_refused":
       if (up && d.action === "chat") return
       if (up && !shown("flow", up)) return undefined
-      return up ? entry("inbox", `rejected: ${value(d.error?.code) || "unknown"}`, "warn") : `${t} inbox_refused`
+      return up ? entry("inbox", `rejected${d.id ? ` ${value(d.id)}` : ""}: ${value(d.error?.code) || "unknown"}`, "warn") : `${t} inbox_refused`
     default:
       return up ? undefined : `${t} ${event.type}`
   }
