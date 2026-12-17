@@ -6,7 +6,6 @@
 - The card drawer Linked section groups incoming and outgoing relations. Each card is listed once, open cards before done cards, with a live pill. A long group shows three rows and Show all.
 - Approve and Reject stay visible after you click. The drawer says Approval sent, Approval saved when the board server is not running, or that the decision did not apply, with Retry. The board card says Approve, the same word as the drawer.
 - The drawer is a dialog. The page behind it is inert, and the drawer heading and footer are not landmarks.
-
 - Page budgets: the first script is 111,552 B, the stylesheet 61,386 B, and all scripts together 284,483 B.
 
 ### Fixed
