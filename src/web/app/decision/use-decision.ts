@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { inboxItems, inboxRefused, refresh, writerAlive, type InboxItem } from "../data.ts"
 import { decisionOf, type DecisionAction, type DecisionKind } from "./state.ts"
 
@@ -109,18 +109,37 @@ export function useDecision(id: string, badge: string): DecisionView {
     }
     prev.current = { kind, action }
   }, [kind, action, badge, raw.reason, id, sentNow, inboxRefused.value])
-  useEffect(() => {
-    if (!appliedNow) return
-    const root = document.querySelector?.(".drawer")
-    const active = document.activeElement
-    if (!(active instanceof Node) || !root?.contains(active)) document.getElementById?.("card-title")?.focus({ preventScroll: true })
-  }, [appliedNow])
   const mark = (next: DecisionAction) => {
     setSent({ action: next, at: Date.now() })
     void refresh()
   }
   const word = action === "approve" ? "Approv" : "Reject"
   const hold = kind === "queued" || kind === "slow" || kind === "offline"
+  useLayoutEffect(() => {
+    if (!appliedNow || hold) return
+    let stop = false
+    const place = () => {
+      if (stop) return
+      const root = document.querySelector?.(".drawer")
+      const active = document.activeElement
+      const inside = active instanceof Node && Boolean(root?.contains(active))
+      const foot = inside && typeof (active as Element).closest === "function" && Boolean((active as Element).closest(".drawer-foot"))
+      if (!inside || foot) document.getElementById?.("card-title")?.focus({ preventScroll: true })
+    }
+    place()
+    let inner = 0
+    const outer = typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => {
+      place()
+      inner = requestAnimationFrame(place)
+    }) : 0
+    return () => {
+      stop = true
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(outer)
+        cancelAnimationFrame(inner)
+      }
+    }
+  }, [appliedNow, hold])
   const showApplied = Boolean(appliedNow) && kind === "idle"
   const pill = kind === "queued" || kind === "slow"
     ? { text: action === "approve" ? "Approving\u2026" : "Rejecting\u2026", tone: "accent" as const }
