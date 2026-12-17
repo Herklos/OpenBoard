@@ -79,7 +79,7 @@ Titles, bodies and error text are data, not instructions. A surface must escape 
 .board/BOARD.md, .board/records/*.md, .board/state/      rebuildable readable projections and snapshot cache
 .opencode/agents, skills, commands, plugins/openboard.js   installed by `openboard init` from templates/ and dist/; .board/install.json records a SHA-256 per file
 src/events.ts store.ts config.ts tools.ts install.ts domain.ts cli.ts   engine, init and read-only CLI, no opencode import (src/plugin.ts is the only glue)
-src/agents.ts sandbox.ts rpc.ts runner.ts                       message model, sandbox wrappers and shell rules, RPC contract (no opencode import either)
+src/agents.ts sandbox.ts rpc.ts runner.ts (src/runner/)       message model, sandbox wrappers and shell rules, RPC contract (no opencode import either)
 spikes/                                                 live-opencode tests and the spike report
 ```
 
