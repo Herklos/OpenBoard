@@ -4,10 +4,18 @@ import { Board } from "../store.ts"
 import { attachmentCounts, attachmentsOf } from "./fold.ts"
 import { blobPath } from "./store.ts"
 
-export function recordAttachments(logPath: string, config: Config, id: string): { attachments?: { sha256: string; name: string; type: string; bytes: number; purpose?: string; role?: string }[] } {
+export function recordAttachments(logPath: string, config: Config, id: string): { attachments?: { sha256: string; name: string; type: string; bytes: number; at?: string; purpose?: string; role?: string; session?: string; model?: string; note?: string }[] } {
   const board = Board.openReadOnly(logPath, config)
   try {
-    const rows = attachmentsOf(board.events, id).map(({ sha256, name, type, bytes, purpose, role }) => ({ sha256, name, type, bytes, ...(purpose ? { purpose } : {}), ...(role ? { role } : {}) }))
+    const rows = attachmentsOf(board.events, id).map(({ sha256, name, type, bytes, at, purpose, role, session, model, note }) => ({
+      sha256, name, type, bytes,
+      ...(at ? { at } : {}),
+      ...(purpose ? { purpose } : {}),
+      ...(role ? { role } : {}),
+      ...(session ? { session } : {}),
+      ...(model ? { model } : {}),
+      ...(note ? { note } : {}),
+    }))
     return rows.length ? { attachments: rows } : {}
   } finally { board.close() }
 }
