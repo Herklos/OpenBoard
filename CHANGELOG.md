@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.12.1 - 2026-12-17
+
+### Added
+- Task card: the title leads, with the type, id and repeat cadence on one quiet line; Needs you, Blocked and Failed show one tinted panel holding the reason (two lines) and its action; cost shows only when above zero.
+- Board cards: six slots (header, title, context, progress, attention, footer), a compact density in the Display menu, keyboard moves (arrows, Enter, `1` takes the recommended option), one-tap answers with an undo, an Add spec button on cards with no spec, and the Needs you column first.
+- New modal: one form per kind (spec, task, bug, decision, epic, idea) filed in a domain that accepts it; a task cites its spec so it can start; Bug is its own kind.
+- Product context: an empty Context shows "Generate from the repo" and a filled one shows a quiet "Update from the repo" notice when work has moved (`stale` on `GET /api/context`, no model call). `openboard context generate [--update]` files a read-only `context-scan` task; the planner records a draft with `board_context_draft`, you review each field and `context_save` writes only the accepted ones (`context draft`, `context save`, `context discard`). Agents can also suggest a change with `board_context_suggest`; you approve or dismiss it (`context approve`, `context dismiss`). `.board/context.yaml` records version, saved_by and saved_at.
+- Standing rules: a Rules section on Context (OB1–OB9 plus `.board/rules.yaml`), `GET /api/rules`, `rule_change`, and `board_verify` reject can cite a rule that is shown as Sent back.
+- Card drawer: acceptance gates (`gate` test or review, `check`), Frozen at claim, the stage journey, time per stage, sent-back rules and the question thread; a claimed task can no longer rewrite its acceptance list (`acceptance_frozen`).
+- Top bar: Search, New, an agents pill (running, idle, paused, usage limit, failed) with a session popover, All agents and Pause all, and Settings with theme and density (`openboard-density`).
+- Settings API: `GET /api/settings`, `PUT /api/settings` and `POST /api/settings/pause` read and save allow-listed keys of `.board/config.yaml` and role models, keeping comments and order, with a version check.
+- Views and Done: the View menu shows an edited banner with Update and Reset and row actions (rename, move, default, copy link, delete with undo); the Done column summarizes the period (24 hours, 7 days, 30 days, all time) (`done` on `GET /api/board`, `base` and `renameFrom` on `save_view`).
+- Roadmap: a stage bar and "N to go" per release and milestone, a release picker and Show released.
+- Activity: one summary card and session rows with an outcome pill, a reason and an hourly chart with stubs for empty hours.
+- Needs me lists rejected inbox files with Retry and Dismiss (`POST /api/inbox/rejected/:id/retry`, `DELETE /api/inbox/rejected/:id`).
+- `openboard doctor` and `openboard up` warn when a stored provider credential is rejected or cannot be checked.
+- `POST /api/action` takes `clickId` (a repeat returns the first answer) and `baseVersion` (a stale card returns 409 `card_changed`); card payloads carry `version`.
+- Action buttons: one pressed, pending and done sequence on approve, send back, answer, accept, save, retry and bulk approve, shown in the same frame as the click, with an undo for dismiss, snooze and tag.
+- Attachments (backend): a record carries files of any type, stored once by content in `.board/attachments/<sha256>.<ext>` (ignored by git; `openboard doctor --fix` adds the line and removes unreferenced blobs after 24 hours). Limits: 10 MiB per file, 10 files and 25 MiB per record, 1 GiB per store. `openboard attach <id> <path>...`, `detach`, `file --attach`, `openboard show` lists them; `PUT /api/attachment` and `GET /api/attachment/<sha256>` (images inline, everything else downloads); inbox actions `attach` and `detach`; `board_claim` and `board_get` list each attachment with its absolute path, and builder, reviewer and planner sessions can read that folder. Journal events `attachment_added` and `attachment_removed` are additive. The web UI for attachments comes next.
+- `npm run lint` runs `scripts/check-size.mjs` (15 files per folder, 400 lines per source file, 600 per test file) against a shrinking allow-list.
+
+### Changed
+- The Needs you column is first, and one-tap board actions post the action instead of opening the card.
+- The runner, the store and the live card and agent reads are split into `src/runner/`, `src/store/` and `src/observe/` with unchanged imports; the new context code lives in `src/context/`. Test globs are `test/**/*.test.ts`.
+- The page script budget is 244.0 kB and the stylesheet budget 54.7 kB, raised by hand for the card, forms, context and action feedback; the size refactor brings them back down.
+
+### Fixed
+- `openboard stop` checks the command line before the working directory, so it no longer hangs on macOS.
+- A single active hour no longer draws as a lone tall bar on Activity; the Agents idle list passes the axe list rule; Product > Context spacing; saving a context draft from the web no longer returns 400.
+- Slow test machines: CLI inbox drains and browser checks wait for slow starts.
+
+### Migration
+- None for journals: old journals and `context.yaml` files load unchanged; the new events, fields and `stale` are additive; no new event types are required.
+- To get `context-scan` on an existing board run `openboard domain install engineering --force`.
+- Known: generating or saving a context with a real model, approving a context suggestion in the UI and the frozen-acceptance display were checked in tests and on a model-less dogboard, not in a live model run.
+
 ## 0.12.0 - 2026-12-16
 
 ### Added
