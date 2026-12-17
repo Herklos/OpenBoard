@@ -8,13 +8,18 @@ import { built, tmpProject } from "./helpers.ts"
 test("built browser assets fit the byte budget", async () => {
   built()
   const { pageAssets } = await import("../src/web/generated.ts")
+  let sum = 0
+  for (const [path, asset] of Object.entries(pageAssets)) {
+    if (path.endsWith(".js") && path !== "/theme.js") sum += Buffer.byteLength(asset.body)
+  }
   for (const [path, limit] of [
-    ["/app.css", 56_200],
-    ["/app.js", 256_400],
+    ["/app.css", 55_538],
+    ["/app.js", 98_831],
   ] as const) {
     const bytes = Buffer.byteLength(pageAssets[path]!.body)
     assert.ok(bytes <= limit, `${path} is ${bytes} B (limit ${limit} B)`)
   }
+  assert.ok(sum <= 266_690, `js chunks sum to ${sum} B (limit 266690 B)`)
 })
 
 function call(port: number, path: string): Promise<{ status: number; type: string }> {
