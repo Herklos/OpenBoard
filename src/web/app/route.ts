@@ -15,6 +15,7 @@ const PATHS: Record<string, { key: string; name: string; newKind: string }> = {
   "/stats": { key: "stats", name: "Stats", newKind: "" },
   "/activity": { key: "activity", name: "Activity", newKind: "" },
   "/agents": { key: "agents", name: "Agents", newKind: "" },
+  "/settings": { key: "settings", name: "Settings", newKind: "" },
 }
 
 const KEY_PATH: Record<string, string> = {}
@@ -29,6 +30,7 @@ const GLOBALS: Record<string, { key: string; name: string; newKind: string }> = 
   activity: { key: "activity", name: "Activity", newKind: "" },
   stats: { key: "stats", name: "Stats", newKind: "" },
   agents: { key: "agents", name: "Agents", newKind: "" },
+  settings: { key: "settings", name: "Settings", newKind: "" },
   states: { key: "states", name: "States", newKind: "" },
 }
 
@@ -97,7 +99,7 @@ export function canonicalHash(hash: string, key: string): string {
   if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
   const params = hashParams(hash)
   const next = new URLSearchParams()
-  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "release", "released"]) {
+  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released"]) {
     const value = params.get(name)
     if (value) next.set(name, value)
   }
@@ -108,7 +110,7 @@ export function hashSearch(hash: string): { path: string; params: URLSearchParam
   return { path: hashPath(hash), params: hashParams(hash) }
 }
 
-export type BoardQuery = { scope: "all" | "features" | "bugs" | "ops"; q: string; epic: string; agent: string; type: string; blocked: boolean }
+export type BoardQuery = { scope: "all" | "features" | "bugs" | "ops"; q: string; epic: string; agent: string; type: string; blocked: boolean; done: "24h" | "7d" | "30d" | "all" }
 
 export function readBoardQuery(hash: string): BoardQuery {
   const params = hashSearch(hash).params
@@ -121,6 +123,7 @@ export function readBoardQuery(hash: string): BoardQuery {
     agent: params.get("agent") ?? "",
     type: params.get("type") ?? "",
     blocked: params.get("blocked") === "1",
+    done: params.get("done") === "24h" || params.get("done") === "30d" || params.get("done") === "all" ? params.get("done") as BoardQuery["done"] : "7d",
   }
 }
 
@@ -140,7 +143,7 @@ export function withRoadQuery(hash: string, release: string, released: boolean):
   return formatHash(path.startsWith("/") ? path : "/board/roadmap", params)
 }
 
-export function withBoardQuery(hash: string, scope: string, q: string, filters?: { epic?: string; agent?: string; type?: string; blocked?: boolean }): string {
+export function withBoardQuery(hash: string, scope: string, q: string, filters?: { epic?: string; agent?: string; type?: string; blocked?: boolean; done?: string }): string {
   const { path, params } = hashSearch(hash)
   if (scope && scope !== "all") params.set("scope", scope)
   else params.delete("scope")
@@ -155,6 +158,8 @@ export function withBoardQuery(hash: string, scope: string, q: string, filters?:
     else params.delete("type")
     if (filters.blocked) params.set("blocked", "1")
     else params.delete("blocked")
+    if (filters.done && filters.done !== "7d") params.set("done", filters.done)
+    else params.delete("done")
   }
   const body = params.toString()
   if (path.startsWith("/")) return `#${path}${body ? `?${body}` : ""}`

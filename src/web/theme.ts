@@ -1,4 +1,4 @@
-import { SCHEME_KEY, schemeChoice } from "./text.ts"
+import { DENSITY_KEY, SCHEME_KEY, schemeChoice } from "./text.ts"
 
 function storedScheme(): string | null {
   try {
@@ -21,6 +21,13 @@ function applyTheme(): void {
 }
 
 applyTheme()
+
+try {
+  const density = localStorage.getItem(DENSITY_KEY)
+  if (density === "compact" || density === "comfortable") document.documentElement.dataset.density = density
+} catch {
+  void 0
+}
 
 try {
   const mq = window.matchMedia("(prefers-color-scheme: light)")

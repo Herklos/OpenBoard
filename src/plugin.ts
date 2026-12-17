@@ -45,6 +45,8 @@ function writeResource(input: unknown): string {
   return ""
 }
 
+export { readRules } from "./rules.ts"
+
 export async function independentFamilies(
   roles: Config["roles"],
   families: Config["families"],

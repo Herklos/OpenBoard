@@ -53,6 +53,50 @@ export function actionCopy(action: string, state: "queued" | "stalled"): { label
 
 export type StatusInput = { connected: boolean; journalLive: boolean; runnerOn: boolean; usage: boolean; rejected: number; running: number; blocked?: number; quota?: string }
 
+export type AgentPill = {
+  kind: string
+  label: string
+  count: string
+  tone: "ok" | "warn" | "danger" | "muted"
+  mark: "dot" | "ring" | "pause" | "limit" | "fail"
+}
+
+export function limitBack(why: string | undefined, usage: boolean): string | undefined {
+  const clock = why ? /Wait until (\d{1,2}:\d{2})/.exec(why)?.[1] : undefined
+  if (clock) return clock
+  if (usage) return "00:00"
+  return undefined
+}
+
+export function agentPill(input: StatusInput & { failures?: number; back?: string }): AgentPill {
+  const base = statusPill(input)
+  if (!input.connected) return { kind: "offline", label: base.text, count: "", tone: "muted", mark: "ring" }
+  if (!input.journalLive) return { kind: "stopped", label: base.text, count: "", tone: "muted", mark: "ring" }
+  if (input.usage || (input.quota && !(input.runnerOn && input.running > 0))) {
+    const back = input.back ?? "00:00"
+    return { kind: "limit", label: `Limit · back ${back}`, count: "", tone: "warn", mark: "limit" }
+  }
+  if (input.rejected > 0) return { kind: "rejected", label: base.text, count: String(input.rejected), tone: "danger", mark: "fail" }
+  if (input.runnerOn && input.running > 0) return { kind: "running", label: `${input.running} running`, count: String(input.running), tone: "ok", mark: "dot" }
+  if ((input.failures ?? 0) > 0) return { kind: "failed", label: `${input.failures} failed`, count: String(input.failures), tone: "danger", mark: "fail" }
+  if (input.runnerOn && (input.blocked ?? 0) > 0) return { kind: "waiting", label: base.text, count: String(input.blocked), tone: "warn", mark: "limit" }
+  if (input.runnerOn) return { kind: "idle", label: "Idle", count: "", tone: "muted", mark: "ring" }
+  return { kind: "paused", label: "Paused", count: "", tone: "warn", mark: "pause" }
+}
+
+export type SessionRow = { role: string; card: string; title: string; elapsed: string }
+
+export function agentsPopover(input: { running: SessionRow[]; sessions?: number; limit?: number }): { title: string; detail: string; rows: SessionRow[]; all: string; pause: string } {
+  const known = typeof input.sessions === "number" && typeof input.limit === "number" && input.limit > 0
+  return {
+    title: `${input.running.length} running`,
+    detail: known ? `${input.sessions} of ${input.limit} sessions today` : "",
+    rows: input.running,
+    all: "All agents",
+    pause: "Pause all",
+  }
+}
+
 export function statusPill(input: StatusInput): { kind: string; text: string; short: string } {
   if (!input.connected) return { kind: "offline", text: "Offline · reconnecting", short: "Offline" }
   if (!input.journalLive) return { kind: "stopped", text: "No board server", short: "No board server" }

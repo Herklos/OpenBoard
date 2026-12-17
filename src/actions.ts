@@ -1,4 +1,5 @@
 import { LIMITS, NOTE_ID, STAGES } from "./context.ts"
+import { ruleChangeArgs } from "./rules.ts"
 import { parseViewName, parseViewQuery } from "./view-query.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { parseRepeat, RepeatError } from "./repeat.ts"
@@ -144,6 +145,11 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     if (typeof id !== "string" || !NOTE_ID.test(id)) return { error: "invalid", field: "id" }
     return { action, args: { id } }
   }
+  if (action === "rule_change") {
+    const change = ruleChangeArgs(raw)
+    if ("error" in change) return change
+    return { action, args: change.args }
+  }
   if (action === "link" || action === "unlink") {
     const id = plain("id")
     const relation = plain("relation")
@@ -159,11 +165,18 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
   if (action === "save_view" || action === "delete_view") {
     const name = parseViewName(raw.name)
     if (!name.ok) return { error: name.error, field: name.field, message: name.message }
-    if (action === "delete_view") return { action, args: { name: name.name } }
+    const base = typeof raw.base === "string" ? { base: raw.base } : {}
+    if (action === "delete_view") return { action, args: { name: name.name, ...base } }
     if (raw.query === undefined) return { error: "invalid", field: "query", message: "A view query is required." }
     const query = parseViewQuery(raw.query)
     if (!query.ok) return { error: query.error, field: query.field, message: query.message }
-    return { action, args: { name: name.name, query: query.query } }
+    let renameFrom: string | undefined
+    if (raw.renameFrom !== undefined) {
+      const from = parseViewName(raw.renameFrom)
+      if (!from.ok) return { error: from.error, field: from.field, message: from.message }
+      renameFrom = from.name
+    }
+    return { action, args: { name: name.name, query: query.query, ...base, ...(renameFrom ? { renameFrom } : {}) } }
   }
   if (action === "runner_resume") {
     const role = plain("role")

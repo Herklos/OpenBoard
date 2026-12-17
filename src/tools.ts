@@ -260,11 +260,12 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "board_verify",
-    description: "Verify a submitted record you claimed as a verifier: accept, reject (with the failing clause quoted) or blocked. Optional criteria records one pass, fail or na state per acceptance id. An accept cannot include fail.",
+    description: "Verify a submitted record you claimed as a verifier: accept, reject (with the failing clause quoted) or blocked. Optional criteria records one pass, fail or na state per acceptance id. An accept cannot include fail. On reject, pass rule with the standing rule id the work breaks.",
     input: obj({
       id: str("Record id"),
       verdict: { type: "string", enum: ["accept", "reject", "blocked"] },
       reason: str("Required for reject"),
+      rule: str("Rule id cited on reject, such as OB5"),
       minors: { type: "integer", minimum: 0 },
       needs,
       criteria: {
@@ -273,7 +274,7 @@ export const TOOLS: ToolDef[] = [
         items: obj({ id: str("Acceptance item id"), state: { type: "string", enum: ["pass", "fail", "na"] } }, ["id", "state"]),
       },
     }, ["id", "verdict"]),
-    run: (b, who, i) => view(b.verify(who.session, i.id, { verdict: i.verdict, reason: i.reason, needs: i.needs, minors: i.minors, criteria: i.criteria })),
+    run: (b, who, i) => view(b.verify(who.session, i.id, { verdict: i.verdict, reason: i.reason, needs: i.needs, minors: i.minors, criteria: i.criteria, rule: i.rule })),
   },
   {
     name: "board_request_approval",

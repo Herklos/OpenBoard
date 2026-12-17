@@ -140,7 +140,7 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
             const name = (el.getAttribute("aria-label") || el.textContent || "").trim()
             return !name
           }).map((el) => el.outerHTML.slice(0, 120))
-          return { overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1, unnamed, dot: Boolean(document.querySelector(".agent-dot")) }
+          return { overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1, unnamed, dot: Boolean(document.querySelector("[data-slot='agents'] button")) && !document.querySelector(".agent-dot") && !document.querySelector("[data-slot='theme']") }
         })()`) as { overflow: boolean; unnamed: string[]; dot: boolean }
         assert.equal(probe.overflow, false, `${theme} ${width}`)
         assert.deepEqual(probe.unnamed, [], `${theme} ${width}`)

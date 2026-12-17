@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -11,7 +11,7 @@ const { startWeb } = await import("../src/web/server.ts")
 
 const STATE_CEILING_MS = 30_000
 const WIDTHS = [1440, 820, 390] as const
-const ORDER = ["new", "status", "agents", "theme", "search"]
+const ORDER = ["search", "new", "agents", "settings"]
 const SCREENS = ["#screen=home", "#screen=needs", "#screen=activity", "#screen=stats", "#screen=agents", "#domain=engineering&dscreen=board"]
 
 function findChrome(): string | undefined {
@@ -73,7 +73,7 @@ const PROBE = `(() => {
   const bottom = document.querySelector("[data-bottom]")
   const bottomShown = Boolean(bottom && getComputedStyle(bottom).display !== "none" && bottom.getBoundingClientRect().height > 0)
   const needs = document.querySelector("[data-needs]")
-  const status = document.querySelector("[data-status]")
+  const status = document.querySelector("[data-slot='agents'] button")
   const statusBox = status ? status.getBoundingClientRect() : null
   const domainBtn = document.querySelector(".domain-switch")
   const domainName = domainBtn?.querySelector(".domain-name")
@@ -183,22 +183,78 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
       }
       if (width === 1440) assert.equal(new Set(needsX).size, 1, `Needs me x ${needsX.join(",")}`)
     }
-    assert.ok(sizes[0]!.h > 0)
+    assert.ok(sizes[0]!.h >= 32, `pill ${JSON.stringify(sizes[0])}`)
     assert.ok(sizes[0]!.w > sizes[0]!.h, `text pill ${JSON.stringify(sizes[0])}`)
-    assert.ok(Math.abs(sizes[1]!.w - 9) <= 2 && Math.abs(sizes[1]!.h - 9) <= 2, `dot at 820 ${JSON.stringify(sizes[1])}`)
-    assert.ok(Math.abs(sizes[2]!.w - 9) <= 2 && Math.abs(sizes[2]!.h - 9) <= 2, `dot at 390 ${JSON.stringify(sizes[2])}`)
+    assert.ok(sizes[1]!.w < sizes[0]!.w && sizes[1]!.h >= 32, `compact at 820 ${JSON.stringify(sizes[1])}`)
+    assert.ok(sizes[2]!.w < sizes[0]!.w && sizes[2]!.h >= 32, `compact at 390 ${JSON.stringify(sizes[2])}`)
     const themeBefore = await browser.read(`document.documentElement.dataset.theme`) as string
-    const shot = async () => {
-      const message = await browser.send("Page.captureScreenshot", { format: "png" }) as { result?: { data?: string } }
-      assert.ok((message.result?.data?.length ?? 0) > 1000)
+    await browser.read(`document.querySelector("[data-slot='settings'] button").click(); true`)
+    const readyAt = Date.now()
+    let settings = false
+    while (Date.now() - readyAt < STATE_CEILING_MS) {
+      settings = Boolean(await browser.read(`document.querySelector("[data-settings]")`))
+      if (settings) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
     }
-    await shot()
-    await browser.read(`document.querySelector("[data-slot='theme'] button").click(); true`)
+    assert.equal(settings, true)
+    await browser.read(`document.querySelector("[aria-label='Theme'] button:nth-of-type(2)").click(); true`)
     const themeAfter = await browser.read(`({ theme: document.documentElement.dataset.theme, stored: localStorage.getItem("openboard-scheme") })`) as { theme: string; stored: string }
     assert.notEqual(themeAfter.theme, themeBefore)
-    assert.equal(themeAfter.stored, themeAfter.theme)
-    assert.ok(themeAfter.theme === "light" || themeAfter.theme === "dark")
-    await shot()
+    assert.equal(themeAfter.stored, "light")
+    assert.equal(themeAfter.theme, "light")
+    assert.equal(await browser.read(`document.querySelector("[data-slot='theme']")`), null)
+    await browser.read(`location.reload()`)
+    const keptAt = Date.now()
+    let kept = ""
+    while (Date.now() - keptAt < STATE_CEILING_MS) {
+      kept = String(await browser.read(`document.querySelector("[data-settings] [aria-label='Theme'] [aria-pressed='true']")?.textContent || ""`) ?? "")
+      if (kept === "Light") break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(kept, "Light")
+    assert.equal(await browser.read(`localStorage.getItem("openboard-scheme")`), "light")
+    await browser.read(`document.querySelector("[aria-label='Density'] button:nth-of-type(2)").click(); true`)
+    assert.equal(await browser.read(`localStorage.getItem("openboard-density")`), "compact")
+    assert.equal(await browser.read(`document.documentElement.dataset.density`), "compact")
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await browser.read(`location.hash = "#/"; true`)
+    const order = await browser.read(`(() => {
+      const nodes = [...document.querySelectorAll("[data-cluster='right'] [data-slot]")].filter((node) => getComputedStyle(node).display !== "none")
+      return nodes.map((node) => ({ slot: node.getAttribute("data-slot"), x: Math.round(node.getBoundingClientRect().x) })).sort((a, b) => a.x - b.x).map((row) => row.slot)
+    })()`) as string[]
+    assert.deepEqual(order, ["search", "new", "agents", "settings"])
+    await browser.read(`document.querySelector("[data-slot='agents'] button").click(); true`)
+    const pop = String(await browser.read(`document.querySelector("[data-agents-pop]")?.innerText || ""`) ?? "")
+    assert.match(pop, /All agents/)
+    assert.match(pop, /Pause all/)
+    assert.equal(await browser.read(`document.querySelector("[data-slot='agents'] button")?.getAttribute("aria-expanded")`), "true")
+    await browser.read(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
+    assert.equal(await browser.read(`document.querySelector("[data-agents-pop]")`), null)
+    await browser.read(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); true`)
+    const searchAt = Date.now()
+    let searchOn = false
+    while (Date.now() - searchAt < 2000) {
+      searchOn = Boolean(await browser.read(`document.activeElement?.id === "search-q"`))
+      if (searchOn) break
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    assert.equal(searchOn, true)
+    await browser.read(`document.getElementById("search-q")?.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); true`)
+    assert.equal(await browser.read(`document.getElementById("search-q")?.value ?? ""`), "")
+    await browser.read(`document.querySelector(".dialog-back")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); true`)
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    await browser.read(`document.querySelector("[data-bottom] button[aria-label='More']").click(); true`)
+    const more = await browser.read(`[...document.querySelectorAll(".menu [role='menuitemradio']")].map((node) => (node.textContent || "").trim())`) as string[]
+    assert.deepEqual(more, ["Activity", "Stats", "Settings"])
+    await browser.read(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
+    const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+    for (const theme of ["dark", "light"]) {
+      await browser.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+      await browser.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+      await browser.read(axeSource)
+      const axe = await browser.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+      assert.deepEqual(axe, [], theme)
+    }
   } finally {
     await browser.close()
     await web.close()

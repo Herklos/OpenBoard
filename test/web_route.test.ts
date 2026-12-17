@@ -128,6 +128,7 @@ test("every new hash route resolves to its surface", () => {
     ["#/stats", "stats", "Stats", ""],
     ["#/activity", "activity", "Activity", ""],
     ["#/agents", "agents", "Agents", ""],
+    ["#/settings", "settings", "Settings", ""],
     ["#/", "home", "Home", ""],
   ]
   for (const [hash, key, name, newKind] of cases) {
