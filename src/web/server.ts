@@ -38,6 +38,9 @@ import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./queue.ts"
 import { createClicks, type ClickDone } from "./clicks.ts"
 import { openUrl } from "./open.ts"
+import { modelsOfferedFromEnv } from "../models.ts"
+import { readSettings, setPaused, SettingsError, writeSettings } from "../settings.ts"
+import { fileURLToPath } from "node:url"
 
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
@@ -781,6 +784,54 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
   }
 
+  const noteSettings = (files: string[], keys: string[]) => {
+    try {
+      const cfg = loadConfig(boardDir)
+      const board = Board.open(logPath, cfg)
+      try { board.note("settings_saved", { files, keys, via: "web" }) } finally { board.close() }
+    } catch { /* the journal is locked or not there yet */ }
+  }
+  const handleSettings = async (req: IncomingMessage, res: ServerResponse, pause: boolean) => {
+    if (!writeChecks(req, res)) return
+    if (!write) return empty(res, 405, { Allow: "GET, HEAD" })
+    const raw = await readLimited(req, 262144)
+    if (raw === null) return empty(res, 413)
+    let payload: Record<string, unknown>
+    try {
+      const parsed = JSON.parse(raw.toString("utf8")) as unknown
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json(res, 400, { error: "invalid" })
+      payload = parsed as Record<string, unknown>
+    } catch { return json(res, 400, { error: "invalid" }) }
+    if (pause) {
+      if (typeof payload.paused !== "boolean" || Object.keys(payload).length !== 1) return json(res, 400, { error: "invalid" })
+      return json(res, 200, setPaused(root, payload.paused))
+    }
+    const files = payload.files
+    const changes = payload.changes
+    if ((files !== undefined && (!files || typeof files !== "object" || Array.isArray(files))) || !Array.isArray(changes))
+      return json(res, 400, { error: "invalid" })
+    try {
+      const result = writeSettings(root, {
+        files: files as Record<string, string> | undefined,
+        changes: changes as { key: string; value?: unknown; reset?: boolean }[],
+        dryRun: payload.dryRun === true,
+      })
+      if (payload.dryRun !== true && result.files.length)
+        noteSettings(result.files.map((file) => file.path), changes.flatMap((change) => typeof (change as { key?: unknown }).key === "string" ? [(change as { key: string }).key] : []))
+      return json(res, 200, result)
+    } catch (error) {
+      if (!(error instanceof SettingsError)) throw error
+      const status = error.code === "settings_stale" || error.code === "settings_unreadable" ? 409 : 400
+      return json(res, status, {
+        error: error.code,
+        ...(error.file ? { file: error.file } : {}),
+        ...(error.version ? { version: error.version } : {}),
+        ...(error.key ? { key: error.key } : {}),
+        message: error.message,
+      })
+    }
+  }
+
   const server = createServer((req, res) => {
     const fail = (status: number, extra?: Record<string, string>) => empty(res, status, extra)
     try {
@@ -794,6 +845,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
+      if ((method === "PUT" && path === "/api/settings") || (method === "POST" && path === "/api/settings/pause")) {
+        void handleSettings(req, res, method === "POST").catch(() => { if (!res.headersSent) empty(res, 500) })
+        return
+      }
       if (method === "POST" && (path === "/api/chat" || path === "/api/action")) {
         void handleWrite(req, res, path === "/api/chat").catch(() => { if (!res.headersSent) empty(res, 500) })
         return
@@ -845,6 +900,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
+      if (path === "/api/settings") {
+        const templates = fileURLToPath(new URL("../../templates", import.meta.url))
+        const offered = modelsOfferedFromEnv(process.env)
+        return json(res, 200, readSettings(root, { templates, offered }))
+      }
       if (path === "/api/rules") return json(res, 200, readRules(boardDir))
       if (path === "/api/context") {
         const context = readContext(boardDir)
@@ -1167,6 +1227,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const url = `http://${shownHost}:${actual}/#t=${token}`
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   const configWatch = watchConfig(boardDir, config, {
+    agentsDir: join(root, ".opencode", "agents"),
+    onAgents() { publish(true) },
     onConfig(next, changed) {
       if (!changed.length) return
       config = next
