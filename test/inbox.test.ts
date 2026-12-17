@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSyn
 import { join } from "node:path"
 import { A, approvedSpecAndTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
-import { cleanText, clearRejected, deposit, drainInbox, inboxOverlay, pendingHash, summaryOf, watchInbox, MAX_ITEM_BYTES } from "../src/inbox.ts"
+import { cleanText, clearRejected, deposit, dismissRejected, drainInbox, inboxOverlay, pendingHash, retryRejected, summaryOf, watchInbox, MAX_ITEM_BYTES } from "../src/inbox.ts"
 import { Presence } from "../src/presence.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { Runner } from "../src/runner.ts"
@@ -634,11 +634,60 @@ test("inboxOverlay lists queued, refused, done and unreadable items with writer 
   assert.equal(queued.ageMs, 60_000)
   const refused = overlay.items.find((i) => i.state === "refused")
   assert.ok(refused)
-  assert.equal(refused.error?.message, "changed after it was shown")
+  assert.equal(refused.requestId, "aaaaaaaaaaaaaaaa")
+  assert.equal(refused.action, "approve")
+  assert.equal(refused.file, refusedName)
+  assert.equal(refused.path, `.board/inbox/rejected/${refusedName}`)
+  assert.equal(refused.createdAt, "2026-06-01T11:58:00.000Z")
+  assert.deepEqual(refused.error, { code: "stale_approval", message: "changed after it was shown" })
   const done = overlay.items.find((i) => i.state === "done")
   assert.ok(done)
   assert.equal(done.requestId, "bbbbbbbbbbbbbbbb")
   const bad = overlay.items.find((i) => i.state === "unreadable")
   assert.ok(bad)
   assert.equal(bad.file, "20260601T115900000Z-cccccccccccccccc.json")
+})
+
+test("retryRejected requeues the same action and dismissRejected removes only that file", () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  const rejected = join(boardDir, "inbox", "rejected")
+  mkdirSync(rejected, { recursive: true })
+  const name = "20260601T120000000Z-dddddddddddddddd.json"
+  const body = {
+    version: 1, id: "dddddddddddddddd", created_at: "2026-06-01T12:00:00.000Z", by: { user: "u" },
+    action: "approve", args: { id: "S-1", note: "ok" }, error: { code: "stale_approval", message: "too late", next: "Reload the card." },
+  }
+  writeFileSync(join(rejected, name), JSON.stringify(body) + "\n")
+  writeFileSync(join(rejected, "20260601T120100000Z-eeeeeeeeeeeeeeee.json"), JSON.stringify({ id: "eeeeeeeeeeeeeeee", error: { code: "x", message: "no" } }) + "\n")
+  const sentinel = join(t.dir, "sentinel.txt")
+  writeFileSync(sentinel, "keep")
+  assert.equal(retryRejected(boardDir, `../${"dddddddddddddddd"}`).status, "bad_id")
+  assert.equal(retryRejected(boardDir, "ffffffffffffffff").status, "not_found")
+  assert.equal(retryRejected(boardDir, "eeeeeeeeeeeeeeee").status, "invalid")
+  assert.equal(existsSync(join(rejected, "20260601T120100000Z-eeeeeeeeeeeeeeee.json")), true)
+  const retried = retryRejected(boardDir, "dddddddddddddddd")
+  assert.equal(retried.status, "retried")
+  if (retried.status !== "retried") return
+  assert.equal(existsSync(join(rejected, name)), false)
+  const waiting = readdirSync(join(boardDir, "inbox")).filter((entry) => entry.endsWith(".json"))
+  assert.equal(waiting.length, 1)
+  assert.notEqual(waiting[0], name)
+  const item = JSON.parse(readFileSync(join(boardDir, "inbox", waiting[0]!), "utf8")) as { action: string; args: unknown; error?: unknown; id: string }
+  assert.equal(item.action, "approve")
+  assert.deepEqual(item.args, { id: "S-1", note: "ok" })
+  assert.equal(item.error, undefined)
+  assert.notEqual(item.id, "dddddddddddddddd")
+  assert.equal(readFileSync(sentinel, "utf8"), "keep")
+  writeFileSync(join(rejected, name), JSON.stringify(body) + "\n")
+  assert.equal(dismissRejected(boardDir, "not-an-id"), "bad_id")
+  assert.equal(dismissRejected(boardDir, "aaaaaaaaaaaaaaaa"), "not_found")
+  assert.equal(dismissRejected(boardDir, "dddddddddddddddd"), "dismissed")
+  assert.equal(existsSync(join(rejected, name)), false)
+  assert.equal(existsSync(join(rejected, "20260601T120100000Z-eeeeeeeeeeeeeeee.json")), true)
+  const outside = join(t.dir, "outside.json")
+  writeFileSync(outside, JSON.stringify({ id: "abcdabcdabcdabcd" }))
+  symlinkSync(outside, join(rejected, "link.json"))
+  assert.equal(dismissRejected(boardDir, "abcdabcdabcdabcd"), "not_found")
+  assert.equal(readFileSync(outside, "utf8"), JSON.stringify({ id: "abcdabcdabcdabcd" }))
 })

@@ -188,24 +188,102 @@ export function progressBar(done: number, total: number): {
 }
 
 export function problemsLabel(problems: number | undefined): string {
-  return problems === undefined ? "Problems" : `Problems ${formatTokenCount(problems)}`
+  if (!problems) return "Problems"
+  return `Problems ${formatTokenCount(problems)}`
 }
 
 export function eventLabel(count: number): string {
   return countPhrase(count, "event")
 }
 
+export type HourBar = { minutes: number; height: number; stub: boolean }
+
+export function hourChart(hours: { minutes: number }[]): { bars: HourBar[]; empty: boolean; peak: string } {
+  const peak = Math.max(0, ...hours.map((hour) => hour.minutes))
+  if (peak <= 0) return { bars: hours.map((hour) => ({ minutes: hour.minutes, height: 0, stub: true })), empty: true, peak: "" }
+  return {
+    empty: false,
+    peak: humanDuration(peak * 60_000),
+    bars: hours.map((hour) => ({
+      minutes: hour.minutes,
+      stub: hour.minutes <= 0,
+      height: hour.minutes <= 0 ? 0 : Math.round(hour.minutes / peak * 100),
+    })),
+  }
+}
+
 export function hourBars(counts: number[]): { count: number; height: number }[] | null {
-  if (!counts.length || counts.every((count) => count <= 0)) return null
+  if (counts.filter((count) => count > 0).length < 2) return null
   const peak = Math.max(...counts)
   return counts.map((count) => ({ count, height: Math.round(count / peak * 100) }))
 }
 
-export function sameActor(actor: string, role: string | undefined): boolean {
-  if (!role) return true
-  const left = actor.trim().toLowerCase()
-  const right = role.trim().toLowerCase()
-  return left === right || left.startsWith(`${right} `) || left.startsWith(`${right}(`)
+export function hourAxis(count: number, now = new Date()): string[] {
+  if (count === 24) {
+    const marks = [0, 6, 12, 18, 23]
+    return marks.map((index, place) => {
+      if (place === marks.length - 1) return "Now"
+      const at = new Date(now.getTime() - (count - 1 - index) * 3_600_000)
+      return `${String(at.getUTCHours()).padStart(2, "0")}:00`
+    })
+  }
+  return count > 1 ? ["", "Now"] : ["Now"]
+}
+
+export function toolFold(tools: { total: number; byName: Record<string, number> }): string {
+  const parts = Object.entries(tools.byName).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+  const names = parts.map(([name, count]) => `${name} ${count}`).join(" · ")
+  return names ? `${countPhrase(tools.total, "tool call")} · ${names}` : countPhrase(tools.total, "tool call")
+}
+
+function prettyDay(iso: string): string {
+  const at = new Date(iso)
+  if (!Number.isFinite(at.getTime())) return ""
+  return at.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(/,/g, "")
+}
+
+export function dayHeading(day: string, now = new Date()): string {
+  const pretty = prettyDay(`${day}T12:00:00Z`) || day
+  const today = now.toISOString().slice(0, 10)
+  const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10)
+  if (day === today) return `Today · ${pretty}`
+  if (day === yesterday) return `Yesterday · ${pretty}`
+  return pretty
+}
+
+export function lastActivityCopy(iso: string | undefined, range: string): { title: string; body: string } {
+  const window = range === "7d" ? "7 days" : range === "30d" ? "30 days" : "24 hours"
+  const title = `Nothing in the last ${window}`
+  const idle = "Agents are idle and no one changed a card."
+  if (!iso) return { title, body: idle }
+  const date = prettyDay(iso)
+  if (!date) return { title, body: idle }
+  return { title, body: `${idle} The last item was ${date} at ${new Date(iso).toISOString().slice(11, 16)}.` }
+}
+
+export function sessionsCaption(summary: { sessions: number; mostlyRole?: string | null; mostActiveRole: string | null; peak?: { minutes: number }; lastActivityAt?: string }): string {
+  if (summary.sessions === 0 && summary.lastActivityAt) {
+    const pretty = prettyDay(summary.lastActivityAt)
+    return pretty ? `Last one ${pretty}` : ""
+  }
+  const role = summary.mostlyRole && summary.mostlyRole !== "owner" ? summary.mostlyRole : ""
+  if (!role) return ""
+  if (summary.sessions === 1 && (summary.peak?.minutes ?? 0) > 0) return `${role} · ${humanDuration(summary.peak!.minutes * 60_000)}`
+  return `Mostly ${role}`
+}
+
+const ACTIVITY_VERB: Record<string, string> = {
+  worked: "worked on",
+  approved: "approved",
+  created: "created",
+  held: "asked about",
+  edited: "edited",
+  handed: "left a handoff on",
+}
+
+export function activityVerb(verb: string | undefined): string {
+  if (!verb) return "updated"
+  return ACTIVITY_VERB[verb] ?? verb
 }
 
 export function usageName(name: string): { model: string; provider: string } {

@@ -1,14 +1,15 @@
 import { useState } from "preact/hooks"
-import { cancelQueued, inboxItems, inboxRefused, needs, needsCount, openId, writerAlive } from "./data.ts"
+import { cancelQueued, dismissRejected, inboxItems, inboxRefused, needs, needsCount, openId, retryRejected, writeMode, writerAlive } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
 import { ageLabel, blockerAge, cardTitle, decisionTag, groupTag, kindFilters, needSection, needSentences, oldestLine, sectionLabel, type NeedRow, type SectionId } from "./model.ts"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
-import { clearRejectedHint, copyLabel } from "../text.ts"
+import { composerReadOnly } from "../text.ts"
 import { actionState } from "./states.ts"
 import { PendingAction } from "./states.tsx"
 import { EmptyState } from "./states.tsx"
+import { Button } from "./ui/button.tsx"
 
 const PILL: Record<SectionId, string> = { approval: "approval", blocked: "blocked", question: "waiting" }
 
@@ -107,8 +108,8 @@ export function NeedsScreen() {
   const active = filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
   const visible = active === "all" ? items : items.filter((item) => needSection(item) === active)
   const refused = inboxRefused.value
+  const write = writeMode.value
   const sections: SectionId[] = ["approval", "blocked", "question"]
-  const copy = () => { void navigator.clipboard?.writeText(clearRejectedHint) }
   return (
     <div data-needs-page>
       <header class="page-head">
@@ -118,11 +119,23 @@ export function NeedsScreen() {
       </header>
       {filters.length > 1 ? <Segmented label="Filters" value={active} options={filters.map((row) => ({ id: row.id, label: `${row.label} ${row.count}` }))} onChange={setFilter} /> : null}
       {refused.length ? (
-        <p class="banner banner-danger" role="alert">
-          {refused.length} rejected · {refused[refused.length - 1]?.reason}
-          <code>{clearRejectedHint}</code>
-          <button type="button" aria-label={copyLabel} title={copyLabel} onClick={copy}>{copyLabel}</button>
-        </p>
+        <section class="card" data-rejected-files>
+          <h2>Rejected inbox files</h2>
+          <ul class="rejected-list">
+            {refused.map((item) => (
+              <li key={item.id}>
+                <strong>{item.action}{item.target ? ` ${item.target}` : ""}</strong>
+                <span>{item.message}{item.next ? ` ${item.next}` : ""}</span>
+                <code>{item.path}</code>
+                <span class="quiet">{ageLabel((item.ageMs ?? 0) / 1000)}</span>
+                <span class="rejected-actions">
+                  <Button label="Retry" disabled={!write} title={write ? undefined : composerReadOnly} onClick={() => { void retryRejected(item.id) }} />
+                  <Button label="Dismiss" disabled={!write} title={write ? undefined : composerReadOnly} onClick={() => { void dismissRejected(item.id) }} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {items.length === 0 ? <EmptyState kind="needs" /> : null}
       <div data-list>

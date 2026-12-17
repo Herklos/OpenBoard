@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import http from "node:http"
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { actionFrom } from "../src/actions.ts"
@@ -11,7 +11,7 @@ import { drainInbox } from "../src/inbox.ts"
 import { Board, BoardError } from "../src/store.ts"
 import { runTool, TOOLS } from "../src/tools.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { A, B, PASS, ROOT, tmp, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, B, PASS, ROOT, tmp, tmpBoard, tmpProject, waitForInbox } from "./helpers.ts"
 
 const PLAN = { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }
 const WARNING = /has no approved spec/
@@ -104,13 +104,7 @@ test("the no-spec warning follows the pinned flow", async () => {
   child.stderr?.setEncoding("utf8")
   child.stdout?.on("data", (chunk) => { out += chunk })
   child.stderr?.on("data", (chunk) => { out += chunk })
-  for (let i = 0; i < 50; i++) {
-    let names: string[] = []
-    try { names = readdirSync(join(held.boardDir, "inbox")) } catch { names = [] }
-    if (names.some((entry) => entry.endsWith(".json"))) break
-    if (child.exitCode !== null) break
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
+  await waitForInbox(join(held.boardDir, "inbox"), { child })
   await drainInbox(held.board, held.boardDir)
   const exit = await new Promise<number>((resolve) => child.once("exit", (value) => resolve(value ?? 1)))
   assert.equal(exit, 0, out)
@@ -131,13 +125,7 @@ test("openboard file --workflow selects the flow and refuses a kind mismatch", a
   child.stderr?.setEncoding("utf8")
   child.stdout?.on("data", (chunk) => { out += chunk })
   child.stderr?.on("data", (chunk) => { out += chunk })
-  for (let i = 0; i < 50; i++) {
-    let names: string[] = []
-    try { names = readdirSync(join(held.boardDir, "inbox")) } catch { names = [] }
-    if (names.some((entry) => entry.endsWith(".json"))) break
-    if (child.exitCode !== null) break
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
+  await waitForInbox(join(held.boardDir, "inbox"), { child })
   await drainInbox(held.board, held.boardDir)
   const exit = await new Promise<number>((resolve) => child.once("exit", (value) => resolve(value ?? 1)))
   assert.notEqual(exit, 0, out)
