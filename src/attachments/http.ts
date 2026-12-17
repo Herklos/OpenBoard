@@ -89,3 +89,5 @@ export function getAttachment(req: IncomingMessage, res: ServerResponse, boardDi
   createReadStream(path).pipe(res)
 }
 
+
+export { recordAttachments, stampBoard } from "./view.ts"

@@ -1,7 +1,30 @@
 import { dirname } from "node:path"
-import type { Board } from "../store.ts"
-import { attachmentsOf } from "./fold.ts"
+import type { Config } from "../config.ts"
+import { Board } from "../store.ts"
+import { attachmentCounts, attachmentsOf } from "./fold.ts"
 import { blobPath } from "./store.ts"
+
+export function recordAttachments(logPath: string, config: Config, id: string): { attachments?: { sha256: string; name: string; type: string; bytes: number }[] } {
+  const board = Board.openReadOnly(logPath, config)
+  try {
+    const rows = attachmentsOf(board.events, id).map(({ sha256, name, type, bytes }) => ({ sha256, name, type, bytes }))
+    return rows.length ? { attachments: rows } : {}
+  } finally { board.close() }
+}
+
+export function stampBoard<T>(board: Board, body: T): T {
+  const counts = attachmentCounts(board.events)
+  const walk = (columns: { cards?: { id?: string; attachments?: number }[] }[] | undefined) => {
+    for (const column of columns ?? []) for (const card of column.cards ?? []) {
+      const n = card.id ? counts.get(card.id) ?? 0 : 0
+      if (n) card.attachments = n
+    }
+  }
+  const bag = body as { columns?: { cards?: { id?: string; attachments?: number }[] }[]; offscreen?: { columns?: { cards?: { id?: string; attachments?: number }[] }[] } }
+  walk(bag.columns)
+  walk(bag.offscreen?.columns)
+  return body
+}
 
 export function attachmentPayload(board: Board, id: string): { name: string; type: string; bytes: number; path: string }[] | undefined {
   const boardDir = dirname(dirname(board.logPath))

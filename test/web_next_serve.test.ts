@@ -31,7 +31,7 @@ test("the build emits the app and /next redirects to it", async () => {
     const page = await call(web.port, "/")
     assert.equal(page.status, 200)
     assert.match(page.headers["content-type"] ?? "", /text\/html/)
-    assert.equal(page.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+    assert.equal(page.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'")
     assert.match(page.body, /src="\/app\.js"/)
     assert.match(page.body, /href="\/app\.css"/)
     assert.match(page.body, /src="\/theme\.js"/)

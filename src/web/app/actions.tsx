@@ -26,7 +26,7 @@ export function ActionRow({ item, place, left = 0, onExit }: { item: NeedRow; pl
     if (place === "drawer") {
       return (
         <div class="action-row" onClick={(event) => event.stopPropagation()}>
-          <p class="meta">{composerReadOnly}</p>
+          <p class="meta" id="drawer-ro">{composerReadOnly}</p>
           {actions.length ? <div class="actions">
             {actions.map((action) => (
               <Button label={action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} disabled title={composerReadOnly} />
