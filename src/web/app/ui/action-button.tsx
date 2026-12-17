@@ -22,6 +22,7 @@ export function ActionButton(props: {
   class?: string
   onDone?: () => void
   onExit?: () => void
+  fresh?: boolean
 }) {
   const act = useAction(props)
   const tone = props.variant === "danger" ? "btn-danger" : props.variant === "ghost" ? "btn-ghost" : props.variant === "secondary" ? "btn-secondary" : "btn-accent"

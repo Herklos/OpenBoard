@@ -764,48 +764,6 @@ export function usageLine(usage: { tokens?: unknown; cost_usd?: unknown }, files
   return parts.join(" · ")
 }
 
-export type LinkRow = { relation: string; id: string; title?: string; state?: string; tone?: DrawerTone }
-
-export function linkedRows(record: NeedRow): LinkRow[] {
-  const out: LinkRow[] = []
-  const seen = new Set<string>()
-  const spec = specTarget(record)
-  const known = new Map<string, NeedRow>()
-  if (Array.isArray(record.neighbors)) {
-    for (const row of record.neighbors) {
-      if (row && typeof row === "object" && typeof (row as { id?: unknown }).id === "string") known.set((row as { id: string }).id, row as NeedRow)
-    }
-  }
-  const add = (relation: string, id: unknown) => {
-    if (typeof id !== "string" || !id || id === String(record.id ?? "") || seen.has(`${relation}:${id}`)) return
-    seen.add(`${relation}:${id}`)
-    const neighbor = known.get(id)
-    const face = neighbor ? drawerFace(neighbor) : undefined
-    const title = typeof neighbor?.title === "string" ? neighbor.title.trim() : ""
-    out.push({
-      relation,
-      id,
-      ...(title ? { title } : {}),
-      ...(face ? { state: face.badge, tone: face.tone } : {}),
-    })
-  }
-  if (Array.isArray(record.cites)) for (const id of record.cites) add(id === spec ? "Spec" : "Cites", id)
-  const links = Array.isArray(record.links) ? record.links : []
-  for (const link of links) {
-    if (!link || typeof link !== "object") continue
-    const row = link as { type?: unknown; target?: unknown }
-    const type = String(row.type ?? "")
-    const target = row.target
-    if (type === "cites") add(target === spec ? "Spec" : "Cites", target)
-    else if (type === "depends_on") add("Depends on", target)
-    else if (type === "blocks") add("Blocks", target)
-    else if (type === "part_of") add(/^E-/.test(String(target ?? "")) ? "Epic" : "Parent", target)
-    else if (type === "related_to") add("Related", target)
-  }
-  if (spec) add("Spec", spec)
-  return out
-}
-
 export function commitChip(file: unknown, pending: boolean): CommitChip | null {
   if (!file || typeof file !== "object") return pending ? { tone: "info", text: "Committing…" } : null
   const row = file as { state?: unknown; commit?: unknown; sha?: unknown; path?: unknown; reason?: unknown; cause?: unknown }

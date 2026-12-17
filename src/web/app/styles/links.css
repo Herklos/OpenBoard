@@ -1,0 +1,32 @@
+.lg { display: flex; flex-direction: column; gap: 2px; }
+.lg-h { margin: 8px 0 0; color: var(--ink); font: 650 13px/18px var(--font-sans); }
+.lg-h span { color: var(--ink-3); font-weight: 500; }
+.lg ul { list-style: none; margin: 0; padding: 0; }
+.lg:not(.open) li:nth-child(n + 4) { display: none; }
+.lrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.lt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lrow[data-done="true"] .lt { color: var(--ink-3); }
+.more {
+  align-self: flex-start;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+}
+@media (pointer: coarse), (max-width: 479px) {
+  .lrow { min-height: 44px; }
+}

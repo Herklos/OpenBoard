@@ -149,8 +149,8 @@ test("pending evidence text never becomes the card sentence", async () => {
       last: { session: "s", role: "builder", model: "m", family: "openai", evidence: { check: "ping", exit_code: 0 } },
     },
   })])
-  assert.equal(ready[0]!.attention?.text, "Evidence ready: ping passed (exit 0). Accept to finish.")
-  assert.deepEqual(ready[0]!.attention?.action, { verb: "approve", label: "Accept", oneTap: true })
+  assert.equal(ready[0]!.attention?.text, "Evidence ready: ping passed (exit 0). Approve to finish.")
+  assert.deepEqual(ready[0]!.attention?.action, { verb: "approve", label: "Approve", oneTap: true })
   assert.equal(JSON.stringify(ready[0]!.attention).includes(summary), false)
   const bare = await cards([rec({
     run: { phase: "awaiting_approval", pending: { gate: true, summary } },

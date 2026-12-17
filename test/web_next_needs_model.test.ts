@@ -31,7 +31,6 @@ import {
   elapsedClock,
   eventLabel,
   groupEvents,
-  linkedRows,
   reviewCopy,
   humanDuration,
   historyLayout,
@@ -228,39 +227,6 @@ test("timeline labels stay plain for every server status and verb", () => {
     assert.equal(label.includes("_"), false, label)
     assert.equal(/^[a-z][a-z0-9]*$/.test(label), false, label)
   }
-})
-
-test("linked rows carry relation, title and state when the record is known", () => {
-  const rows = linkedRows({
-    kind: "task",
-    cites: ["S-1"],
-    links: [{ type: "blocks", target: "T-5" }],
-    neighbors: [
-      { id: "S-1", title: "Add shout", status: "approved", phase: "done", column: "done" },
-      { id: "T-5", title: "Filter chips", status: "open", phase: "queued", column: "queued" },
-    ],
-  })
-  assert.deepEqual(rows.map((row) => row.relation), ["Spec", "Blocks"])
-  assert.equal(rows[0]!.title, "Add shout")
-  assert.equal(rows[0]!.state, "Done")
-  assert.equal(rows[1]!.title, "Filter chips")
-  assert.equal(rows[1]!.state, "Draft")
-  const bare = linkedRows({ cites: ["S-9"] })
-  assert.equal(bare[0]!.title, undefined)
-  assert.equal(bare[0]!.state, undefined)
-})
-
-test("linked rows drop the open card, including a spec that cites itself", () => {
-  const spec = linkedRows({
-    id: "S-2",
-    kind: "spec",
-    links: [{ type: "part_of", target: "E-4" }, { type: "related_to", target: "S-2" }],
-    neighbors: [{ id: "E-4", title: "Board filtering", status: "open", phase: "queued", column: "queued" }],
-  })
-  assert.deepEqual(spec.map((row) => row.id), ["E-4"])
-  const task = linkedRows({ id: "T-1", kind: "task", cites: ["T-1", "S-1"] })
-  assert.deepEqual(task.map((row) => row.id), ["S-1"])
-  assert.equal(task[0]!.relation, "Spec")
 })
 
 test("review callout is a title and one sentence", () => {

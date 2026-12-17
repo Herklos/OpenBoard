@@ -651,16 +651,13 @@ test("empty drawer sections stay hidden and a linked card opens in the same draw
   ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
   drawer.render(drawer.h(drawer.CardDrawer, { id: "T-1", onClose: () => {} }), root)
   await flush()
-  for (const label of ["Summary", "Acceptance", "Linked", "Usage", "Timeline"]) assert.equal(root.textContent.includes(label), false, label)
+  for (const label of ["Summary", "Acceptance", "Usage", "Timeline"]) assert.equal(root.textContent.includes(label), false, label)
+  assert.match(root.textContent, /Linked/)
+  assert.match(root.textContent, /No links to or from this card\./)
   record = {
-    id: "T-4",
-    kind: "task",
-    title: "Parse tags",
-    goal: "Export **shout** from index.js",
+    id: "T-4", kind: "task", title: "Parse tags", goal: "Export **shout** from index.js",
     acceptance: [{ text: "Tags parse", state: "pass" }, { text: "URL keeps the tag", state: "todo" }],
-    cites: ["S-1"],
-    links: [{ type: "part_of", target: "E-4" }, { type: "depends_on", target: "T-5" }],
-    neighbors: [{ id: "S-1", title: "Add shout", status: "approved", phase: "done", column: "done" }],
+    relations: { spec: [{ id: "S-1", title: "Add shout", status: "done", column: "done" }], parent: [{ id: "E-4", title: "Board filtering", status: "open", column: "queued" }], blocked_by: [{ id: "T-5", title: "Wait", status: "open", column: "queued" }] },
     usage: { tokens: 412_000, cost_usd: 0.09 },
     evidence: { files: [{ path: "src/views.ts", change: "mod" }] },
     history: [{ ts: "2026-01-01T11:52:00.000Z", event: "filed", by: { role: "owner" } }],
@@ -676,8 +673,8 @@ test("empty drawer sections stay hidden and a linked card opens in the same draw
   assert.match(root.textContent, /Add shout/)
   assert.match(root.textContent, /Done/)
   assert.equal(root.textContent.includes("Open spec"), false)
-  assert.match(root.textContent, /Epic/)
-  assert.match(root.textContent, /Depends on/)
+  assert.match(root.textContent, /Part of/)
+  assert.match(root.textContent, /Blocked by/)
   assert.match(root.textContent, /Filed by You/)
   const cite = buttons(root).find((button) => button.text.includes("S-1"))
   assert.ok(cite, "cite")
@@ -810,7 +807,7 @@ test("unmeasured acceptance, a done title and a real unblock button", async () =
   assert.match(file.attributes.get("class") ?? "", /btn-accent/)
   const cite = nodesNamed(root, "BUTTON").find((node) => node.textContent.includes("Cite S-1"))
   assert.match(cite?.attributes.get("class") ?? "", /btn-ghost/)
-  const foot = nodesNamed(root, "FOOTER")[0]
+  const foot = nodesNamed(root, "DIV").find((node) => (node.attributes.get("class") ?? "").includes("drawer-foot"))
   assert.ok(foot, "footer")
   const labels = nodesNamed(foot, "BUTTON").map((node) => node.textContent)
   assert.deepEqual(labels.filter(Boolean), ["Approve", "Reject", "Send back", "Copy CLI"])

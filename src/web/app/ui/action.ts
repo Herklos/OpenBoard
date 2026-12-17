@@ -44,6 +44,8 @@ export function verbLabels(label: string): { idle: string; pending: string; done
     Reject: ["Rejecting...", "Rejected"],
     Save: ["Saving...", "Saved"],
     Retry: ["Retrying…", "Retried"],
+    "Retry approval": ["Approving…", "Approved"],
+    "Retry rejection": ["Rejecting…", "Rejected"],
     Accept: ["Accepting...", "Accepted"],
     Dismiss: ["Dismissing...", "Dismissed"],
     Answer: ["Answering...", "Answered"],

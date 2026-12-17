@@ -67,14 +67,14 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
   }
   return (
     <Drawer title="Orchestrator" focusSelector="textarea" onClose={onClose}>
-      <header class="drawer-head" data-orchestrator>
+      <div class="drawer-head" data-orchestrator>
         <div class="drawer-idrow">
           <h2 class="drawer-title">Orchestrator</h2>
           {model ? <span class="pill pill-neutral">{model}</span> : null}
           <Button label="Close (Esc)" icon={X} iconOnly onClick={onClose} />
         </div>
         <p class="meta">Proposes changes. Nothing changes until you confirm.</p>
-      </header>
+      </div>
       <div class="drawer-body" role="log" aria-live="polite" tabIndex={0} aria-label="Conversation">
         {showSuggestions(messages) ? (
           <div class="orch-empty">
@@ -144,7 +144,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
           )
         })}
       </div>
-      <footer class="drawer-foot orch-foot">
+      <div class="drawer-foot orch-foot">
         {offline ? <div class="callout callout-danger" role="alert"><span>{OFFLINE_TEXT}</span> <Button label="Retry" onClick={() => { setOffline(false); if (draft.trim()) send(); else load() }} /></div> : null}
         <p role="status">{sent}</p>
         {!canWrite ? <p class="meta">{READ_ONLY_REASON}</p> : null}
@@ -153,7 +153,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
           <Button label="Send" variant={offline ? undefined : "accent"} disabled={!canWrite || waiting || !draft.trim()} onClick={send} />
         </div>
         <p class="meta orch-hint">⌘Enter to send · ⌘J opens this panel anywhere</p>
-      </footer>
+      </div>
     </Drawer>
   )
 }
