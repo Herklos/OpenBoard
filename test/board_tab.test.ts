@@ -60,6 +60,14 @@ test("stageOf places each column and keeps a blocked card in its step column", a
   assert.equal(stageOf(rec({ status: "cancelled", run: { phase: "cancelled" } }), config, NOW), "cancelled")
 })
 
+test("board columns run Needs you, Draft, Ready, Running, Review, Done", async () => {
+  const fx = tmpBoard(() => NOW)
+  readyTask({ board: fx.board } as never, "Work")
+  const { boardTab } = await import("../src/board-stage.ts")
+  assert.deepEqual(boardTab(fx.board, { now: NOW }).columns.map((column) => column.stage), ["needs_you", "draft", "ready", "running", "review", "done"])
+  fx.board.close()
+})
+
 test("a card's since is when it entered its stage", async () => {
   let t = Date.parse("2026-12-16T12:00:00.000Z")
   const fx = tmpBoard(() => new Date(t))
@@ -133,7 +141,7 @@ test("GET /api/board returns stages, scope counts and search, and a read-only to
       counts: { all: number; features: number; bugs: number; ops: number }
       total: number
     }
-    assert.deepEqual(all.columns.map((column) => column.stage), ["draft", "ready", "running", "review", "needs_you", "done"])
+    assert.deepEqual(all.columns.map((column) => column.stage), ["needs_you", "draft", "ready", "running", "review", "done"])
     const ids = all.columns.flatMap((column) => column.cards.map((card) => card.id))
     assert.equal(ids.includes(feature), true)
     assert.equal(ids.includes(bug.id), true)
