@@ -13,6 +13,8 @@
 .btn-accent { background: var(--accent); color: var(--accent-ink); }
 .btn-danger { background: var(--danger); color: var(--accent-ink); }
 .btn-ghost { background: transparent; color: var(--ink); }
+.btn-secondary { background: var(--surface-2); color: var(--ink); border-color: var(--border); }
+.btn-secondary:not(:disabled):not([aria-busy="true"]):hover { background: var(--surface-3); }
 .btn-icon { width: var(--control-h); padding: 0; }
 .btn[aria-pressed="true"], .btn[aria-current="page"] { background: var(--surface-3); }
 .btn-accent[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }

@@ -76,7 +76,7 @@ export function agentPill(input: StatusInput & { failures?: number; back?: strin
     const back = input.back ?? "00:00"
     return { kind: "limit", label: `Limit · back ${back}`, count: "", tone: "warn", mark: "limit" }
   }
-  if (input.rejected > 0) return { kind: "rejected", label: base.text, count: String(input.rejected), tone: "danger", mark: "fail" }
+  if (input.rejected > 0) return { kind: "rejected", label: `${input.rejected} rejected inbox files, show in Needs me`, count: "", tone: "danger", mark: "fail" }
   if (input.runnerOn && input.running > 0) return { kind: "running", label: `${input.running} running`, count: String(input.running), tone: "ok", mark: "dot" }
   if ((input.failures ?? 0) > 0) return { kind: "failed", label: `${input.failures} failed`, count: String(input.failures), tone: "danger", mark: "fail" }
   if (input.runnerOn && (input.blocked ?? 0) > 0) return { kind: "waiting", label: base.text, count: String(input.blocked), tone: "warn", mark: "limit" }
