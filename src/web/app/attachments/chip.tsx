@@ -1,45 +1,48 @@
-import { CircleAlert, File, FileText, Image as ImageIcon, X } from "lucide-preact"
-import type { AttachItem } from "./state.ts"
-import { formatBytes } from "./state.ts"
-import { retainBlob } from "./upload.ts"
+import { Fragment, h } from "preact"
+import { useRef } from "preact/hooks"
+import { CircleAlert, FileText, X } from "lucide-preact"
+import type { LucideIcon } from "lucide-preact"
+import { formatBytes, type AttachItem } from "./state.ts"
+import { authed } from "./upload.ts"
 
-export const IMAGE = /^image\/(png|jpeg|gif|webp)$/
+const icon = (Icon: LucideIcon) => h(Icon, { size: 14, "aria-hidden": true })
 
-function iconFor(item: AttachItem) {
-  if (item.s === "err") return CircleAlert
-  if (IMAGE.test(item.type)) return ImageIcon
-  if (/pdf|text|json|markdown|csv/.test(item.type) || /\.(md|txt|log|csv|json|pdf)$/i.test(item.name)) return FileText
-  return File
+export function RemoveButton(props: { name: string; onClick: () => void }) {
+  return h("button", { type: "button", class: "att-x", "aria-label": `Remove ${props.name}`, onClick: props.onClick }, icon(X))
+}
+
+export function FileButton(props: { label: string; disabled: boolean; describedBy: string; icon: LucideIcon; onFiles: (files: File[]) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  return h(Fragment, null,
+    h("button", { type: "button", class: "chip", "data-attach-open": true, "aria-disabled": props.disabled ? "true" : undefined, "aria-describedby": props.describedBy, onClick: () => { if (!props.disabled) input.current?.click() } }, icon(props.icon), props.label),
+    h("input", { ref: input, "data-attach": true, type: "file", multiple: true, hidden: true, tabIndex: -1, "aria-hidden": true, onChange: (event: Event) => {
+      const target = event.currentTarget as HTMLInputElement
+      const list = [...(target.files ?? [])]
+      target.value = ""
+      props.onFiles(list)
+      ;(target.previousElementSibling as HTMLButtonElement | null)?.focus()
+    } }))
 }
 
 export async function saveAttachment(sha: string, name: string): Promise<void> {
-  const url = await retainBlob(sha)
+  const res = await authed(`/api/attachment/${sha}`)
+  if (!res.ok) return
   const link = document.createElement("a")
-  link.href = url
+  link.href = URL.createObjectURL(await res.blob())
   link.download = name
   link.click()
 }
 
-export function AttachChip(props: { item: AttachItem; readOnly?: boolean; list?: boolean; href?: string; onRemove: (key: string) => void; onRetry?: (key: string) => void; onOpen?: (key: string) => void }) {
+export function AttachChip(props: { item: AttachItem; readOnly?: boolean; list?: boolean; onRemove: (key: string) => void; onRetry?: (key: string) => void; onOpen?: (key: string) => void }) {
   const item = props.item
-  const Icon = iconFor(item)
-  const lead = item.preview && item.s !== "err"
-    ? <img src={item.preview} alt="" />
-    : <Icon size={14} aria-hidden="true" />
-  const size = item.s === "err"
-    ? item.err
-    : item.s === "up"
-      ? <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.p} aria-label={`Uploading ${item.name}`}>{item.p}%</span>
-      : formatBytes(item.size)
-  const body = (download: boolean) => <>{lead}{download ? <span class="clip">Download </span> : null}<span class="att-n">{item.name}</span><span class="att-z">{download ? `, ${formatBytes(item.size)}` : size}</span></>
-  const open = props.onOpen && item.s === "done"
-    ? <a class="att-l" href={props.href || "#"} download={item.name} aria-label={`Download ${item.name}, ${formatBytes(item.size)}`} onClick={(event) => { event.preventDefault(); props.onOpen?.(item.key) }}>{body(true)}</a>
-    : <span class="att-l">{body(false)}</span>
-  return (
-    <span class="chip att-i" data-s={item.s} style={`--p:${item.p}%`} role={props.list ? "listitem" : undefined}>
-      {open}
-      {item.s === "err" && item.retry && !props.readOnly ? <button type="button" class="link" aria-label={`Retry ${item.name}`} onClick={() => props.onRetry?.(item.key)}>Retry</button> : null}
-      {props.readOnly ? null : <button type="button" class="att-x" aria-label={`Remove ${item.name}`} onClick={() => props.onRemove(item.key)}><X size={14} aria-hidden="true" /></button>}
-    </span>
-  )
+  const open = !!(props.onOpen && item.s === "done")
+  const lead = item.preview && item.s !== "err" ? h("img", { src: item.preview, alt: "" }) : icon(item.s === "err" ? CircleAlert : FileText)
+  const size = item.s === "err" ? item.err : item.s === "up"
+    ? h("span", { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": item.p, "aria-label": `Uploading ${item.name}` }, `${item.p}%`)
+    : formatBytes(item.size)
+  const body = [lead, open ? h("span", { class: "clip" }, "Download ") : null, h("span", { class: "att-n" }, item.name), h("span", { class: "att-z" }, open ? `, ${formatBytes(item.size)}` : size)]
+  return h("span", { class: "chip att-i", "data-s": item.s, style: `--p:${item.p}%`, role: props.list ? "listitem" : undefined },
+    open ? h("a", { class: "att-l", href: "#", download: item.name, "aria-label": `Download ${item.name}, ${formatBytes(item.size)}`, onClick: (event: Event) => { event.preventDefault(); props.onOpen?.(item.key) } }, body) : h("span", { class: "att-l" }, body),
+    item.s === "err" && item.retry && !props.readOnly ? h("button", { type: "button", class: "linkish", "aria-label": `Retry ${item.name}`, onClick: () => props.onRetry?.(item.key) }, "Retry") : null,
+    props.readOnly ? null : h(RemoveButton, { name: item.name, onClick: () => props.onRemove(item.key) }))
 }
