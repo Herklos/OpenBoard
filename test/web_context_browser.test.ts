@@ -45,7 +45,7 @@ async function loadedContextText(page: Awaited<ReturnType<typeof openChrome>>) {
   let text = ""
   const ok = await waitFor(async () => {
     text = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
-    return Boolean(text && !text.includes("Loading…"))
+    return Boolean(text && !text.includes("Loading…") && text.includes("OB1"))
   }, { timeout: 60_000, interval: 50 })
   if (!ok) assert.fail(`context still loading: ${text}`)
   return text
@@ -357,6 +357,57 @@ test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome
       return Math.round(hint.getBoundingClientRect().top - control.getBoundingClientRect().bottom)
     })()`) as number
     assert.equal(help, 4, "help")
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("context rules section renders and declines a rule", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
+  try {
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 820, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await show(page, url, theme, `rules-${theme}-${width}`)
+        const text = await loadedContextText(page)
+        assert.match(text, /Rules agents follow/)
+        assert.match(text, /OB1/)
+        await page.read(axeSource)
+        const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width}`)
+      }
+    }
+    await page.read(`document.querySelector('[aria-label="Edit OB9"]').click(); true`)
+    await page.read(`(() => { const node = document.querySelector("#rule-note"); node.value = "we batch chores"; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
+    await page.read(`document.querySelector('[aria-label="Decline rule"]').click(); true`)
+    const boardDir = join(project.dir, ".board")
+    const untilFile = Date.now() + 8_000
+    let raw = ""
+    while (Date.now() < untilFile) {
+      const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+      try { await drainInbox(board, boardDir) } finally { board.close() }
+      raw = existsSync(join(boardDir, "rules.yaml")) ? readFileSync(join(boardDir, "rules.yaml"), "utf8") : ""
+      if (raw.includes("we batch chores")) break
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+    const until = Date.now() + 8_000
+    let chip = ""
+    while (Date.now() < until) {
+      chip = String(await page.read(`document.querySelector("[data-rule='OB9']")?.innerText || ""`) ?? "")
+      if (chip.includes("Declined") && chip.includes("we batch chores")) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.match(chip, /Declined/)
+    assert.match(chip, /we batch chores/)
+    assert.match(raw, /OB9/)
+    assert.match(raw, /we batch chores/)
   } finally {
     await page.close()
     await web.close()
