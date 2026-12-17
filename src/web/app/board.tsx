@@ -1,13 +1,35 @@
 import { AlertCircle, AlertTriangle, FileText, GitBranch, Pencil, Play, Search, Square } from "lucide-preact"
 import type { LucideIcon } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks"
+import { doneSummary } from "../../view-query.ts"
 import { cardCost, cardFooter, cardTap, progressLabel, type CardProgress } from "./card-format.ts"
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { readBoardQuery, withBoardQuery, type BoardQuery } from "./route.ts"
 import { EmptyState } from "./states.tsx"
 import { Drawer } from "./ui/drawer.tsx"
 import { PickList, PickMenu, type PickOption } from "./ui/pick.tsx"
-import { ViewMenu } from "./views-menu.tsx"
+import { ViewMenu, boardHashWithView, explicitBoardFilters, localViewQuery, storedDefault } from "./views-menu.tsx"
+
+function replaceBoardHash(next: string, tell: boolean) {
+  if (location.hash === next) return
+  history.replaceState(null, "", location.pathname + location.search + next)
+  if (tell) dispatchEvent(new HashChangeEvent("hashchange"))
+}
+
+function initialBoardQuery(): BoardQuery {
+  const hash = location.hash
+  if (explicitBoardFilters(hash)) return readBoardQuery(hash)
+  const picked = storedDefault()
+  if (picked?.scope === "browser") {
+    const query = localViewQuery(picked.name)
+    if (query) {
+      const next = boardHashWithView(hash, query)
+      replaceBoardHash(next, false)
+      return readBoardQuery(next)
+    }
+  }
+  return readBoardQuery(hash)
+}
 
 type CardAttention = {
   tone: "needs" | "blocked" | "fail" | "warn"
@@ -35,6 +57,7 @@ type Payload = {
   counts: Record<string, number>
   total: number
   options?: { epics: EpicOption[]; agents: string[]; types: string[]; noEpic: number }
+  done?: { period: "24h" | "7d" | "30d" | "all"; hidden: number; total: number; counts: Record<"24h" | "7d" | "30d" | "all", number> }
 }
 
 const STAGES: [string, string][] = [["needs_you", "Needs you"], ["draft", "Draft"], ["ready", "Ready"], ["running", "Running"], ["review", "Review"], ["done", "Done"]]
@@ -60,10 +83,12 @@ function labelOf(stage: string): string {
 
 export function BoardScreen({ title = "Board", menu = true }: { title?: string; menu?: boolean } = {}) {
   const [payload, setPayload] = useState<Payload | null>(null)
-  const [query, setQuery] = useState(() => readBoardQuery(location.hash))
+  const [query, setQuery] = useState(initialBoardQuery)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [off, setOff] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
+  const [colMenu, setColMenu] = useState(false)
+  const [folded, setFolded] = useState<Record<string, boolean>>({})
   const [pick, setPick] = useState("")
   const [sheet, setSheet] = useState(false)
   const [density, setDensity] = useState(readDensity)
@@ -75,6 +100,19 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
     return () => window.removeEventListener("hashchange", sync)
   }, [])
   useEffect(() => {
+    const picked = storedDefault()
+    if (!picked || picked.scope !== "board" || explicitBoardFilters(location.hash)) return
+    let stop = false
+    void getJson("/api/views").then((body) => {
+      if (stop || explicitBoardFilters(location.hash)) return
+      const saved = (body as { saved?: { name: string; query: string }[] }).saved ?? []
+      const row = saved.find((item) => item.name.toLowerCase() === picked.name.toLowerCase())
+      if (!row) return
+      replaceBoardHash(boardHashWithView(location.hash, row.query), true)
+    }).catch(() => {})
+    return () => { stop = true }
+  }, [])
+  useEffect(() => {
     if (!live) return
     let stop = false
     const params = new URLSearchParams({ scope: query.scope })
@@ -83,9 +121,10 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
     if (query.agent) params.set("agent", query.agent)
     if (query.type) params.set("type", query.type)
     if (query.blocked) params.set("blocked", "1")
+    if (query.done !== "7d") params.set("done", query.done)
     void getJson(`/api/board?${params}`).then((body) => { if (!stop) setPayload(body as Payload) }).catch(() => { if (!stop) setPayload(null) })
     return () => { stop = true }
-  }, [routeKey.value, live, tick, query.scope, query.q, query.epic, query.agent, query.type, query.blocked])
+  }, [routeKey.value, live, tick, query.scope, query.q, query.epic, query.agent, query.type, query.blocked, query.done])
   useEffect(() => {
     const id = jump(query.q)
     const cards = payload ? [...payload.columns, ...payload.offscreen.columns].flatMap((column) => column.cards) : []
@@ -113,7 +152,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   const chips = filterChips(query, epicTitle)
   const hidden = payload?.offscreen
   const parts = [["Failed", hidden?.failed ?? 0], ["Cancelled", hidden?.cancelled ?? 0]].filter(([, count]) => Number(count) > 0)
-  const offText = parts.length ? `Off screen: ${parts.map(([name, count]) => `${name} ${count}`).join(", ")}` : "Nothing"
+  const offText = parts.length ? `Off screen: ${parts.map(([name, count]) => `${name} ${count}`).join(", ")}` : ""
   const visible = [...columns, ...(off ? hidden?.columns ?? [] : [])]
   return (
     <section data-board data-density={density === "compact" ? "compact" : undefined}>
@@ -134,8 +173,8 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
       <div class="board-line filter-chips" data-filter-chips>
         {chips.map((chip) => <button type="button" class="chip-x" key={chip.key} aria-label={`Remove filter ${chip.label}`} onClick={() => write(chip.clear)}>{chip.label} ✕</button>)}
         {filtered ? <button type="button" class="linkish" data-clear-filters onClick={() => write({ q: "", epic: "", agent: "", type: "", blocked: false })}>Clear all</button> : null}
-        <p data-board-count>{filtered ? `${shown} of ${payload?.total ?? shown} cards` : `${shown} cards · Done for the last 7 days`}</p>
-        <button type="button" data-offscreen onClick={() => setOff((value) => !value)}>{offText}</button>
+        <p data-board-count>{filtered ? `${shown} of ${payload?.total ?? shown} cards` : `${shown} cards`}</p>
+        {offText ? <button type="button" data-offscreen onClick={() => setOff((value) => !value)}>{offText}</button> : null}
       </div>
       {sheet ? <FilterSheet query={query} epics={epicOptions} agents={agentOptions} types={typeOptions} onClose={() => setSheet(false)} onApply={(next) => { write(next); setSheet(false) }} /> : null}
       <div class="col-switch" data-col-switch role="group" aria-label="Column">
@@ -147,13 +186,24 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
           {visible.map((column) => {
             const label = labelOf(column.stage)
             const on = selected === column.stage ? " is-on" : ""
-            if (!column.cards.length && !open[column.stage]) {
-              return <button type="button" class={`bcol-fold${on}`} data-stage={column.stage} key={column.stage} onClick={() => setOpen({ ...open, [column.stage]: true })}><span>{label}</span><span>0</span></button>
+            const summary = column.stage === "done" ? doneSummary(payload?.done?.period ?? query.done, column.cards.length, payload?.done?.hidden ?? 0) : null
+            if (folded[column.stage] || (!column.cards.length && !open[column.stage] && !summary)) {
+              return <button type="button" class={`bcol-fold${on}`} data-stage={column.stage} key={column.stage} onClick={() => { setFolded({ ...folded, [column.stage]: false }); setOpen({ ...open, [column.stage]: true }) }}><span>{label}</span><span>{column.cards.length}</span></button>
             }
             return (
               <section class={`bcol${on}`} data-stage={column.stage} key={column.stage} aria-label={label}>
-                <h2>{label} <span class="count">{column.cards.length}</span></h2>
-                {column.cards.length ? column.cards.map((card) => <CardView key={card.id} card={card} />) : <p class="empty">Nothing here</p>}
+                <div class="bcol-head">
+                  <h2>{label} <span class="count">{column.cards.length}</span></h2>
+                  {summary ? <div class="col-menu"><button type="button" class="btn-icon" data-col-menu aria-haspopup="menu" aria-expanded={colMenu ? "true" : "false"} aria-label="Done column menu" onClick={() => setColMenu((value) => !value)}>⋯</button>
+                    {colMenu ? <ul class="menu" role="menu" data-done-menu>
+                      <li class="view-kicker" role="none">Done cards shown for</li>
+                      {(["24h", "7d", "30d", "all"] as const).map((period) => <li role="none" key={period}><button type="button" role="menuitemradio" aria-checked={(payload?.done?.period ?? query.done) === period ? "true" : "false"} data-done-period={period} onClick={() => { write({ done: period }); setColMenu(false) }}><span>{period === "24h" ? "Last 24 hours" : period === "30d" ? "Last 30 days" : period === "all" ? "All time" : "Last 7 days"}</span><span>{payload?.done?.counts[period] ?? 0}</span></button></li>)}
+                      <li role="none"><button type="button" role="menuitem" onClick={() => { setFolded({ ...folded, done: true }); setColMenu(false) }}>Collapse column</button></li>
+                    </ul> : null}
+                  </div> : null}
+                </div>
+                {summary ? <p class="done-line" data-done-line>{summary.line}{summary.action ? <> · <button type="button" data-done-action onClick={() => write({ done: summary.action.startsWith("Show") ? "all" : "7d" })}>{summary.action}</button></> : null}</p> : null}
+                {column.cards.length ? column.cards.map((card) => <CardView key={card.id} card={card} />) : summary ? null : <p class="empty">Nothing here</p>}
               </section>
             )
           })}
