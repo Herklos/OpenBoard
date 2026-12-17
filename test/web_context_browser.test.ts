@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
-import { addAgentNote } from "../src/context.ts"
+import { addAgentNote, contextVersion } from "../src/context.ts"
 import { drainInbox } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
@@ -533,6 +533,59 @@ test("context rules section renders and declines a rule", { skip: chromeBrowserS
     assert.match(chip, /we batch chores/)
     assert.match(raw, /OB9/)
     assert.match(raw, /we batch chores/)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("save keeps the context version in step with the server", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const boardDir = join(project.dir, ".board")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const type = async (id: string, value: string) => {
+    await page.read(`(() => { const node = document.querySelector(${JSON.stringify(id)}); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
+  }
+  try {
+    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark")
+    await loadedContextText(page)
+    await page.read(`(() => {
+      const orig = window.fetch.bind(window)
+      window.__saves = []
+      window.fetch = async (input, init) => {
+        const res = await orig(input, init)
+        if (String(input).includes("/api/action") && init && init.body) window.__saves.push({ body: JSON.parse(String(init.body)), status: res.status })
+        return res
+      }
+      return true
+    })()`)
+    await type("#pitch", "First pitch")
+    await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
+    assert.equal(await waitFor(async () => ((await page.read(`window.__saves.length`) ?? 0) as number) >= 1, { timeout: 10_000, interval: 50 }), true)
+    const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try { await drainInbox(board, boardDir) } finally { board.close() }
+    assert.equal(await waitFor(async () => contextVersion(boardDir).version === 1, { timeout: 10_000, interval: 50 }), true)
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    assert.equal(await waitFor(async () => (await page.read(`document.querySelector('[aria-label="Save"]').disabled`)) === false, { timeout: 10_000, interval: 50 }), true)
+    await type("#pitch", "Second pitch")
+    await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
+    let rows: { body: { action?: string; baseVersion?: number }; status: number }[] = []
+    assert.equal(await waitFor(async () => {
+      rows = (await page.read(`window.__saves`) ?? []) as typeof rows
+      return rows.filter((row) => row.body.action === "context_edit").length >= 2
+    }, { timeout: 10_000, interval: 50 }), true)
+    const saves = rows.filter((row) => row.body.action === "context_edit")
+    assert.equal(saves[0]!.body.baseVersion, 0)
+    assert.equal(saves[0]!.status, 202)
+    assert.equal(saves[1]!.body.baseVersion, 1)
+    assert.equal(saves[1]!.status, 202)
+    const banner = String(await page.read(`document.querySelector("[data-action-error]")?.textContent || document.querySelector("[data-live='assertive']")?.textContent || ""`) ?? "")
+    assert.equal(banner.includes("changed"), false)
+    assert.equal(banner.includes("conflict"), false)
   } finally {
     await page.close()
     await web.close()

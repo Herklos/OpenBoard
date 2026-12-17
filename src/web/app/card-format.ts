@@ -1,3 +1,4 @@
+import { choosePayload, decidePayload, type Seen } from "./model.ts"
 import { ageText } from "./present.ts"
 
 export type CardCost = { usd: number; partial?: boolean; budgetUsd?: number } | null | undefined
@@ -67,7 +68,17 @@ export function cardFooter(card: {
   return [who.role, verb].filter(Boolean).join(" · ")
 }
 
+export function oneTapPayload(id: string, action: { verb: string; label: string; option?: string; hash?: string; seen?: Seen; note?: string }): Record<string, unknown> {
+  if (action.verb === "choose" && action.option && action.hash) return choosePayload(id, action.option, action.hash, action.note)
+  if ((action.verb === "approve" || action.verb === "reject" || action.verb === "requeue") && action.seen) {
+    const note = action.note ?? (action.verb === "reject" ? action.label : undefined)
+    return decidePayload(action.verb, id, action.seen, note)
+  }
+  if (action.verb === "cancel" && action.seen) return { action: "cancel", id, seen: action.seen, note: action.note || action.label }
+  return { action: action.verb, id }
+}
+
 export function cardTap(action: { verb: string; oneTap: boolean } | undefined): "open" | "act" {
   if (!action || action.verb === "open" || !action.oneTap) return "open"
-  return "open"
+  return "act"
 }

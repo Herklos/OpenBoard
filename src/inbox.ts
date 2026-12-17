@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
 import { userInfo } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { isChatText } from "./actions.ts"
+import { applyBranchAction, isChatText } from "./actions.ts"
 import { cardVersion, conflictSentence } from "./card-version.ts"
 import type { Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
@@ -23,7 +23,7 @@ import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachmen
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -475,7 +475,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         result = { deleted: item.args.name }
         break
       default:
-        throw invalid("unknown_action", `Unknown action ${item.action}.`, "Use a known gesture.")
+        result = applyBranchAction(board, item)
     }
     board.note("inbox_applied", { item: item.id, action: item.action, result })
     return result
@@ -627,7 +627,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
         if (board.writable) {
           board.note("inbox_refused", {
             ...(item
-              ? { item: item.id, action: item.action, via: item.via ?? "cli", ...(item.action === "signal" ? {} : { by: OWNER }), ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
+              ? { item: item.id, action: item.action, ...(typeof item.args?.id === "string" ? { id: item.args.id } : {}), via: item.via ?? "cli", ...(item.action === "signal" ? {} : { by: OWNER }), ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
               : { name }),
             reason: err.message,
             error: err,

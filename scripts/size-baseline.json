@@ -41,9 +41,6 @@
   "src/status.ts": {
     "lines": 658
   },
-  "src/store.ts": {
-    "lines": 2256
-  },
   "src/tail.ts": {
     "lines": 471
   },

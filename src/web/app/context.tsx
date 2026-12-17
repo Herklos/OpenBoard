@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Clock, FileText, TriangleAlert, X } from "lucide-preact"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { ContextDraftPanels, type ContextDraft, type ContextStale } from "./context/draft.tsx"
-import { contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
+import { contextEditPayload, contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
 import { RulesSection } from "./rules.tsx"
+import { ActionButton, ActionError } from "./ui/action-button.tsx"
+import { actionRev, runner } from "./ui/use-action.tsx"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 
 type Note = { id: string; title: string; author: string; date: string; text: string }
-type Payload = { version?: number; pitch?: string | null; stage?: string | null; focus?: string | null; guidance?: string | null; notes?: Note[]; updatedAt?: string | null; draft?: ContextDraft | null; stale?: ContextStale }
+type Suggestion = { id: string; field: string; from: string; to: string; reason: string; baseVersion?: number }
+type Payload = { version?: number; pitch?: string | null; stage?: string | null; focus?: string | null; guidance?: string | null; notes?: Note[]; suggestions?: Suggestion[]; updatedAt?: string | null; draft?: ContextDraft | null; stale?: ContextStale }
 type Fields = { pitch: string; stage: string; focus: string; guidance: string }
 
 const EMPTY: Fields = { pitch: "", stage: "", focus: "", guidance: "" }
@@ -51,7 +54,9 @@ function TextRow(props: {
 }
 
 export function ContextScreen() {
+  actionRev.value
   const write = writeMode.value
+  const saveView = runner.view("context", "context_edit")
   const [fields, setFields] = useState<Fields>(EMPTY)
   const [notes, setNotes] = useState<Note[]>([])
   const [updatedAt, setUpdatedAt] = useState<string | null>(null)
@@ -65,6 +70,8 @@ export function ContextScreen() {
   const [asked, setAsked] = useState(false)
   const posting = useRef(false)
   const [pending, setPending] = useState<Note | null>(null)
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [receipt, setReceipt] = useState("")
   const [now, setNow] = useState(Date.now())
   const sent = useRef<Fields | null>(null)
   const pullTimer = useRef(0)
@@ -76,6 +83,7 @@ export function ContextScreen() {
     const next = { pitch: textOf(body.pitch), stage: textOf(body.stage), focus: textOf(body.focus), guidance: textOf(body.guidance) }
     if (!sent.current) setFields(next)
     setNotes(Array.isArray(body.notes) ? body.notes : [])
+    setSuggestions(Array.isArray(body.suggestions) ? body.suggestions : [])
     setUpdatedAt(body.updatedAt ?? null)
     seenVersion = body.version ?? 0
     setServerEmpty(!next.pitch && !next.stage && !next.focus && !next.guidance)
@@ -117,25 +125,36 @@ export function ContextScreen() {
     opener.current.focus()
     opener.current = null
   }, [pending])
+  useEffect(() => {
+    if (!saving || !sent.current) return
+    let live = true
+    const timer = window.setInterval(() => {
+      void getJson("/api/context").then((body) => { if (live) apply(body as Payload) }).catch(() => { /* keep trying */ })
+    }, 400)
+    return () => { live = false; window.clearInterval(timer) }
+  }, [saving])
   const problems = contextProblemsOf(fields)
   const set = (key: keyof Fields) => (value: string) => setFields((prev) => ({ ...prev, [key]: value }))
-  const save = () => {
-    if (!write || saving || !loaded) return
+  const saveBody = () => {
+    if (!write || !loaded) return null
     const bad = contextProblemsOf(fields)
     if (bad.length) {
       const node = bad[0] === "pitch" ? pitchRef.current : bad[0] === "focus" ? focusRef.current : guidanceRef.current
       node?.focus()
-      return
+      return null
     }
     setError("")
     setErrorNext("")
     setSaving(true)
     sent.current = fields
-    void postAction({ action: "context_edit", baseVersion: seenVersion, fields }).then((result) => {
-      if (result.status !== 202) { sent.current = null; setSaving(false); setError(result.outcome || "Could not save."); return }
-      pullSoon()
-    })
+    return contextEditPayload(seenVersion, fields)
   }
+  useEffect(() => {
+    if (saveView?.phase !== "error" && saveView?.phase !== "conflict") return
+    sent.current = null
+    setSaving(false)
+    setError(saveView.error)
+  }, [saveView?.phase, saveView?.error])
   const remove = (note: Note) => {
     if (!write) return
     setPending(null)
@@ -166,6 +185,15 @@ export function ContextScreen() {
         })
       }} onSettled={pullSoon} draft={draft} pending={asked && !draft} />
       <div class="context-layout">
+        {suggestions.length ? <section class="card" data-suggestions>{suggestions.map((row) => (
+          <article key={row.id} data-row data-id={row.id}>
+            <p>{row.field}: {row.to}</p>
+            <p class="meta">{row.reason}</p>
+            <ActionButton cardId={row.id} action="context_suggestion_approve" label="Accept" baseVersion={row.baseVersion} payload={{ action: "context_suggestion_approve", id: row.id }} />
+            <ActionButton cardId={row.id} action="context_suggestion_dismiss" label="Dismiss" variant="ghost" optimistic="dismiss" baseVersion={row.baseVersion} payload={{ action: "context_suggestion_dismiss", id: row.id }} />
+            <ActionError cardId={row.id} />
+          </article>
+        ))}</section> : null}
         <section class="card context-form">
             <h2>Product context</h2>
             {write ? <TextRow id="pitch" label="Pitch" value={fields.pitch} limit={LIMITS.pitch} placeholder="One line: what it is and for whom" disabled={!loaded} inputRef={pitchRef} onChange={set("pitch")} /> : <p><span class="field-line"><strong>Pitch</strong><span class="count">{countLabel(fields.pitch.length, LIMITS.pitch)}</span></span>{shown(fields.pitch)}</p>}
@@ -178,8 +206,8 @@ export function ContextScreen() {
             {write ? <TextRow id="focus" label="Current focus" value={fields.focus} limit={LIMITS.focus} placeholder="The one goal right now" disabled={!loaded} inputRef={focusRef} onChange={set("focus")} /> : <p><span class="field-line"><strong>Current focus</strong><span class="count">{countLabel(fields.focus.length, LIMITS.focus)}</span></span>{shown(fields.focus)}</p>}
             {write ? <TextRow id="guidance" label="Agent guidance" value={fields.guidance} limit={LIMITS.guidance} placeholder="Standing instructions every agent reads before planning" multiline disabled={!loaded} inputRef={guidanceRef} onChange={set("guidance")} /> : <p><span class="field-line"><strong>Agent guidance</strong><span class="count">{countLabel(fields.guidance.length, LIMITS.guidance)}</span></span>{shown(fields.guidance)}</p>}
             {write ? <div class="context-foot">
-              <p role={error ? "alert" : "status"} class={problems.length ? "hot" : undefined}>{saving ? <Clock size={16} aria-hidden="true" /> : null}{error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: updatedAt, now }) : "Loading…")}{errorNext ? <> <code>{errorNext}</code></> : null}</p>
-              <Button label="Save" variant={saving || problems.length || !loaded ? "ghost" : "accent"} disabled={!loaded || saving} blocked={problems.length > 0} onClick={save} />
+              <p role={error ? "alert" : "status"} data-save-receipt class={problems.length ? "hot" : undefined}>{saving ? <Clock size={16} aria-hidden="true" /> : null}{receipt || error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: updatedAt, now }) : "Loading…")}{errorNext ? <> <code>{errorNext}</code></> : null}</p>
+              <ActionButton cardId="context" action="context_edit" label="Save" variant={problems.length || !loaded ? "ghost" : "accent"} disabled={!loaded} title="Save" shortcut="save" before={saveBody} onDone={() => { const clock = new Date(); setReceipt(`Saved · ${String(clock.getHours()).padStart(2, "0")}:${String(clock.getMinutes()).padStart(2, "0")}`); window.setTimeout(() => setReceipt(""), 3000) }} />
             </div> : null}
         </section>
         <div class="context-side">

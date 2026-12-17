@@ -82,6 +82,26 @@ test("home, needs and agents signals follow the views", async () => {
   assert.deepEqual(data.agents.value.roles, [{ state: { kind: "waiting" } }])
 })
 
+test("postAction skips the snapshot refresh when asked to hold it", async () => {
+  const calls: string[] = []
+  const previous = globalThis.fetch
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const path = String(input)
+    calls.push(`${init?.method ?? "GET"} ${path}`)
+    if (path === "/api/action") return new Response(JSON.stringify({ queued: "q1" }), { status: 202, headers: { "content-type": "application/json" } })
+    return previous(input, init)
+  }) as typeof fetch
+  try {
+    const held = await data.postAction({ action: "approve", id: "T-1" }, { refresh: false })
+    assert.equal(held.status, 202)
+    assert.equal(calls.some((row) => row.includes("/api/snapshot")), false)
+    await data.postAction({ action: "approve", id: "T-1" })
+    assert.equal(calls.some((row) => row.startsWith("GET /api/snapshot")), true)
+  } finally {
+    globalThis.fetch = previous
+  }
+})
+
 test("loadRecord reads GET /api/record/:id", async () => {
   const record = await data.loadRecord("T-9")
   assert.equal(record?.title, "Ledger drawer title")
