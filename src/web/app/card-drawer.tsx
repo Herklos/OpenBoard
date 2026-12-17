@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks"
 import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel, routeKey } from "./data.ts"
 import { formatHash, hashParams, hashPath } from "./route.ts"
 import { ActionRow } from "./actions.tsx"
-import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Copy, FileText, GitBranch, Pencil, Play, Search, Square, X } from "lucide-preact"
+import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Copy, FileText, GitBranch, Pencil, Play, Search, Square, Terminal, X } from "lucide-preact"
 import { activityIconName, childIconName, type ChildIconName } from "./activity-icon.ts"
 import { formatCost, formatTokenCount } from "../../text.ts"
 import { acceptanceLine, blockCopy, childTime, claimLine, commitChip, copyCommand, doneCopy, drawerFace, eventLabel, groupEvents, inlineParts, kindDomain, linkedRows, reviewCopy, runningCopy, stateDwell, summaryText, unblockActions, usageLine, type TimelineEvent, type TimelineGroup } from "./model.ts"
@@ -17,7 +17,7 @@ function list(value: unknown): Record<string, unknown>[] {
 }
 
 const EVENT_ICON = { alert: AlertTriangle, check: Check, branch: GitBranch, play: Play, stop: Square, activity: Activity }
-const CHILD_ICON: Record<ChildIconName, typeof Activity> = { ...EVENT_ICON, terminal: Square, file: FileText, pencil: Pencil, search: Search, shield: Check }
+const CHILD_ICON: Record<ChildIconName, typeof Activity> = { ...EVENT_ICON, terminal: Terminal, file: FileText, pencil: Pencil, search: Search, shield: Check }
 
 function ChildIcon({ event }: { event: TimelineEvent }) {
   const Icon = CHILD_ICON[childIconName(event)]
