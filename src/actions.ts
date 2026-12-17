@@ -1,4 +1,5 @@
 import { LIMITS, NOTE_ID, STAGES } from "./context.ts"
+export { applyBranchAction } from "./action/branch.ts"
 import { ruleChangeArgs } from "./rules.ts"
 import { parseViewName, parseViewQuery } from "./view-query.ts"
 import { canonicalDomain } from "./domain-alias.ts"
@@ -43,6 +44,17 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
   }
   const action = raw.action
+  if (action === "choose") {
+    const id = plain("id")
+    const option = plain("option")
+    const hash = plain("hash")
+    if (!id || !option || !hash) return { error: "invalid" }
+    const note = text("note")
+    if (note === null) return { error: "invalid" }
+    const args: Record<string, unknown> = { id, option, hash }
+    if (note) args.note = note
+    return { action, args }
+  }
   if (action === "approve" || action === "reject" || action === "requeue" || action === "cancel") {
     const id = plain("id")
     if (!id) return { error: "invalid" }
@@ -242,6 +254,12 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     try { return { action, args: { id, files: parseFiles(raw.files) } } } catch (error) {
       return { error: "invalid", message: error instanceof Error ? error.message : "Invalid attachments." }
     }
+  }
+  if (action === "undone") {
+    const id = plain("id")
+    const of = plain("of")
+    if (!id || !of) return { error: "invalid" }
+    return { action, args: { id, of } }
   }
   if (action === "runner_resume") {
     const role = plain("role")

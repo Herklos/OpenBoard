@@ -1,7 +1,7 @@
-import { useState } from "preact/hooks"
+import { useRef, useState } from "preact/hooks"
 import { cancelQueued, dismissRejected, inboxItems, inboxRefused, needs, needsCount, openId, retryRejected, writeMode, writerAlive } from "./data.ts"
 import { ActionRow } from "./actions.tsx"
-import { ageLabel, blockerAge, cardTitle, decisionTag, groupTag, kindFilters, needSection, needSentences, oldestLine, sectionLabel, type NeedRow, type SectionId } from "./model.ts"
+import { ageLabel, blockerAge, cardTitle, decidePayload, decisionTag, groupTag, kindFilters, needSection, needSentences, oldestLine, sectionLabel, type NeedRow, type SectionId, type Seen } from "./model.ts"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
@@ -9,7 +9,10 @@ import { composerReadOnly } from "../text.ts"
 import { actionState } from "./states.ts"
 import { PendingAction } from "./states.tsx"
 import { EmptyState } from "./states.tsx"
-import { Button } from "./ui/button.tsx"
+import { ActionButton } from "./ui/action-button.tsx"
+import { approveBody, bulkLine, focusAfterLeave, remainingAfter, whenDone } from "./ui/action.ts"
+import { runner, say } from "./ui/use-action.tsx"
+import { toast } from "./ui/toast.tsx"
 
 const PILL: Record<SectionId, string> = { approval: "approval", blocked: "blocked", question: "waiting" }
 
@@ -71,13 +74,15 @@ function Body({ item }: { item: NeedRow }) {
   )
 }
 
-function NeedCard({ item }: { item: NeedRow }) {
+function NeedCard({ item, left, picked, onPick }: { item: NeedRow; left: number; picked: boolean; onPick: (id: string) => void }) {
   const id = String(item.id ?? "")
   const section = needSection(item)
   const tag = groupTag(item)
+  const card = useRef<HTMLElement>(null)
   return (
-    <article class="need" data-row tabIndex={-1} onClick={() => { if (!id.startsWith("provider:") && !id.startsWith("runner:") && !id.startsWith("login:") && !id.startsWith("breaker:")) openId.value = id }}>
+    <article ref={card} class="need" data-row data-id={id} tabIndex={-1} onClick={() => { if (!id.startsWith("provider:") && !id.startsWith("runner:") && !id.startsWith("login:") && !id.startsWith("breaker:")) openId.value = id }}>
       <header class="need-head">
+        {section === "approval" ? <input type="checkbox" aria-label={`Select ${id}`} checked={picked} onClick={(event) => event.stopPropagation()} onChange={() => onPick(id)} /> : null}
         <IdChip id={id} />
         {decisionTag(item) ? <span class="pill pill-info">{decisionTag(item)}</span> : null}
         <h3>{needSentences(item)[0] || cardTitle(item)}</h3>
@@ -90,7 +95,7 @@ function NeedCard({ item }: { item: NeedRow }) {
       </div>
       {meta(item) ? <p class="meta">{meta(item)}</p> : null}
       <Body item={item} />
-      <ActionRow item={item} />
+      <ActionRow item={item} left={left} onExit={() => { if (card.current) focusAfterLeave(card.current) }} />
       {(() => {
         const pending = inboxItems.value.find((row) => row.state === "queued" && row.targetId === id)
         if (!pending) return null
@@ -105,6 +110,21 @@ export function NeedsScreen() {
   const items = (needs.value.items ?? []) as NeedRow[]
   const filters = kindFilters(items)
   const [filter, setFilter] = useState("all")
+  const [selected, setSelected] = useState<string[]>([])
+  const [bar, setBar] = useState("")
+  const [mark, setMark] = useState(0)
+  const stop = useRef(false)
+  const clickIds = useRef(new Map<string, string>())
+  const pick = (id: string) => setSelected((prev) => prev.includes(id) ? prev.filter((row) => row !== id) : [...prev, id])
+  const rowsOf = () => selected.flatMap((id) => {
+    const item = items.find((row) => String(row.id ?? "") === id)
+    const seen = item?.seen
+    if (!item || !seen || typeof seen !== "object") return []
+    const row = seen as { phase?: unknown; step?: unknown; pendingHash?: unknown }
+    if (typeof row.phase !== "string" || typeof row.step !== "string" || typeof row.pendingHash !== "string") return []
+    const version = typeof item.version === "number" ? item.version : undefined
+    return [{ id, seen: { phase: row.phase, step: row.step, pendingHash: row.pendingHash } as Seen, baseVersion: version }]
+  })
   const active = filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
   const visible = active === "all" ? items : items.filter((item) => needSection(item) === active)
   const refused = inboxRefused.value
@@ -118,6 +138,27 @@ export function NeedsScreen() {
         {oldestLine(items) ? <span data-needs-age>{oldestLine(items)}</span> : null}
       </header>
       {filters.length > 1 ? <Segmented label="Filters" value={active} options={filters.map((row) => ({ id: row.id, label: `${row.label} ${row.count}` }))} onChange={setFilter} /> : null}
+      {selected.length ? <div class="actions" data-bulk><span>{bar || `${selected.length} selected`}</span>{bar ? <progress data-bulk-progress value={mark} aria-label={bar} max={selected.length} /> : null}{bar ? <button type="button" data-bulk-stop onClick={() => { stop.current = true }}>Stop after this one</button> : null}<ActionButton cardId="needs-bulk" action="bulk_approve" label={`Approve ${selected.length}`} send={async () => {
+        stop.current = false
+        const rows = rowsOf()
+        const result = await bulkLine(rows, async (row) => {
+          const source = rows.find((item) => item.id === row.id)!
+          const clickId = clickIds.current.get(row.id) ?? crypto.randomUUID()
+          clickIds.current.set(row.id, clickId)
+          const outcome = await whenDone(runner.start.bind(runner), {
+            cardId: row.id, action: "approve", label: "Approve", baseVersion: row.baseVersion, left: 0,
+            payload: approveBody(decidePayload("approve", row.id, source.seen), row.baseVersion, clickId),
+          })
+          if (outcome.ok) clickIds.current.delete(row.id)
+          return outcome
+        }, { onStep: (text) => { setBar(text); setMark(Number(/^Approving (\d+)/.exec(text)?.[1] ?? 0)) }, stopAfter: () => stop.current })
+        setBar("")
+        setMark(0)
+        setSelected(result.failed)
+        toast(result.toast)
+        say(result.live, "polite")
+        return { status: 202 }
+      }} /></div> : null}
       {refused.length ? (
         <section class="card" data-rejected-files>
           <h2>Rejected inbox files</h2>
@@ -129,8 +170,8 @@ export function NeedsScreen() {
                 <code>{item.path}</code>
                 <span class="quiet">{ageLabel((item.ageMs ?? 0) / 1000)}</span>
                 <span class="rejected-actions">
-                  <Button label="Retry" disabled={!write} title={write ? undefined : composerReadOnly} onClick={() => { void retryRejected(item.id) }} />
-                  <Button label="Dismiss" disabled={!write} title={write ? undefined : composerReadOnly} onClick={() => { void dismissRejected(item.id) }} />
+                  <ActionButton cardId={item.id} action="retry" label="Retry" variant="ghost" disabled={!write} title={write ? "Retry" : composerReadOnly} send={async () => { await retryRejected(item.id); return { status: 202 } }} />
+                  <ActionButton cardId={item.id} action="dismiss" label="Dismiss" variant="ghost" disabled={!write} title={write ? "Dismiss" : composerReadOnly} send={async () => { await dismissRejected(item.id); return { status: 202 } }} />
                 </span>
               </li>
             ))}
@@ -145,7 +186,10 @@ export function NeedsScreen() {
           return (
             <section>
               <h2>{sectionLabel(section)}</h2>
-              {rows.map((item) => <NeedCard item={item} />)}
+              {rows.map((item) => {
+                const id = String(item.id ?? "")
+                return <NeedCard key={id} item={item} left={remainingAfter(visible.indexOf(item), visible.length)} picked={selected.includes(id)} onPick={pick} />
+              })}
             </section>
           )
         })}

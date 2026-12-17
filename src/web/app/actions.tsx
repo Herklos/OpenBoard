@@ -1,8 +1,10 @@
 import { useRef, useState } from "preact/hooks"
-import { openId, postAction, writeMode } from "./data.ts"
+import { openId, writeMode } from "./data.ts"
 import { cardActions, choosePayload, decidePayload, drawerFooterActions, groupApplies, readOnlyCommands, rejectError, specTarget, type NeedRow, type Seen } from "./model.ts"
 import { composerReadOnly, replyLead } from "../text.ts"
 import { Button } from "./ui/button.tsx"
+import { rowShortcut } from "./ui/action.ts"
+import { ActionButton, ActionError } from "./ui/action-button.tsx"
 
 function seenOf(item: NeedRow): Seen | null {
   const seen = item.seen
@@ -12,12 +14,13 @@ function seenOf(item: NeedRow): Seen | null {
   return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
 }
 
-export function ActionRow({ item, place }: { item: NeedRow; place?: "drawer" }) {
+export function ActionRow({ item, place, left = 0, onExit }: { item: NeedRow; place?: "drawer"; left?: number; onExit?: () => void }) {
   const actions = place === "drawer" ? drawerFooterActions(item) : cardActions(item)
   const spec = place === "drawer" ? "" : specTarget(item)
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
   const [error, setError] = useState("")
+  const [answered, setAnswered] = useState(false)
   const noteRef = useRef<HTMLTextAreaElement>(null)
   if (!writeMode.value) {
     if (place === "drawer") {
@@ -54,26 +57,29 @@ export function ActionRow({ item, place }: { item: NeedRow; place?: "drawer" }) 
     )
   }
   if (!actions.length && !spec) return null
-  const send = (action: { id: string; needsNote: boolean }) => {
-    if (action.needsNote && noteFor !== action.id) { setNoteFor(action.id); setError(""); return }
+  const hasOptions = Array.isArray(item.options) && item.options.length > 0
+  const send = (action: { id: string; needsNote: boolean }): Record<string, unknown> | null => {
+    if (action.needsNote && noteFor !== action.id) { setNoteFor(action.id); setError(""); return null }
     if (action.needsNote && action.id === "reject") {
       const problem = rejectError(note)
-      if (problem) { setError(problem); noteRef.current?.focus(); return }
+      if (problem) { setError(problem); noteRef.current?.focus(); return null }
     }
     const applies = groupApplies(item)
-    if (applies && !window.confirm(applies)) return
+    if (applies && !window.confirm(applies)) return null
     const id = String(item.id ?? "")
     const seen = seenOf(item)
     const hash = typeof item.sameAsHash === "string" ? item.sameAsHash : seen?.pendingHash ?? ""
     const builtin = action.id === "approve" || action.id === "reject" || action.id === "requeue"
-    const hasOptions = Array.isArray(item.options) && item.options.length > 0
     const payload = !hasOptions && builtin && seen
       ? decidePayload(action.id as "approve" | "reject" | "requeue", id, seen, note || undefined)
       : choosePayload(id, action.id, hash, note || undefined)
-    void postAction(payload)
     setNoteFor("")
     setNote("")
+    return payload
   }
+  const version = typeof item.version === "number" ? item.version : undefined
+  const id = String(item.id ?? "")
+  if (answered) return <p data-answered>Answered</p>
   return (
     <div class="action-row" onClick={(event) => event.stopPropagation()}>
       {noteFor ? (
@@ -84,10 +90,24 @@ export function ActionRow({ item, place }: { item: NeedRow; place?: "drawer" }) 
       {error ? <p class="field-error" role="alert">{error}</p> : null}
       <div class="actions">
         {actions.map((action) => (
-          <Button label={action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} onClick={() => send(action)} />
+          <ActionButton
+            key={action.id}
+            cardId={id}
+            action={action.id}
+            label={action.label}
+            title={action.detail ?? action.label}
+            variant={action.filled ? "accent" : "ghost"}
+            baseVersion={version}
+            left={left}
+            shortcut={rowShortcut(action.id, hasOptions, Boolean(action.filled))}
+            before={() => send(action)}
+            onDone={() => { if (Array.isArray(item.options) && item.options.length) setAnswered(true) }}
+            onExit={onExit}
+          />
         ))}
         {spec ? <a href={`#record=${encodeURIComponent(spec)}`} onClick={(event) => { event.preventDefault(); openId.value = spec }}>Open spec</a> : null}
       </div>
+      <ActionError cardId={id} onReload={() => { openId.value = "" }} />
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { built } from "./helpers.ts"
 import { test } from "node:test"
 import { commitChip } from "../src/web/app/model.ts"
 import { STATE_TEXT } from "../src/web/text.ts"
@@ -135,4 +136,15 @@ test("reduced motion removes transitions", () => {
   assert.match(css, /prefers-reduced-motion:\s*reduce/)
   assert.match(css, /transition:\s*none/)
   assert.match(css, /animation:\s*none/)
+})
+
+test("built CSS includes action feedback", async () => {
+  built()
+  const { pageAssets } = await import("../src/web/generated.ts")
+  const css = pageAssets["/app.css"]!.body
+  for (const selector of [".act-spin", ".is-pressed", ".is-done", ".act-label"]) {
+    assert.match(css, new RegExp(selector.replace(".", "\\.")))
+  }
+  assert.match(css, /\.bcard:has\(\[data-phase="?exit"?\]\),\s*\.need:has\(\[data-phase="?exit"?\]\)\s*\{\s*animation:\s*act-leave/)
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.need:has\(\[data-phase="?exit"?\]\)[^}]*animation:\s*none/)
 })

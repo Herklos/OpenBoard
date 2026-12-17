@@ -20,6 +20,7 @@ import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 import { MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
+import { LiveRegion } from "./ui/use-action.tsx"
 import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, StoppedBanner, ViewError } from "./states.tsx"
 
 function Mark() {
@@ -372,6 +373,7 @@ export function Shell() {
       {panel.value === "new" ? <Composer onClose={() => { panel.value = "" }} /> : null}
       {openId.value ? <CardDrawer id={openId.value} onClose={() => { openId.value = "" }} /> : null}
       <ToastHost />
+      <LiveRegion />
     </>
   )
 }
