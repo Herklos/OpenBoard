@@ -196,7 +196,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
                   <h2>{label} <span class="count">{column.cards.length}</span></h2>
                   {summary ? <div class="col-menu"><button type="button" class="btn-icon" data-col-menu aria-haspopup="menu" aria-expanded={colMenu ? "true" : "false"} aria-label="Done column menu" onClick={() => setColMenu((value) => !value)}>⋯</button>
                     {colMenu ? <ul class="menu" role="menu" data-done-menu>
-                      <li class="view-kicker" role="none">Show done cards from</li>
+                      <li class="view-kicker" role="none">Done cards shown for</li>
                       {(["24h", "7d", "30d", "all"] as const).map((period) => <li role="none" key={period}><button type="button" role="menuitemradio" aria-checked={(payload?.done?.period ?? query.done) === period ? "true" : "false"} data-done-period={period} onClick={() => { write({ done: period }); setColMenu(false) }}><span>{period === "24h" ? "Last 24 hours" : period === "30d" ? "Last 30 days" : period === "all" ? "All time" : "Last 7 days"}</span><span>{payload?.done?.counts[period] ?? 0}</span></button></li>)}
                       <li role="none"><button type="button" role="menuitem" onClick={() => { setFolded({ ...folded, done: true }); setColMenu(false) }}>Collapse column</button></li>
                     </ul> : null}

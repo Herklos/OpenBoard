@@ -397,7 +397,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     await page.read(`document.querySelector("[data-view-rename-start='Mine']")?.click()`)
     const inputWait = Date.now() + 3_000
     while (Date.now() < inputWait && !await page.read(`document.querySelector("[data-view-rename='Mine']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
-    const renamedNow = String(await page.read(`(() => { const input = document.querySelector("[data-view-rename='Mine']"); if (!input) return "missing"; input.focus(); input.value = "Mine only"; input.dispatchEvent(new FocusEvent("blur")); return input.value + " :: " + (localStorage.getItem("openboard.views") || "") })()`))
+    const renamedNow = String(await page.read(`(() => { const input = document.querySelector("[data-view-rename='Mine']"); if (!input) return false; input.focus(); input.value = "Mine only"; input.dispatchEvent(new FocusEvent("blur")); return input.value + " :: " + (localStorage.getItem("openboard.views") || "") })()`))
     assert.match(renamedNow, /Mine only/)
     const renamed = Date.now() + 4_000
     while (Date.now() < renamed && !String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
@@ -436,6 +436,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     assert.match(periods, /Last 24 hours/)
     assert.match(periods, /Last 7 days/)
     assert.match(periods, /Last 30 days/)
+    assert.match(periods, /Done cards shown for/)
     assert.match(periods, /All time/)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
     await page.read(axeSource)
