@@ -196,7 +196,7 @@ export function eventLabel(count: number): string {
 }
 
 export function hourBars(counts: number[]): { count: number; height: number }[] | null {
-  if (!counts.length || counts.every((count) => count <= 0)) return null
+  if (counts.filter((count) => count > 0).length < 2) return null
   const peak = Math.max(...counts)
   return counts.map((count) => ({ count, height: Math.round(count / peak * 100) }))
 }
