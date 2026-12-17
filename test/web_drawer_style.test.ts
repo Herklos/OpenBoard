@@ -205,6 +205,14 @@ test("board and task lists open the styled card drawer", async (t) => {
     assert.equal(fromHome.bg, fromNeeds.bg)
     assert.equal(fromActivity.bg, fromNeeds.bg)
     assert.equal(fromHome.font, fromNeeds.font)
+    const armedAt = Date.now()
+    let armed = false
+    while (Date.now() - armedAt < 4_000) {
+      armed = Boolean(await page.read(`document.querySelector(".drawer")?.contains(document.activeElement)`))
+      if (armed) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.equal(armed, true)
     await page.read(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
     const shutAt = Date.now()
     let shut = false
@@ -214,11 +222,17 @@ test("board and task lists open the styled card drawer", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(shut, true)
-    const opener = await page.read(`(() => {
-      const node = document.querySelector(".linkish")
-      node?.focus()
-      return document.activeElement === node
-    })()`)
+    const openerAt = Date.now()
+    let opener = false
+    while (Date.now() - openerAt < 4_000) {
+      opener = Boolean(await page.read(`(() => {
+        const node = document.querySelector(".linkish")
+        node?.focus()
+        return document.activeElement === node
+      })()`))
+      if (opener) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
     assert.equal(opener, true)
     await page.read(`document.querySelector(".linkish")?.click(); true`)
     const focusAt = Date.now()
