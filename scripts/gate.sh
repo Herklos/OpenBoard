@@ -25,10 +25,22 @@ chrome_available() {
   return 1
 }
 
+MIN_TESTS=${MIN_TESTS:-1000}
+
+run_tests() {
+  log=$(mktemp)
+  rc=0
+  node --test --test-reporter=spec "test/**/*.test.ts" >"$log" 2>&1 || rc=$?
+  cat "$log"
+  node scripts/test-floor.mjs "$MIN_TESTS" <"$log" || rc=1
+  rm -f "$log"
+  return $rc
+}
+
 step chrome chrome_available
 step typecheck npm run typecheck
 step lint npm run lint
-step test node --test --test-reporter=spec test/**/*.test.ts
+step test run_tests
 step prerelease sh scripts/prerelease-check.sh
 step tear npm run test:tear
 step conformance npm run conformance
