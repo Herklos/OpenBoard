@@ -10,12 +10,14 @@ import { sandboxUsable } from "../src/sandbox.ts"
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8")
 const docs = ["docs/THREAT_MODEL.md", "docs/agents/REVIEW.md", "docs/OPERATING.md", "docs/PLAN-STATUS.md", "docs/DESIGN.md", "docs/REUSE.md", "README.md", "CHANGELOG.md", "conformance/README.md"]
 
-test("version 0.12.2 and a dated changelog with Known limitations", () => {
+test("version 0.12.3 and a dated changelog with Known limitations", () => {
   const version = JSON.parse(read("package.json")).version as string
   assert.match(version, /^\d+\.\d+\.\d+$/)
   const c = read("CHANGELOG.md")
   assert.match(c, new RegExp(`^## ${version.replaceAll(".", "\\.")} - \\d{4}-\\d{2}-\\d{2}$`, "m"))
-  assert.match(c, /^## 0\.12\.2 - 2026-12-17\n[\s\S]*?^## 0\.12\.1 - 2026-12-17\n[\s\S]*?^## 0\.12\.0 - 2026-12-16\n[\s\S]*?^## 0\.11\.2 - 2026-12-16\n[\s\S]*?^## 0\.11\.1 - 2026-12-15\n[\s\S]*?^## 0\.11\.0 - 2026-12-15\n[\s\S]*?^## 0\.10\.0 - 2026-12-15\n[\s\S]*?^## 0\.9\.3 - 2026-12-15\n[\s\S]*?^## 0\.9\.2 - 2026-12-15\n[\s\S]*?^## 0\.9\.1 - 2026-12-15\n[\s\S]*?^## 0\.9\.0 - 2026-12-15\n[\s\S]*?^## 0\.8\.8 - 2026-12-15\n[\s\S]*?^## 0\.8\.7 - 2026-12-14\n[\s\S]*?^## 0\.8\.6 - 2026-12-14\n[\s\S]*?^## 0\.8\.5 - 2026-12-14\n[\s\S]*?^## 0\.8\.4 - 2026-12-14\n[\s\S]*?^## 0\.8\.3 - 2026-12-14\n[\s\S]*?^## 0\.8\.2 - 2026-12-14\n[\s\S]*?^## 0\.8\.1 - 2026-12-14\n[\s\S]*?^## 0\.8\.0 - 2026-12-14\n[\s\S]*?^## 0\.7\.4 - 2026-12-14\n[\s\S]*?^## 0\.7\.3 - 2026-12-14\n[\s\S]*?^## 0\.7\.2 - 2026-12-13\n[\s\S]*?^## 0\.7\.1 - 2026-12-13\n[\s\S]*?^## 0\.7\.0 - 2026-12-13\n[\s\S]*?^## 0\.6\.1 - 2026-12-13\n[\s\S]*?^## 0\.6\.0 - 2026-12-13\n[\s\S]*?^## 0\.5\.0 - 2026-12-13\n[\s\S]*?^## 0\.4\.2 - 2026-12-13\n[\s\S]*?^## 0\.4\.1 - 2026-12-12\n[\s\S]*?^## 0\.4\.0 - 2026-12-12\n[\s\S]*?^## 0\.3\.4 - 2026-12-12\n[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
+  assert.match(c, /^## 0\.12\.3 - 2026-12-17\n[\s\S]*?^## 0\.12\.2 - 2026-12-17\n[\s\S]*?^## 0\.12\.1 - 2026-12-17\n[\s\S]*?^## 0\.12\.0 - 2026-12-16\n[\s\S]*?^## 0\.11\.2 - 2026-12-16\n[\s\S]*?^## 0\.11\.1 - 2026-12-15\n[\s\S]*?^## 0\.11\.0 - 2026-12-15\n[\s\S]*?^## 0\.10\.0 - 2026-12-15\n[\s\S]*?^## 0\.9\.3 - 2026-12-15\n[\s\S]*?^## 0\.9\.2 - 2026-12-15\n[\s\S]*?^## 0\.9\.1 - 2026-12-15\n[\s\S]*?^## 0\.9\.0 - 2026-12-15\n[\s\S]*?^## 0\.8\.8 - 2026-12-15\n[\s\S]*?^## 0\.8\.7 - 2026-12-14\n[\s\S]*?^## 0\.8\.6 - 2026-12-14\n[\s\S]*?^## 0\.8\.5 - 2026-12-14\n[\s\S]*?^## 0\.8\.4 - 2026-12-14\n[\s\S]*?^## 0\.8\.3 - 2026-12-14\n[\s\S]*?^## 0\.8\.2 - 2026-12-14\n[\s\S]*?^## 0\.8\.1 - 2026-12-14\n[\s\S]*?^## 0\.8\.0 - 2026-12-14\n[\s\S]*?^## 0\.7\.4 - 2026-12-14\n[\s\S]*?^## 0\.7\.3 - 2026-12-14\n[\s\S]*?^## 0\.7\.2 - 2026-12-13\n[\s\S]*?^## 0\.7\.1 - 2026-12-13\n[\s\S]*?^## 0\.7\.0 - 2026-12-13\n[\s\S]*?^## 0\.6\.1 - 2026-12-13\n[\s\S]*?^## 0\.6\.0 - 2026-12-13\n[\s\S]*?^## 0\.5\.0 - 2026-12-13\n[\s\S]*?^## 0\.4\.2 - 2026-12-13\n[\s\S]*?^## 0\.4\.1 - 2026-12-12\n[\s\S]*?^## 0\.4\.0 - 2026-12-12\n[\s\S]*?^## 0\.3\.4 - 2026-12-12\n[\s\S]*?^## 0\.3\.3 - 2026-12-12$/m)
+  const v0123 = c.split(/^## 0\.12\.3 - 2026-12-17\n/m)[1]!.split(/^## 0\.12\.2/m)[0]!
+  for (const w of ["Rejected inbox files", "Details", "Migration"]) assert.ok(v0123.includes(w), w)
   const v0122 = c.split(/^## 0\.12\.2 - 2026-12-17\n/m)[1]!.split(/^## 0\.12\.1/m)[0]!
   for (const w of ["Attachments", "Agents can attach", "Migration"]) assert.ok(v0122.includes(w), w)
   const v0121 = c.split(/^## 0\.12\.1 - 2026-12-17\n/m)[1]!.split(/^## 0\.12\.0/m)[0]!
@@ -205,15 +207,15 @@ test("release.sh inits and runs doctor from a linked worktree, in that worktree'
   }
 })
 
-test("RELEASE.md prepares 0.12.2 and does not wait on a visual check", () => {
+test("RELEASE.md prepares 0.12.3 and does not wait on a visual check", () => {
   const t = read("docs/RELEASE.md")
   assert.match(t, /does nothing/)
   assert.match(t, /scripts\/release\.sh/)
   assert.match(t, /sh scripts\/gate\.sh/)
   assert.match(t, /spikes\/run_all\.sh/)
-  assert.match(t, /Release 0\.12\.2/)
-  assert.match(t, /git tag -a v0\.12\.2/)
-  assert.match(t, /git push origin v0\.12\.2/)
+  assert.match(t, /Release 0\.12\.3/)
+  assert.match(t, /git tag -a v0\.12\.3/)
+  assert.match(t, /git push origin v0\.12\.3/)
   assert.match(t, /Not verified/)
   assert.match(t, /desktop panel/)
   assert.doesNotMatch(t, /Do them only after the visual check/)

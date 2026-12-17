@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.12.3 - 2026-12-17
+
+### Added
+- Needs me: the Rejected inbox files card lists each rejected file with its action and card, the reason, the next step and the file path, then Retry, Open <card> and Dismiss buttons (32 px, 44 px on touch). Each file has a Details section with the proposal, the cards involved, the reason and its code, who proposed it, when it was rejected, and the path with Copy path.
+- The header pill for rejected inbox files is a button ("N rejected inbox files, show in Needs me"). It opens Needs me, scrolls to the card, focuses its heading and highlights it for 2.4 s (4 s, without motion, when reduced motion is on). With one rejected file its Details opens.
+
+### Changed
+- `GET /api/inbox` refused items add `proposal` (the original args, cleaned, at most 4 KB; never for chat), `submitter`, `rejectedAt` and `ids`.
+- The Rejected inbox files card and the other Needs me cards use one spacing scale (16 px card padding).
+- Page budgets: the first script is 102,104 B, the stylesheet 59,668 B, and all scripts together 275,493 B.
+
+### Fixed
+- One rejected file reads "1 rejected inbox file", not "1 rejected inbox files".
+- A file the owner submitted from the CLI or the web shows Proposed by as "you".
+
+### Migration
+- None. Older clients ignore the new inbox fields.
+
 ## 0.12.2 - 2026-12-17
 
 ### Added
