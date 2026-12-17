@@ -42,8 +42,7 @@ import { openUrl } from "./open.ts"
 import { modelsOfferedFromEnv } from "../models.ts"
 import { readSettings, setPaused, SettingsError, writeSettings } from "../settings.ts"
 import { fileURLToPath } from "node:url"
-import { getAttachment, putAttachment } from "../attachments/http.ts"
-import { recordAttachments, stampBoard } from "../attachments/view.ts"
+import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
