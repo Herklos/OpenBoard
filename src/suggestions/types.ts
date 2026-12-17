@@ -37,7 +37,7 @@ export type SuggestionSummary = { count: number; refs: string[]; oldest: string 
 
 export type ToolMiss = {
   ok: false
-  code: "duplicate" | "refused_before" | "limit" | "full" | "busy" | "unknown_rule" | "not_allowed"
+  code: "duplicate" | "refused_before" | "limit" | "full" | "busy" | "unknown_rule" | "not_allowed" | "invalid"
   detail: string
   match?: { kind: "rule" | "suggestion" | "refused"; ref: string; text: string; reason?: string }
 }

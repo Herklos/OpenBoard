@@ -330,3 +330,117 @@ test("refusing or approving an sg- context suggestion drops it from pending list
     assert.equal(board.events.some((event) => event.type === "context_suggestion_resolved" && event.data.id === approved.id && event.data.outcome === "approved"), true)
   } finally { board.close() }
 })
+
+function contextRun(board: Board, input: unknown, who: { session?: string; card?: string } = {}) {
+  const tool = TOOLS.find((item) => item.name === "board_context_suggest")!
+  return JSON.parse(runTool(tool, board, { agent: "builder", session: who.session ?? "s", model: "m", ...(who.card ? { card: who.card } : {}) }, input).text) as { id?: string; ok?: boolean; code?: string; detail?: string; state?: string; match?: { kind?: string; ref?: string }; error?: string }
+}
+
+test("suggestion.cancel_revision moves a revising row back to pending and cancels the hidden task", () => {
+  const { board } = boardOf()
+  try {
+    const added = suggest(board, { kind: "add", text: "Name exported helpers in camel case", reason: "the repo mixes styles" })
+    assert.equal(added.ok, true, added.detail)
+    applyItem(board, item("suggestion.note", { id: added.id, text: "Mention the file name" }, "7".repeat(16)))
+    const task = board.list().find((record) => record.workflow === "suggestion-revise")
+    assert.ok(task)
+    const cancelled = applyItem(board, item("suggestion.cancel_revision", { id: added.id }, "8".repeat(16))) as { id?: string; status?: string }
+    assert.equal(cancelled.status, "pending")
+    assert.equal(board.get(task.id).run.phase, "cancelled")
+    const row = projectSuggestions(board.events, board).find((entry) => entry.id === added.id)
+    assert.equal(row?.status, "pending")
+    assert.equal(row?.reviseTask, undefined)
+  } finally { board.close() }
+})
+
+test("a revise task that ends failed, cancelled or done without a follow-up reverts to pending", () => {
+  const { board } = boardOf()
+  try {
+    const ended = (text: string, session: string, finish: (taskId: string) => void, phase: string) => {
+      const added = suggest(board, { kind: "add", text, reason: `because ${session}` }, { session })
+      assert.equal(added.ok, true, added.detail)
+      applyItem(board, item("suggestion.note", { id: added.id, text: "Shorten it" }, session.padEnd(16, "x").slice(0, 16)))
+      const task = board.list().find((record) => record.workflow === "suggestion-revise" && record.run.phase !== "cancelled" && record.run.phase !== "done" && record.run.phase !== "failed")
+      assert.ok(task)
+      finish(task.id)
+      assert.equal(board.get(task.id).run.phase, phase)
+      const row = projectSuggestions(board.events, board).find((entry) => entry.id === added.id)
+      assert.equal(row?.status, "pending")
+      assert.equal(row?.thread.at(-1)?.text, "Couldn't revise this suggestion.")
+    }
+    ended("Write commit subjects in the imperative mood today", "s-cancel", (id) => { board.cancel(id, "gone") }, "cancelled")
+    ended("Put new modules under src and not under scripts", "s-done", (id) => {
+      board.claim("planner", { session: "rev-done", model: "m", agent: "planner" }, id)
+      board.submit("rev-done", id, {})
+    }, "done")
+  } finally { board.close() }
+  const failing = boardOf()
+  writeFileSync(join(failing.boardDir, "workflows", "suggestion-revise.yaml"), "name: suggestion-revise\napplies_to: task\nflow:\n  - step: builder.implement\n  - step: reviewer.verify\n    on_reject: builder.implement\n    max_loops: 1\n    on_exhausted: fail\n")
+  failing.board.close()
+  const failedBoard = Board.open(join(failing.boardDir, "log", "events.ndjson"), loadConfig(failing.boardDir))
+  try {
+    const added = suggest(failedBoard, { kind: "add", text: "Keep public types in their own file at the package root", reason: "types are scattered" }, { session: "s-fail" })
+    assert.equal(added.ok, true, added.detail)
+    applyItem(failedBoard, item("suggestion.note", { id: added.id, text: "Shorten it" }, "9".repeat(16)))
+    const task = failedBoard.list().find((record) => record.workflow === "suggestion-revise")
+    assert.ok(task)
+    failedBoard.claim("builder", { session: "rev-build", model: "m", agent: "builder" }, task.id)
+    failedBoard.submit("rev-build", task.id, {})
+    failedBoard.claim("reviewer", { session: "rev-fail", model: "m", agent: "reviewer" }, task.id)
+    failedBoard.verify("rev-fail", task.id, { verdict: "reject", reason: "no" })
+    assert.equal(failedBoard.get(task.id).run.phase, "failed")
+    const row = projectSuggestions(failedBoard.events, failedBoard).find((entry) => entry.id === added.id)
+    assert.equal(row?.status, "pending")
+    assert.equal(row?.thread.at(-1)?.text, "Couldn't revise this suggestion.")
+  } finally { failedBoard.close() }
+})
+
+test("six pending context suggestions return full and a near copy of a rule returns duplicate", () => {
+  const { board } = boardOf()
+  try {
+    for (let n = 0; n < 6; n++) {
+      board.note("suggestion.created", {
+        id: `S-${String(n + 1).padStart(4, "0")}`, target: "context", kind: "set", ref: `seed-${n}`,
+        to: `Seeded context suggestion number ${n} about shipping`, reason: `seed ${n}`, session: `seed-${n}`, source: "session",
+      })
+    }
+    const full = contextRun(board, { field: "focus", value: "Ship the billing page next", reason: "billing is next" })
+    assert.equal(full.ok, false)
+    assert.equal(full.code, "full")
+    const { board: open, boardDir: dir } = boardOf()
+    try {
+      const copied = contextRun(open, { field: "focus", value: "Do not weaken, delete, skip or loosen a test to make it pass.", reason: "tests were loosened" })
+      assert.equal(copied.ok, false)
+      assert.equal(copied.code, "duplicate")
+      assert.equal(copied.match?.kind, "rule")
+      assert.equal(copied.match?.ref, "OB5")
+      writeFileSync(join(dir, "rules.yaml"), "- id: L9\n  status: declined\n  text: Decline the nightly budget report for this repo\n")
+      const declined = contextRun(open, { field: "guidance", value: "Decline the nightly budget report for this repo", reason: "it was declined" }, { session: "s2" })
+      assert.equal(declined.code, "duplicate")
+      assert.equal(declined.match?.ref, "L9")
+    } finally { open.close() }
+  } finally { board.close() }
+})
+
+test("board_rule_suggest returns invalid for a bad kind, a missing id, and bad text, reason or evidence", () => {
+  const { board } = boardOf()
+  try {
+    const kind = suggest(board, { kind: "retire", text: "Nope", reason: "because" })
+    assert.equal(kind.ok, false)
+    assert.equal(kind.code, "invalid")
+    assert.match(kind.detail ?? "", /kind/)
+    const missing = suggest(board, { kind: "change", reason: "because the rule is stale" })
+    assert.equal(missing.code, "invalid")
+    assert.match(missing.detail ?? "", /id/)
+    const text = suggest(board, { kind: "add", text: "line\nbreak", reason: "because" })
+    assert.equal(text.code, "invalid")
+    assert.match(text.detail ?? "", /text/)
+    const reason = suggest(board, { kind: "add", text: "A distinct local rule about naming files", reason: "" })
+    assert.equal(reason.code, "invalid")
+    assert.match(reason.detail ?? "", /reason/)
+    const evidence = suggest(board, { kind: "add", text: "A distinct local rule about naming files", reason: "because the tree is mixed", evidence: [""] })
+    assert.equal(evidence.code, "invalid")
+    assert.match(evidence.detail ?? "", /evidence/)
+    assert.equal(projectSuggestions(board.events).length, 0)
+  } finally { board.close() }
+})

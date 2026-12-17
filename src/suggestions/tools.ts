@@ -9,33 +9,46 @@ import type { ToolMiss } from "./types.ts"
 
 const LINE = /^[^\p{Cc}\n]{1,200}$/u
 
-function oneLine(value: unknown, label: string): string {
+function invalid(detail: string): ToolMiss {
+  return { ok: false, code: "invalid", detail }
+}
+
+function oneLine(value: unknown, label: string): string | ToolMiss {
   if (typeof value !== "string" || !LINE.test(value.trim()) || value.includes("\n"))
-    throw new BoardError("invalid", `${label} is one line of 1 to 200 characters.`, "Shorten it.")
+    return invalid(`${label} is one line of 1 to 200 characters.`)
   return value.trim()
 }
 
-function reasonOf(value: unknown): string {
+function reasonOf(value: unknown): string | ToolMiss {
   if (typeof value !== "string" || value.trim().length < 1 || value.trim().length > 300)
-    throw new BoardError("invalid", "A reason is 1 to 300 characters.", "Shorten the reason.")
+    return invalid("A reason is 1 to 300 characters.")
   return value.trim()
+}
+
+function evidenceList(value: unknown): string[] | ToolMiss {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > 3 || value.some((item) => typeof item !== "string" || !item.trim() || item.length > 200))
+    return invalid("evidence is at most 3 card ids or paths.")
+  return value.map((item) => item.trim())
 }
 
 function evidenceOf(value: unknown): string[] {
-  if (value === undefined) return []
-  if (!Array.isArray(value) || value.length > 3 || value.some((item) => typeof item !== "string" || !item.trim() || item.length > 200))
-    throw new BoardError("invalid", "evidence is at most 3 card ids or paths.", "Shorten the list.")
-  return value.map((item) => item.trim())
+  const parsed = evidenceList(value)
+  if (!Array.isArray(parsed)) throw new BoardError("invalid", parsed.detail, "Shorten the list.")
+  return parsed
 }
 
 export function suggestRule(board: Board, boardDir: string, who: Actor, input: { kind?: unknown; id?: unknown; text?: unknown; reason?: unknown; evidence?: unknown; revises?: unknown }): { ok: true; id: string; status: "pending" } | ToolMiss {
   const kind = input.kind
-  if (kind !== "add" && kind !== "change" && kind !== "decline") throw new BoardError("invalid", "kind is add, change or decline.", "Pass kind.")
+  if (kind !== "add" && kind !== "change" && kind !== "decline") return invalid("kind is add, change or decline.")
   const id = typeof input.id === "string" ? input.id : undefined
-  if ((kind === "change" || kind === "decline") && !id) throw new BoardError("invalid", "change and decline need a rule id.", "Pass id.")
+  if ((kind === "change" || kind === "decline") && !id) return invalid("change and decline need a rule id.")
   const text = kind === "decline" ? "" : oneLine(input.text, "text")
+  if (typeof text !== "string") return text
   const reason = reasonOf(input.reason)
-  const evidence = evidenceOf(input.evidence)
+  if (typeof reason !== "string") return reason
+  const evidence = evidenceList(input.evidence)
+  if (!Array.isArray(evidence)) return evidence
   const revises = typeof input.revises === "string" ? input.revises : undefined
   const guarded = ruleGuard(board, boardDir, who, { kind, id, text, revises })
   if ("ok" in guarded) return guarded
@@ -76,8 +89,11 @@ export function suggestContextChecked(board: Board, boardDir: string, role: stri
     return { ok: false as const, code: "limit" as const, detail: "A session can suggest one change per field." }
   const pendingContext = rows.filter((row) => row.target === "context" || row.target === "note")
   if (!same && pendingContext.length >= 6) return { ok: false as const, code: "full" as const, detail: "There are already 6 context suggestions." }
-  if (typeof input.value === "string" && typeof field === "string" && (field === "pitch" || field === "stage" || field === "focus" || field === "guidance") && input.value !== contextFieldValue(boardDir, field)) {
+  const named = field === "pitch" || field === "stage" || field === "focus" || field === "guidance" || field === "note" ? field : undefined
+  if (typeof input.value === "string" && named && (named === "note" || input.value !== contextFieldValue(boardDir, named))) {
+    const ruleRows = named === "stage" ? [] : readRules(boardDir).rules.filter((rule) => rule.text)
     const found = nearDuplicate(input.value, [
+      ...ruleRows.map((rule) => ({ kind: "rule" as const, ref: rule.id, text: rule.text, ...(rule.note ? { reason: rule.note } : {}) })),
       ...rows.filter((row) => (row.target === "context" || row.target === "note") && row.id !== same?.id && row.id !== revises).map((row) => ({ kind: "suggestion" as const, ref: row.id, text: row.to, reason: row.reason })),
       ...recentRefusals(board.events).filter((row) => row.target !== "rule").map((row) => ({ kind: "refused" as const, ref: row.id, text: row.to, ...(row.decided?.note ? { reason: row.decided.note } : {}) })),
     ])
