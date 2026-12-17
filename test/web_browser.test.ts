@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -9,7 +9,7 @@ import { loadConfig } from "../src/config.ts"
 import { addAgentNote } from "../src/context.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
-import { A, B, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject } from "./helpers.ts"
+import { A, B, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -679,7 +679,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
             assert.equal(row.countColor, box.ink3, row.name)
           }
         }
-        for (const gap of box.gaps) assert.equal(gap, 16, `${theme} ${width} group`)
+        for (const gap of box.gaps) assert.equal(gap, 20, `${theme} ${width} group`)
         assert.ok(box.callout >= 13 && box.callout <= 14, String(box.callout))
         assert.notEqual(box.callout, box.body)
         assert.equal(box.title.size, 14)
@@ -693,6 +693,99 @@ test("a finished checklist keeps its header and Context type matches the artboar
         assert.deepEqual(axe, [], `context ${theme} ${width}`)
       }
     }
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("the rejected status pill opens Needs me and Retry and Dismiss update the list", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const boardDir = join(project.dir, ".board")
+  const rejected = join(boardDir, "inbox", "rejected")
+  mkdirSync(rejected, { recursive: true })
+  const dismissId = "aaaaaaaaaaaaaaaa"
+  const retryId = "bbbbbbbbbbbbbbbb"
+  const writeRejected = (id: string, action: string) => {
+    writeFileSync(join(rejected, `20260601T120000000Z-${id}.json`), JSON.stringify({
+      version: 1, id, created_at: "2026-06-01T12:00:00.000Z", by: { user: "u" },
+      action, args: { id: "S-1" }, error: { code: "stale_approval", message: "The card changed.", next: "Open it again." },
+    }) + "\n")
+  }
+  writeRejected(dismissId, "approve")
+  writeRejected(retryId, "requeue")
+  mkdirSync(join(boardDir, "log"), { recursive: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const lock = acquireLock(join(boardDir, "log"))
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    assert.equal(await page.until(`document.querySelector("[data-status]")?.tagName === "BUTTON" && (document.querySelector("[data-status]")?.textContent || "").includes("rejected")`), true)
+    await page.read(`document.querySelector("[data-status]").click(); true`)
+    assert.equal(await page.until(`location.hash.includes("/needs") && (document.querySelector("[data-rejected-files]")?.innerText || "").includes("The card changed.")`), true)
+    const text = String(await page.read(`document.querySelector("[data-rejected-files]")?.innerText || ""`) ?? "")
+    assert.match(text, /Rejected inbox files/)
+    assert.match(text, /approve/)
+    assert.match(text, /S-1/)
+    assert.match(text, /Open it again/)
+    assert.match(text, /\.board\/inbox\/rejected\//)
+    await page.read(`(() => { const row = [...document.querySelectorAll("[data-rejected-files] li")].find((item) => item.innerText.includes("approve")); row.querySelector("[aria-label='Dismiss']").click(); return true })()`)
+    assert.equal(await page.until(`!(document.querySelector("[data-rejected-files]")?.innerText || "").includes("approve")`), true)
+    await page.read(`(() => { const row = [...document.querySelectorAll("[data-rejected-files] li")].find((item) => item.innerText.includes("requeue")); row.querySelector("[aria-label='Retry']").click(); return true })()`)
+    assert.equal(await page.until(`!document.querySelector("[data-rejected-files]")`), true)
+    const waiting = readdirSync(join(boardDir, "inbox")).filter((name) => name.endsWith(".json"))
+    assert.equal(waiting.length, 1)
+    const queued = JSON.parse(readFileSync(join(boardDir, "inbox", waiting[0]!), "utf8")) as { action: string; error?: unknown }
+    assert.equal(queued.action, "requeue")
+    assert.equal(queued.error, undefined)
+    assert.equal(readdirSync(rejected).some((name) => name.includes(retryId)), false)
+  } finally {
+    lock?.release()
+    await page.close()
+    await web.close()
+  }
+})
+
+test("an agent card opens filtered activity and its timeline link opens the drawer", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
+  const { s } = approvedSpecAndTask({ board } as never)
+  const card = board.file({ kind: "task", title: "Build the ledger", cites: [s.id] }, "planner")
+  board.claim("builder", A, card.id)
+  board.note("runner_started", { role: "builder", session: A.session })
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=agents` })
+    assert.equal(await page.until(`document.querySelector("[data-agent='builder']")`), true)
+    const gap = await page.read(`(() => {
+      const kids = [...document.querySelector("[data-agents]").children].filter((node) => node.matches(".metrics, .card"))
+      let min = Infinity
+      for (let i = 1; i < kids.length; i++) min = Math.min(min, kids[i].getBoundingClientRect().top - kids[i - 1].getBoundingClientRect().bottom)
+      return min
+    })()`) as number
+    assert.ok(gap > 0, String(gap))
+    await page.read(`(() => {
+      const card = document.querySelector("[data-agent='builder']")
+      card.focus()
+      card.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+      return true
+    })()`)
+    assert.equal(await page.until(`location.hash.includes("/activity") && location.hash.includes("q=builder") && document.querySelector("input[aria-label='Filter by role, card or tag']")?.value === "builder"`), true)
+    await page.read(`location.hash = "#/agents"; true`)
+    assert.equal(await page.until(`document.querySelector("[data-agent='builder'] a")`), true)
+    await page.read(`document.querySelector("[data-agent='builder'] a").click(); true`)
+    assert.equal(await page.until(`Boolean(document.querySelector(".drawer"))`), true)
+    const hash = String(await page.read(`location.hash`) ?? "")
+    assert.equal(hash.includes("/activity"), false)
   } finally {
     await page.close()
     await web.close()
