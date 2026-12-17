@@ -32,7 +32,7 @@ type Node = {
   removeChild: (child: Node) => Node
   addEventListener: (name: string, fn: (event: { target: Node; currentTarget: Node; key?: string; preventDefault: () => void; stopPropagation: () => void }) => void) => void
   removeEventListener: (name: string, fn: unknown) => void
-  querySelectorAll: (selector: string) => Node[]
+  querySelectorAll: (selector: string) => Node[]; closest: (selector: string) => Node | null
   focus: () => void
   click: () => void
   contains: (node: Node) => boolean
@@ -111,7 +111,7 @@ function installDom(): DocumentNode {
       removeEventListener(event: string, fn: unknown) {
         node.listeners.set(event, (node.listeners.get(event) ?? []).filter((item) => item !== fn))
       },
-      querySelectorAll() { return [] },
+      querySelectorAll() { return [] }, closest() { return null },
       focus() { doc.activeElement = node },
       click() {
         const event = { type: "click", target: node, currentTarget: node, preventDefault() {}, stopPropagation() {} }
@@ -860,7 +860,7 @@ test("state callouts lead with an icon and acceptance count sits on the label", 
   })
   const done = nodesNamed(doneRoot, "P").find((node) => (node.attributes.get("class") ?? "").includes("callout-ok"))!
   assert.equal(nodesNamed(done, "SVG").length, 1)
-  const head = nodesNamed(doneRoot, "DIV").find((node) => (node.attributes.get("class") ?? "").includes("section-head"))
+  const head = nodesNamed(doneRoot, "DIV").find((node) => (node.attributes.get("class") ?? "").includes("section-head") && node.textContent.includes("Acceptance"))
   assert.ok(head, "acceptance head")
   assert.match(head.textContent, /Acceptance/)
   assert.match(head.textContent, /1 of 3 met/)
