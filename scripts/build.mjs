@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process"
 import { build } from "esbuild"
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { shellLang } from "../src/web/text.ts"
@@ -20,21 +21,32 @@ const theme = await build({
   minifySyntax: true,
   logLevel: "warning",
 })
-const page = await build({
-  entryPoints: [join(root, "src/web/app/main.tsx")],
-  bundle: true,
-  write: false,
-  platform: "browser",
-  format: "esm",
-  target: "es2022",
-  legalComments: "none",
-  minifyWhitespace: true,
-  minifySyntax: true,
-  minifyIdentifiers: true,
-  jsx: "automatic",
-  jsxImportSource: "preact",
-  logLevel: "warning",
-})
+const webStage = mkdtempSync(join(tmpdir(), "openboard-web-"))
+let pageFiles
+try {
+  await build({
+    entryPoints: { app: join(root, "src/web/app/main.tsx") },
+    bundle: true,
+    splitting: true,
+    outdir: webStage,
+    entryNames: "[name]",
+    chunkNames: "chunk-[hash]",
+    publicPath: "/",
+    platform: "browser",
+    format: "esm",
+    target: "es2022",
+    legalComments: "none",
+    minifyWhitespace: true,
+    minifySyntax: true,
+    minifyIdentifiers: true,
+    jsx: "automatic",
+    jsxImportSource: "preact",
+    logLevel: "warning",
+  })
+  pageFiles = readdirSync(webStage).filter((name) => name.endsWith(".js")).sort().map((name) => [name, readFileSync(join(webStage, name), "utf8")])
+} finally {
+  rmSync(webStage, { recursive: true, force: true })
+}
 const cssBundle = await build({
   entryPoints: [join(root, "src/web/app/styles/app.css")],
   bundle: true,
@@ -42,7 +54,7 @@ const cssBundle = await build({
   minifyWhitespace: true,
   logLevel: "warning",
 })
-const appJs = page.outputFiles[0].text
+const appJs = pageFiles.find(([name]) => name === "app.js")[1]
 const appCss = cssBundle.outputFiles[0].text
 const html = `<!DOCTYPE html>
 <html lang="${shellLang}">
@@ -65,6 +77,7 @@ const manifest = JSON.stringify({ name: "OpenBoard", short_name: "OpenBoard", st
 const assets = {
   "/": { type: "text/html; charset=utf-8", body: html },
   "/app.js": { type: "text/javascript; charset=utf-8", body: appJs },
+  ...Object.fromEntries(pageFiles.filter(([name]) => name !== "app.js").map(([name, body]) => [`/${name}`, { type: "text/javascript; charset=utf-8", body }])),
   "/theme.js": { type: "text/javascript; charset=utf-8", body: theme.outputFiles[0].text },
   "/app.css": { type: "text/css; charset=utf-8", body: appCss },
   "/manifest.webmanifest": { type: "application/manifest+json; charset=utf-8", body: manifest },
@@ -93,6 +106,7 @@ const stage = mkdtempSync(join(out, ".stage-"))
 try {
   writeFileSync(join(stage, "index.html"), html)
   writeFileSync(join(stage, "app.js"), appJs)
+  for (const [name, body] of pageFiles) if (name !== "app.js") writeFileSync(join(stage, name), body)
   writeFileSync(join(stage, "app.css"), appCss)
   await build({
     entryPoints: { plugin: join(root, "src/plugin.ts"), cli: join(root, "src/main.ts"), tui: join(root, "clients/tui/index.ts") },
@@ -110,6 +124,10 @@ try {
     logLevel: "warning",
   })
   writeFileSync(join(stage, "BUILD.json"), `${JSON.stringify(stamp)}\n`)
+  const next = new Set(readdirSync(stage))
+  for (const name of readdirSync(out)) {
+    if (/^chunk-[A-Z0-9]+\.js$/.test(name) && !next.has(name)) rmSync(join(out, name))
+  }
   for (const name of readdirSync(stage)) renameSync(join(stage, name), join(out, name))
 } finally {
   rmSync(stage, { recursive: true, force: true })

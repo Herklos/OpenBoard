@@ -5,13 +5,19 @@ import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp } from "./helpers.ts"
 
+const FIXED = ["BUILD.json", "app.css", "app.js", "cli.js", "index.html", "plugin.js", "tui.js"]
+const listed = (dir: string) => readdirSync(dir).sort()
+const chunksOf = (names: string[]) => names.filter((name) => /^chunk-[A-Z0-9]+\.js$/.test(name))
+
 const build = (out: string) => execFileSync("node", [join(ROOT, "scripts/build.mjs"), out], { cwd: ROOT, stdio: "pipe" })
 
 test("the build is deterministic: two builds are byte for byte identical", () => {
   const a = tmp(), b = tmp()
   build(a)
   build(b)
-  assert.deepEqual(readdirSync(a).sort(), ["BUILD.json", "app.css", "app.js", "cli.js", "index.html", "plugin.js", "tui.js"])
+  const names = listed(a)
+  assert.ok(chunksOf(names).length >= 1)
+  assert.deepEqual(names.filter((name) => !name.startsWith("chunk-")), FIXED)
   for (const f of readdirSync(a)) {
     if (f === "BUILD.json") {
       const left = JSON.parse(readFileSync(join(a, f), "utf8")) as { built_at: string; git_dirty: boolean }
@@ -34,7 +40,7 @@ test("the installed plugin and the CLI import nothing from the project", () => {
   for (const f of ["plugin.js", "cli.js", "tui.js"]) {
     const src = readFileSync(join(dist, f), "utf8")
     const specs = [...src.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)].map((m) => m[1]!)
-    assert.deepEqual(specs.filter((s) => !s.startsWith("node:")), [], f)
+    assert.deepEqual(specs.filter((s) => !s.startsWith("node:") && !s.startsWith("/chunk-")), [], f)
   }
 })
 
@@ -50,6 +56,7 @@ test("a rebuild replaces each output file instead of rewriting it in place", () 
   build(out)
   const first = inodes()
   build(out)
-  assert.deepEqual(first.map(([f]) => f), ["BUILD.json", "app.css", "app.js", "cli.js", "index.html", "plugin.js", "tui.js"])
+  assert.deepEqual(first.map(([f]) => f).filter((name) => !String(name).startsWith("chunk-")), FIXED)
+  assert.ok(chunksOf(first.map(([f]) => String(f))).length >= 1)
   for (const [i, [f, ino]] of inodes().entries()) assert.notEqual(ino, first[i]![1], f)
 })

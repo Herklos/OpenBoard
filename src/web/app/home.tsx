@@ -11,7 +11,7 @@ import { generalContextHash, homePill, needSentences, setupCard } from "./model.
 import { readOnlyReason, setupReadOnlyNote } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 import { Pill } from "./ui/pill.tsx"
-import { AskBar } from "./orchestrator.tsx"
+import { AskBar } from "./ask-bar.tsx"
 
 function useNow(): number {
   const [now, setNow] = useState(Date.now())

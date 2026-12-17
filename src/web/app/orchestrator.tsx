@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { Check, ChevronDown, ChevronRight, Clock, X } from "lucide-preact"
 import { agents, getJson, openId, panel, postAction, revision, writeMode } from "./data.ts"
-import { Drawer, noteDrawerOpener } from "./ui/drawer.tsx"
+import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import {
   LIMIT_TEXT, OFFLINE_TEXT, READ_ONLY_REASON, confirmBody, expiresLabel, limitNotice, proposalCopy, replying, showSuggestions, targetLine, turnPending,
@@ -20,15 +20,6 @@ function primaryModel(): string {
   if (!model || !model.includes("/")) return ""
   const slash = model.lastIndexOf("/")
   return model.slice(slash + 1)
-}
-
-export function AskBar() {
-  return (
-    <button type="button" class="ask-bar" onClick={(event) => { noteDrawerOpener(event.currentTarget); panel.value = "orchestrator" }}>
-      <span>Ask the orchestrator…</span>
-      <kbd>⌘J</kbd>
-    </button>
-  )
 }
 
 export function Orchestrator({ onClose }: { onClose: () => void }) {

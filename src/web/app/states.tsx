@@ -1,9 +1,46 @@
-import { panel, postAction, refresh } from "./data.ts"
+import { h, type ComponentType } from "preact"
+import { useEffect, useState } from "preact/hooks"
+import { panel, postAction, refresh, viewErrorPath, viewErrorStatus } from "./data.ts"
 import { Button } from "./ui/button.tsx"
 import { Card } from "./ui/card.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { STATE_TEXT } from "../text.ts"
 import { actionCopy, emptyState, expiredLink, offlineBanner, restartStrip, statusPill, usageBanner, viewError } from "./states.ts"
+
+export function loadScreen(
+  loader: () => Promise<{ default: ComponentType<any> }>,
+  mode: "page" | "quiet" = "page",
+): ComponentType<any> {
+  let cached: ComponentType<any> | undefined
+  let inflight: Promise<void> | undefined
+  return function Loaded(props: any) {
+    const [, setTick] = useState(0)
+    const [attempt, setAttempt] = useState(0)
+    const [failed, setFailed] = useState(false)
+    useEffect(() => {
+      if (cached) return
+      let stop = false
+      const finish = () => { if (!stop) setTick((n) => n + 1) }
+      if (!inflight) {
+        inflight = loader().then((mod) => { cached = mod.default }).catch(() => {
+          inflight = undefined
+          if (!stop) setFailed(true)
+        }).then(finish)
+      } else void inflight.then(finish)
+      return () => { stop = true }
+    }, [attempt])
+    if (cached) { const View = cached; return h(View, props) }
+    if (failed) {
+      return h(ViewError, {
+        status: viewErrorStatus.value,
+        path: viewErrorPath.value,
+        onRetry: () => { setFailed(false); setAttempt((n) => n + 1) },
+      })
+    }
+    if (mode === "quiet") return null
+    return h(Skeleton, null)
+  }
+}
 
 export function EmptyState({ kind }: { kind: "needs" | "board" | "activity" }) {
   const copy = emptyState(kind)
@@ -26,14 +63,14 @@ export function Skeleton() {
   )
 }
 
-export function ViewError({ status, path }: { status: number; path: string }) {
+export function ViewError({ status, path, onRetry }: { status: number; path: string; onRetry?: () => void }) {
   const copy = viewError(status, path)
   return (
     <Card>
       <div class="empty-state" data-view-error role="alert">
         <h2>{copy.title}</h2>
         <p>{copy.body}</p>
-        <Button label={copy.action} onClick={() => { void refresh() }} />
+        <Button label={copy.action} onClick={() => { if (onRetry) onRetry(); else void refresh() }} />
       </div>
     </Card>
   )

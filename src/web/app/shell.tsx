@@ -4,16 +4,12 @@ import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
 import { bootState, go, home, liveAgents, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
 import { agentPill, agentsPopover, limitBack } from "./states.ts"
 import { formatElapsed } from "./present.ts"
-import { SettingsScreen } from "./settings.tsx"
-import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
 import { Screen } from "./screen.tsx"
 import { Composer } from "./composer/composer.tsx"
 import { readOnlyReason } from "../text.ts"
-import { Search } from "./search.tsx"
 import { CardDrawer, openFromHash } from "./card-drawer.tsx"
-import { Orchestrator } from "./orchestrator.tsx"
 import { isOrchestratorShortcut } from "./orchestrator-model.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
@@ -21,7 +17,7 @@ import { Dialog } from "./ui/dialog.tsx"
 import { MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
 import { LiveRegion } from "./ui/use-action.tsx"
-import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, StoppedBanner, ViewError } from "./states.tsx"
+import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, StoppedBanner, ViewError, loadScreen } from "./states.tsx"
 
 function Mark() {
   return (
@@ -39,6 +35,11 @@ function Glyph({ d }: { d: string }) {
 function Gear() {
   return <Glyph d="M9 6.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM9 2.2v2.2M9 13.6V16M2.2 9h2.2M13.6 9H16M4.1 4.1l1.6 1.6M12.3 12.3l1.6 1.6M13.9 4.1l-1.6 1.6M5.7 12.3l-1.6 1.6" />
 }
+
+const SettingsScreen = loadScreen(() => import("./settings.tsx").then((mod) => ({ default: mod.SettingsScreen })))
+const AgentsScreen = loadScreen(() => import("./agents.tsx").then((mod) => ({ default: mod.AgentsScreen })))
+const Search = loadScreen(() => import("./search.tsx").then((mod) => ({ default: mod.Search })), "quiet")
+const Orchestrator = loadScreen(() => import("./orchestrator.tsx").then((mod) => ({ default: mod.Orchestrator })), "quiet")
 
 const HINT_KEY = "openboard-list-hint"
 const GO_HASH: Record<string, string> = {

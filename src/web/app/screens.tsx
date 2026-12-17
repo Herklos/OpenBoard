@@ -1,14 +1,17 @@
 import type { ComponentChildren } from "preact"
 import { domains, domainName, go, routeKey, routeName } from "./data.ts"
-import { ActivityScreen } from "./activity.tsx"
 import { BoardScreen } from "./board.tsx"
 import { RecordList } from "./lists.tsx"
-import { RoadmapScreen } from "./roadmap.tsx"
-import { DecisionsScreen, SignalsScreen } from "./product.tsx"
-import { StatsScreen } from "./stats.tsx"
-import { ContextScreen } from "./context.tsx"
+import { loadScreen } from "./states.tsx"
 import { Card } from "./ui/card.tsx"
 import { ViewMenu } from "./views-menu.tsx"
+
+const ActivityScreen = loadScreen(() => import("./activity.tsx").then((mod) => ({ default: mod.ActivityScreen })))
+const RoadmapScreen = loadScreen(() => import("./roadmap.tsx").then((mod) => ({ default: mod.RoadmapScreen })))
+const StatsScreen = loadScreen(() => import("./stats.tsx").then((mod) => ({ default: mod.StatsScreen })))
+const ContextScreen = loadScreen(() => import("./context.tsx").then((mod) => ({ default: mod.ContextScreen })))
+const SignalsScreen = loadScreen(() => import("./product.tsx").then((mod) => ({ default: mod.SignalsScreen })))
+const DecisionsScreen = loadScreen(() => import("./product.tsx").then((mod) => ({ default: mod.DecisionsScreen })))
 
 function Surface(props: {
   title: string
