@@ -561,7 +561,7 @@ export function activityPage(input: {
     }
     const problem = isRejection(data) || isLease(event.type, data) || isCheck(event.type, data) || isFailed(data)
     const outcome = isRejection(data) ? "rejected" : isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isFailed(data) ? "failed" : isDone(data) ? "done" : undefined
-    let summary = event.type === "settings_saved" ? "Settings changed" : title || event.type
+    let summary = title || event.type
     if (isRejection(data)) summary = clean(String(data.reason).slice("rejected:".length), DETAIL) || "rejected"
     else if (isLease(event.type, data)) summary = "lease expired"
     else if (problem) summary = causeOf(data) || summary

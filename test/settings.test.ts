@@ -283,12 +283,12 @@ test("pause creates and removes the stop file", () => {
   assert.equal(existsSync(join(root, ".board/runner.stop")), false)
 })
 
-test("settings_saved is Settings changed", () => {
+test("settings_saved is OpenBoard saved settings", () => {
   const page = activityPage({
     events: [{ ts: "2026-06-01T12:00:00.000Z", type: "settings_saved", data: { files: [cfgFile], keys: ["runner.max_concurrent"] } }],
     now: new Date("2026-06-01T13:00:00.000Z"),
   })
-  assert.equal(page.rows[0]?.summary, "Settings changed")
+  assert.equal(page.rows[0]?.summary, "OpenBoard saved settings")
 })
 
 function request(web: { port: number; token: string }, method: string, path: string, body?: string) {
