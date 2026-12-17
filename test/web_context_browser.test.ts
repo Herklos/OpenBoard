@@ -290,6 +290,12 @@ test("empty context generates, a ready draft saves the checked fields, and a sta
       return posted.includes("context_generate")
     }, { timeout: 20_000, interval: 50 })
     assert.match(posted, /"mode":"fill"/)
+    let drafting = ""
+    const sawDrafting = await waitFor(async () => {
+      drafting = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+      return drafting.includes("Drafting from the repo") && !drafting.includes("Generate from the repo")
+    }, { timeout: 20_000, interval: 50 })
+    assert.equal(sawDrafting, true, drafting)
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try {
       await drainInbox(board, boardDir)
@@ -341,6 +347,14 @@ test("empty context generates, a ready draft saves the checked fields, and a sta
     assert.match(savedItem, /"decision":"rejected"/)
     const saving = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(saving, boardDir) } finally { saving.close() }
+    let afterSave = ""
+    let savedPitch = ""
+    const sawSaved = await waitFor(async () => {
+      afterSave = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+      savedPitch = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
+      return !afterSave.includes("Review the draft") && savedPitch === "New pitch" && afterSave.includes("Saved just now")
+    }, { timeout: 20_000, interval: 80 })
+    assert.equal(sawSaved, true, `${afterSave}\npitch=${savedPitch}`)
     let yaml = ""
     await waitFor(async () => {
       yaml = readFileSync(join(boardDir, "context.yaml"), "utf8")

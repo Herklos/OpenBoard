@@ -31,8 +31,10 @@ export function ContextDraftPanels(props: {
   loaded: boolean
   stale: ContextStale
   draft: ContextDraft | null
+  pending: boolean
   onError: (message: string, next?: string) => void
   onGenerate: (mode: "fill" | "update") => void
+  onSettled: () => void
 }) {
   const draft = props.draft
   const rows = draft?.status === "ready" ? rowsOf(draft) : []
@@ -51,7 +53,7 @@ export function ContextDraftPanels(props: {
     const payload = contextSaveFromDraft(draft.id, draft.baseVersion, rows.map((row) => row.field), new Set(checked))
     void postAction(payload).then((result) => {
       setBusy(false)
-      if (result.status === 202) return
+      if (result.status === 202) { props.onSettled(); return }
       props.onError(result.status === 409 ? STALE_SAVE : result.outcome, result.code === "no_workflow" ? result.next : undefined)
     })
   }
@@ -60,15 +62,17 @@ export function ContextDraftPanels(props: {
     setBusy(true)
     void postAction({ action: "context_draft_discard", id: draft.id }).then((result) => {
       setBusy(false)
-      if (result.status !== 202) props.onError(result.outcome, result.code === "no_workflow" ? result.next : undefined)
+      if (result.status !== 202) { props.onError(result.outcome, result.code === "no_workflow" ? result.next : undefined); return }
+      props.onSettled()
     })
   }
-  const generating = draft?.status === "generating"
+  const generating = draft?.status === "generating" || props.pending
+  const open = !draft && !props.pending
   const run = [draft?.run.agent, draft?.run.model].filter(Boolean).join(" · ")
   return (
     <>
-      {props.write && props.loaded && props.empty && !draft ? <div class="callout callout-accent context-banner"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span><Button label="Generate from the repo" variant="accent" onClick={() => props.onGenerate("fill")} /></div> : null}
-      {props.write && props.loaded && !props.empty && !draft && props.stale ? <div class="callout context-banner" role="status"><span class="callout-title"><strong>Context may be out of date</strong></span><span>{props.stale.reason}</span><Button label="Update from the repo" onClick={() => props.onGenerate("update")} /></div> : null}
+      {props.write && props.loaded && props.empty && open ? <div class="callout callout-accent context-banner"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span><Button label="Generate from the repo" variant="accent" onClick={() => props.onGenerate("fill")} /></div> : null}
+      {props.write && props.loaded && !props.empty && open && props.stale ? <div class="callout context-banner" role="status"><span class="callout-title"><strong>Context may be out of date</strong></span><span>{props.stale.reason}</span><Button label="Update from the repo" onClick={() => props.onGenerate("update")} /></div> : null}
       {generating ? <div class="callout context-banner" role="status"><span class="callout-title"><strong>Drafting from the repo</strong></span>{run ? <span>{run}</span> : null}</div> : null}
       {draft?.status === "ready" ? <section class="card context-draft" aria-label="Review the draft">
         <h2>Review the draft</h2>
