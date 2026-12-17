@@ -31,6 +31,18 @@ const RELATIONS: Record<string, { type: string; swap?: boolean }> = {
   supersedes: { type: "supersedes" },
 }
 
+export function specCite(kind: unknown, cites: unknown, links: unknown, parentKind: (id: string) => string): { cites?: string[]; links?: { type: string; target: string }[] } {
+  const cited = (Array.isArray(cites) ? cites.filter((id): id is string => typeof id === "string") : []).filter(Boolean)
+  const list = Array.isArray(links) ? links as { type: string; target: string }[] : undefined
+  if (kind !== "task" || cited.length || !list) return { cites: cited.length ? cited : undefined, links: list }
+  const part = list.find((link) => link.type === "part_of")
+  if (!part) return { cites: undefined, links: list }
+  let kindOf = ""
+  try { kindOf = parentKind(part.target) } catch { kindOf = "" }
+  if (kindOf !== "spec_row") return { cites: undefined, links: list }
+  return { cites: [part.target], links: list.filter((link) => link !== part) }
+}
+
 export function resolveRelation(relation: string, source: string, target: string): StoredLink {
   const key = relation.trim().toLowerCase()
   const mapped = RELATIONS[key]

@@ -149,14 +149,6 @@ export const composerReadOnly = "Read-only link"
 export const readOnlyReason = "Read-only link: this page was opened with --read-only."
 export const setupReadOnlyNote = "Read-only link: commands still copy; Dismiss needs a page opened without --read-only."
 export const readOnlyNewTitle = `${composerReadOnly}. Restart with --write`
-export const composerBodyHint = "What this is for and why it matters."
-export const composerTitleError = "Enter a title."
-export const composerQueuing = "Filing…"
-export const composerQueued = "Queued for the board"
-export const composerFileAnother = "File another"
-export const composerSubmit = "File to inbox"
-export const composerRemoveParent = "Remove parent"
-export const composerParentRemoved = "Parent removed for this kind."
 export const showMoreLabel = "Show more"
 export const nothingHereYet = "Nothing here yet"
 export const activityYou = "You"
@@ -203,18 +195,6 @@ export function newEventsLabel(count: number): string {
 export function composerKindLabel(kind: string): string {
   if (kind === "spec_row") return "Spec"
   return kind.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase())
-}
-
-export function composerHeading(kind: string, parent?: string, domain?: string): string {
-  return `New ${composerKindLabel(kind).toLowerCase()}${domain ? ` in ${domain}` : ""}${parent ? ` · under ${parent}` : ""}`
-}
-
-export function composerParentLine(parent: string, domain?: string): string {
-  return `Under ${parent}${domain ? ` · ${domain}` : ""}`
-}
-
-export function composerQueuedLine(kind: string, title: string): string {
-  return `${composerKindLabel(kind)} · ${title}`
 }
 
 export function composerOpenId(id: string): string {
