@@ -32,9 +32,6 @@
   "src/plugin.ts": {
     "lines": 769
   },
-  "src/runner.ts": {
-    "lines": 1154
-  },
   "src/sandbox.ts": {
     "lines": 471
   },
