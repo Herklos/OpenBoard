@@ -6,14 +6,17 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
-import { cardCost, cardFooter, cardTap, progressLabel } from "../src/web/app/card-format.ts"
+import { cardCost, cardFooter, cardReason, cardTap, progressLabel } from "../src/web/app/card-format.ts"
 import { findChrome, readyTask, tmpProject, toGate } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 test("cost uses compact money, a partial mark, a budget and an em dash", () => {
   assert.equal(cardCost(null).text, "—")
   assert.equal(cardCost(null).name, "No cost yet")
+  assert.equal(cardCost(null).show, false)
+  assert.equal(cardCost({ usd: 0 }).show, false)
   assert.equal(cardCost({ usd: 1.86 }).text, "$1.86")
+  assert.equal(cardCost({ usd: 1.86 }).show, true)
   assert.equal(cardCost({ usd: 12300 }).text, "$12.3k")
   assert.equal(cardCost({ usd: 0.42, partial: true }).text, "≥ $0.42")
   assert.equal(cardCost({ usd: 0 }).text === "$0.00", false)
@@ -21,6 +24,14 @@ test("cost uses compact money, a partial mark, a budget and an em dash", () => {
   assert.equal(epic.text, "$9.85 / $15")
   assert.equal(epic.warn, false)
   assert.equal(cardCost({ usd: 12, budgetUsd: 15 }).warn, true)
+})
+
+test("card reason drops a leading id and capitalises", () => {
+  assert.equal(cardReason("T-3", "T-3 can't start: needs an approved spec"), "Can't start: needs an approved spec")
+  assert.equal(cardReason("T-3", "T-3: needs an approved spec"), "Needs an approved spec")
+  assert.equal(cardReason("T-3", "T-3 can't start: can't start: needs an approved spec"), "Can't start: needs an approved spec")
+  assert.equal(cardReason("T-3", "Waiting for your answer."), "Waiting for your answer.")
+  assert.equal(cardReason("T-3", "T-30 is a different card"), "T-30 is a different card")
 })
 
 test("progress labels name the step and n of m", () => {
@@ -145,7 +156,8 @@ test("board cards show attention only, one row, and compact density", { skip: ch
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
-  readyTask({ board } as never, "Ship the ledger")
+  const shipped = readyTask({ board } as never, "Ship the ledger")
+  board.note("runner_stopped", { role: "builder", session: "s-cost", outcome: "neutral", record: shipped, diag: { cost: 1.86, card: shipped } })
   board.file({ kind: "task", title: "Needs a spec" }, "owner")
   const summary = "Quoted bar (S-2): Builder evidence..."
   const asked = board.file({ kind: "task", title: "Which chip?", cites: [board.records().find((record) => record.kind === "spec_row")!.id] }, "owner")
@@ -178,15 +190,34 @@ test("board cards show attention only, one row, and compact density", { skip: ch
         sentence: ask?.querySelector("[data-attention]")?.textContent || "",
         progress: [...document.querySelectorAll(".prog-label")].map((node) => node.textContent || ""),
         costName: document.querySelector(".bcard-cost")?.getAttribute("aria-label") || document.querySelector(".bcard-cost")?.textContent,
+        titleFirst: ask?.firstElementChild?.classList.contains("bcard-title") ?? false,
+        tagAfter: Boolean(ask?.firstElementChild?.nextElementSibling?.querySelector(".type-tile") && ask?.firstElementChild?.nextElementSibling?.querySelector(".bcard-id")),
+        needsLabel: ask?.querySelector("[data-attention] .attn-label")?.textContent || "",
+        actInside: Boolean(ask?.querySelector("[data-attention] [data-act]")),
+        id: ask?.querySelector(".bcard-id")?.textContent || "",
+        reason: [...(ask?.querySelectorAll("[data-attention] p") || [])].map((node) => node.textContent || "").find((text) => text && text !== "Needs you") || "",
+        bareCost: Boolean([...cards].find((card) => (card.textContent || "").includes("Needs a spec"))?.querySelector(".bcard-cost")),
+        paidInFoot: Boolean([...cards].find((card) => (card.textContent || "").includes("Ship the ledger"))?.querySelector(".bcard-foot .bcard-cost")),
         nested,
         ring: getComputedStyle(document.querySelector("a.st") || document.body).outlineStyle,
       }
-    })()`) as { articles: number; pills: number; quote: boolean; attentions: number; sentence: string; progress: string[]; costName: string; nested: number; ring: string }
+    })()`) as {
+      articles: number; pills: number; quote: boolean; attentions: number; sentence: string; progress: string[]
+      costName: string; titleFirst: boolean; tagAfter: boolean; needsLabel: string; actInside: boolean; id: string; reason: string
+      bareCost: boolean; paidInFoot: boolean; nested: number; ring: string
+    }
     assert.ok(probe.articles > 0)
     assert.equal(probe.pills, 0)
     assert.equal(probe.quote, false)
     assert.equal(probe.attentions, 1)
     assert.match(probe.sentence, /Which chip stays\?/)
+    assert.equal(probe.titleFirst, true)
+    assert.equal(probe.tagAfter, true)
+    assert.equal(probe.needsLabel, "Needs you")
+    assert.equal(probe.actInside, true)
+    assert.equal(probe.reason.startsWith(probe.id), false)
+    assert.equal(probe.bareCost, false)
+    assert.equal(probe.paidInFoot, true)
     const bare = await page.read(`(() => {
       const card = [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Needs a spec"))
       return card?.querySelector("[data-act]")?.textContent || ""
@@ -212,7 +243,29 @@ test("board cards show attention only, one row, and compact density", { skip: ch
     })()`)
     assert.equal(ring, "2px")
     await page.read(axeSource)
-    const axe = await page.read(`axe.run(document.querySelector("[data-board]"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.id === "nested-interactive").map((item) => item.id))`) as string[]
+    const tones = await page.read(`(async () => {
+      const read = () => {
+        const panel = document.querySelector("[data-attention]")
+        const card = panel?.closest(".bcard")
+        const button = panel?.querySelector("[data-act]")
+        const bg = (node) => node ? getComputedStyle(node).backgroundColor : ""
+        return { panel: bg(panel), card: bg(card), button: bg(button) }
+      }
+      document.documentElement.dataset.theme = "dark"
+      const dark = read()
+      document.documentElement.dataset.theme = "light"
+      const light = read()
+      document.documentElement.dataset.theme = "dark"
+      return { dark, light }
+    })()`) as { dark: { panel: string; card: string; button: string }; light: { panel: string; card: string; button: string } }
+    for (const theme of [tones.dark, tones.light]) {
+      assert.notEqual(theme.panel, "rgba(0, 0, 0, 0)")
+      assert.notEqual(theme.panel, "transparent")
+      assert.notEqual(theme.panel, theme.card)
+      assert.notEqual(theme.button, "rgba(0, 0, 0, 0)")
+      assert.notEqual(theme.button, theme.card)
+    }
+    const axe = await page.read(`axe.run(document.querySelector("[data-board]"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.id === "nested-interactive" || item.id === "color-contrast").map((item) => item.id))`) as string[]
     assert.deepEqual(axe, [])
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -224,9 +277,11 @@ test("board cards show attention only, one row, and compact density", { skip: ch
       const colW = col ? Math.round(col.getBoundingClientRect().width) : 0
       const button = card?.querySelector("[data-act]")
       const buttonH = button ? Math.round(button.getBoundingClientRect().height) : 0
-      return { needs, width, colW, buttonH }
-    })()`) as { needs: string; width: number; colW: number; buttonH: number }
+      const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+      return { needs, width, colW, buttonH, overflow }
+    })()`) as { needs: string; width: number; colW: number; buttonH: number; overflow: number }
     assert.equal(phone.needs, "true")
+    assert.ok(phone.overflow <= 1, `overflow ${phone.overflow}`)
     assert.ok(phone.width > phone.colW - 32, `${phone.width} ${phone.colW}`)
     if (phone.buttonH) assert.ok(phone.buttonH >= 28)
     await page.read(`document.querySelector("[data-display]")?.click(); true`)
