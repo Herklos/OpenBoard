@@ -757,7 +757,7 @@ export type OverlayItem = {
   createdAt?: string
   /** Refused items only. Original args, JSON-safe, at most 4 KB. Omitted for chat. */
   proposal?: unknown
-  /** Refused items only. `via` and the submitter role, when stored. */
+  /** Refused items only. `via` and the submitter role, or `you` when `by.user` is set and there is no role. */
   submitter?: string
   /** Refused items only. Rejection file mtime. */
   rejectedAt?: string
