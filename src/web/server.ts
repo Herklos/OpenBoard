@@ -22,7 +22,8 @@ import { sandboxStatus } from "../sandbox.ts"
 import { projectionFacts } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
 import { contextUpdatedAt, readContext, readNotes } from "../context.ts"
-import { readSavedViews } from "../saved-views.ts"
+import { readRules, rulesVersion } from "../rules.ts"
+import { readSavedViews, viewsRev } from "../saved-views.ts"
 import { BUILTIN_VIEW } from "../view-query.ts"
 import { boardHealth, boardNext, chatSuggestions } from "../health.ts"
 import { setupView } from "../setup.ts"
@@ -690,6 +691,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     if (action.action === "note_delete" && !existsSync(join(boardDir, "notes", `${String(action.args.id)}.md`)))
       return json(res, 404, { error: "not_found" })
+    if (action.action === "rule_change" && action.args.version !== rulesVersion(boardDir))
+      return json(res, 409, { error: "stale_rules", message: "The rules file changed." })
     if (action.action === "approve" || action.action === "reject") {
       const id = String(action.args.id)
       const board = Board.openReadOnly(logPath, config)
@@ -735,6 +738,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         seen = { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: proposal.targetHash }
       } finally { board.close() }
     }
+    if ((action.action === "save_view" || action.action === "delete_view") && typeof action.args.base === "string" && action.args.base !== viewsRev(boardDir))
+      return json(res, 409, { error: "stale", message: "Saved views changed. Reload and try again." })
     const queued = deposit(boardDir, action.action, action.args, seen, new Date(), "web", proposal?.id, meta.click || meta.baseVersion !== undefined ? meta : undefined)
     let warning: string | undefined
     if (action.action === "file" && action.args.kind === "task" && !(Array.isArray(action.args.cites) && action.args.cites.length)) {
@@ -896,6 +901,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const offered = modelsOfferedFromEnv(process.env)
         return json(res, 200, readSettings(root, { templates, offered }))
       }
+      if (path === "/api/rules") return json(res, 200, readRules(boardDir))
       if (path === "/api/context") {
         const context = readContext(boardDir)
         return json(res, 200, {
@@ -908,7 +914,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         })
       }
       if (path === "/api/views") {
-        return json(res, 200, { builtin: [{ name: BUILTIN_VIEW, query: "" }], saved: readSavedViews(boardDir) })
+        return json(res, 200, { builtin: [{ name: BUILTIN_VIEW, query: "" }], saved: readSavedViews(boardDir), rev: viewsRev(boardDir) })
       }
       if (path === "/api/setup") {
         const board = Board.openReadOnly(logPath, config)
@@ -944,6 +950,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
             agent: search.get("agent") ?? undefined,
             type: search.get("type") ?? undefined,
             blocked: search.get("blocked") === "1",
+            done: search.get("done") ?? undefined,
           }))
         } finally { board.close() }
       }

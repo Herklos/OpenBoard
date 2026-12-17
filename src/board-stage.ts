@@ -8,10 +8,19 @@ import { stepTitle } from "./text.ts"
 import { unrecordedLease, waitingEntry } from "./views.ts"
 
 export type BoardStage = "draft" | "ready" | "running" | "review" | "needs_you" | "done" | "failed" | "cancelled"
-export type StageExtra = { ownerBlock?: boolean; budgetStop?: boolean; doneAt?: string }
+export type StageExtra = { ownerBlock?: boolean; budgetStop?: boolean; doneAt?: string; doneWithinMs?: number }
 
-const WEEK = 7 * 24 * 60 * 60 * 1000
-const VISIBLE = ["draft", "ready", "running", "review", "needs_you", "done"] as const
+const DAY = 24 * 60 * 60 * 1000
+const WEEK = 7 * DAY
+const MONTH = 30 * DAY
+const DONE_WINDOW: Record<string, number> = { "24h": DAY, "7d": WEEK, "30d": MONTH, all: Number.POSITIVE_INFINITY }
+
+export type DonePeriod = "24h" | "7d" | "30d" | "all"
+
+export function donePeriod(value: string | undefined): DonePeriod {
+  return value === "24h" || value === "30d" || value === "all" || value === "7d" ? value : "7d"
+}
+const VISIBLE = ["needs_you", "draft", "ready", "running", "review", "done"] as const
 const BOARD_KINDS = new Set(["task", "spec", "spec_row", "epic", "milestone"])
 const TYPE_WORD: Record<string, string> = {
   feature: "Feature", bug: "Bug", chore: "Chore", spike: "Spike", deploy: "Deploy", incident: "Incident",
@@ -34,7 +43,7 @@ function leaseOn(record: BoardRecord, now: Date): boolean {
   return Date.parse(lease.expiresAt) > now.getTime()
 }
 
-/** Derived column. Failed and cancelled are off the board. Done older than 7 days is omitted. */
+/** Derived column. Failed and cancelled are off the board. Done outside the window is omitted. */
 export function stageOf(record: BoardRecord, config: Config, now: Date, extra: StageExtra = {}): BoardStage | null {
   if (record.run.phase === "cancelled" || record.status === "cancelled") return "cancelled"
   if (record.run.phase === "failed" || record.status === "failed") return "failed"
@@ -44,7 +53,8 @@ export function stageOf(record: BoardRecord, config: Config, now: Date, extra: S
   if (record.run.phase === "awaiting_approval" || record.run.phase === "held" || extra.ownerBlock || budget) return "needs_you"
   if (record.run.phase === "done" || record.status === "done") {
     const at = extra.doneAt ? Date.parse(extra.doneAt) : NaN
-    if (Number.isFinite(at) && now.getTime() - at <= WEEK) return "done"
+    const window = extra.doneWithinMs ?? WEEK
+    if (Number.isFinite(at) && now.getTime() - at <= window) return "done"
     return null
   }
   if (klass === "manager") return "draft"
@@ -362,6 +372,7 @@ function cardAttention(record: BoardRecord, input: {
   type: string
 }): CardAttention | undefined {
   const retry: CardAction = { verb: "requeue", label: "Retry", oneTap: true }
+  const addSpec: CardAction = { verb: "open", label: "Add spec", oneTap: false }
   if (input.stage === "failed" || record.run.phase === "failed" || record.status === "failed") {
     const stop = cardStop(input.events, record.id)
     const limit = stop?.reason === "step_limit" && typeof stop.limit === "number" ? stop.limit : undefined
@@ -399,7 +410,7 @@ function cardAttention(record: BoardRecord, input: {
     if (input.budget && typeof input.budget.used === "number" && typeof input.budget.limit === "number") {
       return { tone: "needs", code: "budget", text: `Budget reached: ${money(input.budget.used)} of ${money(input.budget.limit)}. ${input.budget.paused} task paused.` }
     }
-    if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done." }
+    if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done.", action: addSpec }
     if (gate) return { tone: "needs", code: "approve", text: ATTENTION_FALLBACK.needs, action: { verb: "approve", label: "Accept", oneTap: true } }
     return { tone: "needs", code: "needs", text: ATTENTION_FALLBACK.needs }
   }
@@ -423,7 +434,7 @@ function cardAttention(record: BoardRecord, input: {
     const name = provider.charAt(0).toUpperCase() + provider.slice(1)
     return { tone: "warn", code: "provider_down", text: `${name} requests are failing. Retrying at ${new Date(until).toISOString().slice(11, 16)}.` }
   }
-  if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done." }
+  if (input.noSpec) return { tone: "warn", code: "no_spec", text: "No spec yet. Add one so the builder knows when it is done.", action: addSpec }
 }
 
 function cardContract(record: BoardRecord, input: {
@@ -476,12 +487,13 @@ export type BoardOptions = {
   noEpic: number
 }
 
-export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: string; epic?: string; agent?: string; type?: string; blocked?: boolean }): {
+export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: string; epic?: string; agent?: string; type?: string; blocked?: boolean; done?: string }): {
   columns: { stage: string; cards: TabCard[] }[]
   offscreen: { failed: number; cancelled: number; columns: { stage: string; cards: TabCard[] }[] }
   counts: { all: number; features: number; bugs: number; ops: number }
   total: number
   options: BoardOptions
+  done: { period: DonePeriod; hidden: number; total: number; counts: Record<DonePeriod, number> }
 } {
   const scope = opts.scope === "features" || opts.scope === "bugs" || opts.scope === "ops" ? opts.scope : "all"
   const needle = (opts.q ?? "").trim().toLowerCase().replace(/^#/, "")
@@ -489,6 +501,8 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
   const agentWanted = new Set(listParam(opts.agent).map((role) => role.toLowerCase()))
   const typeWanted = new Set(listParam(opts.type).map((type) => type.toLowerCase()))
   const blockedOnly = opts.blocked === true
+  const period = donePeriod(opts.done)
+  const doneCounts: Record<DonePeriod, number> = { "24h": 0, "7d": 0, "30d": 0, all: 0 }
   const records = board.records()
   const byId = new Map(records.map((record) => [record.id, record]))
   const events = board.events
@@ -529,20 +543,33 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
     let history: { created: string; updated: string; entries: readonly HistoryEntry[] } | undefined
     try { history = board.history(record.id) } catch { history = undefined }
     const doneAt = history?.updated ?? ""
+    const finished = record.run.phase === "done" || record.status === "done"
+    const at = finished ? Date.parse(doneAt) : NaN
+    const age = Number.isFinite(at) ? opts.now.getTime() - at : null
     const stage = stageOf(record, board.config, opts.now, {
       ownerBlock: blocks.length > 0 || !!guard,
       budgetStop,
       doneAt,
+      doneWithinMs: DONE_WINDOW[period],
     })
-    if (!stage) continue
     const epics = epicAncestors(record, byId)
     const role = cardRole(record)
     const blocked = depends.length > 0
-    staged.push({ record, stage, type, role, epics, blocked })
     const passes = (!epicWanted.size || [...epics].some((id) => epicWanted.has(id)) || (epicWanted.has("none") && epics.size === 0))
       && (!agentWanted.size || agentWanted.has(role.toLowerCase()))
       && (!typeWanted.size || typeWanted.has(type.toLowerCase()))
       && (!blockedOnly || blocked)
+    if (finished && age !== null && passes && inScope(type, record, scope)) {
+      const hay = [record.id, record.title, ...record.tags].join(" ").toLowerCase()
+      if (!needle || hay.includes(needle)) {
+        doneCounts.all++
+        if (age <= DAY) doneCounts["24h"]++
+        if (age <= WEEK) doneCounts["7d"]++
+        if (age <= MONTH) doneCounts["30d"]++
+      }
+    }
+    if (!stage) continue
+    staged.push({ record, stage, type, role, epics, blocked })
     const scopes = {
       features: inScope(type, record, "features"),
       bugs: inScope(type, record, "bugs"),
@@ -631,5 +658,6 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
     counts,
     total: columnTotal,
     options: { epics, agents, types, noEpic: staged.filter((item) => item.epics.size === 0).length },
+    done: { period, hidden: doneCounts.all - doneCounts[period], total: doneCounts.all, counts: doneCounts },
   }
 }

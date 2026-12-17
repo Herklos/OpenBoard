@@ -617,6 +617,14 @@ function httpUrl(value: unknown, subject: string, path: string): string {
   fieldError(subject, path, rule, next)
 }
 
+function checkedRule(value: unknown, verdict: string): string | undefined {
+  if (value === undefined) return
+  if (verdict !== "reject") throw new BoardError("schema_invalid", "A rule id is only cited on reject.", "Omit rule, or reject.")
+  if (typeof value !== "string" || !/^[A-Z][A-Z0-9]{0,15}$/.test(value))
+    throw new BoardError("schema_invalid", "rule must be a rule id such as OB5.", "Cite the rule the work breaks.")
+  return value
+}
+
 function checkedCriteria(value: unknown): { id: string; state: "pass" | "fail" | "na" }[] | undefined {
   if (value === undefined) return
   const next = "Pass one {id, state} per acceptance item, with state pass, fail or na, each id once."
@@ -1937,13 +1945,14 @@ export class Board {
     return this.rec(id)
   }
 
-  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number; criteria?: unknown }): BoardRecord {
+  verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number; criteria?: unknown; rule?: unknown }): BoardRecord {
     this.sweep()
     this.touch(session)
     const r = this.rec(id)
     const l = this.holder(r, session)
     if (!this.isVerifyStage(r)) throw new BoardError("wrong_tool", `${id} is not at a verification stage.`, "Use board_submit.")
     const criteria = checkedCriteria(v.criteria)
+    const rule = checkedRule(v.rule, v.verdict)
     if (v.verdict === "accept" && criteria?.some((item) => item.state === "fail"))
       throw new BoardError("criteria_failed", "An accept cannot record a failed acceptance item.", "Use reject, and set that item to fail.")
     const e = this.entry(r) as Extract<FlowEntry, { step: string }>
@@ -1977,13 +1986,13 @@ export class Board {
     const loops = r.run.loops + 1
     const max = e.max_loops ?? 3
     if (loops >= max) {
-      if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}`, fields })
-      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, pending, fields })
+      if ((e.on_exhausted ?? "human") === "fail") this.commit("held", { id, phase: "failed", status: "failed", loops, reason: `loop_exhausted: ${v.reason}`, ...(rule ? { rule } : {}), fields })
+      else this.commit("held", { id, phase: "held", loops, reason: `loop_exhausted: ${v.reason}`, pending, ...(rule ? { rule } : {}), fields })
       return this.rec(id)
     }
     const target = e.on_reject ? r.flow.findIndex((x) => "step" in x && x.step === e.on_reject) : r.run.pos - 1
     if (target < 0) throw new BoardError("bad_workflow", `on_reject target ${e.on_reject} not found.`)
-    this.commit("advanced", { id, pos: target, phase: "queued", loops, reason: v.reason, fields })
+    this.commit("advanced", { id, pos: target, phase: "queued", loops, reason: v.reason, ...(rule ? { rule } : {}), fields })
     return this.rec(id)
   }
 

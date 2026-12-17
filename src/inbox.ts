@@ -12,6 +12,7 @@ import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
 import { applyContextSave, deleteAgentNote } from "./context.ts"
+import { applyRuleChange } from "./rules.ts"
 import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
 import { clip } from "./text.ts"
@@ -19,7 +20,7 @@ import { resolveRelation } from "./relations.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete", "link", "unlink", "repeat", "save_view", "delete_view"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -439,6 +440,10 @@ export function applyItem(board: Board, item: InboxItem): unknown {
       case "note_delete":
         deleteAgentNote(boardLayout(board.logPath).boardDir, String(item.args.id ?? ""))
         result = { deleted: item.args.id }
+        break
+      case "rule_change":
+        applyRuleChange(boardLayout(board.logPath).boardDir, item.args)
+        result = { id: item.args.id, status: item.args.status }
         break
       case "save_view":
         applySaveView(boardLayout(board.logPath).boardDir, item.args)

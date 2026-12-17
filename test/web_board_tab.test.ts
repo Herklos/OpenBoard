@@ -55,6 +55,49 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
+test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review, Done", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const feature = readyTask({ board } as never, "Ship the ledger")
+  const spec = board.records().find((record) => record.kind === "spec_row")!
+  board.file({ kind: "spec_row", title: "Draft spec" }, "owner")
+  const asked = board.file({ kind: "task", title: "Which chip?", cites: [spec.id] }, "owner")
+  assert.ok(feature)
+  board.claim("builder", { session: "s-q", model: "openai/gpt-6.2-sol", agent: "builder" }, asked.id)
+  board.requestApproval("s-q", asked.id, "ask", { summary: "Which chip stays?", options: [{ id: "keep", label: "Keep", recommended: true }] })
+  board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const order = ["needs_you", "draft", "ready", "running", "review", "done"]
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    const until = Date.now() + 30_000
+    let tabs: string[] = []
+    while (Date.now() < until) {
+      tabs = (await page.read(`[...document.querySelectorAll("[data-col]")].map((node) => node.getAttribute("data-col"))`) ?? []) as string[]
+      if (tabs.length >= 6) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.deepEqual(tabs, order)
+    const pressed = String(await page.read(`[...document.querySelectorAll("[data-col]")].find((node) => node.getAttribute("aria-pressed") === "true")?.getAttribute("data-col") || ""`))
+    assert.equal(pressed, "needs_you")
+    const stages = (await page.read(`[...document.querySelectorAll("[data-board] [data-stage]")].map((node) => node.getAttribute("data-stage"))`) ?? []) as string[]
+    assert.deepEqual(stages, order)
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 })
+    const landed = String(await page.read(`document.querySelector(".bcard[aria-current='true']")?.closest("[data-stage]")?.getAttribute("data-stage") || ""`))
+    assert.equal(landed, "draft")
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
 test("board tab columns, scope, search and contrast at 1280, 820 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
   const browser = findChrome()
   assert.ok(browser)
@@ -132,7 +175,7 @@ test("board tab columns, scope, search and contrast at 1280, 820 and 390", { ski
           assert.ok(phone.pageWidth <= phone.inner + 1, `${theme} page overflow ${phone.pageWidth}`)
           assert.ok(phone.cards.some((card) => card.svg && card.label), `${theme} type icon`)
           assert.ok(phone.cards.every((card) => card.svg && card.letter === ""), `${theme} type letter`)
-          assert.ok(phone.cards.every((card) => !card.now.includes("_") && card.now.toLowerCase() !== card.pill.toLowerCase()), `${theme} step chip`)
+          assert.ok(phone.cards.every((card) => card.pill === "" && card.now === ""), `${theme} no status bar or step chip`)
         }
         const axe = await page.read(`axe.run(document.querySelector("[data-board]"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.nodes.slice(0, 3).map((node) => node.target.join(" ") + " [" + node.html.slice(0, 120) + "]").join(" | ")))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)

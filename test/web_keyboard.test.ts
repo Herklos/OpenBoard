@@ -174,13 +174,13 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
       const style = card ? getComputedStyle(card) : null
       return {
         title: card?.querySelector(".bcard-title")?.textContent?.trim() ?? "",
-        focus: document.activeElement === card,
+        focus: document.activeElement === card?.querySelector("a.st"),
         outline: style?.outlineWidth ?? "",
         offset: style?.outlineOffset ?? "",
         hint: document.querySelector(".list-hint")?.textContent?.trim() ?? "",
       }
     })()`) as { title: string; focus: boolean; outline: string; offset: string; hint: string }
-    assert.equal(first.title, "Saved filters")
+    assert.equal(first.title, "Filter chips")
     assert.equal(first.focus, true)
     assert.equal(first.outline, "2px")
     assert.equal(first.offset, "2px")
@@ -190,9 +190,9 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await page.read(key("j"))
     assert.equal(await page.read(`document.querySelector(".list-hint") === null`), true)
     await page.read(key("j"))
-    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Filter chips")
+    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Export CSV")
     await page.read(key("k"))
-    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Saved filters")
+    assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Filter chips")
     await page.read(key("Enter"))
     await ready(page, `Boolean(document.querySelector(".drawer"))`)
     await ready(page, `location.hash.includes("card=")`)
@@ -231,11 +231,79 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await ready(page, `document.querySelector("h1")?.textContent?.includes("Home")`)
     await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
     const fineMore = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim()).join("|")`) ?? "")
-    assert.match(fineMore, /Agents/)
-    assert.match(fineMore, /theme/i)
+    assert.equal(fineMore, "Activity|Stats|Settings")
+    assert.equal(fineMore.includes("Agents"), false)
+    assert.equal(/theme/i.test(fineMore), false)
     assert.equal(fineMore.includes("Keyboard shortcuts"), false)
     await page.read(key("?"))
     await ready(page, `Boolean(document.querySelector(".dialog"))`)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("narrow board keys stay in the visible column and switch it", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  board.file({ kind: "spec_row", title: "Alpha draft" }, "planner")
+  board.file({ kind: "spec_row", title: "Beta draft" }, "planner")
+  board.file({ kind: "task", title: "Gamma ready", workflow: "chore" }, "owner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await openChrome(browser)
+  const column = `(() => {
+    const on = document.querySelector(".bcol.is-on, .bcol-fold.is-on")
+    const current = document.querySelector(".bcard[aria-current='true']")
+    const pressed = document.querySelector("[data-col-switch] [aria-pressed='true']")
+    return {
+      stage: on?.getAttribute("data-stage") ?? "",
+      title: current?.querySelector(".bcard-title")?.textContent?.trim() ?? "",
+      hidden: Boolean(current && getComputedStyle(current.closest(".bcol, .bcol-fold")).display === "none"),
+      pressed: pressed?.getAttribute("data-col") ?? "",
+    }
+  })()`
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
+    await ready(page, `document.querySelectorAll(".bcard").length >= 3`)
+    await ready(page, `document.querySelector(".bcol.is-on")?.getAttribute("data-stage") === "draft"`)
+    await page.read(key("j"))
+    let state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.title, "Alpha draft")
+    assert.equal(state.hidden, false)
+    assert.equal(state.stage, "draft")
+    await page.read(key("j"))
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.title, "Beta draft")
+    assert.equal(state.stage, "draft")
+    await page.read(key("ArrowDown"))
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.title, "Beta draft")
+    assert.equal(state.stage, "draft")
+    await page.read(key("ArrowRight"))
+    await ready(page, `document.querySelector(".bcol.is-on, .bcol-fold.is-on")?.getAttribute("data-stage") === "ready"`)
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.stage, "ready")
+    assert.equal(state.pressed, "ready")
+    assert.equal(state.hidden, false)
+    await page.read(key("j"))
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.title, "Gamma ready")
+    assert.equal(state.stage, "ready")
+    await page.read(key("ArrowLeft"))
+    await ready(page, `document.querySelector(".bcol.is-on, .bcol-fold.is-on")?.getAttribute("data-stage") === "draft"`)
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.stage, "draft")
+    assert.equal(state.pressed, "draft")
+    await page.read(key("k"))
+    state = await page.read(column) as { stage: string; title: string; hidden: boolean; pressed: string }
+    assert.equal(state.stage, "draft")
+    assert.equal(state.hidden, false)
+    assert.notEqual(state.title, "Gamma ready")
   } finally {
     await page.close()
     await web.close()
