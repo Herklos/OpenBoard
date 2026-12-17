@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { inboxItems, inboxRefused, refresh, writerAlive, type InboxItem } from "../data.ts"
 import { decisionOf, type DecisionAction, type DecisionKind } from "./state.ts"
 
@@ -33,16 +33,21 @@ export function useDecision(id: string, badge: string): DecisionView {
   const [live, setLive] = useState("")
   const [tick, setTick] = useState(0)
   const prev = useRef<{ kind: DecisionKind; action: DecisionAction }>({ kind: "idle", action: "approve" })
+  const pending = useRef<{ action: DecisionAction; at: number } | null>(null)
   const stamp = useRef<{ requestId: string; age: number; at: number } | null>(null)
   const card = useRef(id)
   const switched = card.current !== id
-  if (switched) card.current = id
+  if (switched) {
+    card.current = id
+    pending.current = null
+  }
   const sentNow = switched ? null : sent
   const appliedNow = switched ? null : applied
   const liveNow = switched ? "" : live
   useEffect(() => {
     stamp.current = null
     prev.current = { kind: "idle", action: "approve" }
+    pending.current = null
     setSent(null)
     setApplied(null)
     setLive("")
@@ -54,6 +59,7 @@ export function useDecision(id: string, badge: string): DecisionView {
     refused: inboxRefused.value,
     writerAlive: alive,
     sentAt: sentNow?.at,
+    awaiting: badge === "Needs review",
     now: Date.now(),
   })
   let kind = raw.kind
@@ -80,10 +86,19 @@ export function useDecision(id: string, badge: string): DecisionView {
     return () => clearTimeout(timer)
   }, [id, inboxItems.value, writerAlive.value, tick])
   useEffect(() => {
+    if (pendingKind(kind)) {
+      pending.current = { action, at: sentNow?.at ?? pending.current?.at ?? Date.now() }
+    } else if (kind === "refused" && pending.current) {
+      const sentAge = Date.now() - pending.current.at
+      const newer = inboxRefused.value.some((row) => row.target === id && (row.action === "approve" || row.action === "reject") && row.ageMs <= 600000 && row.ageMs <= sentAge)
+      if (newer) pending.current = null
+    }
     const was = prev.current
-    if (pendingKind(was.kind) && kind === "idle" && badge !== "Needs review") {
-      setApplied({ action: was.action, badge })
-      setLive(was.action === "approve" ? `Approved. Moved to ${badge}.` : `Rejected. Moved back to ${badge}.`)
+    const remembered = pending.current
+    if (remembered && kind === "idle" && badge !== "Needs review") {
+      pending.current = null
+      setApplied({ action: remembered.action, badge })
+      setLive(remembered.action === "approve" ? `Approved. Moved to ${badge}.` : `Rejected. Moved back to ${badge}.`)
     } else if (kind === "queued" && was.kind !== "queued" && was.kind !== "slow") {
       setLive(action === "approve" ? "Approval sent." : "Rejection sent.")
     } else if (kind === "offline" && was.kind !== "offline") {
@@ -93,19 +108,38 @@ export function useDecision(id: string, badge: string): DecisionView {
       setLive(action === "approve" ? `Approval didn\u2019t apply. ${reason}` : `Rejection didn\u2019t apply. ${reason}`)
     }
     prev.current = { kind, action }
-  }, [kind, action, badge, raw.reason, id])
-  useEffect(() => {
-    if (!appliedNow) return
-    const root = document.querySelector?.(".drawer")
-    const active = document.activeElement
-    if (!(active instanceof Node) || !root?.contains(active)) document.getElementById?.("card-title")?.focus({ preventScroll: true })
-  }, [appliedNow])
+  }, [kind, action, badge, raw.reason, id, sentNow, inboxRefused.value])
   const mark = (next: DecisionAction) => {
     setSent({ action: next, at: Date.now() })
     void refresh()
   }
   const word = action === "approve" ? "Approv" : "Reject"
   const hold = kind === "queued" || kind === "slow" || kind === "offline"
+  useLayoutEffect(() => {
+    if (!appliedNow || hold) return
+    let stop = false
+    const place = () => {
+      if (stop) return
+      const root = document.querySelector?.(".drawer")
+      const active = document.activeElement
+      const inside = active instanceof Node && Boolean(root?.contains(active))
+      const foot = inside && typeof (active as Element).closest === "function" && Boolean((active as Element).closest(".drawer-foot"))
+      if (!inside || foot) document.getElementById?.("card-title")?.focus({ preventScroll: true })
+    }
+    place()
+    let inner = 0
+    const outer = typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => {
+      place()
+      inner = requestAnimationFrame(place)
+    }) : 0
+    return () => {
+      stop = true
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(outer)
+        cancelAnimationFrame(inner)
+      }
+    }
+  }, [appliedNow, hold])
   const showApplied = Boolean(appliedNow) && kind === "idle"
   const pill = kind === "queued" || kind === "slow"
     ? { text: action === "approve" ? "Approving\u2026" : "Rejecting\u2026", tone: "accent" as const }

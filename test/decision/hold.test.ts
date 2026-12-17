@@ -153,12 +153,12 @@ await build({
   stdin: {
     contents: `import { h } from "preact"
 import { useDecision } from "./src/web/app/decision/use-decision.ts"
-import { writerAlive } from "./src/web/app/data.ts"
+import { writerAlive, inboxItems, inboxRefused } from "./src/web/app/data.ts"
 export { render, h } from "preact"
-export { writerAlive }
-export function Probe({ id }) {
-  const view = useDecision(id, "Needs review")
-  return h("div", null, h("button", { onClick: () => view.mark("approve") }, "go"), h("span", null, (view.pill?.text ?? "") + "|" + (view.callout?.title ?? "")))
+export { writerAlive, inboxItems, inboxRefused }
+export function Probe({ id, badge }) {
+  const view = useDecision(id, badge ?? "Needs review")
+  return h("div", null, h("button", { onClick: () => view.mark("approve") }, "go"), h("span", null, (view.pill?.text ?? "") + "|" + (view.callout?.title ?? "") + "|" + (view.callout?.body ?? "") + "|" + view.live))
 }`,
     resolveDir: new URL("../..", import.meta.url).pathname,
     sourcefile: "hold-entry.tsx",
@@ -203,5 +203,48 @@ test("approving one card does not hold the next card", async () => {
   await flush()
   assert.equal(root.textContent.includes("Approving"), false)
   assert.equal(root.textContent.includes("Approval sent"), false)
+  hold.render(null, root)
+})
+
+test("retry after a refusal still reaches the approved callout when the badge leaves needs review", async () => {
+  hold.writerAlive.value = true
+  hold.inboxItems.value = []
+  hold.inboxRefused.value = []
+  const root = (globalThis as { document: { createElement: (name: string) => { textContent: string; childNodes: never[]; click: () => void } } }).document.createElement("div")
+  ;(globalThis as { document: { body: { appendChild: (node: unknown) => void } } }).document.body.appendChild(root)
+  const draw = (badge: string) => {
+    hold.render(hold.h(hold.Probe, { id: "T-2", badge }), root)
+  }
+  draw("Needs review")
+  await flush()
+  button(root as unknown as { nodeType: number; nodeName: string; childNodes: never[]; click: () => void })!.click()
+  await flush()
+  assert.match(root.textContent, /Approving/)
+  hold.inboxRefused.value = [{
+    id: "r1",
+    action: "approve",
+    target: "T-2",
+    message: "The card changed before your decision arrived.",
+    next: "",
+    code: "stale_approval",
+    path: "r1.json",
+    ageMs: 30,
+    ids: [],
+  }]
+  await flush()
+  await new Promise((resolve) => setTimeout(resolve, 40))
+  assert.match(root.textContent, /didn\u2019t apply/)
+  hold.inboxRefused.value = [{ ...hold.inboxRefused.value[0], ageMs: 120000 }]
+  button(root as unknown as { nodeType: number; nodeName: string; childNodes: never[]; click: () => void })!.click()
+  await flush()
+  assert.match(root.textContent, /Approving/)
+  await new Promise((resolve) => setTimeout(resolve, 5200))
+  assert.equal(root.textContent.includes("Approved"), false)
+  draw("Ready")
+  await flush()
+  assert.match(root.textContent, /Approved/)
+  assert.match(root.textContent, /Moved to Ready/)
+  assert.match(root.textContent, /Approved\. Moved to Ready\./)
+  hold.inboxRefused.value = []
   hold.render(null, root)
 })
