@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Settings, Attachments: opt in with `attachments.commit` so attachment files are committed with the repo. The default still ignores `.board/attachments/`. Turning it on backs up `.gitignore`. `.board/cache/` stays ignored. The page shows how full the 1 GB store is, and how to use Git LFS.
+- A HEIC photo can show a JPEG preview. The file itself stays a binary blob. Previews live in `.board/cache/` and that folder is safe to delete.
+
+### Migration
+- None.
+
 ## 0.12.4 - 2026-12-17
 
 ### Changed

@@ -44,6 +44,8 @@ import { modelsOfferedFromEnv } from "../models.ts"
 import { readSettings, setPaused, SettingsError, writeSettings } from "../settings.ts"
 import { fileURLToPath } from "node:url"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
+import { servePreview } from "../attachments/preview.ts"
+import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
 
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
@@ -849,6 +851,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
+      if (method === "POST" && path === "/api/attachments/commit") {
+        void postAttachmentCommit(req, res, { root, boardDir, write, json, empty, writeChecks, acceptWrite, readLimited }).catch(() => { if (!res.headersSent) empty(res, 500) })
+        return
+      }
       if ((method === "PUT" && path === "/api/settings") || (method === "POST" && path === "/api/settings/pause")) {
         void handleSettings(req, res, method === "POST").catch(() => { if (!res.headersSent) empty(res, 500) })
         return
@@ -903,6 +909,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/favicon.ico") return empty(res, 204)
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
+      const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
+      if (preview) {
+        void servePreview(req, res, boardDir, preview[1]!).catch(() => { if (!res.headersSent) empty(res, 500) })
+        return
+      }
+      if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, write))
       const attachment = /^\/api\/attachment\/([^/]+)$/.exec(path)
       if (attachment) return getAttachment(req, res, boardDir, attachment[1]!)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))

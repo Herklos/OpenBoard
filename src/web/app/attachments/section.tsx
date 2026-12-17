@@ -1,11 +1,14 @@
 import { h } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
-import { Bot, MessageSquare, Plus } from "lucide-preact"
+import { Bot, ImageOff, MessageSquare, Plus } from "lucide-preact"
 import { postAction } from "../data.ts"
 import { toast } from "../ui/toast.tsx"
 import { loadScreen } from "../states.tsx"
 import { authorLabel, attachmentGroups, liveLine, sessionPhrase } from "./lines.ts"
-import { attachLabel, CAP, IMAGE, liveCount, type AttachItem } from "./state.ts"
+import { heicUploadNote, isHeicName, isShot, tileLabel } from "./heic/text.ts"
+import { useHeicView } from "./heic/view.ts"
+import { useCap } from "../storage/mode.ts"
+import { attachLabel, formatBytes, liveCount, type AttachItem } from "./state.ts"
 import { AttachChip, FileButton, RemoveButton, saveAttachment } from "./chip.tsx"
 import { authed, useBlob, useSurfaceFiles, useUploads } from "./upload.ts"
 
@@ -13,14 +16,24 @@ export type SavedAttachment = { sha256: string; name: string; type: string; byte
 
 const detach = (id: string, sha256: string) => { void authed("/api/action", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "detach", id, sha256 }) }).catch(() => {}) }
 
-function Thumb(props: { item: AttachItem; readOnly: boolean; noRemove: boolean; sessionText: string; onOpen: () => void; onRemove: () => void }) {
-  const url = useBlob(props.item.sha256 ?? "")
+function Thumb(props: { item: AttachItem; readOnly: boolean; noRemove: boolean; sessionText: string; onOpen: () => void; onRemove: () => void; onNoPreview?: () => void }) {
+  const heic = isHeicName(props.item.name)
+  const view = useHeicView(heic ? props.item.sha256 ?? "" : "")
+  const url = useBlob(heic ? "" : props.item.sha256 ?? "")
   const item = props.item
   const sr = item.role ? `, by ${item.role}${props.sessionText ? `, ${props.sessionText}` : ""}` : ", added by you"
+  const note = item.note ? `. Note: ${item.note}` : ""
+  useEffect(() => { if (heic && view.state === "none") props.onNoPreview?.() }, [heic, view.state])
+  const label = heic ? `${tileLabel(item.name, item.size, view.state, sr)}${note}` : `${item.name}${sr}${note}`
+  const src = heic ? (view.state === "preview" || view.state === "original" ? view.url : "") : url || item.preview
+  const by = h("span", { class: "att-by", "aria-hidden": "true" }, item.role ? h(Bot, { size: 12, "aria-hidden": "true" }) : null, item.role || "you", item.note ? h(MessageSquare, { size: 12, "aria-hidden": "true" }) : null)
   return h("div", { class: "att-c", role: "listitem" },
-    h("button", { type: "button", class: "att-th", "aria-label": `${item.name}${sr}${item.note ? `. Note: ${item.note}` : ""}`, onClick: props.onOpen },
-      h("img", { src: url || item.preview, alt: "" }),
-      h("span", { class: "att-by", "aria-hidden": true }, item.role ? h(Bot, { size: 12, "aria-hidden": true }) : null, item.role || "you", item.note ? h(MessageSquare, { size: 12, "aria-hidden": true }) : null)),
+    h("button", { type: "button", class: heic && view.state === "none" ? "att-th att-nopv" : "att-th", "aria-label": label, onClick: props.onOpen },
+      src ? h("img", { src, alt: "" }) : null,
+      heic && (view.state === "preview" || view.state === "original") ? h("span", { class: "att-badge", "aria-hidden": "true" }, "HEIC") : null,
+      heic && view.state === "none" ? h("span", { class: "att-miss" }, h(ImageOff, { size: 16, "aria-hidden": "true" }), `HEIC photo, ${formatBytes(item.size)}`) : null,
+      heic ? null : by),
+    heic ? by : null,
     props.readOnly || props.noRemove ? null : h(RemoveButton, { name: item.name, onClick: props.onRemove }))
 }
 
@@ -73,7 +86,9 @@ export function AttachSection(props: { id: string; saved: SavedAttachment[]; rea
     ...uploads.items.filter((item) => item.s !== "done" || !item.sha256 || !props.saved.some((row) => row.sha256 === item.sha256)),
   ]
   const groups = attachmentGroups(all)
-  const images = groups.flatMap((group) => group.items.filter((item) => item.s === "done" && IMAGE.test(item.type)))
+  const cap = useCap()
+  const announced = useRef(new Set<string>())
+  const images = groups.flatMap((group) => group.items.filter((item) => item.s === "done" && isShot(item)))
   const count = liveCount(all)
   const label = attachLabel(all, "Add")
   const restore = (row: SavedAttachment) => { window.clearTimeout(timer.current); timer.current = 0; setGone(null); setHidden((curr) => curr.filter((sha) => sha !== row.sha256)); setNote(`${row.name} restored`) }
@@ -99,16 +114,20 @@ export function AttachSection(props: { id: string; saved: SavedAttachment[]; rea
     },
   },
   h("div", { class: "section-head" }, h("h3", null, "Attachments", count ? h("span", { class: "att-z" }, ` ${count}`) : null), props.readOnly ? null : h(FileButton, { label: label.text, disabled: label.disabled, describedBy: "drawer-limit", icon: Plus, onFiles: uploads.addFiles })),
-  h("span", { class: "clip", id: "drawer-limit" }, CAP),
+  h("span", { class: "clip", id: "drawer-limit" }, cap),
   groups.length ? groups.map((group) => {
     const id = `att-${props.id}-${group.purpose}`
-    const shots = group.items.filter((item) => item.s === "done" && IMAGE.test(item.type))
+    const shots = group.items.filter((item) => item.s === "done" && isShot(item))
     const files = group.items.filter((item) => !shots.includes(item))
     const phrase = (item: AttachItem) => sessionPhrase(item.session, item.session ? ordinals.get(item.session) : undefined)
     return h("div", { key: group.purpose },
       h("h4", { class: "att-h", id }, group.title, " ", h("span", null, String(group.items.length))),
       h("div", { class: "att", role: "list", "aria-labelledby": id },
-        shots.length ? h("div", { class: "att-g", role: "none" }, shots.map((item) => h(Thumb, { key: item.key, item, readOnly: props.readOnly, noRemove: !!props.noRemove, sessionText: item.role ? phrase(item) : "", onOpen: () => setOpen(images.indexOf(item)), onRemove: () => dropSaved(item.sha256 ?? item.key) }))) : null,
+        shots.length ? h("div", { class: "att-g", role: "none" }, shots.map((item) => h(Thumb, { key: item.key, item, readOnly: props.readOnly, noRemove: !!props.noRemove, sessionText: item.role ? phrase(item) : "", onOpen: () => setOpen(images.indexOf(item)), onRemove: () => dropSaved(item.sha256 ?? item.key), onNoPreview: () => {
+          if (!isHeicName(item.name) || item.key === item.sha256 || announced.current.has(item.key)) return
+          announced.current.add(item.key)
+          setNote(heicUploadNote(item.name))
+        } }))) : null,
         files.map((item) => {
           const noteId = item.note ? `note-${item.sha256 ?? item.key}` : ""
           const chip = h(AttachChip, { key: item.key, item, list: !item.note, describedBy: noteId || undefined, author: authorLabel(item.role), sessionText: item.role && phrase(item) ? `, ${phrase(item)}` : undefined, readOnly: props.readOnly, noRemove: props.noRemove, onRemove: dropSaved, onRetry: uploads.retry, onOpen: (key: string) => { const row = all.find((entry) => entry.key === key); if (row?.sha256) void saveAttachment(row.sha256, row.name) } })

@@ -18,3 +18,7 @@
 .att-note{margin:var(--space-1) 0 0;padding-inline-start:var(--space-2);border-inline-start:2px solid var(--border-strong);color:var(--ink-2);font-size:var(--t-meta);overflow-wrap:anywhere}
 .lb-cap{max-width:60ch;margin:var(--space-3) auto 0;font-size:var(--t-row);color:var(--ink-2)}
 .lb-cap b{color:var(--ink)}
+.att-badge{position:absolute;top:4px;left:4px;padding:0 4px;border-radius:var(--r-chip);background:var(--surface-1);color:var(--ink);font:600 12px var(--font-mono)}
+.att-nopv,.att-miss,.att-fallback{display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink)}
+.att-nopv{justify-content:center;border-style:dashed}
+.att-fallback h3{margin:0;color:var(--ink);text-transform:none}

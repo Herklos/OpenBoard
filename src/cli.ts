@@ -22,7 +22,7 @@ import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { loginCommand } from "./login.ts"
 import { foreignOpencodeHold, holderMessage, stopBoard } from "./stop.ts"
-import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, desktopPluginStatus, devPluginEntry, devPluginWarning, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
+import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, commitFlags, desktopPluginStatus, devPluginEntry, devPluginWarning, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readConfinementLine, readDenies, readToolAllow, sandboxReadsCheck, sandboxStatus, opencodeDirs } from "./sandbox.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
@@ -1451,7 +1451,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     const ignore = !stat || stat.isFile() ? (stat ? readFileSync(path, "utf8") : "") : undefined
     if (ignore === undefined) line("warn", "gitignore", ".gitignore is not a regular file. Add the runtime entries by hand.")
     else {
-      const missing = missingIgnoreLines(ignore, journalCommit(root))
+      const missing = missingIgnoreLines(ignore, commitFlags(root))
       if (missing.length) line("warn", "gitignore", `missing ${missing.join(", ")}; run openboard doctor --fix`)
       else line("ok", "gitignore", "board runtime files ignored")
     }

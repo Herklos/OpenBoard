@@ -19,7 +19,7 @@ const LIVE = [
   "runner.base_branch", "runner.worktrees_dir", "approvals.delegate", "approvals.keep",
   "observability.terminal", "observability.show", "observability.keep_days", "observability.log_file",
   "usage.warn", "usage.stop", "usage.warn.tokens", "usage.warn.cost", "usage.stop.tokens", "usage.stop.cost",
-  "families",
+  "families", "attachments.commit",
   ...LIMIT_CLASSES.flatMap((name) => [
     `runner.limits.${name}.max_steps_per_session`,
     `runner.limits.${name}.idle_stop_seconds`,
@@ -108,7 +108,7 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     "usage.warn.cost": absent(warn?.cost),
     "usage.stop.tokens": absent(stop?.tokens),
     "usage.stop.cost": absent(stop?.cost),
-    "families": cfg.families,
+    "families": cfg.families, "attachments.commit": false,
     "server.lock_retry_seconds": cfg.lockRetrySeconds,
   }
   for (const name of LIMIT_CLASSES) {
