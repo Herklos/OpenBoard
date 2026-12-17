@@ -3,15 +3,23 @@ import type { ComponentChildren } from "preact"
 
 export const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
 
-export function Dialog(props: { title: string; onClose: () => void; children: ComponentChildren; bare?: boolean; width?: number; titleId?: string }) {
+export function Dialog(props: { title: string; onClose: () => void; children: ComponentChildren; bare?: boolean; width?: number; titleId?: string; initialFocus?: string }) {
   const ref = useRef<HTMLDivElement>(null)
+  const focused = useRef(false)
   useEffect(() => {
     const root = ref.current
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const nodes = () => [...(root?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((node) => !node.hasAttribute("disabled"))
-    nodes()[0]?.focus()
+    if (!focused.current) {
+      focused.current = true
+      const target = props.initialFocus ? root?.querySelector<HTMLElement>(props.initialFocus) : null
+      ;(target ?? nodes()[0])?.focus()
+    }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); props.onClose(); return }
+      if (event.key === "Escape") {
+        if (event.defaultPrevented) return
+        event.preventDefault(); props.onClose(); return
+      }
       if (event.key !== "Tab") return
       const list = nodes()
       if (!list.length) { event.preventDefault(); return }

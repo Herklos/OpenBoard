@@ -968,10 +968,6 @@ export function afterFile(body: { warning?: unknown }, notify: (text: string) =>
   if (typeof body.warning === "string" && body.warning) notify(body.warning)
 }
 
-export function fileKindLabel(kind: string): string {
-  return `File ${composerKindLabel(kind).toLowerCase()}`
-}
-
 export function decidePayload(action: "approve" | "reject" | "requeue", id: string, seen: Seen, note?: string): Record<string, unknown> {
   return { action, id, seen, ...(note ? { note } : {}) }
 }

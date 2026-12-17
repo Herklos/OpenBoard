@@ -18,7 +18,7 @@ import { applyRuleChange } from "./rules.ts"
 import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
 import { clip } from "./text.ts"
-import { resolveRelation } from "./relations.ts"
+import { resolveRelation, specCite } from "./relations.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
@@ -279,8 +279,7 @@ function applyFile(board: Board, args: Record<string, unknown>): { id: string; p
     body,
     fields: args.fields as Record<string, unknown> | undefined,
     refs: args.refs as string[] | undefined,
-    cites: Array.isArray(args.cites) ? args.cites.filter((id): id is string => typeof id === "string") : undefined,
-    links: Array.isArray(args.links) ? args.links as { type: string; target: string }[] : undefined,
+    ...specCite(args.kind, args.cites, args.links, (id) => board.get(id).kind),
     workflow: typeof args.workflow === "string" ? args.workflow : undefined,
     domain: typeof args.domain === "string" ? args.domain : undefined,
     ...(args.repeat !== undefined ? { repeat: args.repeat } : {}),
