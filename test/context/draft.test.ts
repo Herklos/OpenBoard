@@ -205,6 +205,47 @@ test("GET /api/context returns a generating draft and a ready draft, and recompu
     const needs = viewsFromBoard(board, { view: "needs", now: new Date(), boardDir }).needs as { contextDraft?: { id: string; count: number } }
     assert.equal(needs.contextDraft?.id, shown.id)
     assert.equal(needs.contextDraft?.count, 1)
+    assert.equal(generating.stale, null)
+    assert.equal(ready.stale, null)
+  } finally {
+    await web.close()
+    board.close()
+  }
+})
+
+test("GET /api/context stale is null on a fresh context and names ten cards done after an older save", async () => {
+  const { root, boardDir, board } = opened()
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root, host: "127.0.0.1", port: 0 })
+  const get = () => new Promise<Record<string, unknown>>((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/context", method: "GET", headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>))
+    })
+    req.on("error", reject)
+    req.end()
+  })
+  try {
+    writeFileSync(join(boardDir, "context.yaml"), `pitch: Fresh\nversion: 1\nsaved_at: ${new Date().toISOString()}\n`)
+    assert.equal((await get()).stale, null)
+    const savedAt = new Date(Date.now() - 40 * 86_400_000).toISOString()
+    writeFileSync(join(boardDir, "context.yaml"), `pitch: Old\nversion: 1\nsaved_at: ${savedAt}\n`)
+    const scan = board.file({ kind: "task", title: "Draft the product context from the repo", workflow: "context-scan" }, "owner")
+    board.claim("planner", PLAN, scan.id)
+    board.submit(PLAN.session, scan.id, { summary: "scanned" })
+    assert.equal(board.get(scan.id).run.phase, "done")
+    for (let i = 0; i < 10; i++) {
+      const task = board.file({ kind: "task", title: `Done ${i}`, workflow: "chore" }, "owner")
+      const session = `b${i}`
+      board.claim("builder", { session, model: "openai/gpt", agent: "builder" }, task.id)
+      board.submit(session, task.id, { evidence: { check: "npm test", exit_code: 0 } })
+      const review = `r${i}`
+      board.claim("reviewer", { session: review, model: "anthropic/claude", agent: "reviewer" }, task.id)
+      board.verify(review, task.id, { verdict: "accept" })
+    }
+    const stale = (await get()).stale as { reason: string }
+    assert.equal(stale.reason, "10 cards done since the last save.")
   } finally {
     await web.close()
     board.close()

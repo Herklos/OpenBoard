@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { contextFooter, contextProblemsOf, countLabel, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, savedLabel } from "../src/web/app/context-model.ts"
+import { contextFooter, contextProblemsOf, contextSaveFromDraft, countLabel, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, saveFieldsLabel, savedLabel } from "../src/web/app/context-model.ts"
 
 test("context copy matches the empty, saved, over-limit and read-only states", () => {
   assert.equal(countLabel(0, 150), "0 / 150")
@@ -16,4 +16,21 @@ test("context copy matches the empty, saved, over-limit and read-only states", (
   assert.match(noteDeleteCopy({ title: "Release checklist", author: "releaser", date: "2026-12-05" }), /Release checklist/)
   assert.match(noteDeleteCopy({ title: "Release checklist", author: "releaser", date: "2026-12-05" }), /releaser, 5 Dec/)
   assert.equal(READ_ONLY_REASON, "Read-only link: this page was opened with --read-only.")
+})
+
+test("a draft save posts accepted and rejected decisions and the button counts the checks", () => {
+  const checked = new Set(["pitch", "guidance"])
+  assert.deepEqual(contextSaveFromDraft("dr-abc12345", 4, ["pitch", "focus", "guidance"], checked), {
+    action: "context_save",
+    draftId: "dr-abc12345",
+    baseVersion: 4,
+    fields: {
+      pitch: { decision: "accepted" },
+      focus: { decision: "rejected" },
+      guidance: { decision: "accepted" },
+    },
+  })
+  assert.equal(saveFieldsLabel(checked.size), "Save 2 fields")
+  assert.equal(saveFieldsLabel(0), "Save 0 fields")
+  assert.equal(saveFieldsLabel(1), "Save 1 field")
 })

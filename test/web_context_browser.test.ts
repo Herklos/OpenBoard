@@ -261,6 +261,131 @@ test("save stays disabled until the first context load finishes", { skip: chrome
   }
 })
 
+test("empty context generates, a ready draft saves the checked fields, and a stale context offers update", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const axe = async () => {
+    await page.read(stylesReadySource)
+    await page.read(axeSource)
+    return await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+  }
+  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
+  const boardDir = join(project.dir, ".board")
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await show(page, url, "dark")
+    const empty = await loadedContextText(page)
+    assert.match(empty, /No context yet/)
+    assert.match(empty, /Generate from the repo/)
+    await page.read(`document.querySelector('[aria-label="Generate from the repo"]').click(); true`)
+    const inbox = join(boardDir, "inbox")
+    let posted = ""
+    await waitFor(async () => {
+      const names = existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
+      posted = names.length ? readFileSync(join(inbox, names[0]!), "utf8") : ""
+      return posted.includes("context_generate")
+    }, { timeout: 20_000, interval: 50 })
+    assert.match(posted, /"mode":"fill"/)
+    let drafting = ""
+    const sawDrafting = await waitFor(async () => {
+      drafting = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+      return drafting.includes("Drafting from the repo") && !drafting.includes("Generate from the repo")
+    }, { timeout: 20_000, interval: 50 })
+    assert.equal(sawDrafting, true, drafting)
+    const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try {
+      await drainInbox(board, boardDir)
+      const scan = board.list().find((record) => record.workflow === "context-scan")
+      assert.ok(scan)
+      board.claim("planner", { session: "s-plan", model: "anthropic/claude", agent: "planner" }, scan.id)
+      board.submit("s-plan", scan.id, { summary: "scanned" })
+    } finally { board.close() }
+    writeFileSync(join(boardDir, "context.yaml"), "pitch: Old\nfocus: Stay\nversion: 1\nsaved_at: 2026-01-01T00:00:00.000Z\n")
+    const again = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try {
+      again.note("context_drafted", {
+        id: "dr-abc12345",
+        task: "T-1",
+        baseVersion: 1,
+        fields: {
+          pitch: { value: "New pitch", evidence: [{ label: "README", ref: "README.md" }] },
+          focus: { value: "Shift", evidence: [{ label: "docs", ref: "docs/" }] },
+        },
+      })
+    } finally { again.close() }
+    await show(page, url, "dark", "draft")
+    let review = ""
+    await waitFor(async () => {
+      review = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+      return review.includes("Review the draft") && review.includes("New pitch")
+    }, { timeout: 20_000, interval: 80 })
+    assert.match(review, /Now/)
+    assert.match(review, /From/)
+    assert.equal(await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`), true)
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await show(page, url, theme, `review-${theme}-${width}`)
+        await waitFor(async () => String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "").includes("Review the draft"), { timeout: 20_000, interval: 80 })
+        assert.deepEqual(await axe(), [], `${theme} ${width} review`)
+        if (width === 390) assert.equal(await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`), true)
+      }
+    }
+    await page.read(`document.querySelector('[aria-label="Use Current focus"]').click(); true`)
+    await page.read(`document.querySelector('[aria-label="Save 1 field"]').click(); true`)
+    let savedItem = ""
+    await waitFor(async () => {
+      const names = existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
+      savedItem = names.map((name) => readFileSync(join(inbox, name), "utf8")).join("\n")
+      return savedItem.includes("context_save")
+    }, { timeout: 20_000, interval: 50 })
+    assert.match(savedItem, /"decision":"accepted"/)
+    assert.match(savedItem, /"decision":"rejected"/)
+    const saving = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try { await drainInbox(saving, boardDir) } finally { saving.close() }
+    let afterSave = ""
+    let savedPitch = ""
+    const sawSaved = await waitFor(async () => {
+      afterSave = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+      savedPitch = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
+      return !afterSave.includes("Review the draft") && savedPitch === "New pitch" && afterSave.includes("Saved just now")
+    }, { timeout: 20_000, interval: 80 })
+    assert.equal(sawSaved, true, `${afterSave}\npitch=${savedPitch}`)
+    let yaml = ""
+    await waitFor(async () => {
+      yaml = readFileSync(join(boardDir, "context.yaml"), "utf8")
+      return yaml.includes("New pitch")
+    }, { timeout: 20_000, interval: 50 })
+    assert.match(yaml, /New pitch/)
+    assert.match(yaml, /Stay/)
+    assert.doesNotMatch(yaml, /Shift/)
+    const savedAt = new Date(Date.now() - 40 * 86_400_000).toISOString()
+    writeFileSync(join(boardDir, "context.yaml"), `pitch: Kept\nfocus: Stay\nversion: 2\nsaved_at: ${savedAt}\n`)
+    const done = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try {
+      const task = done.file({ kind: "task", title: "Shipped", workflow: "chore" }, "owner")
+      done.claim("builder", { session: "b-stale", model: "openai/gpt", agent: "builder" }, task.id)
+      done.submit("b-stale", task.id, { evidence: { check: "npm test", exit_code: 0 } })
+      done.claim("reviewer", { session: "r-stale", model: "anthropic/claude", agent: "reviewer" }, task.id)
+      done.verify("r-stale", task.id, { verdict: "accept" })
+    } finally { done.close() }
+    await show(page, url, "light", "stale")
+    let stale = ""
+    await waitFor(async () => {
+      stale = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+      return stale.includes("Context may be out of date") && stale.includes("Update from the repo")
+    }, { timeout: 20_000, interval: 80 })
+    assert.match(stale, /work has moved since/)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
 test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
   const browser = findChrome()
   assert.ok(browser)

@@ -167,15 +167,15 @@ export function dismissRejected(requestId: string): Promise<void> {
   return rejectedGesture(requestId, "DELETE", "")
 }
 
-export async function postAction(payload: Record<string, unknown>): Promise<{ status: number; outcome: string; queued: string; warning?: string }> {
+export async function postAction(payload: Record<string, unknown>): Promise<{ status: number; outcome: string; queued: string; warning?: string; code?: string; next?: string }> {
   const headers = new Headers({ "Content-Type": "application/json" })
   if (token) headers.set("Authorization", `Bearer ${token}`)
   const res = await fetch("/api/action", { method: "POST", headers, body: JSON.stringify(payload) })
-  let body: { error?: unknown; message?: unknown; queued?: unknown; warning?: unknown } = {}
+  let body: Record<string, unknown> = {}
   try { body = await res.json() as typeof body } catch { /* status only */ }
-  const outcome = res.status === 202 ? "queued" : typeof body.message === "string" ? body.message : typeof body.error === "string" ? body.error : String(res.status)
   if (res.status === 202) void refresh()
-  return { status: res.status, outcome, queued: typeof body.queued === "string" ? body.queued : "", ...(typeof body.warning === "string" ? { warning: body.warning } : {}) }
+  const pick = (key: string, from = key) => typeof body[from] === "string" && body[from] ? { [key]: body[from] } : {}
+  return { status: res.status, outcome: res.status === 202 ? "queued" : typeof body.message === "string" ? body.message : typeof body.error === "string" ? body.error : String(res.status), queued: typeof body.queued === "string" ? body.queued : "", ...pick("code", "error"), ...pick("next"), ...pick("warning") }
 }
 
 export async function loadRecord(id: string): Promise<Record<string, unknown> | null> {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Clock, FileText, TriangleAlert, X } from "lucide-preact"
 import { getJson, postAction, writeMode } from "./data.ts"
+import { ContextDraftPanels, type ContextDraft, type ContextStale } from "./context/draft.tsx"
 import { contextFooter, contextProblemsOf, countLabel, LIMITS, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, STAGES } from "./context-model.ts"
 import { RulesSection } from "./rules.tsx"
 import { Button } from "./ui/button.tsx"
@@ -8,7 +9,7 @@ import { Dialog } from "./ui/dialog.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 
 type Note = { id: string; title: string; author: string; date: string; text: string }
-type Payload = { version?: number; pitch?: string | null; stage?: string | null; focus?: string | null; guidance?: string | null; notes?: Note[]; updatedAt?: string | null }
+type Payload = { version?: number; pitch?: string | null; stage?: string | null; focus?: string | null; guidance?: string | null; notes?: Note[]; updatedAt?: string | null; draft?: ContextDraft | null; stale?: ContextStale }
 type Fields = { pitch: string; stage: string; focus: string; guidance: string }
 
 const EMPTY: Fields = { pitch: "", stage: "", focus: "", guidance: "" }
@@ -34,6 +35,7 @@ function TextRow(props: {
   onChange: (value: string) => void
 }) {
   const over = props.value.length > props.limit
+  const field = { id: props.id, placeholder: props.placeholder, "aria-invalid": over ? "true" as const : undefined, disabled: props.disabled, value: props.value, onInput: (event: { currentTarget: { value: string } }) => props.onChange(event.currentTarget.value) }
   return (
     <div class="field">
       <span class="field-line">
@@ -41,8 +43,8 @@ function TextRow(props: {
         <span class={over ? "hot" : "count"}>{countLabel(props.value.length, props.limit)}</span>
       </span>
       {props.multiline
-        ? <textarea id={props.id} rows={7} ref={props.inputRef as { current: HTMLTextAreaElement | null }} placeholder={props.placeholder} aria-invalid={over ? "true" : undefined} disabled={props.disabled} value={props.value} onInput={(event) => props.onChange(event.currentTarget.value)} />
-        : <input id={props.id} ref={props.inputRef as { current: HTMLInputElement | null }} placeholder={props.placeholder} aria-invalid={over ? "true" : undefined} disabled={props.disabled} value={props.value} onInput={(event) => props.onChange(event.currentTarget.value)} />}
+        ? <textarea {...field} rows={7} ref={props.inputRef as { current: HTMLTextAreaElement | null }} />
+        : <input {...field} ref={props.inputRef as { current: HTMLInputElement | null }} />}
       {over ? <span class="hot" role="alert">{overLimitMessage(props.value.length, props.limit)}</span> : null}
     </div>
   )
@@ -57,9 +59,15 @@ export function ContextScreen() {
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
+  const [errorNext, setErrorNext] = useState("")
+  const [draft, setDraft] = useState<ContextDraft | null>(null)
+  const [stale, setStale] = useState<ContextStale>(null)
+  const [asked, setAsked] = useState(false)
+  const posting = useRef(false)
   const [pending, setPending] = useState<Note | null>(null)
   const [now, setNow] = useState(Date.now())
   const sent = useRef<Fields | null>(null)
+  const pullTimer = useRef(0)
   const opener = useRef<HTMLElement | null>(null)
   const pitchRef = useRef<HTMLInputElement>(null)
   const focusRef = useRef<HTMLInputElement>(null)
@@ -71,28 +79,44 @@ export function ContextScreen() {
     setUpdatedAt(body.updatedAt ?? null)
     seenVersion = body.version ?? 0
     setServerEmpty(!next.pitch && !next.stage && !next.focus && !next.guidance)
+    const live = body.draft && (body.draft.status === "generating" || body.draft.status === "ready") ? body.draft : null
+    setDraft(live)
+    if (live) setAsked(false)
+    setStale(body.stale && typeof body.stale.reason === "string" ? body.stale : null)
     setLoaded(true)
     if (sent.current && matches(body, sent.current)) { sent.current = null; setSaving(false); setFields(next) }
+  }
+  const pullSoon = () => {
+    window.clearTimeout(pullTimer.current)
+    const gaps = [500, 1000, 1500, 3000, 4000]
+    let step = 0
+    const run = () => {
+      void getJson("/api/context").then((body) => apply(body as Payload)).catch(() => { /* keep trying */ })
+      step += 1
+      if (step < gaps.length) pullTimer.current = window.setTimeout(run, gaps[step])
+    }
+    pullTimer.current = window.setTimeout(run, gaps[0])
   }
   useEffect(() => {
     let stop = false
     const load = () => { void getJson("/api/context").then((body) => { if (!stop) apply(body as Payload) }).catch(() => { if (!stop) setError("Could not load context.") }) }
     load()
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => { stop = true; window.clearInterval(timer) }
+    return () => { stop = true; window.clearInterval(timer); window.clearTimeout(pullTimer.current) }
   }, [])
+  useEffect(() => {
+    if (draft?.status !== "generating") return
+    let stop = false
+    const timer = window.setInterval(() => {
+      void getJson("/api/context").then((body) => { if (!stop) apply(body as Payload) }).catch(() => { /* keep trying */ })
+    }, 3_000)
+    return () => { stop = true; window.clearInterval(timer) }
+  }, [draft?.status])
   useEffect(() => {
     if (pending || !opener.current) return
     opener.current.focus()
     opener.current = null
   }, [pending])
-  useEffect(() => {
-    if (!saving || !sent.current) return
-    const timer = window.setInterval(() => {
-      void getJson("/api/context").then((body) => apply(body as Payload)).catch(() => { /* keep trying */ })
-    }, 400)
-    return () => window.clearInterval(timer)
-  }, [saving])
   const problems = contextProblemsOf(fields)
   const set = (key: keyof Fields) => (value: string) => setFields((prev) => ({ ...prev, [key]: value }))
   const save = () => {
@@ -104,23 +128,22 @@ export function ContextScreen() {
       return
     }
     setError("")
+    setErrorNext("")
     setSaving(true)
     sent.current = fields
     void postAction({ action: "context_edit", baseVersion: seenVersion, fields }).then((result) => {
-      if (result.status !== 202) { sent.current = null; setSaving(false); setError(result.outcome || "Could not save.") }
+      if (result.status !== 202) { sent.current = null; setSaving(false); setError(result.outcome || "Could not save."); return }
+      pullSoon()
     })
   }
   const remove = (note: Note) => {
     if (!write) return
     setPending(null)
     setError("")
-    void postAction({ action: "note_delete", id: note.id }).then(async (result) => {
+    setErrorNext("")
+    void postAction({ action: "note_delete", id: note.id }).then((result) => {
       if (result.status !== 202) { setError(result.outcome || "Could not delete the note."); return }
-      for (let i = 0; i < 20; i++) {
-        const body = await getJson("/api/context").catch(() => null) as Payload | null
-        if (body && !(body.notes ?? []).some((row) => row.id === note.id)) { apply(body); return }
-        await new Promise((resolve) => setTimeout(resolve, 400))
-      }
+      pullSoon()
     })
   }
   const shown = (value: string) => value || "Not set"
@@ -130,7 +153,18 @@ export function ContextScreen() {
       <p class="sub">General · read by every agent session</p>
       <div class="context-stack">
       {write ? null : <p class="callout context-banner" role="note"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>Read-only link</strong></span><span>{READ_ONLY_REASON}</span></p>}
-      {write && loaded && serverEmpty ? <p class="callout callout-accent context-banner"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span></p> : null}
+      <ContextDraftPanels write={write} empty={serverEmpty} loaded={loaded} stale={stale} onError={(message, next) => { setError(message); setErrorNext(next ?? "") }} onGenerate={(mode) => {
+        if (!write || posting.current) return
+        setError("")
+        setErrorNext("")
+        posting.current = true
+        void postAction({ action: "context_generate", mode }).then((result) => {
+          posting.current = false
+          if (result.status !== 202) { setError(result.outcome || "Could not start."); setErrorNext(result.code === "no_workflow" ? result.next ?? "" : ""); return }
+          setAsked(true)
+          pullSoon()
+        })
+      }} onSettled={pullSoon} draft={draft} pending={asked && !draft} />
       <div class="context-layout">
         <section class="card context-form">
             <h2>Product context</h2>
@@ -144,7 +178,7 @@ export function ContextScreen() {
             {write ? <TextRow id="focus" label="Current focus" value={fields.focus} limit={LIMITS.focus} placeholder="The one goal right now" disabled={!loaded} inputRef={focusRef} onChange={set("focus")} /> : <p><span class="field-line"><strong>Current focus</strong><span class="count">{countLabel(fields.focus.length, LIMITS.focus)}</span></span>{shown(fields.focus)}</p>}
             {write ? <TextRow id="guidance" label="Agent guidance" value={fields.guidance} limit={LIMITS.guidance} placeholder="Standing instructions every agent reads before planning" multiline disabled={!loaded} inputRef={guidanceRef} onChange={set("guidance")} /> : <p><span class="field-line"><strong>Agent guidance</strong><span class="count">{countLabel(fields.guidance.length, LIMITS.guidance)}</span></span>{shown(fields.guidance)}</p>}
             {write ? <div class="context-foot">
-              <p role={error ? "alert" : "status"} class={problems.length ? "hot" : undefined}>{saving ? <Clock size={16} aria-hidden="true" /> : null}{error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: updatedAt, now }) : "Loading…")}</p>
+              <p role={error ? "alert" : "status"} class={problems.length ? "hot" : undefined}>{saving ? <Clock size={16} aria-hidden="true" /> : null}{error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: updatedAt, now }) : "Loading…")}{errorNext ? <> <code>{errorNext}</code></> : null}</p>
               <Button label="Save" variant={saving || problems.length || !loaded ? "ghost" : "accent"} disabled={!loaded || saving} blocked={problems.length > 0} onClick={save} />
             </div> : null}
         </section>
