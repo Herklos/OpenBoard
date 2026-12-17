@@ -369,13 +369,13 @@ test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome
       assert.equal(box.fieldGap, 20, `${width} fields`)
       assert.equal(box.labelGap, 6, `${width} label`)
       assert.equal(box.overflow, false, `${width} overflow`)
-      if (width >= 1100) {
+      if (width === 390) {
+        assert.ok(box.infoTop > box.formTop, `${width} stacked`)
+        assert.equal(box.stackGap, 24, `${width} stack`)
+      } else {
         assert.equal(box.columnGap, 24, `${width} column`)
         assert.equal(box.sideWidth, 320, `${width} side`)
         assert.equal(box.formTop, box.infoTop, `${width} tops`)
-      } else {
-        assert.ok(box.infoTop > box.formTop, `${width} stacked`)
-        assert.equal(box.stackGap, 24, `${width} stack`)
       }
     }
     await page.read(`(() => { const input = document.querySelector("#pitch"); input.value = "x".repeat(200); input.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`)

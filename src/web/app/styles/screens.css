@@ -238,6 +238,7 @@ a.home-activity { display: block; color: inherit; text-decoration: none; }
 @media (max-width: 390px) {
   .screen:has([data-context]) { --page-pad-x: 12px; }
   .context-form.card, .context-notes.card { padding: 16px; }
+  .context-layout { grid-template-columns: minmax(0, 1fr); }
 }
 .context-form > h2, .context-notes .note-head { margin-bottom: 16px; }
 .field-line { display: flex; justify-content: space-between; gap: 8px; }
@@ -257,9 +258,6 @@ a.home-activity { display: block; color: inherit; text-decoration: none; }
 .note-row p { margin: 4px 0 0; }
 .note-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-@media (max-width: 1099px) {
-  .context-layout { grid-template-columns: minmax(0, 1fr); }
-}
 .rejected-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .rejected-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .rejected-list code { overflow-wrap: anywhere; }
