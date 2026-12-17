@@ -77,17 +77,16 @@ test("related_to is symmetric and stored once; reading either end shows it, depe
   assert.deepEqual(t.board.blockedBy(c!), [a])
 })
 
-test("the reverse of an existing related_to is accepted on a proposal and refused when it is published", () => {
+test("publishing a proposal whose reverse related_to is already published drops the redundant copy", () => {
   const t = tmpBoard()
   const [a, b] = ideas(t)
   t.board.link(a!, { type: "related_to", target: b! }, "roadmapper")
-  t.board.link(b!, { type: "related_to", target: a! }, "roadmapper") // a proposal: accepted
-  approveAll(t, a!) // A publishes its link: fine, B's reverse is only a proposal
+  t.board.link(b!, { type: "related_to", target: a! }, "roadmapper")
+  approveAll(t, a!)
   toGate(t, b!)
-  assert.equal(codeOf(() => t.board.decide(b!, "approve")), "duplicate_link")
-  assert.equal(t.board.get(b!).run.phase, "awaiting_approval")
-  t.board.unlink(b!, { type: "related_to", target: a! }, "roadmapper") // drop the duplicate: now publishable
   assert.equal(t.board.decide(b!, "approve").status, "approved")
+  assert.deepEqual(t.board.get(b!).links, [])
+  assert.deepEqual(t.board.linksOf(b!).map((l) => [l.type, l.target, l.direction]), [["related_to", a, "in"]])
 })
 
 test("on a published record a direct write of the reverse related_to is refused at write time", () => {

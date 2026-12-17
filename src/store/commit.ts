@@ -86,12 +86,7 @@ export function register(op: Ops) {
   if (next.run.phase === "awaiting_approval" && next.run.pending?.gate === true && gate && "gate" in gate && op.policyCloses(self, next, roleName)) {
     const closed = op.advanceFrom(self, next, next.run.pos)
     const status = gate.then?.status ?? closed.status
-    try { op.checkPublication(self, next, status) }
-    catch (error) {
-      if (!(error instanceof BoardError)) throw error
-      op.fireHandoffs(self, next)
-      return next
-    }
+    op.checkPublication(self, next, status)
     op.commit(self, "advanced", { id, ...closed, status, by: "policy" })
     next = op.rec(self, id)
   }

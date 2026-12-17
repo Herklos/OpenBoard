@@ -627,7 +627,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
         if (board.writable) {
           board.note("inbox_refused", {
             ...(item
-              ? { item: item.id, action: item.action, via: item.via ?? "cli", ...(item.action === "signal" ? {} : { by: OWNER }), ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
+              ? { item: item.id, action: item.action, ...(typeof item.args?.id === "string" ? { id: item.args.id } : {}), via: item.via ?? "cli", ...(item.action === "signal" ? {} : { by: OWNER }), ...(item.proposalId ? { proposalId: item.proposalId } : {}) }
               : { name }),
             reason: err.message,
             error: err,

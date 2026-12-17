@@ -212,7 +212,7 @@ export function register(op: Ops) {
   if (status !== "approved" && status !== "done") return
   for (const link of r.links) {
     if (link.type === "related_to" && published(self.state.records.get(link.target)) && op.hasReverse(self, r.id, link))
-      throw duplicateLink(r.id, link)
+      op.commit(self, "unlinked", { id: r.id, link, links: op.rec(self, r.id).links.filter((other) => !sameLink(other, link)) })
   }
 }
   op.linksOf = function fn_linksOf(self: Open, id: string): { type: Link["type"] | "blocks" | "duplicated_by"; target: string; direction: "out" | "in"; title?: string; status?: string }[]{
