@@ -1,10 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.12.5 - 2026-12-17
 
 ### Added
 - Settings, Attachments: opt in with `attachments.commit` so attachment files are committed with the repo. The default still ignores `.board/attachments/`. Turning it on backs up `.gitignore`. `.board/cache/` stays ignored. The page shows how full the 1 GB store is, and how to use Git LFS.
-- A HEIC photo can show a JPEG preview. The file itself stays a binary blob. Previews live in `.board/cache/` and that folder is safe to delete.
+- A HEIC photo can show a JPEG preview using the OS decoder (`sips` on macOS, `heif-convert` on Linux when installed). The file itself stays a binary blob. Previews live in `.board/cache/` and that folder is safe to delete.
+- Unified agent suggestion backend for rules and context (`board_rule_suggest`, refusal memory, revision and scan workflows).
+
+### Changed
+- Page budgets: the first script is 113,272 B, the stylesheet 62,600 B, and all scripts together 296,311 B.
+
+### Fixed
+- The Rejected inbox files card in Needs me uses even vertical spacing between rows and controls.
 
 ### Migration
 - None.
