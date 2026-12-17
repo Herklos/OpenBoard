@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { waitFor, waitForInbox } from "./helpers.ts"
+import { themePaintMatches, waitFor, waitForInbox } from "./helpers.ts"
 
 test("waitFor keeps polling until the condition is true", async () => {
   const started = Date.now()
@@ -25,3 +26,21 @@ test("waitForInbox outlasts a one-second cold start", async () => {
   assert.ok(Date.now() - started >= 1000)
   assert.ok(Date.now() - started < 5_000)
 })
+
+test("waitForInbox fails when the child exits before an inbox file exists", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-inbox-exit-"))
+  const child = spawn(process.execPath, ["-e", "process.stdout.write('no deposit\\n'); process.exit(1)"])
+  await assert.rejects(() => waitForInbox(dir, { child, timeout: 5_000 }), (error: unknown) => {
+    assert.match(error instanceof Error ? error.message : String(error), /no deposit/)
+    return true
+  })
+})
+
+test("theme paint matches only the scheme colours", () => {
+  assert.equal(themePaintMatches("dark", { background: "rgba(0, 0, 0, 0)", color: "rgb(0, 0, 0)", colorScheme: "" }), false)
+  assert.equal(themePaintMatches("dark", { background: "rgb(13, 17, 23)", color: "rgb(230, 237, 243)", colorScheme: "dark" }), true)
+  assert.equal(themePaintMatches("light", { background: "rgb(13, 17, 23)", color: "rgb(230, 237, 243)", colorScheme: "dark" }), false)
+  assert.equal(themePaintMatches("light", { background: "rgba(246, 247, 249, 1)", color: "rgb(20, 24, 31)", colorScheme: "light" }), true)
+})
+
+

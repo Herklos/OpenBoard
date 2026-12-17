@@ -9,7 +9,7 @@ import { loadConfig } from "../src/config.ts"
 import { addAgentNote } from "../src/context.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
-import { A, B, attachChromePage, findChrome, stylesReadySource, tmpProject } from "./helpers.ts"
+import { A, B, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -460,6 +460,7 @@ test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", {
             assert.equal(await page.read(`Boolean(document.querySelector(".drawer button[aria-label='Stop']"))`), false)
           }
           await page.read(stylesReadySource)
+          assert.equal(await page.until(themeReadySource(theme)), true, `${scene} ${theme} ${width} theme`)
           const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help + " " + item.nodes.slice(0, 2).map((node) => node.target.join(" ")).join(" | ")))`) as string[]
           assert.deepEqual(axe, [], `${scene} ${theme} ${width} ${axe?.join("; ")}`)
           const contrast = await page.read(`(() => {

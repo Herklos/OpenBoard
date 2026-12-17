@@ -145,11 +145,55 @@ export async function waitFor(fn: () => boolean | Promise<boolean>, options?: { 
   }
 }
 
-export async function waitForInbox(dir: string, options?: { timeout?: number; child?: { exitCode: number | null } }): Promise<boolean> {
-  return waitFor(() => {
-    if (options?.child && options.child.exitCode !== null) return true
-    try { return readdirSync(dir).some((name) => name.endsWith(".json")) } catch { return false }
+type InboxChild = {
+  exitCode: number | null
+  stdout?: { on(event: "data", listener: (chunk: string | Buffer) => void): unknown } | null
+  stderr?: { on(event: "data", listener: (chunk: string | Buffer) => void): unknown } | null
+}
+
+function inboxDeposited(dir: string): boolean {
+  try { return readdirSync(dir).some((name) => name.endsWith(".json")) } catch { return false }
+}
+
+export async function waitForInbox(dir: string, options?: { timeout?: number; child?: InboxChild }): Promise<boolean> {
+  const child = options?.child
+  let output = ""
+  const take = (chunk: string | Buffer) => { output += typeof chunk === "string" ? chunk : chunk.toString("utf8") }
+  child?.stdout?.on("data", take)
+  child?.stderr?.on("data", take)
+  return waitFor(async () => {
+    if (inboxDeposited(dir)) return true
+    if (child && child.exitCode !== null) {
+      await new Promise((resolve) => setImmediate(resolve))
+      if (inboxDeposited(dir)) return true
+      throw new Error(output.trim() || "exited before depositing an inbox file")
+    }
+    return false
   }, { timeout: options?.timeout ?? 15_000, interval: 20 })
+}
+
+const THEME_PAINT = {
+  dark: { background: "13,17,23", color: "230,237,243", colorScheme: "dark" },
+  light: { background: "246,247,249", color: "20,24,31", colorScheme: "light" },
+} as const
+
+export function themeChannels(value: string): string {
+  return (value.match(/\d+/g) ?? []).slice(0, 3).join(",")
+}
+
+export function themePaintMatches(theme: "dark" | "light", got: { background: string; color: string; colorScheme: string }): boolean {
+  const want = THEME_PAINT[theme]
+  return got.colorScheme.trim() === want.colorScheme && themeChannels(got.background) === want.background && themeChannels(got.color) === want.color
+}
+
+export function themeReadySource(theme: "dark" | "light"): string {
+  const want = THEME_PAINT[theme]
+  return `(() => {
+    const channels = (value) => (String(value).match(/\\d+/g) || []).slice(0, 3).join(",")
+    const body = getComputedStyle(document.body)
+    const scheme = getComputedStyle(document.documentElement).colorScheme.trim()
+    return document.documentElement.dataset.theme === ${JSON.stringify(theme)} && scheme === ${JSON.stringify(want.colorScheme)} && channels(body.backgroundColor) === ${JSON.stringify(want.background)} && channels(body.color) === ${JSON.stringify(want.color)}
+  })()`
 }
 
 export const stylesReadySource = `(async () => {
