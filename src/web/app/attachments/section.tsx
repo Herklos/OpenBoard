@@ -31,7 +31,7 @@ function Thumb(props: { item: AttachItem; readOnly: boolean; noRemove: boolean; 
     h("button", { type: "button", class: heic && view.state === "none" ? "att-th att-nopv" : "att-th", "aria-label": label, onClick: props.onOpen },
       src ? h("img", { src, alt: "" }) : null,
       heic && (view.state === "preview" || view.state === "original") ? h("span", { class: "att-badge", "aria-hidden": "true" }, "HEIC") : null,
-      heic && view.state === "none" ? h("span", { class: "att-miss" }, h(ImageOff, { size: 16, "aria-hidden": "true" }), `HEIC photo, ${formatBytes(item.size)}`) : null,
+      heic && view.state === "none" ? h("span", { class: "att-miss", "aria-hidden": "true" }, h(ImageOff, { size: 16, "aria-hidden": "true" }), h("b", null, "HEIC photo"), " ", h("span", { class: "meta" }, formatBytes(item.size))) : null,
       heic ? null : by),
     heic ? by : null,
     props.readOnly || props.noRemove ? null : h(RemoveButton, { name: item.name, onClick: props.onRemove }))

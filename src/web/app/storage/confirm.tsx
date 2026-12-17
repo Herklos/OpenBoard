@@ -17,13 +17,13 @@ export function ConfirmCommit(props: {
   const cancel = useRef<HTMLButtonElement>(null)
   const [copied, setCopied] = useState("")
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const node = dialog.current
     node?.showModal()
     cancel.current?.focus()
-    const back = () => opener?.focus()
-    node?.addEventListener("close", back)
-    return () => { node?.removeEventListener("close", back); if (node?.open) node.close() }
+    return () => {
+      if (node?.open) node.close()
+      window.setTimeout(() => document.getElementById("storage-mode")?.focus(), 0)
+    }
   }, [])
   const copy = (command: string) => {
     void navigator.clipboard?.writeText(command).then(() => {
@@ -39,6 +39,7 @@ export function ConfirmCommit(props: {
     class: "dialog",
     "aria-labelledby": "store-title",
     "aria-describedby": "store-body",
+    onClick: (event: MouseEvent) => { if (!props.busy && event.target === event.currentTarget) props.onCancel() },
     onCancel: (event: Event) => { if (props.busy) event.preventDefault(); else props.onCancel() },
   },
   h("h2", { id: "store-title" }, props.commit ? "Stop committing attachments?" : "Commit attachments to git?"),

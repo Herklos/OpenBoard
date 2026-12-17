@@ -40,7 +40,7 @@ export default function Lightbox(props: { items: AttachItem[]; index: number; or
       heic && view.state === "none"
         ? h("div", { class: "att-fallback" }, h(ImageOff, { size: 24, "aria-hidden": true }), h("h3", null, copy?.heading), h("p", null, copy?.body), h("button", { type: "button", class: "btn btn-accent", onClick: () => { if (item.sha256) void saveAttachment(item.sha256, item.name) } }, copy?.download))
         : h("img", { class: "lb", src, alt: copy?.alt ?? item.name }),
-      h("figcaption", { class: "lb-cap" }, h("b", null, purpose), rest, item.note ? h("p", { class: "att-note", dir: "auto" }, item.note) : null, copy?.line ? h("p", { class: "meta" }, copy.line, copy.download && view.state === "preview" ? h("button", { type: "button", class: "btn btn-ghost", onClick: () => { if (item.sha256) void saveAttachment(item.sha256, item.name) } }, copy.download) : null) : null)),
+      h("figcaption", { class: "lb-cap" }, h("b", null, purpose), rest, item.note ? h("p", { class: "att-note", dir: "auto" }, item.note) : null, copy?.line ? h("p", { class: "meta" }, copy.line, copy.download && view.state === "preview" ? [" · ", h("button", { type: "button", class: "lb-link", onClick: () => { if (item.sha256) void saveAttachment(item.sha256, item.name) } }, copy.download)] : null) : null)),
     h("div", { class: "composer-actions" },
       h("button", { type: "button", class: "btn", "data-lb-close": true, "aria-label": "Close", onClick: props.onClose }, "Close"),
       stepBtn("Previous image", -1),
