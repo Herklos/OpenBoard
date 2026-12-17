@@ -22,6 +22,7 @@ export function stallStatusLines(stall: RunnerStall | undefined, pinnedClock = f
     : stall.usageStopped ? "openboard runner resume usage"
     : stall.suspended[0] ? `openboard runner resume ${stall.suspended[0].role}`
     : stall.dailyLimit.used >= stall.dailyLimit.limit ? `wait until ${stall.dailyLimit.resetsAt} or raise runner.max_sessions_per_day`
+    : stall.paused ? "set runner.enabled: true in .board/config.yaml"
     : "openboard status"
   lines.push(`Fix: ${command}`)
   return lines
