@@ -772,6 +772,25 @@ test("an agent card opens filtered activity and its timeline link opens the draw
       return min
     })()`) as number
     assert.ok(gap > 0, String(gap))
+    assert.equal(await page.until(`document.querySelector("[data-idle] [data-agent]")`), true)
+    await page.read(readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8"))
+    const listViolations = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.id === "list").map((item) => item.id + " " + item.nodes.map((node) => node.target.join(" ")).join(" | ")))`) as string[]
+    assert.deepEqual(listViolations, [], listViolations?.join("; "))
+    const idleRole = String(await page.read(`document.querySelector("[data-idle] [data-agent]").getAttribute("data-agent")`) ?? "")
+    await page.read(`(() => {
+      const row = document.querySelector("[data-idle] [data-agent='" + ${JSON.stringify(idleRole)} + "']")
+      const target = row.querySelector("button, a")
+      target.focus()
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+      return true
+    })()`)
+    assert.equal(await page.until(`location.hash.includes("/activity") && location.hash.includes(${JSON.stringify("q=" + idleRole)})`), true)
+    await page.read(`location.hash = "#/agents"; true`)
+    assert.equal(await page.until(`document.querySelector("[data-idle] [data-agent='${idleRole}'] button, [data-idle] [data-agent='${idleRole}'] a")`), true)
+    await page.read(`document.querySelector("[data-idle] [data-agent='${idleRole}'] button, [data-idle] [data-agent='${idleRole}'] a").click(); true`)
+    assert.equal(await page.until(`location.hash.includes("/activity") && location.hash.includes("q=${idleRole}")`), true)
+    await page.read(`location.hash = "#/agents"; true`)
+    assert.equal(await page.until(`document.querySelector("[data-agent='builder']")`), true)
     await page.read(`(() => {
       const card = document.querySelector("[data-agent='builder']")
       card.focus()
