@@ -4,7 +4,7 @@ import { ChevronRight, Plus } from "lucide-preact"
 import { postAction } from "../data.ts"
 import { toast } from "../ui/toast.tsx"
 import { Dialog } from "../ui/dialog.tsx"
-import { attachLabel, formatBytes, IMAGE, liveCount, type AttachItem } from "./state.ts"
+import { attachLabel, CAP, formatBytes, IMAGE, liveCount, type AttachItem } from "./state.ts"
 import { AttachChip, FileButton, RemoveButton, saveAttachment } from "./chip.tsx"
 import { authed, useBlob, useSurfaceFiles, useUploads } from "./upload.ts"
 
@@ -50,7 +50,7 @@ function Lightbox(props: { items: AttachItem[]; index: number; onIndex: (n: numb
 
 export function AttachSection(props: { id: string; saved: SavedAttachment[]; readOnly: boolean }) {
   const uploads = useUploads()
-  const host = useRef<HTMLDivElement>(null)
+  const host = useRef<HTMLElement>(null)
   const [gone, setGone] = useState<{ sha: string; row: SavedAttachment } | null>(null)
   const [hidden, setHidden] = useState<string[]>([])
   const [open, setOpen] = useState<number | null>(null)
@@ -59,7 +59,7 @@ export function AttachSection(props: { id: string; saved: SavedAttachment[]; rea
   const timer = useRef(0)
   const goneRef = useRef(gone)
   goneRef.current = gone
-  useSurfaceFiles(host, props.readOnly, `Drop to attach to ${props.id}`, uploads.addFiles, () => document.getElementById("drawer-ro")?.focus(), props.saved.length)
+  useSurfaceFiles(host, props.readOnly, uploads.addFiles, () => document.getElementById("drawer-ro")?.focus())
   useEffect(() => {
     for (const item of uploads.items) {
       if (item.s !== "done" || !item.sha256 || posted.current.has(item.sha256)) continue
@@ -72,7 +72,6 @@ export function AttachSection(props: { id: string; saved: SavedAttachment[]; rea
     window.clearTimeout(timer.current)
     if (goneRef.current) detach(props.id, goneRef.current.sha)
   }, [props.id])
-  if (props.readOnly && !props.saved.length && !uploads.items.length) return null
   const saved = props.saved.filter((row) => !hidden.includes(row.sha256))
   const all: AttachItem[] = [
     ...saved.map((row) => ({ key: row.sha256, name: row.name, size: row.bytes, type: row.type, s: "done" as const, p: 100, sha256: row.sha256 })),
@@ -91,8 +90,9 @@ export function AttachSection(props: { id: string; saved: SavedAttachment[]; rea
     toast(`Removed ${row.name}`, () => restore(row))
   }
   const dropSaved = (key: string) => { const row = props.saved.find((item) => item.sha256 === key); if (row) removeSaved(row); else uploads.remove(key) }
+  if (props.readOnly && !all.length) return h("section", { ref: host, hidden: true, "data-drop": `Drop to attach to ${props.id}` })
   return h("section", {
-    class: "drawer-section", "aria-label": "Attachments", ref: host, onKeyDown: (event: KeyboardEvent) => {
+    class: "drawer-section", "aria-label": "Attachments", "data-drop": `Drop to attach to ${props.id}`, ref: host, onKeyDown: (event: KeyboardEvent) => {
       if (props.readOnly) return
       const target = event.target instanceof HTMLElement ? event.target : null
       if ((event.key === "Delete" || event.key === "Backspace") && target?.closest(".att-th, .att-i")) {
@@ -103,7 +103,7 @@ export function AttachSection(props: { id: string; saved: SavedAttachment[]; rea
     },
   },
   h("div", { class: "section-head" }, h("h3", null, "Attachments", count ? h("span", { class: "att-z" }, ` ${count}`) : null), props.readOnly ? null : h(FileButton, { label: label.text, disabled: label.disabled, describedBy: "drawer-limit", icon: Plus, onFiles: uploads.addFiles })),
-  h("span", { class: "clip", id: "drawer-limit" }, "Up to 10 files, 10 MB each"),
+  h("span", { class: "clip", id: "drawer-limit" }, CAP),
   all.length ? h("div", { class: "att", role: "list", "aria-label": "Attachments" },
     images.length ? h("div", { class: "att-g", role: "none" }, images.map((item, index) => h(Thumb, { key: item.key, item, readOnly: props.readOnly, onOpen: () => setOpen(index), onRemove: () => dropSaved(item.sha256 ?? item.key) }))) : null,
     all.filter((item) => !images.includes(item)).map((item) => h(AttachChip, { key: item.key, item, list: true, readOnly: props.readOnly, onRemove: dropSaved, onRetry: uploads.retry, onOpen: (key: string) => { const row = all.find((entry) => entry.key === key); if (row?.sha256) void saveAttachment(row.sha256, row.name) } }))) : h("p", { class: "hint" }, "No files yet.", h("span", { class: "att-more" }, " Drop or paste them here, or use Add.")),

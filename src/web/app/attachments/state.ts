@@ -71,6 +71,8 @@ export function attachLabel(items: AttachItem[], word = "Attach"): { text: strin
   return { text: n >= 8 ? `${word} ${n}/10` : word, disabled: n >= MAX_FILES }
 }
 
+export const CAP = "Up to 10 files, 10 MB each"
+
 export const fileBlocked = (items: AttachItem[]) => items.some((item) => item.s === "up")
 
 export function attachHint(items: AttachItem[]): string {

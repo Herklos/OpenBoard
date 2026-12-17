@@ -1,29 +1,36 @@
 import { useEffect, useRef, useState } from "preact/hooks"
+import { token } from "../data.ts"
 import { addIncoming, IMAGE, type AttachItem, type IncomingFile } from "./state.ts"
-import { displayName, pasteShouldAttach } from "./paste.ts"
-
-const bearer = () => { try { return sessionStorage.getItem("openboard-token") || "" } catch { return "" } }
 
 export const authed = (path: string, init?: RequestInit) => {
-  const t = bearer()
   const headers = new Headers(init?.headers)
-  if (t) headers.set("Authorization", `Bearer ${t}`)
+  if (token) headers.set("Authorization", `Bearer ${token}`)
   return fetch(path, { ...init, headers })
+}
+
+export function pasteShouldAttach(input: { fileCount: number; textField: boolean; hasPlainText: boolean }): boolean {
+  return input.fileCount > 0 && !(input.textField && input.hasPlainText)
+}
+
+export function pastedName(type: string, now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0")
+  const ext = type === "image/jpeg" ? "jpg" : (type.split("/")[1] || "png")
+  return `Pasted image ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${ext}`
+}
+
+export function displayName(file: File): string {
+  return !file.name || /^image\.\w+$/.test(file.name) ? pastedName(file.type || "image/png") : file.name
 }
 
 export function uploadFile(file: File, name: string, onProgress: (p: number) => void): Promise<{ sha256: string; type: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open("PUT", "/api/attachment")
-    const t = bearer()
-    if (t) xhr.setRequestHeader("Authorization", `Bearer ${t}`)
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`)
     xhr.setRequestHeader("X-Filename", encodeURIComponent(name))
     xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100)) }
-    xhr.onload = () => {
-      if (xhr.status < 200 || xhr.status >= 300) reject(new Error(String(xhr.status)))
-      else try { resolve(JSON.parse(xhr.responseText) as { sha256: string; type: string }) } catch { reject(new Error("bad")) }
-    }
-    xhr.onerror = () => reject(new Error("network"))
+    xhr.onload = () => { if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText) as { sha256: string; type: string }); else reject(xhr.status) }
+    xhr.onerror = () => reject(0)
     xhr.send(file)
   })
 }
@@ -46,7 +53,7 @@ export function useBlob(sha: string): string {
 }
 
 let keySeq = 0
-const patch = (items: AttachItem[], key: string, next: Partial<AttachItem>, when?: AttachItem["s"]) =>
+const touch = (items: AttachItem[], key: string, next: Partial<AttachItem>, when?: AttachItem["s"]) =>
   items.map((item) => item.key === key && (!when || item.s === when) ? { ...item, ...next } : item)
 
 export function useUploads() {
@@ -59,23 +66,27 @@ export function useUploads() {
   const start = (key: string, name: string) => {
     const file = files.current.get(key)
     if (!file) return
-    void uploadFile(file, name, (p) => setItems((curr) => patch(curr, key, { p }, "up"))).then((body) => {
+    void uploadFile(file, name, (p) => setItems((curr) => touch(curr, key, { p }, "up"))).then((body) => {
       setItems((curr) => curr.map((item) => item.key === key ? { ...item, s: "done", p: 100, sha256: body.sha256, type: body.type || item.type, err: undefined, retry: undefined } : item))
       say(`${name} attached`)
-    }).catch(() => setItems((curr) => patch(curr, key, { s: "err", err: "Upload failed", retry: true })))
+    }).catch(() => setItems((curr) => touch(curr, key, { s: "err", err: "Upload failed", retry: true })))
   }
   const addFiles = (list: File[]) => {
-    const incoming: IncomingFile[] = list.map((file) => {
+    const incoming: IncomingFile[] = []
+    for (const file of list) {
       const key = `f${++keySeq}`
       files.current.set(key, file)
       const type = file.type || "application/octet-stream"
-      return { key, name: displayName(file), size: file.size, type, preview: IMAGE.test(type) ? URL.createObjectURL(file) : undefined }
-    })
+      incoming.push({ key, name: displayName(file), size: file.size, type, preview: IMAGE.test(type) ? URL.createObjectURL(file) : undefined })
+    }
     const result = addIncoming(itemsRef.current, incoming)
-    for (const item of incoming) if (item.preview && !result.items.some((row) => row.key === item.key && row.s === "up")) URL.revokeObjectURL(item.preview)
+    const uploading = new Set(result.items.filter((row) => row.s === "up").map((row) => row.key))
+    for (const item of incoming) {
+      if (item.preview && !uploading.has(item.key)) URL.revokeObjectURL(item.preview)
+      if (uploading.has(item.key)) start(item.key, item.name)
+    }
     setItems(result.items)
     for (const text of result.notes) say(text)
-    for (const item of incoming) if (result.items.some((row) => row.key === item.key && row.s === "up")) start(item.key, item.name)
   }
   const remove = (key: string) => {
     const item = itemsRef.current.find((row) => row.key === key)
@@ -87,50 +98,45 @@ export function useUploads() {
   const retry = (key: string) => {
     const item = itemsRef.current.find((row) => row.key === key)
     if (!item) return
-    setItems(patch(itemsRef.current, key, { s: "up", p: 0, err: undefined, retry: undefined }))
+    setItems(touch(itemsRef.current, key, { s: "up", p: 0, err: undefined, retry: undefined }))
     start(key, item.name)
   }
   return { items, note, addFiles, remove, retry }
 }
 
-export function useSurfaceFiles(host: { current: HTMLElement | null }, readOnly: boolean, label: string, addFiles: (files: File[]) => void, onReadOnly: () => void, watch: unknown = 0) {
-  const addRef = useRef(addFiles)
-  const readRef = useRef(onReadOnly)
-  addRef.current = addFiles
-  readRef.current = onReadOnly
+export function useSurfaceFiles(host: { current: HTMLElement | null }, readOnly: boolean, addFiles: (files: File[]) => void, onReadOnly: () => void) {
+  const bag = useRef({ readOnly, addFiles, onReadOnly })
+  bag.current = { readOnly, addFiles, onReadOnly }
   useEffect(() => {
     const node = host.current?.closest(".dialog, .drawer")
     if (!(node instanceof HTMLElement)) return
     let depth = 0
-    const has = (event: DragEvent) => !!event.dataTransfer && [...event.dataTransfer.types].includes("Files")
     const on = (event: Event) => {
+      const now = bag.current
       if (event.type === "paste") {
         const clip = event as ClipboardEvent
-        if (!node.contains(document.activeElement) && document.activeElement !== document.body) return
-        const list = [...(clip.clipboardData?.files ?? [])]
         const el = document.activeElement
-        if (!pasteShouldAttach({ fileCount: list.length, textField: el instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(el.tagName), hasPlainText: !!clip.clipboardData?.types.includes("text/plain") })) return
+        const list = [...(clip.clipboardData?.files ?? [])]
+        if ((!node.contains(el) && el !== document.body) || !list.length || (el instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(el.tagName) && clip.clipboardData?.types.includes("text/plain"))) return
         clip.preventDefault()
-        if (readOnly) readRef.current()
-        else addRef.current(list)
+        if (now.readOnly) now.onReadOnly(); else now.addFiles(list)
         return
       }
       const drag = event as DragEvent
-      if (!has(drag)) return
+      if (![...(drag.dataTransfer?.types ?? [])].includes("Files")) return
       if (event.type !== "dragleave") drag.preventDefault()
       if (event.currentTarget !== node) return
-      if (event.type === "dragenter" && !readOnly && ++depth === 1) { node.classList.add("is-drop"); node.dataset.drop = label }
+      if (event.type === "dragenter" && !now.readOnly && ++depth === 1) { node.classList.add("is-drop"); node.dataset.drop = host.current?.dataset.drop || "" }
       else if (event.type === "dragleave") { if (depth && --depth === 0) node.classList.remove("is-drop") }
       else if (event.type === "dragover" && drag.dataTransfer) drag.dataTransfer.dropEffect = "copy"
       else if (event.type === "drop") {
         depth = 0
         node.classList.remove("is-drop")
-        if (readOnly) readRef.current()
-        else addRef.current([...(drag.dataTransfer?.files ?? [])])
+        if (now.readOnly) now.onReadOnly(); else now.addFiles([...(drag.dataTransfer?.files ?? [])])
       }
     }
-    const spec: [EventTarget, string][] = [[node, "dragenter"], [node, "dragover"], [node, "dragleave"], [node, "drop"], [document, "paste"], [window, "dragover"], [window, "drop"]]
+    const spec: [EventTarget, string][] = [[node, "dragenter"], [node, "dragover"], [node, "dragleave"], [node, "drop"], [document, "paste"], [document, "dragover"], [document, "drop"]]
     for (const [target, type] of spec) target.addEventListener(type, on)
     return () => { node.classList.remove("is-drop"); for (const [target, type] of spec) target.removeEventListener(type, on) }
-  }, [readOnly, label, watch])
+  }, [])
 }

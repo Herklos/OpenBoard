@@ -117,7 +117,7 @@ const hadSnapshot = signal(false)
 let bootAt = 0
 export const liveEvents = signal<{ card?: string; seq: number; t: string; session?: string; verb: string; target?: string; durationMs?: number; kind?: string }[]>([])
 
-let token = ""
+export let token = ""
 let seq = 0
 let timer = 0
 
