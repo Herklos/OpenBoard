@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { h } from "preact"
-import { Check, HardDrive, Info } from "lucide-preact"
+import { Check, GitBranch, HardDrive, Info } from "lucide-preact"
 import { token } from "../data.ts"
 import { setCommitMode } from "./mode.ts"
 import { ConfirmCommit } from "./confirm.tsx"
@@ -76,7 +76,7 @@ export function AttachmentsSettings() {
     h("h2", null, "Attachments"),
     h("div", { class: "field" }, h("span", { class: "label", id: "storage-label" }, "Storage"),
       h("div", { class: "store-row", role: "group", "aria-labelledby": "storage-label" },
-        h("span", { class: "store-val" }, h(HardDrive, { size: 16, "aria-hidden": true }), row.commit ? "Committed with the repo" : "Local only"),
+        h("span", { class: "store-val" }, h(row.commit ? GitBranch : HardDrive, { size: 16, "aria-hidden": true }), row.commit ? "Committed with the repo" : "Local only"),
         h("p", { class: "meta" }, row.commit ? "Tracked by git. Anyone who clones gets the files." : "Ignored by git. Files stay on this machine."),
         row.write ? h("button", { type: "button", id: "storage-mode", class: row.commit ? "btn btn-ghost" : "btn btn-secondary", "aria-haspopup": "dialog", onClick: () => setOpen(true) }, row.commit ? "Stop committing…" : "Commit to git…") : null)),
     h("div", { class: "field" }, h("span", { class: "label" }, "Usage"),

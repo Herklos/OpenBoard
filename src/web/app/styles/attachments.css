@@ -20,5 +20,9 @@
 .lb-cap b{color:var(--ink)}
 .att-badge{position:absolute;top:4px;left:4px;padding:0 4px;border-radius:var(--r-chip);background:var(--surface-1);color:var(--ink);font:600 12px var(--font-mono)}
 .att-nopv,.att-miss,.att-fallback{display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink)}
-.att-nopv{justify-content:center;border-style:dashed}
+.att-nopv{justify-content:center;border-style:dashed;padding:8px;text-align:center}
+.att-miss b{font:500 var(--t-meta) var(--font-sans);color:var(--ink-2)}
+.lb-link{display:inline-flex;align-items:center;padding:0;border:0;background:none;color:var(--accent);font:inherit;cursor:pointer}
+.lb-link:hover,.lb-link:focus{text-decoration:underline}
+@media(pointer:coarse){.lb-link{min-height:44px}}
 .att-fallback h3{margin:0;color:var(--ink);text-transform:none}
