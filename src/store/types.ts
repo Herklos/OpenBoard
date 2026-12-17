@@ -27,7 +27,7 @@ export class BoardError extends Error {
 }
 
 export type Phase = "queued" | "leased" | "awaiting_approval" | "done" | "held" | "failed" | "cancelled"
-export type Actor = { session: string; model: string; agent?: string; card?: string }
+export type Actor = { session: string; model: string; agent?: string; card?: string; root?: string }
 export type Lease = { session: string; role: string; agent?: string; model: string; family: string; expiresAt: string }
 export type Submission = { commit?: string; evidence?: unknown; summary?: string; files_changed?: string[]; session: string; role: string; model: string; family: string }
 export type Run = {

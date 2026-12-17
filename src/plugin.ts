@@ -494,7 +494,7 @@ export default {
               if (!model && !watch) throw refusal("model_unknown", "The model of this message could not be read, so its family is unknown.", "Retry the claim.")
             }
             const writing = !READ_TOOLS.has(def.name)
-            const who: Actor = { session: sessionID, agent: String(c.agent), model }
+            const who: Actor = { session: sessionID, agent: String(c.agent), model, root: fileRoot(sessionID) }
             if (def.name === "board_claim" || def.name === "board_context_suggest" || def.name === "board_context_draft" || def.name === "board_note") {
               const card = runner?.cardOf(sessionID)
               if (card) who.card = card

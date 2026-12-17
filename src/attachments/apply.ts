@@ -61,7 +61,7 @@ export function stageAttachments(boardDir: string, value: unknown): AttachmentRe
   return files
 }
 
-export function applyAttach(board: Board, boardDir: string, id: string, files: AttachmentRef[]): { id: string } {
+export function applyAttach(board: Board, boardDir: string, id: string, files: AttachmentRef[], extra?: Record<string, unknown>): { id: string } {
   try { board.get(id) } catch (error) {
     if (error instanceof BoardError && error.code === "not_found") throw error
     throw error
@@ -72,7 +72,7 @@ export function applyAttach(board: Board, boardDir: string, id: string, files: A
   const bytes = current.reduce((sum, row) => sum + row.bytes, 0) + adding.reduce((sum, row) => sum + row.bytes, 0)
   if (current.length + adding.length > MAX_FILES || bytes > MAX_RECORD_BYTES)
     throw new BoardError("attachment_limit", "That record would hold too many attachments.")
-  for (const file of adding) board.note("attachment_added", { id, sha256: file.sha256, name: file.name, type: file.type, bytes: file.bytes })
+  for (const file of adding) board.note("attachment_added", { id, sha256: file.sha256, name: file.name, type: file.type, bytes: file.bytes, ...extra })
   return { id }
 }
 
