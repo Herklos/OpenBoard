@@ -40,9 +40,9 @@ export function AttachChip(props: { item: AttachItem; readOnly?: boolean; list?:
   const size = item.s === "err" ? item.err : item.s === "up"
     ? h("span", { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": item.p, "aria-label": `Uploading ${item.name}` }, `${item.p}%`)
     : formatBytes(item.size)
-  const body = [lead, open ? h("span", { class: "clip" }, "Download ") : null, h("span", { class: "att-n" }, item.name), h("span", { class: "att-z" }, open ? `, ${formatBytes(item.size)}` : size)]
+  const body = [lead, open ? h("span", { class: "clip" }, "Download ") : null, h("span", { class: "att-n" }, item.name), open ? h("span", { class: "clip" }, ", ") : null, h("span", { class: "att-z" }, size)]
   return h("span", { class: "chip att-i", "data-s": item.s, style: `--p:${item.p}%`, role: props.list ? "listitem" : undefined },
-    open ? h("a", { class: "att-l", href: "#", download: item.name, "aria-label": `Download ${item.name}, ${formatBytes(item.size)}`, onClick: (event: Event) => { event.preventDefault(); props.onOpen?.(item.key) } }, body) : h("span", { class: "att-l" }, body),
+    open ? h("a", { class: "att-l", href: "#", download: item.name, onClick: (event: Event) => { event.preventDefault(); props.onOpen?.(item.key) } }, body) : h("span", { class: "att-l" }, body),
     item.s === "err" && item.retry && !props.readOnly ? h("button", { type: "button", class: "linkish", "aria-label": `Retry ${item.name}`, onClick: () => props.onRetry?.(item.key) }, "Retry") : null,
     props.readOnly ? null : h(RemoveButton, { name: item.name, onClick: () => props.onRemove(item.key) }))
 }
