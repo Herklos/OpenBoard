@@ -16,8 +16,8 @@ import { viewsFromBoard } from "./views.ts"
 import { ancestorsOf, childrenOf, parentId, resolveRelation } from "./relations.ts"
 import { rollup } from "./rollup.ts"
 import { recordUsage } from "./stats.ts"
+import { boardAttach } from "./attachments/agent.ts"
 import { withAttachments } from "./attachments/view.ts"
-
 const statusFacts = new WeakMap<Board, () => StatusFacts>()
 export function bindStatus(board: Board, facts: () => StatusFacts) { statusFacts.set(board, facts) }
 export function currentStatus(board: Board) {
@@ -394,7 +394,7 @@ export const TOOLS: ToolDef[] = [
       }
     },
   },
-  ...contextTools,
+  ...contextTools, boardAttach,
 ]
 
 /** Owner-only tool: registered for the owner agent and denied to every work agent in .opencode/agents. */
