@@ -49,7 +49,7 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
-const ORDER = ["new", "status", "agents", "theme", "search"]
+const ORDER = ["search", "new", "agents", "settings"]
 
 const DRAWER = `(() => {
   const drawer = document.querySelector(".drawer")

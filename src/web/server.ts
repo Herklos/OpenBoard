@@ -13,7 +13,7 @@ import { loadConfig } from "../config.ts"
 import { EventLog } from "../events.ts"
 import { localDayStart } from "../clock.ts"
 import { acquireLock, readLock, LockHeld } from "../lock.ts"
-import { cancelInboxItem, checkChoice, choiceOf, decisionSeen, deposit, inboxOverlay, inboxSignature, pendingHash, waitingItems } from "../inbox.ts"
+import { cancelInboxItem, checkChoice, choiceOf, decisionSeen, deposit, dismissRejected, inboxOverlay, inboxSignature, pendingHash, retryRejected, waitingItems } from "../inbox.ts"
 import { pluginDrift } from "../install.ts"
 import { Board, BoardError, selectWorkflow, stepLabel } from "../store.ts"
 import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
@@ -792,7 +792,28 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         void handleWrite(req, res, path === "/api/chat").catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
+      const rejectedRetry = write ? /^\/api\/inbox\/rejected\/([^/]+)\/retry$/.exec(path) : null
+      const rejectedDrop = write ? /^\/api\/inbox\/rejected\/([^/]+)$/.exec(path) : null
       const cancel = write ? /^\/api\/inbox\/([^/]+)$/.exec(path) : null
+      if (write && method === "POST" && rejectedRetry) {
+        if (!writeChecks(req, res) || !acceptWrite(res)) return
+        let id = rejectedRetry[1]!
+        try { id = decodeURIComponent(id) } catch { return json(res, 400, { error: "invalid" }) }
+        const result = retryRejected(boardDir, id)
+        if (result.status === "retried") return json(res, 200, { retried: true, name: result.name })
+        if (result.status === "not_found") return json(res, 404, { error: "not_found" })
+        if (result.status === "invalid") return json(res, 409, { error: "invalid" })
+        return json(res, 400, { error: "invalid" })
+      }
+      if (write && method === "DELETE" && rejectedDrop) {
+        if (!writeChecks(req, res) || !acceptWrite(res)) return
+        let id = rejectedDrop[1]!
+        try { id = decodeURIComponent(id) } catch { return json(res, 400, { error: "invalid" }) }
+        const result = dismissRejected(boardDir, id)
+        if (result === "bad_id") return json(res, 400, { error: "invalid" })
+        if (result === "not_found") return json(res, 404, { error: "not_found" })
+        return json(res, 200, { dismissed: true })
+      }
       if (write && method === "DELETE" && cancel) {
         handleCancel(req, res, cancel[1]!)
         return

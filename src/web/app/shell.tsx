@@ -1,7 +1,10 @@
-import { useEffect, useState } from "preact/hooks"
-import { Bot, Ellipsis, Home, Inbox, Moon, Plus, Search as SearchIcon, Sun, X } from "lucide-preact"
-import { HELP_GROUPS, SCHEME_KEY, helpHint, helpNote, helpTitle, nextThemeMode, schemeChoice, schemeToDark, schemeToLight, schemeToSystem, themeMode } from "../text.ts"
-import { agentRunning, bootState, go, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, skeletonOn, statusKind, statusText, statusTone, viewErrorPath, viewErrorStatus } from "./data.ts"
+import { useEffect, useRef, useState } from "preact/hooks"
+import { Bot, Ellipsis, Home, Inbox, Plus, Search as SearchIcon, X } from "lucide-preact"
+import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
+import { bootState, go, home, liveAgents, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus } from "./data.ts"
+import { agentPill, agentsPopover, limitBack } from "./states.ts"
+import { formatElapsed } from "./present.ts"
+import { SettingsScreen } from "./settings.tsx"
 import { AgentsScreen } from "./agents.tsx"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
@@ -18,14 +21,6 @@ import { MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
 import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, StoppedBanner, ViewError } from "./states.tsx"
 
-function storedScheme(): string | null {
-  try { return localStorage.getItem(SCHEME_KEY) } catch { return null }
-}
-
-function prefersLight(): boolean {
-  try { return window.matchMedia("(prefers-color-scheme: light)").matches } catch { return false }
-}
-
 function Mark() {
   return (
     <svg class="mark" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
@@ -37,6 +32,10 @@ function Mark() {
 
 function Glyph({ d }: { d: string }) {
   return <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+}
+
+function Gear() {
+  return <Glyph d="M9 6.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM9 2.2v2.2M9 13.6V16M2.2 9h2.2M13.6 9H16M4.1 4.1l1.6 1.6M12.3 12.3l1.6 1.6M13.9 4.1l-1.6 1.6M5.7 12.3l-1.6 1.6" />
 }
 
 const HINT_KEY = "openboard-list-hint"
@@ -137,8 +136,9 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
 }
 
 export function Shell() {
-  const [menu, setMenu] = useState<"more" | "">("")
-  const [scheme, setScheme] = useState(themeMode(storedScheme()))
+  const [menu, setMenu] = useState<"more" | "agents" | "">("")
+  const menuRef = useRef(menu)
+  menuRef.current = menu
   const [hint, setHint] = useState(false)
   const fine = useMedia("(hover: hover) and (pointer: fine)")
   useEffect(() => {
@@ -159,7 +159,19 @@ export function Shell() {
       const typing = Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable))
       const meta = event.metaKey || event.ctrlKey
       const metaK = meta && event.key.toLowerCase() === "k"
-      if (event.key === "Escape") { setMenu(""); panel.value = ""; if (!event.defaultPrevented) clearList(); return }
+      if (event.key === "Escape") {
+        if (menuRef.current === "agents") { event.preventDefault(); event.stopPropagation(); setMenu(""); return }
+        setMenu(""); panel.value = ""; if (!event.defaultPrevented) clearList(); return
+      }
+      if (menuRef.current === "agents" && event.key === "Tab") {
+        const root = document.querySelector("[data-agents-pop]")
+        const list = [...(root?.querySelectorAll<HTMLElement>("button, a") ?? [])]
+        if (!list.length) { event.preventDefault(); return }
+        const first = list[0]!
+        const last = list[list.length - 1]!
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+      }
       if (metaK) { event.preventDefault(); panel.value = "search"; return }
       if (!typing && !openId.value && !meta && !event.altKey && event.key === "?" && finePointer() && (panel.value === "" || panel.value === "help")) {
         event.preventDefault()
@@ -207,19 +219,25 @@ export function Shell() {
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [])
-  const themeNext = nextThemeMode(scheme, prefersLight())
-  const themeLabel = themeNext === "light" ? schemeToLight : themeNext === "dark" ? schemeToDark : schemeToSystem
-  const toggleTheme = () => {
-    const next = nextThemeMode(storedScheme(), prefersLight())
-    try { localStorage.setItem(SCHEME_KEY, next) } catch { /* ignore */ }
-    document.documentElement.dataset.theme = schemeChoice(next, prefersLight())
-    setScheme(next)
-  }
   if (bootState.value === "expired") return <ExpiredLink />
   const productOn = routeKey.value.startsWith("product:")
   const boardOn = routeKey.value === "board" || routeKey.value === "board:roadmap"
   const homeOn = routeKey.value === "home"
   const needsOn = routeKey.value === "needs"
+  const agentsOn = routeKey.value === "agents"
+  const settingsOn = routeKey.value === "settings"
+  const why = liveAgents.value.find((agent) => agent.reason === "quota_paused")?.why
+  const usage = shellStatus.value.usage
+  const pill = agentPill({ ...shellStatus.value, failures: home.value.todayFacts?.failures ?? 0, back: limitBack(why, usage) })
+  const facts = home.value.todayFacts
+  const rows = liveAgents.value.filter((agent) => agent.state === "running").map((agent) => ({
+    role: agent.role,
+    card: agent.card?.id ?? "",
+    title: agent.card?.title ?? "",
+    elapsed: agent.startedAt ? formatElapsed(Date.now() - Date.parse(agent.startedAt)) : "",
+  }))
+  const pop = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit })
+  const pauseAll = () => { void postAction({ action: "runner_stop" }); setMenu("") }
   return (
     <>
       <header class="shell">
@@ -240,17 +258,28 @@ export function Shell() {
           <span class="screen-title">{routeName.value}</span>
           <div class="grow" />
           <div class="cluster" data-cluster="right">
-            <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" onClick={() => { panel.value = "new" }} /></span>
-            <button type="button" class="status-ctl slot slot-status" data-slot="status" data-status data-tone={statusTone.value} aria-label={statusText.value} title={statusText.value}>
-              <span class="status-dot" aria-hidden="true" />
-              <span class="status-text">{statusText.value}</span>
-            </button>
-            <span class="slot slot-wide" data-slot="agents">
-              <Button label="Agents" icon={Bot} iconOnly current={routeKey.value === "agents"} onClick={() => go("#/agents")} />
-              {agentRunning.value ? <span class="agent-dot" aria-hidden="true" /> : null}
-            </span>
-            <span class="slot slot-wide" data-slot="theme"><Button label={themeLabel} icon={scheme === "light" ? Sun : Moon} iconOnly onClick={toggleTheme} /></span>
             <span class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></span>
+            <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" onClick={() => { panel.value = "new" }} /></span>
+            <span class="slot slot-agents" data-slot="agents">
+              <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.label} title={pill.label} aria-haspopup="dialog" aria-expanded={menu === "agents" ? "true" : "false"} aria-current={agentsOn ? "page" : undefined} onClick={() => { if (statusKind.value === "rejected") { setMenu(""); go("#/needs"); return } setMenu(menu === "agents" ? "" : "agents") }}>
+                <Bot size={16} aria-hidden="true" />
+                {pill.mark === "pause" ? <Glyph d="M6 4v10M12 4v10" /> : pill.mark === "limit" ? <Glyph d="M9 3.5 15.5 15H2.5zM9 8v3M9 13.2v.4" /> : <span class="agents-mark" data-mark={pill.mark} aria-hidden="true" />}
+                <span class="agents-words">{pill.label}</span>
+                {pill.count ? <span class="agents-count">{pill.count}</span> : null}
+              </button>
+              {menu === "agents" ? (
+                <ul class="menu agents-pop" role="dialog" aria-label="Live sessions" data-agents-pop>
+                  <li><strong>{pop.title}</strong>{pop.detail ? ` ${pop.detail}` : ""}</li>
+                  {pop.rows.map((row) => (
+                    <li key={`${row.role}-${row.card}`}>{row.role}{row.card ? ` · ${row.card}` : ""} {row.title} {row.elapsed}</li>
+                  ))}
+                  {pop.rows.length ? null : <li>No live sessions</li>}
+                  <li><a href="#/agents" onClick={(event) => { event.preventDefault(); setMenu(""); go("#/agents") }}>{pop.all} ›</a></li>
+                  <li><button type="button" onClick={pauseAll}>{pop.pause}</button></li>
+                </ul>
+              ) : null}
+            </span>
+            <span class="slot slot-wide" data-slot="settings"><button type="button" class="btn btn-ghost btn-icon" aria-label="Settings" title="Settings" aria-current={settingsOn ? "page" : undefined} onClick={() => go("#/settings")}><Gear /></button></span>
           </div>
         </div>
       </header>
@@ -262,9 +291,10 @@ export function Shell() {
         {bootState.value === "error" ? <ViewError status={viewErrorStatus.value} path={viewErrorPath.value} /> : null}
         {bootState.value === "ready" && routeKey.value === "home" ? <HomeScreen /> : null}
         {bootState.value === "ready" && routeKey.value === "agents" ? <AgentsScreen /> : null}
+        {bootState.value === "ready" && routeKey.value === "settings" ? <SettingsScreen /> : null}
         {bootState.value === "ready" && routeKey.value === "needs" ? <Screen /> : null}
         {bootState.value === "ready" && routeKey.value === "states" ? <StatesSheet /> : null}
-        {bootState.value === "ready" && !["home", "agents", "needs", "states"].includes(routeKey.value) ? <ScreenView /> : null}
+        {bootState.value === "ready" && !["home", "agents", "needs", "states", "settings"].includes(routeKey.value) ? <ScreenView /> : null}
       </main>
       <nav class="bottom" data-bottom aria-label="Primary">
         <a href="#/" aria-current={homeOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
@@ -275,8 +305,9 @@ export function Shell() {
       </nav>
       {menu === "more" ? (
         <ul class="menu" role="menu" style="position:fixed;right:8px;bottom:64px">
-          <MenuItem label="Agents" onSelect={() => { setMenu(""); go("#/agents") }} />
-          <MenuItem label={themeLabel} onSelect={() => { toggleTheme(); setMenu("") }} />
+          <MenuItem label="Activity" onSelect={() => { setMenu(""); go("#/activity") }} />
+          <MenuItem label="Stats" onSelect={() => { setMenu(""); go("#/stats") }} />
+          <MenuItem label="Settings" onSelect={() => { setMenu(""); go("#/settings") }} />
         </ul>
       ) : null}
       {panel.value === "search" ? <Search onClose={() => { panel.value = "" }} /> : null}

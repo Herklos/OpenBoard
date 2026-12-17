@@ -5,7 +5,7 @@ import type { SetupPayload } from "./model.ts"
 import { agentSearchMeta } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
 import { canonicalHash, resolveRoute, takeHashToken } from "./route.ts"
-import { showSkeleton, statusPill, SKELETON_AFTER_MS } from "./states.ts"
+import { showSkeleton, statusPill, type StatusInput, SKELETON_AFTER_MS } from "./states.ts"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
 export type DomainRow = {
@@ -52,7 +52,18 @@ export type NeedsView = {
   latestHandoff?: Handoff
   usageStop?: { stopped?: boolean; key?: string; used?: number; limit?: number }
 }
-export type InboxItem = { requestId: string; action: string; targetId?: string; state?: string; ageMs?: number }
+export type InboxItem = {
+  requestId: string
+  action: string
+  targetId?: string
+  state?: string
+  ageMs?: number
+  file?: string
+  path?: string
+  createdAt?: string
+  error?: { code?: string; message?: string; next?: string }
+}
+export type RefusedFile = { id: string; action: string; target: string; message: string; next: string; path: string; ageMs: number }
 type InboxView = { writer?: { alive?: boolean }; items?: InboxItem[] }
 export type AgentsView = { roles?: { role?: string; model?: string; state?: { kind?: string }; startsToday?: number; dailyLimit?: number }[] }
 
@@ -76,6 +87,7 @@ export const statusText = signal("Offline")
 export const statusShort = signal("Offline")
 export const statusKind = signal("offline")
 export const statusTone = signal("muted")
+export const shellStatus = signal<StatusInput>({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
 export const newLabel = signal("New task")
 export const connected = signal(false)
 export const revision = signal(0)
@@ -90,7 +102,7 @@ export type EventHit = { id: string; title: string; group: "events"; record?: st
 export const boardCards = signal<BoardCard[]>([])
 export const agentHits = signal<AgentHit[]>([])
 export const eventHits = signal<EventHit[]>([])
-export const inboxRefused = signal<{ id: string; reason: string }[]>([])
+export const inboxRefused = signal<RefusedFile[]>([])
 export const inboxItems = signal<InboxItem[]>([])
 export const writerAlive = signal(false)
 export const bootState = signal<"loading" | "ready" | "error" | "expired">("loading")
@@ -138,6 +150,21 @@ export async function cancelQueued(requestId: string): Promise<void> {
   if (token) headers.set("Authorization", `Bearer ${token}`)
   await fetch(`/api/inbox/${encodeURIComponent(requestId)}`, { method: "DELETE", headers })
   void refresh()
+}
+
+async function rejectedGesture(requestId: string, method: string, suffix: string): Promise<void> {
+  const headers = new Headers()
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+  await fetch(`/api/inbox/rejected/${encodeURIComponent(requestId)}${suffix}`, { method, headers })
+  void refresh()
+}
+
+export function retryRejected(requestId: string): Promise<void> {
+  return rejectedGesture(requestId, "POST", "/retry")
+}
+
+export function dismissRejected(requestId: string): Promise<void> {
+  return rejectedGesture(requestId, "DELETE", "")
 }
 
 export async function postAction(payload: Record<string, unknown>): Promise<{ status: number; outcome: string; queued: string; warning?: string }> {
@@ -188,7 +215,7 @@ function applyRoute(rows: DomainRow[]): void {
 }
 
 function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number, quota?: string): void {
-  const pill = statusPill({
+  const input: StatusInput = {
     connected: connected.value,
     journalLive: snap.journal === "live",
     runnerOn: snap.runner?.state === "on",
@@ -197,7 +224,9 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
     running,
     blocked,
     ...(quota ? { quota } : {}),
-  })
+  }
+  shellStatus.value = input
+  const pill = statusPill(input)
   statusText.value = pill.text
   statusShort.value = pill.short
   statusKind.value = pill.kind
@@ -222,7 +251,8 @@ function failRefresh(error: unknown): void {
   }
   offline.value = true
   connected.value = false
-  const offlinePill = statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
+  shellStatus.value = { connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }
+  const offlinePill = statusPill(shellStatus.value)
   statusText.value = offlinePill.text
   statusShort.value = offlinePill.short
   statusKind.value = offlinePill.kind
@@ -230,7 +260,7 @@ function failRefresh(error: unknown): void {
 }
 
 export async function refresh(): Promise<void> {
-  if (!token) { bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; statusShort.value = "Offline"; statusKind.value = "offline"; skeletonOn.value = false; return }
+  if (!token) { bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; statusShort.value = "Offline"; statusKind.value = "offline"; shellStatus.value = { connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }; skeletonOn.value = false; return }
   try {
     const [snap, inboxView, pulse, agentBody] = await Promise.all([
       getJson("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
@@ -327,9 +357,14 @@ export async function refresh(): Promise<void> {
     eventHits.value = hits
     inboxItems.value = inboxView.items ?? []
     writerAlive.value = inboxView.writer?.alive === true
-    inboxRefused.value = (inboxView.items ?? []).filter((item) => item.state === "refused").map((item) => ({
-      id: String(item.targetId ?? ""),
-      reason: String((item as { error?: { message?: string } }).error?.message ?? ""),
+    inboxRefused.value = (inboxView.items ?? []).filter((item) => item.state === "refused" && item.requestId).map((item) => ({
+      id: item.requestId,
+      action: item.action,
+      target: item.targetId ?? "",
+      message: item.error?.message ?? "",
+      next: item.error?.next ?? "",
+      path: item.path ?? (item.file ? `.board/inbox/rejected/${item.file}` : ""),
+      ageMs: item.ageMs ?? 0,
     }))
     agents.value = (view.agents as AgentsView | undefined) ?? { roles: [] }
     liveAgents.value = Array.isArray(agentBody.agents) ? agentBody.agents : []

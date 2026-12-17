@@ -1,14 +1,12 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { deposit } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { A, approvedSpecAndTask, tmpProject } from "./helpers.ts"
+import { A, approvedSpecAndTask, attachChromePage, tmpProject, waitFor } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const WIDTHS = [1280, 820, 390] as const
@@ -19,24 +17,8 @@ function findChrome(): string | undefined {
 }
 
 async function openChrome(browser: string) {
-  const profile = mkdtempSync(join(tmpdir(), "ob-needs-chrome-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
-  let debug = ""
-  chrome.stderr.setEncoding("utf8")
-  chrome.stderr.on("data", (chunk) => { debug += chunk })
-  const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
-  }
-  const started = Date.now()
-  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
-  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
-  if (!port) { await close(); assert.fail(debug) }
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
-  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
-  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  const page = await attachChromePage(browser, "web-next-needs")
+  const ws = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
@@ -53,7 +35,7 @@ async function openChrome(browser: string) {
   await send("Runtime.enable")
   await send("Page.enable")
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
-  return { send, read, close: async () => { ws.close(); await close() } }
+  return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 
 test("needs me shows a single empty state", async (t) => {
@@ -212,13 +194,11 @@ test("needs me, search and composer fit 1280, 820 and 390", async (t) => {
       for (const width of WIDTHS) {
         await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
         await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
-        const readyAt = Date.now()
         let title = ""
-        while (Date.now() - readyAt < 30_000) {
+        await waitFor(async () => {
           title = String(await browser.read(`document.querySelector("[data-needs-title]")?.textContent ?? ""`) ?? "")
-          if (title.includes("Needs me")) break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
+          return title.includes("Needs me")
+        }, { timeout: 60_000, interval: 50 })
         assert.match(title, /Needs me/, `${theme} ${width}`)
         await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
         const probe = await browser.read(`(() => {

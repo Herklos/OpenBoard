@@ -731,6 +731,8 @@ export type OverlayItem = {
   seenHash8?: string
   error?: InboxError
   file?: string
+  path?: string
+  createdAt?: string
 }
 
 export type InboxOverlay = {
@@ -829,6 +831,9 @@ export function inboxOverlay(boardDir: string, now = new Date()): InboxOverlay {
           ageMs: ageMsOf(created, file.mtimeMs, now),
           ...(seen ? { seenHash8: seen } : {}),
           error,
+          file: name,
+          path: `.board/inbox/rejected/${name}`,
+          ...(created ? { createdAt: created } : {}),
         })
       } catch {
         items.push({ requestId: "", action: "", state: "unreadable", ageMs: ageMsOf(undefined, file.mtimeMs, now), file: name })
@@ -867,6 +872,55 @@ export function inboxOverlay(boardDir: string, now = new Date()): InboxOverlay {
 }
 
 const REQUEST_ID = /^[0-9a-f]{16}$/
+
+function rejectedDir(boardDir: string): string | undefined {
+  const dir = join(inboxDir(boardDir), "rejected")
+  try {
+    const st = lstatSync(dir)
+    if (st.isSymbolicLink() || !st.isDirectory()) return
+    return dir
+  } catch { return }
+}
+
+function findRejected(boardDir: string, id: string): { path: string; raw: string } | undefined {
+  const dir = rejectedDir(boardDir)
+  if (!dir) return
+  let names: string[]
+  try { names = readdirSync(dir) } catch { return }
+  for (const name of names) {
+    if (!name.endsWith(".json") || name.startsWith(".") || name.includes("/") || name.includes("\\") || name.includes("..")) continue
+    const file = readNamed(dir, name)
+    if (!file) continue
+    try {
+      const parsed = JSON.parse(file.raw) as unknown
+      if (isObject(parsed) && parsed.id === id) return { path: join(dir, name), raw: file.raw }
+    } catch { /* not this file */ }
+  }
+}
+
+export function retryRejected(boardDir: string, id: string, now = new Date()): { status: "retried"; name: string } | { status: "bad_id" | "not_found" | "invalid" } {
+  if (!REQUEST_ID.test(id)) return { status: "bad_id" }
+  const found = findRejected(boardDir, id)
+  if (!found) return { status: "not_found" }
+  let parsed: unknown
+  try { parsed = JSON.parse(found.raw) } catch { return { status: "invalid" } }
+  if (!isObject(parsed)) return { status: "invalid" }
+  const rest = { ...parsed }
+  delete rest.error
+  let item: InboxItem
+  try { item = parseItem(JSON.stringify(rest), Buffer.byteLength(JSON.stringify(rest))) } catch { return { status: "invalid" } }
+  const queued = deposit(boardDir, item.action, item.args, item.seen, now, item.via, item.proposalId)
+  rmSync(found.path)
+  return { status: "retried", name: queued.name }
+}
+
+export function dismissRejected(boardDir: string, id: string): "dismissed" | "bad_id" | "not_found" {
+  if (!REQUEST_ID.test(id)) return "bad_id"
+  const found = findRejected(boardDir, id)
+  if (!found) return "not_found"
+  rmSync(found.path)
+  return "dismissed"
+}
 
 /** Removes a waiting web-deposited item. */
 export function cancelInboxItem(boardDir: string, requestId: string): "cancelled" | "not_found" | "not_cancellable" | "bad_id" {
