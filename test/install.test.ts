@@ -87,9 +87,9 @@ test("an existing .gitignore keeps its lines and gets the missing ones", () => {
   const dir = tmp()
   writeFileSync(join(dir, ".gitignore"), "node_modules\ndist")
   init(dir, opts())
-  assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "node_modules\ndist\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/\n.board/runner.stop\n.board/inbox/\n.board/chat/\n.board/.domain-*/\n.board/**/*.bak-*\n.gitignore.bak-*\n")
+  assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "node_modules\ndist\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/\n.board/runner.stop\n.board/inbox/\n.board/chat/\n.board/attachments/\n.board/.domain-*/\n.board/**/*.bak-*\n.gitignore.bak-*\n")
   const slash = tmp()
-  writeFileSync(join(slash, ".gitignore"), "dist/\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/\n.board/runner.stop\n.board/inbox/\n.board/chat/\n.board/.domain-*/\n.board/**/*.bak-*\n.gitignore.bak-*\n")
+  writeFileSync(join(slash, ".gitignore"), "dist/\n.board/state/\n.board/records/\n.board/BOARD.md\n.board/log/\n.board/runner.stop\n.board/inbox/\n.board/chat/\n.board/attachments/\n.board/.domain-*/\n.board/**/*.bak-*\n.gitignore.bak-*\n")
   assert.equal(init(slash, opts()).gitignore, "unchanged")
 })
 

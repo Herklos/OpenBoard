@@ -19,10 +19,11 @@ import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
 import { clip } from "./text.ts"
 import { resolveRelation, specCite } from "./relations.ts"
+import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachments/apply.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -269,6 +270,8 @@ function applySignal(board: Board, args: Record<string, unknown>) {
 }
 
 function applyFile(board: Board, args: Record<string, unknown>): { id: string; phase: string; step: string; kind: string; title: string; warning?: string } {
+  const boardDir = dirname(dirname(board.logPath))
+  const staged = stageAttachments(boardDir, args.attachments)
   const title = checkText(args.title, "title")
   const body = checkBody(args.body, "body")
   if (!title || !title.trim()) invalid("schema_invalid", "A title is required.", "Pass --title.")
@@ -286,6 +289,7 @@ function applyFile(board: Board, args: Record<string, unknown>): { id: string; p
   }, "owner")
   const tags = Array.isArray(args.tags) ? args.tags.filter((tag): tag is string => typeof tag === "string") : []
   if (tags.length) board.tag(record.id, { add: tags }, "owner")
+  if (staged) applyAttach(board, boardDir, record.id, staged)
   const warning = bareTaskWarning(record)
   return { ...decisionState(record), kind: record.kind, title: record.title, ...(warning ? { warning } : {}) }
 }
@@ -386,6 +390,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
       case "file":
         result = applyFile(board, item.args)
         break
+      case "attach": case "detach": result = applyOwnedAttachment(board, item.action, item.args); break
       case "signal":
         result = applySignal(board, item.args)
         break

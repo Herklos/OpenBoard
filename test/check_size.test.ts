@@ -94,6 +94,19 @@ test("excluded paths are ignored", () => {
   assert.equal(run(dir).status, 0, out(run(dir)))
 })
 
+test("observe lives in src/observe and is off the size baseline", () => {
+  const baseline = JSON.parse(readFileSync(join(ROOT, "scripts/size-baseline.json"), "utf8")) as Record<string, unknown>
+  assert.equal(baseline["src/observe.ts"], undefined)
+  const files = readdirSync(join(ROOT, "src/observe")).filter((name) => name.endsWith(".ts"))
+  assert.ok(files.length > 1 && files.length <= 15)
+  for (const name of files) {
+    const text = readFileSync(join(ROOT, "src/observe", name), "utf8")
+    const n = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length
+    assert.ok(n <= 400, `${name} has ${n} lines`)
+  }
+  assert.equal(run(ROOT).status, 0, out(run(ROOT)))
+})
+
 test("the runner lives in src/runner and is off the size baseline", () => {
   const baseline = JSON.parse(readFileSync(join(ROOT, "scripts/size-baseline.json"), "utf8")) as Record<string, unknown>
   assert.equal(baseline["src/runner.ts"], undefined)

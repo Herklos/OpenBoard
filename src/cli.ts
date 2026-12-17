@@ -43,6 +43,8 @@ import { nodeOnPathDecision } from "./node-path.ts"
 import { readAgentModels, referencedProviders } from "./agent-models.ts"
 import { authReports, readStoredCredentials } from "./auth-check.ts"
 import { credentialState, credentialWarnings, doctorOpencodeEnv, providerGuidance, readCredentialIndex, resolveAuthProviders, type CredentialIndex } from "./credentials.ts"
+import { attachmentGesture, filesFromAttachFlags } from "./attachments/cli.ts"
+import { showAttachmentLines } from "./attachments/view.ts"
 import { missingModels } from "./models.ts"
 import { auditGit } from "./gitaudit.ts"
 import { startWeb } from "./web/server.ts"
@@ -91,7 +93,9 @@ const HELP = `openboard ${version}
   openboard stop [--force]                  stop what holds the board: openboard up, or an opencode serve it left behind. --force also stops an opencode that up did not start
   openboard worktree list|show <id>|remove <id>|check <id>
                                         card branch, diffstat, and the merge command. check exits 1 when the branch changes .board/ or .opencode/. remove deletes the worktree only when the card is done. The journal is not written.
-  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--workflow name] [--cites S-1] [--tag t] [--link type:ID] [--parent <id>] [--field key=value]... [--ref ID]... [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>]
+  openboard file --kind <k> --title "…" [--body "…" | --body-file <f>] [--domain name] [--workflow name] [--cites S-1] [--tag t] [--link type:ID] [--parent <id>] [--field key=value]... [--ref ID]... [--every <n>h|<n>d] [--until YYYY-MM-DD] [--max-runs N] [--budget <usd>/<day|week|month>] [--run-workflow <name>] [--attach <path>]
+  openboard attach <id> <path>... [--wait <s>]   store each file, then attach it to the record
+  openboard detach <id> <sha-prefix|name> [--wait <s>]  remove one attachment from the record
   openboard context                            print context.yaml, its version and pending suggestions
   openboard context list                       same as openboard context
   openboard context set [--pitch "…"] [--stage Idea|MVP|Live|Maintenance] [--focus "…"] [--guidance "…"] [--wait <s>]
@@ -432,6 +436,7 @@ Next:
             for (const line of relationLines(recordView as Parameters<typeof relationLines>[0])) out(line)
           }
           if (r.tags.length) out(`tags: ${r.tags.join(", ")}`)
+          for (const line of showAttachmentLines(board.events, id)) out(line)
           if (expired) out(`lease expired ${expired}`)
           else if (r.run.lease) out(`lease: ${r.run.lease.role} (${r.run.lease.model}) until ${r.run.lease.expiresAt}`)
           if (r.run.reason) out(`reason: ${r.run.reason}`)
@@ -556,6 +561,8 @@ Next:
         return await doctor(root, out)
       }
       case "context":
+      case "attach":
+      case "detach":
       case "file":
       case "repeat":
       case "signal":
@@ -968,9 +975,10 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     return finish(boardDir, name, wait, out, err, cmd)
   }
   const wait = waitSeconds(rest)
+  if (cmd === "attach" || cmd === "detach") return attachmentGesture(cmd, rest, root, boardDir, out, err, finish, waitSeconds)
   if (cmd === "repeat") return repeatGesture(rest, root, boardDir, out, err)
   if (cmd === "file") {
-    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--domain", "--workflow", "--cites", "--tag", "--link", "--parent", "--field", "--ref", "--wait", "--every", "--until", "--max-runs", "--budget", "--run-workflow"]))
+    knownFlags(rest.filter((arg, i) => rest[i - 1] !== "--field" || !arg.includes("=")), new Set(["--kind", "--title", "--body", "--body-file", "--domain", "--workflow", "--cites", "--tag", "--link", "--parent", "--field", "--ref", "--wait", "--every", "--until", "--max-runs", "--budget", "--run-workflow", "--attach"]))
     const kind = flagValue(rest, "--kind")
     const title = flagValue(rest, "--title")
     if (!kind || !title || kind.startsWith("-") || title.startsWith("-")) throw new InitError("usage", `Usage: openboard file --kind <k> --title "…"\n\n${HELP}`)
@@ -1014,6 +1022,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
     if (refs.some((ref) => !ref || ref.startsWith("--"))) throw new InitError("usage", "Pass --ref with a record id.")
     const cites = flagValues(rest, "--cites").filter((id) => id && !id.startsWith("-"))
     const repeat = repeatFlags(rest, boardDir)
+    const attachments = filesFromAttachFlags(rest, root, boardDir)
     const { name } = deposit(boardDir, "file", {
       kind, title, ...(body !== undefined ? { body } : {}),
       cites,
@@ -1024,6 +1033,7 @@ async function gesture(cmd: string, rest: string[], root: string, boardDir: stri
       ...(domain ? { domain } : {}),
       ...(workflow ? { workflow } : {}),
       ...(repeat ? { repeat } : {}),
+      ...(attachments.length ? { attachments } : {}),
     })
     let warning = ""
     if (kind === "task" && !cites.length) {
@@ -1353,7 +1363,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
   } else line("FAIL", "sandbox", `${process.platform}: no sandbox is built`)
   if (sandboxOpts.env_allow.includes("*")) line("warn", "sandbox env", "env_allow * keeps every variable except OPENCODE*")
   else line("ok", "sandbox env", `allowlist${sandboxOpts.env_allow.length ? ` plus ${sandboxOpts.env_allow.join(", ")}` : ""}`)
-  line(sandboxState === "on" ? "ok" : "warn", "read tools", readConfinementLine(sandboxState, root, readToolAllow()))
+  line(sandboxState === "on" ? "ok" : "warn", "read tools", readConfinementLine(sandboxState, root, readToolAllow(root)))
 
   try {
     const cfg = loadConfig(join(root, ".board"))
