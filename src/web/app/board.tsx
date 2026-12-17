@@ -2,10 +2,11 @@ import { AlertCircle, AlertTriangle, CirclePause, CircleX, FileText, GitBranch, 
 import type { LucideIcon } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks"
 import { doneSummary } from "../../view-query.ts"
-import { cardCost, cardFooter, cardReason, cardTap, progressLabel, type CardProgress } from "./card-format.ts"
+import { cardCost, cardFooter, cardReason, cardTap, oneTapPayload, progressLabel, type CardProgress } from "./card-format.ts"
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { readBoardQuery, withBoardQuery, type BoardQuery } from "./route.ts"
 import { EmptyState } from "./states.tsx"
+import { ActionButton } from "./ui/action-button.tsx"
 import { Drawer } from "./ui/drawer.tsx"
 import { PickList, PickMenu, type PickOption } from "./ui/pick.tsx"
 import { ViewMenu, boardHashWithView, explicitBoardFilters, localViewQuery, storedDefault } from "./views-menu.tsx"
@@ -34,7 +35,7 @@ function initialBoardQuery(): BoardQuery {
 type CardAttention = {
   tone: "needs" | "blocked" | "fail" | "warn"
   text: string
-  action?: { verb: string; label: string; oneTap: boolean }
+  action?: { verb: string; label: string; oneTap: boolean; option?: string; hash?: string; seen?: { phase: string; step: string; pendingHash: string } }
   moreOptions?: number
 }
 type Card = {
@@ -48,6 +49,7 @@ type Card = {
   repeat?: { cadence: string; run: number }
   whoLine?: { role?: string; verb: string; since: string; live: boolean }
   cost: { usd: number; partial?: boolean; budgetUsd?: number } | null
+  version?: number
 }
 type Column = { stage: string; cards: Card[] }
 type EpicOption = { id: string; title: string; done: number; total: number; draft: boolean }
@@ -338,7 +340,7 @@ function CardView({ card }: { card: Card }) {
           </div>
           {attn.action || attn.moreOptions ? (
             <div class="attn-acts">
-              {attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
+              {attn.action && cardTap(attn.action) === "act" ? <ActionButton cardId={card.id} action={attn.action.verb} label={attn.action.label} variant="ghost" baseVersion={card.version} payload={oneTapPayload(card.id, attn.action)} /> : attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
               {attn.moreOptions ? <button type="button" class="more-opt" data-act onClick={act}>{`or ${attn.moreOptions} other ›`}</button> : null}
             </div>
           ) : null}

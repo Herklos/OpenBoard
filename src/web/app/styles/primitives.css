@@ -191,7 +191,22 @@ kbd {
   border-radius: var(--r-pill);
   padding: 8px 14px;
 }
+:root { --ob-act-delay: 150ms; }
+.act-label { display: inline-block; }
+.is-pressed { filter: brightness(0.92); transform: scale(0.98); }
+.is-done { background: var(--ok-soft); color: var(--ok); }
+.is-done > span[aria-hidden="true"] { font-weight: 650; }
+.act-spin { display: inline-block; animation: act-spin 0.7s linear infinite; }
+.act-spin.is-static { animation: none; }
+@keyframes act-spin { to { transform: rotate(1turn); } }
+.bcard:has([data-phase="exit"]),
+.need:has([data-phase="exit"]) { animation: act-leave 200ms ease forwards; }
+@keyframes act-leave { to { transform: translateX(16px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .act-spin, .is-pressed, .bcard:has([data-phase="exit"]), .need:has([data-phase="exit"]) { animation: none; transform: none; }
+}
 @media (max-width: 479px) {
   .btn, .field input, .field textarea { height: var(--control-h-touch); }
   .btn-icon { width: var(--control-h-touch); }
+  .toast { bottom: calc(56px + 12px); }
 }

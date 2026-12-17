@@ -6,7 +6,8 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
-import { cardCost, cardFooter, cardReason, cardTap, progressLabel } from "../src/web/app/card-format.ts"
+import { actionFrom } from "../src/actions.ts"
+import { cardCost, cardFooter, cardReason, cardTap, oneTapPayload, progressLabel } from "../src/web/app/card-format.ts"
 import { findChrome, readyTask, tmpProject, toGate } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
@@ -49,12 +50,27 @@ test("a draft child footer names the parent and a live line keeps the role", () 
   assert.match(cardFooter({ stage: "running", whoLine: { role: "builder", verb: "running", since, live: true } }), /^builder · running /)
 })
 
-test("one-tap verbs open the drawer when the server has no inverse", () => {
+test("one-tap verbs post the action and open stays a link", () => {
   assert.equal(cardTap({ verb: "open", label: "Review plan", oneTap: false }), "open")
-  assert.equal(cardTap({ verb: "approve", label: "Accept", oneTap: true }), "open")
-  assert.equal(cardTap({ verb: "choose", label: "Keep", oneTap: true }), "open")
-  assert.equal(cardTap({ verb: "requeue", label: "Retry", oneTap: true }), "open")
+  assert.equal(cardTap({ verb: "approve", label: "Accept", oneTap: true }), "act")
+  assert.equal(cardTap({ verb: "choose", label: "Keep", oneTap: true }), "act")
+  assert.equal(cardTap({ verb: "requeue", label: "Retry", oneTap: true }), "act")
   assert.equal(cardTap(undefined), "open")
+})
+
+test("one-tap attention bodies are accepted", () => {
+  const seen = { phase: "held", step: "build", pendingHash: "abc" }
+  const bodies = [
+    oneTapPayload("T-1", { verb: "approve", label: "Accept", seen }),
+    oneTapPayload("T-1", { verb: "reject", label: "Send back", seen }),
+    oneTapPayload("T-1", { verb: "requeue", label: "Retry", seen }),
+    oneTapPayload("T-1", { verb: "cancel", label: "Cancel", seen }),
+    oneTapPayload("T-1", { verb: "choose", label: "Keep", option: "keep", hash: "abc" }),
+  ]
+  for (const body of bodies) {
+    const parsed = actionFrom(body)
+    assert.equal("error" in parsed, false, JSON.stringify(body))
+  }
 })
 
 function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
