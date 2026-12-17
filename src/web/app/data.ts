@@ -6,6 +6,7 @@ import type { SetupPayload } from "./model.ts"
 import { agentSearchMeta } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
 import { canonicalHash, resolveRoute, takeHashToken } from "./route.ts"
+import { refusedRows, type RefusedFile } from "./rejected/model.ts"
 import { showSkeleton, statusPill, type StatusInput, SKELETON_AFTER_MS } from "./states.ts"
 
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
@@ -64,7 +65,7 @@ export type InboxItem = {
   createdAt?: string
   error?: { code?: string; message?: string; next?: string }
 }
-export type RefusedFile = { id: string; action: string; target: string; message: string; next: string; path: string; ageMs: number }
+export type { RefusedFile }
 type InboxView = { writer?: { alive?: boolean }; items?: InboxItem[] }
 export type AgentsView = { roles?: { role?: string; model?: string; state?: { kind?: string }; startsToday?: number; dailyLimit?: number }[] }
 
@@ -356,15 +357,7 @@ export async function refresh(): Promise<void> {
     eventHits.value = hits
     inboxItems.value = inboxView.items ?? []
     writerAlive.value = inboxView.writer?.alive === true
-    inboxRefused.value = (inboxView.items ?? []).filter((item) => item.state === "refused" && item.requestId).map((item) => ({
-      id: item.requestId,
-      action: item.action,
-      target: item.targetId ?? "",
-      message: item.error?.message ?? "",
-      next: item.error?.next ?? "",
-      path: item.path ?? (item.file ? `.board/inbox/rejected/${item.file}` : ""),
-      ageMs: item.ageMs ?? 0,
-    }))
+    inboxRefused.value = refusedRows(inboxView.items ?? [])
     agents.value = (view.agents as AgentsView | undefined) ?? { roles: [] }
     liveAgents.value = Array.isArray(agentBody.agents) ? agentBody.agents : []
     activityEvents.value = ((view.activity as { events?: ActivityEvent[] } | undefined)?.events ?? []).slice(-40)

@@ -272,10 +272,6 @@ a.home-activity { display: block; color: inherit; text-decoration: none; }
   .rule-row { grid-template-columns: 3.5rem minmax(0, 1fr); }
   .rule-row .pill, .rule-row .btn { grid-column: 2; }
 }
-.rejected-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.rejected-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
-.rejected-list code { overflow-wrap: anywhere; }
-.rejected-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .page-head, .head-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .view-pop { position: relative; margin-left: auto; max-width: 100%; }
 .view-pop .menu { right: 0; left: auto; min-width: 240px; max-width: min(320px, calc(100vw - 32px)); }

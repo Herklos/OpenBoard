@@ -1,11 +1,11 @@
 import { useRef, useState } from "preact/hooks"
-import { cancelQueued, dismissRejected, inboxItems, inboxRefused, needs, needsCount, openId, retryRejected, writeMode, writerAlive } from "./data.ts"
+import { cancelQueued, inboxItems, needs, needsCount, openId, writerAlive } from "./data.ts"
+import { RejectedCard } from "./rejected/card.tsx"
 import { ActionRow } from "./actions.tsx"
 import { ageLabel, blockerAge, cardTitle, decidePayload, decisionTag, groupTag, kindFilters, needSection, needSentences, oldestLine, sectionLabel, type NeedRow, type SectionId, type Seen } from "./model.ts"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
-import { composerReadOnly } from "../text.ts"
 import { actionState } from "./states.ts"
 import { PendingAction } from "./states.tsx"
 import { EmptyState } from "./states.tsx"
@@ -127,8 +127,6 @@ export function NeedsScreen() {
   })
   const active = filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
   const visible = active === "all" ? items : items.filter((item) => needSection(item) === active)
-  const refused = inboxRefused.value
-  const write = writeMode.value
   const sections: SectionId[] = ["approval", "blocked", "question"]
   return (
     <div data-needs-page>
@@ -159,25 +157,7 @@ export function NeedsScreen() {
         say(result.live, "polite")
         return { status: 202 }
       }} /></div> : null}
-      {refused.length ? (
-        <section class="card" data-rejected-files>
-          <h2>Rejected inbox files</h2>
-          <ul class="rejected-list">
-            {refused.map((item) => (
-              <li key={item.id}>
-                <strong>{item.action}{item.target ? ` ${item.target}` : ""}</strong>
-                <span>{item.message}{item.next ? ` ${item.next}` : ""}</span>
-                <code>{item.path}</code>
-                <span class="quiet">{ageLabel((item.ageMs ?? 0) / 1000)}</span>
-                <span class="rejected-actions">
-                  <ActionButton cardId={item.id} action="retry" label="Retry" variant="ghost" disabled={!write} title={write ? "Retry" : composerReadOnly} send={async () => { await retryRejected(item.id); return { status: 202 } }} />
-                  <ActionButton cardId={item.id} action="dismiss" label="Dismiss" variant="ghost" disabled={!write} title={write ? "Dismiss" : composerReadOnly} send={async () => { await dismissRejected(item.id); return { status: 202 } }} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <RejectedCard />
       {items.length === 0 ? <EmptyState kind="needs" /> : null}
       <div data-list>
         {sections.map((section) => {

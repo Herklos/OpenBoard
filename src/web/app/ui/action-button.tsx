@@ -8,7 +8,8 @@ export function ActionButton(props: {
   cardId: string
   action: string
   label: string
-  variant?: "accent" | "ghost" | "danger"
+  variant?: "accent" | "ghost" | "danger" | "secondary"
+  describedBy?: string
   baseVersion?: number
   payload?: Record<string, unknown>
   before?: () => Record<string, unknown> | null
@@ -23,7 +24,7 @@ export function ActionButton(props: {
   onExit?: () => void
 }) {
   const act = useAction(props)
-  const tone = props.variant === "danger" ? "btn-danger" : props.variant === "ghost" ? "btn-ghost" : "btn-accent"
+  const tone = props.variant === "danger" ? "btn-danger" : props.variant === "ghost" ? "btn-ghost" : props.variant === "secondary" ? "btn-secondary" : "btn-accent"
   const state = act.phase === "pressed" ? "is-pressed" : act.phase === "done" || act.phase === "exit" ? "is-done" : ""
   return (
     <>
@@ -33,6 +34,7 @@ export function ActionButton(props: {
         class={`btn ${tone} ${state} ${props.class ?? ""}`}
         data-action={props.action}
         aria-label={props.label}
+        aria-describedby={props.describedBy}
         data-act
         data-phase={act.phase}
         style={{ minWidth: act.view?.slot ?? `${act.labels.pending.length}ch`, ...(act.phase === "pressed" || act.phase === "pending" ? { filter: "brightness(0.92)" } : act.phase === "done" || act.phase === "exit" ? { background: "var(--ok-soft)", color: "var(--ok)" } : {}) }}

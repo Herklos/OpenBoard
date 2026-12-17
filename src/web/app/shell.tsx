@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Ellipsis, Home, Inbox, Plus, Search as SearchIcon, X } from "lucide-preact"
 import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
 import { bootState, go, home, liveAgents, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
+import { revealRejected } from "./rejected/model.ts"
 import { agentPill, agentsPopover, limitBack } from "./states.ts"
 import { formatElapsed } from "./present.ts"
 import { HomeScreen } from "./home.tsx"
@@ -318,10 +319,10 @@ export function Shell() {
             <span class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></span>
             <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" disabled={!writeMode.value} title={writeMode.value ? newLabel.value : readOnlyReason} onClick={() => { if (writeMode.value) panel.value = "new" }} /></span>
             <span class="slot slot-agents" data-slot="agents">
-              <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.label} title={pill.label} aria-haspopup="dialog" aria-expanded={menu === "agents" ? "true" : "false"} aria-current={agentsOn ? "page" : undefined} onClick={() => { if (statusKind.value === "rejected") { setMenu(""); go("#/needs"); return } setMenu(menu === "agents" ? "" : "agents") }}>
+              <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.label} title={pill.kind === "rejected" ? undefined : pill.label} aria-haspopup={pill.kind === "rejected" ? undefined : "dialog"} aria-expanded={pill.kind === "rejected" ? undefined : menu === "agents" ? "true" : "false"} aria-current={pill.kind === "rejected" ? undefined : agentsOn ? "page" : undefined} onClick={() => { if (pill.kind === "rejected") { setMenu(""); revealRejected.value += 1; go("#/needs"); return } setMenu(menu === "agents" ? "" : "agents") }}>
                 <Bot size={16} aria-hidden="true" />
                 {pill.mark === "pause" ? <Glyph d="M6 4v10M12 4v10" /> : pill.mark === "limit" ? <Glyph d="M9 3.5 15.5 15H2.5zM9 8v3M9 13.2v.4" /> : <span class="agents-mark" data-mark={pill.mark} aria-hidden="true" />}
-                <span class="agents-words">{pill.label}</span>
+                <span class="agents-words">{pill.kind === "rejected" ? pill.label.replace(/, show in Needs me$/, "") : pill.label}</span>
                 {pill.count ? <span class="agents-count">{pill.count}</span> : null}
               </button>
               {menu === "agents" ? (

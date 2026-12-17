@@ -17,6 +17,7 @@ import { applyContextAction, guardContextDeposit } from "./context/inbox.ts"
 import { applyRuleChange } from "./rules.ts"
 import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
+import { refusedItems } from "./inbox/refused.ts"
 import { clip } from "./text.ts"
 import { resolveRelation, specCite } from "./relations.ts"
 import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachments/apply.ts"
@@ -754,6 +755,14 @@ export type OverlayItem = {
   file?: string
   path?: string
   createdAt?: string
+  /** Refused items only. Original args, JSON-safe, at most 4 KB. Omitted for chat. */
+  proposal?: unknown
+  /** Refused items only. `via` and the submitter role, when stored. */
+  submitter?: string
+  /** Refused items only. Rejection file mtime. */
+  rejectedAt?: string
+  /** Refused items only. Record ids found in args. Omitted for chat. */
+  ids?: string[]
 }
 
 export type InboxOverlay = {
@@ -829,38 +838,7 @@ export function inboxOverlay(boardDir: string, now = new Date()): InboxOverlay {
     }
   }
 
-  try {
-    for (const name of readdirSync(join(dir, "rejected")).filter((n) => n.endsWith(".json")).sort()) {
-      const file = readNamed(join(dir, "rejected"), name)
-      if (!file) continue
-      try {
-        const parsed = JSON.parse(file.raw) as Record<string, unknown>
-        const error = isObject(parsed.error) && typeof parsed.error.code === "string" && typeof parsed.error.message === "string"
-          ? { code: parsed.error.code, message: parsed.error.message, ...(typeof parsed.error.next === "string" ? { next: parsed.error.next } : {}) }
-          : { code: "rejected", message: "rejected" }
-        const id = typeof parsed.id === "string" ? parsed.id : ""
-        const action = typeof parsed.action === "string" ? parsed.action : ""
-        const args = isObject(parsed.args) ? parsed.args : undefined
-        const created = typeof parsed.created_at === "string" ? parsed.created_at : undefined
-        const seen = isObject(parsed.seen) && typeof parsed.seen.pendingHash === "string" ? parsed.seen.pendingHash.slice(0, 8) : undefined
-        items.push({
-          requestId: id,
-          ...(typeof parsed.proposalId === "string" ? { proposalId: parsed.proposalId } : {}),
-          action,
-          ...(targetOf(args as Record<string, unknown> | undefined) ? { targetId: targetOf(args as Record<string, unknown>) } : {}),
-          state: "refused",
-          ageMs: ageMsOf(created, file.mtimeMs, now),
-          ...(seen ? { seenHash8: seen } : {}),
-          error,
-          file: name,
-          path: `.board/inbox/rejected/${name}`,
-          ...(created ? { createdAt: created } : {}),
-        })
-      } catch {
-        items.push({ requestId: "", action: "", state: "unreadable", ageMs: ageMsOf(undefined, file.mtimeMs, now), file: name })
-      }
-    }
-  } catch { /* none */ }
+  items.push(...refusedItems(join(dir, "rejected"), now))
 
   try {
     const doneNames = readdirSync(join(dir, "done")).filter((n) => n.endsWith(".json")).sort().slice(-DONE_KEEP)
