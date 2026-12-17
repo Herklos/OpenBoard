@@ -241,7 +241,7 @@ export function Shell() {
           <div class="grow" />
           <div class="cluster" data-cluster="right">
             <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" onClick={() => { panel.value = "new" }} /></span>
-            <button type="button" class="status-ctl slot slot-status" data-slot="status" data-status data-tone={statusTone.value} aria-label={statusText.value} title={statusText.value}>
+            <button type="button" class="status-ctl slot slot-status" data-slot="status" data-status data-tone={statusTone.value} aria-label={statusText.value} title={statusText.value} onClick={() => { if (statusKind.value === "rejected") go("#/needs") }}>
               <span class="status-dot" aria-hidden="true" />
               <span class="status-text">{statusText.value}</span>
             </button>

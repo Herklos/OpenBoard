@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -520,5 +520,63 @@ test("Pulse gives blocked work precedence and reports a healthy empty domain", a
       const res = await call(idle.port, "GET", "/api/pulse", { authorization: `Bearer ${idle.token}` })
       assert.equal(JSON.parse(res.body).domains[0].state, "Healthy")
     } finally { await idle.close() }
+  } finally { await w.web.close(); w.board.close() }
+})
+
+test("rejected inbox retry and dismiss stay on that file and refuse read-only and other paths", async () => {
+  const w = await writable()
+  try {
+    const id = "dddddddddddddddd"
+    const bad = "eeeeeeeeeeeeeeee"
+    const rejected = join(w.boardDir, "inbox", "rejected")
+    mkdirSync(rejected, { recursive: true })
+    const name = "20260601T120000000Z-dddddddddddddddd.json"
+    writeFileSync(join(rejected, name), JSON.stringify({
+      version: 1, id, created_at: "2026-06-01T12:00:00.000Z", by: { user: "u" },
+      action: "requeue", args: { id: w.id, note: "again" },
+      error: { code: "stale_approval", message: "too late", next: "Open the card again." },
+    }) + "\n")
+    writeFileSync(join(rejected, "bad.json"), JSON.stringify({ id: bad, error: { code: "x", message: "no" } }) + "\n")
+    const sentinel = join(w.dir, "sentinel.txt")
+    writeFileSync(sentinel, "keep")
+    const headers = { authorization: `Bearer ${w.web.token}`, origin: w.origin }
+    const hit = (method: string, path: string) => call(w.web.port, method, path, headers)
+    assert.equal((await hit("POST", "/api/inbox/rejected/..%2f..%2fsentinel.txt/retry")).status, 400)
+    assert.equal((await hit("DELETE", "/api/inbox/rejected/..%2f..%2fsentinel.txt")).status, 400)
+    assert.equal(readFileSync(sentinel, "utf8"), "keep")
+    assert.equal((await hit("POST", `/api/inbox/rejected/${"ab".repeat(8)}/retry`)).status, 404)
+    assert.equal((await hit("POST", `/api/inbox/rejected/${bad}/retry`)).status, 409)
+    assert.equal(existsSync(join(rejected, "bad.json")), true)
+    const overlay = JSON.parse((await call(w.web.port, "GET", "/api/inbox", { authorization: `Bearer ${w.web.token}` })).body) as { items: { state: string; requestId: string; file?: string; path?: string; createdAt?: string; action?: string; error?: { code: string; message: string; next?: string } }[] }
+    const refused = overlay.items.find((item) => item.state === "refused" && item.requestId === id)
+    assert.ok(refused)
+    assert.equal(refused.file, name)
+    assert.equal(refused.path, `.board/inbox/rejected/${name}`)
+    assert.equal(refused.createdAt, "2026-06-01T12:00:00.000Z")
+    assert.equal(refused.action, "requeue")
+    assert.deepEqual(refused.error, { code: "stale_approval", message: "too late", next: "Open the card again." })
+    const retry = await hit("POST", `/api/inbox/rejected/${id}/retry`)
+    assert.equal(retry.status, 200, retry.body)
+    assert.equal(existsSync(join(rejected, name)), false)
+    const waiting = readdirSync(join(w.boardDir, "inbox")).filter((entry) => entry.endsWith(".json"))
+    assert.equal(waiting.length, 1)
+    const queued = JSON.parse(readFileSync(join(w.boardDir, "inbox", waiting[0]!), "utf8")) as { action: string; args: unknown; error?: unknown }
+    assert.equal(queued.action, "requeue")
+    assert.deepEqual(queued.args, { id: w.id, note: "again" })
+    assert.equal(queued.error, undefined)
+    writeFileSync(join(rejected, name), JSON.stringify({
+      version: 1, id, created_at: "2026-06-01T12:00:00.000Z", by: { user: "u" },
+      action: "requeue", args: { id: w.id }, error: { code: "x", message: "no" },
+    }) + "\n")
+    assert.equal((await hit("DELETE", `/api/inbox/rejected/${id}`)).status, 200)
+    assert.equal(existsSync(join(rejected, name)), false)
+    assert.equal((await hit("DELETE", `/api/inbox/rejected/${id}`)).status, 404)
+    const ro = await writable(false)
+    try {
+      const roHeaders = { authorization: `Bearer ${ro.web.token}`, origin: `http://127.0.0.1:${ro.web.port}` }
+      assert.equal((await call(ro.web.port, "POST", `/api/inbox/rejected/${id}/retry`, roHeaders)).status, 405)
+      assert.equal((await call(ro.web.port, "DELETE", `/api/inbox/rejected/${id}`, roHeaders)).status, 405)
+    } finally { await ro.web.close(); ro.board.close() }
+    assert.equal((await call(w.web.port, "POST", `/api/inbox/rejected/${id}/retry`, { authorization: `Bearer ${w.web.token}` })).status, 403)
   } finally { await w.web.close(); w.board.close() }
 })
