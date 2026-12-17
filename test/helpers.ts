@@ -207,6 +207,13 @@ export const stylesReadySource = `(async () => {
     }))
   }
   await Promise.all(pending)
+  const deadline = performance.now() + 2000
+  const pendingMotion = () => document.getAnimations().some((anim) => {
+    const timing = anim.effect && anim.effect.getTiming ? anim.effect.getTiming() : null
+    if (timing && (timing.iterations === Infinity || timing.duration === Infinity)) return false
+    return anim.playState === "running"
+  })
+  while (pendingMotion() && performance.now() < deadline) await new Promise((resolve) => requestAnimationFrame(() => resolve(true)))
   return true
 })()`
 
