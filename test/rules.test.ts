@@ -1,15 +1,17 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import http from "node:http"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
+import { pathToFileURL } from "node:url"
 import { actionFrom } from "../src/actions.ts"
 import { loadConfig } from "../src/config.ts"
 import { sessionContext } from "../src/context.ts"
 import { applyItem, parseItem, type InboxItem } from "../src/inbox.ts"
 import { applyRuleChange, readRules, rulesVersion } from "../src/rules.ts"
 import { Board } from "../src/store.ts"
-import { A, B, PASS, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, B, PASS, ROOT, readyTask, tmp, tmpBoard, tmpProject } from "./helpers.ts"
 
 function opened() {
   const t = tmpBoard()
@@ -147,6 +149,16 @@ test("a writer refuses a stale rules version on POST /api/action", async () => {
     const ok = await call("POST", "/api/action", JSON.stringify({ action: "rule_change", id: "OB9", status: "declined", note: "we batch chores", version: payload.version }))
     assert.equal(ok.status, 202)
   } finally { await web.close() }
+})
+
+test("the plugin bundle returns OB1–OB9 with no templates directory beside it", async () => {
+  const out = tmp()
+  execFileSync("node", [join(ROOT, "scripts/build.mjs"), out], { cwd: ROOT, stdio: "pipe" })
+  const isolated = tmp()
+  copyFileSync(join(out, "plugin.js"), join(isolated, "plugin.js"))
+  const plugin = await import(pathToFileURL(join(isolated, "plugin.js")).href) as { readRules: typeof readRules }
+  const ids = plugin.readRules(tmp()).rules.map((rule) => rule.id)
+  assert.deepEqual(ids.filter((id) => /^OB\d+$/.test(id)), ["OB1", "OB2", "OB3", "OB4", "OB5", "OB6", "OB7", "OB8", "OB9"])
 })
 
 test("board_verify stores an optional rule id on a send-back", () => {

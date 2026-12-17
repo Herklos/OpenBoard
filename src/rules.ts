@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url"
 import { isMap, isSeq, parse, parseDocument, type YAMLMap } from "yaml"
 import { BoardError } from "./store.ts"
 
+declare const OPENBOARD_STANDARD_RULES: string
+
 const RULE_ID = /^[A-Z][A-Z0-9]{0,15}$/
 const LINE = 200
 const STATUSES = ["changed", "declined", "added"] as const
@@ -16,6 +18,7 @@ export type RuleList = { version: string; rules: RuleRow[] }
 type RepoRow = { id: string; status: "changed" | "declined" | "added"; text?: string; note?: string }
 
 function standardText(): string {
+  if (typeof OPENBOARD_STANDARD_RULES === "string") return OPENBOARD_STANDARD_RULES
   return readFileSync(fileURLToPath(new URL("../templates/rules/standard.yaml", import.meta.url)), "utf8")
 }
 
