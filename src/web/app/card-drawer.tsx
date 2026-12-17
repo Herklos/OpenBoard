@@ -67,12 +67,7 @@ function TimelineBlock({ group, expanded, onToggle }: { group: TimelineGroup; ex
   }
   return (
     <li>
-      <button type="button" class="timeline-toggle" aria-expanded={expanded ? "true" : "false"} onClick={(event) => { if (event.detail === 0) return; onToggle(!expanded) }} onKeyDown={(event) => {
-        if (event.key !== "Enter" && event.key !== " ") return
-        event.preventDefault()
-        onToggle(!expanded)
-        event.currentTarget.focus()
-      }}>
+      <button type="button" class="timeline-toggle" aria-expanded={expanded ? "true" : "false"} onClick={() => onToggle(!expanded)}>
         <span class="chev"><ChevronRight size={16} aria-hidden="true" /></span>
         <EventIcon event={{ seq: 0, t: "", verb: group.outcome || group.label }} />
         <span>{bits.join(" · ")}</span>
@@ -295,7 +290,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             : <span class={`pill pill-${chip.tone}`}>{chip.text}</span>
         ) : null}
         {summary ? <section class="drawer-section"><h3>Summary</h3><p><Inline text={summary} /></p></section> : null}
-        {phase === "ready" ? <AttachSection id={id} readOnly={!writeMode.value} ordinals={sessionOrdinals(events)} saved={list(row.attachments) as SavedAttachment[]} /> : null}
+        {phase === "ready" ? <AttachSection id={id} readOnly={!writeMode.value} noRemove={row.status === "done" || row.status === "cancelled" || row.phase === "done" || row.phase === "cancelled"} ordinals={sessionOrdinals(events)} saved={list(row.attachments) as SavedAttachment[]} /> : null}
         {sentLabel ? (
           <p class="callout callout-danger">
             <span class="callout-title"><strong>{sentLabel}</strong>{typeof sent?.rule === "string" && sent.rule ? <span>rule {sent.rule}</span> : null}</span>

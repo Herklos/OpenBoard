@@ -33,7 +33,7 @@ export async function saveAttachment(sha: string, name: string): Promise<void> {
   link.click()
 }
 
-export function AttachChip(props: { item: AttachItem; readOnly?: boolean; list?: boolean; describedBy?: string; author?: string; sessionText?: string; onRemove: (key: string) => void; onRetry?: (key: string) => void; onOpen?: (key: string) => void }) {
+export function AttachChip(props: { item: AttachItem; readOnly?: boolean; noRemove?: boolean; list?: boolean; describedBy?: string; author?: string; sessionText?: string; onRemove: (key: string) => void; onRetry?: (key: string) => void; onOpen?: (key: string) => void }) {
   const item = props.item
   const open = !!(props.onOpen && item.s === "done")
   const lead = item.preview && item.s !== "err" ? h("img", { src: item.preview, alt: "" }) : icon(item.s === "err" ? CircleAlert : FileText)
@@ -46,5 +46,5 @@ export function AttachChip(props: { item: AttachItem; readOnly?: boolean; list?:
   return h("span", { class: "chip att-i", "data-s": item.s, style: `--p:${item.p}%`, role: props.list ? "listitem" : undefined },
     open ? h("a", link, body) : h("span", { class: "att-l" }, body),
     item.s === "err" && item.retry && !props.readOnly ? h("button", { type: "button", class: "linkish", "aria-label": `Retry ${item.name}`, onClick: () => props.onRetry?.(item.key) }, "Retry") : null,
-    props.readOnly ? null : h(RemoveButton, { name: item.name, onClick: () => props.onRemove(item.key) }))
+    props.readOnly || props.noRemove ? null : h(RemoveButton, { name: item.name, onClick: () => props.onRemove(item.key) }))
 }
