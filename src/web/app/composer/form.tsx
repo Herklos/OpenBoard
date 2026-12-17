@@ -81,7 +81,7 @@ function Lines({ field, props }: { field: FieldDef; props: Parameters<typeof Com
             {rows.map((text, i) => {
               const count = text.length >= (field.countFrom ?? 121)
               return (
-                <li key={i}>
+                <li class="field" key={i}>
                   <input
                     type="text"
                     maxlength={len}

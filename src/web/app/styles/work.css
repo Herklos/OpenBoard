@@ -135,10 +135,9 @@ main[data-dim="true"] { opacity: 0.55; }
 .composer-top { display: flex; flex-direction: column; gap: 8px; }
 [data-composer] select { height: var(--control-h); align-self: flex-start; padding: 0 28px 0 12px; border: 1px solid var(--border-strong); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink); font: 600 var(--t-body) var(--font-sans); }
 [data-composer] .field { font: 500 var(--t-body) var(--font-sans); color: var(--ink); }
-[data-composer] .field input, [data-composer] .field textarea, .composer-lines input {
+[data-composer] .field input, [data-composer] .field textarea {
   border-color: var(--border-strong); background: var(--surface-2); color: var(--ink);
 }
-.composer-lines input::placeholder { color: var(--ink-3); opacity: 1; }
 .composer-notes:empty { display: none; }
 .composer-notes p { margin: 0; color: var(--ink-2); font: 400 var(--t-row) var(--font-sans); }
 .composer-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0 4px 0 8px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2); color: var(--ink); }
@@ -157,7 +156,7 @@ main[data-dim="true"] { opacity: 0.55; }
 .composer-disc[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .composer-count { color: var(--ink-2); font: 500 var(--t-meta) var(--font-sans); }
 .composer-lines ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.composer-lines li { display: flex; align-items: center; gap: 8px; }
+.composer-lines li { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .composer-lines input { flex: 1; min-width: 0; }
 .composer-counter { color: var(--ink-2); font: 500 var(--t-meta) var(--font-mono); }
 .composer-counter.max { color: var(--danger); }

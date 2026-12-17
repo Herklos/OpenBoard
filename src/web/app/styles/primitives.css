@@ -60,7 +60,7 @@
 .field input::placeholder, .field textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .segmented { display: inline-flex; padding: 2px; gap: 2px; background: var(--surface-2); border-radius: var(--r-control); }
 .segmented button { height: 32px; border: 0; background: transparent; border-radius: 6px; padding: 0 10px; color: var(--ink-2); }
-.segmented button[aria-pressed="true"], .segmented button[aria-selected="true"] { background: light-dark(var(--surface-1), var(--surface-3)); color: var(--ink); }
+.segmented button[aria-pressed="true"], .segmented button[aria-selected="true"] { background: var(--accent-soft); color: var(--ink); box-shadow: 0 0 0 1px var(--border-strong); }
 .dialog-back, .drawer-back {
   position: fixed;
   inset: 0;
