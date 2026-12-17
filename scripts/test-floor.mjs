@@ -6,3 +6,4 @@ if (!(ran >= min)) {
   console.error(`test-floor: ${Number.isNaN(ran) ? "no test summary" : ran + " tests ran"}, expected at least ${min}: a test glob probably matched too few files`)
   process.exit(1)
 }
+console.log(`${ran} tests ran, floor ${min}`)
