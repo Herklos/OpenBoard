@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks"
-import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel, revision, routeKey, writeMode } from "./data.ts"
+import { boardCards, liveEvents, loadCardEvents, loadRecord, needs, openId, panel, routeKey, writeMode } from "./data.ts"
 import { formatHash, hashParams, hashPath } from "./route.ts"
 import { ActionRow } from "./actions.tsx"
 import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Copy, FileText, GitBranch, Pencil, Play, Search, Square, Terminal, X } from "lucide-preact"
@@ -11,20 +11,17 @@ import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { AttachSection, type SavedAttachment } from "./attachments/section.tsx"
-
+import { useRecordReload } from "./attachments/reload.ts"
 
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((row) => row && typeof row === "object") as Record<string, unknown>[] : []
 }
-
 const EVENT_ICON = { alert: AlertTriangle, check: Check, branch: GitBranch, play: Play, stop: Square, activity: Activity }
 const CHILD_ICON: Record<ChildIconName, typeof Activity> = { ...EVENT_ICON, terminal: Terminal, file: FileText, pencil: Pencil, search: Search, shield: Check }
-
 function ChildIcon({ event }: { event: TimelineEvent }) {
   const Icon = CHILD_ICON[childIconName(event)]
   return <Icon size={14} aria-hidden="true" />
 }
-
 function groupOrigin(group: TimelineGroup): string {
   let origin = ""
   let best = Infinity
@@ -145,6 +142,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const [filesOpen, setFilesOpen] = useState(false)
   const [shown, setShown] = useState(20)
   useEffect(() => { cardHash(id); setOpened({}); setFilesOpen(false); setShown(20) }, [id])
+  useRecordReload(id, setRecord)
   useEffect(() => {
     if (phase !== "ready") return
     document.getElementById?.("card-title")?.focus()
@@ -177,11 +175,6 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
     }).catch(() => { if (!stop) setEvents([]) })
     return () => { stop = true; clearTimeout(timer) }
   }, [id, attempt])
-  useEffect(() => {
-    let stop = false
-    void loadRecord(id).then((row) => { if (!stop && row) setRecord(row) }).catch(() => {})
-    return () => { stop = true }
-  }, [id, revision.value])
   useEffect(() => {
     const incoming = liveEvents.value.filter((row) => row.card === id)
     if (!incoming.length) return

@@ -102,13 +102,20 @@ export function AttachSection(props: { id: string; saved: SavedAttachment[]; rea
   const rest = all.filter((item) => !images.includes(item))
   const count = liveCount(all)
   const label = attachLabel(all, "Add")
+  const restore = (row: SavedAttachment) => {
+    window.clearTimeout(timer.current)
+    timer.current = 0
+    setGone(null)
+    setHidden((curr) => curr.filter((sha) => sha !== row.sha256))
+    setNote(`${row.name} restored`)
+  }
   const removeSaved = (row: SavedAttachment) => {
     if (timer.current) window.clearTimeout(timer.current)
     setGone({ sha: row.sha256, row })
     setNote(`${row.name} removed, undo available`)
     setHidden((curr) => curr.includes(row.sha256) ? curr : [...curr, row.sha256])
     timer.current = window.setTimeout(() => { timer.current = 0; setGone(null); detach(props.id, row.sha256) }, TOAST_MS)
-    toast(`Removed ${row.name}`, () => { window.clearTimeout(timer.current); timer.current = 0; setGone(null); setHidden((curr) => curr.filter((sha) => sha !== row.sha256)); setNote(`${row.name} restored`) })
+    toast(`Removed ${row.name}`, () => restore(row))
   }
   const onKey = (event: { key: string; metaKey: boolean; ctrlKey: boolean; preventDefault: () => void; target: EventTarget | null }) => {
     if (props.readOnly) return
@@ -119,9 +126,7 @@ export function AttachSection(props: { id: string; saved: SavedAttachment[]; rea
     }
     if ((event.metaKey || event.ctrlKey) && event.key === "z" && gone && target && !/^(INPUT|TEXTAREA)$/.test(target.tagName)) {
       event.preventDefault()
-      window.clearTimeout(timer.current)
-      timer.current = 0
-      setGone(null)
+      restore(gone.row)
     }
   }
   return (

@@ -157,3 +157,42 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     await web.close()
   }
 })
+
+test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const boardDir = join(project.dir, ".board")
+  const board = Board.open(project.log, loadConfig(boardDir))
+  const id = board.file({ kind: "task", title: "Undo me", workflow: "coding-task" }, "owner").id
+  const stored = putBytes(boardDir, png)
+  board.note("attachment_added", { id, sha256: stored.sha256, name: "one.png", type: "image/png", bytes: stored.bytes })
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    assert.equal(await page.until(`document.querySelector("h1")`), true)
+    await page.read(`location.hash = ${JSON.stringify(`#/board&card=${id}`)}; true`)
+    assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 1`), true)
+    await page.read(`(() => {
+      const orig = window.fetch.bind(window)
+      window.__detach = 0
+      window.fetch = (input, init) => {
+        const body = init && typeof init.body === "string" ? init.body : ""
+        if (body.includes('"action":"detach"')) window.__detach++
+        return orig(input, init)
+      }
+      return true
+    })()`)
+    await page.read(`document.querySelector(".att-c .att-x")?.click(); true`)
+    assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 0`), true)
+    await page.read(`document.querySelector("[aria-label=Attachments]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })); true`)
+    assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 1`), true)
+    assert.equal(await page.read(`window.__detach`), 0)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
