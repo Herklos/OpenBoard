@@ -35,38 +35,42 @@ export function useDecision(id: string, badge: string): DecisionView {
   const prev = useRef<{ kind: DecisionKind; action: DecisionAction }>({ kind: "idle", action: "approve" })
   const stamp = useRef<{ requestId: string; age: number; at: number } | null>(null)
   const card = useRef(id)
-  if (card.current !== id) {
-    card.current = id
+  const switched = card.current !== id
+  if (switched) card.current = id
+  const sentNow = switched ? null : sent
+  const appliedNow = switched ? null : applied
+  const liveNow = switched ? "" : live
+  useEffect(() => {
     stamp.current = null
     prev.current = { kind: "idle", action: "approve" }
-    if (sent) setSent(null)
-    if (applied) setApplied(null)
-    if (live) setLive("")
-  }
+    setSent(null)
+    setApplied(null)
+    setLive("")
+  }, [id])
   const alive = writerAlive.value
   const raw = decisionOf({
     id,
     items: grown(id, inboxItems.value, stamp),
     refused: inboxRefused.value,
     writerAlive: alive,
-    sentAt: sent?.at,
+    sentAt: sentNow?.at,
     now: Date.now(),
   })
   let kind = raw.kind
-  let action = raw.kind === "idle" ? (sent?.action ?? raw.action) : raw.action
-  if (sent && raw.kind === "idle" && badge === "Needs review" && Date.now() - sent.at < 5000) {
+  let action = raw.kind === "idle" ? (sentNow?.action ?? raw.action) : raw.action
+  if (sentNow && raw.kind === "idle" && badge === "Needs review" && Date.now() - sentNow.at < 5000) {
     kind = alive ? "queued" : "offline"
-    action = sent.action
+    action = sentNow.action
   }
   void tick
   useEffect(() => {
-    if (!sent) return
+    if (!sentNow) return
     if (badge !== "Needs review" || raw.kind === "refused") { setSent(null); return }
     if (raw.kind !== "idle") return
-    const left = 5000 - (Date.now() - sent.at)
+    const left = 5000 - (Date.now() - sentNow.at)
     const timer = setTimeout(() => setSent(null), Math.max(0, left))
     return () => clearTimeout(timer)
-  }, [sent, badge, raw.kind, id])
+  }, [sentNow, badge, raw.kind, id])
   useEffect(() => {
     const row = inboxItems.value.find((item) => item.state === "queued" && item.targetId === id && (item.action === "approve" || item.action === "reject"))
     if (!row || !writerAlive.value) return
@@ -91,18 +95,18 @@ export function useDecision(id: string, badge: string): DecisionView {
     prev.current = { kind, action }
   }, [kind, action, badge, raw.reason, id])
   useEffect(() => {
-    if (!applied) return
+    if (!appliedNow) return
     const root = document.querySelector?.(".drawer")
     const active = document.activeElement
     if (!(active instanceof Node) || !root?.contains(active)) document.getElementById?.("card-title")?.focus({ preventScroll: true })
-  }, [applied])
+  }, [appliedNow])
   const mark = (next: DecisionAction) => {
     setSent({ action: next, at: Date.now() })
     void refresh()
   }
   const word = action === "approve" ? "Approv" : "Reject"
   const hold = kind === "queued" || kind === "slow" || kind === "offline"
-  const showApplied = Boolean(applied) && kind === "idle"
+  const showApplied = Boolean(appliedNow) && kind === "idle"
   const pill = kind === "queued" || kind === "slow"
     ? { text: action === "approve" ? "Approving\u2026" : "Rejecting\u2026", tone: "accent" as const }
     : kind === "offline"
@@ -114,11 +118,11 @@ export function useDecision(id: string, badge: string): DecisionView {
       ? { tone: "accent", alert: false, title: "Waiting for the board server", body: "Your decision is saved and applies when it starts. Run openboard up in the project folder.", command: true }
       : kind === "refused"
         ? { tone: "danger", alert: true, title: action === "approve" ? "Approval didn\u2019t apply" : "Rejection didn\u2019t apply", body: raw.reason ?? "", command: false }
-        : showApplied && applied
-          ? { tone: "ok", alert: false, title: applied.action === "approve" ? "Approved" : "Rejected", body: applied.action === "approve" ? `Moved to ${applied.badge}.` : `Moved back to ${applied.badge}.`, command: false }
+        : showApplied && appliedNow
+          ? { tone: "ok", alert: false, title: appliedNow.action === "approve" ? "Approved" : "Rejected", body: appliedNow.action === "approve" ? `Moved to ${appliedNow.badge}.` : `Moved back to ${appliedNow.badge}.`, command: false }
           : null
   return {
-    live,
+    live: liveNow,
     pill,
     callout,
     hold: hold ? { action, offline: kind === "offline" } : null,

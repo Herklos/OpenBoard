@@ -16,6 +16,12 @@ test("README and the first DESIGN section name every verified opencode version",
   }
 })
 
+test("the board contract names the evidence action Approve", () => {
+  const contract = read("docs/VIEWS_CONTRACT.md")
+  assert.match(contract, /`approve` \/ `Approve` for evidence/)
+  assert.doesNotMatch(contract, /`approve` \/ `Accept`/)
+})
+
 test("docs stay in English on the banned French phrases", () => {
   const files = ["README.md", "CHANGELOG.md", ...["DESIGN", "OPERATING", "PLAN-STATUS", "RELEASE", "TUI_NOTES", "THREAT_MODEL", "DESKTOP_NOTES", "REUSE", "VIEWS_CONTRACT"].map((n) => `docs/${n}.md`)]
   for (const f of files) {
