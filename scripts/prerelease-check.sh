@@ -33,7 +33,7 @@ writeFileSync(clPath, cl.replace(/^## Unreleased$/m, `## ${next} - ${today}`))
 cd "$work"
 unset NODE_TEST_CONTEXT NODE_TEST_WORKER_ID
 fail=0
-for f in test/*.test.ts; do
+for f in $(find test -name '*.test.ts' -type f | sort); do
   [ -f "$f" ] || continue
   if grep -qE 'CHANGELOG\.md|package\.json' "$f"; then
     if out=$(node --test "$f" 2>&1); then

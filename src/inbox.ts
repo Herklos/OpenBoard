@@ -11,8 +11,9 @@ import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
-import { applyContextSave, contextVersion, deleteAgentNote } from "./context.ts"
+import { deleteAgentNote } from "./context.ts"
 import { approveSuggestion, dismissSuggestion } from "./context-suggestions.ts"
+import { applyContextAction, guardContextDeposit } from "./context/inbox.ts"
 import { applyRuleChange } from "./rules.ts"
 import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
@@ -21,7 +22,7 @@ import { resolveRelation } from "./relations.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -114,6 +115,7 @@ export function appliedItemIds(board: Board): Set<string> {
 export function deposit(boardDir: string, action: string, args: Record<string, unknown>, seen?: InboxItem["seen"], now = new Date(), via?: "web", proposalId?: string, meta?: { click?: string; baseVersion?: number }): { name: string; item: InboxItem } {
   const dir = inboxDir(boardDir)
   mkdirSync(dir, { recursive: true })
+  if (action === "context_generate") guardContextDeposit(boardDir, action, args, waitingItems(boardDir).map(({ item }) => item))
   const id = randomBytes(8).toString("hex")
   const created_at = now.toISOString()
   const stamp = created_at.replace(/[-:]/g, "").replace(".", "").replace("Z", "Z")
@@ -434,19 +436,12 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         dismissSetup(board)
         result = { dismissed: true }
         break
+      case "context_generate":
       case "context_save":
-        throw new BoardError("invalid", "context_save is reserved for draft review.", "Use context_edit.")
-      case "context_edit": {
-        const dir = boardLayout(board.logPath).boardDir
-        const base = item.args.baseVersion
-        const fields = item.args.fields
-        if (typeof base !== "number" || !Number.isInteger(base)) throw invalid("schema_invalid", "baseVersion is required.", "Reload and send the current version.")
-        if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw invalid("schema_invalid", "fields is required.", "Send the fields to save.")
-        if (contextVersion(dir).version !== base) throw new BoardError("context_stale", "Context changed since you loaded it.", "reload")
-        applyContextSave(dir, fields as Record<string, unknown>, "you")
-        result = { saved: true }
+      case "context_draft_discard":
+      case "context_edit":
+        result = applyContextAction(board, item, waitingItems(boardLayout(board.logPath).boardDir).map(({ item: waiting }) => waiting))
         break
-      }
       case "context_suggestion_approve": {
         const id = item.args.id
         if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the suggestion id.")

@@ -132,7 +132,7 @@ These commands write one file in `.board/inbox/` and do not call a model. The pr
 | Send back | `openboard requeue T-1` | exit 2, the record stays parked |
 | Start a role now | `openboard start builder` | exit 2, nothing starts |
 | Stop or resume the runner | `openboard runner stop`, `openboard runner resume builder` | exit 2, the signal stays queued |
-| Read or change product context | `openboard context` lists the version, the fields and pending suggestions. `openboard context set --focus "…"`, `openboard context approve <id>` and `openboard context dismiss <id>` queue an inbox item | `context` only reads. The others exit 2 and stay queued |
+| Read or change product context | `openboard context` lists the version, the fields and pending suggestions. `openboard context set`, `generate`, `save`, `discard`, `approve` and `dismiss` queue an inbox item. `openboard context draft` prints a draft | `context` and `context draft` only read. The others exit 2 and stay queued |
 
 Exit 2 prints:
 
