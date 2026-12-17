@@ -1,8 +1,6 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
-import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import vm from "node:vm"
@@ -11,7 +9,7 @@ import { loadConfig } from "../src/config.ts"
 import { addAgentNote } from "../src/context.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
-import { A, B, approvedSpecAndTask, findChrome, tmpProject } from "./helpers.ts"
+import { A, B, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -132,24 +130,8 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
 })
 
 async function openChrome(browser: string) {
-  const profile = mkdtempSync(join(tmpdir(), "ob16-chrome-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
-  let debug = ""
-  chrome.stderr.setEncoding("utf8")
-  chrome.stderr.on("data", (chunk) => { debug += chunk })
-  const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    try { rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) } catch { /* chrome may still be flushing the profile */ }
-  }
-  const started = Date.now()
-  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
-  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
-  if (!port) { await close(); assert.fail(debug) }
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
-  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
-  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  const page = await attachChromePage(browser, "web-browser")
+  const ws = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
@@ -174,7 +156,7 @@ async function openChrome(browser: string) {
     }
     return false
   }
-  return { send, read, until, close: async () => { ws.close(); await close() } }
+  return { send, read, until, close: async () => { ws.close(); await page.close() } }
 }
 
 test("headless Chrome loads Needs me and drops the token from the address bar", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
@@ -258,6 +240,7 @@ test("the two surfaces use the new shell at 1280 and 390", { skip: chromeBrowser
         assert.equal(bar.bottomShown, width < 480, `${theme} ${width}`)
         if (width < 480) assert.deepEqual(bar.bottomItems, ["Home", "Product", "Board", "Needs me", "More"], `${theme} ${width}`)
         await page.read(axeSource)
+        await page.read(stylesReadySource)
         const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width}`)
       }
@@ -370,11 +353,13 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
     assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
     await page.read(`document.querySelector(".ask-bar")?.click(); true`)
     assert.equal(await page.until(`document.querySelector(".drawer")?.innerText?.includes("Board · Cancel S-1")`), true)
+    await page.read(stylesReadySource)
     await page.read(axeSource)
     for (const width of [1280, 390] as const) {
       for (const theme of ["dark", "light"] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 700, deviceScaleFactor: 1, mobile: width < 480 })
         await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        await page.read(stylesReadySource)
         const layout = await page.read(`(() => {
           const box = document.querySelector(".orch-foot textarea")
           const send = [...document.querySelectorAll(".orch-foot button")].find((node) => node.textContent.trim() === "Send")
@@ -398,6 +383,7 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
         assert.equal(layout.tab, "0")
         assert.ok(layout.name)
         assert.equal(layout.scroll, true, `${width} ${theme}`)
+        await page.read(stylesReadySource)
         const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
       }
@@ -405,6 +391,44 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
   } finally {
     await page.close()
     await web.close()
+  }
+})
+
+test("styles ready waits until finite animations and transitions finish", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: "about:blank" })
+    assert.equal(await page.until(`document.body`), true)
+    await page.read(`(() => {
+      const style = document.createElement("style")
+      style.textContent = "@keyframes fade { from { opacity: 0 } to { opacity: 1 } } #fade { animation: fade 500ms linear forwards } #spin { animation: fade 500ms linear infinite }"
+      document.head.append(style)
+      const fade = document.createElement("p")
+      fade.id = "fade"
+      fade.textContent = "fade"
+      const spin = document.createElement("p")
+      spin.id = "spin"
+      spin.textContent = "spin"
+      document.body.append(fade, spin)
+      fade.style.transition = "color 400ms linear"
+      fade.style.color = "rgb(0, 0, 0)"
+      return true
+    })()`)
+    assert.equal(await page.until(`document.getAnimations().some((anim) => anim.playState === "running" && anim.effect && anim.effect.getTiming && anim.effect.getTiming().iterations !== Infinity)`), true)
+    const started = Date.now()
+    await page.read(stylesReadySource)
+    const elapsed = Date.now() - started
+    const state = await page.read(`(() => {
+      const finite = document.getAnimations().filter((anim) => !(anim.effect && anim.effect.getTiming && anim.effect.getTiming().iterations === Infinity))
+      return { finiteRunning: finite.some((anim) => anim.playState === "running"), infinite: document.getAnimations().some((anim) => anim.playState === "running") }
+    })()`) as { finiteRunning: boolean; infinite: boolean }
+    assert.equal(state.finiteRunning, false)
+    assert.equal(state.infinite, true)
+    assert.ok(elapsed >= 300 && elapsed < 1500, `elapsed ${elapsed}`)
+  } finally {
+    await page.close()
   }
 })
 
@@ -435,6 +459,7 @@ test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", {
     })()`) as { hit: boolean; bar: number; drawer: number }
     assert.equal(hit.hit, true)
     assert.ok(hit.drawer > hit.bar)
+    await page.read(stylesReadySource)
     await page.read(axeSource)
     const scenes = ["empty", "reply", "states", "limit"] as const
     for (const width of [1280, 390] as const) {
@@ -472,6 +497,8 @@ test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", {
             assert.match(buttons, /Ask again/)
             assert.equal(await page.read(`Boolean(document.querySelector(".drawer button[aria-label='Stop']"))`), false)
           }
+          await page.read(stylesReadySource)
+          assert.equal(await page.until(themeReadySource(theme)), true, `${scene} ${theme} ${width} theme`)
           const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help + " " + item.nodes.slice(0, 2).map((node) => node.target.join(" ")).join(" | ")))`) as string[]
           assert.deepEqual(axe, [], `${scene} ${theme} ${width} ${axe?.join("; ")}`)
           const contrast = await page.read(`(() => {
@@ -614,11 +641,13 @@ test("a finished checklist keeps its header and Context type matches the artboar
     assert.equal(setup.on, 5)
     assert.equal(setup.rows, 0)
     assert.equal(setup.close, true)
+    await page.read(stylesReadySource)
     await page.read(axeSource)
     for (const width of [1280, 390] as const) {
       for (const theme of ["dark", "light"] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
         await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        await page.read(stylesReadySource)
         const axe = await page.read(axeRun) as string[]
         assert.deepEqual(axe, [], `checklist ${theme} ${width}`)
       }
@@ -659,6 +688,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
         assert.equal(box.text.size, 13)
         assert.equal(box.text.clamp, "2")
         assert.deepEqual(box.deletePaths, ["M18 6 6 18", "m6 6 12 12"])
+        await page.read(stylesReadySource)
         const axe = await page.read(axeRun) as string[]
         assert.deepEqual(axe, [], `context ${theme} ${width}`)
       }
