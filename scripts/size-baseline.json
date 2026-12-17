@@ -1,0 +1,128 @@
+{
+  "clients/tui/index.ts": {
+    "lines": 584
+  },
+  "scripts/web-shots.mjs": {
+    "lines": 636
+  },
+  "src": {
+    "files": 67
+  },
+  "src/activity-page.ts": {
+    "lines": 709
+  },
+  "src/board-stage.ts": {
+    "lines": 663
+  },
+  "src/cli.ts": {
+    "lines": 1774
+  },
+  "src/config.ts": {
+    "lines": 814
+  },
+  "src/domain.ts": {
+    "lines": 435
+  },
+  "src/inbox.ts": {
+    "lines": 988
+  },
+  "src/observe.ts": {
+    "lines": 503
+  },
+  "src/plugin.ts": {
+    "lines": 769
+  },
+  "src/runner.ts": {
+    "lines": 1154
+  },
+  "src/sandbox.ts": {
+    "lines": 471
+  },
+  "src/settings.ts": {
+    "lines": 451
+  },
+  "src/stats.ts": {
+    "lines": 762
+  },
+  "src/status.ts": {
+    "lines": 658
+  },
+  "src/store.ts": {
+    "lines": 2256
+  },
+  "src/tail.ts": {
+    "lines": 471
+  },
+  "src/tools.ts": {
+    "lines": 459
+  },
+  "src/up-log.ts": {
+    "lines": 568
+  },
+  "src/views.ts": {
+    "lines": 1795
+  },
+  "src/web/app": {
+    "files": 33
+  },
+  "src/web/app/data.ts": {
+    "lines": 447
+  },
+  "src/web/app/model.ts": {
+    "lines": 1025
+  },
+  "src/web/app/present.ts": {
+    "lines": 443
+  },
+  "src/web/app/styles/screens.css": {
+    "lines": 460
+  },
+  "src/web/server.ts": {
+    "lines": 1257
+  },
+  "src/web/text.ts": {
+    "lines": 513
+  },
+  "test": {
+    "files": 145
+  },
+  "test/cli.test.ts": {
+    "lines": 713
+  },
+  "test/inbox.test.ts": {
+    "lines": 693
+  },
+  "test/owner-plugin.test.ts": {
+    "lines": 845
+  },
+  "test/presence.test.ts": {
+    "lines": 756
+  },
+  "test/runner.test.ts": {
+    "lines": 2563
+  },
+  "test/stats.test.ts": {
+    "lines": 608
+  },
+  "test/tui-plugin.test.ts": {
+    "lines": 635
+  },
+  "test/up-log.test.ts": {
+    "lines": 667
+  },
+  "test/views.test.ts": {
+    "lines": 1429
+  },
+  "test/web.test.ts": {
+    "lines": 745
+  },
+  "test/web_browser.test.ts": {
+    "lines": 812
+  },
+  "test/web_card_drawer.test.ts": {
+    "lines": 888
+  },
+  "test/worktree.test.ts": {
+    "lines": 1016
+  }
+}
