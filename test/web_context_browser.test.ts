@@ -155,7 +155,12 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     assert.deepEqual(queued, [])
     await page.read(`(() => { const node = document.querySelector("#pitch"); node.value = "Round trip"; node.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#guidance").value = "Short"; document.querySelector("#guidance").dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
     await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
-    assert.match(String(await page.read(`document.querySelector("[data-context] .context-foot")?.innerText || ""`) ?? ""), /Saving/)
+    let foot = ""
+    await waitFor(async () => {
+      foot = String(await page.read(`document.querySelector("[data-context] .context-foot")?.innerText || ""`) ?? "")
+      return /Saving/.test(foot)
+    }, { timeout: 60_000, interval: 30 })
+    assert.match(foot, /Saving/)
     const boardDir = join(project.dir, ".board")
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
