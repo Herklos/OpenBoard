@@ -319,6 +319,8 @@ export function formatEvent(event: BoardEvent | ActivityLine, up?: UpContext): s
       const row = configEntry(`config reloaded: ${d.recovered === true && !changed ? "recovered (no changes)" : changed}`)
       return up && !shown("config", up) ? undefined : row
     }
+    case "settings_saved":
+      return configEntry("Settings changed")
     case "config_reload_failed": {
       const row = configEntry(`config reload failed: ${logText(d.error, 300, up?.secrets)} (last good config kept)`, "warn")
       return up && !shown("config", up) ? undefined : row
