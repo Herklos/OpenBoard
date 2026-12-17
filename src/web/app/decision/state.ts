@@ -18,12 +18,22 @@ function reasonOf(row: RefusedFile): string {
   return "The board refused it."
 }
 
+function superseded(items: InboxItem[], id: string, ageMs: number): boolean {
+  return items.some((row) =>
+    (row.state === "done" || row.state === "queued") &&
+    row.targetId === id &&
+    isDecision(row.action) &&
+    typeof row.ageMs === "number" &&
+    row.ageMs < ageMs)
+}
+
 export function decisionOf(input: {
   id: string
   items: InboxItem[]
   refused: RefusedFile[]
   writerAlive: boolean
   sentAt?: number
+  awaiting?: boolean
   now: number
 }): Decision {
   const queued = input.items
@@ -35,8 +45,11 @@ export function decisionOf(input: {
     if (age >= 10000) return { kind: "slow", action: queued.action }
     return { kind: "queued", action: queued.action }
   }
-  const hit = input.refused
+  const sentAge = input.sentAt == null ? null : input.now - input.sentAt
+  const hit = input.awaiting === false ? undefined : input.refused
     .filter((row) => row.target === input.id && DECISIONS.has(row.action as DecisionAction) && row.ageMs <= 600000)
+    .filter((row) => sentAge == null || row.ageMs <= sentAge)
+    .filter((row) => !superseded(input.items, input.id, row.ageMs))
     .sort((a, b) => a.ageMs - b.ageMs)[0]
   if (hit && isDecision(hit.action)) return { kind: "refused", action: hit.action, reason: reasonOf(hit) }
   return { kind: "idle", action: "approve" }

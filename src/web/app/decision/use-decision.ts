@@ -54,6 +54,7 @@ export function useDecision(id: string, badge: string): DecisionView {
     refused: inboxRefused.value,
     writerAlive: alive,
     sentAt: sentNow?.at,
+    awaiting: badge === "Needs review",
     now: Date.now(),
   })
   let kind = raw.kind

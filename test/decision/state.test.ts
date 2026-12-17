@@ -62,3 +62,72 @@ test("a refusal is ignored when a decision is queued, too old, or for someone el
   })
   assert.equal(newest.reason, "newer")
 })
+
+test("a newer done decision hides an older refusal", () => {
+  const hidden = decisionOf({
+    id: "S-1",
+    items: [item({ state: "done", ageMs: 100 })],
+    refused: [refused({ ageMs: 1000 })],
+    writerAlive: true,
+    now: 5000,
+  })
+  assert.equal(hidden.kind, "idle")
+  const older = decisionOf({
+    id: "S-1",
+    items: [item({ state: "done", ageMs: 5000 })],
+    refused: [refused({ ageMs: 1000 })],
+    writerAlive: true,
+    now: 5000,
+  })
+  assert.equal(older.kind, "refused")
+  const queued = decisionOf({
+    id: "S-1",
+    items: [item({ state: "queued", ageMs: 50 })],
+    refused: [refused({ ageMs: 1000 })],
+    writerAlive: true,
+    now: 5000,
+  })
+  assert.equal(queued.kind, "queued")
+})
+
+test("a refusal older than sentAt is hidden", () => {
+  const hidden = decisionOf({
+    id: "S-1",
+    items: [],
+    refused: [refused({ ageMs: 4000 })],
+    writerAlive: true,
+    sentAt: 8000,
+    now: 10000,
+  })
+  assert.equal(hidden.kind, "idle")
+  const fresh = decisionOf({
+    id: "S-1",
+    items: [],
+    refused: [refused({ ageMs: 500 })],
+    writerAlive: true,
+    sentAt: 8000,
+    now: 10000,
+  })
+  assert.equal(fresh.kind, "refused")
+})
+
+test("a card that is not awaiting a decision never shows a refusal", () => {
+  const hidden = decisionOf({
+    id: "S-1",
+    items: [],
+    refused: [refused({})],
+    writerAlive: true,
+    awaiting: false,
+    now: 0,
+  })
+  assert.equal(hidden.kind, "idle")
+  const waiting = decisionOf({
+    id: "S-1",
+    items: [],
+    refused: [refused({})],
+    writerAlive: true,
+    awaiting: true,
+    now: 0,
+  })
+  assert.equal(waiting.kind, "refused")
+})
