@@ -54,7 +54,7 @@ export function SuggestionRow(props: {
       {failed ? <p class="sug-flag" role="note"><span>Couldn't revise: {failed.text}. Decide on this version or send the note again.</span></p> : null}
       {revising ? <p class="line">{`Revising after your note · ${row.role ?? ""} · ${row.model ?? ""}`}{props.write ? <button type="button" class="btn btn-ghost" onClick={props.onCancelRevision}>Cancel revision</button> : null}</p> : null}
       <SuggestionDiff row={row} current={props.gone ? "" : current} tag={tag || undefined} />
-      <p class="sug-why"><b>Why</b>{row.reason} {row.evidence?.length ? row.evidence.map((ref) => evidenceLink(ref)) : null}</p>
+      <p class="sug-why"><b>Why</b>{row.reason} {row.evidence?.length ? row.evidence.map((ref, i) => <>{i > 0 ? " · " : ""}{evidenceLink(ref)}</>) : null}</p>
       {props.error ? <p class="hot" role="alert">{props.error}</p> : null}
       {props.write ? <div class="sug-actions">
         <button type="button" class="btn btn-accent" disabled={revising || props.gone || props.busy === "approve"} onClick={() => props.onApprove()}>{props.busy === "approve" ? "Approving…" : approve}</button>

@@ -110,7 +110,7 @@ export function SuggestionGroup(props: {
         </section>
       ) : null}
       {props.mode === "rules" && props.rows.length ? (
-        <div class="pending" role="region" aria-labelledby={head}>
+        <div class="sug-pending" role="region" aria-labelledby={head}>
           <p class="sub" id={head} tabIndex={-1}>Suggested · not sent to agents <span class="count">{props.rows.length}</span></p>
           {props.cap && props.rows.length >= props.cap ? <p class="sub">10 suggestions waiting. Agents stop suggesting until you decide some.</p> : null}
           {fresh ? <button type="button" class="btn btn-accent" onClick={() => { void approveAll() }}>Approve all {props.rows.length}</button> : null}
