@@ -4,6 +4,9 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { actionFrom } from "../../src/actions.ts"
 import { loadConfig } from "../../src/config.ts"
+import { contextFieldValue } from "../../src/context.ts"
+import { contextNeeds } from "../../src/context/needs.ts"
+import { contextPayload } from "../../src/context/page.ts"
 import { pendingSuggestions } from "../../src/context-suggestions.ts"
 import { applyItem, type InboxItem } from "../../src/inbox.ts"
 import { readRules, rulesVersionNum } from "../../src/rules.ts"
@@ -281,5 +284,49 @@ test("unknown_rule and full are returned without writing", () => {
     }
     const full = suggest(board, { kind: "add", text: "One more pending rule", reason: "cap" }, { session: "sess-x" })
     assert.equal(full.code, "full")
+  } finally { board.close() }
+})
+
+test("a rule change on a card sent back citing that rule is flagged", () => {
+  const { board } = boardOf()
+  try {
+    const cited = board.file({ kind: "task", title: "Cited", workflow: "chore" }, "owner")
+    const quiet = board.file({ kind: "task", title: "Quiet", workflow: "chore" }, "owner")
+    board.note("requeued", { id: cited.id, note: "Retry after OB5" })
+    board.note("held", { id: quiet.id, rule: "OB4", reason: "a different rule" })
+    const hit = suggest(board, { kind: "change", id: "OB5", text: "Never weaken a test just to close a card today", reason: "the send-back named this rule" }, { session: "s-hit", card: cited.id })
+    assert.equal(hit.ok, true, hit.detail)
+    const otherRule = suggest(board, { kind: "change", id: "OB4", text: "Evidence must name the command that was run here", reason: "this card was sent back on OB5" }, { session: "s-miss", card: cited.id })
+    assert.equal(otherRule.ok, true, otherRule.detail)
+    const otherCard = suggest(board, { kind: "change", id: "OB5", text: "Do not edit a test so the card goes green", reason: "this card cited OB4" }, { session: "s-other", card: quiet.id })
+    assert.equal(otherCard.ok, true, otherCard.detail)
+    const rows = projectSuggestions(board.events)
+    assert.deepEqual(rows.find((row) => row.id === hit.id)?.flags, ["sent_back_citing_ref"])
+    assert.deepEqual(rows.find((row) => row.id === otherRule.id)?.flags, [])
+    assert.deepEqual(rows.find((row) => row.id === otherCard.id)?.flags, [])
+  } finally { board.close() }
+})
+
+test("refusing or approving an sg- context suggestion drops it from pending lists", () => {
+  const { board, boardDir } = boardOf()
+  try {
+    writeFileSync(join(boardDir, "context.yaml"), "focus: Now\n")
+    const tool = TOOLS.find((item) => item.name === "board_context_suggest")!
+    const run = (input: unknown) => JSON.parse(runTool(tool, board, { agent: "builder", session: "s", model: "m" }, input).text) as { id?: string; error?: string }
+    const refused = run({ field: "focus", value: "Ship notes", reason: "notes landed" })
+    assert.equal(refused.error, undefined)
+    applyItem(board, item("suggestion.refuse", { id: refused.id, note: "not now" }, "5".repeat(16)))
+    const approved = run({ field: "pitch", value: "A short pitch for the board", reason: "pitch was empty" })
+    assert.equal(approved.error, undefined)
+    applyItem(board, item("suggestion.approve", { id: approved.id, finalText: "A shorter pitch" }, "6".repeat(16)))
+    assert.equal(contextFieldValue(boardDir, "pitch"), "A shorter pitch")
+    assert.equal(pendingSuggestions(board.events).some((row) => row.id === refused.id || row.id === approved.id), false)
+    assert.equal(contextNeeds(board.events, boardDir, undefined).contextSuggestions.some((row) => row.id === refused.id || row.id === approved.id), false)
+    const payload = contextPayload(boardDir, board.logPath, loadConfig(boardDir))
+    assert.equal(payload.suggestions.some((row) => row.id === refused.id || row.id === approved.id), false)
+    assert.equal(board.events.some((event) => event.type === "suggestion.refused" && event.data.id === refused.id), true)
+    assert.equal(board.events.some((event) => event.type === "context_suggestion_resolved" && event.data.id === refused.id && event.data.outcome === "dismissed"), true)
+    assert.equal(board.events.some((event) => event.type === "suggestion.approved" && event.data.id === approved.id && event.data.finalText === "A shorter pitch"), true)
+    assert.equal(board.events.some((event) => event.type === "context_suggestion_resolved" && event.data.id === approved.id && event.data.outcome === "approved"), true)
   } finally { board.close() }
 })

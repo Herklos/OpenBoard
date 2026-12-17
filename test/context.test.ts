@@ -124,7 +124,7 @@ test("the runner's first prompt carries product context and notes as data", asyn
     assert.match(text, /## Agent notes/)
     assert.match(text, /Watch the cap/)
     assert.match(text, /Five notes is the cap/)
-    assert.match(text, /call board_context_suggest with a reason; the owner decides/)
+    assert.match(text, /call board_context_suggest or board_rule_suggest with a reason \(at most one rule per session\)\. The owner decides; nothing changes until they approve\./)
     assert.ok(sessionContext(boardDir).includes("## Product context"))
   } finally { t.board.close() }
 })

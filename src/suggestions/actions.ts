@@ -74,6 +74,7 @@ export function applySuggestionItem(board: Board, item: { action: string; args: 
     requireRow(board, id, ["pending", "revising"])
     const note = typeof item.args.note === "string" ? item.args.note : undefined
     board.note("suggestion.refused", { id, ...(note ? { note } : {}) })
+    if (id.startsWith("sg-")) board.note("context_suggestion_resolved", { id, outcome: "dismissed" })
     return { id, outcome: "refused" }
   }
   if (item.action === "suggestion.note") return note(board, boardDir, id, item.args.text)
@@ -87,10 +88,13 @@ export function applySuggestionItem(board: Board, item: { action: string; args: 
 }
 
 function approve(board: Board, boardDir: string, id: string, args: Record<string, unknown>): unknown {
-  if (id.startsWith("sg-") && args.finalText === undefined) {
-    const row = projectSuggestions(board.events, board).find((item) => item.id === id)
-    if (row) expectFresh(boardDir, row, args.expect)
-    return approveSuggestion(board, boardDir, id)
+  if (id.startsWith("sg-")) {
+    const row = requireRow(board, id, ["pending", "revising"])
+    expectFresh(boardDir, row, args.expect)
+    const finalText = typeof args.finalText === "string" ? args.finalText : undefined
+    const written = approveSuggestion(board, boardDir, id, finalText)
+    board.note("suggestion.approved", { id, ...(finalText ? { finalText } : {}) })
+    return written
   }
   const row = requireRow(board, id, ["pending", "revising"])
   expectFresh(boardDir, row, args.expect)

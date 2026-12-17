@@ -53,6 +53,37 @@ test("pendingSuggestions keeps one row per field and ignores malformed events", 
   assert.deepEqual(one.map((row) => `${row.field}:${row.id}`), ["pitch:sg-bbbbbbb2", "focus:sg-cccccccc"])
 })
 
+test("pendingSuggestions follows unified refuse, approve, supersede and restore", () => {
+  const focus = suggested("sg-aaaaaaa1", "focus")
+  const refused = pendingSuggestions([
+    focus,
+    ev("suggestion.refused", { id: "sg-aaaaaaa1", note: "no" }, "2026-01-01T00:00:01.000Z"),
+  ])
+  assert.equal(refused.length, 0)
+  const restored = pendingSuggestions([
+    focus,
+    ev("suggestion.refused", { id: "sg-aaaaaaa1" }, "2026-01-01T00:00:01.000Z"),
+    ev("suggestion.restored", { id: "sg-aaaaaaa1" }, "2026-01-01T00:00:02.000Z"),
+  ])
+  assert.deepEqual(restored.map((row) => row.id), ["sg-aaaaaaa1"])
+  const approved = pendingSuggestions([
+    focus,
+    ev("suggestion.approved", { id: "sg-aaaaaaa1", finalText: "Later" }, "2026-01-01T00:00:03.000Z"),
+  ])
+  assert.equal(approved.length, 0)
+  const superseded = pendingSuggestions([
+    focus,
+    ev("suggestion.superseded", { id: "sg-aaaaaaa1", by: "sg-bbbbbbb2" }, "2026-01-01T00:00:04.000Z"),
+  ])
+  assert.equal(superseded.length, 0)
+  const stayed = pendingSuggestions([
+    focus,
+    ev("suggestion.approved", { id: "sg-aaaaaaa1" }, "2026-01-01T00:00:03.000Z"),
+    ev("suggestion.restored", { id: "sg-aaaaaaa1" }, "2026-01-01T00:00:05.000Z"),
+  ])
+  assert.equal(stayed.length, 0)
+})
+
 function opened() {
   const t = tmpBoard()
   t.board.close()

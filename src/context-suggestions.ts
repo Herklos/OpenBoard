@@ -39,35 +39,62 @@ function taskOf(value: unknown): SuggestionTask | undefined {
   return { id: row.id, title: row.title }
 }
 
+function parseSuggested(event: Pick<BoardEvent, "data" | "ts">): ContextSuggestion | undefined {
+  const data = event.data
+  const field = suggestionField(data.field)
+  if (!field || typeof data.id !== "string" || !SUGGESTION_ID.test(data.id)) return
+  if (typeof data.from !== "string" || typeof data.to !== "string" || typeof data.reason !== "string" || typeof data.role !== "string") return
+  if (typeof data.baseVersion !== "number" || !Number.isInteger(data.baseVersion)) return
+  if (data.task !== undefined && !taskOf(data.task)) return
+  if (data.title !== undefined && typeof data.title !== "string") return
+  return {
+    id: data.id, field, from: data.from, to: data.to, reason: data.reason, role: data.role, at: event.ts, baseVersion: data.baseVersion,
+    ...(taskOf(data.task) ? { task: taskOf(data.task) } : {}),
+    ...(typeof data.title === "string" ? { title: data.title } : {}),
+  }
+}
+
+type SuggestionSlot = { row: ContextSuggestion; state: "pending" | "refused" | "closed" }
+
 export function pendingSuggestions(events: readonly Pick<BoardEvent, "type" | "data" | "ts">[]): ContextSuggestion[] {
-  const pending: ContextSuggestion[] = []
+  const slots = new Map<string, SuggestionSlot>()
+  const order: string[] = []
+  const remember = (row: ContextSuggestion) => {
+    if (!slots.has(row.id)) order.push(row.id)
+    for (const slot of slots.values()) {
+      if (slot.state === "pending" && slot.row.field === row.field && slot.row.id !== row.id) slot.state = "closed"
+    }
+    slots.set(row.id, { row, state: "pending" })
+  }
   for (const event of events) {
     if (event.type === "context_suggested") {
-      const data = event.data
-      const field = suggestionField(data.field)
-      if (!field || typeof data.id !== "string" || !SUGGESTION_ID.test(data.id)) continue
-      if (typeof data.from !== "string" || typeof data.to !== "string" || typeof data.reason !== "string" || typeof data.role !== "string") continue
-      if (typeof data.baseVersion !== "number" || !Number.isInteger(data.baseVersion)) continue
-      if (data.task !== undefined && !taskOf(data.task)) continue
-      if (data.title !== undefined && typeof data.title !== "string") continue
-      const row: ContextSuggestion = {
-        id: data.id, field, from: data.from, to: data.to, reason: data.reason, role: data.role, at: event.ts, baseVersion: data.baseVersion,
-        ...(taskOf(data.task) ? { task: taskOf(data.task) } : {}),
-        ...(typeof data.title === "string" ? { title: data.title } : {}),
-      }
-      const rest = pending.filter((item) => item.field !== field)
-      rest.push(row)
-      pending.length = 0
-      pending.push(...rest)
-    } else if (event.type === "context_suggestion_resolved") {
-      const id = event.data.id
+      const row = parseSuggested(event)
+      if (row) remember(row)
+      continue
+    }
+    const id = event.data.id
+    if (typeof id !== "string") continue
+    const slot = slots.get(id)
+    if (!slot) continue
+    if (event.type === "context_suggestion_resolved") {
       const outcome = event.data.outcome
-      if (typeof id !== "string" || typeof outcome !== "string" || !OUTCOMES.has(outcome)) continue
-      const at = pending.findIndex((item) => item.id === id)
-      if (at >= 0) pending.splice(at, 1)
+      if (typeof outcome !== "string" || !OUTCOMES.has(outcome)) continue
+      slot.state = outcome === "dismissed" ? "refused" : "closed"
+    } else if (event.type === "suggestion.refused") {
+      slot.state = "refused"
+    } else if (event.type === "suggestion.approved" || event.type === "suggestion.superseded") {
+      slot.state = "closed"
+    } else if (event.type === "suggestion.restored" && slot.state === "refused") {
+      for (const other of slots.values()) {
+        if (other.state === "pending" && other.row.field === slot.row.field && other.row.id !== slot.row.id) other.state = "closed"
+      }
+      slot.state = "pending"
     }
   }
-  return pending
+  return order.flatMap((id) => {
+    const slot = slots.get(id)
+    return slot?.state === "pending" ? [slot.row] : []
+  })
 }
 
 export function checkSuggested(field: ContextField, value: string): void {
@@ -148,17 +175,18 @@ function writeSuggestion(board: Board, boardDir: string, row: { field: Suggestio
   return id
 }
 
-export function approveSuggestion(board: Board, boardDir: string, id: string): { id: string; field: SuggestionField; outcome: "approved" } {
+export function approveSuggestion(board: Board, boardDir: string, id: string, finalText?: string): { id: string; field: SuggestionField; outcome: "approved" } {
   const pending = pendingSuggestions(board.events).find((item) => item.id === id)
   if (!pending) throw new BoardError("unknown_suggestion", "That suggestion is not pending.", "Reload the list.")
+  const next = finalText ?? pending.to
   if (pending.field === "note") {
     const oldest = readNotes(boardDir)[0]
     if (oldest) deleteAgentNote(boardDir, oldest.id)
-    addAgentNote(boardDir, pending.role, pending.title || "Note", pending.to)
+    addAgentNote(boardDir, pending.role, pending.title || "Note", next)
     applyContextSave(boardDir, {}, `suggestion ${id}`)
   } else {
-    checkSuggested(pending.field, pending.to)
-    applyContextSave(boardDir, { [pending.field]: pending.to }, `suggestion ${id}`)
+    checkSuggested(pending.field, next)
+    applyContextSave(boardDir, { [pending.field]: next }, `suggestion ${id}`)
   }
   board.note("context_suggestion_resolved", { id, outcome: "approved" })
   return { id, field: pending.field, outcome: "approved" }
