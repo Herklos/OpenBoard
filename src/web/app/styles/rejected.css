@@ -1,5 +1,5 @@
 .agents-pill[data-kind="rejected"] { height: 32px; min-height: 32px; }
-.rejected { display: grid; gap: 12px; padding: 16px; scroll-margin-top: calc(var(--bar-h) + 16px); container-type: inline-size; }
+.rejected { --rejected-tap: 32px; display: grid; gap: 12px; margin-block: var(--space-3) var(--space-8); padding: 16px; scroll-margin-top: calc(var(--bar-h) + 16px); container-type: inline-size; }
 .rejected.is-revealed { animation: rejected-reveal 2.4s ease-out; }
 @keyframes rejected-reveal { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
 .rejected > header { display: flex; align-items: center; gap: 8px; }
@@ -16,7 +16,8 @@
 .rejected-why { margin: 0; font: 400 14px/20px var(--font-sans); }
 .rejected-next { margin: 0; font: 400 13px/18px var(--font-sans); color: var(--ink-2); }
 .rejected-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.rejected-more > summary { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin-left: -8px; padding: 0 8px; border-radius: 6px; font: 400 13px/18px var(--font-sans); color: var(--ink-2); cursor: pointer; list-style: none; }
+.rejected-more:not([open]) { margin-bottom: calc((18px - var(--rejected-tap)) / 2); }
+.rejected-more > summary { display: inline-flex; align-items: center; gap: 8px; min-height: var(--rejected-tap); margin-left: -8px; padding: 0 8px; border-radius: 6px; font: 400 13px/18px var(--font-sans); color: var(--ink-2); cursor: pointer; list-style: none; }
 .rejected-more > summary::-webkit-details-marker { display: none; }
 .rejected-more > summary::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 .rejected-more[open] > summary::before { transform: rotate(45deg); }
@@ -37,9 +38,9 @@
   .rejected-facts dd + dt { margin-top: 10px; }
 }
 @media (pointer: coarse), (max-width: 479px) {
+  .rejected { --rejected-tap: 44px; }
   .agents-pill[data-kind="rejected"],
-  .rejected .btn,
-  .rejected-more > summary { min-height: 44px; }
+  .rejected .btn { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rejected.is-revealed { animation: none; box-shadow: 0 0 0 3px var(--accent); }
