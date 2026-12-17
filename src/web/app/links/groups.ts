@@ -8,8 +8,10 @@ export type LinkRow = { id: string; title: string; done: boolean; pill: LinkPill
 
 export type LinkGroup = { key: string; label: string; suffix: string; collapsed: boolean; rows: LinkRow[] }
 
-const PRECEDENCE = ["blocked_by", "blocks", "parent", "children", "superseded_by", "supersedes", "duplicates", "duplicated_by", "spec", "derived_from", "ships_in", "related"]
-const DISPLAY = ["blocked_by", "blocks", "parent", "superseded_by", "duplicates", "spec", "derived_from", "ships_in", "supersedes", "duplicated_by", "related", "children"]
+type RelationKey = "blocked_by" | "blocks" | "parent" | "children" | "superseded_by" | "supersedes" | "duplicates" | "duplicated_by" | "spec" | "derived_from" | "ships_in" | "related"
+
+const PRECEDENCE = "blocked_by blocks parent children superseded_by supersedes duplicates duplicated_by spec derived_from ships_in related".split(" ") as RelationKey[]
+const DISPLAY = "blocked_by blocks parent superseded_by duplicates spec derived_from ships_in supersedes duplicated_by related children".split(" ") as RelationKey[]
 const LABELS: Record<string, string> = {
   blocked_by: "Blocked by",
   blocks: "Blocks",
