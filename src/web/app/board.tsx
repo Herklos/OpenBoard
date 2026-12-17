@@ -1,14 +1,12 @@
 import { AlertCircle, AlertTriangle, FileText, GitBranch, Pencil, Play, Search, Square } from "lucide-preact"
 import type { LucideIcon } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks"
-import { formatCost, stepChip } from "../../text.ts"
 import { doneSummary } from "../../view-query.ts"
+import { cardCost, cardFooter, cardTap, progressLabel, type CardProgress } from "./card-format.ts"
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
-import { ageText } from "./present.ts"
 import { readBoardQuery, withBoardQuery, type BoardQuery } from "./route.ts"
 import { EmptyState } from "./states.tsx"
 import { Drawer } from "./ui/drawer.tsx"
-import { IdChip } from "./ui/id-chip.tsx"
 import { PickList, PickMenu, type PickOption } from "./ui/pick.tsx"
 import { ViewMenu, boardHashWithView, explicitBoardFilters, localViewQuery, storedDefault } from "./views-menu.tsx"
 
@@ -33,20 +31,23 @@ function initialBoardQuery(): BoardQuery {
   return readBoardQuery(hash)
 }
 
+type CardAttention = {
+  tone: "needs" | "blocked" | "fail" | "warn"
+  text: string
+  action?: { verb: string; label: string; oneTap: boolean }
+  moreOptions?: number
+}
 type Card = {
   id: string
   type: string
   title: string
   stage: string
-  steps: { done: number; total: number; current: string }
-  state: string
-  reason?: string
-  area?: string
-  crumb?: { epic?: string }
-  badges: { kind: string; text: string }[]
-  who?: string
-  since?: string
-  cost: { usd: number; partial?: true } | null
+  ctx?: { area?: { name: string; color?: string }; parent?: { id: string; title: string; kind: string }; release?: { name: string } }
+  progress?: CardProgress
+  attention?: CardAttention
+  repeat?: { cadence: string; run: number }
+  whoLine?: { role?: string; verb: string; since: string; live: boolean }
+  cost: { usd: number; partial?: boolean; budgetUsd?: number } | null
 }
 type Column = { stage: string; cards: Card[] }
 type EpicOption = { id: string; title: string; done: number; total: number; draft: boolean }
@@ -59,30 +60,21 @@ type Payload = {
   done?: { period: "24h" | "7d" | "30d" | "all"; hidden: number; total: number; counts: Record<"24h" | "7d" | "30d" | "all", number> }
 }
 
-const STAGES: [string, string][] = [["draft", "Draft"], ["ready", "Ready"], ["running", "Running"], ["review", "Review"], ["needs_you", "Needs you"], ["done", "Done"]]
+const STAGES: [string, string][] = [["needs_you", "Needs you"], ["draft", "Draft"], ["ready", "Ready"], ["running", "Running"], ["review", "Review"], ["done", "Done"]]
 const TYPE_ICON: Record<string, LucideIcon> = {
   Epic: GitBranch, Spec: FileText, Feature: Square, Bug: AlertTriangle, Incident: AlertCircle,
   Chore: Pencil, Spike: Search, Deploy: Play, Release: GitBranch,
 }
 const SCOPES: [string, string][] = [["all", "All"], ["features", "Features"], ["bugs", "Bugs"], ["ops", "Ops"]]
+const DENSITY_KEY = "openboard-density"
+const ATTN_MARK: Record<CardAttention["tone"], string> = { needs: "⏸", blocked: "⚠", fail: "✕", warn: "⚠" }
 
-function money(cost: Card["cost"]): string {
-  if (!cost) return "no cost yet"
-  const text = formatCost(cost.usd)
-  return cost.partial ? `at least ${text}` : text
+function readDensity(): "comfortable" | "compact" {
+  try { return localStorage.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable" } catch { return "comfortable" }
 }
 
 function jump(q: string): string | null {
   return /^#?([A-Za-z]+-\d+)$/.exec(q.trim())?.[1] ?? null
-}
-
-function tone(stage: string): string {
-  if (stage === "needs_you") return "warn"
-  if (stage === "review") return "info"
-  if (stage === "failed" || stage === "cancelled") return "danger"
-  if (stage === "done") return "ok"
-  if (stage === "running") return "accent"
-  return "neutral"
 }
 
 function labelOf(stage: string): string {
@@ -99,6 +91,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   const [folded, setFolded] = useState<Record<string, boolean>>({})
   const [pick, setPick] = useState("")
   const [sheet, setSheet] = useState(false)
+  const [density, setDensity] = useState(readDensity)
   const live = connected.value
   const tick = revision.value
   useEffect(() => {
@@ -145,8 +138,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
     else setQuery(readBoardQuery(next))
   }
   const columns = payload?.columns ?? []
-  const needs = columns.find((column) => column.stage === "needs_you")?.cards.length ?? 0
-  const selected = picked ?? (needs > 0 ? "needs_you" : "draft")
+  const selected = picked ?? columns.find((column) => column.cards.length)?.stage ?? STAGES[0][0]
   const shown = columns.reduce((sum, column) => sum + column.cards.length, 0)
   const filtered = query.q.trim().length > 0 || query.epic.length > 0 || query.agent.length > 0 || query.type.length > 0 || query.blocked
   const options = payload?.options
@@ -163,7 +155,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   const offText = parts.length ? `Off screen: ${parts.map(([name, count]) => `${name} ${count}`).join(", ")}` : ""
   const visible = [...columns, ...(off ? hidden?.columns ?? [] : [])]
   return (
-    <section data-board>
+    <section data-board data-density={density === "compact" ? "compact" : undefined}>
       {menu ? <header class="page-head"><h1 data-screen-name>{title}</h1><ViewMenu tab="board" tabLabel={title} /></header> : null}
       <div class="board-tools" data-board-tools>
         <input data-board-search class="search" placeholder="Filter by title, ID or tag" value={query.q} onInput={(event) => write({ q: (event.currentTarget as HTMLInputElement).value })} />
@@ -176,6 +168,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
           <PickMenu name="filter" label="Filter" options={typeOptions} value={splitList(query.type)} toggle={{ label: "Blocked", on: query.blocked }} open={pick === "filter"} onOpen={() => setPick("filter")} onClose={() => setPick("")} onApply={(value, blocked) => { write({ type: value.join(","), blocked }); setPick("") }} />
         </div>
         <button type="button" class="board-filter board-filters-btn" data-board-filters onClick={() => setSheet(true)}>Filters</button>
+        <DisplayMenu density={density} onDensity={(next) => { try { localStorage.setItem(DENSITY_KEY, next) } catch { /* ignore */ } setDensity(next) }} />
       </div>
       <div class="board-line filter-chips" data-filter-chips>
         {chips.map((chip) => <button type="button" class="chip-x" key={chip.key} aria-label={`Remove filter ${chip.label}`} onClick={() => write(chip.clear)}>{chip.label} ✕</button>)}
@@ -281,26 +274,70 @@ function FilterSheet(props: {
   )
 }
 
-function CardView({ card }: { card: Card }) {
-  const meta = [card.area, card.crumb?.epic].filter(Boolean).join(" · ")
-  const when = card.since ? ageText(Math.max(0, Math.round((Date.now() - Date.parse(card.since)) / 1000))) : ""
-  const steps = card.steps
-  const chip = stepChip(steps.current, card.state)
-  const Icon = TYPE_ICON[card.type] ?? Square
+function DisplayMenu({ density, onDensity }: { density: "comfortable" | "compact"; onDensity: (next: "comfortable" | "compact") => void }) {
+  const [open, setOpen] = useState(false)
+  const pick = (next: "comfortable" | "compact") => { onDensity(next); setOpen(false) }
   return (
-    <button type="button" class="bcard" onClick={() => { openId.value = card.id }}>
-      <span class="type-tile" aria-label={card.type}><Icon size={14} aria-hidden="true" /></span>
-      <span class="bcard-top"><IdChip id={card.id} /></span>
-      <span class="bcard-title">{card.title}</span>
-      {meta ? <span class="bcard-meta">{card.area ? <span class="area-sq" aria-hidden="true" /> : null}{meta}</span> : null}
-      {steps.total ? <span class="step-pipe">{Array.from({ length: steps.total }, (_, index) => {
-        const current = index === steps.done && steps.done < steps.total && chip
-        return <span key={index} class={current ? "step-now" : "step-dot"}>{current ? chip : index < steps.done ? "✓" : "○"}</span>
-      })}</span> : null}
-      <span class={`pill pill-${tone(card.stage)}`}>{card.state}</span>
-      {card.reason ? <span class="bcard-reason">{card.reason}</span> : null}
-      {card.badges.map((badge) => <span key={badge.kind} class={badge.kind === "blocked" ? "badge badge-blocked" : "badge"}>{badge.text}</span>)}
-      <span class="bcard-foot"><span>{[card.who, when].filter(Boolean).join(" · ")}</span><span class="bcard-cost" title={card.cost ? undefined : "No cost reported yet"}>{money(card.cost)}</span></span>
-    </button>
+    <div class="pick">
+      <button type="button" data-display aria-haspopup="menu" aria-expanded={open ? "true" : "false"} onClick={() => setOpen((value) => !value)}>Display</button>
+      {open ? (
+        <div class="pick-menu" role="menu" data-density-menu aria-label="Density">
+          <button type="button" role="menuitemradio" aria-checked={density === "comfortable" ? "true" : "false"} onClick={() => pick("comfortable")}>Comfortable</button>
+          <button type="button" role="menuitemradio" aria-checked={density === "compact" ? "true" : "false"} onClick={() => pick("compact")}>Compact</button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function CardView({ card }: { card: Card }) {
+  const Icon = TYPE_ICON[card.type] ?? Square
+  const cost = cardCost(card.cost)
+  const label = progressLabel(card.progress)
+  const foot = cardFooter(card)
+  const attn = card.attention
+  const mark = attn ? ATTN_MARK[attn.tone] : ""
+  const open = (event: Event) => { event.preventDefault(); openId.value = card.id }
+  const act = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (cardTap(attn?.action) === "open") openId.value = card.id
+  }
+  return (
+    <article class="bcard" data-tone={attn?.tone} onClick={open}>
+      <header class="bcard-head">
+        <span class="type-tile" role="img" aria-label={card.type}><Icon size={14} aria-hidden="true" /></span>
+        <span class="bcard-id">{card.id}</span>
+        {card.repeat?.cadence ? <span class="bcard-repeat">↻ {card.repeat.cadence}</span> : null}
+        <span class={`bcard-cost${cost.warn ? " is-warn" : ""}`} title={cost.title} aria-label={cost.name}>{cost.text}</span>
+      </header>
+      <a class="st bcard-title" href={`#card=${encodeURIComponent(card.id)}`} onClick={open}>{card.title}</a>
+      {card.ctx ? (
+        <p class="bcard-ctx">
+          {card.ctx.area ? <span class="ctx-area"><i class="area-sq" style={{ background: card.ctx.area.color || "var(--ink-3)" }} aria-hidden="true" />{card.ctx.area.name}</span> : null}
+          {card.ctx.parent ? <span class="ctx-parent">{card.ctx.parent.id} {card.ctx.parent.title}</span> : null}
+          {card.ctx.release ? <span class="ctx-release">{card.ctx.release.name}</span> : null}
+        </p>
+      ) : null}
+      {card.progress ? (
+        <div class="bcard-progress">
+          {card.progress.mode === "steps" ? (
+            <span class="cseg" aria-hidden="true">{card.progress.steps.map((step, index) => <i key={index} data-mark={step} />)}</span>
+          ) : (
+            <span class="cseg" aria-hidden="true"><i data-mark="done" style={{ flexGrow: card.progress.done }} /><i data-mark="todo" style={{ flexGrow: Math.max(0, card.progress.total - card.progress.done) }} /></span>
+          )}
+          {label ? <p class="prog-label">{label}</p> : null}
+        </div>
+      ) : null}
+      {attn ? (
+        <div class="bcard-attn" data-attention>
+          <span aria-hidden="true">{mark}</span>
+          <p>{attn.text}</p>
+          {attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
+          {attn.moreOptions ? <button type="button" class="more-opt" data-act onClick={act}>{`or ${attn.moreOptions} other ›`}</button> : null}
+        </div>
+      ) : null}
+      <footer class="bcard-foot">{card.whoLine?.live ? <span class="live-dot" title="Live" /> : null}<span>{foot}</span></footer>
+    </article>
   )
 }

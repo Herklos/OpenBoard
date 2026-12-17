@@ -52,10 +52,17 @@ function finePointer(): boolean {
   try { return window.matchMedia("(hover: hover) and (pointer: fine)").matches } catch { return false }
 }
 
+function narrowBoard(): boolean {
+  try { return window.matchMedia("(max-width: 479px)").matches } catch { return false }
+}
+
 function listRows(): HTMLElement[] {
   const needs = document.querySelector("[data-needs-page]")
   if (needs) return [...needs.querySelectorAll<HTMLElement>("[data-row]")]
-  if (document.querySelector("[data-board]")) return [...document.querySelectorAll<HTMLElement>("[data-board] .bcard")]
+  if (document.querySelector("[data-board]")) {
+    const selector = narrowBoard() ? "[data-board] .bcol.is-on .bcard" : "[data-board] .bcard"
+    return [...document.querySelectorAll<HTMLElement>(selector)]
+  }
   if (document.querySelector("ul.rows")) return [...document.querySelectorAll<HTMLElement>("ul.rows .row")]
   if (document.querySelector(".feed")) return [...document.querySelectorAll<HTMLElement>(".feed [data-list-item]")]
   return []
@@ -72,7 +79,13 @@ function clearList(): void {
     row.removeAttribute("aria-current")
     row.removeAttribute("aria-selected")
   }
-  if (active instanceof HTMLElement && rows.includes(active)) active.blur()
+  if (active instanceof HTMLElement && rows.some((row) => row === active || row.contains(active))) active.blur()
+}
+
+function focusRow(row: HTMLElement): void {
+  const link = row.classList.contains("bcard") ? row.querySelector<HTMLElement>("a.st") : null
+  ;(link ?? row).focus()
+  row.scrollIntoView({ block: "nearest" })
 }
 
 function moveList(delta: number): boolean {
@@ -84,9 +97,40 @@ function moveList(delta: number): boolean {
   clearList()
   next.setAttribute("aria-current", "true")
   if (next.hasAttribute("data-row")) next.setAttribute("aria-selected", "true")
-  next.focus()
-  next.scrollIntoView({ block: "nearest" })
+  focusRow(next)
   if (next.classList.contains("signal-row")) next.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }))
+  return true
+}
+
+function moveColumn(delta: number): boolean {
+  if (!document.querySelector("[data-board]")) return false
+  if (narrowBoard()) {
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-col-switch] [data-col]")]
+    const index = buttons.findIndex((button) => button.getAttribute("aria-pressed") === "true")
+    const next = buttons[index + delta]
+    if (!next) return false
+    const stage = next.getAttribute("data-col")
+    for (const card of document.querySelectorAll<HTMLElement>("[data-board] .bcard")) card.removeAttribute("aria-current")
+    next.click()
+    queueMicrotask(() => {
+      const card = document.querySelector<HTMLElement>(`[data-board] [data-stage="${stage}"] .bcard`)
+      if (!card) return
+      card.setAttribute("aria-current", "true")
+      focusRow(card)
+    })
+    return true
+  }
+  const rows = listRows()
+  if (!rows.length) return false
+  const current = rows.findIndex(marked)
+  const row = rows[Math.max(0, current)]
+  const cols = [...document.querySelectorAll<HTMLElement>("[data-board] [data-stage]")]
+  const index = cols.indexOf(row?.closest("[data-stage]") as HTMLElement)
+  const next = cols[index + delta]?.querySelector<HTMLElement>(".bcard")
+  if (!next) return false
+  clearList()
+  next.setAttribute("aria-current", "true")
+  focusRow(next)
   return true
 }
 
@@ -190,6 +234,16 @@ export function Shell() {
       if (goKey === "g" && !meta && !event.altKey) { armed = true; return }
       if (event.key === "/") { event.preventDefault(); panel.value = "search"; return }
       if (event.key === "n" || event.key === "N") { event.preventDefault(); panel.value = "new"; return }
+      if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !meta && !event.altKey) {
+        event.preventDefault()
+        moveList(event.key === "ArrowDown" ? 1 : -1)
+        return
+      }
+      if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !meta && !event.altKey && document.querySelector("[data-board]")) {
+        event.preventDefault()
+        moveColumn(event.key === "ArrowRight" ? 1 : -1)
+        return
+      }
       if ((event.key === "j" || event.key === "k") && !meta && !event.altKey) {
         event.preventDefault()
         const moved = moveList(event.key === "j" ? 1 : -1)

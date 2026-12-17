@@ -31,7 +31,7 @@
 .screen-title { display: none; min-width: 0; font: 650 var(--t-body) var(--font-sans); }
 .brand { color: var(--ink); font: 650 var(--t-body) var(--font-sans); }
 .mark { color: var(--accent); display: block; }
-.divider { width: 1px; height: 20px; background: var(--border-strong); flex: none; }
+
 .nav-link { position: relative; }
 .needs-badge {
   min-width: 16px;
@@ -52,7 +52,6 @@
 .domain-switch[data-compact] .domain-caret { display: none; }
 .domain-switch[data-compact] .domain-chip { display: inline-flex; }
 .tabs { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.tabs-row { display: none; }
 .tab {
   height: var(--control-h);
   padding: 0 10px;
