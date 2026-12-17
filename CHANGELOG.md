@@ -29,6 +29,8 @@
 ### Fixed
 - `openboard stop` checks the command line before the working directory, so it no longer hangs on macOS.
 - A single active hour no longer draws as a lone tall bar on Activity; the Agents idle list passes the axe list rule; Product > Context spacing; saving a context draft from the web no longer returns 400.
+- Approving a card linked both ways with `related_to` to an approved card no longer fails with `duplicate_link`: the redundant back-link is dropped, and a refused inbox item names its card in the `openboard up` log (`rejected K-3: duplicate_link`).
+- The test glob in `package.json` and `scripts/gate.sh` is quoted, so the gate runs the whole suite again (it had run only the files in test subfolders since the context draft); the gate also fails when fewer than 1000 tests ran (`MIN_TESTS` overrides). The plan, build and verify skills are regenerated for attachments.
 - Slow test machines: CLI inbox drains and browser checks wait for slow starts.
 
 ### Migration
