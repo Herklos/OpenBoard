@@ -54,7 +54,7 @@ export async function runAnswerCli(rest: string[], boardDir: string, out: (s: st
   const text = positional[1]
   if (!id || text === undefined || positional.length !== 2) throw new InitError("usage", USAGE)
   const { name } = deposit(boardDir, "answer", { id, text, ...(ref !== undefined ? { ref } : {}) })
-  const result = await waitForItem(boardDir, name, wait)
+  const result = await waitForItem(boardDir, name, wait, "answer")
   if (result.code === 2) err(NO_SERVER)
   else if (result.code === 0 && (wait <= 0 || result.text.startsWith("queued "))) out(result.text)
   else if (result.code === 0) out(`answered ${id}`)

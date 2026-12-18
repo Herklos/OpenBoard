@@ -7,7 +7,7 @@ import { applyBranchAction, isChatText } from "./actions.ts"
 import { cardVersion, conflictSentence } from "./card-version.ts"
 import type { Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
-import { readLock } from "./lock.ts"
+import { processAlive, readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
@@ -102,9 +102,17 @@ export function inboxDir(boardDir: string): string {
   return join(boardDir, "inbox")
 }
 
-export function serverLikely(boardDir: string): boolean {
+export function serverLikely(boardDir: string, gesture?: "answer"): boolean {
   if (readLock(join(boardDir, "log"))) return true
-  try { lstatSync(join(boardDir, "state", "reader.json")); return true } catch { return false }
+  const path = join(boardDir, "state", "reader.json")
+  try { lstatSync(path) } catch { return false }
+  if (gesture !== "answer") return true
+  try {
+    const holder = JSON.parse(readFileSync(path, "utf8"))?.holder
+    const pid = holder?.pid
+    if (!Number.isSafeInteger(pid) || pid <= 0) return true
+    return processAlive(pid)
+  } catch { return true }
 }
 
 export function appliedItemIds(board: Board): Set<string> {
@@ -705,12 +713,12 @@ export function watchInbox(opts: {
 
 export const NO_SERVER = "queued in .board/inbox/ but not applied yet: no opencode server is running here, and OpenBoard runs inside opencode as a plugin, not as a standalone daemon.\nStart opencode here (opencode --standalone or opencode serve) to apply it."
 
-export async function waitForItem(boardDir: string, name: string, seconds: number): Promise<{ code: number; text: string }> {
+export async function waitForItem(boardDir: string, name: string, seconds: number, gesture?: "answer"): Promise<{ code: number; text: string }> {
   // --wait 0 does not block: a visible server (lock or reader.json) has the item queued; otherwise nobody will apply it.
-  if (seconds <= 0) return serverLikely(boardDir) ? { code: 0, text: `queued ${name}` } : { code: 2, text: NO_SERVER }
+  if (seconds <= 0) return serverLikely(boardDir, gesture) ? { code: 0, text: `queued ${name}` } : { code: 2, text: NO_SERVER }
   const dir = inboxDir(boardDir)
   const deadline = Date.now() + seconds * 1000
-  let sawServer = serverLikely(boardDir)
+  let sawServer = serverLikely(boardDir, gesture)
   while (Date.now() <= deadline) {
     for (const bucket of ["done", "rejected"] as const) {
       const path = join(dir, bucket, name)
@@ -722,7 +730,7 @@ export async function waitForItem(boardDir: string, name: string, seconds: numbe
       } catch { /* not yet */ }
     }
     // A lazy reader publishes reader.json only once it tries the lock. Keep polling until it does, or the wait ends.
-    if (serverLikely(boardDir)) sawServer = true
+    if (serverLikely(boardDir, gesture)) sawServer = true
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   if (!sawServer) return { code: 2, text: NO_SERVER }

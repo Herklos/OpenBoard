@@ -807,6 +807,9 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const existing = items.find((item) => item.id === record.id)
       if (existing) {
         existing.blockers = [...(existing.blockers ?? []), ...blocks]
+        const live = record.run.phase === "leased" && leaseActive(record, now)
+        if (!live && blocks.some((block) => block.kind === "question"))
+          existing.waitingReason = { kind: "question", code: "question", text: "Waiting for an answer." }
         continue
       }
       const sinceUtc = blocks[0]!.since

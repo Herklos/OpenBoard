@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { isDeepStrictEqual } from "node:util"
 import { actionFrom, isChatText } from "../actions.ts"
 import { cardVersion, conflictSentence } from "../card-version.ts"
-import { ChatStore, targetChanged, type Proposal } from "../chat.ts"
+import { ChatStore, refusesAnswer, targetChanged, type Proposal } from "../chat.ts"
 import { basename, dirname, join, resolve, sep } from "node:path"
 import { readAgentModels } from "../agent-models.ts"
 import { resolveAuthProviders } from "../credentials.ts"
@@ -682,7 +682,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     let proposal: Proposal | undefined
     if (proposalId !== undefined) {
-      if (typeof proposalId !== "string" || via !== "web") return json(res, 400, { error: "invalid" })
+      if (typeof proposalId !== "string" || via !== "web" || refusesAnswer(chat, proposalId)) return json(res, 400, { error: "invalid" })
       const stored = chatView(new Date()).proposals.find((item) => item.id === proposalId)
       if (!stored || stored.state === "expired") return json(res, 409, { error: stored ? "expired" : "stale_proposal" })
       if (stored.state === "Stale") return json(res, 409, { error: "stale_proposal" })

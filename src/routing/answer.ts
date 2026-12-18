@@ -76,5 +76,8 @@ export function ownerAnswerText(event: QuestionEvent, threads: readonly Question
     : threads.filter((item) => item.answerSeq === event.seq)
   const question = matched.map((item) => item.question).filter(Boolean).join("; ") || "question"
   const planner = answeredBy === "planner" || routed === "planner"
-  return clip(`${planner ? "[planner answer, not owner] " : ""}Q: ${oneLine(sanitizeAnswerNote(question, limits.SUMMARY_MAX))} — A: ${answer}`, limits.DECISION_NOTE_MAX)
+  const label = planner ? "[planner answer, not owner] " : "[owner answer] "
+  const suffix = `\n[question] ${JSON.stringify(oneLine(sanitizeAnswerNote(question, limits.SUMMARY_MAX)))}`
+  const head = label + clip(answer, limits.DECISION_NOTE_MAX - label.length)
+  return head.length + suffix.length <= limits.DECISION_NOTE_MAX ? head + suffix : head
 }
