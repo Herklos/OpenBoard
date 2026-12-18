@@ -70,7 +70,7 @@
 [data-tone="ok"] .scan-dot{background:var(--ok)}
 [data-tone="accent"] .scan-dot{background:var(--accent)}
 [data-tone="warn"] .scan-dot{background:var(--warn)}
-[data-tone="danger"]{color:var(--danger)}
+.scan-status[data-tone="danger"]{color:var(--danger)}
 [data-tone="danger"] .scan-dot{background:var(--danger)}
 [data-tone="live"] .scan-dot{background:var(--accent);animation:live-pulse 1.8s ease-in-out infinite}
 .link-btn{position:relative;flex:none;margin-left:4px;padding:0;border:0;background:none;color:var(--ink-2);font:500 var(--t-meta) var(--font-sans);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
