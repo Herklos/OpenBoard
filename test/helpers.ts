@@ -270,6 +270,8 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
   let webSocketDebuggerUrl = fresh?.webSocketDebuggerUrl
   let targetId = fresh?.id ?? ""
   if (shared.pages > 0 || !webSocketDebuggerUrl) {
+    webSocketDebuggerUrl = undefined
+    targetId = ""
     try {
       const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(10_000) })
       const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
