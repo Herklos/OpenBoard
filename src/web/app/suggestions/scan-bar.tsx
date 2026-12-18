@@ -25,7 +25,7 @@ export function useScan(props: ScanProps): { action: VNode | null; status: VNode
   const scan = props.scan ?? { state: "idle" as const }
   const state = asked === "cancel" && (scan.state === "queued" || scan.state === "running") ? "cancelling" : asked === "start" && (scan.state === "idle" || !scan.state) ? "queued" : (scan.state || "idle")
   useEffect(() => {
-    if (scan.state === "queued" || scan.state === "running" || scan.state === "finished" || scan.state === "nothing_new" || scan.state === "error" || scan.state === "cancelled") setAsked("")
+    if (scan.state === "queued" || scan.state === "running" || scan.state === "finished" || scan.state === "nothing_new" || scan.state === "error" || scan.state === "cancelled") { setAsked(""); setError("") }
   }, [scan.state])
   useEffect(() => {
     if (state !== "running" && state !== "queued" && state !== "cancelling") return
@@ -44,8 +44,8 @@ export function useScan(props: ScanProps): { action: VNode | null; status: VNode
   const button = state === "queued" ? "Queued…" : state === "running" ? "Generating…" : state === "cancelling" ? "Cancelling…" : state === "error" ? "Try again" : idle
   const disabled = offline.value || props.otherBusy || state === "queued" || state === "running" || state === "cancelling"
   const base = statusLine(props.target, state, scan, now, props.otherBusy, offline.value)
-  const line = !props.write ? READ_ONLY : base || error
-  const tone = !props.write ? undefined : base ? toneOf(state, offline.value) : error ? "danger" : undefined
+  const line = !props.write ? READ_ONLY : error || base
+  const tone = !props.write ? undefined : error ? "danger" : base ? toneOf(state, offline.value) : undefined
   const busy = state === "queued" || state === "running" || state === "cancelling"
   const icon = busy ? LoaderCircle : state === "error" ? RotateCcw : props.target === "context" && !props.empty ? RefreshCw : Sparkles
   const start = () => {
