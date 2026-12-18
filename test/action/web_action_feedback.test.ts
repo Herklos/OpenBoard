@@ -9,7 +9,7 @@ import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
 import { choosePayload, decidePayload } from "../../src/web/app/model.ts"
 import { approveBody } from "../../src/web/app/ui/action.ts"
-import { attachChromePage, findChrome, tmpProject, waitFor, openChromeSocket } from "../helpers.ts"
+import { attachChromePage, findChrome, tmpProject, waitFor, openChromeSession } from "../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -29,23 +29,7 @@ test("action buttons keep contrast at 1440, 820 and 390 in both themes", async (
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await attachChromePage(chrome, "web-action-feedback")
-  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("close", () => { for (const done of pending.values()) done({}); pending.clear() })
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   try {
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1440, 820, 390] as const) {
@@ -138,23 +122,7 @@ test("one-tap board actions post the approve and choose bodies the server accept
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await attachChromePage(chrome, "web-action-tap")
-  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("close", () => { for (const done of pending.values()) done({}); pending.clear() })
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   try {
     await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
     assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector(".bcard [data-action='choose']") && document.querySelector(".bcard [data-action='approve']")`)), { timeout: 30_000, interval: 50 }), true)
@@ -217,23 +185,7 @@ test("Needs-me choose posts action choose, and approve and reject keep theirs", 
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await attachChromePage(chrome, "web-action-needs-choose")
-  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("close", () => { for (const done of pending.values()) done({}); pending.clear() })
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   const card = (id: string, action: string) => `[data-needs-page] [data-id=${JSON.stringify(id)}] [data-action=${JSON.stringify(action)}]`
   try {
     await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=needs` })

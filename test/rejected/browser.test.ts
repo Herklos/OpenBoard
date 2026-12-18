@@ -6,7 +6,7 @@ import { loadConfig } from "../../src/config.ts"
 import { acquireLock } from "../../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
-import { A, B, PASS, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSocket } from "../helpers.ts"
+import { A, B, PASS, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSession } from "../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -19,23 +19,7 @@ function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | fals
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "rejected-card")
-  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("close", () => { for (const done of pending.values()) done({}); pending.clear() })
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   const until = async (expression: string) => {
     const end = Date.now() + 30_000
     while (Date.now() < end) {

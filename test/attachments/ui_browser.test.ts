@@ -22,8 +22,14 @@ async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "att-ui")
   const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }) => void>()
-  ws.addEventListener("close", () => { for (const done of pending.values()) done({}); pending.clear() })
+  type Reply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
+  const pending = new Map<number, { resolve: (message: Reply) => void; reject: (error: Error) => void }>()
+  let closed = false
+  ws.addEventListener("close", () => {
+    closed = true
+    for (const done of pending.values()) done.reject(new Error("debugger socket closed"))
+    pending.clear()
+  })
   const held: { requestId: string }[] = []
   const waits: ((row: { requestId: string }) => void)[] = []
   ws.addEventListener("message", (event) => {
@@ -38,19 +44,28 @@ async function openChrome(browser: string) {
       else held.push(message.params)
       return
     }
-    if (typeof message.id === "number") pending.get(message.id)?.(message)
+    if (typeof message.id === "number") pending.get(message.id)?.resolve(message)
     if (typeof message.id === "number") pending.delete(message.id)
   })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
+  const send = (method: string, params?: object) => new Promise<Reply>((resolve, reject) => {
+    if (closed || ws.readyState !== WebSocket.OPEN) {
+      reject(new Error("debugger socket closed"))
+      return
+    }
+    pending.set(++seq, { resolve, reject })
+    ws.send(JSON.stringify({ id: seq, method, params }))
   })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  await send("DOM.enable")
-  await send("Fetch.enable", { patterns: [{ urlPattern: "*api/attachment*", requestStage: "Request" }] })
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+  try {
+    await send("Runtime.enable")
+    await send("Page.enable")
+    await send("DOM.enable")
+    await send("Fetch.enable", { patterns: [{ urlPattern: "*api/attachment*", requestStage: "Request" }] })
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+  } catch (error) {
+    ws.close()
+    await page.close()
+    throw error
+  }
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
   const until = async (expression: string) => {
     const deadline = Date.now() + 20_000

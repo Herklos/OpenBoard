@@ -217,6 +217,46 @@ export const stylesReadySource = `(async () => {
   return true
 })()`
 
+type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
+
+export async function openChromeSession(url: string, release: () => Promise<void>) {
+  const ws = await openChromeSocket(url, release)
+  let seq = 0
+  let closed = false
+  const pending = new Map<number, { resolve: (message: ChromeReply) => void; reject: (error: Error) => void }>()
+  ws.addEventListener("close", () => {
+    closed = true
+    for (const item of pending.values()) item.reject(new Error("debugger socket closed"))
+    pending.clear()
+  })
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as ChromeReply & { id?: number }
+    if (typeof message.id !== "number") return
+    const item = pending.get(message.id)
+    if (!item) return
+    pending.delete(message.id)
+    item.resolve(message)
+  })
+  const send = (method: string, params?: object) => new Promise<ChromeReply>((resolve, reject) => {
+    if (closed || ws.readyState !== WebSocket.OPEN) {
+      reject(new Error("debugger socket closed"))
+      return
+    }
+    pending.set(++seq, { resolve, reject })
+    ws.send(JSON.stringify({ id: seq, method, params }))
+  })
+  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  try {
+    await send("Runtime.enable")
+    await send("Page.enable")
+  } catch (error) {
+    ws.close()
+    await release().catch(() => undefined)
+    throw error
+  }
+  return { ws, send, read }
+}
+
 export async function openChromeSocket(url: string, release: () => Promise<void>): Promise<WebSocket> {
   const ws = new WebSocket(url)
   let timer: NodeJS.Timeout | undefined
