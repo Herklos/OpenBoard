@@ -42,6 +42,7 @@ export type StallBlocker = {
   usage?: { key: string; used: number; limit: number }
   triggerCard?: StallTrigger
   actions: StallAction[]
+  role?: string
   causeKind?: string
   lastModel?: string
   triedFallbacks?: TriedFallback[]
@@ -290,6 +291,7 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
       ...(until ? { resetsAt: until, suspendedUntil: until } : {}),
       ...(triggerCard ? { triggerCard } : {}),
       actions: triggerCard ? ["resume_role", "inspect_card", "open_agents"] : ["resume_role", "open_agents"],
+      ...(pick ? { role: pick.role } : {}),
       ...facts,
     })
   }

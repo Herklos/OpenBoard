@@ -104,7 +104,8 @@ function buttons(blocker: StallBlocker, now: Date): { primary?: StripButton; sec
 }
 
 export function stallFallbackNote(blocker: StallBlocker): { text: string; addLink: boolean } | null {
-  const role = blocker.roles === "all" ? "" : blocker.roles[0] ?? ""
+  const listed = blocker.roles === "all" ? "" : blocker.roles.length === 1 ? blocker.roles[0] ?? "" : ""
+  const role = blocker.role || listed
   return bannerLine2({
     cause: blocker.causeKind,
     role,

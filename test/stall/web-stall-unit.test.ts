@@ -189,6 +189,36 @@ test("stall strip leads with the outcome and picks Inspect when the trigger is n
   assert.equal(stallStrip(ranked, now)?.more, 2)
 })
 
+test("suspended blocker features the role that holds the trigger card", () => {
+  const now = new Date("2026-12-09T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const card = readyTask(t, "review me")
+  const until = "2026-12-09T18:00:00.000Z"
+  t.board.note("runner_stopped", {
+    role: "reviewer", session: "ses-r", outcome: "failed", reason: "quota", record: card, model: "google/gemini-2.5-pro",
+    cause: { kind: "quota", message: "quota" },
+  })
+  t.board.note("runner_suspended", {
+    role: "builder", failures: 1, until, level: 1, reason: "idle",
+    cause: { kind: "idle", message: "idle" },
+  })
+  t.board.note("runner_suspended", {
+    role: "reviewer", failures: 1, until, level: 1, reason: "quota",
+    cause: { kind: "quota", message: "quota" },
+  })
+  const held = runnerStall(t.board, { now }).blockers.find((row) => row.reason === "suspended")
+  assert.ok(held)
+  assert.deepEqual(held.roles, ["builder", "reviewer"])
+  assert.equal(held.role, "reviewer")
+  assert.equal(held.causeKind, "quota")
+  assert.equal(held.lastModel, "google/gemini-2.5-pro")
+  assert.equal(held.triggerCard?.id, card)
+  const note = stallFallbackNote(held)
+  assert.match(note?.text ?? "", /reviewer has no fallback/)
+  assert.doesNotMatch(note?.text ?? "", /builder has no fallback/)
+  t.board.close()
+})
+
 test("usage_stopped blocker carries the same UTC resetsAt as the daily limit", () => {
   const now = new Date("2026-12-09T12:00:00.000Z")
   const t = tmpBoard(() => now)

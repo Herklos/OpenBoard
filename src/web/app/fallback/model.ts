@@ -124,10 +124,10 @@ const PROVIDER_CAUSES = new Set(["quota", "auth", "provider_error", "model_unava
 
 export function bannerButtonPlan(input: { cause: string; role: string; cardId: string; parked: boolean }): { primary: string; secondary: string | null; ghost: string } {
   const resume = `Resume ${input.role}`
-  const inspect = `Inspect ${input.cardId}`
+  const inspect = input.cardId ? `Inspect ${input.cardId}` : ""
   const swap = "Switch model ▾"
   if (PROVIDER_CAUSES.has(input.cause)) return { primary: swap, secondary: null, ghost: resume }
-  if (input.parked) return { primary: resume, secondary: swap, ghost: inspect }
+  if (input.parked || !input.cardId) return { primary: resume, secondary: swap, ghost: inspect }
   return { primary: inspect, secondary: swap, ghost: resume }
 }
 

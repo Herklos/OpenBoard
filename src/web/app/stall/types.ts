@@ -28,6 +28,7 @@ export type StallBlocker = {
   usage?: { key: string; used: number; limit: number }
   triggerCard?: StallTrigger
   actions: string[]
+  role?: string
   causeKind?: string
   lastModel?: string
   triedFallbacks?: { model: string; at: string; kind: string }[]
@@ -68,6 +69,7 @@ export function asBlockers(value: unknown): StallBlocker[] {
       ...(row.usage && typeof row.usage === "object" ? { usage: row.usage } : {}),
       ...(trigger(row.triggerCard) ? { triggerCard: trigger(row.triggerCard) } : {}),
       actions: Array.isArray(row.actions) ? row.actions.filter((action) => typeof action === "string") : [],
+      ...(typeof row.role === "string" && row.role ? { role: row.role } : {}),
       ...(typeof row.causeKind === "string" ? { causeKind: row.causeKind } : {}),
       ...(typeof row.lastModel === "string" ? { lastModel: row.lastModel } : {}),
       ...(Array.isArray(row.triedFallbacks) ? { triedFallbacks: row.triedFallbacks } : {}),

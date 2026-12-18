@@ -41,7 +41,7 @@ function PlannedActs({ plan, pending, onPress, open, setOpen, request, onClose, 
   onClose: () => void
   onDone: (text: string, queued?: boolean) => void
 }) {
-  const labels = [plan.primary, plan.secondary, plan.ghost].filter((label): label is string => typeof label === "string" && label !== "Inspect ")
+  const labels = [plan.primary, plan.secondary, plan.ghost].filter((label): label is string => Boolean(label))
   return (
     <>
       {labels.map((label) => label.startsWith("Switch model") ? (
@@ -103,7 +103,8 @@ export function StallStrip() {
       setPhase("resolved")
     })
   }
-  const role = blocker?.reason === "suspended" && blocker.roles !== "all" && blocker.roles.length === 1 ? blocker.roles[0] ?? "" : ""
+  const sole = blocker?.reason === "suspended" && blocker.roles !== "all" && blocker.roles.length === 1 ? blocker.roles[0] ?? "" : ""
+  const role = blocker?.reason === "suspended" ? blocker.role || sole : ""
   const planned = role && switchCauses(blocker?.causeKind) ? bannerButtonPlan({ cause: blocker?.causeKind ?? "", role, cardId: trigger?.id ?? "", parked: Boolean(trigger?.parked) }) : null
   const closeSwitch = () => {
     setSwitchOpen(false)

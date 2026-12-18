@@ -131,6 +131,13 @@ test("bannerButtonPlan promotes Switch model when the provider is the cause", ()
   assert.equal(parked.primary, "Resume builder")
   assert.equal(parked.secondary, "Switch model ▾")
   assert.equal(parked.ghost, "Inspect T-5")
+  for (const cause of ["idle", "no_progress"]) {
+    const bare = bannerButtonPlan({ cause, role: "builder", cardId: "", parked: false })
+    assert.equal(bare.primary, "Resume builder")
+    assert.equal(bare.secondary, "Switch model ▾")
+    assert.equal(bare.primary.startsWith("Inspect"), false)
+    assert.equal(bare.ghost.startsWith("Inspect"), false)
+  }
 })
 
 test("bannerLine2 leaves parked idle and no_progress to the parked note", () => {
