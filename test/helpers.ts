@@ -230,12 +230,13 @@ export async function openChromeSession(url: string, release: () => Promise<void
     pending.clear()
   })
   ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as ChromeReply & { id?: number }
+    const message = JSON.parse(String(event.data)) as ChromeReply & { id?: number; error?: { message?: string } }
     if (typeof message.id !== "number") return
     const item = pending.get(message.id)
     if (!item) return
     pending.delete(message.id)
-    item.resolve(message)
+    if (message.error) item.reject(new Error(message.error.message ?? "debugger command failed"))
+    else item.resolve(message)
   })
   const send = (method: string, params?: object) => new Promise<ChromeReply>((resolve, reject) => {
     if (closed || ws.readyState !== WebSocket.OPEN) {

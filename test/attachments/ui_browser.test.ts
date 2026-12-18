@@ -35,7 +35,7 @@ async function openChrome(browser: string) {
   const held: { requestId: string }[] = []
   const waits: { resolve: (row: { requestId: string }) => void; reject: (error: Error) => void }[] = []
   ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id?: number; method?: string; params?: { requestId: string; request?: { method?: string } }; result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
+    const message = JSON.parse(String(event.data)) as { id?: number; error?: { message?: string }; method?: string; params?: { requestId: string; request?: { method?: string } }; result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
     if (message.method === "Fetch.requestPaused" && message.params) {
       if (message.params.request?.method !== "PUT") {
         ws.send(JSON.stringify({ id: ++seq, method: "Fetch.continueRequest", params: { requestId: message.params.requestId } }))
@@ -46,7 +46,8 @@ async function openChrome(browser: string) {
       else held.push(message.params)
       return
     }
-    if (typeof message.id === "number") pending.get(message.id)?.resolve(message)
+    if (typeof message.id === "number" && message.error) pending.get(message.id)?.reject(new Error(message.error.message ?? "debugger command failed"))
+    else if (typeof message.id === "number") pending.get(message.id)?.resolve(message)
     if (typeof message.id === "number") pending.delete(message.id)
   })
   const send = (method: string, params?: object) => new Promise<Reply>((resolve, reject) => {
@@ -88,7 +89,8 @@ async function openChrome(browser: string) {
     if (held.length) return Promise.resolve(held.shift()!)
     const wait = closed ? Promise.reject<{ requestId: string }>(new Error("debugger socket closed")) : new Promise<{ requestId: string }>((resolve, reject) => waits.push({ resolve, reject }))
     wait.catch(() => undefined)
-    return wait
+    let timer: NodeJS.Timeout | undefined
+    return Promise.race([wait, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("attachment request was not paused")), 30_000) })]).finally(() => clearTimeout(timer))
   }
   const setFile = async (selector: string, files: string[]) => {
     const root = (await send("DOM.getDocument")).result?.root?.nodeId
@@ -189,6 +191,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
     assert.equal(await page.until(`!document.body.innerText.includes("1 of 2") && document.querySelector(".drawer")`), true)
     const add = release()
+    add.catch(() => undefined)
     await page.setFile(".drawer [data-attach]", [small])
     await add
     assert.equal(await page.until(`[...document.querySelectorAll(".drawer .att-i")].some((node) => node.textContent.includes("note.txt"))`), true)
