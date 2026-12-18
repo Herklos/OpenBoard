@@ -231,6 +231,7 @@ export function Shell() {
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
       }
       if (metaK) { event.preventDefault(); panel.value = "search"; return }
+      if (menuRef.current === "agents" && !meta && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "j", "k"].includes(event.key)) return
       if (!typing && !openId.value && !meta && !event.altKey && event.key === "?" && finePointer() && (panel.value === "" || panel.value === "help")) {
         event.preventDefault()
         panel.value = panel.value === "help" ? "" : "help"

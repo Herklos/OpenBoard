@@ -47,7 +47,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     startedAt: agent.startedAt,
   }))
   const facts = home.value.todayFacts
-  const runnerPaused = shellStatus.value.connected && !shellStatus.value.runnerOn
+  const runnerPaused = shellStatus.value.connected && shellStatus.value.journalLive && !shellStatus.value.runnerOn
   const shown = opt ? { ...pill, kind: opt === "pause" ? "paused" : rows.length ? "running" : "idle" } : runnerPaused ? { ...pill, kind: "paused" } : pill
   const pop = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit, pill: shown })
   const rejected = shellStatus.value.rejected
@@ -88,10 +88,11 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     setError("")
     const verb = pop.paused ? "resume" : "pause"
     const run = pop.paused
-      ? runStallAction("resume_runner", undefined, "").then((result) => ({ ok: result.ok && !result.queued, reason: result.queued ? "queued" : result.reason }))
-      : postAction({ action: "runner_stop" }).then((result) => ({ ok: result.status === 202, reason: result.outcome }))
+      ? runStallAction("resume_runner", undefined, "").then((result) => ({ ok: result.ok, queued: Boolean(result.queued), reason: result.reason }))
+      : postAction({ action: "runner_stop" }).then((result) => ({ ok: result.status === 202, queued: false, reason: result.outcome }))
     void run.then((result) => {
       if (!result.ok) setError(`Couldn't ${verb}: ${result.reason || "failed"}.`)
+      else if (result.queued) setSaid("Resume queued.")
       else { setOpt(verb); if (verb === "pause") setSaid("Paused") }
     }).catch(() => setError(`Couldn't ${verb}: failed.`)).finally(() => setBusy(false))
   }
