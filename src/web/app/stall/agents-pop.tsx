@@ -48,8 +48,10 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
   }))
   const facts = home.value.todayFacts
   const runnerPaused = shellStatus.value.connected && shellStatus.value.journalLive && !shellStatus.value.runnerOn
-  const shown = opt ? { ...pill, kind: opt === "pause" ? "paused" : rows.length ? "running" : "idle" } : runnerPaused ? { ...pill, kind: "paused" } : pill
-  const pop = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit, pill: shown })
+  const shown = opt ? { ...pill, kind: opt === "pause" ? "paused" : rows.length ? "running" : "idle" } : pill
+  const model = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit, pill: shown })
+  const paused = opt ? opt === "pause" : runnerPaused || model.paused
+  const pop = { ...model, paused, pause: paused ? "Resume all" : "Pause all" }
   const rejected = shellStatus.value.rejected
   const files = `${rejected} rejected inbox ${rejected === 1 ? "file" : "files"}`
   const blocks = rankBlockers(blockers).map((row) => ({ row, ...popBlock(row) })).filter((block) => !block.skip)
@@ -131,7 +133,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
           {pop.rows.map((row) => {
             const elapsed = elapsedOf(row, now)
             return <li key={`${row.role}-${row.card}`}>
-              <button type="button" class="ap-row" aria-label={`Open ${row.card}: ${row.title}. ${row.role}, running ${elapsed}`} onClick={() => openCard(row.card)}>
+              <button type="button" class="ap-row" aria-label={`Open ${row.card}: ${row.title}. ${row.role}, running ${elapsed}`} disabled={!row.card} onClick={() => openCard(row.card)}>
                 <span class="ap-meta">
                   <span class="ap-role">{row.role}</span>
                   {row.card ? <IdChip id={row.card} /> : null}
@@ -153,7 +155,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
       {error ? <p class="ap-error" role="alert">{error}</p> : null}
       <footer class="ap-foot">
         <a class="btn btn-ghost" href="#/agents" onClick={(event) => { event.preventDefault(); goHash("#/agents") }}>{pop.all} ›</a>
-        <button type="button" class={pop.paused ? "btn btn-accent" : "btn btn-secondary"} aria-busy={busy || undefined} disabled={busy} onClick={onPause}>
+        <button type="button" class={pop.paused ? "btn btn-accent" : "btn btn-secondary"} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={onPause}>
           <Ico d={pop.paused ? PLAY : PAUSE} />
           {busy ? (pop.paused ? "Resuming…" : "Pausing…") : pop.pause}
         </button>

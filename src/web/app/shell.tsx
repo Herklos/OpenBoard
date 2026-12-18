@@ -224,6 +224,7 @@ export function Shell() {
       if (menuRef.current === "agents" && event.key === "Tab") {
         const root = document.querySelector("[data-agents-pop]")
         const list = [...(root?.querySelectorAll<HTMLElement>("button:not(:disabled), a") ?? [])]
+        if (root && !root.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? list[list.length - 1] : list[0])?.focus(); return }
         if (!list.length) { event.preventDefault(); return }
         const first = list[0]!
         const last = list[list.length - 1]!
