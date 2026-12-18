@@ -80,6 +80,21 @@ export function applyOpenWork(open: WorkBlock[], event: QuestionEvent, next: { n
   }
 }
 
+export function workStreakSince(events: readonly QuestionEvent[], id: string): string | undefined {
+  const open: WorkBlock[] = []
+  const next = { n: 0 }
+  let since: string | undefined
+  let on = false
+  for (const event of events) {
+    if (event.data.id !== id) continue
+    applyOpenWork(open, event, next)
+    const blocked = open.some((block) => block.kind !== "dependency")
+    if (blocked && !on) { on = true; since = event.ts || undefined }
+    else if (!blocked) { on = false; since = undefined }
+  }
+  return since
+}
+
 export function openWorkBlocksFor(events: readonly QuestionEvent[], id: string): { kind: string; cause: string; since: string }[] {
   const open: WorkBlock[] = []
   const next = { n: 0 }

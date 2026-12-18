@@ -11,8 +11,10 @@ test("answering the first of two questions keeps the Needs you since", () => {
   const b = fx.board
   b.claim("builder", A, task.id)
   const asked = "2026-12-16T12:05:00.000Z"
+  const later = "2026-12-16T12:07:00.000Z"
   t = Date.parse(asked)
   b.block(A.session, task.id, "question", "Fixed or exponential backoff?")
+  t = Date.parse(later)
   b.block(A.session, task.id, "question", "Max retry count?")
   t = Date.parse("2026-12-16T12:10:00.000Z")
   b.release(A.session, task.id)

@@ -5,7 +5,7 @@ import { runsBySeries, seriesBlock } from "./repeat.ts"
 import { recordUsage, usageStopReport } from "./stats.ts"
 import { stepLabel, type Board, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { stepTitle } from "./text.ts"
-import { openWorkBlocksFor } from "./routing/questions.ts"
+import { openWorkBlocksFor, workStreakSince } from "./routing/questions.ts"
 import { unrecordedLease, waitingEntry } from "./views.ts"
 
 export type BoardStage = "draft" | "ready" | "running" | "review" | "needs_you" | "done" | "failed" | "cancelled"
@@ -91,7 +91,7 @@ function stageSince(record: BoardRecord, history: { created: string; updated: st
   const held = phase === "awaiting_approval" || phase === "held"
   const entry = held || phase === "failed" ? waitingEntry(record, history) : undefined
   const live = phase !== "failed" && phase !== "cancelled" && phase !== "done" && !leaseOn(record, now)
-  const oldest = live ? openWorkBlocksFor(events, record.id).filter((block) => block.kind !== "dependency" && block.since).map((block) => block.since).sort()[0] : undefined
+  const oldest = live ? workStreakSince(events, record.id) : undefined
   if (held && entry && (!oldest || entry.ts < oldest)) return entry.ts
   if (oldest) return oldest
   if (entry) return entry.ts

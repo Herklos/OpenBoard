@@ -286,10 +286,12 @@ export class Presence {
   private writeWriterFile(owner: { pid: number; start: string } | undefined): void {
     const path = this.writerPath()
     if (!path || !owner) return
-    mkdirSync(dirname(path), { recursive: true })
-    const stamp = { pid: owner.pid, start: owner.start }
-    this.writerStamp = stamp
-    writeFileSync(path, JSON.stringify(stamp) + "\n")
+    try {
+      mkdirSync(dirname(path), { recursive: true })
+      const stamp = { pid: owner.pid, start: owner.start }
+      writeFileSync(path, JSON.stringify(stamp) + "\n")
+      this.writerStamp = stamp
+    } catch { /* writer.json only helps `openboard answer` find the writer */ }
   }
 
   private dropWriterFile(): void {

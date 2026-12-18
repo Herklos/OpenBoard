@@ -101,6 +101,10 @@ export function permissionPending(this: Runner, id: string, pending: { tool: str
   cause.resource = sanitizeProviderText(pending.resource)
   void this.enqueue(() => this.stop(id, session, "permission_pending", cause))
 }
+function askedQuestion(events: readonly { type: string; data: Record<string, unknown> }[], card: string, session: string): boolean {
+  return events.some((event) => event.type === "block" && event.data.id === card && event.data.kind === "question" && event.data.session === session)
+}
+
 function holdCard(runner: Runner, id: string, session: ActiveSession): string | undefined {
   const card = session.lastClaimed ?? runner.deps.board.heldBy(id)
   if (card) return card
@@ -123,7 +127,7 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
     if (ok && ["board_submit", "board_verify", "board_request_approval"].includes(tool)) session.progress = true
     if (ok && tool === "board_hold") {
       const card = holdCard(this, id, session)
-      if (card && hasOpenQuestion(this.deps.board.events, card)) session.progress = true
+      if (card && (hasOpenQuestion(this.deps.board.events, card) || askedQuestion(this.deps.board.events, card, id))) session.progress = true
     }
     if (ok && tool === "board_claim") {
       session.noneInARow = none ? session.noneInARow + 1 : 0
