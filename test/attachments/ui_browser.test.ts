@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { putBytes } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
-import { attachChromePage, findChrome, stylesReadySource, tmpProject } from "../helpers.ts"
+import { attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSocket } from "../helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
@@ -20,8 +20,7 @@ function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | fals
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "att-ui")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
+  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }) => void>()
   const held: { requestId: string }[] = []

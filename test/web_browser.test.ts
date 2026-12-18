@@ -9,7 +9,7 @@ import { loadConfig } from "../src/config.ts"
 import { addAgentNote } from "../src/context.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
-import { A, B, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject } from "./helpers.ts"
+import { A, B, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject, openChromeSocket } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -131,8 +131,7 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "web-browser")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
+  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {

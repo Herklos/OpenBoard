@@ -6,7 +6,7 @@ import { loadConfig } from "../src/config.ts"
 import { deposit } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { A, approvedSpecAndTask, attachChromePage, tmpProject, waitFor } from "./helpers.ts"
+import { A, approvedSpecAndTask, attachChromePage, tmpProject, waitFor, openChromeSocket } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const WIDTHS = [1280, 820, 390] as const
@@ -18,8 +18,7 @@ function findChrome(): string | undefined {
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "web-next-needs")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
+  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {

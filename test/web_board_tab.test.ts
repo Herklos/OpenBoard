@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, readyTask, tmpProject, chromePageList } from "./helpers.ts"
+import { findChrome, readyTask, tmpProject, chromePageList, openChromeSocket } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -35,8 +35,7 @@ async function openChrome(browser: string) {
   const list = await chromePageList(port)
   const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await close(); throw error }
+  const ws = await openChromeSocket(target.webSocketDebuggerUrl, close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {

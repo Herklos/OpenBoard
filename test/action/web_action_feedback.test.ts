@@ -9,7 +9,7 @@ import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
 import { choosePayload, decidePayload } from "../../src/web/app/model.ts"
 import { approveBody } from "../../src/web/app/ui/action.ts"
-import { attachChromePage, findChrome, tmpProject, waitFor } from "../helpers.ts"
+import { attachChromePage, findChrome, tmpProject, waitFor, openChromeSocket } from "../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -29,8 +29,7 @@ test("action buttons keep contrast at 1440, 820 and 390 in both themes", async (
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await attachChromePage(chrome, "web-action-feedback")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
+  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {
@@ -138,8 +137,7 @@ test("one-tap board actions post the approve and choose bodies the server accept
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await attachChromePage(chrome, "web-action-tap")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
+  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {
@@ -217,8 +215,7 @@ test("Needs-me choose posts action choose, and approve and reject keep theirs", 
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await attachChromePage(chrome, "web-action-needs-choose")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
+  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {

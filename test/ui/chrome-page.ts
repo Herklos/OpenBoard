@@ -1,14 +1,8 @@
-import { attachChromePage } from "../helpers.ts"
+import { attachChromePage, openChromeSocket } from "../helpers.ts"
 
 export async function openChrome(browser: string, key: string) {
   const page = await attachChromePage(browser, key)
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  try {
-    await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-  } catch (error) {
-    await page.close()
-    throw error
-  }
+  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {

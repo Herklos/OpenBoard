@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
-import { tmpProject, chromePageList } from "./helpers.ts"
+import { tmpProject, chromePageList, openChromeSocket } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -43,8 +43,7 @@ async function openChrome(browser: string) {
   const list = await chromePageList(port)
   const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await close(); throw error }
+  const ws = await openChromeSocket(target.webSocketDebuggerUrl, close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {

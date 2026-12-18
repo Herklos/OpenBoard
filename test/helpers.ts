@@ -217,6 +217,25 @@ export const stylesReadySource = `(async () => {
   return true
 })()`
 
+export async function openChromeSocket(url: string, release: () => Promise<void>): Promise<WebSocket> {
+  const ws = new WebSocket(url)
+  let timer: NodeJS.Timeout | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("debugger handshake timed out")), 10_000)
+      ws.addEventListener("open", () => resolve())
+      ws.addEventListener("error", () => reject(new Error("debugger handshake failed")))
+    })
+    return ws
+  } catch (error) {
+    ws.close()
+    await release().catch(() => undefined)
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 type ChromeTarget = { id: string; type: string; webSocketDebuggerUrl?: string }
 
 export async function chromePageList(port: string): Promise<ChromeTarget[]> {
@@ -294,8 +313,10 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
     webSocketDebuggerUrl,
     close: async () => {
       slot.pages -= 1
-      if (id) await fetch(`http://127.0.0.1:${slot.port}/json/close/${id}`).catch(() => undefined)
-      if (slot.pages > 0) return
+      if (slot.pages > 0) {
+        if (id) await fetch(`http://127.0.0.1:${slot.port}/json/close/${id}`, { signal: AbortSignal.timeout(2_000) }).catch(() => undefined)
+        return
+      }
       slot.proc.kill("SIGTERM")
       await new Promise((resolve) => setTimeout(resolve, 200))
       try { rmSync(slot.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
