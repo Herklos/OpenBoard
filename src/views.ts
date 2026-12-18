@@ -810,6 +810,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         continue
       }
       const sinceUtc = blocks[0]!.since
+      const question = blocks.some((block) => block.kind === "question") && record.run.phase !== "leased"
       items.push({
         id: record.id, title: record.title, kind: record.kind, ...cardFields(record, true),
         ...(record.body ? { body: record.body } : {}),
@@ -818,6 +819,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         submitter: record.run.last ? { role: record.run.last.role, family: record.run.last.family } : null,
         reply: "", commands: [], seen: null, requeueable: false, gate: false,
         domain: domainOf(record, state.config), untrusted: true,
+        ...(question ? { waitingReason: { kind: "question", code: "question", text: "Waiting for an answer." } } : {}),
       })
     }
     for (const [id, guard] of guardById) {

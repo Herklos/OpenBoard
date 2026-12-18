@@ -33,7 +33,9 @@ export function answerQuestion(
     throw new BoardError("too_large", `An answer is at most ${limits.SUMMARY_MAX} characters.`, `Shorten the answer to ${limits.SUMMARY_MAX} characters or fewer.`)
   if (!text.trim())
     throw new BoardError("schema_invalid", "An answer needs text.", "Pass a non-empty answer.")
-  const note = text.trim()
+  const note = text
+  if (!sanitizeAnswerNote(note, limits.DECISION_NOTE_MAX).trim())
+    throw new BoardError("schema_invalid", "An answer needs readable text.", "Pass an answer that still has text after control characters are removed.")
   const open = openQuestions(events, record.id)
   let ref = opts?.ref
   if (ref === undefined) {
@@ -74,5 +76,5 @@ export function ownerAnswerText(event: QuestionEvent, threads: readonly Question
     : threads.filter((item) => item.answerSeq === event.seq)
   const question = matched.map((item) => item.question).filter(Boolean).join("; ") || "question"
   const planner = answeredBy === "planner" || routed === "planner"
-  return clip(`${planner ? "[planner answer, not owner] " : ""}Q: ${oneLine(question)} — A: ${answer}`, limits.DECISION_NOTE_MAX)
+  return clip(`${planner ? "[planner answer, not owner] " : ""}Q: ${oneLine(sanitizeAnswerNote(question, limits.SUMMARY_MAX))} — A: ${answer}`, limits.DECISION_NOTE_MAX)
 }

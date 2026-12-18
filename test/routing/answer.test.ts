@@ -2,7 +2,7 @@ process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import test from "node:test"
 import http from "node:http"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, approvedSpecAndTask, codeOf, tmpBoard, tmpProject } from "../helpers.ts"
 import { Board } from "../../src/store.ts"
@@ -72,6 +72,8 @@ test("open question blocks claim and runner until answered; ref-scoped answer cl
   }
   assert.equal(recBefore.waitingReason?.kind, "question")
   assert.equal(recBefore.waitingReason?.code, "question")
+  const needsRow = (viewsFromBoard(b, { now: new Date(), view: "needs" }).needs as { items: { id: string; waitingReason?: { code: string } }[] }).items.find((item) => item.id === task.id)
+  assert.equal(needsRow?.waitingReason?.code, "question")
   const blockedAndAsked = waitingReason({
     column: "queued", depends: ["T-9"], gate: { on: true, why: "", usageStopped: false },
     busy: false, leaseActive: false, triggered: true, id: task.id, events: b.events,
@@ -128,8 +130,8 @@ test("actionFrom and inbox apply owner answer action", async () => {
   b.block(A.session, task.id, "question", "SQLite or JSON?")
   b.release(A.session, task.id)
   deposit(boardDir, "answer", { id: task.id, text: "Use SQLite." }, undefined, new Date(), "web")
-  const drained = await drainInbox(b, boardDir)
-  assert.equal(drained.applied, 1)
+  await drainInbox(b, boardDir)
+  assert.ok(readdirSync(join(boardDir, "inbox/done")).some((name) => name.endsWith(".json")))
   assert.equal(b.eligible("builder").some((r) => r.id === task.id), true)
   const notes = b.ownerNotes(task.id)
   assert.equal(notes.at(-1)?.decision, "answer")
@@ -151,6 +153,10 @@ test("CLI openboard answer queues with exit 2 when no server is running, and doc
   const doc = p.cli(["doctor"])
   assert.match(doc.out, new RegExp(task.id))
   assert.match(doc.out, /openboard answer/)
+  const shown = p.cli(["board", "record", task.id, "--json"])
+  assert.equal(shown.code, 0, shown.out)
+  const record = JSON.parse(shown.out).record as { questions: { ref: number }[] }
+  assert.equal(typeof record.questions[0]?.ref, "number")
 
   const ans = p.cli(["answer", task.id, "Exponential.", "--wait", "0"])
   assert.equal(ans.code, 2)
@@ -168,6 +174,11 @@ test("CLI openboard answer queues with exit 2 when no server is running, and doc
   const literal = p.cli(["answer", task.id, "--wait", "--wait", "0"])
   assert.equal(literal.code, 0, literal.out)
   assert.match(literal.out, /^queued /)
+  const dashes = p.cli(["answer", task.id, "--", "--wait", "0"])
+  assert.equal(dashes.code, 0, dashes.out)
+  assert.match(dashes.out, /^queued /)
+  const queued = readdirSync(join(boardDir, "inbox")).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(join(boardDir, "inbox", name), "utf8")) as { args?: { text?: string } })
+  assert.equal(queued.some((item) => item.args?.text === "--"), true)
   const huge = p.cli(["answer", task.id, "nope", "--wait", "999999999999999999999999999999999"])
   assert.notEqual(huge.code, 0)
   assert.match(huge.out, /--wait/)
@@ -313,14 +324,28 @@ test("POST /api/action answer queues a ref-scoped answer and inbox drain applies
       req.end(body)
     })
     assert.equal(res.status, 202, res.body)
-    const drained = await drainInbox(b, join(p.dir, ".board"))
-    assert.equal(drained.applied, 1)
+    await drainInbox(b, join(p.dir, ".board"))
     assert.equal(b.eligible("builder").some((r) => r.id === task.id), true)
     assert.match(b.ownerNotes(task.id).at(-1)?.note ?? "", /Use SQLite\./)
   } finally {
     await web.close()
     b.close()
   }
+})
+
+test("a control-only answer is refused and question controls are stripped from owner notes", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "Use \u0007SQLite\u0001?")
+  b.release(A.session, task.id)
+  assert.equal(codeOf(() => b.answer(task.id, "\u0001\u0002\u0007")), "schema_invalid")
+  b.answer(task.id, "Yes.", { answeredBy: "owner" })
+  const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")?.note ?? ""
+  assert.match(note, /Q: Use SQLite\? — A: Yes\./)
+  assert.equal(note.includes("\u0007") || note.includes("\u0001"), false)
+  b.close()
 })
 
 test("builder skill instructs block with topic, handoff, and release for questions", () => {

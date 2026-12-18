@@ -43,8 +43,8 @@ export async function runAnswerCli(rest: string[], boardDir: string, out: (s: st
   let flags = true
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i]!
+    if (flags && positional.length === 1 && flagsOnly(rest, i + 1)) { positional.push(arg); continue }
     if (flags && arg === "--") { flags = false; continue }
-    if (flags && positional.length === 1 && arg !== "--" && flagsOnly(rest, i + 1)) { positional.push(arg); continue }
     if (flags && (arg === "--question" || arg === "--wait")) { i = readFlag(rest, i, state) - 1; continue }
     if (flags && arg.startsWith("-")) throw new InitError("usage", `Unknown flag ${arg}.\n\n${USAGE}`)
     positional.push(arg)
