@@ -23,6 +23,7 @@ export function useStallNarration(): void {
   const blockers = asBlockers(needs.value.blockers)
   const running = shellStatus.value.running
   const prev = useRef("")
+  const initialized = useRef(false)
   const parkedBefore = useRef<Set<string> | null>(null)
   const lead = rankBlockers(blockers)[0] ?? null
   const active = stallActive(blockers, running)
@@ -31,13 +32,17 @@ export function useStallNarration(): void {
   const parked = loopParked(needs.value.items)
   const parkedKey = `${loaded ? "1" : "0"}:${parked.map((row) => `${row.id}:${row.n}`).join("|")}`
   useEffect(() => {
+    if (!loaded) return
     const before = prev.current
-    if (before === key) return
     prev.current = key
-    if (!before && !key) return
+    if (!initialized.current) {
+      initialized.current = true
+      return
+    }
+    if (before === key) return
     if (!key) { say(stallLiveLine("end", null), "polite"); return }
     say(stallLiveLine(before ? "change" : "start", lead), "polite")
-  }, [key])
+  }, [key, loaded])
   useEffect(() => {
     if (!loaded) return
     const ids = new Set(parked.map((row) => row.id))

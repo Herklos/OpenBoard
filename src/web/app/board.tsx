@@ -319,7 +319,8 @@ function CardView({ card }: { card: Card }) {
   const Icon = TYPE_ICON[card.type] ?? Square
   const cost = cardCost(card.cost)
   const label = progressLabel(card.progress)
-  const foot = card.parked?.reason === "loop_guard" ? `${card.whoLine?.role} · paused${card.parked.last ? ` ${formatReset(card.parked.last)}` : ""}` : cardFooter(card)
+  const loop = card.parked?.reason === "loop_guard"
+  const foot = loop ? `${card.whoLine?.role} · paused${card.parked?.last ? ` ${formatReset(card.parked.last)}` : ""}` : cardFooter(card)
   const attn = card.attention
   const AttnIcon = attn ? ATTN_ICON[attn.tone] : null
   const open = (event: Event) => { event.preventDefault(); openId.value = card.id }
@@ -329,7 +330,7 @@ function CardView({ card }: { card: Card }) {
     if (cardTap(attn?.action) === "open") openId.value = card.id
   }
   return (
-    <article class="bcard" data-tone={attn?.tone} onClick={open}>
+    <article class="bcard" data-tone={loop ? "needs" : attn?.tone} onClick={open}>
       <a class="st bcard-title" href={`#card=${encodeURIComponent(card.id)}`} onClick={open}>{card.title}</a>
       <header class="bcard-head">
         <span class="type-tile" role="img" aria-label={card.type}><Icon size={14} aria-hidden="true" /></span>
@@ -354,14 +355,14 @@ function CardView({ card }: { card: Card }) {
           {label ? <p class="prog-label">{label}</p> : null}
         </div>
       ) : null}
-      {(attn && AttnIcon) || card.parked?.reason === "loop_guard" ? (
+      {(attn && AttnIcon) || loop ? (
         <div class="bcard-attn" data-attention>
           {(AttnIcon ? <AttnIcon size={16} aria-hidden="true" /> : <CirclePause size={16} aria-hidden="true" />)}
           <div class="attn-copy">
-            <p class="attn-label">{card.parked?.reason === "loop_guard" && card.parked.attempts ? loopPauseLabel(card.parked.attempts, card.parked.attempts, false) : attn ? ATTN_LABEL[attn.tone] : "Paused"}</p>
-            {card.parked?.reason === "loop_guard" && card.parked.error ? <p class="attn-err">{card.parked.error.split("\n")[0]}</p> : <p>{cardReason(card.id, attn?.text ?? "")}</p>}
+            <p class="attn-label">{loop && card.parked?.attempts ? loopPauseLabel(card.parked.attempts, card.parked.attempts, false) : attn ? ATTN_LABEL[attn.tone] : "Paused"}</p>
+            {loop && card.parked?.error ? <p class="attn-err">{card.parked.error.split("\n")[0]}</p> : <p>{cardReason(card.id, attn?.text ?? "")}</p>}
           </div>
-          {card.parked?.reason === "loop_guard" ? <ParkActs id={card.id} record={card} /> : attn?.action || attn?.moreOptions ? (
+          {loop ? <ParkActs id={card.id} record={card} /> : attn?.action || attn?.moreOptions ? (
             <div class="attn-acts">
               {attn.action && cardTap(attn.action) === "act" ? <ActionButton cardId={card.id} action={attn.action.verb} label={attn.action.label} variant="ghost" baseVersion={card.version} payload={oneTapPayload(card.id, attn.action)} /> : attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
               {attn.moreOptions ? <button type="button" class="more-opt" data-act onClick={act}>{`or ${attn.moreOptions} other ›`}</button> : null}

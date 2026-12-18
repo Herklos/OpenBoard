@@ -42,8 +42,8 @@ export function StallStrip() {
     return () => window.clearInterval(id)
   }, [])
   useEffect(() => {
-    if (phase !== "resolved" || running > 0) return
-    const id = window.setTimeout(() => setPhase("idle"), 4000)
+    if (phase !== "resolved") return
+    const id = window.setTimeout(() => setPhase("idle"), running > 0 ? 1500 : 4000)
     return () => window.clearTimeout(id)
   }, [phase, running])
   if (offline.value || statusKind.value === "stopped") return null
