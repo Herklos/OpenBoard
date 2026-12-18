@@ -223,7 +223,7 @@ export function Shell() {
       }
       if (menuRef.current === "agents" && event.key === "Tab") {
         const root = document.querySelector("[data-agents-pop]")
-        const list = [...(root?.querySelectorAll<HTMLElement>("button, a") ?? [])]
+        const list = [...(root?.querySelectorAll<HTMLElement>("button:not(:disabled), a") ?? [])]
         if (!list.length) { event.preventDefault(); return }
         const first = list[0]!
         const last = list[list.length - 1]!
@@ -272,6 +272,7 @@ export function Shell() {
         return
       }
       if (event.key === "Enter") {
+        if (menuRef.current === "agents" && document.querySelector("[data-agents-pop]")?.contains(document.activeElement)) return
         const row = listRows().find(marked)
         if (!row) return
         event.preventDefault()

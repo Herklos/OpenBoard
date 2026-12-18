@@ -47,7 +47,8 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     startedAt: agent.startedAt,
   }))
   const facts = home.value.todayFacts
-  const shown = opt ? { ...pill, kind: opt === "pause" ? "paused" : rows.length ? "running" : "idle" } : pill
+  const runnerPaused = shellStatus.value.connected && !shellStatus.value.runnerOn
+  const shown = opt ? { ...pill, kind: opt === "pause" ? "paused" : rows.length ? "running" : "idle" } : runnerPaused ? { ...pill, kind: "paused" } : pill
   const pop = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit, pill: shown })
   const rejected = shellStatus.value.rejected
   const files = `${rejected} rejected inbox ${rejected === 1 ? "file" : "files"}`
@@ -58,8 +59,8 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     return () => window.clearInterval(id)
   }, [])
   useEffect(() => {
-    if ((opt === "pause" && pill.kind === "paused") || (opt === "resume" && pill.kind !== "paused")) setOpt("")
-  }, [opt, pill.kind])
+    if ((opt === "pause" && runnerPaused) || (opt === "resume" && !runnerPaused)) setOpt("")
+  }, [opt, runnerPaused])
   useEffect(() => {
     const node = root.current
     const focus = node?.querySelector<HTMLElement>(".ap-row") ?? node?.querySelector<HTMLElement>(".pop-acts .btn-accent") ?? node?.querySelector<HTMLElement>(".ap-foot a")
@@ -87,7 +88,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     setError("")
     const verb = pop.paused ? "resume" : "pause"
     const run = pop.paused
-      ? runStallAction("resume_runner", undefined, "").then((result) => ({ ok: result.ok, reason: result.reason }))
+      ? runStallAction("resume_runner", undefined, "").then((result) => ({ ok: result.ok && !result.queued, reason: result.queued ? "queued" : result.reason }))
       : postAction({ action: "runner_stop" }).then((result) => ({ ok: result.status === 202, reason: result.outcome }))
     void run.then((result) => {
       if (!result.ok) setError(`Couldn't ${verb}: ${result.reason || "failed"}.`)
