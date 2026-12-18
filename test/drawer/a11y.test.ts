@@ -7,12 +7,12 @@ import { openChrome } from "../ui/chrome-page.ts"
 const { startWeb } = await import("../../src/web/server.ts")
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 
-test("the orchestrator drawer has one banner and no axe violations", { skip: findChrome() ? false : "no Chrome" }, async () => {
+test("the orchestrator drawer has one banner and no axe violations", { skip: findChrome() ? false : "no Chrome" }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser, "uxf-drawer")
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })

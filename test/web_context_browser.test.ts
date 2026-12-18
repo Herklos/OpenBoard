@@ -7,7 +7,7 @@ import { addAgentNote, contextVersion } from "../src/context.ts"
 import { drainInbox } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { attachChromePage, findChrome, stylesReadySource, tmpProject, waitFor } from "./helpers.ts"
+import { attachChromePage, findChrome, stylesReadySource, tmpProject, waitFor, openChromeSession } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -20,24 +20,7 @@ function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): 
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "web-context")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close, [["Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }]])
   return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 
@@ -65,12 +48,12 @@ async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, t
   assert.fail(`context ${theme}`)
 }
 
-test("context screen is axe-clean and blocks an over-limit save", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async () => {
+test("context screen is axe-clean and blocks an over-limit save", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const axe = async () => {
     await page.read(stylesReadySource)
@@ -186,13 +169,13 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
   }
 })
 
-test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   writeFileSync(join(project.dir, ".board/context.yaml"), "pitch: Ship\nstage: MVP\n")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     for (const theme of ["dark", "light"] as const) {
@@ -214,14 +197,14 @@ test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChr
   }
 })
 
-test("save stays disabled until the first context load finishes", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("save stays disabled until the first context load finishes", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const yaml = join(project.dir, ".board/context.yaml")
   writeFileSync(yaml, "pitch: Keep me\nstage: MVP\nfocus: Notes\nguidance: Stay\n")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
@@ -266,12 +249,12 @@ test("save stays disabled until the first context load finishes", { skip: chrome
   }
 })
 
-test("empty context generates, a ready draft saves the checked fields, and a stale context offers update", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async () => {
+test("empty context generates, a ready draft saves the checked fields, and a stale context offers update", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const axe = async () => {
     await page.read(stylesReadySource)
@@ -340,12 +323,12 @@ test("empty context generates, a ready draft saves the checked fields, and a sta
   }
 })
 
-test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const measure = `(() => {
     const box = (node) => node.getBoundingClientRect()
@@ -442,12 +425,12 @@ test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome
   }
 })
 
-test("context rules section renders and declines a rule", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("context rules section renders and declines a rule", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
   try {
@@ -493,13 +476,13 @@ test("context rules section renders and declines a rule", { skip: chromeBrowserS
   }
 })
 
-test("save keeps the context version in step with the server", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("save keeps the context version in step with the server", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const boardDir = join(project.dir, ".board")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const type = async (id: string, value: string) => {
     await page.read(`(() => { const node = document.querySelector(${JSON.stringify(id)}); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)

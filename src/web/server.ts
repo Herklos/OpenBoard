@@ -1250,7 +1250,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       actWatch?.close()
       inboxWatcher?.close()
       for (const res of clients) res.end()
-      await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
+      const closed = new Promise<void>((resolveClose) => server.close(() => resolveClose())); server.closeAllConnections?.()
+      await closed
     },
   }
 }

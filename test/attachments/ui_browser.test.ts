@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { putBytes } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
-import { attachChromePage, findChrome, stylesReadySource, tmpProject } from "../helpers.ts"
+import { attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSocket } from "../helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
@@ -20,37 +20,75 @@ function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | fals
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "att-ui")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }) => void>()
+  type Reply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
+  const pending = new Map<number, { resolve: (message: Reply) => void; reject: (error: Error) => void; method: string; timer: NodeJS.Timeout }>()
+  let closed = false
+  ws.addEventListener("close", () => {
+    closed = true
+    for (const done of pending.values()) {
+      clearTimeout(done.timer)
+      done.reject(new Error("debugger socket closed"))
+    }
+    pending.clear()
+    for (const wait of waits) wait.reject(new Error("debugger socket closed"))
+    waits.length = 0
+  })
   const held: { requestId: string }[] = []
-  const waits: ((row: { requestId: string }) => void)[] = []
+  const waits: { resolve: (row: { requestId: string }) => void; reject: (error: Error) => void }[] = []
   ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id?: number; method?: string; params?: { requestId: string; request?: { method?: string } }; result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
+    const message = JSON.parse(String(event.data)) as { id?: number; error?: { message?: string }; method?: string; params?: { requestId: string; request?: { method?: string } }; result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
     if (message.method === "Fetch.requestPaused" && message.params) {
       if (message.params.request?.method !== "PUT") {
         ws.send(JSON.stringify({ id: ++seq, method: "Fetch.continueRequest", params: { requestId: message.params.requestId } }))
         return
       }
       const wait = waits.shift()
-      if (wait) wait(message.params)
+      if (wait) wait.resolve(message.params)
       else held.push(message.params)
       return
     }
-    if (typeof message.id === "number") pending.get(message.id)?.(message)
-    if (typeof message.id === "number") pending.delete(message.id)
+    const item = typeof message.id === "number" ? pending.get(message.id) : undefined
+    if (item && typeof message.id === "number") {
+      pending.delete(message.id)
+      clearTimeout(item.timer)
+      if (message.error && item.method === "Runtime.evaluate" && /Execution context was destroyed|Cannot find default execution context/.test(message.error.message ?? "")) item.resolve({})
+      else if (message.error) item.reject(new Error(message.error.message ?? "debugger command failed"))
+      else item.resolve(message)
+    }
   })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }>((resolve) => {
+  const send = (method: string, params?: object) => new Promise<Reply>((resolve, reject) => {
+    if (closed || ws.readyState !== WebSocket.OPEN) {
+      reject(new Error("debugger socket closed"))
+      return
+    }
     const id = ++seq
-    pending.set(id, resolve)
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new Error("debugger command timed out"))
+    }, 60_000)
+    pending.set(id, { resolve, reject, method, timer })
     ws.send(JSON.stringify({ id, method, params }))
   })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  await send("DOM.enable")
-  await send("Fetch.enable", { patterns: [{ urlPattern: "*api/attachment*", requestStage: "Request" }] })
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+  let timer: NodeJS.Timeout | undefined
+  try {
+    const ready = (async () => {
+    await send("Runtime.enable")
+    await send("Page.enable")
+    await send("DOM.enable")
+    await send("Fetch.enable", { patterns: [{ urlPattern: "*api/attachment*", requestStage: "Request" }] })
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+      })()
+      ready.catch(() => undefined)
+      await Promise.race([ready, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("debugger setup timed out")), 10_000) })])
+  } catch (error) {
+    ws.close()
+    await page.close()
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
   const until = async (expression: string) => {
     const deadline = Date.now() + 20_000
@@ -60,7 +98,15 @@ async function openChrome(browser: string) {
     }
     return false
   }
-  const paused = () => held.length ? Promise.resolve(held.shift()!) : new Promise<{ requestId: string }>((resolve) => waits.push(resolve))
+  const paused = () => {
+    if (held.length) return Promise.resolve(held.shift()!)
+    const wait = closed ? Promise.reject<{ requestId: string }>(new Error("debugger socket closed")) : new Promise<{ requestId: string }>((resolve, reject) => waits.push({ resolve, reject }))
+    wait.catch(() => undefined)
+    let timer: NodeJS.Timeout | undefined
+    const result = Promise.race([wait, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("attachment request was not paused")), 30_000) })]).finally(() => clearTimeout(timer))
+    result.catch(() => undefined)
+    return result
+  }
   const setFile = async (selector: string, files: string[]) => {
     const root = (await send("DOM.getDocument")).result?.root?.nodeId
     const node = (await send("DOM.querySelector", { nodeId: root, selector })).result?.nodeId
@@ -70,7 +116,7 @@ async function openChrome(browser: string) {
   return { send, read, until, paused, setFile, close: async () => { ws.close(); await page.close() } }
 }
 
-test("attachments render in the composer, the drawer and on the card", { skip: skip(findChrome(), process.env) }, async () => {
+test("attachments render in the composer, the drawer and on the card", { skip: skip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -88,7 +134,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
   const big = join(project.dir, "huge.bin")
   writeFileSync(small, "hello board")
   writeFileSync(big, Buffer.alloc(10 * 1024 * 1024 + 1, 1))
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const release = async () => { const row = await page.paused(); await page.send("Fetch.continueRequest", { requestId: row.requestId }) }
   try {
@@ -160,6 +206,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
     assert.equal(await page.until(`!document.body.innerText.includes("1 of 2") && document.querySelector(".drawer")`), true)
     const add = release()
+    add.catch(() => undefined)
     await page.setFile(".drawer [data-attach]", [small])
     await add
     assert.equal(await page.until(`[...document.querySelectorAll(".drawer .att-i")].some((node) => node.textContent.includes("note.txt"))`), true)
@@ -193,7 +240,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
   }
 })
 
-test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip(findChrome(), process.env) }, async () => {
+test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -204,7 +251,7 @@ test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip
   const stored = putBytes(boardDir, png)
   board.note("attachment_added", { id, sha256: stored.sha256, name: "one.png", type: "image/png", bytes: stored.bytes })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })

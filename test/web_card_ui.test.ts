@@ -8,7 +8,7 @@ import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import { actionFrom } from "../src/actions.ts"
 import { cardCost, cardFooter, cardReason, cardTap, oneTapPayload, progressLabel } from "../src/web/app/card-format.ts"
-import { findChrome, readyTask, tmpProject, toGate } from "./helpers.ts"
+import { findChrome, readyTask, tmpProject, toGate, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 test("cost uses compact money, a partial mark, a budget and an em dash", () => {
@@ -86,40 +86,23 @@ async function openChrome(browser: string) {
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })
   const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await stopChrome(chrome)
     try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile */ }
   }
   const started = Date.now()
   while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
   const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
   if (!port) { await close(); assert.fail(debug) }
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
+  const list = await chromePageList(port)
   const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, close)
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 
-test("a Review plan button opens the drawer and posts nothing", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("a Review plan button opens the drawer and posts nothing", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -131,11 +114,11 @@ test("a Review plan button opens the drawer and posts nothing", { skip: chromeBr
   toGate({ board } as never, epic.id)
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
-  const inbox = join(project.dir, ".board/inbox")
-  const queued = () => existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
   try {
+    const inbox = join(project.dir, ".board/inbox")
+    const queued = () => existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
@@ -166,7 +149,7 @@ test("a Review plan button opens the drawer and posts nothing", { skip: chromeBr
   }
 })
 
-test("board cards show attention only, one row, and compact density", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("board cards show attention only, one row, and compact density", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -181,7 +164,7 @@ test("board cards show attention only, one row, and compact density", { skip: ch
   board.requestApproval("s-q", asked.id, summary, { summary: "Which chip stays?", options: [{ id: "keep", label: "Keep", recommended: true }, { id: "drop", label: "Drop" }] })
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })

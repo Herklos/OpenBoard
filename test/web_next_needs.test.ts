@@ -6,7 +6,7 @@ import { loadConfig } from "../src/config.ts"
 import { deposit } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { A, approvedSpecAndTask, attachChromePage, tmpProject, waitFor } from "./helpers.ts"
+import { A, approvedSpecAndTask, attachChromePage, tmpProject, waitFor, openChromeSession } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const WIDTHS = [1280, 820, 390] as const
@@ -18,23 +18,7 @@ function findChrome(): string | undefined {
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "web-next-needs")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 
@@ -44,7 +28,7 @@ test("needs me shows a single empty state", async (t) => {
   if (!chrome) { t.skip("no Chrome"); return }
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome)
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
@@ -88,7 +72,7 @@ test("dialogs trap focus, show a ring, and return focus on escape", async (t) =>
   board.claim("reviewer", { session: "s-crit", model: "openai/gpt", agent: "reviewer" }, spec.id)
   board.verify("s-crit", spec.id, { verdict: "accept" })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const browser = await openChrome(chrome)
   const focusProbe = `(() => {
     const dialog = document.querySelector("[role='dialog']")
@@ -187,7 +171,7 @@ test("needs me, search and composer fit 1280, 820 and 390", async (t) => {
   if (!chrome) { t.skip("no Chrome"); return }
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome)
   try {
     for (const theme of ["dark", "light"] as const) {
@@ -254,7 +238,7 @@ test("the card drawer loads the record title from the live server", async (t) =>
   const second = board.claim("builder", { ...A, session: "s-other" }, card.id)
   assert.equal("record" in second, true)
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome)
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&record=${card.id}` })
@@ -310,7 +294,7 @@ test("needs me count matches the shell badge and skips a queued action", async (
   board.requestApproval("s-second", second.id, "Second approval")
   board.close()
   deposit(join(project.dir, ".board"), "approve", { id: task.id })
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome)
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
@@ -352,7 +336,7 @@ test("needs me omits empty spec sections, shows a question reason once, and sepa
   board.claim("builder", A, "T-4")
   board.requestApproval(A.session, "T-4", "The empty board needs a sentence.")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome)
   try {
     await browser.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -439,7 +423,7 @@ test("clicking Open spec opens the cited spec drawer", async (t) => {
   board.claim("reviewer", { session: "s-crit", model: "openai/gpt", agent: "reviewer" }, spec.id)
   board.verify("s-crit", spec.id, { verdict: "accept" })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const browser = await openChrome(chrome)
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })

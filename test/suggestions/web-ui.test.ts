@@ -8,7 +8,7 @@ import { drainInbox } from "../../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
 import { runTool, TOOLS } from "../../src/tools.ts"
-import { attachChromePage, findChrome, stylesReadySource, tmpProject, waitFor } from "../helpers.ts"
+import { attachChromePage, findChrome, stylesReadySource, tmpProject, waitFor, openChromeSession } from "../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -21,23 +21,7 @@ function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | fals
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "web-suggestions")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 
@@ -61,7 +45,7 @@ function fileSuggestions(dir: string) {
   } finally { board.close() }
 }
 
-test("suggestion rows approve, refuse, note and restore, and stay axe-clean", { skip: skip(findChrome(), process.env), timeout: 180_000 }, async () => {
+test("suggestion rows approve, refuse, note and restore, and stay axe-clean", { skip: skip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -72,7 +56,7 @@ test("suggestion rows approve, refuse, note and restore, and stay axe-clean", { 
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
   }
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
   const text = async () => String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
@@ -135,7 +119,7 @@ test("suggestion rows approve, refuse, note and restore, and stay axe-clean", { 
   }
 })
 
-test("Approve all N approves every suggestion in a scan batch", { skip: skip(findChrome(), process.env), timeout: 180_000 }, async () => {
+test("Approve all N approves every suggestion in a scan batch", { skip: skip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -154,7 +138,7 @@ test("Approve all N approves every suggestion in a scan batch", { skip: skip(fin
     const open = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(open, boardDir) } finally { open.close() }
   }
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   let pumping = true
   const pump = (async () => {

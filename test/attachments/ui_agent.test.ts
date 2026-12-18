@@ -10,7 +10,7 @@ import { Board } from "../../src/store.ts"
 import { runTool, TOOLS } from "../../src/tools.ts"
 import { applyAttachmentTimeline, attachedDetail, attachmentGroups, authorLabel, captionText, fileMark, sessionOrdinals, youAttached, type AttachRow } from "../../src/web/app/attachments/lines.ts"
 import { groupEvents, type TimelineEvent } from "../../src/web/app/model.ts"
-import { A, B, PASS, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpBoard, tmpProject } from "../helpers.ts"
+import { A, B, PASS, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpBoard, tmpProject, openChromeSession } from "../helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
@@ -115,24 +115,7 @@ function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | fals
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "att-agent")
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id?: number; result?: { result?: { value?: unknown } } }
-    if (typeof message.id === "number") pending.get(message.id)?.(message)
-    if (typeof message.id === "number") pending.delete(message.id)
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close, [["Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }]])
   const until = async (expression: string) => {
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
@@ -144,7 +127,7 @@ async function openChrome(browser: string) {
   return { send, read, until, close: async () => { ws.close(); await page.close() } }
 }
 
-test("the drawer groups agent files, notes, captions and timeline", { skip: skip(findChrome(), process.env) }, async () => {
+test("the drawer groups agent files, notes, captions and timeline", { skip: skip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -177,7 +160,7 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
   const reviewer = { ...B, model: "gpt-6.2-sol (openai)", root: project.dir }
   runTool(boardAttach, board, reviewer, { id: task.id, path: proof, purpose: "evidence", note: "After: e-hero" })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })

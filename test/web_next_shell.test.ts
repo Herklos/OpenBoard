@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
-import { tmpProject } from "./helpers.ts"
+import { tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -32,34 +32,17 @@ async function openChrome(browser: string) {
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })
   const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await stopChrome(chrome)
     try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
   }
   const started = Date.now()
   while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < STATE_CEILING_MS) await new Promise((resolve) => setTimeout(resolve, 30))
   const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
   if (!port) { await close(); assert.fail(debug) }
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
+  const list = await chromePageList(port)
   const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, close)
   return {
     send,
     read,
@@ -125,8 +108,9 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  const browser = await openChrome(chrome!)
+  let browser: Awaited<ReturnType<typeof openChrome>> | undefined
   try {
+    browser = await openChrome(chrome!)
     const sizes: { w: number; h: number }[] = []
     for (const width of WIDTHS) {
       await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
@@ -142,7 +126,10 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
       const needsX: number[] = []
       for (const hash of SCREENS) {
         await browser.read(`location.hash = ${JSON.stringify(hash)}; true`)
-        await new Promise((resolve) => setTimeout(resolve, 40))
+        const screenAt = Date.now()
+        while (Date.now() - screenAt < STATE_CEILING_MS && !(await browser.read(`Boolean(document.querySelector("[data-screen-name]")?.textContent?.trim())`))) {
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
         const probe = await browser.read(PROBE) as {
           rail: boolean
           slots: string[]
@@ -259,7 +246,7 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
       assert.deepEqual(axe, [], theme)
     }
   } finally {
-    await browser.close()
+    await browser?.close()
     await web.close()
   }
 })

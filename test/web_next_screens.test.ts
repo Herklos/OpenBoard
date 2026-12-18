@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.ts"
 import { acquireLock } from "../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { A, B, PASS, attachChromePage, tmpProject, waitFor } from "./helpers.ts"
+import { A, B, PASS, attachChromePage, tmpProject, waitFor, openChromeSession } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -22,23 +22,7 @@ function findChrome(): string | undefined {
 async function openChrome(browser: string, label: string) {
   const page = await attachChromePage(browser, "web-next-screens")
   void label
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 
@@ -97,7 +81,7 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
   board.note("inbox_applied", { item: "in-1", action: "file", result: { id: "T-3" } })
   for (let i = 0; i < 3; i++) board.note("runner_tool", { role: "builder", session: "ses-b", tool: "bash" })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const snap = await (await fetch(`http://127.0.0.1:${web.port}/api/snapshot`, { headers: { Authorization: `Bearer ${web.token}` } })).json() as {
     views: { health: { tag: string; checks: { sentence: string }[] }; nextUp: { items: { reason: string }[] }; needs: { latestHandoff?: { text: string } } }
   }
@@ -250,7 +234,7 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
   const now = new Date()
   for (let i = 0; i < 12; i++) appendActivity(join(project.dir, ".board"), { session: "s-new", role: "builder", type: "tool", tool: i < 6 ? "Read" : "search", card: newer.id }, now)
   appendActivity(join(project.dir, ".board"), { session: "s-new", role: "builder", type: "end", outcome: "advanced", card: newer.id, cost: 0.42, duration_ms: 12 * 60_000 }, now)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome, "ob-next-screens-")
   try {
     for (const theme of THEMES) {
@@ -406,9 +390,9 @@ test("activity loads the next page when the feed returns a cursor", async (t) =>
   assert.equal(project.cli(["init"]).code, 0)
   const board = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
   board.file({ kind: "task", title: "Older activity marker" }, "owner")
-  for (let i = 0; i < 50; i++) board.file({ kind: "task", title: `Filler ${i}` }, "owner")
+  for (let i = 0; i < 60; i++) board.file({ kind: "task", title: `Filler ${i}` }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome, "ob-next-activity-")
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=activity&range=7d&filter=all` })
@@ -452,7 +436,7 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
   assert.equal(project.cli(["init"]).code, 0)
   mkdirSync(join(project.dir, ".board", "log"), { recursive: true })
   const lock = acquireLock(join(project.dir, ".board", "log"))
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome, "ob-next-reset-")
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=home` })

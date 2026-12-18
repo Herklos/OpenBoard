@@ -11,7 +11,7 @@ import { openChrome } from "../ui/chrome-page.ts"
 const { startWeb } = await import("../../src/web/server.ts")
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 
-test("linked rows and decision states in the card drawer", { skip: findChrome() ? false : "no Chrome" }, async () => {
+test("linked rows and decision states in the card drawer", { skip: findChrome() ? false : "no Chrome" }, async (t) => {
   const browser = findChrome()!
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
@@ -43,7 +43,7 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
   }
   const applyId = gate("Apply me")
   const saved = gate("Saved decision")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser, "uxf-decision")
   const inboxDir = join(boardDir, "inbox")
   const inboxNames = () => { try { return readdirSync(inboxDir).filter((name) => name.endsWith(".json") && !name.startsWith(".")) } catch { return [] } }

@@ -19,7 +19,7 @@ function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | fals
   return false
 }
 
-test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip: skip(findChrome(), process.env), timeout: 180_000 }, async () => {
+test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip: skip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -50,10 +50,10 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
     action: "approve", args: { id: ready }, error: { code: "duplicate_link", message: "The card changed.", next: "Open it again." },
   }) + "\n")
   const { startWeb } = await import("../../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser, "stall-visibility")
-  const localHm = await page.read(`(() => { const d = new Date("2026-12-09T18:00:00.000Z"); return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0") })()`)
   try {
+    const localHm = await page.read(`(() => { const d = new Date("2026-12-09T18:00:00.000Z"); return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0") })()`)
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("#stall")`), true)
     await page.read(axeSource)
@@ -201,7 +201,7 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
   }
 })
 
-test("paused stall strip is info and daily_limit stays axe-clean", { skip: skip(findChrome(), process.env), timeout: 180_000 }, async () => {
+test("paused stall strip is info and daily_limit stays axe-clean", { skip: skip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -214,7 +214,7 @@ test("paused stall strip is info and daily_limit stays axe-clean", { skip: skip(
   writeFileSync(join(project.dir, ".board", "runner.stop"), "")
   const lock = acquireLock(join(project.dir, ".board", "log"))
   const { startWeb } = await import("../../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser, "stall-tones")
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })

@@ -217,6 +217,111 @@ export const stylesReadySource = `(async () => {
   return true
 })()`
 
+type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
+
+export async function openChromeSession(url: string, release: () => Promise<void>, setup: [string, object?][] = []) {
+  const ws = await openChromeSocket(url, release)
+  let seq = 0
+  let closed = false
+  const pending = new Map<number, { resolve: (message: ChromeReply) => void; reject: (error: Error) => void; method: string; timer: NodeJS.Timeout }>()
+  ws.addEventListener("close", () => {
+    closed = true
+    for (const item of pending.values()) {
+      clearTimeout(item.timer)
+      item.reject(new Error("debugger socket closed"))
+    }
+    pending.clear()
+  })
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as ChromeReply & { id?: number; error?: { message?: string } }
+    if (typeof message.id !== "number") return
+    const item = pending.get(message.id)
+    if (!item) return
+    pending.delete(message.id)
+    clearTimeout(item.timer)
+    if (message.error && item.method === "Runtime.evaluate" && /Execution context was destroyed|Cannot find default execution context/.test(message.error.message ?? "")) item.resolve({})
+    else if (message.error) item.reject(new Error(message.error.message ?? "debugger command failed"))
+    else item.resolve(message)
+  })
+  const send = (method: string, params?: object) => new Promise<ChromeReply>((resolve, reject) => {
+    if (closed || ws.readyState !== WebSocket.OPEN) {
+      reject(new Error("debugger socket closed"))
+      return
+    }
+    const id = ++seq
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new Error("debugger command timed out"))
+    }, 60_000)
+    pending.set(id, { resolve, reject, method, timer })
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  let timer: NodeJS.Timeout | undefined
+  try {
+    const ready = (async () => {
+        await send("Runtime.enable")
+        await send("Page.enable")
+        for (const [method, params] of setup) await send(method, params)
+      })()
+      ready.catch(() => undefined)
+      await Promise.race([ready, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("debugger setup timed out")), 10_000) })])
+  } catch (error) {
+    ws.close()
+    await release().catch(() => undefined)
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+  return { ws, send, read }
+}
+
+export async function openChromeSocket(url: string, release: () => Promise<void>): Promise<WebSocket> {
+  const ws = new WebSocket(url)
+  let timer: NodeJS.Timeout | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("debugger handshake timed out")), 10_000)
+      ws.addEventListener("open", () => resolve())
+      ws.addEventListener("error", () => reject(new Error("debugger handshake failed")))
+    })
+    return ws
+  } catch (error) {
+    ws.close()
+    await release().catch(() => undefined)
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+type ChromeTarget = { id: string; type: string; webSocketDebuggerUrl?: string }
+
+export async function stopChrome(proc: ChildProcess) {
+  const exited = new Promise<void>((resolve) => { if (proc.exitCode !== null || proc.signalCode !== null) resolve(); else proc.once("exit", () => resolve()) })
+  proc.kill("SIGTERM")
+  let grace: NodeJS.Timeout | undefined
+  await Promise.race([exited, new Promise((resolve) => { grace = setTimeout(resolve, 2_000) })])
+  clearTimeout(grace)
+  if (proc.exitCode === null && proc.signalCode === null) {
+    proc.kill("SIGKILL")
+    await exited
+  }
+}
+
+export async function chromePageList(port: string): Promise<ChromeTarget[]> {
+  const deadline = Date.now() + 10_000
+  for (;;) {
+    let list: ChromeTarget[] = []
+    try {
+      const remaining = Math.max(1, deadline - Date.now())
+      list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(remaining) })).json() as ChromeTarget[]
+    } catch { /* retry until the deadline */ }
+    if (list.some((item) => item.type === "page" && item.webSocketDebuggerUrl) || Date.now() >= deadline) return list
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+}
+
 const chromeByKey = new Map<string, { proc: ChildProcess; port: string; profile: string; pages: number }>()
 const chromeAlloc = new Map<string, Promise<unknown>>()
 
@@ -239,7 +344,8 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
     while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
     const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
     if (!port) {
-      proc.kill("SIGTERM")
+      await stopChrome(proc)
+      try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
       throw new Error(debug || "chrome did not start")
     }
     shared = { proc, port, profile, pages: 0 }
@@ -250,17 +356,28 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
       try { rmSync(owned.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
     })
   }
-  const list = await (await fetch(`http://127.0.0.1:${shared.port}/json/list`)).json() as { id: string; type: string; webSocketDebuggerUrl?: string }[]
+  const list = await chromePageList(shared.port)
   const fresh = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl && shared!.pages === 0) ?? list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   let webSocketDebuggerUrl = fresh?.webSocketDebuggerUrl
   let targetId = fresh?.id ?? ""
   if (shared.pages > 0 || !webSocketDebuggerUrl) {
-    const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT" })
-    const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
-    webSocketDebuggerUrl = body.webSocketDebuggerUrl
-    targetId = body.id ?? ""
+    webSocketDebuggerUrl = undefined
+    targetId = ""
+    try {
+      const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(10_000) })
+      const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
+      webSocketDebuggerUrl = body.webSocketDebuggerUrl
+      targetId = body.id ?? ""
+    } catch { /* falls through to the no page target cleanup */ }
   }
-  if (!webSocketDebuggerUrl) throw new Error("no page target")
+  if (!webSocketDebuggerUrl) {
+    if (shared.pages === 0) {
+      await stopChrome(shared.proc)
+      if (chromeByKey.get(key) === shared) chromeByKey.delete(key)
+      try { rmSync(shared.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
+    }
+    throw new Error("no page target")
+  }
   shared.pages += 1
   const slot = shared
   const id = targetId
@@ -268,10 +385,11 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
     webSocketDebuggerUrl,
     close: async () => {
       slot.pages -= 1
-      if (id) await fetch(`http://127.0.0.1:${slot.port}/json/close/${id}`).catch(() => undefined)
-      if (slot.pages > 0) return
-      slot.proc.kill("SIGTERM")
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      if (slot.pages > 0) {
+        if (id) await fetch(`http://127.0.0.1:${slot.port}/json/close/${id}`, { signal: AbortSignal.timeout(2_000) }).catch(() => undefined)
+        return
+      }
+      await stopChrome(slot.proc)
       try { rmSync(slot.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
       if (chromeByKey.get(key) === slot) chromeByKey.delete(key)
     },

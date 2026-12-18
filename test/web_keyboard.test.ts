@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, tmpProject } from "./helpers.ts"
+import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -25,34 +25,17 @@ async function openChrome(browser: string) {
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })
   const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await stopChrome(chrome)
     try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
   }
   const started = Date.now()
   while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
   const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
   if (!port) { await close(); assert.fail(debug) }
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
+  const list = await chromePageList(port)
   const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
-  let seq = 0
-  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
-    const done = pending.get(message.id)
-    if (done) { pending.delete(message.id); done(message) }
-  })
-  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
-    const id = ++seq
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  await send("Runtime.enable")
-  await send("Page.enable")
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, close, [["Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const orig = window.matchMedia.bind(window)
     window.matchMedia = (query) => {
       const text = String(query)
@@ -64,8 +47,7 @@ async function openChrome(browser: string) {
       }
       return orig(query)
     }
-  })()` })
-  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  })()` }]])
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
@@ -80,7 +62,7 @@ async function ready(page: { read: (expression: string) => Promise<unknown> }, e
   assert.fail(expression)
 }
 
-test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -90,28 +72,28 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
   board.file({ kind: "task", title: "Filter chips", cites: [spec.id] }, "owner")
   board.file({ kind: "task", title: "Export CSV", cites: [spec.id] }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
-  const contrastOf = `(() => {
-    const lum = (rgb) => {
-      const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
-      const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
-      return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
-    }
-    const failures = []
-    const nodes = [...document.querySelectorAll(".dialog *")].filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && (child.textContent || "").trim()))
-    for (const node of nodes) {
-      const style = getComputedStyle(node)
-      const fg = lum(style.color)
-      let bgNode = node
-      let bg = getComputedStyle(bgNode).backgroundColor
-      while (bgNode && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) { bgNode = bgNode.parentElement; bg = bgNode ? getComputedStyle(bgNode).backgroundColor : bg }
-      const ratio = (Math.max(fg, lum(bg)) + 0.05) / (Math.min(fg, lum(bg)) + 0.05)
-      if (ratio < 4.5) failures.push((node.textContent || "").trim().slice(0, 40) + " " + ratio.toFixed(2))
-    }
-    return failures
-  })()`
   try {
+    const contrastOf = `(() => {
+      const lum = (rgb) => {
+        const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
+        const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+        return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
+      }
+      const failures = []
+      const nodes = [...document.querySelectorAll(".dialog *")].filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && (child.textContent || "").trim()))
+      for (const node of nodes) {
+        const style = getComputedStyle(node)
+        const fg = lum(style.color)
+        let bgNode = node
+        let bg = getComputedStyle(bgNode).backgroundColor
+        while (bgNode && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) { bgNode = bgNode.parentElement; bg = bgNode ? getComputedStyle(bgNode).backgroundColor : bg }
+        const ratio = (Math.max(fg, lum(bg)) + 0.05) / (Math.min(fg, lum(bg)) + 0.05)
+        if (ratio < 4.5) failures.push((node.textContent || "").trim().slice(0, 40) + " " + ratio.toFixed(2))
+      }
+      return failures
+    })()`
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
     await ready(page, `document.querySelector("h1")?.textContent?.includes("Home")`)
@@ -243,7 +225,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
   }
 })
 
-test("narrow board keys stay in the visible column and switch it", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("narrow board keys stay in the visible column and switch it", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -253,20 +235,20 @@ test("narrow board keys stay in the visible column and switch it", { skip: chrom
   board.file({ kind: "spec_row", title: "Beta draft" }, "planner")
   board.file({ kind: "task", title: "Gamma ready", workflow: "chore" }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
-  const column = `(() => {
-    const on = document.querySelector(".bcol.is-on, .bcol-fold.is-on")
-    const current = document.querySelector(".bcard[aria-current='true']")
-    const pressed = document.querySelector("[data-col-switch] [aria-pressed='true']")
-    return {
-      stage: on?.getAttribute("data-stage") ?? "",
-      title: current?.querySelector(".bcard-title")?.textContent?.trim() ?? "",
-      hidden: Boolean(current && getComputedStyle(current.closest(".bcol, .bcol-fold")).display === "none"),
-      pressed: pressed?.getAttribute("data-col") ?? "",
-    }
-  })()`
   try {
+    const column = `(() => {
+      const on = document.querySelector(".bcol.is-on, .bcol-fold.is-on")
+      const current = document.querySelector(".bcard[aria-current='true']")
+      const pressed = document.querySelector("[data-col-switch] [aria-pressed='true']")
+      return {
+        stage: on?.getAttribute("data-stage") ?? "",
+        title: current?.querySelector(".bcard-title")?.textContent?.trim() ?? "",
+        hidden: Boolean(current && getComputedStyle(current.closest(".bcol, .bcol-fold")).display === "none"),
+        pressed: pressed?.getAttribute("data-col") ?? "",
+      }
+    })()`
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
     await ready(page, `document.querySelectorAll(".bcard").length >= 3`)
