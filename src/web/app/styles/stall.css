@@ -58,6 +58,29 @@
 /* ---------- 3. Agents pill (runner health only) ----------
    data-kind: running | idle | suspended | limit | paused | stopped | failed | offline | no-server
    The rejected-inbox kind is retired: delete `.agents-pill[data-kind="rejected"]` from rejected.css. */
+.agents-pill .mark,
+.agents-pill .agents-mark { width: 10px; height: 10px; flex: none; }
+.agents-pill .mark[data-mark="hold"] {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+  background: linear-gradient(var(--warn), var(--warn)) center / 2px 6px no-repeat;
+}
+.agents-pill .mark[data-mark="clock"] {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+  background:
+    linear-gradient(var(--warn), var(--warn)) 50% 2px / 1.5px 3px no-repeat,
+    linear-gradient(var(--warn), var(--warn)) 50% 5px / 3px 1.5px no-repeat;
+}
+.agents-pill .mark[data-mark="pause"] {
+  background:
+    linear-gradient(var(--warn), var(--warn)) left center / 3px 10px no-repeat,
+    linear-gradient(var(--warn), var(--warn)) right center / 3px 10px no-repeat;
+}
+.agents-pill .mark[data-mark="stop"] {
+  background: var(--warn);
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
+}
 .agents-glyph { display: inline-flex; flex: none; }
 .agents-pill[data-tone="warn"] .agents-glyph { color: var(--warn); }
 .agents-pill[data-tone="muted"] .agents-glyph { color: var(--ink-3); }

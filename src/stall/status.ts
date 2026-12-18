@@ -249,7 +249,7 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
   if (usage.stopped && usage.key && typeof usage.used === "number" && typeof usage.limit === "number") {
     const triggerCard = heavy(rowsOf(board).map((row) => row.id))
     push({
-      reason: "usage_stopped", roles: "all", readyBlockedCount: ready.length,
+      reason: "usage_stopped", roles: "all", readyBlockedCount: ready.length, resetsAt,
       usage: { key: usage.key, used: usage.used, limit: usage.limit },
       ...(triggerCard ? { triggerCard } : {}),
       actions: triggerCard ? ["resume_usage", "raise_limit", "inspect_card", "open_agents"] : ["resume_usage", "raise_limit", "open_agents"],

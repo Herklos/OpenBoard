@@ -159,6 +159,34 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
     assert.ok(drawer.buttons.some((label) => label === "Copy" || label.startsWith("Copy")))
     assert.ok(drawer.buttons.includes("Re-queue"))
     assert.ok(drawer.buttons.includes("Archive"))
+    assert.ok(drawer.buttons.includes("Copy CLI"))
+    const attempts = await page.read(`document.querySelector(".park-tries summary")?.textContent?.trim() || ""`) as string
+    assert.match(attempts, /Attempts · 3/)
+
+    await page.read(`(() => { if (document.querySelector("[data-agents-pop]")) document.querySelector("[data-status]")?.click(); return true })()`)
+    assert.equal(await page.until(`!document.querySelector("[data-agents-pop]")`), true)
+    await page.read(`window.dispatchEvent(new Event("openboard-agents")); true`)
+    assert.equal(await page.until(`document.querySelector("[data-agents-pop] .pop-block")`), true)
+    const block = await page.read(`document.querySelector("[data-agents-pop] .pop-block")?.innerText || ""`) as string
+    assert.match(block, /suspended|Resume/)
+
+    await page.read(`location.hash = "#/needs"; true`)
+    assert.equal(await page.until(`document.querySelector("[data-needs-count]")`), true)
+    const badge = await page.read(`(() => {
+      const count = Number(document.querySelector("[data-needs-count]")?.textContent || "0")
+      const shown = Number(document.querySelector(".needs-badge")?.textContent || "0")
+      return { count, shown }
+    })()`) as { count: number; shown: number }
+    assert.equal(badge.shown, badge.count + 1)
+
+    await page.read(`location.hash = "#/board"; true`)
+    assert.equal(await page.until(`document.querySelector(".bcard .attn-acts")`), true)
+    const cardActs = await page.read(`(() => {
+      const card = [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes(${JSON.stringify(parked)}))
+      return [...(card?.querySelectorAll(".attn-acts button") ?? [])].map((node) => node.textContent.trim())
+    })()`) as string[]
+    assert.ok(cardActs.includes("Re-queue"))
+    assert.ok(cardActs.includes("Archive"))
   } finally {
     await page.close()
     await web.close()

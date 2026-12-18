@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { needSection } from "../../src/web/app/model.ts"
 import { agentPill } from "../../src/web/app/states.ts"
-import { stallStrip } from "../../src/web/app/stall/copy.ts"
+import { rankBlockers, resumeRoleBodies, stallStrip } from "../../src/web/app/stall/copy.ts"
+import { runnerStall } from "../../src/stall/status.ts"
+import { readyTask, tmpBoard } from "../helpers.ts"
 import { formatReset } from "../../src/web/app/stall/time.ts"
 import type { StallBlocker } from "../../src/web/app/stall/types.ts"
 
@@ -134,4 +136,42 @@ test("stall strip leads with the outcome and picks Inspect when the trigger is n
   assert.equal(daily?.primary?.label, "Raise limit")
   assert.equal(daily?.primary?.aria, "Raise limit in Settings")
   assert.equal(daily?.secondary?.label, "Inspect T-5")
+
+  const many: StallBlocker = {
+    reason: "suspended",
+    roles: ["builder", "reviewer"],
+    readyBlockedCount: 4,
+    resetsAt: "2026-12-09T18:00:00.000Z",
+    actions: ["resume_role"],
+  }
+  const both = stallStrip([many], now)
+  assert.equal(both?.primary?.label, "Resume all")
+  assert.deepEqual(resumeRoleBodies(many.roles), [
+    { action: "runner_resume", role: "builder" },
+    { action: "runner_resume", role: "reviewer" },
+  ])
+  assert.equal(resumeRoleBodies(["", "builder"]).some((body) => body.role === ""), false)
+  assert.equal(resumeRoleBodies("all").length, 0)
+
+  const ranked = rankBlockers([
+    { reason: "paused", roles: "all", readyBlockedCount: 9, actions: [] },
+    { reason: "usage_stopped", roles: "all", readyBlockedCount: 9, resetsAt: "2026-12-10T00:00:00.000Z", actions: [] },
+    { reason: "daily_limit", roles: "all", readyBlockedCount: 9, actions: [] },
+    { reason: "suspended", roles: ["builder"], readyBlockedCount: 2, actions: [] },
+  ])
+  assert.deepEqual(ranked.map((row) => row.reason), ["usage_stopped", "daily_limit", "paused", "suspended"])
+  assert.equal(stallStrip(ranked, now)?.more, 2)
+})
+
+test("usage_stopped blocker carries the same UTC resetsAt as the daily limit", () => {
+  const now = new Date("2026-12-09T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  readyTask(t, "waiting")
+  t.board.config.usage = { warn: {}, stop: { cost: 5 } }
+  t.board.note("runner_usage_stopped", { key: "cost", limit: 5, used: 5.02, ts: now.toISOString() })
+  const stall = runnerStall(t.board, { now })
+  const stopped = stall.blockers.find((row) => row.reason === "usage_stopped")
+  assert.equal(stopped?.resetsAt, stall.dailyLimit.resetsAt)
+  assert.equal(stopped?.resetsAt, "2026-12-10T00:00:00.000Z")
+  t.board.close()
 })

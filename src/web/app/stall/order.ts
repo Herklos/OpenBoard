@@ -30,8 +30,11 @@ export function stuckOrder(items: NeedRow[], blockers: StallBlocker[]): StuckRow
   }
   for (const blocker of blockers) {
     const match = runnerId(blocker)
-    const row = stuck.find((item) => idOf(item) === match)
+    const row = match ? stuck.find((item) => idOf(item) === match) : undefined
     if (row) take(row)
+    else if (match && (blocker.reason === "paused" || blocker.reason === "usage_stopped" || blocker.reason === "daily_limit" || blocker.reason === "suspended")) {
+      take({ id: match, kind: "runner", title: "", summary: "" })
+    }
     const trigger = blocker.triggerCard
     if (!trigger) continue
     const card = stuck.find((item) => idOf(item) === trigger.id)

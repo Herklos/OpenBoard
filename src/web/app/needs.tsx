@@ -7,7 +7,8 @@ import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 import { stuckOrder } from "./stall/order.ts"
-import { asBlockers } from "./stall/types.ts"
+import { stuckFace, StuckNeed } from "./stall/stuck.tsx"
+import { asBlockers, type StallBlocker } from "./stall/types.ts"
 import { actionState } from "./states.ts"
 import { PendingAction } from "./states.tsx"
 import { EmptyState } from "./states.tsx"
@@ -98,8 +99,18 @@ function Body({ item }: { item: NeedRow }) {
   )
 }
 
-function NeedCard({ item, left, picked, onPick, causedBy }: { item: NeedRow; left: number; picked: boolean; onPick: (id: string) => void; causedBy?: string }) {
+function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { item: NeedRow; left: number; picked: boolean; onPick: (id: string) => void; causedBy?: string; blockers?: StallBlocker[] }) {
   const id = String(item.id ?? "")
+  const face = stuckFace(item, blockers)
+  if (face) {
+    const role = id.startsWith("runner:") ? id.slice("runner:".length) : ""
+    const blocker = blockers.find((row) => row.reason === "daily_limit" && id === "runner:daily_limit")
+      ?? blockers.find((row) => row.reason === "usage_stopped" && id === "runner:usage")
+      ?? blockers.find((row) => row.reason === "paused" && id === "runner:paused")
+      ?? blockers.find((row) => row.reason === "suspended" && row.roles !== "all" && row.roles.includes(role))
+    const one = blocker && blocker.reason === "suspended" && blocker.roles !== "all" ? { ...blocker, roles: [role] } : blocker
+    return <StuckNeed item={item} face={face} causedBy={causedBy} blocker={one} />
+  }
   const section = needSection(item)
   const tag = groupTag(item)
   const card = useRef<HTMLElement>(null)
@@ -152,7 +163,8 @@ export function NeedsScreen() {
   const active = filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
   const visible = active === "all" ? items : items.filter((item) => needSection(item) === active)
   const sections: SectionId[] = ["approval", "blocked", "question"]
-  const stuckRows = (active === "all" || active === "stuck") ? stuckOrder(visible, asBlockers(needs.value.blockers)) : []
+  const blockers = asBlockers(needs.value.blockers)
+  const stuckRows = (active === "all" || active === "stuck") ? stuckOrder(visible, blockers) : []
   return (
     <div data-needs-page>
       <header class="page-head">
@@ -189,7 +201,7 @@ export function NeedsScreen() {
             <h2>{sectionLabel("stuck")} <span class="count">{stuckRows.length}</span></h2>
             {stuckRows.map(({ item, causedBy }) => {
               const id = String(item.id ?? "")
-              return <NeedCard key={`${id}-${causedBy ?? ""}`} item={item} causedBy={causedBy} left={0} picked={selected.includes(id)} onPick={pick} />
+              return <NeedCard key={`${id}-${causedBy ?? ""}`} item={item} causedBy={causedBy} blockers={blockers} left={0} picked={selected.includes(id)} onPick={pick} />
             })}
           </section>
         ) : null}

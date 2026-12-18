@@ -9,12 +9,25 @@ export type StallStripModel = {
   cause: string
   note?: string
   also?: string
+  more?: number
   primary?: StripButton
   secondary?: StripButton
 }
 
+const TIE = ["usage_stopped", "daily_limit", "suspended", "paused"] as const
+
+export function rankBlockers(blockers: StallBlocker[]): StallBlocker[] {
+  const ranked = blockers.filter((row): row is StallBlocker & { reason: (typeof TIE)[number] } => row.readyBlockedCount > 0 && row.reason !== "offline")
+  return ranked.slice().sort((a, b) => b.readyBlockedCount - a.readyBlockedCount || TIE.indexOf(a.reason) - TIE.indexOf(b.reason))
+}
+
+export function resumeRoleBodies(roles: StallBlocker["roles"]): { action: "runner_resume"; role: string }[] {
+  const list = roles === "all" ? [] : roles.filter((role) => role.length > 0)
+  return list.map((role) => ({ action: "runner_resume", role }))
+}
+
 function rolesOf(blocker: StallBlocker): string[] {
-  return blocker.roles === "all" ? [] : blocker.roles
+  return blocker.roles === "all" ? [] : blocker.roles.filter((role) => role.length > 0)
 }
 
 function lead(blocker: StallBlocker): string {
@@ -90,15 +103,57 @@ function buttons(blocker: StallBlocker, now: Date): { primary?: StripButton; sec
 }
 
 export function stallActive(blockers: StallBlocker[], running: number): boolean {
-  const leadBlocker = blockers.find((row) => row.readyBlockedCount > 0 && row.reason !== "offline")
-  return Boolean(leadBlocker && running === 0)
+  return Boolean(rankBlockers(blockers)[0] && running === 0)
+}
+
+export function shortCause(blocker: StallBlocker, now = new Date()): string {
+  const when = blocker.resetsAt ? formatReset(blocker.resetsAt, now) : ""
+  if (blocker.reason === "daily_limit") {
+    const n = blocker.dailySessions?.limit ?? 0
+    return `daily limit of ${n} sessions reached.${when ? ` Resets at ${when}.` : ""}`
+  }
+  if (blocker.reason === "usage_stopped") return `usage limit reached.${when ? ` Resumes at ${when}.` : ""}`
+  if (blocker.reason === "suspended") {
+    const roles = rolesOf(blocker)
+    const who = roles.length === 1 ? roles[0] : roles.length > 1 ? `${roles.length} roles` : "a role"
+    return `${who} suspended${when ? ` until ${when}` : ""}.`
+  }
+  return "runner paused."
+}
+
+export function stallLiveLine(kind: "start" | "change" | "end", blocker: StallBlocker | null, now = new Date()): string {
+  if (kind === "end" || !blocker) return "Board running again."
+  if (blocker.reason === "paused") {
+    const n = blocker.readyBlockedCount
+    return `Runner paused. ${n === 1 ? "1 Ready card is" : `${n} Ready cards are`} waiting.`
+  }
+  const cards = blocker.readyBlockedCount === 1 ? "1 Ready card can't start" : `${blocker.readyBlockedCount} Ready cards can't start`
+  if (kind === "change") return `Board still stalled: ${shortCause(blocker, now)}`
+  return `Board stalled. ${cards}: ${shortCause(blocker, now)}`
+}
+
+export function popBlock(blocker: StallBlocker, now = new Date()): { text: string; primary?: StripButton } {
+  const when = blocker.resetsAt ? formatReset(blocker.resetsAt, now) : ""
+  const acts = buttons(blocker, now)
+  if (blocker.reason === "daily_limit") {
+    const heavy = blocker.triggerCard?.starts ? ` ${blocker.triggerCard.id} used ${blocker.triggerCard.starts}.` : ""
+    return { text: `Daily limit reached.${when ? ` Resets at ${when}.` : ""}${heavy}`, primary: acts.primary }
+  }
+  if (blocker.reason === "usage_stopped") {
+    return { text: `Usage limit reached.${when ? ` Resumes at ${when}.` : ""}`, primary: acts.primary }
+  }
+  if (blocker.reason === "paused") return { text: "Runner paused. Nothing starts until you resume it.", primary: acts.primary }
+  const roles = rolesOf(blocker)
+  const who = roles.length === 1 ? `${roles[0]} suspended` : roles.length === 2 ? `${roles[0]} and ${roles[1]} are suspended` : roles.length > 2 ? `${roles.length} roles are suspended` : "A role is suspended"
+  return { text: `${who}${when ? ` until ${when}` : " until you resume it"}.`, primary: acts.primary }
 }
 
 export function stallStrip(blockers: StallBlocker[], now = new Date()): StallStripModel | null {
-  const ranked = blockers.filter((row) => row.readyBlockedCount > 0 && row.reason !== "offline")
+  const ranked = rankBlockers(blockers)
   const blocker = ranked[0]
   if (!blocker) return null
   const next = ranked[1]
+  const extra = ranked.length - 2
   const acts = buttons(blocker, now)
   return {
     reason: blocker.reason,
@@ -106,6 +161,7 @@ export function stallStrip(blockers: StallBlocker[], now = new Date()): StallStr
     cause: causeOf(blocker, now),
     ...(noteOf(blocker) ? { note: noteOf(blocker) } : {}),
     ...(next ? { also: causeOf(next, now) } : {}),
+    ...(extra > 0 ? { more: extra } : {}),
     ...acts,
   }
 }

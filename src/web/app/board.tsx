@@ -6,6 +6,7 @@ import { cardCost, cardFooter, cardReason, cardTap, oneTapPayload, progressLabel
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { readBoardQuery, withBoardQuery, type BoardQuery } from "./route.ts"
 import { EmptyState } from "./states.tsx"
+import { ParkActs } from "./stall/parked.tsx"
 import { readyMark, type ReadyStall } from "./stall/ready.tsx"
 import { ActionButton } from "./ui/action-button.tsx"
 import { Drawer } from "./ui/drawer.tsx"
@@ -357,7 +358,7 @@ function CardView({ card }: { card: Card }) {
             <p class="attn-label">{card.parked?.reason === "loop_guard" && card.parked.attempts ? `Paused after ${card.parked.attempts} failures` : attn ? ATTN_LABEL[attn.tone] : "Paused"}</p>
             {card.parked?.reason === "loop_guard" && card.parked.error ? <p class="attn-err">{card.parked.error.split("\n")[0]}</p> : <p>{cardReason(card.id, attn?.text ?? "")}</p>}
           </div>
-          {attn?.action || attn?.moreOptions ? (
+          {card.parked?.reason === "loop_guard" ? <ParkActs id={card.id} /> : attn?.action || attn?.moreOptions ? (
             <div class="attn-acts">
               {attn.action && cardTap(attn.action) === "act" ? <ActionButton cardId={card.id} action={attn.action.verb} label={attn.action.label} variant="ghost" baseVersion={card.version} payload={oneTapPayload(card.id, attn.action)} /> : attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
               {attn.moreOptions ? <button type="button" class="more-opt" data-act onClick={act}>{`or ${attn.moreOptions} other ›`}</button> : null}

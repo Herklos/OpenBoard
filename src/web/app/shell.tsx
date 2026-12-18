@@ -4,6 +4,7 @@ import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
 import { bootState, go, home, liveAgents, needs, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
 import { AgentsPop } from "./stall/agents-pop.tsx"
 import { stallActive } from "./stall/copy.ts"
+import { useStallNarration } from "./stall/live.tsx"
 import { StallStrip } from "./stall/strip.tsx"
 import { asBlockers } from "./stall/types.ts"
 import { needSection } from "./model.ts"
@@ -193,11 +194,14 @@ export function Shell() {
   menuRef.current = menu
   const [hint, setHint] = useState(false)
   const fine = useMedia("(hover: hover) and (pointer: fine)")
+  useStallNarration()
   useEffect(() => {
     openFromHash()
+    const openAgents = () => setMenu("agents")
     window.addEventListener("hashchange", openFromHash)
     window.addEventListener("popstate", openFromHash)
-    return () => { window.removeEventListener("hashchange", openFromHash); window.removeEventListener("popstate", openFromHash) }
+    window.addEventListener("openboard-agents", openAgents)
+    return () => { window.removeEventListener("hashchange", openFromHash); window.removeEventListener("popstate", openFromHash); window.removeEventListener("openboard-agents", openAgents) }
   }, [])
   useEffect(() => {
     if (!hint) return
@@ -294,6 +298,7 @@ export function Shell() {
   const readyBlocked = blockers.reduce((sum, row) => Math.max(sum, row.readyBlockedCount), 0)
   const pill = agentPill({ ...shellStatus.value, failures: home.value.todayFacts?.failures ?? 0, back: limitBack(why, usage), blockers, readyBlocked })
   const showStall = !offline.value && statusKind.value !== "stopped" && stallActive(blockers, shellStatus.value.running)
+  const badgeCount = needsCount.value + shellStatus.value.rejected
   const needItems = needs.value.items ?? []
   const stuckNow = needItems.filter((item) => needSection(item as never) === "stuck").length
   const approvals = needItems.filter((item) => needSection(item as never) === "approval").length
@@ -324,7 +329,7 @@ export function Shell() {
             <a class="nav-link" href="#/needs" data-needs aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}>
               <Inbox size={18} aria-hidden="true" />
               <span class="needs-label">Needs me</span><span class="vh">{needsName}{needsDetail}</span>
-              {needsCount.value > 0 ? <span class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{needsCount.value}</span> : null}
+              {badgeCount > 0 ? <span class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{badgeCount}</span> : null}
             </a>
           </nav>
           <span class="screen-title">{routeName.value}</span>
@@ -335,11 +340,11 @@ export function Shell() {
             <span class="slot slot-agents" data-slot="agents">
               <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.aria} title={pill.label} aria-haspopup="dialog" aria-expanded={menu === "agents" ? "true" : "false"} aria-current={agentsOn ? "page" : undefined} onClick={() => setMenu(menu === "agents" ? "" : "agents")}>
                 <Bot size={16} aria-hidden="true" />
-                {pill.mark === "pause" ? <Glyph d="M6 4v10M12 4v10" /> : pill.mark === "limit" || pill.mark === "clock" ? <Glyph d="M9 3.5 15.5 15H2.5zM9 8v3M9 13.2v.4" /> : <span class="agents-mark" data-mark={pill.mark} data-degraded={pill.degraded ? "" : undefined} aria-hidden="true" />}
+                <span class="agents-mark mark" data-mark={pill.mark === "octagon" ? "stop" : pill.mark === "limit" ? "clock" : pill.mark} data-degraded={pill.degraded ? "" : undefined} aria-hidden="true" />
                 <span class="agents-words">{pill.label}</span>
                 {pill.count ? <span class="agents-count">{pill.count}</span> : null}
               </button>
-              {menu === "agents" ? <AgentsPop title={pop.title} detail={pop.detail} rows={pop.rows} all={pop.all} pause={pop.pause} rejected={shellStatus.value.rejected} onPause={pauseAll} onClose={() => setMenu("")} /> : null}
+              {menu === "agents" ? <AgentsPop title={pop.title} detail={pop.detail} rows={pop.rows} all={pop.all} pause={pop.pause} rejected={shellStatus.value.rejected} blockers={blockers} onPause={pauseAll} onClose={() => setMenu("")} /> : null}
             </span>
             <span class="slot slot-wide" data-slot="settings"><button type="button" class="btn btn-ghost btn-icon" aria-label="Settings" title="Settings" aria-current={settingsOn ? "page" : undefined} onClick={() => go("#/settings")}><Gear /></button></span>
           </div>
@@ -363,7 +368,7 @@ export function Shell() {
         <a href="#/" aria-current={homeOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
         <a href="#/product/signals" aria-current={productOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/product/signals") }}><Glyph d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z" /><span>Product</span></a>
         <a href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><span>Board</span></a>
-        <a href="#/needs" aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span><span class="vh">{needsName}{needsDetail}</span>{needsCount.value > 0 ? <span class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{needsCount.value}</span> : null}</a>
+        <a href="#/needs" aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span><span class="vh">{needsName}{needsDetail}</span>{badgeCount > 0 ? <span class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{badgeCount}</span> : null}</a>
         <button type="button" aria-label="More" title="More" aria-expanded={menu === "more" ? "true" : "false"} onClick={() => setMenu(menu === "more" ? "" : "more")}><Ellipsis size={18} aria-hidden="true" /><span>More</span></button>
       </nav>
       {menu === "more" ? (
